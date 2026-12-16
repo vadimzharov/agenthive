@@ -262,8 +262,9 @@ is refused, with the list of what was found.
    - other differences: missing runtime classes, another `auth.mode` (owners
      would no longer match and have to be moved), another namespace or
      service name.
-3. **Confirm.** The admin enters the passphrase again. AgentHive writes its
-   state to a ConfigMap, `agenthive-restore`, and from then on:
+3. **Confirm.** The admin confirms. The passphrase isn't asked again: the
+   page sends the one it kept in memory from the upload step. AgentHive
+   writes its state to a ConfigMap, `agenthive-restore`, and from then on:
    - every other changing request gets `503` with the reason;
    - the cleanup of child agents and agent keys is paused.
 4. **Write the objects,** agents last and parents before their children. A

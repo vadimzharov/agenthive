@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Back up and restore AgentHive mockup (#996)</title>
+<style>
+:root{
+  --bg:0 0% 5%; --fg:240 5% 96%; --card:240 4% 9%; --border:240 5% 16%;
+  --muted:240 4% 13%; --mfg:240 5% 64%; --accent:43 96% 56%; --afg:0 0% 7%;
+  --red:0 72% 51%; --green:160 70% 45%; --sky:199 89% 60%; --amber:38 92% 55%;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:hsl(var(--bg));color:hsl(var(--fg));font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button{font:inherit;color:inherit}
+a{color:hsl(var(--accent));text-decoration:none;cursor:pointer}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+code{background:hsl(var(--muted));padding:1px 4px;border-radius:4px}
+.muted{color:hsl(var(--mfg))}
+
+/* mockup chrome */
+.mock-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 16px;border-bottom:1px dashed hsl(var(--border));background:hsl(240 4% 7%);height:46px}
+.mock-bar .title{font-weight:700;margin-right:auto}
+.mock-bar .title small{font-weight:500;color:hsl(var(--mfg));margin-left:6px}
+.mock-bar select{background:hsl(var(--bg));color:hsl(var(--fg));border:1px solid hsl(var(--border));border-radius:7px;padding:4px 8px;font-size:12px}
+.seg-label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));margin-right:4px}
+.notes{position:relative;z-index:40;border:1px dashed hsl(var(--accent)/.4);border-radius:10px;padding:12px 16px;background:hsl(var(--accent)/.04);margin-top:22px}
+.notes h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:hsl(var(--accent))}
+.notes ul{margin:0;padding-left:18px;color:hsl(var(--mfg));font-size:13px}
+.notes li{margin:3px 0}
+.notes b{color:hsl(var(--fg))}
+.notes .q{color:hsl(var(--accent))}
+
+/* app shell, after the real Sidebar */
+.app{display:flex;min-height:calc(100vh - 46px);position:relative}
+.side{width:224px;flex:none;border-right:1px solid hsl(var(--border));background:hsl(240 4% 6.5%);display:flex;flex-direction:column}
+.side .logo{display:flex;gap:9px;align-items:center;font:700 14px ui-monospace,monospace;padding:20px 20px 18px;border-bottom:1px solid hsl(var(--border))}
+.side .logo i{width:14px;height:16px;background:hsl(var(--accent));clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.side nav{padding:8px}
+.side .it{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:7px;font-size:14px;color:hsl(var(--mfg));margin-bottom:4px}
+.side .it.on{background:hsl(var(--accent)/.13);color:hsl(var(--accent));font-weight:500}
+.side .foot{margin-top:auto;border-top:1px solid hsl(var(--border));padding:8px}
+.side .ver{border-top:1px solid hsl(var(--border));padding:12px 16px;font:11px ui-monospace,monospace;color:hsl(var(--mfg))}
+.main{flex:1;min-width:0;padding:30px 32px 40px}
+.wrap{max-width:1140px}
+.ph{display:flex;gap:16px;align-items:flex-start;margin-bottom:22px}
+.ph h2{margin:0;font-size:18px}
+.ph p{margin:4px 0 0;color:hsl(var(--mfg));font-size:14px;max-width:820px}
+.ph .acts{margin-left:auto;display:flex;gap:8px;align-items:center;flex:none}
+
+/* atoms */
+.pill{display:inline-flex;align-items:center;gap:4px;font:600 10px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.05em;border:1px solid hsl(var(--border));border-radius:4px;padding:1px 6px;color:hsl(var(--mfg));white-space:nowrap}
+.pill.accent{border-color:hsl(var(--accent)/.5);color:hsl(var(--accent))}
+.pill.green{border-color:hsl(var(--green)/.6);color:hsl(160 70% 60%)}
+.pill.sky{border-color:hsl(var(--sky)/.5);color:hsl(var(--sky))}
+.pill.red{border-color:hsl(var(--red)/.6);color:hsl(0 84% 70%)}
+.pill.amber{border-color:hsl(var(--amber)/.55);color:hsl(38 92% 65%)}
+.btn{border:1px solid hsl(var(--border));background:hsl(var(--card));border-radius:8px;padding:8px 15px;font-size:14px;font-weight:500;cursor:pointer;display:inline-flex;gap:7px;align-items:center;white-space:nowrap}
+.btn:hover{border-color:hsl(var(--mfg)/.5)}
+.btn.primary{background:hsl(var(--accent));color:hsl(var(--afg));border-color:transparent}
+.btn.danger{background:hsl(var(--red));border-color:transparent;color:#fff}
+.btn.ghost{background:none}
+.btn.sm{padding:4px 10px;font-size:12.5px;border-radius:6px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.input,.select,textarea{width:100%;background:hsl(var(--bg));border:1px solid hsl(var(--border));border-radius:7px;padding:8px 11px;color:hsl(var(--fg));font:inherit;font-size:14px}
+textarea{font-size:13.5px;resize:vertical;min-height:90px}
+.input.bad{border-color:hsl(var(--red))}
+.select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,hsl(var(--mfg)) 50%),linear-gradient(135deg,hsl(var(--mfg)) 50%,transparent 50%);background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:30px}
+.field{margin-bottom:16px}
+.field>label{display:flex;gap:7px;align-items:center;font-size:13px;font-weight:600;margin-bottom:6px}
+.field>label .opt{font-weight:400;color:hsl(var(--mfg))}
+.hint{font-size:12.5px;color:hsl(var(--mfg));margin-top:5px}
+.ferr{font-size:12.5px;color:hsl(0 84% 70%);margin-top:5px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.callout{display:flex;gap:10px;font-size:13px;border:1px solid hsl(var(--border));border-radius:9px;padding:10px 13px;background:hsl(var(--muted)/.6);color:hsl(var(--mfg));margin:0 0 16px;align-items:flex-start}
+.callout b{color:inherit}
+.callout .grow{flex:1}
+.callout.warn{border-color:hsl(var(--amber)/.5);background:hsl(var(--amber)/.08);color:hsl(38 92% 72%)}
+.callout.err{border-color:hsl(var(--red)/.55);background:hsl(var(--red)/.08);color:hsl(0 84% 76%)}
+.callout.info{border-color:hsl(var(--sky)/.4);background:hsl(var(--sky)/.06);color:hsl(199 89% 78%)}
+.chip{display:inline-flex;gap:5px;align-items:center;font-size:12px;border:1px solid hsl(var(--border));border-radius:999px;padding:1px 9px;color:hsl(var(--fg)/.85);background:hsl(var(--muted)/.5);white-space:nowrap}
+.chip.open{border-color:hsl(var(--accent)/.45);color:hsl(var(--accent));background:hsl(var(--accent)/.06)}
+.chip.open.req::after{content:"*";margin-left:-2px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.sw{display:inline-block;width:32px;height:18px;border-radius:999px;background:hsl(var(--accent));position:relative;vertical-align:middle;flex:none}
+.sw::after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:hsl(var(--afg))}
+.sw.off{background:hsl(var(--border))}.sw.off::after{left:2px;right:auto;background:hsl(var(--mfg))}
+.sw.dis{opacity:.45}
+
+/* tables, after RepositoriesPage */
+.tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));font-size:14px}
+.tbl thead th:first-child{border-top-left-radius:10px}.tbl thead th:last-child{border-top-right-radius:10px}
+.tbl th{text-align:left;font:600 11.5px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em;color:hsl(var(--mfg));padding:12px 12px;background:hsl(var(--muted)/.4);border-bottom:1px solid hsl(var(--border))}
+.tbl td{padding:12px 12px;border-bottom:1px solid hsl(var(--border));vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .nm{font-weight:600;display:flex;gap:7px;align-items:center}
+.tbl .sub{font-size:12.5px;color:hsl(var(--mfg));margin-top:2px}
+.tbl .acts{display:flex;gap:6px;justify-content:flex-end}
+.tbl tr.hl td{background:hsl(var(--accent)/.05)}
+.toolbar{display:flex;gap:10px;align-items:flex-end;margin-bottom:14px;padding:12px 13px;border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card))}
+.toolbar .field{margin:0;flex:0 0 220px}
+.toolbar .field>label{font-size:12px;font-weight:500}
+.toolbar .input,.toolbar .select{padding:6px 9px;font-size:13px}
+.seg{display:inline-flex;border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;padding:6px 12px;font-size:13px;color:hsl(var(--mfg));cursor:pointer}
+.seg button.on{background:hsl(var(--accent));color:hsl(var(--afg));font-weight:600}
+.agent-ic{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:hsl(var(--muted));color:hsl(var(--fg));font:700 11px ui-monospace,monospace;flex:none}
+.menu{position:absolute;z-index:5;background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:9px;padding:5px;min-width:250px;white-space:nowrap;box-shadow:0 18px 40px -12px #000}
+.menu div{padding:7px 10px;border-radius:6px;font-size:13.5px;display:flex;gap:8px;align-items:center}
+.menu div.on{background:hsl(var(--muted))}
+.menu hr{border:0;border-top:1px solid hsl(var(--border));margin:4px 0}
+.menu .new{margin-left:auto}
+
+/* New instance dialog, after InstanceDialog */
+.ov{position:absolute;inset:0;background:rgba(0,0,0,.6);z-index:20}
+.dlg{position:relative;margin:-14px auto 0;width:1120px;max-width:100%;min-height:792px;background:hsl(240 4% 7.5%);border:1px solid hsl(var(--border));border-radius:12px;display:flex;flex-direction:column;z-index:21;box-shadow:0 30px 90px -20px #000}
+.dh{display:flex;gap:12px;align-items:center;padding:16px 20px 0}
+.dh h3{margin:0;font-size:18px;white-space:nowrap}
+.dh .nl{font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center}
+.dh .input{width:310px;padding:7px 10px}
+.dh .x{margin-left:auto;background:none;border:0;color:hsl(var(--mfg));cursor:pointer}
+.src{display:inline-flex;border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden;margin-left:6px}
+.src button{background:none;border:0;padding:5px 12px;font-size:12.5px;color:hsl(var(--mfg));cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.src button.on{background:hsl(var(--accent)/.15);color:hsl(var(--accent));font-weight:600}
+.stepper{display:flex;padding:0 20px;margin-top:14px;border-bottom:1px solid hsl(var(--border))}
+.stepper .st{flex:1;display:flex;gap:10px;align-items:center;padding:10px 8px 12px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.stepper .st .n{width:22px;height:22px;border-radius:50%;border:1px solid hsl(var(--border));display:grid;place-items:center;font-size:11px;color:hsl(var(--mfg));flex:none}
+.stepper .st.done .n{border-color:hsl(var(--green));color:hsl(var(--green))}
+.stepper .st.on{border-bottom-color:hsl(var(--accent))}
+.stepper .st.on .n{background:hsl(var(--accent));color:hsl(var(--afg));border-color:transparent;font-weight:700}
+.stepper .st b{display:block;font-size:13.5px;font-weight:600}
+.stepper .st.on b{color:hsl(var(--accent))}
+.stepper .st span{display:block;font-size:11.5px;color:hsl(var(--mfg))}
+.stepper .st.newstep b::after{content:"new";font:600 9px ui-monospace,monospace;text-transform:uppercase;color:hsl(var(--accent));border:1px solid hsl(var(--accent)/.5);border-radius:4px;padding:0 4px;margin-left:6px;vertical-align:2px}
+.db{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 360px}
+.db .l{padding:22px 24px;border-right:1px solid hsl(var(--border))}
+.db .l.full{grid-column:1/3;border-right:0}
+.db .l h4{margin:0 0 4px;font-size:16px}
+.db .l .lead{margin:0 0 18px;color:hsl(var(--mfg));font-size:13.5px}
+.db .r{padding:20px 16px;display:flex;flex-direction:column}
+.db .r h5{margin:0 0 6px;font:600 11.5px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg))}
+.df{display:flex;gap:10px;align-items:center;padding:14px 20px;border-top:1px solid hsl(var(--border))}
+.df .msg{margin-right:auto;font-size:13px;color:hsl(var(--mfg))}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:18px}
+.tile{border:1px solid hsl(var(--border));border-radius:10px;padding:13px;background:hsl(var(--card));min-height:92px}
+.tile.on{border-color:hsl(var(--accent));background:hsl(var(--accent)/.1)}
+.tile b{display:flex;gap:7px;align-items:center;font-size:14px}
+.tile span{display:block;margin-top:6px;font-size:12.5px;color:hsl(var(--mfg))}
+.tiles.two{grid-template-columns:repeat(2,minmax(0,170px))}
+.tiles.two .tile{min-height:0}
+.rv{border:1px solid hsl(var(--border));border-radius:10px;overflow:hidden}
+.rv div.row{display:grid;grid-template-columns:170px minmax(0,1fr) 60px;gap:12px;padding:10px 14px;border-top:1px solid hsl(var(--border));font-size:13.5px;align-items:center}
+.rv div.row:first-child{border-top:0}
+.rv div.row>span:first-child{color:hsl(var(--fg)/.85)}
+.rv div.row>a{font-size:13px;text-align:right}
+.rv div.row.bad{background:hsl(var(--red)/.08)}
+.rv div.row.open{background:hsl(var(--accent)/.05)}
+.stat{display:flex;justify-content:space-between;font-size:13px;padding:7px 0;border-top:1px solid hsl(var(--border))}
+.legend{display:flex;gap:14px;font-size:12px;color:hsl(var(--mfg));margin-bottom:8px}
+
+/* parameters step */
+.pcard{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));margin-bottom:12px}
+.pcard .ph2{display:flex;gap:12px;align-items:center;padding:12px 14px}
+.pcard .ph2 b{font-size:14px}
+.pcard .ph2 .d{font-size:12.5px;color:hsl(var(--mfg))}
+.pcard .pb{padding:12px 14px 4px;border-top:1px solid hsl(var(--border))}
+.pcard.open{border-color:hsl(var(--accent)/.45)}
+.mseg{display:inline-flex;border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden;margin-left:auto;flex:none}
+.mseg button{background:none;border:0;padding:5px 11px;font-size:12.5px;color:hsl(var(--mfg));cursor:pointer;border-left:1px solid hsl(var(--border))}
+.mseg button:first-child{border-left:0}
+.mseg button.on{background:hsl(var(--accent)/.15);color:hsl(var(--accent));font-weight:600}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:7px 0;font-size:13.5px}
+.radio .rd{width:15px;height:15px;border-radius:50%;border:2px solid hsl(var(--mfg));flex:none;margin-top:2px}
+.radio.on .rd{border-color:hsl(var(--accent));box-shadow:inset 0 0 0 3px hsl(var(--card));background:hsl(var(--accent))}
+.radio p{margin:1px 0 0;font-size:12.5px;color:hsl(var(--mfg))}
+.cb{display:flex;gap:9px;align-items:center;font-size:13.5px;padding:5px 0}
+.cb i{width:15px;height:15px;border-radius:4px;border:1.5px solid hsl(var(--mfg));flex:none;display:grid;place-items:center;font-style:normal;font-size:10px}
+.cb.on i{background:hsl(var(--accent));border-color:hsl(var(--accent));color:hsl(var(--afg))}
+.fixedlist{font-size:13px;color:hsl(var(--mfg));columns:2;column-gap:28px;margin:0;padding-left:18px}
+
+/* template picker */
+.tp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.tc{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));padding:12px 13px;cursor:pointer}
+.tc.on{border-color:hsl(var(--accent));background:hsl(var(--accent)/.08)}
+.tc.dis{opacity:.62}
+.tc .t1{display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px}
+.tc .t1 .pill{margin-left:auto}
+.tc p{margin:5px 0 8px;font-size:12.5px;color:hsl(var(--mfg))}
+.grp-h{font:600 11px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));margin:4px 0 8px}
+
+/* small modal */
+.sm-dlg{position:absolute;left:50%;top:90px;transform:translateX(-50%);width:560px;background:hsl(240 4% 7.5%);border:1px solid hsl(var(--border));border-radius:12px;z-index:31;box-shadow:0 30px 90px -20px #000}
+.sm-dlg .h{padding:18px 20px 6px}
+.sm-dlg .h h3{margin:0;font-size:17px}
+.sm-dlg .h p{margin:5px 0 0;font-size:13px;color:hsl(var(--mfg))}
+.sm-dlg .b{padding:14px 20px 4px}
+.sm-dlg .f{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid hsl(var(--border))}
+.ov2{position:absolute;inset:0;background:rgba(0,0,0,.55);z-index:30}
+.cap-card{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));padding:14px 16px;margin-bottom:12px}
+/* #703 additions */
+.badge{display:inline-flex;align-items:center;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:500;white-space:nowrap}
+.b-run{background:#022c22;color:#6ee7b7}.b-stop{background:#27272a;color:#a1a1aa}.b-amber{background:#451a03;color:#fcd34d}
+.b-indigo{background:#1e1b4b;color:#a5b4fc}.b-nd{background:#18181b;color:#a1a1aa;border:1px dashed #52525b}
+.ahead{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:16px;align-items:center;border-bottom:1px solid hsl(var(--border));padding:12px 24px;margin:-30px -32px 24px}
+.ahead .lft{display:flex;gap:12px;align-items:center;min-width:0;white-space:nowrap}
+.ahead .rgt{display:flex;gap:10px;justify-content:flex-end;align-items:center;position:relative}
+.tabs{display:flex;background:hsl(var(--muted));border-radius:7px;padding:2px}
+.tabs span{padding:4px 12px;font-size:12px;font-weight:500;color:hsl(var(--mfg));border-radius:5px}
+.tabs span.on{background:hsl(var(--bg));color:hsl(var(--fg))}
+.tabs span.dis{opacity:.45}
+.card{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));padding:16px 18px;margin-bottom:14px}
+.card h4{margin:0 0 10px;font-size:14px;display:flex;gap:8px;align-items:center}
+.bar{height:8px;border-radius:999px;background:hsl(var(--muted));overflow:hidden;margin:10px 0 6px}
+.bar i{display:block;height:100%;background:hsl(var(--accent))}
+.steps{list-style:none;margin:8px 0 0;padding:0}
+.steps li{display:flex;gap:10px;align-items:center;padding:6px 0;font-size:13.5px;border-top:1px solid hsl(var(--border))}
+.steps li:first-child{border-top:0}
+.steps .dot{width:18px;height:18px;border-radius:50%;border:1.5px solid hsl(var(--border));display:grid;place-items:center;flex:none;color:hsl(var(--mfg))}
+.steps li.done .dot{border-color:hsl(var(--green));color:hsl(var(--green))}
+.steps li.now .dot{border-color:hsl(var(--accent));color:hsl(var(--accent))}
+.steps li.now b{color:hsl(var(--accent))}
+.steps .r{margin-left:auto;font-size:12.5px;color:hsl(var(--mfg))}
+.vt{width:100%;border-collapse:collapse;font-size:13px;margin:4px 0 14px}
+.vt th{text-align:left;font:600 11px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em;color:hsl(var(--mfg));padding:6px 8px;border-bottom:1px solid hsl(var(--border))}
+.vt td{padding:8px;border-bottom:1px solid hsl(var(--border));vertical-align:top}
+.vt tr:last-child td{border-bottom:0}
+.vt .sub{font-size:12px;color:hsl(var(--mfg))}
+.drop{border:1.5px dashed hsl(var(--border));border-radius:10px;padding:22px;text-align:center;color:hsl(var(--mfg));font-size:13.5px;margin-bottom:16px}
+.drop.has{border-style:solid;border-color:hsl(var(--accent)/.5);background:hsl(var(--accent)/.04);text-align:left;display:flex;gap:12px;align-items:center;color:hsl(var(--fg))}
+.drop.has .fn{font-family:ui-monospace,monospace;font-size:12.5px}
+.sec{font:600 11px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));margin:4px 0 8px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;font-size:13.5px;margin-bottom:16px}
+.kv span:nth-child(odd){color:hsl(var(--mfg))}
+.diff{font-size:13px;border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden;margin:6px 0 14px 24px}
+.diff div{display:grid;grid-template-columns:150px 1fr 1fr;gap:10px;padding:7px 12px;border-top:1px solid hsl(var(--border))}
+.diff div:first-child{border-top:0;font:600 11px ui-monospace,monospace;text-transform:uppercase;color:hsl(var(--mfg))}
+.del{color:hsl(0 84% 72%)}.add{color:hsl(160 70% 60%)}
+.pass{font-family:ui-monospace,monospace;font-size:14px;letter-spacing:.03em}
+.sm-dlg.wide{width:720px}
+.msgs{font-size:13px;margin:0;padding-left:18px;color:hsl(var(--mfg))}
+.msgs li{margin:5px 0}
+.msgs b{color:hsl(var(--fg))}
+/* #996 additions */
+.banner{display:flex;gap:10px;align-items:center;padding:9px 18px;font-size:13.5px;border-bottom:1px solid hsl(var(--border))}
+.banner.info{background:hsl(var(--sky)/.1);color:hsl(199 89% 80%);border-color:hsl(var(--sky)/.35)}
+.banner.err{background:hsl(var(--red)/.12);color:hsl(0 84% 80%);border-color:hsl(var(--red)/.4)}
+.banner .grow{flex:1}
+.stile{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));margin-bottom:22px;overflow:hidden}
+.stile .th{padding:16px 20px;border-bottom:1px solid hsl(var(--border));display:flex;gap:12px;align-items:flex-start}
+.stile .th h3{margin:0;font-size:14px}
+.stile .th p{margin:4px 0 0;font-size:12.5px;color:hsl(var(--mfg));max-width:820px}
+.stile .tb{padding:18px 20px}
+.stile .tf{display:flex;gap:12px;align-items:center;padding:14px 20px;border-top:1px solid hsl(var(--border));background:hsl(var(--muted)/.4)}
+.stile.stub .th{border-bottom:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.half{border:1px solid hsl(var(--border));border-radius:9px;padding:14px 16px}
+.half h4{margin:0 0 6px;font-size:14px;display:flex;gap:8px;align-items:center}
+.half p{margin:0 0 12px;font-size:13px;color:hsl(var(--mfg))}
+.big-dlg{position:absolute;left:50%;top:24px;transform:translateX(-50%);width:980px;background:hsl(240 4% 7.5%);border:1px solid hsl(var(--border));border-radius:12px;z-index:31;box-shadow:0 30px 90px -20px #000}
+.big-dlg .h{padding:18px 22px 6px}.big-dlg .h h3{margin:0;font-size:17px}.big-dlg .h p{margin:5px 0 0;font-size:13px;color:hsl(var(--mfg))}
+.big-dlg .b{padding:14px 22px 4px}
+.big-dlg .f{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:14px 22px;border-top:1px solid hsl(var(--border))}
+.big-dlg .f .msg{margin-right:auto;font-size:13px;color:hsl(var(--mfg))}
+.counts{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:16px}
+.counts div{border:1px solid hsl(var(--border));border-radius:8px;padding:8px 10px;background:hsl(var(--card))}
+.counts b{display:block;font-size:17px}.counts span{font-size:11.5px;color:hsl(var(--mfg))}
+.agl{border:1px solid hsl(var(--border));border-radius:9px;overflow:hidden;margin-bottom:14px}
+.agl .r{display:grid;grid-template-columns:200px 150px 1fr;gap:12px;padding:8px 12px;border-top:1px solid hsl(var(--border));font-size:13px;align-items:center}
+.agl .r:first-child{border-top:0;font:600 11px ui-monospace,monospace;text-transform:uppercase;color:hsl(var(--mfg));background:hsl(var(--muted)/.4)}
+.dstep{display:flex;gap:8px;margin:0 0 16px}
+.dstep span{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid hsl(var(--border));color:hsl(var(--mfg))}
+.dstep span.on{border-color:hsl(var(--accent));color:hsl(var(--accent));font-weight:600}
+.dstep span.done{border-color:hsl(var(--green)/.6);color:hsl(160 70% 60%)}
+.filt{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+.fcb{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.fcb i{width:13px;height:13px;border:1px solid hsl(var(--border));border-radius:3px;display:inline-grid;place-items:center;font-style:normal;font-size:10px}
+.fcb.on i{background:hsl(var(--accent));border-color:hsl(var(--accent));color:#000}
+.seg2{display:inline-flex;border:1px solid hsl(var(--border));border-radius:6px;overflow:hidden}
+.seg2>*{padding:5px 12px;font-weight:500}.seg2 b{background:hsl(var(--accent));color:#000}
+.filt .chip.on{border-color:hsl(var(--accent));color:hsl(var(--accent));background:hsl(var(--accent)/.08)}
+</style>
+</head>
+<body>
+<div class="mock-bar">
+  <div class="title">AgentHive <small>mockup for #996: back up and restore AgentHive (#985), not the real app</small></div>
+  <span><span class="seg-label">Screen</span><select id="screenSel" onchange="go({screen:this.value})"></select></span>
+</div>
+<div id="bannerSlot"></div>
+<div class="app" id="app">
+  <aside class="side" id="side"></aside>
+  <main class="main"><div class="wrap" id="main"></div></main>
+</div>
+
+<script>
+const IC = {
+  bot: '<rect x="3" y="5" width="10" height="8" rx="2"/><path d="M8 2.5V5M6 9h.01M10 9h.01"/>',
+  wrench: '<path d="M10 2.5a3 3 0 00-3.5 4L2.5 10.5l3 3 4-4a3 3 0 004-3.5L11.5 8 8 4.5z"/>',
+  key: '<circle cx="5.5" cy="10.5" r="3"/><path d="M7.7 8.3L13.5 2.5M11 5l2 2"/>',
+  repo: '<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="6" r="1.5"/><path d="M4.5 5v6M11.5 7.5c0 2.5-7 1.5-7 3.5"/>',
+  box: '<rect x="2.5" y="3" width="11" height="3.5" rx="1"/><path d="M3.5 6.5v6.5h9V6.5M6.5 9h3"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>',
+  stamp: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3"/>',
+  book: '<path d="M2.5 3.5h4a1.5 1.5 0 011.5 1.5v8a1.5 1.5 0 00-1.5-1.5h-4zM13.5 3.5h-4A1.5 1.5 0 008 5v8a1.5 1.5 0 011.5-1.5h4z"/>',
+  doc: '<path d="M4 2h5.5L12.5 5v9h-8.5z"/><path d="M6 8h5M6 10.5h5"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.2v.3"/>',
+  info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5v.3"/>',
+  left: '<path d="M10 3.5L5.5 8 10 12.5"/>',
+  edit: '<path d="M10.5 2.5l3 3-8 8H2.5v-3z"/>',
+  copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5V3.5A1 1 0 014 2.5h6.5"/>',
+  dots: '<circle cx="8" cy="3.5" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="8" cy="12.5" r=".6"/>',
+  play: '<path d="M5 3.5l7 4.5-7 4.5z"/>',
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1"/>',
+  down: '<path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/>',
+  up: '<path d="M8 13.5v-8M4.5 9L8 5.5 11.5 9M3 2.5h10"/>',
+  dice: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><circle cx="5.5" cy="5.5" r=".7"/><circle cx="10.5" cy="10.5" r=".7"/><circle cx="8" cy="8" r=".7"/>',
+  file: '<path d="M4 2h5.5L12.5 5v9h-8.5z"/><path d="M9.5 2v3h3"/>',
+  lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
+  hook: '<circle cx="5" cy="11" r="2"/><circle cx="11" cy="11" r="2"/><circle cx="8" cy="4.5" r="2"/><path d="M7 6.3L5.8 9M9 6.3l1.2 2.7M7 11h2"/>',
+  image: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 10.5l3-3 3 3 2-2 2.5 2.5"/>',
+  shield: '<path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/>',
+  restore: '<path d="M2.8 8a5.2 5.2 0 101.6-3.8"/><path d="M2.5 2.5v3h3"/>',
+};
+const ic = (n, sz = 14) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex:none">${IC[n]}</svg>`;
+const NEW = '<span class="pill accent new">new</span>';
+const BFILE = "agenthive-backup-2026-12-13T1500Z.tar.gz.age";
+const PASS = "harbor-quill-meadow-tempo-2087";
+
+let S = { screen: new URLSearchParams(location.search).get("s") || "01-settings-tile" };
+// [id, label, role, banner]
+const SCREENS = [
+  ["01-settings-tile", "Settings: Backup and restore tile (working install)", "admin"],
+  ["02-backup-options", "Back up: options and passphrase", "admin"],
+  ["03-backup-no-secrets", "Back up: secret values turned off by the chart", "admin"],
+  ["04-backup-done", "Back up: downloaded, with warnings", "admin"],
+  ["05-empty-install", "Settings on a new, empty install", "admin"],
+  ["06-restore-upload", "Restore: upload and passphrase", "admin"],
+  ["07-restore-preview", "Restore: preview", "admin"],
+  ["08-restore-confirm", "Restore: confirm", "admin"],
+  ["09-restore-running", "Restore running: banner for everyone", "user", "running"],
+  ["10-restore-report", "Restore report", "admin"],
+  ["11-restore-incomplete", "Restore incomplete", "admin", "incomplete"],
+  ["12-agents-not-deployed", "Agents: Not deployed, Settings may be out of date, On hold", "admin"],
+  ["13-start-task-agent", "Start a Not deployed task agent", "user"],
+  ["14-needs-a-value", "Credentials that need a value, and a refused edit", "user"],
+];
+function go(p) { Object.assign(S, p); render(); }
+const cur = () => SCREENS.find((s) => s[0] === S.screen) || SCREENS[0];
+const isAdmin = () => cur()[2] === "admin";
+
+function renderSide(active) {
+  const it = (icon, label, id) => `<div class="it ${active === id ? "on" : ""}">${ic(icon, 16)} ${label}</div>`;
+  document.getElementById("side").innerHTML = `
+    <div class="logo"><i></i> AgentHive</div>
+    <nav>${it("bot", "Agents", "agents")}${it("stamp", "Templates")}${it("hook", "Webhooks")}${isAdmin() ? it("wrench", "Harness") + it("image", "Images") : ""}${it("key", "Credentials", "credentials")}${it("key", "API keys")}${it("repo", "Repositories")}${it("box", "Saved configs")}${isAdmin() ? it("gear", "Settings", "settings") : ""}</nav>
+    <div class="foot">${it("book", "Documentation")}${it("doc", "API reference")}</div>
+    <div class="ver">sha-mockup · ${isAdmin() ? "vadim (admin)" : "alice"}</div>`;
+}
+function notes(items) { return `<div class="notes"><h4>Design notes</h4><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></div>`; }
+const cb = (on, label, sub = "", dis = false) => `<div class="cb ${on ? "on" : ""}" style="${dis ? "opacity:.5" : ""}"><i>${on ? "✓" : ""}</i><div>${label}${sub ? `<div class="hint" style="margin-top:1px">${sub}</div>` : ""}</div></div>`;
+const overlay = (inner, top = 70) => `<div class="ov2"></div><div class="sm-dlg wide" style="top:${top}px">${inner}</div>`;
+const bigOverlay = (inner) => `<div class="ov2"></div><div class="big-dlg">${inner}</div>`;
+const stub = (t, d) => `<div class="stile stub"><div class="th"><div><h3>${t}</h3><p>${d}</p></div></div></div>`;
+const steps = (on) => `<div class="dstep">${["Upload", "Preview", "Confirm", "Restore", "Report"].map((s, i) => `<span class="${i < on ? "done" : i === on ? "on" : ""}">${i < on ? "✓ " : ""}${s}</span>`).join("")}</div>`;
+
+// ------------------------------------------------------------------ settings page
+function settingsPage(tileBody, tileFoot = "") {
+  return `<div class="ph"><div><h2>Settings</h2><p>Fleet-wide configuration, grouped by concern. <a>Learn more</a></p></div></div>
+  <div class="stile"><div class="th"><div><h3>Backup and restore ${NEW}</h3><p>One encrypted file with AgentHive's configuration: settings, users, credentials, definitions, templates, webhooks and the list of agents. Agents' volumes aren't in it: back those up per agent. <a>Learn more</a></p></div></div>
+    <div class="tb">${tileBody}</div>${tileFoot ? `<div class="tf">${tileFoot}</div>` : ""}</div>
+  ${stub("Agent quota", "Limit how many agents each user can have at once.")}${stub("Agent images", "Images users can pick for their agents.")}${stub("Internal TLS", "Certificate source and trust transition status for AgentHive's in-cluster HTTPS endpoint.")}`;
+}
+const backupHalf = (dis = "") => `<div class="half"><h4>${ic("down")} Back up</h4><p>Download the configuration of this install. Do it before an upgrade, and keep the file and its passphrase outside the cluster.</p><button class="btn primary" ${dis ? "disabled" : ""}>${ic("down", 13)} Back up…</button>${dis ? `<div class="hint">${dis}</div>` : ""}</div>`;
+const restoreHalf = (ok) => `<div class="half"><h4>${ic("restore")} Restore</h4>${ok
+  ? `<p>This install is empty, so a backup can be restored into it. Agents whose namespaces still exist are connected again without a restart.</p><button class="btn primary">${ic("up", 13)} Restore from a backup…</button>`
+  : `<p>Only into a new, empty install. This one already has:</p><ul class="msgs" style="margin-bottom:10px"><li><b>14 agents</b></li><li><b>9 credentials</b></li><li><b>2 custom skills</b>, <b>3 templates</b>, <b>1 edited definition</b></li></ul><button class="btn" disabled>${ic("up", 13)} Restore from a backup…</button><div class="hint">To recover from a lost cluster or control plane, install AgentHive again and restore there. <a>Recovery guide</a></div>`}</div>`;
+
+const V = {};
+V["01-settings-tile"] = () => settingsPage(`<div class="two">${backupHalf()}${restoreHalf(false)}</div>`) + notes([
+  "A new tile at the top of <b>Settings</b>, for admins only. It explains in one line what's in a backup and what isn't (agents' volumes, #703).",
+  "<b>Restore</b> is unavailable on a working install (decision 4 in the design: an empty install only), with the list of what was found and a link to the recovery guide (#997). Restoring over a working install is a later phase.",
+  "Under <code>auth.mode: none</code> the tile is there too: everyone who reaches the UI is an admin. Backups then leave out secret values (screen 03).",
+  "No list of earlier backups: AgentHive keeps none. The file goes to the admin's disk.",
+]);
+
+function backupDialog({ noSecrets = false } = {}) {
+  return `<div class="h"><h3>Back up AgentHive</h3><p>Downloads one encrypted file. AgentHive keeps no copy.</p></div><div class="b">
+    <div class="sec">What to include</div>
+    ${cb(!noSecrets, "<b>Include secret values</b>", noSecrets ? "" : "Credential values, password hashes of local users, API keys and webhook secrets. Without them, restored credentials need their values entered again, and local users and API keys don't come back.", noSecrets)}
+    ${noSecrets ? `<div class="callout" style="margin:4px 0 12px 24px">${ic("lock")}<div>Turned off for this install by the chart value <code>backup.ui.secretValues: false</code>, so admins can't read other users' credentials through a backup. A full backup needs the <code>agenthive backup</code> command and cluster access. <a>Learn more</a></div></div>` : ""}
+    ${cb(false, "<b>Include saved configs</b>", "The files on the saved-configs volume (12 saved configs, 380 MiB). They can contain sign-ins and session history.")}
+    ${!noSecrets ? `<div class="callout warn" style="margin-top:12px">${ic("warn")}<div><b>This file can hold every user's credential values.</b> Anyone with the file and its passphrase can read them, you included. Making it writes an audit line.</div></div>` : ""}
+    <div class="field" style="margin-top:12px"><label>Passphrase</label><div style="display:flex;gap:8px"><input class="input pass" value="${PASS}"><button class="btn">${ic("copy", 13)} Copy</button><button class="btn">${ic("dice", 13)} Generate</button></div></div>
+    ${cb(true, "I've saved this passphrase somewhere safe")}
+    <div class="callout">${ic("lock")}<div>Without the passphrase the file can't be opened. AgentHive doesn't store it.</div></div>
+  </div><div class="f"><button class="btn">Cancel</button><button class="btn primary">${ic("down", 13)} Download backup</button></div>`;
+}
+V["02-backup-options"] = () => settingsPage(`<div class="two">${backupHalf()}${restoreHalf(false)}</div>`) + overlay(backupDialog(), 40) + `<div style="height:240px"></div>` + notes([
+  "The two options from the design, each with what it means. <b>Include secret values</b> is on by default (decision 13); <b>Include saved configs</b> is off.",
+  "The warning says plainly that the file can hold every user's credential values, which an admin can't see in AgentHive today.",
+  "The passphrase works as for agent backups (#1078, decided): generated words and digits with <b>Copy</b>, and the tick before the download. A typed passphrase is entered twice and needs no tick.",
+  "A control-plane backup is small (kilobytes to a few MiB), so there's no downtime and no estimate. With saved configs it can grow; the size is shown next to the option.",
+]);
+V["03-backup-no-secrets"] = () => settingsPage(`<div class="two">${backupHalf()}${restoreHalf(false)}</div>`) + overlay(backupDialog({ noSecrets: true }), 40) + `<div style="height:200px"></div>` + notes([
+  "The server refuses secret values in two cases, and the dialog says which one applies:",
+  "<code>backup.ui.secretValues: false</code> (shown): <i>Turned off for this install by the chart value…</i>",
+  "<code>auth.mode: none</code>: <i>Not available without sign-in: everyone who opens AgentHive is an admin, so the file could be made by anyone who reaches it. A full backup needs the <code>agenthive backup</code> command and cluster access.</i>",
+  "Either way the option stays visible but disabled, so admins learn that it exists.",
+]);
+V["04-backup-done"] = () => settingsPage(`<div class="two">${backupHalf()}${restoreHalf(false)}</div>
+  <div class="callout info" style="margin:16px 0 0">${ic("check")}<div class="grow"><b>Backup downloaded:</b> <span class="mono">${BFILE.replace("2026-12-13T1500Z", "2026-12-16T1012Z")}</span> · 214 KiB · 14 agents, 9 credentials, 6 users, 11 API keys, 3 templates, 2 webhooks. Secret values included.</div></div>
+  <div class="callout warn" style="margin:10px 0 0">${ic("warn")}<div><b>2 warnings.</b>
+    <ul class="msgs" style="margin-top:6px"><li><b>Not in the backup, unknown to AgentHive:</b> ConfigMap <code>team-notes</code>, Secret <code>old-oidc-client</code>. If AgentHive needs them, report it; otherwise they belong to someone else.</li>
+    <li><b>Broken reference:</b> agent <b>infra-review</b> refers to the credential <code>legacy-token</code>, which no longer exists.</li></ul></div></div>`) + notes([
+  "After the download, the tile shows what's in the file (the manifest's counts) and the warnings from the manifest: unknown objects in AgentHive's namespace, and broken references.",
+  "The same warnings are printed by <code>agenthive backup inspect</code>. The release test requires an empty list of unknown objects.",
+  "The message stays until the page is left; nothing about the backup is stored.",
+]);
+V["05-empty-install"] = () => settingsPage(`<div class="two">${backupHalf("Nothing to back up yet: this install has no agents, credentials or custom definitions.")}${restoreHalf(true)}</div>`) + notes([
+  "A new install, just after <code>helm install</code>: only built-ins, the first admin, and agents' namespaces that may have survived (they don't count). <b>Restore</b> is available.",
+  "<b>Back up</b> still works, but there's nothing in it; the hint says so instead of hiding the button.",
+]);
+V["06-restore-upload"] = () => settingsPage(`<div class="two">${backupHalf("Nothing to back up yet.")}${restoreHalf(true)}</div>`) + bigOverlay(`<div class="h"><h3>Restore from a backup</h3><p>Nothing changes until you confirm.</p></div><div class="b">${steps(0)}
+    <div class="drop has" style="max-width:620px">${ic("file", 20)}<div><div class="fn">${BFILE}</div><div class="hint" style="margin:2px 0 0">214 KiB · <a>Choose another file</a></div></div></div>
+    <div class="field" style="max-width:620px"><label>Passphrase</label><input class="input" type="password" value="••••••••••••••••••••••••••"></div>
+    <div class="hint" style="max-width:620px;margin-bottom:16px">The file is kept, still encrypted, for 24 hours or until the restore ends. The passphrase isn't kept.</div>
+  </div><div class="f"><button class="btn">Cancel</button><button class="btn primary">Read backup</button></div>`) + `<div style="height:80px"></div>` + notes([
+  "Steps across the top: Upload, Preview, Confirm, Restore, Report.",
+  "Unlike an agent backup, the whole file is uploaded now (it's small) and stored encrypted on the saved-configs volume (#995). The passphrase is sent in the request body and kept in memory only.",
+  "A wrong passphrase, a cut-off file or a backup from a newer AgentHive is refused here, before the preview.",
+]);
+V["07-restore-preview"] = () => settingsPage(`<div class="two">${backupHalf("Nothing to back up yet.")}${restoreHalf(true)}</div>`) + bigOverlay(`<div class="h"><h3>Restore from a backup</h3><p>${BFILE} · made 3 days ago with AgentHive v0.9.0 · from namespace <code>agenthive-system</code> · local sign-in</p></div><div class="b">${steps(1)}
+    <div class="counts"><div><b>14</b><span>agents</span></div><div><b>9</b><span>credentials</span></div><div><b>6</b><span>users</span></div><div><b>11</b><span>API keys</span></div><div><b>3</b><span>templates</span></div><div><b>2</b><span>webhooks</span></div></div>
+    <div class="sec">Agents</div>
+    <div class="agl"><div class="r"><span>Agent</span><span>Will be</span><span>Why</span></div>
+      <div class="r"><span><b>api-dev</b> <span class="muted">· alice</span></span><span><span class="pill green">connected</span></span><span class="muted">Its namespace is still running. Nothing restarts.</span></div>
+      <div class="r"><span><b>web-frontend</b> <span class="muted">· alice</span></span><span><span class="pill green">connected</span></span><span class="muted">Running; it changed after the backup, so it will be marked <b>Settings may be out of date</b>.</span></div>
+      <div class="r"><span><b>infra-review</b> <span class="muted">· bob</span></span><span><span class="pill">not deployed</span></span><span class="muted">No namespace. Restored stopped, with empty volumes until someone starts it.</span></div>
+      <div class="r"><span><b>nightly-report</b> <span class="muted">· bob · task</span></span><span><span class="pill">not deployed</span></span><span class="muted">No namespace. <b>Start</b> runs its task again.</span></div>
+      <div class="r"><span><b>docs-bot</b> <span class="muted">· vadim</span></span><span><span class="pill red">conflict</span></span><span class="muted">Namespace <code>hive-k2m9q8w1z0ab</code> exists but belongs to another agent. Stays on hold; nothing is touched.</span></div>
+      <div class="r"><span class="muted">+ 9 more</span><span class="muted">6 connected · 3 not deployed</span><span><a>Show all</a></span></div>
+    </div>
+    <div class="callout">${ic("info")}<div><b>2 agents the backup doesn't know</b> (<code>hive-p3x7…</code>, <code>hive-t9w2…</code>): created after the backup. They keep running, unmanaged, and nothing touches them.</div></div>
+    <div class="sec">Needs your choice</div>
+    <div class="card" style="padding:12px 14px"><div style="display:flex;gap:12px;align-items:center;font-size:13.5px"><span><b>Storage class <code>nfs-fast</code></b> <span class="muted">isn't on this cluster. Used by the fleet default and 4 agents that aren't deployed. Connected agents keep theirs.</span></span><select class="select" style="width:220px;margin-left:auto;flex:none"><option>Use sc-nfs-default</option></select></div></div>
+    <div class="callout warn">${ic("warn")}<div class="grow"><b>API keys revoked and users removed in the last 3 days will work again.</b> The backup has 11 API keys and 6 users from 13 Dec. ${cb(false, "<b>Leave out API keys</b>", "Every API key is left out; their owners make new ones. Agents' own keys aren't affected.")}</div></div>
+    <div class="sec">Other differences</div>
+    <ul class="msgs" style="margin-bottom:12px"><li><b>Runtime class <code>gvisor</code></b> isn't on this cluster: 2 agents that aren't deployed use it. Change it with <b>Edit</b> before starting them.</li>
+      <li><b>Namespace</b> was <code>agenthive-system</code>, now <code>agenthive</code>. Nothing to do: agents' namespaces don't depend on it.</li>
+      <li><b>Definitions from the backup</b> that decide which images run: edited <b>claude</b>, custom <b>pi-dev</b>. Check them if the file came from somewhere else.</li></ul>
+  </div><div class="f"><span class="msg">Nothing has changed yet.</span><button class="btn">Cancel</button><button class="btn primary">Continue</button></div>`) + `<div style="height:380px"></div>` + notes([
+  "Everything from the design's preview step, in order of importance: what happens to each agent, what needs a choice, then other differences.",
+  "<b>Will be:</b> connected (the namespace exists with the agent's ID), not deployed (no namespace), or conflict (the namespace belongs to something else; on hold, with the reason).",
+  "Storage classes that the cluster doesn't have need a replacement before <b>Continue</b> works. A task agent's row says that <b>Start</b> runs its task again.",
+  "<b>Leave out API keys</b> is off by default (decision 15): revoked keys come back unless the admin ticks it.",
+  "A different <code>auth.mode</code> would be listed here too: owners wouldn't match, and the admin would have to move them with <b>Change owner</b>.",
+]);
+V["08-restore-confirm"] = () => settingsPage(`<div class="two">${backupHalf("Nothing to back up yet.")}${restoreHalf(true)}</div>`) + bigOverlay(`<div class="h"><h3>Restore from a backup</h3><p>${BFILE}</p></div><div class="b">${steps(2)}
+    <div class="kv" style="max-width:760px"><span>Agents</span><span>14: 8 connected, 5 not deployed, 1 on hold</span><span>Storage class</span><span><code>nfs-fast</code> → <code>sc-nfs-default</code></span><span>API keys</span><span>Restored (11)</span><span>Secret values</span><span>In the backup</span></div>
+    <div class="callout warn" style="max-width:760px">${ic("warn")}<div><b>You'll sign in again, with a password from the backup.</b> AgentHive restarts during the restore, and this install's accounts are replaced by the ones in the file, including yours. Your password from the backup for <b>vadim</b> is the one you used before 13 Dec.</div></div>
+    <div class="callout" style="max-width:760px">${ic("info")}<div>While it runs, everyone sees a banner and changes are paused. Agents keep running. Connected agents can't reach AgentHive for a minute or two after the restart, until they get the new certificate authority.</div></div>
+  </div><div class="f"><span class="msg">Refused if anything changed since the preview.</span><button class="btn">${ic("left", 12)} Back</button><button class="btn danger">${ic("restore", 13)} Restore</button></div>`) + `<div style="height:160px"></div>` + notes([
+  "A summary of the choices, then what the admin must know before confirming: the sign-in with a password from the backup (design step 5), the banner, and the short certificate gap for connected agents (#995 measures it).",
+  "No passphrase here (decided): it was checked on upload, and the preview already showed what will happen. <b>Restore</b> starts right away.",
+  "Under OIDC the sign-in callout says <i>You'll sign in again through your identity provider.</i>",
+]);
+const runningBanner = `<div class="banner info">${ic("restore")}<span class="grow"><b>AgentHive is being restored from a backup.</b> Changes are paused until it's done. Agents keep running.</span><span class="mono" style="font-size:12px">writing objects · 142 of 180</span></div>`;
+const incompleteBanner = `<div class="banner err">${ic("warn")}<span class="grow"><b>The restore is incomplete.</b> Changes stay paused until an admin finishes it. Agents keep running.</span><a>Open Settings</a></div>`;
+V["09-restore-running"] = () => `<div class="ph"><div><h2>Agents</h2><p>Your coding agents. Open one for its terminal, browser and tasks.</p></div><div class="acts"><button class="btn primary" disabled title="Paused while AgentHive is being restored">${ic("plus")} New instance</button></div></div>
+  <table class="tbl"><thead><tr><th>Name</th><th>Agent</th><th>Phase</th><th></th></tr></thead><tbody>
+    <tr><td><div class="nm">api-dev</div></td><td>Claude Code</td><td><span class="badge b-run">Running</span></td><td><div class="acts"><button class="btn sm" disabled>${ic("stop", 12)} Stop</button><button class="btn sm" disabled>${ic("edit", 12)}</button></div></td></tr>
+    <tr><td><div class="nm">web-frontend</div></td><td>opencode</td><td><span class="badge b-run">Running</span></td><td><div class="acts"><button class="btn sm" disabled>${ic("stop", 12)} Stop</button><button class="btn sm" disabled>${ic("edit", 12)}</button></div></td></tr>
+  </tbody></table>` + notes([
+  "A banner at the top of every page, for every user, while a restore runs. Shown here to <b>alice</b>, a user. It shows the step, without details only admins should see.",
+  "Buttons that would change something are disabled with <i>Paused while AgentHive is being restored</i>; the server answers <code>503</code> anyway (#994). Terminals, browsers and tasks already running keep working.",
+  "During the restart the page shows the sign-in page with the same banner; afterwards users sign in with the restored accounts.",
+]);
+V["10-restore-report"] = () => settingsPage(`<div class="card" style="margin:0"><h4>${ic("check")} Restore finished · 16 Dec 2026, 10:31</h4>${steps(5).replace('class="dstep"', 'class="dstep" style="margin:4px 0 14px"')}
+    <table class="vt"><thead><tr><th>Kind</th><th>Restored</th><th>Skipped</th><th>Failed</th></tr></thead><tbody>
+      <tr><td>Settings, definitions, templates, presets, skills</td><td>27</td><td>0</td><td>0</td></tr>
+      <tr><td>Credentials</td><td>9</td><td>0</td><td>0</td></tr>
+      <tr><td>Users and API keys</td><td>17</td><td>0</td><td>0</td></tr>
+      <tr><td>Webhooks</td><td>2</td><td>0</td><td>0</td></tr>
+      <tr><td>Agents</td><td>13 <span class="sub">(8 connected, 5 not deployed)</span></td><td>0</td><td>0</td></tr></tbody></table>
+    <div class="sec">Needs attention</div>
+    <ul class="msgs" style="margin-bottom:12px"><li><b>docs-bot</b> is on hold: its namespace belongs to another agent. <a>Open</a></li>
+      <li><b>web-frontend</b> changed after the backup: <b>Settings may be out of date</b>. Its owner should check them before the next edit.</li>
+      <li><b>5 agents are not deployed.</b> Their owners or an admin can start them. <a>Show them</a></li>
+      <li>Connected agents couldn't reach AgentHive for 74 seconds after the restart, until they had the new certificate authority.</li></ul>
+    <div style="display:flex;gap:10px"><button class="btn">${ic("copy", 13)} Copy report</button><button class="btn">Dismiss report</button></div></div>`) + notes([
+  "The report stays on the tile until an admin dismisses it (design step 7). It has names and reasons only, never values.",
+  "Each line that needs someone links to it: the agent on hold, the agents that aren't deployed (the Agents table filtered to them, screen 12).",
+  "The certificate gap is measured, not guessed: the time from the restart until every connected namespace had the new CA.",
+]);
+V["11-restore-incomplete"] = () => settingsPage(`<div class="card" style="margin:0"><h4 style="color:hsl(0 84% 75%)">${ic("warn")} The restore is incomplete</h4>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">177 of 180 objects were written; 3 failed. Agents can't be harmed: their records are on hold until the restore finishes.</p>
+    <table class="vt"><thead><tr><th>Object</th><th>Reason</th></tr></thead><tbody>
+      <tr><td>AgentTemplate <b>go-fixer</b></td><td class="muted">It refers to the definition <code>codex-old</code>, which failed to restore.</td></tr>
+      <tr><td>AgentDefinition <b>codex-old</b></td><td class="muted">Rejected by the cluster: field <code>spec.image</code> is required.</td></tr>
+      <tr><td>Credential <b>harbor-push</b></td><td class="muted">The cluster refused the Secret: exceeded quota <code>agenthive-secrets</code>.</td></tr></tbody></table>
+    <p class="muted" style="font-size:13px">Fix the cause, then finish with the same file. Objects already written are skipped.</p>
+    <div style="display:flex;gap:10px;align-items:flex-end"><div class="field" style="margin:0;width:320px"><label>Passphrase</label><input class="input" type="password" placeholder="The backup's passphrase"></div><button class="btn primary">${ic("restore", 13)} Finish the restore</button><span class="hint" style="margin:0 0 8px">The uploaded file is kept until 17 Dec, 10:12.</span></div></div>`) + notes([
+  "After a failure the install stays blocked across restarts (design: \"After a failure\"), and the banner turns red for everyone.",
+  "Each failed object has its reason from the cluster. <b>Finish the restore</b> runs the same restore again with the uploaded file; objects that match are skipped.",
+  "If the upload has expired (24 hours), the button becomes <b>Upload the file again</b>.",
+]);
+V["12-agents-not-deployed"] = () => `<div class="ph"><div><h2>Agents</h2><p>Every user's agents, with the owner under each name.</p></div><div class="acts"><button class="btn primary">${ic("plus")} New instance</button></div></div>
+  <div class="filt" style="justify-content:flex-end;gap:16px;font-size:12px;color:hsl(var(--mfg))"><span class="fcb"><i></i>Show finished tasks</span><span class="fcb"><i></i>Running</span><span class="fcb on"><i>✓</i>Not deployed <span style="opacity:.7">(5)</span> ${NEW}</span><span class="seg2"><b>Table</b><span>Hive</span></span></div>
+  <table class="tbl"><thead><tr><th>Name</th><th>Agent</th><th>Phase</th><th></th></tr></thead><tbody>
+    <tr><td><div class="nm">infra-review</div><div class="sub">bob · restored from a backup</div></td><td>Codex CLI <span class="pill">persistent</span></td><td><span class="badge b-nd">Not deployed</span></td><td><div class="acts"><button class="btn sm">${ic("play", 12)} Start</button><button class="btn sm">${ic("edit", 12)}</button><button class="btn sm">${ic("dots")}</button></div></td></tr>
+    <tr><td><div class="nm">nightly-report</div><div class="sub">bob · restored from a backup</div></td><td>Claude Code <span class="pill sky">task</span></td><td><span class="badge b-nd">Not deployed</span></td><td><div class="acts"><button class="btn sm">${ic("play", 12)} Start</button><button class="btn sm">${ic("edit", 12)}</button><button class="btn sm">${ic("dots")}</button></div></td></tr>
+    <tr><td><div class="nm">gpu-trainer</div><div class="sub">alice · restored from a backup</div></td><td>opencode <span class="pill">persistent</span></td><td><span class="badge b-nd">Not deployed</span> <span class="pill amber" title="The runtime class gvisor isn't on this cluster">${ic("warn", 10)} runtime class</span></td><td><div class="acts"><button class="btn sm" disabled title="Runtime class gvisor isn't on this cluster. Change it with Edit first.">${ic("play", 12)} Start</button><button class="btn sm">${ic("edit", 12)}</button><button class="btn sm">${ic("dots")}</button></div></td></tr>
+  </tbody></table>
+  <div class="sec" style="margin-top:20px">Other states after a restore</div>
+  <table class="tbl"><tbody>
+    <tr><td><div class="nm">web-frontend</div><div class="sub">alice</div></td><td>opencode</td><td><span class="badge b-run">Running</span> <span class="pill amber" title="Edited after the backup was made. The next edit applies the restored settings: check them first.">Settings may be out of date</span></td><td><div class="acts"><button class="btn sm">${ic("edit", 12)}</button></div></td></tr>
+    <tr><td><div class="nm">docs-bot</div><div class="sub">vadim</div></td><td>Claude Code</td><td><span class="badge b-amber">On hold</span> <span class="muted" style="font-size:12.5px">namespace belongs to another agent</span></td><td><div class="acts"><button class="btn sm">${ic("dots")}</button></div></td></tr>
+  </tbody></table>` + notes([
+  "A new phase, <b>Not deployed</b> (dashed grey), and a <b>Not deployed</b> checkbox next to the existing <b>Show finished tasks</b> and <b>Running</b> ones (decided), with the count. It shows only when there's at least one such agent. The owner sees their own; admins see all, with the owner.",
+  "<b>Start</b> runs the normal create: a new namespace, empty volumes, repositories cloned again, new passwords. With #703 it also offers to fill the volumes from a file (#1078 screen 12).",
+  "<b>Edit</b> saves without applying, for example to fix a runtime class before starting (<code>gpu-trainer</code>: Start is disabled with the reason). <b>Delete</b> removes only the record.",
+  "<b>Settings may be out of date</b> marks a connected agent that was changed after the backup, with the explanation on hover. It goes away after the next edit.",
+  "<b>On hold</b> is an agent whose namespace exists but belongs to something else. Only <b>Delete</b> is offered; the reason is on its Status tab.",
+]);
+V["13-start-task-agent"] = () => `<div class="ph"><div><h2>Agents</h2><p>Your coding agents.</p></div></div>
+  <table class="tbl"><thead><tr><th>Name</th><th>Agent</th><th>Phase</th><th></th></tr></thead><tbody>
+    <tr class="hl"><td><div class="nm">nightly-report</div><div class="sub">restored from a backup</div></td><td>Claude Code <span class="pill sky">task</span></td><td><span class="badge b-nd">Not deployed</span></td><td><div class="acts"><button class="btn sm">${ic("play", 12)} Start</button></div></td></tr>
+  </tbody></table>` + overlay(`<div class="h"><h3>Start nightly-report?</h3><p>nightly-report was restored from an AgentHive backup without its volumes.</p></div><div class="b">
+    <div class="callout warn">${ic("warn")}<div><b>Starting runs its task again</b>, from the beginning, with a new, empty workspace: <i>"Summarise yesterday's merged pull requests and post the report."</i> The output of the earlier run isn't in the backup.</div></div>
+    <ul class="msgs" style="margin-bottom:14px"><li>Repository <b>agenthive</b> is cloned again.</li><li>New passwords and a new AgentHive key.</li></ul>
+  </div><div class="f"><button class="btn">Cancel</button><button class="btn primary">${ic("play", 13)} Run the task again</button></div>`, 150) + `<div style="height:260px"></div>` + notes([
+  "#996's check: for a task agent, <b>Start</b> says that the task runs again, quotes its instructions, and the button says <b>Run the task again</b>.",
+  "For a persistent agent the same dialog says <i>Starts with empty volumes</i> and the button is <b>Start</b>. With #703, a second choice fills the volumes from a backup file (#1078 screen 12).",
+  "Owners who aren't admins can start their own agents (decision 16). <b>alice</b> is shown here.",
+]);
+V["14-needs-a-value"] = () => `<div class="ph"><div><h2>Credentials</h2><p>SSH keys, environment secrets, files and registry logins that agents can attach. Values are write-only.</p></div></div>
+  <div class="callout warn">${ic("warn")}<div class="grow"><b>2 of your credentials need a value.</b> They were restored from a backup without secret values. Agents that are running keep working with their copies, but they can't be edited, updated or started until you enter the values.</div></div>
+  <table class="tbl"><thead><tr><th>Name</th><th>Kind</th><th>Used by</th><th></th></tr></thead><tbody>
+    <tr><td><div class="nm">${ic("key")} github-deploy</div></td><td>SSH</td><td style="font-size:13px">2 agents</td><td><div class="acts"><span class="pill amber">Needs a value</span><button class="btn sm primary">Enter value…</button></div></td></tr>
+    <tr><td><div class="nm">${ic("key")} llm-key</div></td><td>Env</td><td style="font-size:13px">api-dev</td><td><div class="acts"><span class="pill amber">Needs a value</span><button class="btn sm primary">Enter value…</button></div></td></tr>
+    <tr><td><div class="nm">${ic("key")} npm-token</div></td><td>Env</td><td style="font-size:13px">—</td><td><div class="acts"><button class="btn sm">${ic("edit", 12)} Edit</button></div></td></tr>
+  </tbody></table>
+  <div class="card" style="margin-top:22px;max-width:620px"><h4>Edit api-dev <span class="muted" style="font-weight:400">(what the edit dialog shows)</span></h4>
+    <div class="callout err" style="margin:0">${ic("warn")}<div><b>api-dev can't be edited right now.</b> Its credential <b>llm-key</b> needs a value; saving would replace the working key in the agent with an empty one. <a>Enter the value</a></div></div></div>` + notes([
+  "After a restore without secret values (or a webhook without its secret), each credential shows <b>Needs a value</b> and an <b>Enter value…</b> button, to its owner and to admins.",
+  "Running agents keep their copies, so nothing breaks; edits, updates and starts of agents that use such a credential are refused with the reason (#994), and the edit dialog says so before the user changes anything.",
+  "A webhook without its secret shows the same pill on the Webhooks page and refuses deliveries until a new secret is set.",
+]);
+
+// ------------------------------------------------------------------ render
+function render() {
+  document.getElementById("screenSel").innerHTML = SCREENS.map(([k, l]) => `<option value="${k}" ${k === S.screen ? "selected" : ""}>${k.slice(0, 2)} · ${l}</option>`).join("");
+  const [, , , banner] = cur();
+  document.getElementById("bannerSlot").innerHTML = banner === "running" ? runningBanner : banner === "incomplete" ? incompleteBanner : "";
+  const page = S.screen === "14-needs-a-value" ? "credentials" : ["09-restore-running", "12-agents-not-deployed", "13-start-task-agent"].includes(S.screen) ? "agents" : "settings";
+  renderSide(page);
+  document.getElementById("main").innerHTML = (V[S.screen] || V["01-settings-tile"])();
+  try { history.replaceState(null, "", "?s=" + S.screen); } catch (e) { /* sandboxed viewers */ }
+}
+render();
+</script>
+</body>
+</html>
