@@ -309,9 +309,8 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 					return nil, fmt.Errorf("inherited agent mount references missing volume %q", m.Name)
 				}
 			}
-			for _, e := range ide.Env {
-				if e.Name == "PASSWORD" { /* IDE value is last and wins */
-				}
+			if add.AgentServiceAccountToken && !seen[saTokenVolumeName+"\x00"+saTokenMountPath] {
+				ide.VolumeMounts = append(ide.VolumeMounts, corev1.VolumeMount{Name: saTokenVolumeName, MountPath: saTokenMountPath, ReadOnly: true})
 			}
 		}
 		// Sidecars and init containers may only mount workspace or their own volumes.
