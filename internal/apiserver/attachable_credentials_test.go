@@ -71,6 +71,9 @@ func TestAttachableCredentialListMatchesAttachAuthorization(t *testing.T) {
 	if w, rows := call(alice, "?attachable=true"); w.Code != http.StatusOK || len(rows) != 2 || !ids(rows)[shared] || !ids(rows)[foreign] {
 		t.Fatalf("user attachable list = %d %v (%s)", w.Code, ids(rows), w.Body.String())
 	}
+	if w, rows := call(alice, ""); w.Code != http.StatusOK || len(rows) != 2 || !ids(rows)[shared] || !ids(rows)[foreign] {
+		t.Fatalf("plain user list changed = %d %v (%s)", w.Code, ids(rows), w.Body.String())
+	}
 	instanceKey := withIdentity(actor.With(context.Background(), "local:alice"), Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance"}, "admin")
 	if w, rows := call(instanceKey, "?attachable=true"); w.Code != http.StatusOK || len(rows) != 2 || !ids(rows)[shared] || !ids(rows)[foreign] {
 		t.Fatalf("instance API key attachable list = %d %v (%s)", w.Code, ids(rows), w.Body.String())
