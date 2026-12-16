@@ -278,6 +278,144 @@ manage the chart's RBAC yourself, add it, or the presets are not created.
 
 ## Back up
 
+### Encrypted control-plane backup
+
+The `agenthive backup` command writes an encrypted archive of AgentHive's
+configuration. Keep a passphrase of at least 16 characters in a file that
+only the backup process can read; AgentHive never stores the passphrase.
+Pass the file path with `--passphrase-file`, and store the completed archive
+separately from the passphrase:
+
+```sh
+agenthive backup --passphrase-file /run/secrets/backup-passphrase \
+  --output /work/agenthive-backup.age
+agenthive backup inspect --passphrase-file /run/secrets/backup-passphrase \
+  /work/agenthive-backup.age
+```
+
+Secret values are left out unless `--include-secret-values` is set. The
+`inspect` command reads the complete archive and prints its manifest and
+per-kind counts; it never prints object contents or Secret data. See the
+[security reference](../reference/security.md#control-plane-backups) before
+including Secret values.
+
+For a schedule, the chart can create the dedicated, namespace-scoped reader
+with `backup.serviceAccount.create: true`. This CronJob uses an init container
+to make the archive, then a separate container to upload the encrypted file.
+The passphrase and a projected Kubernetes service account token are mounted
+only in the init container. The copy container sees only the encrypted file.
+Replace the example images and destination with versions and storage that you
+operate.
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: agenthive-backup
+  namespace: agenthive
+spec:
+  schedule: "17 2 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: agenthive-backup
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            fsGroup: 1000
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app: agenthive
+          initContainers:
+            - name: backup
+              image: ghcr.io/vadimzharov/agenthive:<version>
+              command: ["/app/agenthive"]
+              args:
+                - backup
+                - --passphrase-file
+                - /run/backup-passphrase/passphrase
+                - --namespace
+                - agenthive
+                - --include-secret-values
+                - --include-saved-configs
+                - --saved-configs-dir
+                - /var/lib/agenthive/saved-configs
+                - --output
+                - /work/agenthive-backup.age
+              volumeMounts:
+                - name: archive
+                  mountPath: /work
+                - name: passphrase
+                  mountPath: /run/backup-passphrase
+                  readOnly: true
+                - name: kube-api
+                  mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                  readOnly: true
+                - name: saved-configs
+                  mountPath: /var/lib/agenthive/saved-configs
+                  readOnly: true
+          containers:
+            - name: copy
+              image: curlimages/curl:<version>
+              command: ["sh", "-ec"]
+              args:
+                - >-
+                  curl --fail --show-error --upload-file
+                  /work/agenthive-backup.age
+                  "$BACKUP_DESTINATION/agenthive-$(date -u +%Y%m%dT%H%M%SZ).age"
+              env:
+                - name: BACKUP_DESTINATION
+                  value: https://backup.example.com/agenthive
+              volumeMounts:
+                - name: archive
+                  mountPath: /work
+                  readOnly: true
+          volumes:
+            - name: archive
+              emptyDir: {}
+            - name: passphrase
+              secret:
+                secretName: agenthive-backup-passphrase
+                defaultMode: 0440
+                items:
+                  - key: passphrase
+                    path: passphrase
+            - name: kube-api
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      path: token
+                      expirationSeconds: 3600
+                  - configMap:
+                      name: kube-root-ca.crt
+                      items:
+                        - key: ca.crt
+                          path: ca.crt
+                  - downwardAPI:
+                      items:
+                        - path: namespace
+                          fieldRef:
+                            fieldPath: metadata.namespace
+            - name: saved-configs
+              persistentVolumeClaim:
+                claimName: agenthive-saved-configs
+```
+
+The saved-configs volume is ReadWriteOnce, so the required pod affinity places
+the Job on the node running AgentHive. The Kubernetes scheduler also honors
+the volume's own node constraints. Configure the copy container's destination
+credentials through its own identity; do not mount the passphrase or the
+Kubernetes API token into it. Remove `--include-secret-values` if the backup
+does not need those values.
+
 ### AgentInstance records {#agentinstance-backup}
 
 `kubectl get agi -A -o yaml > agi-backup.yaml` saves every agent's record:
