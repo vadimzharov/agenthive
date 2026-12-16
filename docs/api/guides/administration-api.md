@@ -87,6 +87,13 @@ conflict response identifies its uses in `usedBySettings`. Regular users
 cannot set a pull credential on an agent definition or per-agent image
 settings; invalid or unauthorized references return `400`.
 
+`GET /api/credentials?attachable=true` returns credentials the caller can
+attach to an agent. Admins see their own, shared, and unowned credentials;
+regular users see the same credentials as the regular list. This option
+cannot be combined with `pullCandidates=true` (the API returns `400`). Without
+`attachable=true`, admins continue to receive the full credential list for
+the Credentials page.
+
 ## Instance defaults
 
 Agent defaults set the image and resources new instances use. An instance

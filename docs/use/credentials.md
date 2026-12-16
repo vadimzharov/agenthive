@@ -112,6 +112,9 @@ A credential that's no longer shared stays attached and doesn't block
 saving; remove it to detach it. The running agent keeps working meanwhile.
 When an admin edits another user's agent, that user's personal credentials
 are recognized as available on their own agent and don't show this note.
+Those credentials stay in that agent's pickers so they can be re-added before
+saving, but they aren't offered when creating another agent. Other users'
+personal credentials don't appear in the admin's pickers.
 See
 [Missing credentials and skills](create-edit-agent.md#missing-credentials-and-skills).
 
