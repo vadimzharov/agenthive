@@ -23,6 +23,7 @@ another `kind`.
 - [The file](#the-file)
 - [Making a backup](#making-a-backup)
 - [Restoring](#restoring)
+- [Moving the data](#moving-the-data)
 - [Agents restored from a control-plane backup](#agents-restored-from-a-control-plane-backup)
 - [API](#api)
 - [UI](#ui)
@@ -81,6 +82,13 @@ Non-goals for now:
    uploads and downloads aren't cut off by AgentHive itself. Ingress
    controllers usually limit both: ingress-nginx allows a 1 MiB body and a
    60-second read by default.
+6. **The network between an agent's namespace and AgentHive.** Every agent
+   namespace has AgentHive's CA in the `agenthive-ca` ConfigMap, and the
+   tools image has `curl`. In-cluster HTTPS (port 8443) is on by default
+   (`tls.internal.enabled`). When egress rules are on, an agent namespace
+   denies all egress except what AgentHive allows. When AgentHive's own
+   network policy is on (`auth.networkPolicy`), port 8443 accepts only
+   namespaces with AgentHive access or the docs skill.
 
 ## Decisions
 
@@ -98,6 +106,7 @@ Non-goals for now:
 | 10 | Saved configs | **Stay a separate feature.** No migration. |
 | 11 | Children and parents | A child is backed up like any agent and restored **without** its parent link. A parent's file doesn't include its children. |
 | 12 | Agent's own key, passwords, URLs | **Not in the file.** A new agent gets new ones. A rollback keeps the agent's current ones. |
+| 13 | How the data moves | **A direct connection** *(maintainer)*: the helper pod streams to and from AgentHive's in-cluster HTTPS port with a one-time token. The Kubernetes API (`exec`) is only the fallback. See [Moving the data](#moving-the-data). |
 
 ## What a backup contains
 
@@ -174,10 +183,10 @@ api-dev-2026-12-16T1500Z.agent.tar.gz.age
    accepts.
 3. **Copy.** A helper pod in the agent's namespace mounts the chosen
    volumes read-only and runs `tar` over them, as uid 1000 with the agent's
-   `fsGroup`, like the saved-config restore pod. AgentHive reads the stream
-   through the Kubernetes API, adds the manifest and the record in front,
-   compresses, encrypts and sends it to the browser. Nothing is written to
-   AgentHive's disk.
+   `fsGroup`, like the saved-config restore pod. It sends the stream
+   straight to AgentHive ([Moving the data](#moving-the-data)). AgentHive
+   adds the manifest and the record in front, compresses, encrypts and sends
+   it to the browser. Nothing is written to AgentHive's disk.
 4. **Start.** When the stream ends, fails, or the browser goes away,
    AgentHive deletes the helper pod and starts the agent again, if it was
    running before. The agent's status shows **Backing up** for the whole
@@ -195,7 +204,7 @@ for a complete one. `age` also refuses to decrypt a cut-off file.
 
 **Limits.** One backup or restore per agent at a time, and at most two
 copies across the fleet at once. The others get `409` or `429` with the
-reason. The limit protects the Kubernetes API, which carries the data.
+reason. The limit bounds the load on AgentHive and on the cluster's network.
 
 ## Restoring
 
@@ -218,9 +227,10 @@ Both kinds of restore have the same three steps.
 2. **Confirm.** The browser uploads the whole file, with the passphrase and
    the choices from the preview, and the checksum of the preview. If the
    agent changed since the preview, the restore is refused with `409`.
-3. **Fill the volumes.** AgentHive decrypts the upload as it arrives and
-   writes each volume through a helper pod, through the Kubernetes API.
-   Nothing is written to AgentHive's disk.
+3. **Fill the volumes.** AgentHive decrypts the upload as it arrives. A
+   helper pod with the new volumes fetches one volume at a time from
+   AgentHive, in the order of the file, and unpacks it ([Moving the
+   data](#moving-the-data)). Nothing is written to AgentHive's disk.
 
 **Checking each entry.** AgentHive checks every tar entry before it goes to
 the helper pod: names relative and without `..`, only files, directories,
@@ -261,6 +271,40 @@ uploader can do from that agent's terminal anyway.
 - The code-server data claim needs the same override as the three roles
   (fact 1). The restore phase adds it.
 - Volumes left out of the file keep their current data.
+
+## Moving the data
+
+The helper pod and AgentHive are in different namespaces, so the volumes'
+contents have to cross the network. **By default they go over a direct
+connection** *(maintainer)*, not through the Kubernetes API: a 20 GiB copy
+through the API server would load the cluster's control plane, which on a
+small cluster is one machine, and would likely be slow.
+
+- **The helper pod always connects to AgentHive**, never the other way, on
+  AgentHive's in-cluster HTTPS port, and checks it with the CA that is
+  already in its namespace. A backup is one `tar -c … | curl -T -` upload to
+  AgentHive. A restore is one `curl … | tar -x` download per volume.
+- **A one-time token** for each transfer: 256 random bits, in a Kubernetes
+  Secret that AgentHive creates next to the helper pod and mounts into it.
+  It's valid for that one transfer only, and stops working when the
+  transfer ends or when AgentHive switches to the fallback. AgentHive
+  compares it in constant time and never logs it.
+- **Its own routes**, served only on the in-cluster HTTPS port, not on the
+  public one: `PUT /internal/transfers/{id}` for a backup and
+  `GET /internal/transfers/{id}/volumes/{role}` for a restore. They accept
+  only the token, never a sign-in or an API key. The route-inventory tests
+  list them as internal.
+- **Network rules for the time of the transfer.** The helper pod carries the
+  label `agenthive.io/transfer: "true"`. AgentHive adds an egress rule in
+  the agent's namespace that lets only those pods reach AgentHive on its
+  in-cluster port, and removes it with the pod. The chart's network policy
+  for AgentHive accepts the same pods from agent namespaces on that port.
+  With Cilium, the same rule goes into the Cilium policy.
+- **The fallback is the Kubernetes API** (`exec`, as saved configs do
+  today). It's used when in-cluster HTTPS is turned off, or when the helper
+  pod hasn't connected within 30 seconds, for example because a network
+  plugin or an admin's own policy blocks it. AgentHive says which path it
+  used in the agent's status and the log, and why.
 
 ## Agents restored from a control-plane backup
 
@@ -314,6 +358,7 @@ Mockups first, in `docs/design/703/`, agreed before the UI work.
 | An admin | Back up and restore any agent, and read its volumes through the file | Do it without an audit line |
 | An agent's own key | Nothing here | Back up or restore any agent, its own included |
 | Someone with a crafted file | Write into the volumes of the agent it's restored to | Write outside them, or use more memory than allowed |
+| A pod in an agent's namespace | Nothing without the transfer's token | Reach the transfer routes (the network rule admits only helper pods), or use a token for another transfer or after it ends |
 
 - **An admin can read every agent's volumes through a backup.** Admins can
   already open every agent's terminal, so this doesn't add access, but the
@@ -329,11 +374,10 @@ Mockups first, in `docs/design/703/`, agreed before the UI work.
 
 ## Limits and risks
 
-- **The data passes through the Kubernetes API** (`exec`), like saved
-  configs. That's simple and needs no network policy change, but a 20 GiB
-  copy puts load on the API server and may be slow. Phase 1 measures it on
-  the test cluster. If it's too slow, the helper pod sends the stream to
-  AgentHive's in-cluster HTTPS port instead.
+- **The direct connection needs network rules** in the agent's namespace
+  and for AgentHive. A network plugin that ignores the rule, or an admin's
+  own deny policy, makes the transfer fall back to the slower Kubernetes
+  API. The install docs say which traffic to allow.
 - **Ingress limits.** Admins have to raise the body size and timeouts for
   AgentHive's hostname (for ingress-nginx, `proxy-body-size: "0"` and
   `proxy-read-timeout`/`proxy-send-timeout`). The install docs say so, and
@@ -348,7 +392,8 @@ Mockups first, in `docs/design/703/`, agreed before the UI work.
 
 Each phase has a child issue of #703:
 
-1. **Backup** (#1076): the helper pod, stop and start, the stream and the file, the
+1. **Backup** (#1076): the helper pod, the direct connection with its token,
+   network rules and fallback, stop and start, the stream and the file, the
    two backup routes, audit. It shares the archive and `age` code with #993:
    whichever lands first creates it in `internal/backup`.
 2. **Restore** (#1077): preview, new agent, rollback with new PVCs and the switch,
@@ -383,7 +428,12 @@ On the test cluster, and a second install for the move:
 7. **Crafted file:** entries with `..`, absolute paths and links out of the
    volume are refused.
 8. **Size:** back up and restore a 10 GiB workspace at the default memory
-   limit, and write down the throughput.
+   limit, over the direct connection and over the fallback, and write down
+   the throughput of both.
+9. **Network rules:** with egress rules and AgentHive's network policy on,
+   the direct connection works; another pod in the agent's namespace can't
+   reach the transfer routes, and an old token is refused. With in-cluster
+   HTTPS off, the fallback is used and the status says so.
 
 ## Later ideas
 
@@ -404,6 +454,13 @@ On the test cluster, and a second install for the move:
   and no downtime tied to the download, but a volume is lost with the
   control-plane namespace, and S3 is a new client and credentials to
   manage. Later *(maintainer)*.
+- **The Kubernetes API (`exec`) as the default path**, as saved configs do.
+  No network rules and no token, but every byte passes through the API
+  server. Kept only as the fallback *(maintainer)*.
+- **AgentHive connecting to the helper pod.** Needs an ingress rule and a
+  listening port in the agent's namespace. Connecting out from the helper
+  pod works with the egress rule alone and reuses the CA that's already
+  there.
 - **Copying a running agent** through `exec` in its container, like saved
   configs. No downtime, but the copy can be inconsistent, and volumes that
   aren't mounted in the agent's container (code-server data) are missed.
