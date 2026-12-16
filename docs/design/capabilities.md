@@ -235,6 +235,7 @@ spec:
   # --- settings (see "Settings schema")
   settings:                      # per instance, set in the Create/Edit dialog
     - { key: storage, type: quantity, default: 5Gi, label: Storage }
+    - { key: ide, type: surface, label: IDE web UI, defaultExternal: true }
   fleetSettings:                 # fleet-wide, set on the Harness page
     - { key: image, type: image, default: "docker.io/library/postgres:17" }
 
@@ -300,6 +301,12 @@ spec:
   # --- reserved, not implemented in #191
   backend: null                  # one shared Deployment per cluster (Telegram #189, shared memory #249)
 ```
+
+`defaultExternal` is an optional setting field for `surface` settings. When
+true, adding that capability preselects its external URL if a default domain
+is configured. Omitted or false keeps the surface unchecked. It has no effect
+on non-surface settings; definitions that set it on another type are invalid.
+The built-in code-server IDE opts in, while Web share stays off.
 
 ### Templating
 

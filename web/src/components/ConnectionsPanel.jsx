@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ExternalLink, KeyRound, Check, Copy, Plug, PlugZap } from "lucide-react";
 import { Button } from "./ui/button";
@@ -7,9 +7,23 @@ import { passwordFor } from "../lib/surfaceAuth.js";
 import { api } from "../lib/api.js";
 import { cn } from "../lib/utils.js";
 
+let capabilityCatalogPromise;
+let capabilityCatalogCache;
+function loadCapabilityCatalog() {
+  if (capabilityCatalogCache) return Promise.resolve(capabilityCatalogCache);
+  if (!capabilityCatalogPromise) {
+    capabilityCatalogPromise = api.getCapabilities()
+      .then((list) => { capabilityCatalogCache = list || []; return capabilityCatalogCache; })
+      .catch(() => { capabilityCatalogPromise = null; return []; });
+  }
+  return capabilityCatalogPromise;
+}
+
 export function ConnectionsButton({ inst }) {
+  const [catalog, setCatalog] = useState([]);
+  useEffect(() => { loadCapabilityCatalog().then(setCatalog); }, []);
   const items = connectionItems(inst);
-  const disabled = connectionsDisabledReason(inst);
+  const disabled = connectionsDisabledReason(inst, catalog);
   if (disabled) {
     return (
       <Button

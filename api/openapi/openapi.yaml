@@ -7383,6 +7383,9 @@ components:
         hostSuffix:
           type: string
           description: Hostname suffix for host-type settings.
+        defaultExternal:
+          type: boolean
+          description: For surface settings, preselect external exposure when the capability is added.
         hostAdminOnly:
           type: boolean
           description: Whether only admins can set the host value.
@@ -7646,6 +7649,9 @@ components:
         credentialType: {type: string}
         password: {type: boolean}
         hostSuffix: {type: string}
+        defaultExternal:
+          type: boolean
+          description: For surface settings, preselect external exposure when the capability is added.
         hostAdminOnly: {type: boolean}
         ui: {$ref: "#/components/schemas/UISpec"}
       required: [key, type]
@@ -9179,6 +9185,9 @@ components:
             [Provisioning, Running, Degraded, Deleting, Updating,
              Stopping, Stopped, Starting, Unknown, Succeeded, Failed]
           description: Coarse lifecycle state.
+        agentReady:
+          type: boolean
+          description: Whether the agent's own pod is ready for interactive tabs, independent of capability workload health.
         message:
           type: string
           description: Human-readable status message.
@@ -9329,6 +9338,7 @@ components:
       required:
         - spec
         - phase
+        - agentReady
         - podSecurityLevel
         - restartPending
         - restarting
@@ -12212,6 +12222,7 @@ components:
           createdAt: "2026-01-02T03:04:05Z"
           updatedAt: "2026-01-02T03:04:05Z"
         phase: Running
+        agentReady: true
         podSecurityLevel: restricted
         restartPending: false
         restarting: false
@@ -12242,6 +12253,7 @@ components:
           createdAt: "2026-01-02T03:04:05Z"
           updatedAt: "2026-01-02T03:04:05Z"
         phase: Running
+        agentReady: true
         podSecurityLevel: restricted
         restartPending: false
         restarting: false

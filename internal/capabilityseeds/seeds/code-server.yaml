@@ -30,6 +30,7 @@ spec:
       type: surface
       label: "IDE web UI"
       password: true
+      defaultExternal: true
       hostSuffix: code
   fleetSettings:
     - key: image

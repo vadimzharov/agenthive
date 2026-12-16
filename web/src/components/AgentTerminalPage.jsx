@@ -6,6 +6,7 @@ import { validateOpenUrl } from "../lib/openUrl";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { readTerminalSession, rememberTerminalSession, resolveTerminalSession } from "../lib/terminalSessionState";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
+import { agentReadyState } from "../lib/agentReady.js";
 
 // Embeds an instance's own ttyd terminal directly in the dashboard,
 // reverse-proxied by AgentHive's backend (see internal/apiserver/
@@ -166,7 +167,8 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
   const def = cachedDefinition(instance.spec.agentType);
   const alwaysHasTerminal = def?.interactive?.terminal === true && def?.interactive?.web !== true;
   const hasTerminal = alwaysHasTerminal || instance.spec.capabilities?.terminal != null;
-  const isRunning = instance.phase === "Running";
+  const readiness = agentReadyState(instance);
+  const isRunning = readiness.ready;
 
   if (!hasTerminal) {
     return (
@@ -195,8 +197,7 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
     return (
       <div className="max-w-xl mx-auto px-8 py-8">
         <p className="text-sm text-muted-foreground">
-          Not ready yet (phase: {instance.phase}
-          {instance.message ? ` -- ${instance.message}` : ""}). The terminal will load once the pod is running.
+          {readiness.message}
         </p>
       </div>
     );

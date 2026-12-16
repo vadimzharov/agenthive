@@ -45,6 +45,31 @@ func TestSeedCreatesMissing(t *testing.T) {
 	}
 }
 
+func TestBuiltInSurfaceExposureDefaults(t *testing.T) {
+	want := map[string]bool{"code-server": true, "web-share": false}
+	for _, seed := range Seeds() {
+		if _, ok := want[seed.ID]; !ok {
+			continue
+		}
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatalf("parse %s seed: %v", seed.ID, err)
+		}
+		found := false
+		for _, setting := range cap.Spec.Settings {
+			if setting.Type == "surface" {
+				found = true
+				if setting.DefaultExternal != want[seed.ID] {
+					t.Errorf("%s.%s defaultExternal = %v, want %v", seed.ID, setting.Key, setting.DefaultExternal, want[seed.ID])
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s seed has no surface setting", seed.ID)
+		}
+	}
+}
+
 func TestSeedIdempotent(t *testing.T) {
 	c := newTestClient()
 	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
@@ -263,6 +288,22 @@ func TestValidateSpecUnknownSettingType(t *testing.T) {
 	errs := validateSpec(spec)
 	if !contains(errs, "unknown instance setting type: unknown") {
 		t.Errorf("expected unknown type error: %v", errs)
+	}
+}
+
+func TestValidateSpecDefaultExternalRequiresSurface(t *testing.T) {
+	for _, settingType := range []string{"string", "bool", "int", "enum"} {
+		spec := v1alpha1.AgentCapabilitySpec{
+			DisplayName: "Test", Category: "Test", Summary: "Test",
+			Settings: []v1alpha1.SettingSpec{{Key: "foo", Type: settingType, DefaultExternal: true}},
+		}
+		if errs := validateSpec(spec); !contains(errs, `instance setting "foo": defaultExternal is only valid for surface settings`) {
+			t.Errorf("type %s: expected defaultExternal validation error, got %v", settingType, errs)
+		}
+	}
+	spec := v1alpha1.AgentCapabilitySpec{DisplayName: "Test", Category: "Test", Summary: "Test", Settings: []v1alpha1.SettingSpec{{Key: "foo", Type: "surface", DefaultExternal: true}}}
+	if errs := validateSpec(spec); contains(errs, "defaultExternal") {
+		t.Errorf("surface setting rejected: %v", errs)
 	}
 }
 

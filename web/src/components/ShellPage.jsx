@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ExecTerminal } from "./ExecTerminal";
 import { COPY_HINT } from "../lib/terminalClipboard";
+import { agentReadyState } from "../lib/agentReady.js";
 
 // A real shell inside the instance's own container -- AgentHive's
 // backend acting as its own `kubectl exec` client (see internal/apiserver/
@@ -17,7 +18,8 @@ import { COPY_HINT } from "../lib/terminalClipboard";
 export function ShellPage({ instance, onUploadFiles, pendingInsert = "", onInsertSent }) {
   const [status, setStatus] = useState("connecting"); // connecting | open | closed
 
-  const isRunning = instance.phase === "Running";
+  const readiness = agentReadyState(instance);
+  const isRunning = readiness.ready;
   const wsPath = `/api/instances/${encodeURIComponent(instance.spec.id)}/shell`;
 
   return (
@@ -30,9 +32,7 @@ export function ShellPage({ instance, onUploadFiles, pendingInsert = "", onInser
         {!isRunning ? (
           <div className="max-w-xl mx-auto px-8 py-8">
             <p className="text-sm text-muted-foreground">
-              {instance.phase === "Succeeded" || instance.phase === "Failed"
-                ? "This task has finished -- its container is no longer running, so there's nothing to open a shell into."
-                : `Not ready yet (phase: ${instance.phase}${instance.message ? ` -- ${instance.message}` : ""}). The shell will connect once the pod is running.`}
+              {readiness.message}
             </p>
           </div>
         ) : (

@@ -16,6 +16,7 @@ import { childCounts } from "../../lib/agenthiveAccess.js";
 import { AgentHiveChildrenSettings } from "../capabilities/AgentHiveChildrenSettings.jsx";
 import { missingToolReason } from "./toolboxCompatibility.js";
 import { missingEnvCredentialKeys, requiredEnvCredentialKeys } from "./requiredEnvKeys.js";
+import { initialCapabilitySettings } from "./capabilityDefaults.js";
 
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
@@ -63,6 +64,7 @@ export function CapabilitiesStep({
   instanceId,
   hideHostFields = false,
   templateOwner,
+  domain = "",
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   // The row whose settings are open (mockup: Configure / Done).
@@ -160,14 +162,14 @@ export function CapabilitiesStep({
       if (conflictingId) {
         const next = { ...selected };
         delete next[conflictingId];
-        onChange({ ...next, [item.id]: {} });
+        onChange({ ...next, [item.id]: initialCapabilitySettings(cap, domain) });
         setPickerOpen(false);
         setOpenId(item.id);
         return;
       }
     }
     // The Toolbox keeps the delivery default the old Agent-step checkbox set.
-    onChange({ ...selected, [item.id]: item.id === "toolbox" ? { delivery: "copy" } : {} });
+    onChange({ ...selected, [item.id]: item.id === "toolbox" ? { delivery: "copy" } : initialCapabilitySettings(cap, domain) });
     // Adding opens the new capability's settings in place.
     setPickerOpen(false);
     setOpenId(item.id);
@@ -293,7 +295,7 @@ export function CapabilitiesStep({
         capability={viewCap}
         onAdd={() => {
           if (viewCap && !blockedReason(viewCap)) {
-            onChange({ ...selected, [viewCap.id]: {} });
+            onChange({ ...selected, [viewCap.id]: initialCapabilitySettings(viewCap, domain) });
             setViewCap(null);
           }
         }}
