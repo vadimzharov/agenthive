@@ -6,7 +6,19 @@ export function mergeAttachedCredentials(available, attachedRefs) {
   const ids = new Set(merged.map((credential) => credential.id));
   for (const ref of attachedRefs || []) {
     if (!ref?.id || ref.state === "deleted" || ids.has(ref.id)) continue;
-    merged.push({ id: ref.id, name: ref.name || ref.id, kind: ref.kind });
+    merged.push({
+      id: ref.id,
+      name: ref.name || ref.id,
+      kind: ref.kind,
+      owner: null,
+      shared: false,
+      envKeys: [],
+      reservedKeys: [],
+      registryServer: "",
+      fileName: "",
+      envVar: "",
+      description: "",
+    });
     ids.add(ref.id);
   }
   return merged;

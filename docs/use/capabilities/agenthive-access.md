@@ -39,6 +39,13 @@ record and manage only its direct children. The key has no expiry. The
 agent reaches AgentHive through the internal HTTPS listener
 (`AGENTHIVE_URL` and `AGENTHIVE_CA_FILE`).
 
+`GET /api/credentials` lists credentials visible to the key owner's regular
+user view, including when the owner is an admin. For child creation, an
+admin-owned key can attach credentials allowed to its admin owner; use
+`GET /api/credentials?attachable=true` to see those choices. See the
+[security reference](../../reference/security.md#instance-api-keys) for the
+visibility rules and their implications.
+
 ## Prerequisites
 
 - **Agent type**: all types

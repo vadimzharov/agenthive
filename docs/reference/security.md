@@ -294,6 +294,15 @@ can extend an owner's access indirectly even though the key itself is
 children-only. Give the orchestrator only the permissions and credentials it
 needs, set a modest child limit, and treat its output as sensitive.
 
+An instance-scoped key's `GET /api/credentials` list uses regular-user
+visibility, even when the instance owner is an admin: the owner's credentials
+and shared credentials are listed, while other users' personal credentials
+are omitted. An admin-owned instance key can still attach credentials allowed
+to its admin owner when creating a child; `?attachable=true` reflects that
+attachment access. Scripts that relied on the plain list exposing other users'
+credentials should use the attachable list only when they need child-creation
+choices.
+
 **Template-limited orchestrators.** Owners can restrict an orchestrator to
 selected templates. In that mode the instance key can create only from those
 templates, can read only those templates, and cannot list credentials,

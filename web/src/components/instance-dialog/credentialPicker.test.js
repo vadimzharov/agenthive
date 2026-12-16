@@ -11,7 +11,10 @@ test("attached credentials absent from attachable list remain selectable once", 
   ];
   assert.deepEqual(mergeAttachedCredentials(available, refs), [
     { id: "own", name: "Own", kind: "ssh" },
-    { id: "alice-key", name: "Alice key", kind: "ssh" },
+    {
+      id: "alice-key", name: "Alice key", kind: "ssh", owner: null, shared: false,
+      envKeys: [], reservedKeys: [], registryServer: "", fileName: "", envVar: "", description: "",
+    },
   ]);
 });
 

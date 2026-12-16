@@ -1200,7 +1200,11 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	var list []credentials.Credential
 	var err error
-	if pullCandidates {
+	if pullCandidates || attachable && id.Via == "api-key" && id.APIKeyScope == "instance" {
+		// Attach validation uses the authenticated role from the request. An
+		// admin-owned instance key can attach any credential its admin owner
+		// can attach, including unowned credentials, so keep this picker list
+		// aligned with that validation rule.
 		list, err = s.creds.List(requestContext)
 	} else {
 		list, err = s.creds.List(requestContext, instances.EffectiveOwner(id.Subject))
@@ -1210,7 +1214,11 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if attachable {
-		accessible, accessErr := s.creds.AccessibleCredentialIDs(requestContext, instances.EffectiveOwner(id.Subject))
+		accessContext := requestContext
+		if id.Via == "api-key" && id.APIKeyScope == "instance" {
+			accessContext = r.Context()
+		}
+		accessible, accessErr := s.creds.AccessibleCredentialIDs(accessContext, instances.EffectiveOwner(id.Subject))
 		if accessErr != nil {
 			writeError(w, http.StatusInternalServerError, accessErr)
 			return
