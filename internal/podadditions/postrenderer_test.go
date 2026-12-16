@@ -122,7 +122,7 @@ func TestChartContractWithAllFeatures(t *testing.T) {
 
 func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testing.T) {
 	input := renderChart(t, "claude", "persistent", map[string]interface{}{"sshSecretName": "test-ssh"})
-	ide := corev1.Container{Name: "code-server", Image: "example/ide", Args: []string{"--bind-addr", "0.0.0.0:8080", "/workspace"}, Env: []corev1.EnvVar{{Name: "PASSWORD", Value: "ide-secret"}}, Ports: []corev1.ContainerPort{{Name: "web", ContainerPort: 8080}}, Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}}, SecurityContext: restrictedSecurityContext(), ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt(8080)}}}, VolumeMounts: []corev1.VolumeMount{{Name: "code-server-data", MountPath: "/home/coder/.local/share/code-server"}}}
+	ide := corev1.Container{Name: "code-server", Image: "example/ide", Args: []string{"--bind-addr", "0.0.0.0:8080", "/workspace"}, Env: []corev1.EnvVar{{Name: "PASSWORD", Value: "ide-secret"}, {Name: "TZ", Value: "UTC"}}, Ports: []corev1.ContainerPort{{Name: "web", ContainerPort: 8080}}, Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}}, SecurityContext: restrictedSecurityContext(), ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt(8080)}}}, VolumeMounts: []corev1.VolumeMount{{Name: "code-server-data", MountPath: "/home/coder/.local/share/code-server"}}}
 	add := Addition{Name: "code-server", PodAdditions: PodAdditions{InheritAgentContainer: true, AgentServiceAccountToken: true, Sidecars: []corev1.Container{ide}, Volumes: []corev1.Volume{{Name: "code-server-data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}
 	baseline := add
 	baseline.InheritAgentContainer = false
@@ -195,14 +195,22 @@ func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testin
 			t.Errorf("PASSWORD = %q", got)
 		}
 		wantEnv := make([]corev1.EnvVar, 0, len(agent.Env)+1)
+		ideEnvNames := map[string]bool{"PASSWORD": true, "TZ": true}
 		for _, env := range agent.Env {
-			if env.Name != "PASSWORD" {
+			if !ideEnvNames[env.Name] {
 				wantEnv = append(wantEnv, env)
 			}
 		}
-		wantEnv = append(wantEnv, corev1.EnvVar{Name: "PASSWORD", Value: "ide-secret"})
+		wantEnv = append(wantEnv, ide.Env...)
 		if !reflect.DeepEqual(sidecar.Env, wantEnv) {
-			t.Errorf("IDE env does not equal agent env with PASSWORD override: got %d entries, want %d", len(sidecar.Env), len(wantEnv))
+			t.Errorf("IDE env does not equal agent env with explicit IDE overrides: got %d entries, want %d", len(sidecar.Env), len(wantEnv))
+		}
+		seenEnv := map[string]bool{}
+		for _, env := range sidecar.Env {
+			if seenEnv[env.Name] {
+				t.Errorf("IDE env contains duplicate name %q", env.Name)
+			}
+			seenEnv[env.Name] = true
 		}
 		if !reflect.DeepEqual(sidecar.EnvFrom, agent.EnvFrom) {
 			t.Error("IDE envFrom differs from rendered agent envFrom")

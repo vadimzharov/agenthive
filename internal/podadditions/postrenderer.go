@@ -264,13 +264,17 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			}
 			ide := &add.Sidecars[ideIndex]
 			ideEnv := append([]corev1.EnvVar(nil), ide.Env...)
+			ideEnvNames := make(map[string]bool, len(ideEnv))
+			for _, e := range ideEnv {
+				ideEnvNames[e.Name] = true
+			}
 			ide.Env = nil
 			for _, e := range agent.Env {
-				if e.Name != "PASSWORD" {
+				if !ideEnvNames[e.Name] {
 					ide.Env = append(ide.Env, e)
 				}
 			}
-			ide.Env = append(ide.Env, ideEnv...) // explicit IDE PASSWORD wins
+			ide.Env = append(ide.Env, ideEnv...) // explicit IDE env values win
 			for _, e := range agent.Env {
 				if e.Name == "AGENT_WORKDIR" && e.Value != "" {
 					ide.Args = replaceCodeServerWorkspaceArg(ide.Args, e.Value)
