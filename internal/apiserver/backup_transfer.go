@@ -19,11 +19,21 @@ var (
 // backupTransfer pairs one authenticated helper upload with the browser
 // download. The pipe keeps volume contents out of memory.
 type backupTransfer struct {
-	token  []byte
-	reader *io.PipeReader
-	writer *io.PipeWriter
-	used   bool
+	store     *backupTransferStore
+	id        string
+	tokenHex  string
+	token     []byte
+	reader    *io.PipeReader
+	writer    *io.PipeWriter
+	connected chan struct{}
+	used      bool
 }
+
+func (t *backupTransfer) ID() string                 { return t.id }
+func (t *backupTransfer) Token() string              { return t.tokenHex }
+func (t *backupTransfer) Connected() <-chan struct{} { return t.connected }
+func (t *backupTransfer) Reader() io.Reader          { return t.reader }
+func (t *backupTransfer) Invalidate()                { t.store.invalidate(t.id) }
 
 type backupTransferStore struct {
 	mu      sync.Mutex
@@ -34,23 +44,28 @@ func newBackupTransferStore() *backupTransferStore {
 	return &backupTransferStore{entries: make(map[string]*backupTransfer)}
 }
 
-func (s *backupTransferStore) issue(id string) (string, io.Reader, error) {
-	var raw [32]byte
+// issue registers a transfer under a new random ID, with a new 256-bit token.
+func (s *backupTransferStore) issue() (*backupTransfer, error) {
+	var raw, id [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
-		return "", nil, err
+		return nil, err
+	}
+	if _, err := rand.Read(id[:16]); err != nil {
+		return nil, err
 	}
 	r, w := io.Pipe()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if old := s.entries[id]; old != nil {
-		_ = old.reader.CloseWithError(io.ErrClosedPipe)
-		_ = old.writer.CloseWithError(io.ErrClosedPipe)
+	t := &backupTransfer{
+		store: s, id: hex.EncodeToString(id[:16]), tokenHex: hex.EncodeToString(raw[:]),
+		token: raw[:], reader: r, writer: w, connected: make(chan struct{}),
 	}
-	s.entries[id] = &backupTransfer{token: raw[:], reader: r, writer: w}
-	return hex.EncodeToString(raw[:]), r, nil
+	s.mu.Lock()
+	s.entries[t.id] = t
+	s.mu.Unlock()
+	return t, nil
 }
 
-// accept consumes the sole upload slot only after the token matches.
+// accept consumes the sole upload slot only after the token matches, then
+// copies the body into the backup until it ends.
 func (s *backupTransferStore) accept(id, token string, body io.Reader) error {
 	s.mu.Lock()
 	entry := s.entries[id]
@@ -64,9 +79,7 @@ func (s *backupTransferStore) accept(id, token string, body io.Reader) error {
 		return errBackupTransferUnauthorized
 	}
 	entry.used = true
-	for i := range entry.token {
-		entry.token[i] = 0
-	}
+	close(entry.connected)
 	s.mu.Unlock()
 	_, copyErr := io.Copy(entry.writer, body)
 	_ = entry.writer.CloseWithError(copyErr)

@@ -88,6 +88,8 @@ type Provisioner struct {
 	// the cluster operations in tests.
 	backups   backupRuns
 	backupOps backupOps
+	// backupConnectWait overrides backupConnectWait in tests.
+	backupConnectWait time.Duration
 	// Cached server version for feature-gate checks (e.g. native
 	// sidecars require >= 1.29). Populated lazily; only successful
 	// results are cached so a transient discovery error at startup

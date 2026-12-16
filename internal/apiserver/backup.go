@@ -85,7 +85,14 @@ func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 		target.kind, target.id, target.name = "instance", entry.plan.InstanceID, entry.plan.Name
 	}
 	out := &backupResponseWriter{w: w, filename: backupFilename(entry.plan.Name, time.Now())}
-	err := s.provisioner.StreamBackup(r.Context(), entry.plan, entry.passphrase, version.Version, out)
+	// The helper pod uploads over the in-cluster HTTPS port when it can;
+	// StreamBackup falls back to the Kubernetes API otherwise.
+	transfer, err := s.backupTransfers.issue()
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	err = s.provisioner.StreamBackup(r.Context(), entry.plan, entry.passphrase, version.Version, out, transfer)
 	if err == nil {
 		return
 	}
