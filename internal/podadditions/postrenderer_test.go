@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"sort"
 	"testing"
 
@@ -15,6 +16,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 
@@ -115,6 +118,157 @@ func TestChartContractWithAllFeatures(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testing.T) {
+	input := renderChart(t, "claude", "persistent", map[string]interface{}{"sshSecretName": "test-ssh"})
+	ide := corev1.Container{Name: "code-server", Image: "example/ide", Args: []string{"--bind-addr", "0.0.0.0:8080", "/workspace"}, Env: []corev1.EnvVar{{Name: "PASSWORD", Value: "ide-secret"}, {Name: "TZ", Value: "UTC"}}, Ports: []corev1.ContainerPort{{Name: "web", ContainerPort: 8080}}, Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}}, SecurityContext: restrictedSecurityContext(), ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt(8080)}}}, VolumeMounts: []corev1.VolumeMount{{Name: "code-server-data", MountPath: "/home/coder/.local/share/code-server"}}}
+	add := Addition{Name: "code-server", PodAdditions: PodAdditions{InheritAgentContainer: true, AgentServiceAccountToken: true, Sidecars: []corev1.Container{ide}, Volumes: []corev1.Volume{{Name: "code-server-data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}
+	baseline := add
+	baseline.InheritAgentContainer = false
+	baseline.AgentServiceAccountToken = false
+	baselineOutput, err := NewPostRenderer("hive-test", "restricted", []Addition{baseline}).Run(bytes.NewBuffer(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, obj := range parseObjects(t, baselineOutput.Bytes()) {
+		if obj.GetKind() == "StatefulSet" && obj.GetLabels()[roleLabel] == agentRole {
+			var st appsv1.StatefulSet
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &st); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range st.Spec.Template.Spec.Containers {
+				if c.Name == "code-server" && !reflect.DeepEqual(c, ide) {
+					t.Error("inheritance-off code-server container differs from the supplied sidecar")
+				}
+			}
+		}
+	}
+	output, err := NewPostRenderer("hive-test", "restricted", []Addition{add}).Run(bytes.NewBuffer(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, object := range parseObjects(t, output.Bytes()) {
+		if object.GetKind() != "StatefulSet" || object.GetLabels()[roleLabel] != agentRole {
+			continue
+		}
+		var workload appsv1.StatefulSet
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object.Object, &workload); err != nil {
+			t.Fatal(err)
+		}
+		var agent, sidecar *corev1.Container
+		for i := range workload.Spec.Template.Spec.Containers {
+			c := &workload.Spec.Template.Spec.Containers[i]
+			if c.Name == "agent" {
+				agent = c
+			}
+			if c.Name == "code-server" {
+				sidecar = c
+			}
+		}
+		if agent == nil || sidecar == nil {
+			t.Fatalf("agent/sidecar missing: agent=%v sidecar=%v", agent != nil, sidecar != nil)
+		}
+		var agentSSH, ideSSH *corev1.VolumeMount
+		for i := range agent.VolumeMounts {
+			if agent.VolumeMounts[i].Name == "ssh-staging" {
+				agentSSH = &agent.VolumeMounts[i]
+			}
+		}
+		for i := range sidecar.VolumeMounts {
+			if sidecar.VolumeMounts[i].Name == "ssh-staging" {
+				ideSSH = &sidecar.VolumeMounts[i]
+			}
+		}
+		if agentSSH == nil || ideSSH == nil {
+			t.Fatal("staged SSH mount missing from agent or inherited IDE")
+		}
+		if ideSSH.MountPath != agentSSH.MountPath || ideSSH.SubPath != agentSSH.SubPath || !ideSSH.ReadOnly {
+			t.Errorf("inherited SSH mount = %+v, want same path/subPath as agent and read-only", *ideSSH)
+		}
+		for _, name := range []string{"HOME", "AGENT_WORKDIR"} {
+			if !hasEnv(sidecar.Env, name) {
+				t.Errorf("inherited env %s missing", name)
+			}
+		}
+		if got := envValue(sidecar.Env, "PASSWORD"); got != "ide-secret" {
+			t.Errorf("PASSWORD = %q", got)
+		}
+		wantEnv := make([]corev1.EnvVar, 0, len(agent.Env)+1)
+		ideEnvNames := map[string]bool{"PASSWORD": true, "TZ": true}
+		for _, env := range agent.Env {
+			if !ideEnvNames[env.Name] {
+				wantEnv = append(wantEnv, env)
+			}
+		}
+		wantEnv = append(wantEnv, ide.Env...)
+		if !reflect.DeepEqual(sidecar.Env, wantEnv) {
+			t.Errorf("IDE env does not equal agent env with explicit IDE overrides: got %d entries, want %d", len(sidecar.Env), len(wantEnv))
+		}
+		seenEnv := map[string]bool{}
+		for _, env := range sidecar.Env {
+			if seenEnv[env.Name] {
+				t.Errorf("IDE env contains duplicate name %q", env.Name)
+			}
+			seenEnv[env.Name] = true
+		}
+		if !reflect.DeepEqual(sidecar.EnvFrom, agent.EnvFrom) {
+			t.Error("IDE envFrom differs from rendered agent envFrom")
+		}
+		if len(sidecar.Ports) != 1 || sidecar.ReadinessProbe == nil || sidecar.Resources.Limits.Memory().String() != "1Gi" || sidecar.SecurityContext == nil || sidecar.SecurityContext.AllowPrivilegeEscalation == nil || *sidecar.SecurityContext.AllowPrivilegeEscalation {
+			t.Error("IDE ports, probe, resources, or security context changed")
+		}
+		if len(sidecar.Args) == 0 || sidecar.Args[len(sidecar.Args)-1] != envValue(agent.Env, "AGENT_WORKDIR") {
+			t.Errorf("IDE args = %v, want agent workdir", sidecar.Args)
+		}
+		if !hasMount(sidecar.VolumeMounts, "home") || !hasMount(sidecar.VolumeMounts, "config") || !hasMount(sidecar.VolumeMounts, "data") {
+			t.Errorf("inherited mounts missing: %v", sidecar.VolumeMounts)
+		}
+		if !hasMount(sidecar.VolumeMounts, "code-server-data") {
+			t.Error("IDE data volume missing")
+		}
+		if got, want := mountPath(sidecar.VolumeMounts, "code-server-data"), envValue(agent.Env, "HOME")+"/.local/share/code-server"; got != want {
+			t.Errorf("code-server data mount path = %q, want %q", got, want)
+		}
+		for _, m := range agent.VolumeMounts {
+			if !m.ReadOnly && m.Name != "home" && m.Name != "config" && m.Name != "data" {
+				continue
+			}
+			if !reflect.DeepEqual(m, findMount(sidecar.VolumeMounts, m.Name, m.MountPath)) {
+				t.Errorf("agent mount %s:%s was not copied exactly", m.Name, m.MountPath)
+			}
+		}
+		if !hasMount(sidecar.VolumeMounts, saTokenVolumeName) {
+			t.Error("authorized service-account token mount missing from inherited IDE")
+		}
+		return
+	}
+	t.Fatal("marked StatefulSet not found")
+}
+
+func hasEnv(env []corev1.EnvVar, name string) bool {
+	for _, e := range env {
+		if e.Name == name {
+			return true
+		}
+	}
+	return false
+}
+func envValue(env []corev1.EnvVar, name string) string {
+	for _, e := range env {
+		if e.Name == name {
+			return e.Value
+		}
+	}
+	return ""
+}
+func hasMount(mounts []corev1.VolumeMount, name string) bool {
+	for _, m := range mounts {
+		if m.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func TestPostRendererRequiresExactlyOneMarkedWorkload(t *testing.T) {
@@ -892,4 +1046,39 @@ func TestPostRendererJSONCompatibleHTTPRoute(t *testing.T) {
 		}
 	}
 	t.Fatal("HTTPRoute 'good-route' not found in output")
+}
+
+func mountPath(mounts []corev1.VolumeMount, name string) string {
+	for _, m := range mounts {
+		if m.Name == name {
+			return m.MountPath
+		}
+	}
+	return ""
+}
+func findMount(mounts []corev1.VolumeMount, name, path string) corev1.VolumeMount {
+	for _, m := range mounts {
+		if m.Name == name && m.MountPath == path {
+			return m
+		}
+	}
+	return corev1.VolumeMount{}
+}
+
+func TestReplaceCodeServerWorkspaceArgOnlyReplacesDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{name: "default", args: []string{"--bind-addr", "0.0.0.0:8080", "/workspace"}, want: []string{"--bind-addr", "0.0.0.0:8080", "/agent/work"}},
+		{name: "custom", args: []string{"--user-data-dir", "/custom/data", "/custom/work"}, want: []string{"--user-data-dir", "/custom/data", "/custom/work"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := replaceCodeServerWorkspaceArg(tc.args, "/agent/work")
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("args = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }

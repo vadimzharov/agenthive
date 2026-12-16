@@ -21,6 +21,11 @@ spec:
     toolbox: false
     adminOnly: false
   settings:
+    - key: inheritAgentConfig
+      type: bool
+      label: "Use the agent’s configuration"
+      default: false
+      description: "Lets IDE users access the agent’s credentials and configuration. The IDE password protects this access."
     - key: ide
       type: surface
       label: "IDE web UI"
@@ -30,16 +35,22 @@ spec:
   fleetSettings:
     - key: image
       type: image
-      default: '{"repository":"codercom/code-server","tag":"4.140.0"}'
+      default: '{"repository":"ghcr.io/vadimzharov/agenthive-code-server","tag":"v0.1.0"}'
     - key: resources
       type: resources
       default: '{"requests":{"cpu":"100m","memory":"256Mi"},"limits":{"memory":"1Gi"}}'
+    - key: inheritedResources
+      type: resources
+      default: '{"requests":{"cpu":"100m","memory":"256Mi"},"limits":{"memory":"3Gi"}}'
     - key: label
       type: string
       default: "IDE"
       label: "Hive label"
       max: 6
   agent:
+    egress:
+      - to: {hosts: [open-vsx.org, openvsx.eclipsecontent.org]}
+        ports: [{protocol: TCP, port: 443}]
     sidecars:
       - name: code-server
         image: "{{ .fleet.image.repository }}:{{ .fleet.image.tag }}"
@@ -57,7 +68,7 @@ spec:
             mountPath: /workspace
           - name: data
             mountPath: /home/coder/.local/share/code-server
-        resources: "{{ .fleet.resources | toJson }}"
+        resources: "{{ if .settings.inheritAgentConfig }}{{ .fleet.inheritedResources | toJson }}{{ else }}{{ .fleet.resources | toJson }}{{ end }}"
         securityContext:
           allowPrivilegeEscalation: false
           runAsNonRoot: true

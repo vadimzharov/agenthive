@@ -53,6 +53,7 @@ type PodAdditions struct {
 	// addition: the extension-volume allowlist does not permit extensions
 	// to create this volume themselves (#326, correction 1).
 	AgentServiceAccountToken bool
+	InheritAgentContainer    bool
 	// ManagedSecrets names Secrets AgentHive itself writes for this
 	// extension outside the Helm release (its generated-secrets Secret).
 	// The extension's containers may reference them like their own. Set
@@ -247,6 +248,81 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			ownVolumes[volume.Name] = struct{}{}
 			podSpec.Volumes = append(podSpec.Volumes, volume)
 		}
+		if add.InheritAgentContainer {
+			if owner != "code-server" {
+				return nil, fmt.Errorf("extension %q is not authorized to inherit the agent container", owner)
+			}
+			ideIndex := -1
+			for i := range add.Sidecars {
+				if add.Sidecars[i].Name == "code-server" {
+					ideIndex = i
+					break
+				}
+			}
+			if ideIndex < 0 {
+				return nil, fmt.Errorf("code-server inheritance requested without code-server sidecar")
+			}
+			ide := &add.Sidecars[ideIndex]
+			ideEnv := append([]corev1.EnvVar(nil), ide.Env...)
+			ideEnvNames := make(map[string]bool, len(ideEnv))
+			for _, e := range ideEnv {
+				ideEnvNames[e.Name] = true
+			}
+			ide.Env = nil
+			for _, e := range agent.Env {
+				if !ideEnvNames[e.Name] {
+					ide.Env = append(ide.Env, e)
+				}
+			}
+			ide.Env = append(ide.Env, ideEnv...) // explicit IDE env values win
+			for _, e := range agent.Env {
+				if e.Name == "AGENT_WORKDIR" && e.Value != "" {
+					ide.Args = replaceCodeServerWorkspaceArg(ide.Args, e.Value)
+				}
+			}
+			home := "/home/coder"
+			for _, e := range agent.Env {
+				if e.Name == "HOME" && e.Value != "" {
+					home = e.Value
+					break
+				}
+			}
+			for i := range ide.VolumeMounts {
+				if ide.VolumeMounts[i].Name == "code-server-data" {
+					ide.VolumeMounts[i].MountPath = strings.TrimRight(home, "/") + "/.local/share/code-server"
+				}
+			}
+			ide.EnvFrom = append(append([]corev1.EnvFromSource(nil), agent.EnvFrom...), ide.EnvFrom...)
+			seen := map[string]bool{}
+			for _, m := range ide.VolumeMounts {
+				seen[m.Name+"\x00"+m.MountPath] = true
+			}
+			for _, m := range agent.VolumeMounts {
+				if !m.ReadOnly && m.Name != "home" && m.Name != "config" && m.Name != "data" && m.Name != "ssh-staging" && m.Name != saTokenVolumeName {
+					continue
+				}
+				if m.Name == saTokenVolumeName && !add.AgentServiceAccountToken {
+					continue
+				}
+				// The SSH staging volume contains the credential copied by the
+				// init container. Expose it to the inherited IDE, but never let
+				// the IDE modify the agent's staged key or known-hosts files.
+				if m.Name == "ssh-staging" {
+					m.ReadOnly = true
+				}
+				key := m.Name + "\x00" + m.MountPath
+				if !seen[key] {
+					ide.VolumeMounts = append(ide.VolumeMounts, m)
+					seen[key] = true
+				}
+				if !volumeOwnersHas(podSpec.Volumes, m.Name) {
+					return nil, fmt.Errorf("inherited agent mount references missing volume %q", m.Name)
+				}
+			}
+			if add.AgentServiceAccountToken && !seen[saTokenVolumeName+"\x00"+saTokenMountPath] {
+				ide.VolumeMounts = append(ide.VolumeMounts, corev1.VolumeMount{Name: saTokenVolumeName, MountPath: saTokenMountPath, ReadOnly: true})
+			}
+		}
 		// Sidecars and init containers may only mount workspace or their own volumes.
 		for _, container := range append(append([]corev1.Container{}, add.InitContainers...), add.Sidecars...) {
 			if previous, ok := containerOwners[container.Name]; ok {
@@ -254,11 +330,17 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			}
 			containerOwners[container.Name] = owner
 			for _, env := range container.Env {
+				if add.InheritAgentContainer && container.Name == "code-server" {
+					continue
+				}
 				if err := validateEnvReferences(owner+" container "+container.Name, env, ownSecrets, ownConfigMaps); err != nil {
 					return nil, err
 				}
 			}
 			for _, envFrom := range container.EnvFrom {
+				if add.InheritAgentContainer && container.Name == "code-server" {
+					continue
+				}
 				if envFrom.SecretRef != nil {
 					if _, ok := ownSecrets[envFrom.SecretRef.Name]; !ok {
 						return nil, fmt.Errorf("extension %q container %q envFrom references Secret %q not owned by the extension", owner, container.Name, envFrom.SecretRef.Name)
@@ -271,6 +353,9 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 				}
 			}
 			for _, mount := range container.VolumeMounts {
+				if add.InheritAgentContainer && container.Name == "code-server" {
+					continue
+				}
 				if mount.Name == "workspace" {
 					continue
 				}
@@ -417,13 +502,24 @@ func (r *PostRenderer) applyServiceAccountToken(podSpec *corev1.PodSpec, agentIn
 					return fmt.Errorf("extension %q requested the agent service-account token, but a volume named %q already exists", add.Name, saTokenVolumeName)
 				}
 			}
-			// Check that no sidecar or init container mounts the SA token volume.
+			// The only permitted sidecar token mount is the trusted code-server
+			// inheritance path, copied from the actual agent container above.
 			for _, c := range append(podSpec.InitContainers, podSpec.Containers...) {
 				if c.Name == "agent" {
 					continue
 				}
+				inheritedIDE := c.Name == "code-server"
+				if inheritedIDE {
+					inheritedIDE = false
+					for _, candidate := range r.adds {
+						if candidate.Name == "code-server" && candidate.InheritAgentContainer {
+							inheritedIDE = true
+							break
+						}
+					}
+				}
 				for _, m := range c.VolumeMounts {
-					if m.Name == saTokenVolumeName {
+					if m.Name == saTokenVolumeName && !inheritedIDE {
 						return fmt.Errorf("extension container %q must not mount the agent service-account token volume %q", c.Name, saTokenVolumeName)
 					}
 				}
@@ -662,4 +758,21 @@ func validatePSA(meta metav1.ObjectMeta, spec corev1.PodSpec, level string) erro
 		return fmt.Errorf("modified agent pod violates %s pod security admission: %s", level, strings.Join(failures, "; "))
 	}
 	return nil
+}
+
+func volumeOwnersHas(volumes []corev1.Volume, name string) bool {
+	for _, v := range volumes {
+		if v.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func replaceCodeServerWorkspaceArg(args []string, workdir string) []string {
+	if len(args) > 0 && args[len(args)-1] == "/workspace" {
+		args = append([]string(nil), args...)
+		args[len(args)-1] = workdir
+	}
+	return args
 }
