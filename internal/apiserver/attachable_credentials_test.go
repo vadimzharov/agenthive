@@ -16,8 +16,8 @@ func TestAttachableCredentialListMatchesAttachAuthorization(t *testing.T) {
 	s.creds = credentials.NewManager(s.k8s, testNS)
 	s.authMode = AuthModeLocal
 	s.configuredAdminUsers = []string{"admin"}
-	admin := withIdentity(actor.With(context.Background(), "local:admin"), Identity{Subject: "local:admin"}, "admin")
-	alice := withIdentity(actor.With(context.Background(), "local:alice"), Identity{Subject: "local:alice"}, "user")
+	admin := withIdentity(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"), Identity{Subject: "local:admin"}, "admin")
+	alice := withIdentity(actor.WithRole(actor.With(context.Background(), "local:alice"), "user"), Identity{Subject: "local:alice"}, "user")
 	create := func(ctx context.Context, name string) string {
 		t.Helper()
 		cred, err := s.creds.Create(ctx, credentials.CreateRequest{Name: name, Kind: credentials.KindEnv, EnvValues: map[string]string{"KEY": "value"}})
