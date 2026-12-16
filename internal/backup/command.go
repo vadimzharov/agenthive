@@ -127,8 +127,12 @@ func runInspect(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	return writeInspection(reader, stdout)
+}
+
+func writeInspection(reader *archive.Reader, stdout io.Writer) error {
 	for {
-		_, err = reader.Next()
+		_, err := reader.Next()
 		if err == io.EOF {
 			break
 		}
