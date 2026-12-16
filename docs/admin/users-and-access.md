@@ -93,7 +93,10 @@ both the table and the Hive view, and is remembered in the browser.
 ### Change owner
 
 Admins can transfer an instance to another user with the **Change owner**
-button (row action). The dialog asks for the target user. If the target user
+button (row action). The dialog suggests known users who can sign in, with
+their name and email when available, plus **Unowned**. You can also type any
+subject directly; suggestions do not restrict the target. If the owner list
+cannot be loaded, the field remains available for free text. If the target user
 already has an instance with the same name, the transfer fails with `409`
 (per-owner name uniqueness). An invalid subject returns `400`. The owner is
 entered as a subject: `local:<user>`, `header:<user>`, `jwt:<issuer>#<sub>`,

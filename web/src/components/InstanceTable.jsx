@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks, CornerDownRight, MoreVertical } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
@@ -16,6 +16,7 @@ import { api } from "../lib/api";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
+import { loadOwnerSuggestions } from "../lib/ownerSuggestions.js";
 import { ConnectionsButton } from "./ConnectionsPanel";
 import { dropdownMenuItems, primaryAction } from "../lib/rowActions.js";
 import { instanceActions } from "../lib/instanceActions";
@@ -104,6 +105,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferOwner, setTransferOwner] = useState("");
   const [transferError, setTransferError] = useState("");
+  const [ownerSuggestions, setOwnerSuggestions] = useState([]);
   const [transferring, setTransferring] = useState(false);
   const [tagEditorOpen, setTagEditorOpen] = useState(false);
   const [tagText, setTagText] = useState((inst.spec.tags || []).join(", "));
@@ -111,6 +113,15 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [savingTags, setSavingTags] = useState(false);
   const [saveAsTemplateOpen, setSaveAsTemplateOpen] = useState(false);
   const [createdTemplate, setCreatedTemplate] = useState(null);
+
+  useEffect(() => {
+    if (!transferOpen) return;
+    let active = true;
+    loadOwnerSuggestions(api.listOwners).then((options) => {
+      if (active) setOwnerSuggestions(options);
+    });
+    return () => { active = false; };
+  }, [transferOpen]);
 
   async function saveTags(event) {
     event.preventDefault();
@@ -169,9 +180,10 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   function handleMenuAction(action) {
     switch (action) {
       case "runTask": onRunTask?.(inst); break;
-      case "saveConfig": openSaveConfig(); break;
-      case "saveAsTemplate": setSaveAsTemplateOpen(true); break;
-      case "changeOwner": setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); break;
+      // Let the dropdown finish closing before mounting a modal (#1044).
+      case "saveConfig": window.setTimeout(openSaveConfig, 0); break;
+      case "saveAsTemplate": window.setTimeout(() => setSaveAsTemplateOpen(true), 0); break;
+      case "changeOwner": window.setTimeout(() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }, 0); break;
       case "delete": onDelete?.(inst.spec.id); break;
     }
   }
@@ -364,11 +376,17 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
               </p>
               <Field label="New owner">
                 <Input
+                  list={`owner-transfer-targets-${inst.spec.id}`}
                   required
                   value={transferOwner}
                   onChange={(e) => { setTransferOwner(e.target.value); setTransferError(""); }}
                   placeholder="local:bob"
                 />
+                <datalist id={`owner-transfer-targets-${inst.spec.id}`}>
+                  {ownerSuggestions.map((option) => (
+                    <option key={option.subject} value={option.subject}>{option.label}</option>
+                  ))}
+                </datalist>
               </Field>
               {transferError && <p className="text-sm text-destructive mb-2">{transferError}</p>}
             </DialogBody>
