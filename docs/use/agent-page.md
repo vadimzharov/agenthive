@@ -43,6 +43,8 @@ are disabled while the agent is stopped; **Delete** is disabled when deletion
 protection is on. Deleting from this menu returns you to the Agents page after
 the delete request is accepted.
 
+![The More actions menu open in the agent page header](../images/agent-page-menu.png)
+
 **Restart agent** in the page header (opencode agents only) restarts only
 the opencode process without replacing the pod. Your terminal tab and
 session are preserved. The agent's web UI reconnects briefly. If a task
