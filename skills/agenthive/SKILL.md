@@ -92,9 +92,11 @@ attach:
 so always include `toolbox` (and `terminal` if a person may want to look in).
 An agent has no credentials, repositories or skills you don't attach.
 
-**Choosing credentials.** You can attach a credential only if your owner owns
-it or it's `shared: true`. Anything else gets a 400 "does not exist", so skip
-it. Read `description` when a credential has one; otherwise pick by `kind`,
+**Choosing credentials.** You can attach a credential your owner owns, one
+that's `shared: true`, and, when your owner is an admin, an unowned one
+(`owner: "none:"`). Anything else gets a 400 "does not exist", so skip
+it. `POST /api/instances/check` with the same body tells you before you
+create. Read `description` when a credential has one; otherwise pick by `kind`,
 `envKeys` and name.
 <!-- /shared:find -->
 
@@ -116,7 +118,9 @@ an undeclared one returns 400. Two of them need a lookup:
   the same `envVar` (`file`). If a required need has no match, ask the user.
 - `llmGateway`: the `name` of an entry in `/api/settings/llm-endpoints`. Set
   it whenever the model key belongs to a gateway; without it the key goes to
-  the model provider and is rejected.
+  the model provider and is rejected. It's a template parameter only: a
+  direct `POST /api/instances` takes that entry's `baseUrl` and `models` as
+  `llmBaseUrl` and `llmModels` instead.
 
 ```sh
 ah POST /api/instances -d '{"name":"review-worker","templateId":"<template-id>","parameters":{"taskInstructions":"Review the latest changes","credentials":{"model":"<credential-id>"}}}'
