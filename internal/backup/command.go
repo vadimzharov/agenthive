@@ -16,6 +16,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/version"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -63,11 +64,15 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if err != nil {
 		return fmt.Errorf("create dynamic Kubernetes client: %w", err)
 	}
+	metadataClient, err := metadata.NewForConfig(config)
+	if err != nil {
+		return fmt.Errorf("create Kubernetes metadata client: %w", err)
+	}
 	chartSecrets, err := ChartSecretNames(ctx, kube, *namespace, "agenthive")
 	if err != nil {
 		return err
 	}
-	collection, err := Collect(ctx, kube, dyn, CollectOptions{Namespace: *namespace, IncludeSecretValues: *includeSecrets, ChartSecretNames: chartSecrets})
+	collection, err := Collect(ctx, kube, dyn, KubernetesSecretMetadataLister{Client: metadataClient}, CollectOptions{Namespace: *namespace, IncludeSecretValues: *includeSecrets, ChartSecretNames: chartSecrets})
 	if err != nil {
 		return err
 	}
