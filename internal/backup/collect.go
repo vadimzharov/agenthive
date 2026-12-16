@@ -146,7 +146,7 @@ func ChartSecretNames(ctx context.Context, kube kubernetes.Interface, namespace,
 				result[env.ValueFrom.SecretKeyRef.Name] = true
 			}
 			if strings.Contains(strings.ToUpper(env.Name), "SECRET") && env.Value != "" {
-				result[env.Value] = true
+				result[strings.TrimPrefix(env.Value, "secret:")] = true
 			}
 		}
 	}
