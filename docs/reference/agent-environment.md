@@ -19,7 +19,7 @@ conditional appear only when the feature is enabled.
 | `AGENTHIVE_API_KEY` | API key for the current agent. | When AgentHive access is enabled. |
 | `AGENTHIVE_INSTANCE_ID` | Stable ID for the current agent, used with AgentHive access. | When AgentHive access is enabled. |
 | `AGENTHIVE_DOCS_URL` | URL of the documentation site served by this AgentHive instance. | When the AgentHive docs capability is enabled. |
-| `AGENTHIVE_CA_FILE` | Path to AgentHive's CA certificate for HTTPS clients. During a [CA rotation](../reference/security.md#built-in-ca-rotation) the file holds both the old and new CA and is updated in place. A client that reads the file only once at startup will fail when the new serving certificate is switched in; restart it or have it reload the file for each connection. | When the internal CA is enabled. |
+| `AGENTHIVE_CA_FILE` | Path to AgentHive's CA certificate for HTTPS clients. During a [CA rotation](../reference/security.md#in-cluster-https) the file holds both the old and new CA and is updated in place. A client that reads the file only once at startup will fail when the new serving certificate is switched in; restart it or have it reload the file for each connection. | When the internal CA is enabled. |
 | `AGENTHIVE_SHARE_DIR` | Directory shared with the web-share capability. | When web-share is enabled. |
 | `AGENTHIVE_SHARE_URL` | URL for the web-share capability. | When web-share is enabled. |
 
