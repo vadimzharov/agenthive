@@ -2385,6 +2385,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
+              examples:
+                lifecycleState:
+                  $ref: "#/components/examples/InstanceLifecycle"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":

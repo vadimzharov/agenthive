@@ -449,8 +449,10 @@ optional LLM gateway values that AgentHive uses to seed it. On **Edit**,
 the file and LLM endpoint/model values are read-only: they were set at
 creation, and the agent owns the file now. The editor shows the stored
 seed. To change the live file, open the agent's TTY and edit
-`~/.config/opencode/opencode.json`; those edits survive restarts. The
-create-time LLM endpoint and model values are also shown read-only.
+`~/.config/opencode/opencode.json`; those edits survive restarts.
+Alternatively, use **Restart agent** on the agent page to restart only
+the opencode process without replacing the pod — your terminal session is
+preserved. The create-time LLM endpoint and model values are also shown read-only.
 
 If you create a file that OpenCode cannot use, for example a model
 `limit` without `output`, the agent may fail to start and its log names

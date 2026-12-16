@@ -20,23 +20,23 @@ func TestRestartProcessValidation(t *testing.T) {
 		reason string
 	}{
 		{
-			name: "task-mode",
-			spec: StoredSpec{Name: "ah-tm", ID: "testid01", Namespace: "ah-tm", WorkloadName: "opencode-01", AgentType: AgentOpenCode, Mode: "task"},
+			name:   "task-mode",
+			spec:   StoredSpec{Name: "ah-tm", ID: "testid01", Namespace: "ah-tm", WorkloadName: "opencode-01", AgentType: AgentOpenCode, Mode: "task"},
 			reason: "task-mode",
 		},
 		{
-			name: "provisioning",
-			spec: StoredSpec{Name: "ah-pr", ID: "testid02", Namespace: "ah-pr", WorkloadName: "opencode-01", AgentType: AgentOpenCode, Mode: "persistent", Provisioning: true},
+			name:   "provisioning",
+			spec:   StoredSpec{Name: "ah-pr", ID: "testid02", Namespace: "ah-pr", WorkloadName: "opencode-01", AgentType: AgentOpenCode, Mode: "persistent", Provisioning: true},
 			reason: "not-provisioned",
 		},
 		{
-			name: "stopped",
-			spec: StoredSpec{Name: "ah-st", ID: "testid03", Namespace: "ah-st", WorkloadName: "opencode-01", AgentType: AgentOpenCode, Mode: "persistent", Stopped: true},
+			name:   "stopped",
+			spec:   StoredSpec{Name: "ah-st", ID: "testid03", Namespace: "ah-st", WorkloadName: "opencode-01", AgentType: AgentOpenCode, Mode: "persistent", Stopped: true},
 			reason: "not-running",
 		},
 		{
-			name: "terminal-agent",
-			spec: StoredSpec{Name: "ah-ta", ID: "testid04", Namespace: "ah-ta", WorkloadName: "claude-01", AgentType: AgentClaude, Mode: "persistent"},
+			name:   "terminal-agent",
+			spec:   StoredSpec{Name: "ah-ta", ID: "testid04", Namespace: "ah-ta", WorkloadName: "claude-01", AgentType: AgentClaude, Mode: "persistent"},
 			reason: "not-web-agent",
 		},
 	}
@@ -60,7 +60,7 @@ func TestRestartProcessValidation(t *testing.T) {
 
 func TestProcessRestartUnavailableError(t *testing.T) {
 	tests := []struct {
-		reason string
+		reason   string
 		contains string
 	}{
 		{"old-entrypoint", "outdated entrypoint"},

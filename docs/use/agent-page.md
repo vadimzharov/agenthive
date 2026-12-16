@@ -32,6 +32,14 @@ disabled. After saving a change that needs a restart, the page opens the
 restart confirmation directly instead of just closing the dialog. See
 [Restart pending](agents.md#restart-pending).
 
+**Restart agent** in the page header (opencode agents only) restarts only
+the opencode process without replacing the pod. Your terminal tab and
+session are preserved. The agent's web UI reconnects briefly. If a task
+is running, it is cancelled; queued tasks stay queued. This is useful for
+applying changes to `opencode.json` without losing your terminal session.
+If the agent was created before this feature was added, the button falls
+back to a full pod restart — update the agent once to enable quick restarts.
+
 | Tab | What it is |
 |---|---|
 | **TTY** | The agent's own terminal, with no extra login. |

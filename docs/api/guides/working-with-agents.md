@@ -561,6 +561,47 @@ workloads down, and retains instance data. Start reapplies the current chart
 and restores stopped workloads. Stop does not delete the instance or its
 volumes.
 
+## Restart the agent process (opencode only)
+
+`POST /api/instances/{id}/restart-process` restarts only the opencode web
+process without replacing the pod. The terminal session is preserved. Returns
+`200 OK` with `{ "status": "restarted" }` on success.
+
+Returns `409 Conflict` with a machine-readable `reason` when process restart
+cannot proceed:
+
+| `reason` | Meaning |
+|---|---|
+| `old-entrypoint` | Agent was created before this feature; update it once first |
+| `restart-pending` | An edit is pending; restart the pod first |
+| `not-running` | Agent is not in the Running phase |
+| `task-mode` | Instance is a task-mode agent |
+| `not-web-agent` | Agent type does not support process restart |
+| `not-provisioned` | Agent is still provisioning |
+
+A `409` response means the caller should fall back to a full pod restart
+(stop + start, or the `PUT /api/instances/{id}` update flow).
+
+```sh
+status_file=$(mktemp)
+trap 'rm -f "$status_file"' 0 HUP INT TERM
+http_status=$(curl -sS -o "$status_file" -w '%{http_code}' \
+  -X POST "$AH/api/instances/$INSTANCE_ID/restart-process" \
+  -H "Authorization: Bearer $AH_TOKEN") || {
+  rm -f "$status_file"
+  exit 1
+}
+if [ "$http_status" = 200 ]; then
+  jq '.' "$status_file"
+elif [ "$http_status" = 409 ]; then
+  reason=$(jq -r '.reason // "unknown"' "$status_file")
+  printf 'Process restart unavailable: %s — use full pod restart\n' "$reason" >&2
+else
+  printf 'restart-process failed with HTTP %s\n' "$http_status" >&2
+fi
+rm -f "$status_file"
+```
+
 ## Task-mode restrictions
 
 Task mode is a one-shot run configured at creation with `mode: "task"` and
