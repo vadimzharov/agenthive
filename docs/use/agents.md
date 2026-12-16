@@ -314,10 +314,15 @@ can change the hex labels on the Harness page. Hover the agent in the
 middle for its name, type and phase, with a second line for the step in
 progress or the reason it's Degraded or Failed.
 
-The map keeps its layout across refreshes. Clusters move only when an
-agent is added or removed (or the window is resized): the map then spreads
-them out again, shrinking them a little as more agents join so everyone
-still fits without scrolling.
+The map keeps the same layout across refreshes. Clusters move only when an
+agent is added or removed (or the window is resized). Empty capability
+slots are left out, so clusters with fewer capabilities stay compact. Each
+cluster also has the agent's full name and current status below it.
+
+Clusters shrink as more agents join, down to 60% of their original size. If
+the map gets too crowded at that size, it grows beyond the window. Drag or
+scroll to pan around the map; choose **Fit to view** to zoom out until every
+agent is visible.
 
 Custom skills can appear on the map too. When a skill has **Show on the Hive
 view** on (Harness → Skills), every agent it's attached to shows an extra,

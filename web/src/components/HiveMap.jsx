@@ -10,7 +10,8 @@ import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
 import { harnessHexItems, RING1_AXIAL, RING2_AXIAL, MAX_HARNESS_HEXES } from "./hiveItems.js";
-import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, classifyWheelEvent, wheelZoomTarget, wheelPanTarget, wheelPanConsumes, zoomTowardCursor, clampPan } from "../lib/hiveZoomPan";
+import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, classifyWheelEvent, wheelZoomTarget, wheelPanTarget, wheelPanConsumes, zoomTowardCursor, clampPan, centeredView } from "../lib/hiveZoomPan";
+import { computeHiveLayout, computeClusterFootprint, hiveLabelWidth, HEX_W, HEX_H } from "../lib/hiveLayout.js";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -37,15 +38,10 @@ import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, classifyWheelEvent, wheelZoomTarget
 //
 // Issue #11 replaced the `flex flex-wrap` container (page-width, but
 // only one cluster tall, so a handful of instances just lined up in a
-// single row) with a page-sized map: clusters are scattered across the
-// full container via computeScatter below instead of flowing left to
-// right, and scale down slightly as more instances join so the map
-// stays legible without needing to scroll.
-const HEX_W = 110;
-const HEX_H = 127;
-const CLUSTER_W = 368;
-const CLUSTER_H = 354;
-const CLUSTER_PAD = 16;
+// single row) with a page-sized map. Since #1042 the layout comes from
+// web/src/lib/hiveLayout.js: compact clusters placed without overlap,
+// scaled down to at most 60%, and past that the content grows beyond the
+// visible map (pan, zoom and Fit to view reach all of it).
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 // A plain CSS `border` on a clip-path shape renders as a rectangle and
 // then gets clipped to the hex polygon along with everything else, so it
@@ -78,83 +74,6 @@ const FLOAT_VARIANTS = [
   { dur: "7s", amp: "-8px", rot: "0.9deg", delay: "-2.2s" },
   { dur: "6.9s", amp: "-6px", rot: "-1deg", delay: "-4s" },
 ];
-
-// Half-diagonal of a ring-1-only cluster at scale 1 -- the minimum
-// spacing estimate for the scatter below. HiveMap passes the largest
-// half-diagonal actually on the map (a full-size ring-2 cluster is
-// bigger than this), so neighbors are spaced for the biggest cluster.
-const SCATTER_BASE_R = Math.hypot(CLUSTER_W, CLUSTER_H) / 2;
-
-function hashStr(s) {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
-  return h >>> 0;
-}
-
-// Deterministic PRNG (mulberry32) seeded from a plain integer -- so the
-// same seed always produces the same sequence, unlike Math.random().
-function mulberry32(seed) {
-  return function () {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// Greedy farthest-candidate placement: for each cluster (in `names`
-// order), sample a handful of candidate points and keep whichever is
-// farthest from every cluster already placed, so clusters spread out
-// across the map instead of overlapping or lining up in a grid or row.
-// `names` must be sorted by the caller (not instance-array order, which
-// can reshuffle between fetches) so the seed -- and so the resulting
-// positions -- only change when the actual instance set or map size
-// changes, never just because of a hover re-render or a reordered fetch.
-// Density (`scale`) shrinks as more instances join, so the map keeps
-// fitting everyone without needing to scroll.
-function computeScatter(names, mapW, mapH, baseR = SCATTER_BASE_R) {
-  const count = names.length;
-  if (count === 0 || mapW <= 0 || mapH <= 0) return { positions: [], scale: 1 };
-
-  const area = mapW * mapH;
-  const idealR = Math.sqrt((area * 0.46) / (Math.PI * count));
-  let scale = Math.min(1, Math.max(0.46, idealR / baseR));
-  let r = baseR * scale + 20;
-  const capR = Math.max(60, Math.min(mapW, mapH) / 2 - 10);
-  if (r > capR) {
-    scale *= capR / r;
-    r = capR;
-  }
-
-  const rand = mulberry32(hashStr(`hive-scatter-${names.join("|")}-${mapW}x${mapH}-${Math.round(baseR)}`));
-  const spanW = Math.max(mapW - 2 * r, 1);
-  const spanH = Math.max(mapH - 2 * r, 1);
-  const placed = [];
-  for (let i = 0; i < count; i++) {
-    let best = null;
-    let bestScore = -Infinity;
-    for (let c = 0; c < 48; c++) {
-      const x = r + rand() * spanW;
-      const y = r + rand() * spanH;
-      if (placed.length === 0) {
-        best = { x, y };
-        break;
-      }
-      let minDist = Infinity;
-      for (const p of placed) {
-        const d = Math.hypot(x - p.x, y - p.y) - r * 2;
-        if (d < minDist) minDist = d;
-      }
-      if (minDist > bestScore) {
-        bestScore = minDist;
-        best = { x, y };
-      }
-    }
-    placed.push(best);
-  }
-  return { positions: placed, scale };
-}
 
 // Measures an element's content box live via ResizeObserver, so the
 // scatter above can react to the map container actually resizing
@@ -256,7 +175,7 @@ function harnessItems(instance, skillsByName, catalog) {
 // ring-1-only box is the original CLUSTER_W/CLUSTER_H.
 function computeClusterLayout(instance, skillsByName, catalog) {
   const items = harnessItems(instance, skillsByName, catalog);
-  const ring1 = RING1_AXIAL.map((axial, i) => ({ item: items[i] || null, axial }));
+  const ring1 = RING1_AXIAL.slice(0, Math.min(items.length, RING1_AXIAL.length)).map((axial, i) => ({ item: items[i], axial }));
   const ring2 = items.slice(RING1_AXIAL.length).map((item, i) => ({
     item,
     axial: RING2_AXIAL[i],
@@ -269,16 +188,15 @@ function computeClusterLayout(instance, skillsByName, catalog) {
   const maxX = Math.max(...pixels.map((p) => p.x)) + w / 2;
   const minY = Math.min(...pixels.map((p) => p.y)) - h / 2;
   const maxY = Math.max(...pixels.map((p) => p.y)) + h / 2;
-  // Never smaller than the original ring-1 box, and the hexes centered
-  // in whatever extra room that leaves.
-  const clusterW = Math.max(CLUSTER_W, Math.ceil(maxX - minX) + CLUSTER_PAD * 2);
-  const clusterH = Math.max(CLUSTER_H, Math.ceil(maxY - minY) + CLUSTER_PAD * 2);
+  const labelText = `${instance.spec.name} · ${instance.phase}`;
+  const { w: clusterW, h: clusterH } = computeClusterFootprint(items.length, labelText);
   const cx = (clusterW - (maxX - minX)) / 2 - minX;
   const cy = (clusterH - (maxY - minY)) / 2 - minY;
 
   const place = ({ item, axial }) => ({ item, pos: toPos(axial.q, axial.r, w, h, cx, cy) });
   return {
     w, h, clusterW, clusterH,
+    labelY: (maxY - minY) / 2 + 8,
     hubPos: toPos(0, 0, w, h, cx, cy),
     ring1: ring1.map(place),
     ring2: ring2.map(place),
@@ -493,6 +411,9 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, o
           />
         ))}
         <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onUpdate={onUpdate} onOpenAgentTab={onOpenAgentTab} parentName={parentName} />
+        <div className="pointer-events-none absolute left-1/2 text-center leading-tight" style={{ top: layout.clusterH / 2 + layout.labelY, transform: `translateX(-50%) scale(${1 / scale})`, transformOrigin: "top center", fontSize: 12, width: `${hiveLabelWidth(`${instance.spec.name} · ${instance.phase}`)}px` }}>
+          <span className="font-semibold">{instance.spec.name}</span><span className="text-muted-foreground"> · {instance.phase}</span>
+        </div>
       </div>
     </div>
   );
@@ -516,6 +437,12 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   // per-agent call. Only skills with showOnHive draw anything, so until
   // this resolves (or if it fails) the map just shows capabilities.
   const [skillsByName, setSkillsByName] = useState(null);
+  const mapLayout = useMemo(() => computeHiveLayout(instances.map((inst) => ({
+    id: inst.spec.id, name: inst.spec.name, parentId: inst.spec.parentId,
+    itemCount: harnessItems(inst, skillsByName, catalog).length,
+    labelText: `${inst.spec.name} · ${inst.phase}`,
+  })), mapSize.width, mapSize.height), [instances, skillsByName, catalog, mapSize.width, mapSize.height]);
+  const { posById, scale } = { posById: mapLayout.positions, scale: mapLayout.scale };
   useEffect(() => {
     api.getCapabilities().then((list) => setCatalog(list || [])).catch(() => {});
     api
@@ -529,6 +456,16 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
   const viewRef = useRef(view);
   viewRef.current = view;
+  // Until the user pans or zooms, keep the content centred: the layout can
+  // grow past the visible map, and its middle is where the clusters are.
+  const userMoved = useRef(false);
+  useEffect(() => {
+    if (userMoved.current || !mapSize.width || !mapSize.height) return;
+    setView(centeredView({
+      zoom: 1, contentW: mapLayout.contentW, contentH: mapLayout.contentH,
+      containerW: mapSize.width, containerH: mapSize.height,
+    }));
+  }, [mapSize.width, mapSize.height, mapLayout.contentW, mapLayout.contentH]);
 
   // Drag state refs (avoid re-renders during drag).
   const isDragging = useRef(false);
@@ -560,11 +497,12 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     const onWheel = (e) => {
       const r = classifyWheelEvent(e, mapSize.height);
       if (r.kind === "none") return;
+      userMoved.current = true;
       const { zoom: currentZoom, x, y } = viewRef.current;
       const rect = container.getBoundingClientRect();
       if (r.kind === "pan") {
         const pan = wheelPanTarget({ x, y, zoom: currentZoom }, r, {
-          contentW: mapSize.width, contentH: mapSize.height,
+          contentW: mapLayout.contentW, contentH: mapLayout.contentH,
           containerW: rect.width, containerH: rect.height,
         });
         if (pan.x === x && pan.y === y) return;
@@ -589,7 +527,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
 
     container.addEventListener("wheel", onWheel, { passive: false });
     return () => container.removeEventListener("wheel", onWheel);
-  }, [mapSize.height, scheduleDropWillChange]);
+  }, [mapSize.height, mapLayout.contentW, mapLayout.contentH, scheduleDropWillChange]);
 
   // Suppress click on the map container (capture phase) if it was a drag,
   // so the click never reaches a hex. Only suppress the single click that
@@ -629,11 +567,12 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
       const dy = e.clientY - dragStart.current.clientY;
       if (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD) {
         wasDrag.current = true;
+        userMoved.current = true;
       }
       const { x: px, y: py } = panStart.current;
       const { zoom } = viewRef.current;
-      const contentW = mapSize.width;
-      const contentH = mapSize.height;
+      const contentW = mapLayout.contentW;
+      const contentH = mapLayout.contentH;
       const newPan = clampPan({
         x: px + dx, y: py + dy, zoom,
         contentW, contentH,
@@ -657,10 +596,11 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
       window.removeEventListener("pointerup", onPointerUp);
       container.removeEventListener("click", suppressClick, true);
     };
-  }, [mapSize, suppressClick]);
+  }, [mapSize, mapLayout.contentW, mapLayout.contentH, suppressClick]);
 
   // Zoom button handler — zooms toward center of container.
   const zoomBy = useCallback((factor) => {
+    userMoved.current = true;
     setView((v) => {
       const newZoom = clamp(v.zoom * factor, MIN_ZOOM, MAX_ZOOM);
       if (newZoom === v.zoom) return v;
@@ -674,27 +614,6 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     });
   }, [mapSize, scheduleDropWillChange]);
 
-  // Sorted so the scatter below is keyed by the instance *set*, not by
-  // whatever order this particular fetch happened to return -- otherwise
-  // two instances could swap scattered positions on a reorder alone.
-  const sortedIds = useMemo(() => instances.map((inst) => inst.spec.id).slice().sort(), [instances]);
-  // Space clusters for the biggest one actually on the map -- a ring-2
-  // cluster is larger than the ring-1 default SCATTER_BASE_R assumes.
-  const baseR = useMemo(
-    () =>
-      instances.reduce((m, inst) => {
-        const { clusterW, clusterH } = computeClusterLayout(inst, skillsByName, catalog);
-        return Math.max(m, Math.hypot(clusterW, clusterH) / 2);
-      }, SCATTER_BASE_R),
-    [instances, skillsByName, catalog]
-  );
-  const { posById, scale } = useMemo(() => {
-    const { positions, scale: s } = computeScatter(sortedIds, mapSize.width, mapSize.height, baseR);
-    const m = new Map();
-    sortedIds.forEach((id, i) => m.set(id, positions[i]));
-    return { posById: m, scale: s };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortedIds.join("|"), mapSize.width, mapSize.height, baseR]);
   const instancesById = useMemo(() => new Map(instances.map((inst) => [inst.spec.id, inst])), [instances]);
 
   if (error) {
@@ -709,9 +628,13 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   return (
     <div
       ref={mapRefWithNode}
-      className="relative h-full min-h-[560px] overflow-hidden select-none"
+      className="relative min-h-[560px] flex-1 overflow-hidden select-none"
       style={{ cursor: dragging ? "grabbing" : "grab" }}
     >
+      <div
+        className="absolute left-0 top-0"
+        style={{ width: mapLayout.contentW, height: mapLayout.contentH }}
+      >
       <div
         className="absolute inset-0"
         style={{
@@ -756,6 +679,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
           );
         })}
       </div>
+      </div>
       {/* Zoom controls — outside the transform layer so they don't move */}
       <div className="absolute bottom-4 right-4 z-10 flex flex-col gap-1">
         <button
@@ -784,7 +708,13 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
           data-hive-zoom-btn
           aria-label="Fit to view"
           title="Fit to view"
-          onClick={() => setView({ zoom: 1, x: 0, y: 0 })}
+          onClick={() => {
+            userMoved.current = true;
+            setView(centeredView({
+              zoom: mapLayout.fitAllZoom, contentW: mapLayout.contentW, contentH: mapLayout.contentH,
+              containerW: mapSize.width, containerH: mapSize.height,
+            }));
+          }}
         >
           <Maximize2 className="h-4 w-4" />
         </button>

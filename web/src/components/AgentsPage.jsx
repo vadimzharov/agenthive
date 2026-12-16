@@ -417,12 +417,12 @@ export function AgentsPage({
           />
         </Card>
       ) : (
-        // min-h-[70vh], not a fixed px height -- the map scatters
-        // clusters across whatever room it actually gets (see
-        // HiveMap's computeScatter), so it just needs enough room to
-        // make that worthwhile instead of being capped to one
-        // cluster's height the way a plain flex-wrap row would be.
-        <Card className="min-h-[70vh]">
+        // min-h-[70vh], not a fixed px height -- the map lays clusters
+        // out in whatever room it actually gets (see hiveLayout.js). The
+        // card is a flex column so the map (flex-1) fills all of it: the
+        // map's own h-full can't resolve against a min-height alone, and
+        // it used to stop at its 560px minimum inside a taller card.
+        <Card className="flex min-h-[70vh] flex-col">
           <HiveMap
             instances={updateFilteredInstances}
             loading={loading}
