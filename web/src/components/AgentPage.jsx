@@ -34,6 +34,7 @@ import { TagChips } from "./TagChips";
 import { MetricsTab } from "./metrics/MetricsTab";
 import { AgentNetworkTab } from "./agent/AgentNetworkTab";
 import { InstanceMenu } from "./InstanceMenu.jsx";
+import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -497,23 +498,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         destructive={false}
         onConfirm={async () => { await api.rotateInstanceAccessKey(instance.spec.id); setAccessKey(await api.getInstanceAccessKeyMetadata(instance.spec.id)); onRefresh?.(); }}
       />
-      <ConfirmDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title={`Delete "${name}"?`}
-        description={
-          <>{children.length > 0 && <>Also deletes {children.length} children: {children.map((c) => c.spec.name).join(", ")}. {children.some((c) => c.spec.deletionProtection) && <strong> Protected children: {children.filter((c) => c.spec.deletionProtection).map((c) => c.spec.name).join(", ")}; turn off deletion protection on these first. </strong>}</>}
-          {instance.spec.volumeRetentionPolicy === "retain"
-            ? "This deletes the agent namespace and PVCs. Bound config, data, workspace, and editor PVs are marked Retain for recovery; BuildKit and registry PVs are not included and follow their own reclaim policies."
-            : "This deletes the agent namespace and PVCs but leaves PV reclaim policies unchanged. Backing storage may survive or be removed according to those policies, so deletion may be irreversible."}</>}
-        confirmDisabled={children.some((c) => c.spec.deletionProtection)}
-        onConfirm={async () => {
-          if (instance.spec.deletionProtection) throw new Error("Deletion protection is on; turn it off first.");
-          await api.deleteInstance(instance.spec.id);
-          onRefresh?.();
-          onBack();
-        }}
-      />
+      <DeleteInstanceDialog instance={instance} open={deleteOpen} onOpenChange={setDeleteOpen} onDeleted={async () => { onRefresh?.(); onBack(); }} />
 
       {/* Update confirmation dialog (issue #240) */}
       <UpdateDialog
