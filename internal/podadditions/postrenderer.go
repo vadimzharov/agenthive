@@ -53,6 +53,7 @@ type PodAdditions struct {
 	// addition: the extension-volume allowlist does not permit extensions
 	// to create this volume themselves (#326, correction 1).
 	AgentServiceAccountToken bool
+	InheritAgentContainer    bool
 	// ManagedSecrets names Secrets AgentHive itself writes for this
 	// extension outside the Helm release (its generated-secrets Secret).
 	// The extension's containers may reference them like their own. Set
@@ -247,6 +248,53 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			ownVolumes[volume.Name] = struct{}{}
 			podSpec.Volumes = append(podSpec.Volumes, volume)
 		}
+		if add.InheritAgentContainer {
+			if owner != "code-server" {
+				return nil, fmt.Errorf("extension %q is not authorized to inherit the agent container", owner)
+			}
+			ideIndex := -1
+			for i := range add.Sidecars {
+				if add.Sidecars[i].Name == "code-server" {
+					ideIndex = i
+					break
+				}
+			}
+			if ideIndex < 0 {
+				return nil, fmt.Errorf("code-server inheritance requested without code-server sidecar")
+			}
+			ide := &add.Sidecars[ideIndex]
+			for _, e := range agent.Env {
+				if e.Name == "PASSWORD" {
+					return nil, fmt.Errorf("agent PASSWORD conflicts with code-server password")
+				}
+			}
+			ide.Env = append(append([]corev1.EnvVar(nil), agent.Env...), ide.Env...)
+			ide.EnvFrom = append(append([]corev1.EnvFromSource(nil), agent.EnvFrom...), ide.EnvFrom...)
+			seen := map[string]bool{}
+			for _, m := range ide.VolumeMounts {
+				seen[m.Name+"\x00"+m.MountPath] = true
+			}
+			for _, m := range agent.VolumeMounts {
+				if !m.ReadOnly && m.Name != "home" && m.Name != "config" && m.Name != "data" && m.Name != saTokenVolumeName {
+					continue
+				}
+				if m.Name == saTokenVolumeName && !add.AgentServiceAccountToken {
+					continue
+				}
+				key := m.Name + "\x00" + m.MountPath
+				if !seen[key] {
+					ide.VolumeMounts = append(ide.VolumeMounts, m)
+					seen[key] = true
+				}
+				if !volumeOwnersHas(podSpec.Volumes, m.Name) {
+					return nil, fmt.Errorf("inherited agent mount references missing volume %q", m.Name)
+				}
+			}
+			for _, e := range ide.Env {
+				if e.Name == "PASSWORD" { /* IDE value is last and wins */
+				}
+			}
+		}
 		// Sidecars and init containers may only mount workspace or their own volumes.
 		for _, container := range append(append([]corev1.Container{}, add.InitContainers...), add.Sidecars...) {
 			if previous, ok := containerOwners[container.Name]; ok {
@@ -254,11 +302,17 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			}
 			containerOwners[container.Name] = owner
 			for _, env := range container.Env {
+				if add.InheritAgentContainer && container.Name == "code-server" {
+					continue
+				}
 				if err := validateEnvReferences(owner+" container "+container.Name, env, ownSecrets, ownConfigMaps); err != nil {
 					return nil, err
 				}
 			}
 			for _, envFrom := range container.EnvFrom {
+				if add.InheritAgentContainer && container.Name == "code-server" {
+					continue
+				}
 				if envFrom.SecretRef != nil {
 					if _, ok := ownSecrets[envFrom.SecretRef.Name]; !ok {
 						return nil, fmt.Errorf("extension %q container %q envFrom references Secret %q not owned by the extension", owner, container.Name, envFrom.SecretRef.Name)
@@ -271,6 +325,9 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 				}
 			}
 			for _, mount := range container.VolumeMounts {
+				if add.InheritAgentContainer && container.Name == "code-server" {
+					continue
+				}
 				if mount.Name == "workspace" {
 					continue
 				}
@@ -662,4 +719,13 @@ func validatePSA(meta metav1.ObjectMeta, spec corev1.PodSpec, level string) erro
 		return fmt.Errorf("modified agent pod violates %s pod security admission: %s", level, strings.Join(failures, "; "))
 	}
 	return nil
+}
+
+func volumeOwnersHas(volumes []corev1.Volume, name string) bool {
+	for _, v := range volumes {
+		if v.Name == name {
+			return true
+		}
+	}
+	return false
 }

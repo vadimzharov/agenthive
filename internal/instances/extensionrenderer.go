@@ -9,6 +9,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/capabilityrender"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -118,6 +119,21 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 			_ = json.Unmarshal(capRaw, &instanceSettings)
 		}
 
+		inheritAgentContainer := id == "code-server" && instanceSettings["inheritAgentConfig"] == true
+		if instanceSettings["inheritAgentConfig"] == true {
+			if spec.AgentType != AgentClaude && spec.AgentType != AgentCodex && string(spec.AgentType) != "pi" {
+				errors = append(errors, "agent configuration inheritance is supported only for Claude Code, Codex and pi")
+				continue
+			}
+			builtIn := capabilityseeds.BuiltInSpec("code-server")
+			liveHash, hashErr := capabilityseeds.SpecHash(cap.Spec)
+			builtInHash, builtInErr := capabilityseeds.SpecHash(*builtIn)
+			if id != "code-server" || builtIn == nil || hashErr != nil || builtInErr != nil || liveHash != builtInHash {
+				errors = append(errors, "the code-server definition was modified; restore the built-in definition to use the agent's configuration in the IDE")
+				continue
+			}
+		}
+
 		// Build surface contexts from instance settings and surface passwords.
 		surfaceContexts := buildSurfaceContexts(cap, instanceSettings, secrets[id])
 
@@ -181,6 +197,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 				AgentMounts:              result.AgentMounts,
 				Objects:                  objects,
 				AgentServiceAccountToken: cap.Spec.Agent.ServiceAccountToken,
+				InheritAgentContainer:    inheritAgentContainer,
 				ManagedSecrets:           managedSecretsFor(id, spec.Namespace),
 			},
 		}
