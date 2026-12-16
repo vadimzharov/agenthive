@@ -847,6 +847,9 @@ spec:
                     credentialType:
                       description: CredentialType is the credential type (for credentialRefs).
                       type: string
+                    defaultExternal:
+                      description: DefaultExternal preselects external exposure when this surface is added.
+                      type: boolean
                     default:
                       description: Default is the default value (JSON-encoded).
                       x-kubernetes-preserve-unknown-fields: true
@@ -1004,6 +1007,9 @@ spec:
                     credentialType:
                       description: CredentialType is the credential type (for credentialRefs).
                       type: string
+                    defaultExternal:
+                      description: DefaultExternal preselects external exposure when this surface is added.
+                      type: boolean
                     default:
                       description: Default is the default value (JSON-encoded).
                       x-kubernetes-preserve-unknown-fields: true
