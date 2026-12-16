@@ -72,7 +72,7 @@ for the full access model.
 **Per-user agent quota.** Each user has a limit on how many agents they can
 have at once (persistent agents and running task agents). The default and
 per-user overrides are configured in **Settings → Agent quota**. When a user
-reaches the limit, new agent creates are rejected with a quota error. See
+reaches the limit, creating another agent is rejected with a quota error. See
 [Settings](settings.md#agent-quota) for details.
 
 ## Owners and visibility {#owners-and-visibility}
