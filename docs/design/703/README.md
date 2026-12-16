@@ -29,18 +29,22 @@ hardcoded, and the user is `alice`, an owner who isn't an admin.
 | 09 | Restore errors: the proxy refusing a large upload, and the other messages |
 | 10–11 | **New instance → From backup file**: the file and passphrase, then a preview with the name precheck, credentials to replace and capabilities left out, **Edit settings…** and **Create from backup** |
 | 12 | **Start** on a **Not deployed** agent: empty volumes, or fill them from a backup file |
+| 13 | Agent page: the new ⋯ menu in the header, with every action of the row menu (admin view) |
+
+## Decided
+
+- **Agent page menu** (2026-12-16): the agent page gets a ⋯ menu in its
+  header with every action of the row menu, built from the same list
+  (`dropdownMenuItems` in `web/src/lib/rowActions.js`), so the two menus stay
+  the same (screen 13). It doesn't depend on backups and can ship first.
 
 ## Questions for review
 
-1. **Agent page menu.** The agent page has no menu today. The mockup adds a ⋯
-   menu to its header with **Back up…** and **Restore from backup…** (screens
-   04 and 06). Should it also take **Run task…** and **Save config**, so the
-   agent page and the row menu offer the same actions?
-2. **Generated passphrase.** Words and digits, with a required "I've saved this
+1. **Generated passphrase.** Words and digits, with a required "I've saved this
    passphrase" tick (screen 03). Or random characters, or no tick?
-3. **Settings on a rollback.** **Also restore the agent's settings** is on by
+2. **Settings on a rollback.** **Also restore the agent's settings** is on by
    default (screen 07), as in the design note. For a **Not deployed** agent
    it's off (screen 12). Agreed?
-4. **New instance entry.** A third button, **From backup file**, in the header
+3. **New instance entry.** A third button, **From backup file**, in the header
    switch next to **Blank** and **From template** (screen 10). Or a separate
    **Restore from backup** button on the Agents page?

@@ -311,6 +311,7 @@ const SCREENS = [
   ["10-new-pick", "New instance → From backup file"],
   ["11-new-preview", "From backup file: preview"],
   ["12-not-deployed-start", "Start a Not deployed agent (#985)"],
+  ["13-agent-page-menu", "Agent page: the ⋯ menu with every action (admin)"],
 ];
 function go(p) { Object.assign(S, p); render(); }
 
@@ -320,7 +321,7 @@ function renderSide(active) {
     <div class="logo"><i></i> AgentHive</div>
     <nav>${it("bot", "Agents", "agents")}${it("stamp", "Templates")}${it("hook", "Webhooks")}${it("key", "Credentials")}${it("key", "API keys")}${it("repo", "Repositories")}${it("box", "Saved configs")}</nav>
     <div class="foot">${it("book", "Documentation")}${it("doc", "API reference")}</div>
-    <div class="ver">sha-mockup · alice</div>`;
+    <div class="ver">sha-mockup · ${S.screen === "13-agent-page-menu" ? "vadim (admin)" : "alice"}</div>`;
 }
 function notes(items) { return `<div class="notes"><h4>Design notes</h4><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></div>`; }
 const cb = (on, label, sub = "") => `<div class="cb ${on ? "on" : ""}"><i>${on ? "✓" : ""}</i><div>${label}${sub ? `<div class="hint" style="margin-top:1px">${sub}</div>` : ""}</div></div>`;
@@ -344,7 +345,7 @@ function agentPage({ phase, tabsOff = false, body, menu = false }) {
   const tabs = ["TTY", "Bash", "Files", "Browser", "Tasks", "Status", "Network"].map((t) => `<span class="${t === "Status" ? "on" : ""} ${tabsOff && ["TTY", "Bash", "Files", "Browser"].includes(t) ? "dis" : ""}">${t}</span>`).join("");
   return `<div class="ahead"><div class="lft"><button class="btn ghost sm">${ic("left", 12)} Agents</button><b style="font-size:14px;white-space:nowrap">api-dev</b><span class="mono muted" style="white-space:nowrap">hive-9fxl9hvk7nhn</span>${phase}</div>
     <div class="tabs" title="${tabsOff ? "Backing up: the agent is stopped until the download ends" : ""}">${tabs}</div>
-    <div class="rgt"><button class="btn ghost sm">${ic("edit", 12)} Edit</button><button class="btn ghost sm" title="More actions">${ic("dots")}</button>${menu ? `<div class="menu" style="right:0;top:34px;min-width:230px"><div>Run task…</div><div>Save config</div><div class="on">${ic("down", 13)} Back up… ${NEW}</div><div>${ic("restore", 13)} Restore from backup… ${NEW}</div></div>` : ""}</div></div>${body}`;
+    <div class="rgt"><button class="btn ghost sm">${ic("edit", 12)} Edit</button><button class="btn ghost sm" title="More actions">${ic("dots")}</button>${menu ? `<div class="menu" style="right:0;top:34px;min-width:250px"><div>${ic("stop", 13)} Stop agent</div><div>Run task…</div><div>Restart agent</div><div>Save config</div><div>${ic("down", 13)} Back up… ${NEW}</div><div class="${menu === "full" ? "" : "on"}">${ic("restore", 13)} Restore from backup… ${NEW}</div><div>Save as template…</div>${menu === "full" ? "<div>Change owner</div>" : ""}<hr><div style="color:hsl(0 84% 70%)">Delete</div></div>` : ""}</div></div>${body}`;
 }
 const overlay = (inner, top = 90, wide = false) => `<div class="ov2"></div><div class="sm-dlg ${wide ? "wide" : ""}" style="top:${top}px">${inner}</div>`;
 
@@ -398,7 +399,7 @@ V["04-backup-running"] = () => agentPage({ phase: '<span class="badge b-amber">B
   "A new phase, <b>Backing up</b> (amber, like Stopping/Starting), on the agent page, in the Agents table and in the Hive view. The progress card is on the <b>Status</b> tab, and the agent opens on it while a backup runs.",
   "The terminal, Bash, Files and Browser tabs are disabled with the reason on hover: <i>Backing up: the agent is stopped until the download ends</i>.",
   "<b>Cancel backup</b> ends the download (the file stays incomplete, and it won't open) and starts the agent again. Anyone who can edit the agent can cancel, so an admin can free a stuck agent.",
-  "The ⋯ menu in the header is new: the agent page has no menu today. It holds <b>Back up…</b> and <b>Restore from backup…</b>, and could take Run task… and Save config too.",
+  "The ⋯ menu in the header is new: it has every action of the row menu (screen 13).",
 ]);
 V["05-backup-refused"] = () => agentsPage() + overlay(backupDialog({ refused: true }), 40) + `<div style="height:640px"></div>` + notes([
   "The dialog asks the server before the user fills it in, so a refusal shows up at once, with the reason and what to do. The other reasons:",
@@ -416,7 +417,7 @@ function restorePick({ err = false } = {}) {
   <div class="f"><button class="btn">Cancel</button><button class="btn primary">Read backup</button></div>`;
 }
 V["06-restore-pick"] = () => agentPage({ phase: '<span class="badge b-run">Running</span>', menu: true, body: `<div class="card"><h4>Status</h4><div class="muted" style="font-size:13px">Running · 1 pod</div></div>` }) + overlay(restorePick(), 120) + `<div style="height:420px"></div>` + notes([
-  "Opened from the row menu (screen 01) or from the new ⋯ menu on the agent page (shown open behind the dialog).",
+  "Opened from the row menu (screen 01) or from the agent page's new ⋯ menu (screen 13, shown open behind the dialog).",
   "<b>Read backup</b> sends only the first 1 MiB of the file with the passphrase (the browser reads a slice of the file). That's enough for the settings and the list of volumes, so the preview (screen 07) comes back within seconds even for a large file.",
   "A wrong passphrase or another agent's type is caught here, before anything is uploaded (screen 09).",
 ]);
@@ -529,6 +530,15 @@ V["12-not-deployed-start"] = () => agentsPage({ nd: true }) + overlay(`<div clas
   "For agents restored by the control-plane restore (#985) without their namespace: the <b>Not deployed</b> phase and its <b>Start</b> come from #996; this dialog adds the second choice.",
   "<b>Read backup</b> leads to the same preview as a rollback (screen 07), with the volume table and <b>Also restore the agent's settings</b> off by default: the record from the control-plane backup is newer than most agent backups.",
   "The owner or an admin can do it, as with <b>Start</b>.",
+]);
+
+V["13-agent-page-menu"] = () => agentPage({ phase: '<span class="badge b-run">Running</span>', menu: "full", body: `<div class="card"><h4>Status</h4><div class="muted" style="font-size:13px">Running · 1 pod</div></div><div style="height:260px"></div>` }) + notes([
+  "Decided (2026-12-16): the agent page gets a ⋯ menu in its header with <b>every action of the row menu</b>, not only the backup ones. Today the agent page has no menu: Stop and Delete are only on the Status tab, and Run task…, Save config, Save as template… and Change owner only in the Agents table.",
+  "Both menus come from one list (<code>dropdownMenuItems</code> in <code>web/src/lib/rowActions.js</code>), so the two can't drift: same items, same order, same disabled reasons, and a new action lands in both.",
+  "The order: <b>Stop agent</b> (or <b>Start agent</b>), Run task…, Restart agent, Save config, Back up…, Restore from backup…, Save as template…, Change owner (admins only), then Delete after a separator. Items that don't apply are left out as in the row menu: no Run task… or backups for task agents, no Restart agent for agents without a web process.",
+  "The header buttons stay as they are (<b>Start agent</b> when stopped, <b>Edit</b>, <b>Restart agent</b>, update badges). The menu repeats Start/Stop and Restart so that it's complete on its own.",
+  "The Status tab keeps its Stop, Delete and deletion-protection controls.",
+  "This menu doesn't depend on backups: it can ship before #1078, with the two backup items added when they exist.",
 ]);
 
 // ------------------------------------------------------------------ render
