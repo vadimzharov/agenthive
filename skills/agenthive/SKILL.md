@@ -53,7 +53,7 @@ ah GET /api/quota
 
 ```sh
 ah GET /api/auth/me | jq -r .subject          # your owner; prefer their own or shared items
-ah GET /api/credentials?attachable=true | jq -c '.[] | {id, name, description, kind, owner, shared, envKeys, envVar, registryServer}'
+ah GET '/api/credentials?attachable=true' | jq -c '.[] | {id, name, description, kind, owner, shared, envKeys, envVar, registryServer}'
 ah GET /api/repositories  | jq -c '.[] | {id, name, url, defaultRef}'
 ah GET /api/saved-configs | jq -c '.[] | {id, name, agentType}'
 ah GET /api/custom-skills | jq -c '.[] | {name, description}'
