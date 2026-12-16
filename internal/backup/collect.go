@@ -90,9 +90,18 @@ func Collect(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interfa
 		unstructuredObject.SetKind("Secret")
 		unstructuredObject.SetAPIVersion("v1")
 		name := unstructuredObject.GetName()
-		entry, ok := Match("Secret", name)
-		if !ok && webhookNames[name] {
-			entry, ok = Entry{Kind: "Secret", Resource: secrets, Name: name, Decision: Secret, Reason: "AgentWebhook signing secret"}, true
+		var entry Entry
+		var ok bool
+		if webhookNames[name] {
+			for _, candidate := range Registry {
+				if candidate.Kind == "Secret" && candidate.Name == "@AgentWebhook" {
+					entry, ok = candidate, true
+					entry.Name = name
+					break
+				}
+			}
+		} else {
+			entry, ok = Match("Secret", name)
 		}
 		if !ok {
 			if knownChartSecret(name, options.ChartSecretNames) || name == "kube-root-ca.crt" || strings.HasPrefix(name, "sh.helm.release.v1.") {
