@@ -436,6 +436,11 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   // per-agent call. Only skills with showOnHive draw anything, so until
   // this resolves (or if it fails) the map just shows capabilities.
   const [skillsByName, setSkillsByName] = useState(null);
+  const mapLayout = useMemo(() => computeHiveLayout(instances.map((inst) => ({
+    id: inst.spec.id, name: inst.spec.name, parentId: inst.spec.parentId,
+    itemCount: harnessItems(inst, skillsByName, catalog).length,
+  })), mapSize.width, mapSize.height), [instances, skillsByName, catalog, mapSize.width, mapSize.height]);
+  const { posById, scale } = { posById: mapLayout.positions, scale: mapLayout.scale };
   useEffect(() => {
     api.getCapabilities().then((list) => setCatalog(list || [])).catch(() => {});
     api
@@ -509,7 +514,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
 
     container.addEventListener("wheel", onWheel, { passive: false });
     return () => container.removeEventListener("wheel", onWheel);
-  }, [mapSize.height, scheduleDropWillChange]);
+  }, [mapSize.height, mapLayout.contentW, mapLayout.contentH, scheduleDropWillChange]);
 
   // Suppress click on the map container (capture phase) if it was a drag,
   // so the click never reaches a hex. Only suppress the single click that
@@ -594,11 +599,6 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     });
   }, [mapSize, scheduleDropWillChange]);
 
-  const mapLayout = useMemo(() => computeHiveLayout(instances.map((inst) => ({
-    id: inst.spec.id, name: inst.spec.name, parentId: inst.spec.parentId,
-    itemCount: harnessItems(inst, skillsByName, catalog).length,
-  })), mapSize.width, mapSize.height), [instances, skillsByName, catalog, mapSize.width, mapSize.height]);
-  const { posById, scale } = { posById: mapLayout.positions, scale: mapLayout.scale };
   const instancesById = useMemo(() => new Map(instances.map((inst) => [inst.spec.id, inst])), [instances]);
 
   if (error) {
