@@ -7,7 +7,8 @@ import { stepSummary, stepProgress, statusReason, REASON_TONE, formatElapsed } f
 import { useTicker } from "../lib/useTicker";
 import { ModeIcon } from "./ui/mode-icon";
 import { taskCompactLine } from "../lib/taskTimes";
-import { RestartBadge } from "./RestartDialog";
+import { RestartBadge, RestartDialog } from "./RestartDialog";
+import { ProcessRestartDialog } from "./ProcessRestartDialog";
 import { taskChipText } from "../lib/taskHelpers";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -28,7 +29,7 @@ import { formatCPUCell, formatMemory, memoryBarModel, sparklineCoordinates } fro
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 import { InstanceDialog } from "./InstanceDialog.jsx";
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user, onRestartAgent }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -85,6 +86,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             metrics={metricsRows?.[inst.spec.id]}
             showMetrics={Boolean(metricsRows)}
             onOpenMetrics={() => onOpenAgentTab?.(inst, "metrics")}
+            onRestartAgent={onRestartAgent}
           />
           );
         })}
@@ -93,7 +95,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
   );
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user, onRestartAgent }) {
   const actions = instanceActions(inst);
   const menuItems = dropdownMenuItems(inst, canEdit, showOwners);
   const pAction = primaryAction(inst);
@@ -113,6 +115,10 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [savingTags, setSavingTags] = useState(false);
   const [saveAsTemplateOpen, setSaveAsTemplateOpen] = useState(false);
   const [createdTemplate, setCreatedTemplate] = useState(null);
+  // Process restart from row menu (#1018)
+  const [processRestartTarget, setProcessRestartTarget] = useState(null);
+  const [restartFallbackTarget, setRestartFallbackTarget] = useState(null);
+  const [restartFallbackReason, setRestartFallbackReason] = useState(null);
 
   useEffect(() => {
     if (!transferOpen) return;
@@ -185,6 +191,9 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
       case "saveAsTemplate": window.setTimeout(() => setSaveAsTemplateOpen(true), 0); break;
       case "changeOwner": window.setTimeout(() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }, 0); break;
       case "delete": onDelete?.(inst.spec.id); break;
+      case "restartAgent":
+        window.setTimeout(() => setProcessRestartTarget(inst), 0);
+        break;
     }
   }
 
@@ -401,6 +410,18 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           </form>
         </DialogContent>
       </Dialog>
+      <ProcessRestartDialog
+        instance={processRestartTarget}
+        onOpenChange={(v) => !v && setProcessRestartTarget(null)}
+        onRestarted={() => { setProcessRestartTarget(null); onRestartAgent?.(inst); }}
+        onFallbackRestart={(i, reason) => { setProcessRestartTarget(null); setRestartFallbackReason(reason); setRestartFallbackTarget(i); }}
+      />
+      <RestartDialog
+        instance={restartFallbackTarget}
+        onOpenChange={(v) => { !v && setRestartFallbackTarget(null); setRestartFallbackReason(null); }}
+        onRestarted={() => { setRestartFallbackTarget(null); setRestartFallbackReason(null); onRestartAgent?.(inst); }}
+        fallbackReason={restartFallbackReason}
+      />
     </Tr>
   );
 }

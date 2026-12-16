@@ -87,3 +87,35 @@ func TestRenderedEntrypointScriptsParse(t *testing.T) {
 		}
 	}
 }
+
+// TestSupervisorLoopInEntrypoint verifies that web-mode agents have the
+// supervisor loop and agent_interactive_child in their rendered files
+// (#1018).
+func TestSupervisorLoopInEntrypoint(t *testing.T) {
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		files := renderedEntrypointFiles(t, agent, "persistent")
+
+		cmds := files["agent-commands.sh"]
+		entrypoint := files["agent-entrypoint.sh"]
+
+		// agent_interactive_child must be present in agent-commands.sh
+		if !strings.Contains(cmds, "agent_interactive_child()") {
+			t.Errorf("%s: agent-commands.sh missing agent_interactive_child", agent)
+		}
+
+		// agent_interactive must still use exec (for terminal agents)
+		if !strings.Contains(cmds, "agent_interactive()") {
+			t.Errorf("%s: agent-commands.sh missing agent_interactive", agent)
+		}
+
+		// For web agents, entrypoint must source the supervisor and call it
+		if agent == AgentOpenCode {
+			if !strings.Contains(entrypoint, "agent-supervisor.sh") {
+				t.Errorf("%s: entrypoint missing agent-supervisor.sh source", agent)
+			}
+			if !strings.Contains(entrypoint, "agent_supervise") {
+				t.Errorf("%s: entrypoint missing agent_supervise call", agent)
+			}
+		}
+	}
+}

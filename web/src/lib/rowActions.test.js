@@ -11,10 +11,10 @@ setAgentDefinitionsForTests([
 
 const instance = (spec, phase = "Running", extra = {}) => ({ spec, phase, ...extra });
 
-test("persistent Running agent: runTask, saveConfig, delete", () => {
+test("persistent Running agent: runTask, restartAgent, saveConfig, delete", () => {
   const items = dropdownMenuItems(instance({ agentType: "opencode" }), true, false);
   const labels = items.filter((i) => !i.separator).map((i) => i.label);
-  assert.deepEqual(labels, ["Run task…", "Save config", "Save as template…", "Delete"]);
+  assert.deepEqual(labels, ["Run task…", "Restart agent", "Save config", "Save as template…", "Delete"]);
   const nonSep = items.filter((i) => !i.separator);
   assert.equal(nonSep[0].disabled, false);
   assert.equal(nonSep[1].disabled, false);

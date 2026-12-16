@@ -1,16 +1,27 @@
 const STOP_UNAVAILABLE_PHASES = new Set(["Deleting", "Provisioning", "Stopping", "Starting"]);
 const POD_UNAVAILABLE_PHASES = new Set(["Stopped", "Stopping"]);
 
+import { cachedDefinition } from "./agentDefinitions.js";
+
 export function instanceActions(instance) {
   const stopped = instance?.spec?.stopped === true;
   const phase = instance?.phase;
+  const mode = instance?.spec?.mode;
+  const agentType = instance?.spec?.agentType;
+  const isWeb = cachedDefinition(agentType)?.interactive?.web === true;
   return {
     saveConfigEnabled: !stopped,
     podTabsEnabled: !stopped && !POD_UNAVAILABLE_PHASES.has(phase),
-    stopStartAction: instance == null || instance.spec?.mode === "task" || STOP_UNAVAILABLE_PHASES.has(phase)
+    stopStartAction: instance == null || mode === "task" || STOP_UNAVAILABLE_PHASES.has(phase)
       ? null
       : stopped
         ? "start"
         : "stop",
+    processRestartEnabled:
+      !stopped &&
+      mode !== "task" &&
+      !STOP_UNAVAILABLE_PHASES.has(phase) &&
+      isWeb &&
+      !instance?.restartPending,
   };
 }

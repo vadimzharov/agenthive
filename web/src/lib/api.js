@@ -160,6 +160,9 @@ export const api = {
   // Rolls the instance's pods so they pick up edits that didn't restart
   // them on save -- the "Restart pending" badge (issue #48).
   restartInstance: (id) => request(`/api/instances/${encodeURIComponent(id)}/restart`, { method: "POST", headers: { "Content-Type": "application/json" } }),
+  // Restarts only the agent web process without replacing the pod (#1018).
+  // Throws on 409 with { code: "processRestartUnavailable", reason: … }.
+  restartAgentProcess: (id) => request(`/api/instances/${encodeURIComponent(id)}/restart-process`, { method: "POST", headers: { "Content-Type": "application/json" } }),
   rerunInstance: (id, payload) => request(`/api/instances/${encodeURIComponent(id)}/rerun`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

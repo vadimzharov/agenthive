@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play, Pencil } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play, Pencil, RotateCw } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 import { cn } from "../lib/utils";
@@ -17,6 +17,7 @@ import { UpdateDialog } from "./UpdateDialog";
 import { RerunDialog } from "./RerunDialog";
 import { StopStartDialog } from "./StopStartDialog";
 import { RestartDialog } from "./RestartDialog";
+import { ProcessRestartDialog } from "./ProcessRestartDialog";
 import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
@@ -63,6 +64,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [rerunOpen, setRerunOpen] = useState(false);
   // Restart confirmation after an edit that needs a pod restart
   const [restartTarget, setRestartTarget] = useState(null);
+  const [restartFallbackReason, setRestartFallbackReason] = useState(null);
+  // Process restart (#1018): restart only the agent web process
+  const [processRestartTarget, setProcessRestartTarget] = useState(null);
   const [stopStartTarget, setStopStartTarget] = useState(null);
   const [stopStartAction, setStopStartAction] = useState(null);
   // Stable identity: TaskOutputPage re-publishes its header controls whenever
@@ -340,6 +344,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
                 <Pencil className="h-3.5 w-3.5" /> Edit
               </Button>
             )}
+            {actions.processRestartEnabled && (
+              <Button variant="ghost" size="sm" onClick={() => setProcessRestartTarget(instance)} title="Restart agent process">
+                <RotateCw className="h-3.5 w-3.5" /> Restart agent
+              </Button>
+            )}
             {instance.updateAvailable && (
               <UpdateBadge
                 updateAvailable={instance.updateAvailable}
@@ -523,8 +532,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       />
       <RestartDialog
         instance={restartTarget}
-        onOpenChange={(v) => !v && setRestartTarget(null)}
-        onRestarted={() => { setRestartTarget(null); onRefresh?.(); }}
+        onOpenChange={(v) => { !v && setRestartTarget(null); setRestartFallbackReason(null); }}
+        onRestarted={() => { setRestartTarget(null); setRestartFallbackReason(null); onRefresh?.(); }}
+        fallbackReason={restartFallbackReason}
+      />
+      <ProcessRestartDialog
+        instance={processRestartTarget}
+        onOpenChange={(v) => !v && setProcessRestartTarget(null)}
+        onRestarted={() => { setProcessRestartTarget(null); onRefresh?.(); }}
+        onFallbackRestart={(inst, reason) => { setProcessRestartTarget(null); setRestartFallbackReason(reason); setRestartTarget(inst); }}
       />
     </div>
   );

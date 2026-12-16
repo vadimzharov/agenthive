@@ -46,14 +46,21 @@ fi
 # share one real agent session. Flags: issues #60, #83 (clipboard/mouse),
 # #557 (OSC 8 hyperlinks via agenthive-session's tmux options).
 if [ "$agent_kind" = web ]; then
+    ttyd_pid=""
     if [ "${OPENCODE_ENABLE_TERMINAL:-false}" = "true" ]; then
         if [ -n "${TTYD_CREDENTIAL:-}" ]; then
             ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -p 7681 -c "$TTYD_CREDENTIAL" /etc/agent-entrypoint/agenthive-session &
         else
             ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -p 7681 /etc/agent-entrypoint/agenthive-session &
         fi
+        ttyd_pid=$!
     fi
-    agent_interactive
+    # Supervisor loop (#1018): runs agent_interactive_child in the
+    # background, so the shell stays alive to restart the process on
+    # SIGHUP. PID file lets the API detect the new entrypoint and send
+    # the signal. TERM/INT forward to the child (and ttyd) then exit.
+    . /etc/agent-entrypoint/agent-supervisor.sh
+    agent_supervise
 fi
 if [ -n "${TTYD_CREDENTIAL:-}" ]; then
     exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -c "$TTYD_CREDENTIAL" /etc/agent-entrypoint/agenthive-session

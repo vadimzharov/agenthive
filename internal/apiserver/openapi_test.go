@@ -206,6 +206,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"DELETE /api/instances/{id}":                     {"202", "204", "400", "403", "404", "409", "415"},
 		"PUT /api/instances/{id}/deletion-protection":    {"200", "400", "403", "404", "409", "415"},
 		"POST /api/instances/{id}/restart":               {"200", "403", "404", "409"},
+		"POST /api/instances/{id}/restart-process":       {"200", "401", "403", "404", "409", "500"},
 		"POST /api/instances/{id}/rerun":                 {"202", "400", "403", "404", "409", "415"},
 		"POST /api/instances/{id}/workspace":             {"200", "403", "404", "409", "415"},
 		"GET /api/instances/{id}/workspace":              {"200", "403", "404", "409"},
@@ -371,6 +372,7 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"delete", "/api/instances/{id}", "202", "Instance"},
 		{"put", "/api/instances/{id}/deletion-protection", "200", "Instance"},
 		{"post", "/api/instances/{id}/restart", "200", "Instance"},
+		{"post", "/api/instances/{id}/restart-process", "200", "Instance"},
 		{"post", "/api/instances/{id}/rerun", "202", "Instance"},
 		{"get", "/api/instances/{id}/handoff", "200", "TaskModeHandoff"},
 		{"get", "/api/instances/{id}/handoffs", "200", "array:TaskModeHandoffSummary"},
@@ -741,6 +743,7 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		status string
 	}{
 		{"post", "/api/instances/{id}/restart", "200"},
+		{"post", "/api/instances/{id}/restart-process", "200"},
 		{"post", "/api/instances/{id}/rerun", "202"},
 		{"get", "/api/instances/{id}/workspace", "200"},
 		{"post", "/api/instances/{id}/workspace", "200"},

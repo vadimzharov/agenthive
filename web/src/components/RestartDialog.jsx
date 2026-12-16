@@ -50,7 +50,9 @@ export function RestartBadge({ inst, onRestart, compact = false }) {
 
 // Confirm dialog behind the badge: what changed, what a restart costs,
 // and the button that triggers POST /api/instances/<name>/restart.
-export function RestartDialog({ instance, onOpenChange, onRestarted }) {
+// fallbackReason: human-readable explanation when falling back from a
+// process restart (e.g. "This agent needs one full restart to get quick restarts.").
+export function RestartDialog({ instance, onOpenChange, onRestarted, fallbackReason }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const open = !!instance;
@@ -79,6 +81,9 @@ export function RestartDialog({ instance, onOpenChange, onRestarted }) {
       <DialogContent>
         <DialogHeader title={instance ? `Restart "${instance.spec.name}"?` : ""} />
         <DialogBody>
+          {fallbackReason && (
+            <p className="text-sm text-muted-foreground mb-2">{fallbackReason}</p>
+          )}
           {reasons.length > 0 && (
             <>
               <p className="text-sm mb-1">Saved but not applied yet:</p>

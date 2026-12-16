@@ -2354,6 +2354,68 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/instances/{id}/restart-process:
+    post:
+      operationId: restartAgentProcess
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Restart the agent web process
+      description: >
+        Restarts only the agent's web process (e.g. `opencode web`) without
+        replacing the pod. The TTY terminal tab and any open browser sessions
+        are preserved. Returns 409 with a machine-readable `reason` field
+        when the restart cannot proceed (old entrypoint, not a web agent,
+        task-mode, pending restart, or not running). The client should fall
+        back to `POST /api/instances/{id}/restart` in those cases.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "200":
+          description: Process restart initiated. Current instance state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+              examples:
+                lifecycleState:
+                  $ref: "#/components/examples/InstanceLifecycle"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: >
+            Process restart cannot proceed. Response includes `error` (human
+            message), `code` (always `processRestartUnavailable`), and
+            `reason` (machine-readable: `old-entrypoint`, `restart-pending`,
+            `not-running`, `task-mode`, `not-web-agent`, `not-provisioned`).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum: [processRestartUnavailable]
+                  reason:
+                    type: string
+                    enum: [old-entrypoint, restart-pending, not-running, task-mode, not-web-agent, not-provisioned]
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/instances/{id}/rerun:
     post:
       operationId: rerunTaskInstance

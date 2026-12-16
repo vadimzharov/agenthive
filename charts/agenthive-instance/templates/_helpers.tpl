@@ -502,6 +502,20 @@ agent_kind={{ .Values.agent.interactive.kind | default "terminal" | quote }}
 agent_interactive() {
     exec {{ .Values.agent.interactive.command }}
 }
+# Same command as agent_interactive but runs in the background (no exec).
+# Used by the supervisor loop so the shell can restart the agent process
+# without replacing itself (#1018). The supervisor (agent_supervise, from
+# agent-supervisor.sh) owns all signal handling — this function only
+# starts the command and waits for it.
+agent_interactive_child() {
+    {{ .Values.agent.interactive.command }} &
+    child=$!
+    rc=0
+    # Guarded: the entrypoint runs under `set -e`, and wait returns >128
+    # when the supervisor's HUP trap fires (#1018).
+    wait "$child" || rc=$?
+    return "$rc"
+}
 # What a terminal tab runs (agenthive-session).
 agent_terminal() {
 {{- with .Values.agent.interactive.terminal }}
