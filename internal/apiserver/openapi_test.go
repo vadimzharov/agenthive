@@ -206,7 +206,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"DELETE /api/instances/{id}":                     {"202", "204", "400", "403", "404", "409", "415"},
 		"PUT /api/instances/{id}/deletion-protection":    {"200", "400", "403", "404", "409", "415"},
 		"POST /api/instances/{id}/restart":               {"200", "403", "404", "409"},
-		"POST /api/instances/{id}/restart-process":        {"200", "401", "403", "404", "409", "500"},
+		"POST /api/instances/{id}/restart-process":       {"200", "401", "403", "404", "409", "500"},
 		"POST /api/instances/{id}/rerun":                 {"202", "400", "403", "404", "409", "415"},
 		"POST /api/instances/{id}/workspace":             {"200", "403", "404", "409", "415"},
 		"GET /api/instances/{id}/workspace":              {"200", "403", "404", "409"},
