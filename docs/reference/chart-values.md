@@ -215,6 +215,12 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 |---|---|
 | `serviceAccount.name` | `agenthive` |
 
+### `backup`
+
+| Value | Default |
+|---|---|
+| `backup.serviceAccount.create` | `false` |
+
 ### `tls`
 
 | Value | Default |
