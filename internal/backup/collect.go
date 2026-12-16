@@ -261,3 +261,19 @@ func ChartSecretNames(ctx context.Context, kube kubernetes.Interface, namespace,
 	}
 	return result, nil
 }
+
+// ChartAuthMode reads the auth mode that AgentHive started with.
+func ChartAuthMode(ctx context.Context, kube kubernetes.Interface, namespace, deployment string) (string, error) {
+	obj, err := kube.AppsV1().Deployments(namespace).Get(ctx, deployment, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("read AgentHive Deployment: %w", err)
+	}
+	for _, container := range obj.Spec.Template.Spec.Containers {
+		for _, env := range container.Env {
+			if env.Name == "AGENTHIVE_AUTH_MODE" {
+				return env.Value, nil
+			}
+		}
+	}
+	return "", nil
+}
