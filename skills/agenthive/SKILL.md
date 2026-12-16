@@ -237,7 +237,9 @@ asked you to keep them.
   (a non-interactive run), stop and report what you would have done.
 - Run at most 3 agents at once unless the user says otherwise.
 - Delete finished task agents after reading their results.
-- At most five `?wait` requests at once per key, each `?wait=55`, repeated.
+- At most five `?wait` requests at once per key. The examples use
+  `?wait=290`; through an ingress or Gateway use `?wait=55` instead, unless
+  you know its read timeout is longer, and repeat.
 
 ## Quota
 

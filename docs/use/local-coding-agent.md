@@ -15,8 +15,10 @@ that teaches your local agent how to call the AgentHive API. It:
   other agent.
 - Limits how many agents run at once (at most 3 concurrent) and cleans up
   finished task agents after reading their results.
-- Waits for task completion with `?wait=55` and repeats, with at most five
-  waits at once per API key (the server returns 429 if exceeded).
+- Waits for task completion with `?wait` and repeats, with at most five
+  waits at once per API key (the server returns 429 if exceeded). Through an
+  ingress or Gateway it waits at most 55 seconds per call, unless the proxy's
+  read timeout is longer; the server accepts up to 300.
 - Reads `AGENTHIVE_URL` and `AGENTHIVE_API_KEY` from the environment. Never
   prints the key.
 - Checks the owner's agent quota before creating agents.
@@ -115,6 +117,12 @@ curl -sS ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} \
 ```
 
 ## 4. Example prompts
+
+Start your coding agent in the shell where you set the variables (`claude`,
+`codex` or `opencode`) and ask it in plain words; it loads the skill when the
+request is about AgentHive. To run one prompt non-interactively, pass it on the
+command line: `claude -p "<prompt>"`, `codex exec "<prompt>"` or
+`opencode run "<prompt>"`.
 
 **One-shot task** — create an agent, give it work, and read the result:
 
