@@ -18,6 +18,15 @@ export function dropdownMenuItems(inst, canEdit, showOwners) {
     });
   }
 
+  // Restart agent (web agents only, #1018)
+  if (actions.processRestartEnabled) {
+    items.push({
+      label: "Restart agent",
+      action: "restartAgent",
+      disabled: false,
+    });
+  }
+
   // Save config
   if (def?.saveConfig?.enabled && inst.spec.mode !== "task") {
     items.push({
