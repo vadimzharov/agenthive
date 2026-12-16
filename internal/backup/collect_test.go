@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -155,6 +156,47 @@ func TestBrokenReferencesAreManifestWarnings(t *testing.T) {
 		if !found {
 			t.Errorf("missing warning for %s in %#v", expected, warnings)
 		}
+	}
+}
+
+func TestChartSecretNamesComeFromDeployment(t *testing.T) {
+	ctx := context.Background()
+	deployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "agenthive", Namespace: "agenthive"}, Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+		ImagePullSecrets: []corev1.LocalObjectReference{{Name: "image-pull"}},
+		Containers: []corev1.Container{{Name: "agenthive", Env: []corev1.EnvVar{
+			{Name: "AGENTHIVE_AUTH_MODE", Value: "oidc"},
+			{Name: "AGENTHIVE_LOCAL_USERS_SECRET", Value: "custom-users"},
+			{Name: "AGENTHIVE_PROXY_SHARED_SECRET_EXISTING_SECRET", Value: "proxy-secret"},
+			{Name: "AGENTHIVE_INTERNAL_TLS_CA_FROM", Value: "secret:internal-ca"},
+		}}},
+		Volumes: []corev1.Volume{{Name: "oidc", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "oidc-client"}}}},
+	}}}}
+	kube := k8sfake.NewSimpleClientset(deployment)
+	names, err := ChartSecretNames(ctx, kube, "agenthive", "agenthive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"image-pull", "proxy-secret", "internal-ca", "oidc-client"} {
+		if !names[name] {
+			t.Errorf("chart Secret %q was not discovered", name)
+		}
+	}
+	if names["custom-users"] {
+		t.Fatal("local users Secret was classified as a chart-only Secret")
+	}
+	localUsers, err := ChartLocalUsersSecret(ctx, kube, "agenthive", "agenthive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if localUsers != "custom-users" {
+		t.Fatalf("local users Secret = %q", localUsers)
+	}
+	mode, err := ChartAuthMode(ctx, kube, "agenthive", "agenthive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != "oidc" {
+		t.Fatalf("auth mode = %q", mode)
 	}
 }
 
