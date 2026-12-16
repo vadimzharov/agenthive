@@ -72,6 +72,10 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if err != nil {
 		return err
 	}
+	authMode, err := ChartAuthMode(ctx, kube, *namespace, "agenthive")
+	if err != nil {
+		return err
+	}
 	collection, err := Collect(ctx, kube, dyn, KubernetesSecretMetadataLister{Client: metadataClient}, CollectOptions{Namespace: *namespace, IncludeSecretValues: *includeSecrets, ChartSecretNames: chartSecrets})
 	if err != nil {
 		return err
@@ -86,7 +90,7 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		defer file.Close()
 		output = file
 	}
-	manifest := archive.Manifest{Kind: archive.KindControlPlane, AgentHiveVersion: version.Version, Namespace: *namespace, Service: "agenthive", Includes: &archive.Includes{SecretValues: *includeSecrets, SavedConfigs: *includeSaved}, Counts: collection.Counts, Warnings: collection.Warnings}
+	manifest := archive.Manifest{Kind: archive.KindControlPlane, AgentHiveVersion: version.Version, Namespace: *namespace, Service: "agenthive", AuthMode: authMode, Includes: &archive.Includes{SecretValues: *includeSecrets, SavedConfigs: *includeSaved}, Counts: collection.Counts, Warnings: collection.Warnings}
 	writer, err := archive.NewWriter(output, string(passphrase), manifest)
 	if err != nil {
 		return err
