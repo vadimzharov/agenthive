@@ -24,7 +24,7 @@ reach it. The address asks for a password; copy it from the Agents table's
 
 ## Prerequisites
 
-- **Agent type**: Claude Code, Codex, and pi
+- **Agent type**: all types (agent configuration inheritance is available only for Claude Code, Codex, and pi; OpenCode is excluded pending follow-up #1041)
 - **Mode**: persistent only
 - **Toolbox**: no
 
@@ -32,9 +32,9 @@ reach it. The address asks for a password; copy it from the Agents table's
 
 code-server runs as a non-root user (ID 1000) with all capabilities dropped. It shares the agent's workspace persistent volume, so it can see and modify the same files the agent works on.
 
-In **Configure**, owners may enable **Use the agent’s configuration**. This is off by default and applies only to Claude Code, Codex and pi. When enabled, the IDE inherits the agent's environment and credentials, config and home volumes, and read-only tool mounts. IDE users can act with those credentials; protect the IDE password and only enable this for trusted users. The IDE password takes precedence over an agent variable named `PASSWORD`.
+In **Configure**, owners may enable **Use the agent’s configuration**. This is off by default and applies only to Claude Code, Codex and pi. OpenCode keeps the existing code-server capability without this setting; support for its configuration model is tracked in follow-up #1041. When enabled, the IDE inherits the agent's environment and credentials, config and home volumes, and read-only tool mounts. IDE users can act with those credentials; protect the IDE password and only enable this for trusted users. The IDE password takes precedence over an agent variable named `PASSWORD`.
 
-Inherited mode uses the separate **Inherited resources** fleet setting (3Gi memory limit by default); otherwise the existing resource setting applies. Open VSX egress is permitted for extension installation.
+Inherited mode uses the separate **Inherited resources** fleet setting (3Gi memory limit by default); otherwise the existing resource setting applies. The code-server data PVC stores extensions, logins and settings at code-server’s default user-data path, `$HOME/.local/share/code-server`. Open VSX egress is permitted for extension installation.
 
 ## Fleet settings
 

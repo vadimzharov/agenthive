@@ -164,4 +164,4 @@ If BuildKit is enabled for your test instance, use the second command with `hive
 
 ### code-server volumes
 
-The code-server capability uses a standalone PVC for its settings, extensions and IDE data. With agent configuration inheritance off, it mounts at `/home/coder/.local/share/code-server`. With inheritance enabled, that PVC is mounted at `$HOME/.local/share/code-server-agenthive` inside the agent's shared home volume, so the home mount does not hide it. The agent's existing home, config and data PVCs remain separate chart volumes; none is a StatefulSet `volumeClaimTemplate`.
+The code-server capability uses a standalone PVC for its settings, extensions and IDE data. With agent configuration inheritance off, it mounts at `/home/coder/.local/share/code-server`. With inheritance enabled, that PVC is mounted at `$HOME/.local/share/code-server` inside the agent's shared home volume, which is code-server's default user-data path for extensions, logins and settings. The agent's existing home, config and data PVCs remain separate chart volumes; none is a StatefulSet `volumeClaimTemplate`.
