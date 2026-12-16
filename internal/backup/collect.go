@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 )
 
 // CollectOptions controls which optional data is included.
@@ -27,9 +28,25 @@ type Collection struct {
 	Counts   map[string]int
 }
 
+// SecretMetadataLister lists Secret names and metadata without fetching data.
+type SecretMetadataLister interface {
+	ListSecretMetadata(context.Context, string) (*metav1.PartialObjectMetadataList, error)
+}
+
+// KubernetesSecretMetadataLister uses Kubernetes partial metadata responses,
+// so backups without secret values never fetch Secret data.
+type KubernetesSecretMetadataLister struct {
+	Client metadata.Interface
+}
+
+// ListSecretMetadata lists only Secret metadata in namespace.
+func (l KubernetesSecretMetadataLister) ListSecretMetadata(ctx context.Context, namespace string) (*metav1.PartialObjectMetadataList, error) {
+	return l.Client.Resource(secrets).Namespace(namespace).List(ctx, metav1.ListOptions{})
+}
+
 // Collect reads registered objects from the AgentHive namespace. Agent
 // records are returned first, before definitions and other referenced data.
-func Collect(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interface, options CollectOptions) (*Collection, error) {
+func Collect(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interface, secretMetadata SecretMetadataLister, options CollectOptions) (*Collection, error) {
 	if options.Namespace == "" {
 		return nil, fmt.Errorf("namespace is required")
 	}
@@ -77,19 +94,12 @@ func Collect(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interfa
 		appendRegistered(collection, entry, unstructuredObject, options.IncludeSecretValues)
 	}
 
-	secretList, err := kube.CoreV1().Secrets(options.Namespace).List(ctx, metav1.ListOptions{})
+	secretList, err := secretMetadata.ListSecretMetadata(ctx, options.Namespace)
 	if err != nil {
-		return nil, fmt.Errorf("list Secrets: %w", err)
+		return nil, fmt.Errorf("list Secret metadata: %w", err)
 	}
 	for index := range secretList.Items {
-		obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&secretList.Items[index])
-		if err != nil {
-			return nil, fmt.Errorf("convert Secret: %w", err)
-		}
-		unstructuredObject := &unstructured.Unstructured{Object: obj}
-		unstructuredObject.SetKind("Secret")
-		unstructuredObject.SetAPIVersion("v1")
-		name := unstructuredObject.GetName()
+		name := secretList.Items[index].GetName()
 		var entry Entry
 		var ok bool
 		if webhookNames[name] {
@@ -108,6 +118,22 @@ func Collect(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interfa
 				continue
 			}
 			collection.Warnings = append(collection.Warnings, "unlisted Secret: "+name)
+			continue
+		}
+		var unstructuredObject *unstructured.Unstructured
+		if entry.Decision == Secret && options.IncludeSecretValues {
+			secret, err := kube.CoreV1().Secrets(options.Namespace).Get(ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return nil, fmt.Errorf("read registered Secret %q: %w", name, err)
+			}
+			obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(secret)
+			if err != nil {
+				return nil, fmt.Errorf("convert Secret %q: %w", name, err)
+			}
+			unstructuredObject := &unstructured.Unstructured{Object: obj}
+			unstructuredObject.SetKind("Secret")
+			unstructuredObject.SetAPIVersion("v1")
+		} else {
 			continue
 		}
 		appendRegistered(collection, entry, unstructuredObject, options.IncludeSecretValues)
