@@ -112,6 +112,14 @@ type BackupPlan struct {
 	LeftOut    []string
 }
 
+// BackupTransfer is a one-use upload registered by the API before the
+// helper pod starts. Implementations keep the upload token outside this package.
+type BackupTransfer interface {
+	Token() string
+	Reader() io.Reader
+	Invalidate()
+}
+
 // backupOps are the cluster operations a backup needs. Tests replace them.
 type backupOps interface {
 	stop(ctx context.Context, id string) error
@@ -290,7 +298,11 @@ func (p *Provisioner) backupClaims(ctx context.Context, spec StoredSpec) (map[st
 // if it runs, copies the volumes through a helper pod and starts the agent
 // again when the stream ends, fails or ctx is cancelled. version is the
 // AgentHive version recorded in the manifest.
-func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passphrase, version string, w io.Writer) (err error) {
+func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passphrase, version string, w io.Writer, transfers ...BackupTransfer) (err error) {
+	var transfer BackupTransfer
+	if len(transfers) != 0 {
+		transfer = transfers[0]
+	}
 	spec, err := p.store.GetByID(ctx, plan.InstanceID)
 	if err != nil {
 		if apierrors.IsNotFound(err) || errors.Is(err, ErrNotFound) {
@@ -337,6 +349,9 @@ func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passph
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		p.finishBackup(cleanupCtx, *spec, state.WasRunning, podName, ops)
+		if transfer != nil {
+			transfer.Invalidate()
+		}
 	}()
 
 	renewCtx, stopRenew := context.WithCancel(ctx)
@@ -391,12 +406,26 @@ func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passph
 	if err := out.AddJSON("objects/AgentInstance/"+spec.ID+".json", cleanBackupRecord(record).Object); err != nil {
 		return err
 	}
-	for _, volume := range plan.Volumes {
-		if err := copyVolume(ctx, ops, out, spec.Namespace, podName, volume.Role); err != nil {
+	if transfer != nil {
+		if err := copyBackupTransfer(ctx, transfer, out, plan.Volumes); err != nil {
 			return err
+		}
+	} else {
+		for _, volume := range plan.Volumes {
+			if err := copyVolume(ctx, ops, out, spec.Namespace, podName, volume.Role); err != nil {
+				return err
+			}
 		}
 	}
 	return out.Close()
+}
+
+func copyBackupTransfer(ctx context.Context, transfer BackupTransfer, out *archive.Writer, volumes []BackupVolume) error {
+	allowed := make(map[string]bool, len(volumes))
+	for _, volume := range volumes {
+		allowed[volume.Role] = true
+	}
+	return copyBackupTransferTar(ctx, out, transfer.Reader(), allowed)
 }
 
 // finishBackup deletes the helper pod, starts the agent if it was running
