@@ -88,6 +88,9 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 			return fmt.Errorf("open backup output: %w", err)
 		}
 		defer file.Close()
+		if err := file.Chmod(0o600); err != nil {
+			return fmt.Errorf("protect backup output: %w", err)
+		}
 		output = file
 	}
 	manifest := archive.Manifest{Kind: archive.KindControlPlane, AgentHiveVersion: version.Version, Namespace: *namespace, Service: "agenthive", AuthMode: authMode, Includes: &archive.Includes{SecretValues: *includeSecrets, SavedConfigs: *includeSaved}, Counts: collection.Counts, Warnings: collection.Warnings}
@@ -108,6 +111,11 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	}
 	if err := writer.Close(); err != nil {
 		return err
+	}
+	if file != nil {
+		if err := file.Close(); err != nil {
+			return fmt.Errorf("close backup output: %w", err)
+		}
 	}
 	return nil
 }
