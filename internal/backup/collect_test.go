@@ -85,6 +85,9 @@ func TestCollectAndArchiveRoundTrip(t *testing.T) {
 	if _, exists := entries["objects/Secret/kube-root-ca.crt.json"]; exists {
 		t.Fatal("kube-root-ca.crt was archived")
 	}
+	if _, exists := entries["objects/Secret/agenthive-key-instance.json"]; exists {
+		t.Fatal("instance-scoped API key was archived")
+	}
 
 	backupPath := filepath.Join(t.TempDir(), "backup.age")
 	if err := os.WriteFile(backupPath, archiveBytes, 0o600); err != nil {
@@ -125,6 +128,31 @@ func TestCollectExcludesSecretsWithoutOptionAndWarnsOnUnknownConfigMap(t *testin
 	}
 }
 
+func TestBrokenReferencesAreManifestWarnings(t *testing.T) {
+	instance := testCustomObject("AgentInstance", map[string]interface{}{"spec": map[string]interface{}{
+		"agentType":       "missing-definition",
+		"parentId":        "missing-parent",
+		"sshCredentialId": "missing-credential",
+		"egressPresets":   []interface{}{"missing-preset"},
+	}})
+	warnings := brokenReferences([]*unstructured.Unstructured{instance})
+	if len(warnings) != 4 {
+		t.Fatalf("warnings = %#v", warnings)
+	}
+	for _, expected := range []string{"AgentDefinition/missing-definition", "AgentInstance/missing-parent", "ConfigMap/credential-missing-credential", "EgressPreset/missing-preset"} {
+		found := false
+		for _, warning := range warnings {
+			if strings.Contains(warning, expected) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing warning for %s in %#v", expected, warnings)
+		}
+	}
+}
+
 func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClient) {
 	t.Helper()
 	configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "agent-settings", Namespace: "agenthive"}, Data: map[string]string{"setting": "enabled"}}
@@ -132,6 +160,7 @@ func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClie
 	secrets := []*corev1.Secret{
 		{ObjectMeta: metav1.ObjectMeta{Name: "webhook-one", Namespace: "agenthive"}, Data: map[string][]byte{"secret": []byte("webhook-private-value")}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "agenthive-key-personal", Namespace: "agenthive"}, Data: map[string][]byte{"digest": []byte("digest-private-value")}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "agenthive-key-instance", Namespace: "agenthive", Annotations: map[string]string{"agenthive.io/scope": "instance"}}, Data: map[string][]byte{"digest": []byte("instance-key-value")}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "sh.helm.release.v1.agenthive.v1", Namespace: "agenthive"}, Data: map[string][]byte{"release": []byte("helm")}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "kube-root-ca.crt", Namespace: "agenthive"}, Data: map[string][]byte{"ca.crt": []byte("root")}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "chart-credential", Namespace: "agenthive"}, Data: map[string][]byte{"secret": []byte("chart")}},
