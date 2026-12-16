@@ -614,6 +614,17 @@ the connection without a proper end, and `curl` exits with an error. Don't
 keep a file from a failed download: `age` refuses to decrypt a cut-off file
 anyway.
 
+Inside the cluster, a helper pod in the agent's namespace reads the volumes
+and uploads them to AgentHive's in-cluster HTTPS port, so the copy doesn't go
+through the Kubernetes API server. It falls back to the Kubernetes API when
+in-cluster HTTPS is turned off, or when the helper pod hasn't connected within
+30 seconds, for example because a network policy blocks it. While the
+download runs, the agent's status message says which path is in use:
+`backing up (direct connection)`, or `backing up through the Kubernetes API:`
+followed by the reason. Both give the same file; the direct path is faster
+and spares the API server. [Network access](../../admin/network.md#agent-backups)
+lists what the direct path needs.
+
 The file is `age`, then gzip, then tar, so you can inspect it without
 AgentHive:
 

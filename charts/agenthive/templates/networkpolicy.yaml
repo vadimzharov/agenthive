@@ -40,6 +40,14 @@ spec:
         - namespaceSelector:
             matchLabels:
               agenthive.io/agenthive-docs: "true"
+        # Backup helper pods upload an agent's volumes here (#1076); the
+        # upload needs a one-time token.
+        - namespaceSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: agenthive
+          podSelector:
+            matchLabels:
+              agenthive.io/transfer: "true"
       ports:
         - port: 8443
           protocol: TCP

@@ -31,6 +31,7 @@ type fakeBackupOps struct {
 	volumes  map[string]map[string]string
 	failRole string
 	hangRole string
+	tarRC    string // what `cat /transfer-state/tar-rc` prints; "0" when empty
 	onExec   func(command []string)
 }
 
@@ -53,6 +54,13 @@ func (f *fakeBackupOps) waitPodRunning(context.Context, string, string) error { 
 func (f *fakeBackupOps) exec(ctx context.Context, _, _ string, command []string) (io.ReadCloser, error) {
 	if f.onExec != nil {
 		f.onExec(command)
+	}
+	if command[0] == "cat" {
+		rc := f.tarRC
+		if rc == "" {
+			rc = "0"
+		}
+		return io.NopCloser(strings.NewReader(rc + "\n")), nil
 	}
 	if command[0] == "du" {
 		return io.NopCloser(strings.NewReader("123\t" + command[2] + "\n")), nil
