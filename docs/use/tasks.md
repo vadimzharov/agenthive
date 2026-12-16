@@ -22,7 +22,11 @@ They also receive the agent's `AGENTHIVE_AGENT_NAME` and
 for availability and other AgentHive-managed variables.
 
 Task agents show a neutral **Task** badge with a checklist icon to the left
-of the phase badge in the Agents table. Its tooltip shows the phase and,
+of the phase badge in the Agents table.
+
+**Quota.** Task agents count against the owner's per-user agent quota until
+they finish (succeed or fail). If the quota is reached, creating a new task
+agent is rejected. See the agent quota in **Settings**. Its tooltip shows the phase and,
 for a finished task, when it finished (e.g. "Finished 5m ago"). The table
 also shows a compact timing line under the phase. In the sidebar, task
 agents use a checklist icon, with the tooltip "*name* — one-shot task". In

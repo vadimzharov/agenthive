@@ -103,8 +103,8 @@ can queue tasks too, alongside your interactive session.
   Anthropic-compatible proxy, configured in one place.
 - **For teams**: local accounts, built-in OIDC sign-in, or your SSO proxy, admin
   and user roles,
-  per-user agents, sharing of credentials and repositories, and optional
-  network isolation between users.
+  per-user agents, per-user agent quotas, sharing of credentials and
+  repositories, and optional network isolation between users.
 - **Tells you what's wrong**: a failing agent shows why (a crash loop, an
   image that won't pull, git's clone error), with pod events and logs in
   its Status tab.
