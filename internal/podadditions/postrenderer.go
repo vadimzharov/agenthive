@@ -272,8 +272,8 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			}
 			ide.Env = append(ide.Env, ideEnv...) // explicit IDE PASSWORD wins
 			for _, e := range agent.Env {
-				if e.Name == "AGENT_WORKDIR" && e.Value != "" && len(ide.Args) > 0 {
-					ide.Args[len(ide.Args)-1] = e.Value
+				if e.Name == "AGENT_WORKDIR" && e.Value != "" {
+					ide.Args = replaceCodeServerWorkspaceArg(ide.Args, e.Value)
 				}
 			}
 			home := "/home/coder"
@@ -757,4 +757,12 @@ func volumeOwnersHas(volumes []corev1.Volume, name string) bool {
 		}
 	}
 	return false
+}
+
+func replaceCodeServerWorkspaceArg(args []string, workdir string) []string {
+	if len(args) > 0 && args[len(args)-1] == "/workspace" {
+		args = append([]string(nil), args...)
+		args[len(args)-1] = workdir
+	}
+	return args
 }

@@ -1039,3 +1039,21 @@ func findMount(mounts []corev1.VolumeMount, name, path string) corev1.VolumeMoun
 	}
 	return corev1.VolumeMount{}
 }
+
+func TestReplaceCodeServerWorkspaceArgOnlyReplacesDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{name: "default", args: []string{"--bind-addr", "0.0.0.0:8080", "/workspace"}, want: []string{"--bind-addr", "0.0.0.0:8080", "/agent/work"}},
+		{name: "custom", args: []string{"--user-data-dir", "/custom/data", "/custom/work"}, want: []string{"--user-data-dir", "/custom/data", "/custom/work"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := replaceCodeServerWorkspaceArg(tc.args, "/agent/work")
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("args = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
