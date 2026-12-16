@@ -1205,7 +1205,11 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 		// admin-owned instance key can attach any credential its admin owner
 		// can attach, including unowned credentials, so keep this picker list
 		// aligned with that validation rule.
-		list, err = s.creds.List(requestContext)
+		listContext := requestContext
+		if attachable && id.Via == "api-key" && id.APIKeyScope == "instance" {
+			listContext = r.Context()
+		}
+		list, err = s.creds.List(listContext)
 	} else {
 		list, err = s.creds.List(requestContext, instances.EffectiveOwner(id.Subject))
 	}
