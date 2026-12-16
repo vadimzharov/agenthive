@@ -12,6 +12,7 @@ import {
   wheelPanConsumes,
   zoomTowardCursor,
   clampPan,
+  centeredView,
 } from "./hiveZoomPan.js";
 
 describe("hiveZoomPan constants", () => {
@@ -306,4 +307,9 @@ describe("clampPan", () => {
     });
     assert.strictEqual(result.x, 400);
   });
+});
+
+it("centeredView puts the middle of grown content in the middle of the map", () => {
+  assert.deepEqual(centeredView({ zoom: 1, contentW: 1856, contentH: 1166, containerW: 1136, containerH: 630 }), { zoom: 1, x: -360, y: -268 });
+  assert.deepEqual(centeredView({ zoom: 0.5, contentW: 1000, contentH: 600, containerW: 1000, containerH: 600 }), { zoom: 0.5, x: 250, y: 150 });
 });

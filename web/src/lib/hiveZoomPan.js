@@ -91,6 +91,13 @@ export function zoomTowardCursor({ currentZoom, newZoom, x, y, cursorX, cursorY,
  * Clamp `pan` so content never moves completely off-screen.
  * `contentW`/`contentH` are the transformed (zoomed) content dimensions.
  */
+// centeredView returns the pan that puts the middle of the content in the
+// middle of the container at the given zoom (#1042: the content can grow
+// past the visible map, and the default view should show its centre).
+export function centeredView({ zoom, contentW, contentH, containerW, containerH }) {
+  return { zoom, x: (containerW - contentW * zoom) / 2, y: (containerH - contentH * zoom) / 2 };
+}
+
 export function clampPan({ x, y, zoom, contentW, contentH, containerW, containerH }) {
   const tw = contentW * zoom;
   const th = contentH * zoom;

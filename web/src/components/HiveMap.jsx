@@ -10,7 +10,7 @@ import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
 import { harnessHexItems, RING1_AXIAL, RING2_AXIAL, MAX_HARNESS_HEXES } from "./hiveItems.js";
-import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, classifyWheelEvent, wheelZoomTarget, wheelPanTarget, wheelPanConsumes, zoomTowardCursor, clampPan } from "../lib/hiveZoomPan";
+import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, classifyWheelEvent, wheelZoomTarget, wheelPanTarget, wheelPanConsumes, zoomTowardCursor, clampPan, centeredView } from "../lib/hiveZoomPan";
 import { computeHiveLayout, computeClusterFootprint, hiveLabelWidth, HEX_W, HEX_H } from "../lib/hiveLayout.js";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
@@ -38,10 +38,10 @@ import { computeHiveLayout, computeClusterFootprint, hiveLabelWidth, HEX_W, HEX_
 //
 // Issue #11 replaced the `flex flex-wrap` container (page-width, but
 // only one cluster tall, so a handful of instances just lined up in a
-// single row) with a page-sized map: clusters are scattered across the
-// full container via computeScatter below instead of flowing left to
-// right, and scale down slightly as more instances join so the map
-// stays legible without needing to scroll.
+// single row) with a page-sized map. Since #1042 the layout comes from
+// web/src/lib/hiveLayout.js: compact clusters placed without overlap,
+// scaled down to at most 60%, and past that the content grows beyond the
+// visible map (pan, zoom and Fit to view reach all of it).
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 // A plain CSS `border` on a clip-path shape renders as a rectangle and
 // then gets clipped to the hex polygon along with everything else, so it
@@ -456,6 +456,16 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
   const viewRef = useRef(view);
   viewRef.current = view;
+  // Until the user pans or zooms, keep the content centred: the layout can
+  // grow past the visible map, and its middle is where the clusters are.
+  const userMoved = useRef(false);
+  useEffect(() => {
+    if (userMoved.current || !mapSize.width || !mapSize.height) return;
+    setView(centeredView({
+      zoom: 1, contentW: mapLayout.contentW, contentH: mapLayout.contentH,
+      containerW: mapSize.width, containerH: mapSize.height,
+    }));
+  }, [mapSize.width, mapSize.height, mapLayout.contentW, mapLayout.contentH]);
 
   // Drag state refs (avoid re-renders during drag).
   const isDragging = useRef(false);
@@ -487,6 +497,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     const onWheel = (e) => {
       const r = classifyWheelEvent(e, mapSize.height);
       if (r.kind === "none") return;
+      userMoved.current = true;
       const { zoom: currentZoom, x, y } = viewRef.current;
       const rect = container.getBoundingClientRect();
       if (r.kind === "pan") {
@@ -556,6 +567,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
       const dy = e.clientY - dragStart.current.clientY;
       if (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD) {
         wasDrag.current = true;
+        userMoved.current = true;
       }
       const { x: px, y: py } = panStart.current;
       const { zoom } = viewRef.current;
@@ -588,6 +600,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
 
   // Zoom button handler — zooms toward center of container.
   const zoomBy = useCallback((factor) => {
+    userMoved.current = true;
     setView((v) => {
       const newZoom = clamp(v.zoom * factor, MIN_ZOOM, MAX_ZOOM);
       if (newZoom === v.zoom) return v;
@@ -615,7 +628,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   return (
     <div
       ref={mapRefWithNode}
-      className="relative h-full min-h-[560px] overflow-hidden select-none"
+      className="relative min-h-[560px] flex-1 overflow-hidden select-none"
       style={{ cursor: dragging ? "grabbing" : "grab" }}
     >
       <div
@@ -695,7 +708,13 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
           data-hive-zoom-btn
           aria-label="Fit to view"
           title="Fit to view"
-          onClick={() => setView({ zoom: mapLayout.fitAllZoom, x: 0, y: 0 })}
+          onClick={() => {
+            userMoved.current = true;
+            setView(centeredView({
+              zoom: mapLayout.fitAllZoom, contentW: mapLayout.contentW, contentH: mapLayout.contentH,
+              containerW: mapSize.width, containerH: mapSize.height,
+            }));
+          }}
         >
           <Maximize2 className="h-4 w-4" />
         </button>
