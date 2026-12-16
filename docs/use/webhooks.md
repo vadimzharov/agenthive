@@ -120,6 +120,10 @@ Click a webhook row to expand its **delivery history**. It shows:
   it or check why requests are repeating.
 - **ignored**: a filter didn't match. Check the **Ignored** tab to see which
   filter failed and what value the request had.
+- **rejected — agent quota reached** (503): the webhook's owner has hit their
+  per-user agent quota. The delivery history shows the quota reason. Delete
+  finished agents or increase the quota in **Settings → Agent quota** before
+  the webhook can create agents again.
 
 Admins see another owner's webhook with the owner under its name. They can
 disable or delete it, but cannot edit its settings or rotate its secret.

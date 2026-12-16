@@ -99,6 +99,8 @@ under **Capabilities → AgentHive access → Fleet settings**:
   orchestrator agents
 - [The security reference](../../reference/security.md#instance-api-keys):
   instance-scoped API keys
+- [Local coding agent guide](../local-coding-agent.md): the in-cluster
+  counterpart, using a personal API key from a coding agent on your own machine
 
 Child-agent creates also follow the owning user's agent quota. If the quota
 is full, the create request includes the quota explanation. See the

@@ -81,7 +81,8 @@ including what an agent can still do.
   [the harness](concepts/harness.md) and [Agent lifecycle](concepts/agent-lifecycle.md)
   explain the environment and how changes reach it.
 - **Scripting it?** The [API section](api/index.md) has guides and an
-  interactive reference.
+  interactive reference. You can also drive AgentHive from a coding agent on
+  your own machine: see the [local coding agent guide](use/local-coding-agent.md).
 
 This site documents the version of AgentHive that serves it.
 

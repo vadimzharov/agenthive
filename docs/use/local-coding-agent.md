@@ -5,6 +5,38 @@ using a personal API key. The local agent creates, monitors, and cleans up
 agents on the server — useful for delegating work without keeping a browser
 tab open.
 
+## What the skill does
+
+The skill is a single Markdown file ([source on GitHub](https://github.com/vadimzharov/agenthive/blob/main/skills/agenthive/SKILL.md))
+that teaches your local agent how to call the AgentHive API. It:
+
+- Gives agents recognizable names (with a prefix such as `local-`) and deletes
+  only agents it created. It asks before stopping, editing, or deleting any
+  other agent.
+- Limits how many agents run at once (at most 3 concurrent) and cleans up
+  finished task agents after reading their results.
+- Waits for task completion with `?wait` and repeats, with at most five
+  waits at once per API key (the server returns 429 if exceeded). Through an
+  ingress or Gateway it waits at most 55 seconds per call, unless the proxy's
+  read timeout is longer; the server accepts up to 300.
+- Reads `AGENTHIVE_URL` and `AGENTHIVE_API_KEY` from the environment. Never
+  prints the key.
+- Checks the owner's agent quota before creating agents.
+
+## Personal key vs an agent's own key
+
+A personal API key (created on the **API keys** page) differs from the
+instance-scoped key that an agent inside AgentHive receives with the
+AgentHive access capability:
+
+| | Agent inside AgentHive (AgentHive access) | Local agent with a personal key |
+|---|---|---|
+| **Can reach** | Only its own child agents | Every agent its owner can see, including existing persistent ones |
+| **Agents it creates** | Children, deleted with the parent | Normal agents with no parent |
+| **Cleanup** | Finished task children are deleted after the fleet's TTL (24 h by default) | None — delete agents yourself when done |
+| **Concurrent limit** | Max concurrent children (set in the parent's capability) | No server-side limit (the skill defaults to 3) |
+| **Connection settings** | Preset by AgentHive | Set by you (`AGENTHIVE_URL`, `AGENTHIVE_API_KEY`) |
+
 ## 1. Create an API key
 
 Go to the **API keys** page on your AgentHive server and create a key with
@@ -24,18 +56,15 @@ so the agent loads it automatically. Use the version that matches your
 AgentHive server, not the latest `main` (which may describe features your
 server does not have yet).
 
-Find your server's version:
+Find your server's version and download the matching skill:
 
 ```sh
-curl -sS https://agenthive.example.com/api/version | jq -r .version
+VERSION=$(curl -sS https://agenthive.example.com/api/version | jq -r .version)
 ```
 
-On a release, `GET /api/version` returns the tag; for a development build use
-the matching commit. Then download the matching skill:
-
-```sh
-VERSION=v0.8.7
-```
+On a release, `GET /api/version` returns the tag (e.g. `v0.8.7`); for a
+development build (`sha-…`) use the branch name (`VERSION=main`) instead.
+If `jq` is not available, pipe the output through `grep -o '"version":"[^"]*"' | cut -d'"' -f4`.
 
 **Claude Code** (`~/.claude/skills/`):
 
@@ -88,6 +117,12 @@ curl -sS ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} \
 ```
 
 ## 4. Example prompts
+
+Start your coding agent in the shell where you set the variables (`claude`,
+`codex` or `opencode`) and ask it in plain words; it loads the skill when the
+request is about AgentHive. To run one prompt non-interactively, pass it on the
+command line: `claude -p "<prompt>"`, `codex exec "<prompt>"` or
+`opencode run "<prompt>"`.
 
 **One-shot task** — create an agent, give it work, and read the result:
 

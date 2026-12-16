@@ -69,6 +69,12 @@ and saved configs, but cannot change fleet-wide settings, manage the Harness
 catalog, or access another user's resources. See the [security reference](../reference/security.md#access-control)
 for the full access model.
 
+**Per-user agent quota.** Each user has a limit on how many agents they can
+have at once (persistent agents and running task agents). The default and
+per-user overrides are configured in **Settings → Agent quota**. When a user
+reaches the limit, creating another agent is rejected with a quota error. See
+[Settings](settings.md#agent-quota) for details.
+
 ## Owners and visibility {#owners-and-visibility}
 
 In `local`, `oidc` and `proxy` mode, each instance has an owner — the user who
@@ -177,3 +183,6 @@ precise audit logging, use the AgentHive audit log.
 
 See the [API-key threat model](../reference/security.md#api-key-threat-model) for the full
 threat model.
+
+To use an API key from a coding agent on your own machine (rather than from
+the AgentHive web UI), see the [local coding agent guide](../use/local-coding-agent.md).

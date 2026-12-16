@@ -64,6 +64,11 @@ You can edit your own templates. Shared templates are read-only for regular user
 
 Deleting a template does not affect agents already created from it.
 
+**Quota.** Saving a template is allowed even when the owner is at their
+per-user agent quota, but creating an agent from a template (or delivering
+a webhook that targets the template) is not — the new agent would exceed
+the limit.
+
 ## Create an agent from a template
 
 On the Templates page, choose **Use**, or choose **New instance** and switch
