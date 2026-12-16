@@ -110,3 +110,65 @@ func TestCopyBackupVolumeRefusesEscapingNames(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyBackupTransferTarRoutesPlannedRoles(t *testing.T) {
+	var source bytes.Buffer
+	tw := tar.NewWriter(&source)
+	for _, item := range []struct{ name, body string }{{"config/settings", "cfg"}, {"workspace/main.go", "src"}} {
+		if err := tw.WriteHeader(&tar.Header{Name: item.name, Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(item.body)), ModTime: time.Unix(1, 0)}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write([]byte(item.body))
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	w, err := archive.NewWriter(&output, "a sufficiently long passphrase", archive.Manifest{Kind: archive.KindAgent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := copyBackupTransferTar(t.Context(), w, &source, map[string]bool{"config": true, "workspace": true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := archive.NewReader(&output, "a sufficiently long passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for {
+		h, err := r.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, h.Name)
+		_, _ = io.Copy(io.Discard, r)
+	}
+	if len(got) != 2 || got[0] != "volumes/config/settings" || got[1] != "volumes/workspace/main.go" {
+		t.Fatalf("rewritten entries = %v", got)
+	}
+}
+
+func TestCopyBackupTransferTarRefusesUnplannedRole(t *testing.T) {
+	var source bytes.Buffer
+	tw := tar.NewWriter(&source)
+	if err := tw.WriteHeader(&tar.Header{Name: "data/file", Typeflag: tar.TypeReg, Mode: 0o600, ModTime: time.Unix(1, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w, err := archive.NewWriter(io.Discard, "a sufficiently long passphrase", archive.Manifest{Kind: archive.KindAgent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := copyBackupTransferTar(t.Context(), w, &source, map[string]bool{"config": true}); err == nil {
+		t.Fatal("accepted a volume role outside the backup plan")
+	}
+}
