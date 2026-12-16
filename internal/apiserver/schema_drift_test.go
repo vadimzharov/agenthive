@@ -498,6 +498,7 @@ func TestSchemaDrift_Instance(t *testing.T) {
 	wantRequired := map[string]bool{
 		"spec":             true,
 		"phase":            true,
+		"agentReady":       true,
 		"podSecurityLevel": true,
 		"restartPending":   true,
 		"restarting":       true,

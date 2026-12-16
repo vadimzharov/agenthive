@@ -123,12 +123,13 @@ menu with additional actions:
   history; opencode snapshots include config files only. See
   [Saved configs](credentials.md#saved-configs). Disabled while the agent
   is stopped.
-- **Change owner** (admins only) transfers the agent to another user.
-- **Restart agent** (opencode agents only) restarts only the opencode
-  process without replacing the pod. Your terminal tab and session are
-  preserved. If a task is running, it is cancelled; queued tasks stay
-  queued. Falls back to a full pod restart for agents created before this
-  feature was added — update the agent once to enable quick restarts.
+- **Change owner** (admins only) transfers the agent to another user, with
+   suggestions for known owners and free text for any subject.
+- **Restart agent** (web agents only) restarts only the agent process
+   without replacing the pod. Your terminal tab and session are
+   preserved. If a task is running, it is cancelled; queued tasks stay
+   queued. Falls back to a full pod restart for agents created before this
+   feature was added — update the agent once to enable quick restarts.
 - **Delete** removes the agent **and its namespace, including all
   volumes**, unless the agent's
   [volume retention](create-edit-agent.md#volume-retention) is **Retain**.

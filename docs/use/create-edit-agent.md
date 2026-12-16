@@ -501,7 +501,11 @@ image information, and chips such as **NEEDS TOOLBOX** and **+ SKILL**. The
 toolbox is on by default. opencode's optional Terminal is pre-added for
 persistent agents; definitions with a built-in terminal (Claude Code, Codex
 and pi) show a "built in" chip and can't be removed, and its **Configure** sets
-the terminal's external URL. Everything else starts off until you add it.
+the terminal's external URL. Newly added capabilities initialize their
+settings from their definition. For example, code-server's IDE URL starts
+selected when Settings has a default domain; you can clear it before saving.
+Existing capabilities keep their saved values when you edit an agent or
+customize a template.
 On a persistent agent you can add, configure and remove capabilities later
 with **Edit**.
 
@@ -820,6 +824,9 @@ deleted from the UI, but it can disappear if it was deleted outside
 AgentHive. A credential can also become unavailable to you when an admin
 stops sharing it. The running agent keeps working because its pod has its
 own copy.
+
+When an admin edits another user's agent, the owner's personal credentials
+remain available there and aren't marked as no longer shared.
 
 When you open **Edit** on such an agent, each missing item is a red row,
 with **Remove**, where you'd normally see it:

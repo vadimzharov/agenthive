@@ -45,7 +45,8 @@ func credentialRefsForSpec(spec instances.StoredSpec, byID map[string]credential
 		state := "deleted"
 		if found {
 			state = "available"
-			if !credentials.CredentialMetadataVisible(meta, owner, isAdmin) {
+			ownerCredential := isAdmin && instances.EffectiveOwner(meta.Owner) == instances.EffectiveOwner(spec.Owner)
+			if !credentials.CredentialMetadataVisible(meta, owner, isAdmin) && !ownerCredential {
 				state = "notShared"
 			}
 		}

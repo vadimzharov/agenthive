@@ -4,6 +4,7 @@ import { Input } from "./ui/input";
 import { getMaxUploadBytes, uploadFiles } from "../lib/upload";
 import { cleanSubpath, previewUploadPath, quoteTerminalPath, uploadsDirectory } from "../lib/fileUploadUtils";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
+import { agentReadyState } from "../lib/agentReady.js";
 
 const destinations = [
   ["uploads", "Uploads", "", "Fast terminal drop folder"],
@@ -66,7 +67,8 @@ export function FilesPage({ instance, onInsert }) {
     }
   }
   const preview = previewUploadPath(dest, cleanFolder || "", "<file>", configPath, uploadsPath);
-  if (instance.phase !== "Running") return <div className="max-w-xl mx-auto px-8 py-8"><p className="text-sm text-muted-foreground">Not ready yet (phase: {instance.phase}{instance.message ? ` — ${instance.message}` : ""}). Files will be available once the pod is running.</p></div>;
+  const readiness = agentReadyState(instance);
+  if (!readiness.ready) return <div className="max-w-xl mx-auto px-8 py-8"><p className="text-sm text-muted-foreground">{readiness.message}</p></div>;
   return <div className="h-full overflow-auto p-6 space-y-5">
     <p className="text-sm text-muted-foreground">Choose where files should be available to this agent.</p>
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">

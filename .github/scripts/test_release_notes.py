@@ -174,6 +174,17 @@ class BuildInRepo(unittest.TestCase):
         self.assertIn("add headless image (#8)", notes)
         self.assertNotIn("unrelated change", notes)
 
+    def test_code_server_release_only_lists_code_server_image_commits(self):
+        self.git("tag", "code-server-v0.1.0")
+        self.write("agents/code-server/Dockerfile", "FROM alpine\n")
+        self.commit("feat(code-server): add IDE image (#10)")
+        self.write("agents/agent-tools/Dockerfile", "FROM busybox\n")
+        self.commit("fix(tools): unrelated change (#11)")
+        self.git("tag", "code-server-v0.1.1")
+        notes = rn.build("code-server-v0.1.1", "o/r", fetch_pr_bodies=False)
+        self.assertIn("add IDE image (#10)", notes)
+        self.assertNotIn("unrelated change", notes)
+
     def test_first_release(self):
         self.assertEqual(rn.build("v0.1.0", "o/r"), "First release.\n")
 

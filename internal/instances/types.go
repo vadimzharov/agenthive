@@ -978,6 +978,7 @@ type Instance struct {
 	CredentialRefs         []CredentialReference     `json:"credentialRefs,omitempty"`
 	ActiveTask             *TaskSummary              `json:"activeTask,omitempty"`
 	Phase                  Phase                     `json:"phase"`
+	AgentReady             bool                      `json:"agentReady"`
 	Message                string                    `json:"message,omitempty"`
 	URL                    string                    `json:"url,omitempty"`
 	CodeServerURL          string                    `json:"codeServerUrl,omitempty"`

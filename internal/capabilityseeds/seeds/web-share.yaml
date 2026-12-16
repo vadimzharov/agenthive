@@ -26,6 +26,7 @@ spec:
       type: surface
       label: "Share web server"
       password: true
+      defaultExternal: false
       hostSuffix: share
   fleetSettings:
     - key: image

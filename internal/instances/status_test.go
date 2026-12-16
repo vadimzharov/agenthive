@@ -10,6 +10,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -66,11 +67,12 @@ func TestComputePersistentWorkloadsReady(t *testing.T) {
 	}
 
 	cases := []struct {
-		name       string
-		spec       StoredSpec
-		objects    []interface{}
-		wantPhase  Phase
-		wantMsgSub string
+		name           string
+		spec           StoredSpec
+		objects        []interface{}
+		wantPhase      Phase
+		wantMsgSub     string
+		wantAgentReady bool
 	}{
 		{
 			name:      "all ready -> Running",
@@ -130,8 +132,9 @@ func TestComputePersistentWorkloadsReady(t *testing.T) {
 					},
 				},
 			},
-			wantPhase:  PhaseDegraded,
-			wantMsgSub: "buildkitd: ImagePullBackOff",
+			wantPhase:      PhaseDegraded,
+			wantMsgSub:     "buildkitd: ImagePullBackOff",
+			wantAgentReady: true,
 		},
 		{
 			name: "observedGeneration lag -> Provisioning",
@@ -200,8 +203,74 @@ func TestComputePersistentWorkloadsReady(t *testing.T) {
 			if c.wantMsgSub != "" && !strings.Contains(msg, c.wantMsgSub) {
 				t.Errorf("message %q does not contain %q", msg, c.wantMsgSub)
 			}
+			if c.wantAgentReady && !computeAgentReady(ctx, client, c.spec) {
+				t.Error("agentReady = false, want true")
+			}
 		})
 	}
+}
+
+func TestComputeAgentReady(t *testing.T) {
+	ctx := context.Background()
+	ready := int32(1)
+	zero := int32(0)
+	base := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", WorkloadName: "dev-01"}
+	sts := func(replicas, readyReplicas int32) *appsv1.StatefulSet {
+		return &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: base.workloadName(), Namespace: base.Namespace}, Spec: appsv1.StatefulSetSpec{Replicas: &replicas}, Status: appsv1.StatefulSetStatus{ReadyReplicas: readyReplicas}}
+	}
+	t.Run("ready agent despite degraded capability", func(t *testing.T) {
+		client := fake.NewSimpleClientset(sts(ready, ready))
+		if !computeAgentReady(ctx, client, base) {
+			t.Fatal("agentReady = false, want true")
+		}
+	})
+	t.Run("agent not ready", func(t *testing.T) {
+		client := fake.NewSimpleClientset(sts(ready, zero))
+		if computeAgentReady(ctx, client, base) {
+			t.Fatal("agentReady = true, want false")
+		}
+	})
+	t.Run("stopped replicas", func(t *testing.T) {
+		client := fake.NewSimpleClientset(sts(zero, zero))
+		if computeAgentReady(ctx, client, base) {
+			t.Fatal("agentReady = true, want false")
+		}
+	})
+	t.Run("reconcile error does not hide ready pod", func(t *testing.T) {
+		spec := base
+		spec.ReconcileError = "apply failed"
+		client := fake.NewSimpleClientset(sts(ready, ready))
+		phase, _ := phaseFor(spec, PhaseRunning, "")
+		if phase != PhaseDegraded || !computeAgentReady(ctx, client, spec) {
+			t.Fatalf("phase=%s agentReady=%v", phase, computeAgentReady(ctx, client, spec))
+		}
+	})
+	t.Run("stopped instance", func(t *testing.T) {
+		spec := base
+		spec.Stopped = true
+		client := fake.NewSimpleClientset(sts(ready, ready))
+		if computeAgentReady(ctx, client, spec) {
+			t.Fatal("agentReady = true, want false")
+		}
+	})
+	t.Run("task running and ready", func(t *testing.T) {
+		spec := base
+		spec.Mode = "task"
+		job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.taskJobName(), Namespace: spec.Namespace}, Status: batchv1.JobStatus{Active: 1}}
+		pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "task-pod", Namespace: spec.Namespace, Labels: map[string]string{"job-name": spec.taskJobName()}}, Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}}
+		client := fake.NewSimpleClientset(job, pod)
+		if !computeAgentReady(ctx, client, spec) {
+			t.Fatal("agentReady = false, want true")
+		}
+	})
+	t.Run("task finished", func(t *testing.T) {
+		spec := base
+		spec.Mode, spec.TaskStatus = "task", "Succeeded"
+		client := fake.NewSimpleClientset()
+		if computeAgentReady(ctx, client, spec) {
+			t.Fatal("agentReady = true, want false")
+		}
+	})
 }
 
 // TestWorkloadLessDeterministicOrder verifies that workload sorting is

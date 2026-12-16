@@ -10,6 +10,10 @@ files while the agent works. code-server has its own persistent volume
 Add **code-server IDE** on the **Capabilities** step. Open **Configure** to
 set its external URL:
 
+When a default domain is configured, adding code-server preselects its URL.
+You can untick it before saving. Without a domain, it starts unchecked.
+Existing agents and saved templates keep their saved exposure setting.
+
 - Tick the checkbox and either type a hostname or tick **Generate default
   hostname** for `hive-<id>-code.<domain>`.
 - Leave it empty for no external URL.

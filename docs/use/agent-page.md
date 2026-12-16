@@ -51,6 +51,11 @@ back to a full pod restart — update the agent once to enable quick restarts.
 | **Metrics** | CPU and memory history when an administrator enables metrics. |
 | **Network** | Where the agent can connect, and whether its egress policies are applied. See [Network](#network). |
 
+TTY, Bash, Files and Browser load when the agent's own pod is ready. A
+capability can be degraded while the agent pod remains ready; in that case
+these tabs stay usable and the **Status** tab continues to show the capability
+problem and its reason.
+
 ## Metrics
 
 The **Metrics** tab appears when an administrator enables metrics. Choose 1 hour, 6 hours, 24 hours or 7 days. CPU and memory are shown separately for each component and container, with that container's requests and limits. Kubernetes sandbox workloads appear together in one **Sandbox** block: usage is summed across its pods, the header shows the namespace and current pod count, and the limit line uses the sandbox ResourceQuota. If the quota has no limits, requests are used; without a quota there is no limit line. The charts show the latest value (or the last value when collection is unavailable), the peak in the selected range, and request and limit lines. Peaks at 90% or more of a limit are highlighted as a warning. Hovering a chart shows the time and values; a crosshair follows the same time across all charts.
