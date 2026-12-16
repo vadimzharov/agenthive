@@ -15,6 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 
@@ -115,6 +117,85 @@ func TestChartContractWithAllFeatures(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testing.T) {
+	input := renderChart(t, "claude", "persistent", nil)
+	ide := corev1.Container{Name: "code-server", Image: "example/ide", Args: []string{"--bind-addr", "0.0.0.0:8080", "/workspace"}, Env: []corev1.EnvVar{{Name: "PASSWORD", Value: "ide-secret"}}, Ports: []corev1.ContainerPort{{Name: "web", ContainerPort: 8080}}, Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}}, SecurityContext: restrictedSecurityContext(), ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt(8080)}}}, VolumeMounts: []corev1.VolumeMount{{Name: "code-server-data", MountPath: "/home/coder/.local/share/code-server"}}}
+	add := Addition{Name: "code-server", PodAdditions: PodAdditions{InheritAgentContainer: true, Sidecars: []corev1.Container{ide}, Volumes: []corev1.Volume{{Name: "code-server-data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}
+	output, err := NewPostRenderer("hive-test", "restricted", []Addition{add}).Run(bytes.NewBuffer(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, object := range parseObjects(t, output.Bytes()) {
+		if object.GetKind() != "StatefulSet" || object.GetLabels()[roleLabel] != agentRole {
+			continue
+		}
+		var workload appsv1.StatefulSet
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object.Object, &workload); err != nil {
+			t.Fatal(err)
+		}
+		var agent, sidecar *corev1.Container
+		for i := range workload.Spec.Template.Spec.Containers {
+			c := &workload.Spec.Template.Spec.Containers[i]
+			if c.Name == "agent" {
+				agent = c
+			}
+			if c.Name == "code-server" {
+				sidecar = c
+			}
+		}
+		if agent == nil || sidecar == nil {
+			t.Fatalf("agent/sidecar missing: agent=%v sidecar=%v", agent != nil, sidecar != nil)
+		}
+		for _, name := range []string{"HOME", "AGENT_WORKDIR"} {
+			if !hasEnv(sidecar.Env, name) {
+				t.Errorf("inherited env %s missing", name)
+			}
+		}
+		if got := envValue(sidecar.Env, "PASSWORD"); got != "ide-secret" {
+			t.Errorf("PASSWORD = %q", got)
+		}
+		if len(sidecar.Ports) != 1 || sidecar.ReadinessProbe == nil || sidecar.Resources.Limits.Memory().String() != "1Gi" || sidecar.SecurityContext == nil || sidecar.SecurityContext.AllowPrivilegeEscalation == nil || *sidecar.SecurityContext.AllowPrivilegeEscalation {
+			t.Error("IDE ports, probe, resources, or security context changed")
+		}
+		if len(sidecar.Args) == 0 || sidecar.Args[len(sidecar.Args)-1] != envValue(agent.Env, "AGENT_WORKDIR") {
+			t.Errorf("IDE args = %v, want agent workdir", sidecar.Args)
+		}
+		if !hasMount(sidecar.VolumeMounts, "home") || !hasMount(sidecar.VolumeMounts, "config") || !hasMount(sidecar.VolumeMounts, "data") {
+			t.Errorf("inherited mounts missing: %v", sidecar.VolumeMounts)
+		}
+		if !hasMount(sidecar.VolumeMounts, "code-server-data") {
+			t.Error("IDE data volume missing")
+		}
+		return
+	}
+	t.Fatal("marked StatefulSet not found")
+}
+
+func hasEnv(env []corev1.EnvVar, name string) bool {
+	for _, e := range env {
+		if e.Name == name {
+			return true
+		}
+	}
+	return false
+}
+func envValue(env []corev1.EnvVar, name string) string {
+	for _, e := range env {
+		if e.Name == name {
+			return e.Value
+		}
+	}
+	return ""
+}
+func hasMount(mounts []corev1.VolumeMount, name string) bool {
+	for _, m := range mounts {
+		if m.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func TestPostRendererRequiresExactlyOneMarkedWorkload(t *testing.T) {
