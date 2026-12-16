@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ExternalLink, KeyRound, Check, Copy, Plug, PlugZap } from "lucide-react";
 import { Button } from "./ui/button";
@@ -8,8 +8,10 @@ import { api } from "../lib/api.js";
 import { cn } from "../lib/utils.js";
 
 export function ConnectionsButton({ inst }) {
+  const [catalog, setCatalog] = useState([]);
+  useEffect(() => { api.getCapabilities().then((list) => setCatalog(list || [])).catch(() => {}); }, []);
   const items = connectionItems(inst);
-  const disabled = connectionsDisabledReason(inst);
+  const disabled = connectionsDisabledReason(inst, catalog);
   if (disabled) {
     return (
       <Button
