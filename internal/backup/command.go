@@ -30,7 +30,7 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	flags.SetOutput(stderr)
 	passphraseFile := flags.String("passphrase-file", "", "file containing the backup passphrase")
 	outputPath := flags.String("output", "-", "output file, or - for standard output")
-	namespace := flags.String("namespace", os.Getenv("AGENTHIVE_NAMESPACE"), "AgentHive namespace")
+	namespace := flags.String("namespace", defaultNamespace(), "AgentHive namespace")
 	includeSecrets := flags.Bool("include-secret-values", false, "include encrypted Kubernetes Secret values")
 	includeSaved := flags.Bool("include-saved-configs", false, "include saved configuration files")
 	savedDir := flags.String("saved-configs-dir", os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR"), "saved configuration directory")
@@ -174,6 +174,18 @@ func clusterConfig() (*rest.Config, error) {
 	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(clientcmd.NewDefaultClientConfigLoadingRules(), &clientcmd.ConfigOverrides{}).ClientConfig()
 }
 
+func defaultNamespace() string {
+	if namespace := os.Getenv("AGENTHIVE_NAMESPACE"); namespace != "" {
+		return namespace
+	}
+	if data, err := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/namespace"); err == nil {
+		if namespace := strings.TrimSpace(string(data)); namespace != "" {
+			return namespace
+		}
+	}
+	return "agenthive"
+}
+
 func addSavedConfigs(writer *archive.Writer, root string) error {
 	return filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -185,6 +197,9 @@ func addSavedConfigs(writer *archive.Writer, root string) error {
 		info, err := entry.Info()
 		if err != nil {
 			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("saved-configs entry %q is not a regular file", entry.Name())
 		}
 		relative, err := filepath.Rel(root, path)
 		if err != nil {
