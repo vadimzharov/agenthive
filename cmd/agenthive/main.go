@@ -41,6 +41,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
+	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/builtintemplates"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
@@ -62,6 +63,12 @@ var _ instances.CredentialValidator = (*credentials.Manager)(nil)
 var _ instances.CredentialReferenceMigrator = (*credentials.Manager)(nil)
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "backup" {
+		if err := backup.RunCommand(context.Background(), os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if raw := os.Getenv("AGENTHIVE_UPLOAD_MAX_BYTES"); raw != "" {
 		maxBytes, err := apiserver.ParseMaxUploadBytes(raw)
 		if err != nil {
