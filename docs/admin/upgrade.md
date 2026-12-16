@@ -293,11 +293,11 @@ agenthive backup inspect --passphrase-file /run/secrets/backup-passphrase \
   /work/agenthive-backup.age
 ```
 
-Secret values are left out unless `--include-secret-values` is set. The
-`inspect` command reads the complete archive and prints its manifest and
-per-kind counts; it never prints object contents or Secret data. See the
-[security reference](../reference/security.md#control-plane-backups) before
-including Secret values.
+Kubernetes Secret values are left out unless `--include-secret-values` is
+set. The `inspect` command reads the complete archive and prints its manifest
+and per-kind counts; it never prints object contents or Kubernetes Secret
+data. See the [security reference](../reference/security.md#control-plane-backups)
+before including Secret values.
 
 For a schedule, the chart can create the dedicated, namespace-scoped reader
 with `backup.serviceAccount.create: true`. This CronJob uses an init container
