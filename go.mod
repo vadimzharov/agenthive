@@ -18,10 +18,14 @@ require (
 	sigs.k8s.io/yaml v1.6.0
 )
 
-require k8s.io/pod-security-admission v0.37.1
+require (
+	filippo.io/age v1.4.0
+	k8s.io/pod-security-admission v0.37.1
+)
 
 require (
 	cel.dev/expr v0.25.1 // indirect
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/google/cel-go v0.29.2 // indirect
 	github.com/oasdiff/yaml v0.1.1 // indirect
