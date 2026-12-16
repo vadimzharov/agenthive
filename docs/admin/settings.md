@@ -12,7 +12,11 @@ agents and agents being deleted do not. Lowering a limit below current usage
 does not change existing agents, but the owner's next create is rejected
 until usage falls below the limit. Ownership transfers are not blocked by the
 target owner's quota. Limits apply on the server to every create path,
-including templates, children and webhook deliveries.
+including templates, children and webhook deliveries. The **Usage** table
+shows an **unowned (from auth.mode: none)** row when agents exist under the
+`none:` pseudo-owner (left over from a previous `auth.mode: none` period);
+the row is hidden when no such agents remain. The owner suggestions for
+adding a quota override never offer `none:` since nobody can sign in as it.
 
 ![Settings page](../images/settings.png)
 
