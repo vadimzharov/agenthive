@@ -474,7 +474,7 @@ func run() error {
 			tlsCertMu.Unlock()
 		}
 		refresh()
-		tlsServer = &http.Server{Addr: ":8443", Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		tlsServer = &http.Server{Addr: ":8443", Handler: srv.InternalTLSHandler(), ReadHeaderTimeout: 10 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 			tlsCertMu.RLock()
 			defer tlsCertMu.RUnlock()
 			if tlsCert == nil {
