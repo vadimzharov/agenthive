@@ -127,6 +127,17 @@ func TestLoggedPathHidesBackupToken(t *testing.T) {
 	if got := loggedPath("/api/instances/abc/backups"); got != "/api/instances/abc/backups" {
 		t.Errorf("loggedPath changed another path: %q", got)
 	}
+	for path, want := range map[string]string{
+		"/api/instances/abc/terminal/t/secret123/":        "/api/instances/abc/terminal/t/<token>/",
+		"/api/instances/abc/terminal/t/secret123/ws":      "/api/instances/abc/terminal/t/<token>/ws",
+		"/api/instances/abc/browser/t/secret123/vnc.html": "/api/instances/abc/browser/t/<token>/vnc.html",
+		"/api/instances/abc/browser/t/secret123":          "/api/instances/abc/browser/t/<token>",
+		"/api/instances/abc/terminal/":                    "/api/instances/abc/terminal/",
+	} {
+		if got := loggedPath(path); got != want || strings.Contains(got, "secret123") {
+			t.Errorf("loggedPath(%q) = %q, want %q", path, got, want)
+		}
+	}
 }
 
 // A failure after the first byte must reach the client as a broken
