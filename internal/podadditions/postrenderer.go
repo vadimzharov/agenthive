@@ -285,7 +285,7 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			}
 			for i := range ide.VolumeMounts {
 				if ide.VolumeMounts[i].Name == "code-server-data" {
-					ide.VolumeMounts[i].MountPath = strings.TrimRight(home, "/") + "/.local/share/code-server-agenthive"
+					ide.VolumeMounts[i].MountPath = strings.TrimRight(home, "/") + "/.local/share/code-server"
 				}
 			}
 			ide.EnvFrom = append(append([]corev1.EnvFromSource(nil), agent.EnvFrom...), ide.EnvFrom...)
