@@ -278,6 +278,11 @@ are ready: check `phase` separately for `Running`. Validation errors return
 `400`; an existing name returns `409`. An accepted create may later fail:
 inspect `applyError` after the request is observed.
 
+`phase` is the combined lifecycle and workload health. Use `agentReady` when
+deciding whether to connect an interactive tab: it is true when the agent's
+own pod is ready, even if a capability makes `phase` `Degraded`. It is false
+for stopped agents and finished task agents.
+
 **Waited create can return 504 or 500 with the instance.** When the instance
 record was created but provisioning failed afterward (for example, a Helm
 pre-install hook such as the `clone-repo` Job didn't finish within Helm's
