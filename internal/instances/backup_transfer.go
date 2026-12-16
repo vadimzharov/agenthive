@@ -169,9 +169,16 @@ func (p *Provisioner) deleteTransferObjects(ctx context.Context, namespace strin
 	if err != nil && !apierrors.IsNotFound(err) {
 		log.Printf("backup: deleting the transfer policy in %s: %v", namespace, err)
 	}
-	err = p.k8s.CoreV1().Secrets(namespace).DeleteCollection(ctx, metav1.DeleteOptions{}, metav1.ListOptions{LabelSelector: backupTransferSecret + "=true"})
-	if err != nil && !apierrors.IsNotFound(err) {
-		log.Printf("backup: deleting transfer Secrets in %s: %v", namespace, err)
+	secrets, err := p.k8s.CoreV1().Secrets(namespace).List(ctx, metav1.ListOptions{LabelSelector: backupTransferSecret + "=true"})
+	if err != nil {
+		log.Printf("backup: listing transfer Secrets in %s: %v", namespace, err)
+		return
+	}
+	for _, secret := range secrets.Items {
+		err := p.k8s.CoreV1().Secrets(namespace).Delete(ctx, secret.Name, metav1.DeleteOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			log.Printf("backup: deleting transfer Secret %s/%s: %v", namespace, secret.Name, err)
+		}
 	}
 }
 
