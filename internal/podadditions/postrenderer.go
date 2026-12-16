@@ -263,12 +263,31 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 				return nil, fmt.Errorf("code-server inheritance requested without code-server sidecar")
 			}
 			ide := &add.Sidecars[ideIndex]
+			ideEnv := append([]corev1.EnvVar(nil), ide.Env...)
+			ide.Env = nil
 			for _, e := range agent.Env {
-				if e.Name == "PASSWORD" {
-					return nil, fmt.Errorf("agent PASSWORD conflicts with code-server password")
+				if e.Name != "PASSWORD" {
+					ide.Env = append(ide.Env, e)
 				}
 			}
-			ide.Env = append(append([]corev1.EnvVar(nil), agent.Env...), ide.Env...)
+			ide.Env = append(ide.Env, ideEnv...) // explicit IDE PASSWORD wins
+			for _, e := range agent.Env {
+				if e.Name == "AGENT_WORKDIR" && e.Value != "" && len(ide.Args) > 0 {
+					ide.Args[len(ide.Args)-1] = e.Value
+				}
+			}
+			home := "/home/coder"
+			for _, e := range agent.Env {
+				if e.Name == "HOME" && e.Value != "" {
+					home = e.Value
+					break
+				}
+			}
+			for i := range ide.VolumeMounts {
+				if ide.VolumeMounts[i].Name == "code-server-data" {
+					ide.VolumeMounts[i].MountPath = strings.TrimRight(home, "/") + "/.local/share/code-server-agenthive"
+				}
+			}
 			ide.EnvFrom = append(append([]corev1.EnvFromSource(nil), agent.EnvFrom...), ide.EnvFrom...)
 			seen := map[string]bool{}
 			for _, m := range ide.VolumeMounts {

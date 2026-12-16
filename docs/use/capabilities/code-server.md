@@ -14,10 +14,7 @@ set its external URL:
   hostname** for `hive-<id>-code.<domain>`.
 - Leave it empty for no external URL.
 
-**Important**: turning code-server on or off can fail on existing agents
-because it changes the agent's Kubernetes StatefulSet volume claims, which
-are immutable. If the save fails, you may need to delete and recreate the
-agent.
+Turning code-server on or off updates the pod and may restart it. Its data uses a standalone persistent volume, so this does not replace StatefulSet claim templates.
 
 ## How to access it
 
@@ -27,20 +24,21 @@ reach it. The address asks for a password; copy it from the Agents table's
 
 ## Prerequisites
 
-- **Agent type**: all types
+- **Agent type**: Claude Code, Codex, and pi
 - **Mode**: persistent only
 - **Toolbox**: no
 
 ## Security
 
-code-server runs non-root with all capabilities dropped. It only serves
-the VS Code web UI. It shares the agent's workspace PVC, so it can see
-(and potentially modify) the same files the agent works on.
+code-server runs as UID/GID 1000 with all capabilities dropped. It shares the agent's workspace PVC, so it can see and modify the same files the agent works on.
+
+In **Configure**, owners may enable **Use the agent’s configuration**. This is off by default and applies only to Claude Code, Codex and pi. When enabled, the IDE inherits the agent's environment and credentials, config and home volumes, and read-only tool mounts. IDE users can act with those credentials; protect the IDE password and only enable this for trusted users. The IDE password takes precedence over an agent variable named `PASSWORD`. The IDE's own persistent data remains at `/home/coder/.local/share/code-server` when inheritance is off; inherited mode places it in the agent home at `$HOME/.local/share/code-server-agenthive`.
+
+Inherited mode uses the separate **Inherited resources** fleet setting (3Gi memory limit by default); otherwise the existing resource setting applies. Open VSX egress is permitted for extension installation.
 
 ## Fleet settings
 
-Admins can configure the code-server image and resource limits on the
-Harness page under **Capabilities → code-server IDE → Fleet settings**.
+Admins can configure the code-server image, standard resources, and inherited-mode resources on the Harness page under **Capabilities → code-server IDE → Fleet settings**.
 
 ## See also
 

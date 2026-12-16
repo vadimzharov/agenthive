@@ -126,9 +126,13 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 				continue
 			}
 			builtIn := capabilityseeds.BuiltInSpec("code-server")
+			if id != "code-server" || builtIn == nil {
+				errors = append(errors, "only the built-in code-server capability can inherit agent configuration")
+				continue
+			}
 			liveHash, hashErr := capabilityseeds.SpecHash(cap.Spec)
 			builtInHash, builtInErr := capabilityseeds.SpecHash(*builtIn)
-			if id != "code-server" || builtIn == nil || hashErr != nil || builtInErr != nil || liveHash != builtInHash {
+			if hashErr != nil || builtInErr != nil || liveHash != builtInHash {
 				errors = append(errors, "the code-server definition was modified; restore the built-in definition to use the agent's configuration in the IDE")
 				continue
 			}

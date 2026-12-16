@@ -1009,3 +1009,8 @@ list so buildkit can reach it (2026-11-24).
 - **Full JSON Schema** for settings. More than the UI needs, and harder to
   render well; the small schema plus a component escape hatch covers
   every current capability.
+
+
+## Built-in code-server inheritance exception
+
+Only the built-in `code-server` capability may request the typed `InheritAgentContainer` addition. The server sets it only when the per-instance `inheritAgentConfig` setting is enabled and the live capability spec hash matches the embedded built-in spec. Capability definitions cannot request this field through their CRD. The post-renderer copies the actual rendered agent environment and selected mounts to the IDE sidecar while retaining the sidecar's own ports, probes, resource limits and security context. Ordinary sidecar volume restrictions apply when the setting is off.

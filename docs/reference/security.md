@@ -1227,3 +1227,8 @@ servers. Consider the following when using it:
   sensitive data routes.
 - `charts/agenthive/templates/clusterrole.yaml`: the exact RBAC AgentHive
   gets.
+
+
+## IDE access to agent credentials
+
+The code-server capability normally shares only the workspace with the agent. Its optional **Use the agent’s configuration** setting, available for Claude Code, Codex and pi, also shares the agent's environment, credentials, home/config/data and read-only tool mounts with IDE users. It defaults off. Anyone who can use the IDE password can act with the attached agent credentials, so keep that password restricted and enable sharing only for trusted users. The IDE's own `PASSWORD` value takes precedence over a same-named agent variable.

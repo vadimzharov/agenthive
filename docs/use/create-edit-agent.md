@@ -789,9 +789,7 @@ replacement.
   are locked, "set at creation". Storage sizes can grow but not shrink; see
   [Resize volumes](#storage).
 - Runtime class and volume retention can be changed; a runtime-class
-  change rolls the pod. Capability settings can generally be changed too,
-  but turning code-server on or off can fail on immutable Kubernetes StatefulSet
-  volume claims.
+  change rolls the pod. Capability settings can generally be changed too. Turning code-server on or off updates the pod and may restart it; its persistent volume is not a StatefulSet claim template.
 - Tabs with changes show a blue dot. The Hive preview shows a **PENDING
   CHANGES** chip, a **+** on new hexes, and a legend for added and removed.
   Under Review, **Pending changes** lists what changed (e.g. "Browser

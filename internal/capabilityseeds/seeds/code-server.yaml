@@ -22,7 +22,7 @@ spec:
     adminOnly: false
   settings:
     - key: inheritAgentConfig
-      type: boolean
+      type: bool
       label: "Use the agent’s configuration"
       default: false
       description: "Lets IDE users access the agent’s credentials and configuration. The IDE password protects this access."
@@ -53,7 +53,7 @@ spec:
     sidecars:
       - name: code-server
         image: "{{ .fleet.image.repository }}:{{ .fleet.image.tag }}"
-        args: ["--bind-addr", "0.0.0.0:8080", "{{ .instance.agentWorkdir }}"]
+        args: ["--bind-addr", "0.0.0.0:8080", "/workspace"]
         ports:
           - name: code-server
             containerPort: 8080
