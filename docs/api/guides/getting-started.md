@@ -111,3 +111,5 @@ instances.
 - [REST API reference](../index.md)
 - [Create and edit an agent](../../use/create-edit-agent.md)
 - [Security model](../../concepts/security-model.md)
+- [Local coding agent guide](../../use/local-coding-agent.md): drive AgentHive
+  from a coding agent on your own machine with a personal API key

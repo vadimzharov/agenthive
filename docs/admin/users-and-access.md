@@ -177,3 +177,6 @@ precise audit logging, use the AgentHive audit log.
 
 See the [API-key threat model](../reference/security.md#api-key-threat-model) for the full
 threat model.
+
+To use an API key from a coding agent on your own machine (rather than from
+the AgentHive web UI), see the [local coding agent guide](../use/local-coding-agent.md).

@@ -128,3 +128,8 @@ Admins also see the **Harness**, **Images**, and **Settings** pages; see
 and [Settings](../admin/settings.md).
 
 Unfamiliar term? See the [Glossary](../reference/glossary.md).
+
+## Use AgentHive from a local coding agent
+
+You can also drive AgentHive from a coding agent on your own machine using a
+personal API key. See the [local coding agent guide](local-coding-agent.md).

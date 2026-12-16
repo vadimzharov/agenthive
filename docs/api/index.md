@@ -16,3 +16,6 @@ Use the API guides for client conventions, authentication, instance workflows, t
 - [Terminal, browser, shell and logs](guides/terminal-browser-shell-logs.md)
 - [Administration API](guides/administration-api.md)
 - [Webhook definitions](guides/webhooks.md)
+
+You can also drive AgentHive from a coding agent on your own machine with a
+personal API key. See the [local coding agent guide](../use/local-coding-agent.md).
