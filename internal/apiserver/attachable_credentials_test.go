@@ -27,7 +27,7 @@ func TestAttachableCredentialListMatchesAttachAuthorization(t *testing.T) {
 		return cred.ID
 	}
 	own := create(admin, "admin-own")
-	shared := create(alice, "shared")
+	shared := create(admin, "shared")
 	if _, err := s.creds.SetShared(admin, shared, true); err != nil {
 		t.Fatal(err)
 	}
