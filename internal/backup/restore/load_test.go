@@ -1,6 +1,7 @@
 package restore
 
 import (
+	"archive/tar"
 	"bytes"
 	"encoding/json"
 	"strings"
@@ -59,5 +60,83 @@ func TestLoadEnforcesLimits(t *testing.T) {
 	_, err := Load(bytes.NewReader(data), restorePass, Limits{ObjectBytes: 32})
 	if err == nil || !strings.Contains(err.Error(), "size limit") {
 		t.Fatalf("Load error = %v", err)
+	}
+}
+
+type rawEntry struct {
+	name string
+	body []byte
+}
+
+func makeRawBackup(t *testing.T, m archive.Manifest, entries []rawEntry) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	if m.Kind == "" {
+		m.Kind = archive.KindControlPlane
+	}
+	m.Namespace = "agenthive"
+	w, err := archive.NewWriter(&out, restorePass, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		hdr := &tar.Header{Name: e.name, Mode: 0o600, Size: int64(len(e.body)), Typeflag: tar.TypeReg}
+		if err := w.AddFile(hdr, bytes.NewReader(e.body)); err != nil {
+			t.Fatalf("add %s: %v", e.name, err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func secretJSON(kind, apiVersion, name string) []byte {
+	return []byte(`{"apiVersion":"` + apiVersion + `","kind":"` + kind + `","metadata":{"name":"` + name + `"},"data":{"v":"Y3JlZGVudGlhbC1wcml2YXRlLXZhbHVl"},"stringData":{"v":"credential-private-value"}}`)
+}
+
+func TestLoadRefusesCraftedArchives(t *testing.T) {
+	cm := func(name string) []byte { return secretJSON("ConfigMap", "v1", name) }
+	cases := map[string]struct {
+		manifest archive.Manifest
+		entries  []rawEntry
+		limits   Limits
+	}{
+		"kind outside the registry": {entries: []rawEntry{{"objects/ClusterRole/admin.json", secretJSON("ClusterRole", "rbac.authorization.k8s.io/v1", "admin")}}},
+		"left-out kind":             {entries: []rawEntry{{"objects/Secret/agenthive-session-key.json", secretJSON("Secret", "v1", "agenthive-session-key")}}},
+		"name not in the registry":  {entries: []rawEntry{{"objects/Secret/other.json", secretJSON("Secret", "v1", "other")}}},
+		"dot-dot name":              {entries: []rawEntry{{"objects/ConfigMap/...json", cm("..")}}},
+		"nested path":               {entries: []rawEntry{{"objects/ConfigMap/credential-a/b.json", cm("credential-a")}}},
+		"entry outside objects":     {entries: []rawEntry{{"volumes/x.json", cm("credential-a")}}},
+		"kind differs from path":    {entries: []rawEntry{{"objects/ConfigMap/credential-a.json", secretJSON("Secret", "v1", "credential-a")}}},
+		"name differs from path":    {entries: []rawEntry{{"objects/ConfigMap/credential-a.json", cm("credential-b")}}},
+		"wrong apiVersion":          {entries: []rawEntry{{"objects/ConfigMap/credential-a.json", secretJSON("ConfigMap", "v2", "credential-a")}}},
+		"duplicate object": {entries: []rawEntry{
+			{"objects/ConfigMap/credential-a.json", cm("credential-a")},
+			{"objects/ConfigMap/credential-a.json", cm("credential-a")},
+		}},
+		"too many objects": {limits: Limits{Objects: 1}, entries: []rawEntry{
+			{"objects/ConfigMap/credential-a.json", cm("credential-a")},
+			{"objects/ConfigMap/credential-b.json", cm("credential-b")},
+		}},
+		"too large in total": {limits: Limits{TotalBytes: 300}, entries: []rawEntry{
+			{"objects/ConfigMap/credential-a.json", cm("credential-a")},
+			{"objects/ConfigMap/credential-b.json", cm("credential-b")},
+		}},
+		"invalid JSON":         {entries: []rawEntry{{"objects/ConfigMap/credential-a.json", []byte(`{"kind":"ConfigMap", credential-private-value`)}}},
+		"newer data version":   {manifest: archive.Manifest{DataVersion: archive.DataVersion + 1}},
+		"agent backup kind":    {manifest: archive.Manifest{Kind: archive.KindAgent}},
+		"webhook secret alone": {entries: []rawEntry{{"objects/Secret/hook-one.json", secretJSON("Secret", "v1", "hook-one")}}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			data := makeRawBackup(t, tc.manifest, tc.entries)
+			_, err := Load(bytes.NewReader(data), restorePass, tc.limits)
+			if err == nil {
+				t.Fatal("crafted archive was accepted")
+			}
+			t.Logf("refused: %v", err)
+			assertNoSecretValues(t, err.Error())
+		})
 	}
 }

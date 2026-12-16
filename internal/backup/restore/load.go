@@ -3,7 +3,6 @@ package restore
 
 import (
 	"archive/tar"
-	"encoding/json"
 	"fmt"
 	"io"
 	"path"
@@ -12,6 +11,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 // Limits bounds plaintext object data retained while loading an archive.
@@ -20,6 +20,8 @@ type Limits struct {
 	ObjectBytes int64
 	TotalBytes  int64
 }
+
+var secretsResource = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
 
 var DefaultLimits = Limits{Objects: 20000, ObjectBytes: 1 << 20, TotalBytes: 64 << 20}
 
@@ -44,6 +46,7 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 	}
 	b := &Backup{Manifest: m, Objects: []*unstructured.Unstructured{}}
 	seen := map[string]bool{}
+	webhooks := map[string]bool{}
 	var total int64
 	for {
 		h, err := ar.Next()
@@ -65,6 +68,11 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 			return nil, fmt.Errorf("invalid object entry %q", h.Name)
 		}
 		entry, ok := backup.Match(parts[1], name)
+		if !ok && parts[1] == "Secret" && webhooks[name] {
+			// A webhook's signing Secret is named after its AgentWebhook,
+			// which the backup lists before any Secret.
+			entry, ok = backup.Entry{Kind: "Secret", Resource: secretsResource, Name: name, Decision: backup.Secret}, true
+		}
 		if !ok || entry.Decision == backup.LeftOut {
 			return nil, fmt.Errorf("object entry %q is not restorable", h.Name)
 		}
@@ -89,8 +97,10 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 		if int64(len(raw)) != h.Size {
 			return nil, fmt.Errorf("invalid object size at %q", h.Name)
 		}
+		// UnmarshalJSON keeps integers as int64, like the API machinery;
+		// encoding/json would turn them into float64.
 		var obj unstructured.Unstructured
-		if err := json.Unmarshal(raw, &obj.Object); err != nil {
+		if err := obj.UnmarshalJSON(raw); err != nil {
 			clear(raw)
 			return nil, fmt.Errorf("invalid JSON in entry %q", h.Name)
 		}
@@ -108,6 +118,9 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 		ns := obj.GetNamespace()
 		if ns != "" && ns != m.Namespace {
 			return nil, fmt.Errorf("namespace does not match backup for %q", h.Name)
+		}
+		if obj.GetKind() == "AgentWebhook" {
+			webhooks[name] = true
 		}
 		b.Objects = append(b.Objects, &obj)
 	}
