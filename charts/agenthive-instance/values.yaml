@@ -553,7 +553,7 @@ skills:
 
       ```sh
       ah GET /api/auth/me | jq -r .subject          # your owner; prefer their own or shared items
-      ah GET /api/credentials   | jq -c '.[] | {id, name, description, kind, owner, shared, envKeys, envVar, registryServer}'
+      ah GET '/api/credentials?attachable=true' | jq -c '.[] | {id, name, description, kind, owner, shared, envKeys, envVar, registryServer}'
       ah GET /api/repositories  | jq -c '.[] | {id, name, url, defaultRef}'
       ah GET /api/saved-configs | jq -c '.[] | {id, name, agentType}'
       ah GET /api/custom-skills | jq -c '.[] | {name, description}'
@@ -592,12 +592,11 @@ skills:
       so always include `toolbox` (and `terminal` if a person may want to look in).
       An agent has no credentials, repositories or skills you don't attach.
 
-      **Choosing credentials.** You can attach a credential your owner owns, one
-      that's `shared: true`, and, when your owner is an admin, an unowned one
-      (`owner: "none:"`). Anything else gets a 400 "does not exist", so skip
-      it. `POST /api/instances/check` with the same body tells you before you
-      create. Read `description` when a credential has one; otherwise pick by `kind`,
-      `envKeys` and name.
+      **Choosing credentials.** The `?attachable=true` filter returns only credentials
+      you can actually attach (your owner's, shared ones, and, for admin owners,
+      unowned ones). Read `description` when a credential has one; otherwise pick by
+      `kind`, `envKeys` and name. `POST /api/instances/check` with the same body
+      tells you before you create.
       <!-- /shared:find -->
 
       The ones already attached to you show what your owner set you up with; a
