@@ -528,8 +528,8 @@ func TestCodeServerServiceSelector(t *testing.T) {
 
 	// Selector must match the agent pod's labels (app: <workloadName>).
 	selector, _, _ := unstructured.NestedMap(svcObj.Object, "spec", "selector")
-	if selector["app"] != "opencode-01" {
-		t.Errorf("Service selector[app] = %q, want opencode-01", selector["app"])
+	if selector["app"] != "claude-01" {
+		t.Errorf("Service selector[app] = %q, want claude-01", selector["app"])
 	}
 
 	// Ports: targetPort should be the named port "code-server".
