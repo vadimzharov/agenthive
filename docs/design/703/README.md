@@ -37,14 +37,15 @@ hardcoded, and the user is `alice`, an owner who isn't an admin.
   header with every action of the row menu, built from the same list
   (`dropdownMenuItems` in `web/src/lib/rowActions.js`), so the two menus stay
   the same (screen 13). It doesn't depend on backups and can ship first.
+- **Generated passphrase** (2026-12-16): words and digits, shown in clear
+  with **Copy**, and **Stop agent and download** stays disabled until **I've
+  saved this passphrase somewhere safe** is ticked (screen 03). A typed
+  passphrase doesn't need the tick.
+- **Settings on a rollback** (2026-12-16): **Also restore the agent's
+  settings** is on by default (screen 07). For a **Not deployed** agent it's
+  off (screen 12).
+- **New instance entry** (2026-12-16): **From backup file** is a third button
+  in the New instance header switch, next to **Blank** and **From template**
+  (screen 10).
 
-## Questions for review
-
-1. **Generated passphrase.** Words and digits, with a required "I've saved this
-   passphrase" tick (screen 03). Or random characters, or no tick?
-2. **Settings on a rollback.** **Also restore the agent's settings** is on by
-   default (screen 07), as in the design note. For a **Not deployed** agent
-   it's off (screen 12). Agreed?
-3. **New instance entry.** A third button, **From backup file**, in the header
-   switch next to **Blank** and **From template** (screen 10). Or a separate
-   **Restore from backup** button on the Agents page?
+No open questions remain.
