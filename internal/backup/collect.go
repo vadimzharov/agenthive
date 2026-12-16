@@ -130,7 +130,7 @@ func Collect(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interfa
 			if err != nil {
 				return nil, fmt.Errorf("convert Secret %q: %w", name, err)
 			}
-			unstructuredObject := &unstructured.Unstructured{Object: obj}
+			unstructuredObject = &unstructured.Unstructured{Object: obj}
 			unstructuredObject.SetKind("Secret")
 			unstructuredObject.SetAPIVersion("v1")
 		} else {
