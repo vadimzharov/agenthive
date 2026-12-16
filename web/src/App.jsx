@@ -391,6 +391,7 @@ export default function App() {
         onOpenAgent={(child) => navigate({ type: "agent", id: child.spec.id })}
         user={user}
         authMode={authMode}
+        onTransferOwner={handleTransferOwner}
       />
     );
   } else if (activeView.type === "settings") {
