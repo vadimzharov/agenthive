@@ -200,6 +200,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		WebhookDeleteAfter:          s.WebhookDeleteAfter,
 		Template:                    s.Template,
 		DeletionProtection:          cr.Annotations[deletionProtectionAnnotation] == "true",
+		Backup:                      parseBackupState(cr.Annotations[backupAnnotation]),
 		Name:                        s.Name,
 		ID:                          s.ID,
 		Namespace:                   s.Namespace,

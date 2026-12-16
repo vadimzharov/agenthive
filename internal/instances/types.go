@@ -487,6 +487,8 @@ type StoredSpec struct {
 	// part of the record or the API's spec view.
 	ReconcileError string `json:"-"`
 	Deleting       bool   `json:"-"`
+	// Backup is set while a backup of the agent runs (agenthive.io/backup).
+	Backup *BackupState `json:"-"`
 	// RequestID is the latest change asked for (the request annotation),
 	// ObservedRequest the latest the controller handled, and
 	// ReplacedStuckPods what that one replaced (issue #147).
@@ -957,7 +959,9 @@ const (
 	PhaseStopping Phase = "Stopping"
 	PhaseStopped  Phase = "Stopped"
 	PhaseStarting Phase = "Starting"
-	PhaseUnknown  Phase = "Unknown"
+	// PhaseBackingUp: the agent is stopped for a backup (issue #1076).
+	PhaseBackingUp Phase = "BackingUp"
+	PhaseUnknown   Phase = "Unknown"
 	// PhaseSucceeded/PhaseFailed are task-mode-only terminal phases (see
 	// status.go's computeTaskStatus) -- a persistent instance never
 	// reports either.

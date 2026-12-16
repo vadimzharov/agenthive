@@ -99,6 +99,8 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 			return PhaseDeleting, "being deleted -- the last teardown attempt failed (retrying): " + spec.ReconcileError
 		}
 		return PhaseDeleting, "being deleted"
+	case spec.Backup != nil:
+		return PhaseBackingUp, "backing up"
 	case spec.Provisioning && spec.ReconcileError != "":
 		return PhaseFailed, "creating failed (retrying; edit the instance to fix it, or delete it): " + spec.ReconcileError
 	case spec.Provisioning:

@@ -3859,6 +3859,125 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
+  /api/instances/{id}/backups:
+    post:
+      operationId: createInstanceBackup
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Make a one-time download link for an agent backup
+      description: >
+        Checks that the agent can be backed up and returns a link that
+        downloads its encrypted backup. Nothing is stopped yet: the
+        download stops the agent, copies the chosen volumes and starts it
+        again if it was running. The link works once, for the same caller,
+        within 60 seconds; the passphrase is kept in memory only until then.
+        Refused for task agents (400), while a task runs on the agent,
+        another backup of it runs or a change is still being applied (409),
+        and while two backups already run across the fleet (429). Agents'
+        own API keys can't call it. Audited as a sensitive request.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInstanceBackupRequest"
+      responses:
+        "201":
+          description: Download link created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateInstanceBackupResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          description: Two backups already run across the fleet; the error says so. Try again when one has finished.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/instance-backups/{token}:
+    get:
+      operationId: downloadInstanceBackup
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Download an agent backup
+      description: >
+        Streams the encrypted backup that `POST /api/instances/{id}/backups`
+        prepared: `age` with the passphrase, then gzip, then tar, with
+        `manifest.json`, `objects/AgentInstance/<id>.json` and
+        `volumes/<role>/...`. The agent is stopped for the whole download
+        (its phase is `BackingUp`) and started again afterwards if it was
+        running. There's no `Content-Length`. A failure after the first byte
+        closes the connection without a proper end, so a cut-off file is
+        never saved as complete; `age` refuses to decrypt one too. Errors
+        before the first byte are JSON. Audited as a sensitive request; the
+        token is never logged.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The one-time token from the `downloadUrl`.
+      responses:
+        "200":
+          description: The encrypted backup file.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="<agent>-<YYYY-MM-DDTHHMMZ>.agent.tar.gz.age"`'
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The link is unknown, already used, expired or another user's, or the agent is gone.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          description: Two backups already run across the fleet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/instances/{id}/owner:
     put:
       operationId: transferOwner
@@ -9259,7 +9378,7 @@ components:
           type: string
           enum:
             [Provisioning, Running, Degraded, Deleting, Updating,
-             Stopping, Stopped, Starting, Unknown, Succeeded, Failed]
+             Stopping, Stopped, Starting, BackingUp, Unknown, Succeeded, Failed]
           description: Coarse lifecycle state.
         agentReady:
           type: boolean
@@ -10907,6 +11026,64 @@ components:
       required:
         - subject
         - role
+
+    CreateInstanceBackupRequest:
+      type: object
+      description: Request body for `POST /api/instances/{id}/backups`.
+      additionalProperties: false
+      properties:
+        passphrase:
+          type: string
+          minLength: 16
+          writeOnly: true
+          description: >
+            Encrypts the file (age, scrypt). At least 16 characters. Never
+            stored or logged; needed again to restore.
+        volumes:
+          type: array
+          description: >
+            Volumes to copy. Omit for every volume the agent has. The others
+            are listed as `leftOut` in the file.
+          items:
+            type: string
+            enum: [config, data, workspace, code-server-data]
+      required: [passphrase]
+
+    CreateInstanceBackupResponse:
+      type: object
+      properties:
+        downloadUrl:
+          type: string
+          description: Relative URL of the download. Works once, for the same caller, until `expiresAt`.
+          example: /api/instance-backups/3f9a...
+        expiresAt:
+          type: string
+          format: date-time
+        volumes:
+          type: object
+          description: The volumes the file will contain, by role.
+          additionalProperties:
+            $ref: "#/components/schemas/InstanceBackupVolume"
+        leftOut:
+          type: array
+          items:
+            type: string
+          description: Volumes the agent has that the file won't contain.
+      required: [downloadUrl, expiresAt, volumes, leftOut]
+
+    InstanceBackupVolume:
+      type: object
+      properties:
+        size:
+          type: string
+          description: The volume's requested size.
+          example: 20Gi
+        usedBytes:
+          type: [integer, "null"]
+          description: >
+            Not known before the copy: always null here. The file's
+            manifest has the size measured with `du` in the helper pod.
+      required: [size, usedBytes]
 
     SaveConfigRequest:
       type: object

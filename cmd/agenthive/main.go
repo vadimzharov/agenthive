@@ -602,6 +602,10 @@ func run() error {
 	provisioner.CleanupConfigEditors(ctx)
 	go provisioner.RunConfigEditorReaper(ctx)
 
+	// Agent backups (#1076): a backup whose stream was lost (an AgentHive
+	// restart, say) left its agent stopped; the sweeper starts it again.
+	go provisioner.RunBackupSweeper(ctx)
+
 	select {
 	case err := <-errCh:
 		if err != nil && err != http.ErrServerClosed {

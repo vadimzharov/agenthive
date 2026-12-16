@@ -63,6 +63,9 @@ export function connectionsDisabledReason(inst, catalog = []) {
   if (phase === "Deleting") {
     return "No connections: the agent is being deleted";
   }
+  if (phase === "BackingUp") {
+    return "No connections: the agent is stopped for a backup";
+  }
   if (inst.spec?.stopped === true || phase === "Stopped" || phase === "Stopping") {
     return "No connections: start the agent";
   }

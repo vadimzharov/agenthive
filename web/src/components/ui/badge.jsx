@@ -32,7 +32,11 @@ const PHASE_STYLES = {
   Stopping: "bg-amber-950 text-amber-300",
   Stopped: "bg-zinc-800 text-zinc-400",
   Starting: "bg-amber-950 text-amber-300",
+  // Stopped for a backup download (issue #1076).
+  BackingUp: "bg-violet-950 text-violet-300",
 };
+
+const PHASE_LABELS = { BackingUp: "Backing up" };
 
 export function PhaseBadge({ phase, title }) {
   return (
@@ -43,7 +47,7 @@ export function PhaseBadge({ phase, title }) {
         PHASE_STYLES[phase] || PHASE_STYLES.Unknown
       )}
     >
-      {phase}
+      {PHASE_LABELS[phase] || phase}
     </span>
   );
 }

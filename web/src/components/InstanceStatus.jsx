@@ -118,6 +118,7 @@ export function statusReason(inst) {
       return inst.message ? { text: inst.message, tone: "warn" } : null;
     case "Stopping":
     case "Starting":
+    case "BackingUp":
       return inst.message ? { text: inst.message, tone: "progress" } : null;
     case "Stopped":
       return null;

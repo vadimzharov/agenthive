@@ -1,5 +1,5 @@
-const STOP_UNAVAILABLE_PHASES = new Set(["Deleting", "Provisioning", "Stopping", "Starting"]);
-const POD_UNAVAILABLE_PHASES = new Set(["Stopped", "Stopping"]);
+const STOP_UNAVAILABLE_PHASES = new Set(["Deleting", "Provisioning", "Stopping", "Starting", "BackingUp"]);
+const POD_UNAVAILABLE_PHASES = new Set(["Stopped", "Stopping", "BackingUp"]);
 
 import { cachedDefinition } from "./agentDefinitions.js";
 

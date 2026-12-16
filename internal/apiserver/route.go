@@ -509,6 +509,12 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 			}
 			targetName = pathVal
 		}
+	case strings.HasPrefix(path, "/api/instance-backups/"):
+		// The path holds the download token: never log it.
+		targetKind = "instance"
+		if h := resourceTargetFromContext(r.Context()); h != nil && h.kind == targetKind {
+			targetID, targetName = h.id, h.name
+		}
 	case strings.HasPrefix(path, "/api/saved-configs"):
 		targetKind = "saved-config"
 		targetName = r.PathValue("name")
