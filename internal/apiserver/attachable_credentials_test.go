@@ -78,11 +78,11 @@ func TestAttachableCredentialListMatchesAttachAuthorization(t *testing.T) {
 	if w, rows := call(instanceKey, "?attachable=true"); w.Code != http.StatusOK || len(rows) != 2 || !ids(rows)[shared] || !ids(rows)[foreign] {
 		t.Fatalf("instance API key attachable list = %d %v (%s)", w.Code, ids(rows), w.Body.String())
 	}
-	adminInstanceKey := withIdentity(actor.With(context.Background(), "local:admin"), Identity{Subject: "local:admin", Via: "api-key", APIKeyScope: "instance"}, "admin")
+	adminInstanceKey := withIdentity(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"), Identity{Subject: "local:admin", Via: "api-key", APIKeyScope: "instance"}, "admin")
 	if w, rows := call(adminInstanceKey, ""); w.Code != http.StatusOK || len(rows) != 2 || !ids(rows)[own] || !ids(rows)[shared] || ids(rows)[foreign] {
 		t.Fatalf("admin instance API key plain list = %d %v (%s)", w.Code, ids(rows), w.Body.String())
 	}
-	if w, rows := call(adminInstanceKey, "?attachable=true"); w.Code != http.StatusOK || len(rows) != 4 || !ids(rows)[unowned] || !ids(rows)[foreign] {
+	if w, rows := call(adminInstanceKey, "?attachable=true"); w.Code != http.StatusOK || len(rows) != 3 || !ids(rows)[unowned] || ids(rows)[foreign] {
 		t.Fatalf("admin instance API key attachable list = %d %v (%s)", w.Code, ids(rows), w.Body.String())
 	} else {
 		// resolveCredentialRequestNames uses this same request context for
