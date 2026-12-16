@@ -1,0 +1,44 @@
+{{- if .Values.backup.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agenthive-backup
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agenthive-backup
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: ["agenthive.io"]
+    resources:
+      - agentinstances
+      - agentcapabilities
+      - agentdefinitions
+      - agenttemplates
+      - agentwebhooks
+      - egresspresets
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["agenthive"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agenthive-backup
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agenthive-backup
+subjects:
+  - kind: ServiceAccount
+    name: agenthive-backup
+    namespace: {{ .Release.Namespace }}
+{{- end }}

@@ -291,6 +291,12 @@ webhooks:
 serviceAccount:
   name: agenthive
 
+# Read-only account for scheduled `agenthive backup` Jobs. The command can
+# also use the main account when run as a one-off administrative task.
+backup:
+  serviceAccount:
+    create: false
+
 # In-cluster TLS listener.
 tls:
   internal:

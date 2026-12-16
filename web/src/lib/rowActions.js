@@ -3,10 +3,23 @@ import { cachedDefinition } from "./agentDefinitions.js";
 
 // Returns the menu items for the "..." dropdown menu on an instance row.
 // Each item: { label, action, disabled, disabledReason, separatorAfter }
-export function dropdownMenuItems(inst, canEdit, showOwners) {
+export function dropdownMenuItems(inst, canEdit, showOwners, opts = {}) {
   const actions = instanceActions(inst);
   const def = cachedDefinition(inst.spec.agentType);
   const items = [];
+
+  // The agent page includes this action in its menu; table rows keep their
+  // dedicated Start/Stop button.
+  if (opts.includeStartStop && actions.stopStartAction) {
+    const start = actions.stopStartAction === "start";
+    items.push({
+      label: start ? "Start agent" : "Stop agent",
+      action: actions.stopStartAction,
+      disabled: !canEdit,
+      disabledReason: !canEdit ? "You do not have permission to start or stop this agent" : "",
+    });
+    items.push({ separator: true });
+  }
 
   // Run task (persistent agents only)
   if (inst.spec.mode !== "task") {

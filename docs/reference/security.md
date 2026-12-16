@@ -29,6 +29,25 @@ users Secret and OIDC sessions use the identity provider. Disabling local
 accounts invalidates local sessions and API keys while leaving OIDC access
 available.
 
+## Control-plane backups {#control-plane-backups}
+
+The `agenthive backup` command can include credential values, local password
+hashes, personal API key digests and webhook signing values when run with
+`--include-secret-values`. This is an explicit exception to AgentHive's
+write-only handling of those values. Every archive is encrypted with the
+passphrase supplied through `--passphrase-file`; AgentHive does not store the
+passphrase. Anyone who can read both the archive and its passphrase can
+decrypt those values. Keep the passphrase separately from the backup file and
+limit access to both.
+
+The command runs with Kubernetes permissions from its kubeconfig or service
+account. The optional `backup.serviceAccount.create` chart value creates a
+dedicated account that can list and read AgentHive's records, Kubernetes
+ConfigMaps, Kubernetes Secrets and the Kubernetes Deployment in the AgentHive
+namespace. That account can read Secret values directly through the Kubernetes
+API, so give it only to the scheduled backup job and do not reuse it for the
+upload or copy container.
+
 **Local sign-in is a separate security boundary.** Local accounts bypass the
 identity provider's multi-factor authentication, offboarding and allowed
 groups or email domains. Limit and monitor local accounts accordingly; do

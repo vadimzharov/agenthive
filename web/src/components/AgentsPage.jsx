@@ -5,7 +5,7 @@ import { Card } from "./ui/card";
 import { InstanceTable } from "./InstanceTable";
 import { HiveMap } from "./HiveMap";
 import { InstanceDialog } from "./InstanceDialog";
-import { ConfirmDialog } from "./ui/confirm-dialog";
+import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { RestartDialog } from "./RestartDialog";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Checkbox } from "./ui/checkbox";
@@ -112,14 +112,6 @@ export function AgentsPage({
     return true;
   });
   const [deleteTarget, setDeleteTarget] = useState(null); // full instance object
-  const [deleteChildren, setDeleteChildren] = useState([]);
-  useEffect(() => {
-    // Children stay (and cascade) after the capability is turned off.
-    if (!deleteTarget || (!deleteTarget.spec.capabilities?.["agenthive-access"] && !(deleteTarget.childCount > 0))) { setDeleteChildren([]); return; }
-    let live = true;
-    api.listInstances({ parent: deleteTarget.spec.id }).then((list) => { if (live) setDeleteChildren(list || []); }).catch(() => { if (live) setDeleteChildren([]); });
-    return () => { live = false; };
-  }, [deleteTarget]);
   const [restartTarget, setRestartTarget] = useState(null);
   // Owner filter for admins (issue #230)
   const [ownerFilter, setOwnerFilter] = useState(() => {
@@ -234,10 +226,6 @@ export function AgentsPage({
   }
   function handleDelete(id) {
     setDeleteTarget(instances.find((i) => i.spec.id === id) || null);
-  }
-  async function confirmDelete() {
-    await api.deleteInstance(deleteTarget.spec.id);
-    await onRefresh();
   }
   function handleStopOrStart(action, inst) {
     setStopStartAction(action);
@@ -446,18 +434,7 @@ export function AgentsPage({
         user={user}
       />
 
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(v) => !v && setDeleteTarget(null)}
-        title={`Delete "${deleteTarget?.spec.name ?? ""}"?`}
-        description={
-          <>{deleteTarget?.spec.volumeRetentionPolicy === "retain"
-            ? "This deletes the instance namespace and PVCs. Bound config, data, workspace, and editor PVs are marked Retain and may be recovered; BuildKit and registry PVs are not included and follow their own reclaim policies."
-            : "This deletes the namespace and PVCs but leaves PV reclaim policies unchanged. Backing storage may survive or be removed according to those policies, so deletion may be irreversible."}{deleteChildren.length > 0 && <span className="mt-2 block">Also deletes {deleteChildren.length} children: {deleteChildren.map((c) => c.spec.name).join(", ")}. {deleteChildren.some((c) => c.spec.deletionProtection) && <strong>Protected children: {deleteChildren.filter((c) => c.spec.deletionProtection).map((c) => c.spec.name).join(", ")}; turn off deletion protection on these first.</strong>}</span>}</>
-        }
-        confirmDisabled={deleteChildren.some((c) => c.spec.deletionProtection)}
-        onConfirm={confirmDelete}
-      />
+      <DeleteInstanceDialog instance={deleteTarget} open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)} onDeleted={onRefresh} />
 
       <RestartDialog
         instance={restartTarget}

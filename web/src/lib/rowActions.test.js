@@ -55,6 +55,36 @@ test("no showOwners: no Change owner", () => {
   assert.equal(items.find((i) => i.action === "changeOwner"), undefined);
 });
 
+test("agent page menu adds Start/Stop before the row menu with identical remaining items", () => {
+  const cases = [
+    ["running persistent agent", instance({ agentType: "claude" }), "Stop agent", "stop"],
+    ["stopped persistent agent", instance({ agentType: "opencode", stopped: true }, "Stopped"), "Start agent", "start"],
+    ["task agent", instance({ agentType: "opencode", mode: "task" }), null, null],
+    ["web agent", instance({ agentType: "opencode" }), "Stop agent", "stop"],
+  ];
+  for (const [name, inst, startStopLabel, startStopAction] of cases) {
+    for (const showOwners of [false, true]) {
+      const row = dropdownMenuItems(inst, true, showOwners);
+      const page = dropdownMenuItems(inst, true, showOwners, { includeStartStop: true });
+      const rowActions = row.filter((item) => !item.separator);
+      const pageActions = page.filter((item) => !item.separator);
+      if (startStopLabel) {
+        assert.equal(pageActions[0].label, startStopLabel, `${name}, showOwners=${showOwners}`);
+        assert.equal(pageActions[0].action, startStopAction, `${name}, showOwners=${showOwners}`);
+        assert.deepEqual(pageActions.slice(1), rowActions, `${name}, showOwners=${showOwners}`);
+        assert.equal(page[1].separator, true, `${name}, showOwners=${showOwners}`);
+      } else {
+        assert.deepEqual(page, row, `${name}, showOwners=${showOwners}`);
+      }
+      for (const rowItem of rowActions) {
+        const pageItem = pageActions.find((item) => item.action === rowItem.action);
+        assert.equal(pageItem.disabled, rowItem.disabled, `${name}: ${rowItem.action} disabled`);
+        assert.equal(pageItem.disabledReason, rowItem.disabledReason, `${name}: ${rowItem.action} reason`);
+      }
+    }
+  }
+});
+
 test("primaryAction: persistent Running → stop", () => {
   assert.equal(primaryAction(instance({ agentType: "opencode" })), "stop");
 });
