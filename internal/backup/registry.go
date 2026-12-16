@@ -44,7 +44,7 @@ var Registry = []Entry{
 	{Kind: "EgressPreset", Resource: schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "egresspresets"}, Name: "*", Decision: Included, Annotations: []string{"agenthive.io/seeded-spec-hash", "agenthive.io/seeded-spec-hash-source"}, StatusFields: []string{"seededHash"}},
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agent-settings", Decision: Included},
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-known-users", Decision: Included},
-	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-capability-migration", Decision: LeftOut, Reason: "capability migration guard, recreated from chart state"},
+	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-capability-migration", Decision: Included},
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-opencode-seed-migration", Decision: Included},
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-ca", Decision: LeftOut, Reason: "managed by the internal TLS controller"},
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-internal-tls-switch", Decision: LeftOut, Reason: "managed by the internal TLS controller"},
