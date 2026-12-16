@@ -44,10 +44,10 @@ func TestLoadValidObject(t *testing.T) {
 }
 
 func TestLoadRejectsIdentityAndKeepsSecretOutOfErrors(t *testing.T) {
-	data := makeBackup(t, "Secret", []map[string]interface{}{{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]interface{}{"name": "credential-a"}, "data": map[string]interface{}{"token": "placeholder-value"}}})
+	data := makeBackup(t, "Secret", []map[string]interface{}{{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]interface{}{"name": "credential-a", "namespace": "elsewhere"}, "data": map[string]interface{}{"token": "placeholder-value"}}})
 	_, err := Load(bytes.NewReader(data), restorePass, Limits{})
 	if err == nil {
-		t.Fatal("expected identity mismatch")
+		t.Fatal("expected namespace mismatch")
 	}
 	if strings.Contains(err.Error(), "placeholder-value") {
 		t.Fatalf("error leaked secret: %v", err)
