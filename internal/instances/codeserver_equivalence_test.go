@@ -578,6 +578,13 @@ func parseObjectsTest(t *testing.T, stream []byte) []*unstructured.Unstructured 
 	return objects
 }
 
+func TestCodeServerRemainsCompatibleWithOpenCode(t *testing.T) {
+	cap := seededCodeServerCR(t, "agenthive")
+	if got := cap.Spec.Compatibility.AgentTypes; len(got) != 1 || got[0] != "*" {
+		t.Fatalf("code-server agent types = %v, want wildcard compatibility", got)
+	}
+}
+
 func TestCodeServerInheritanceRequiresEmbeddedSpecAndSupportedAgent(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
