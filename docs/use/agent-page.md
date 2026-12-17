@@ -41,13 +41,17 @@ directly instead of just closing the dialog. See
 Choose **More actions** (⋯) in the page header to use the actions available
 from the Agents table without leaving the agent page. The menu includes
 **Start agent** or **Stop agent**, **Run task…**, **Restart agent**,
-**Save config**, **Save as template…**, **Change owner** (for admins), and
-**Delete**. Actions that do not apply to an agent type are omitted. For
-example, **Run task…** is for persistent agents, and **Restart agent** is
-available when the agent has a web process. **Run task…** and **Save config**
-are disabled while the agent is stopped; **Delete** is disabled when deletion
-protection is on. Deleting from this menu returns you to the Agents page after
-the delete request is accepted.
+**Back up…**, **Save config**, **Save as template…**, **Change owner** (for
+admins), and **Delete**. Actions that do not apply to an agent type are
+omitted. For example, **Run task…** is for persistent agents, and **Restart
+agent** is available when the agent has a web process. **Back up…** is
+available for a running persistent agent you can edit. The agent is stopped
+while its encrypted backup downloads in your browser; it starts again when
+the download finishes. Choose and save a passphrase somewhere safe: AgentHive
+does not keep it, and the backup cannot be opened without it. **Run task…**
+and **Save config** are disabled while the agent is stopped; **Delete** is
+disabled when deletion protection is on. Deleting from this menu returns you
+to the Agents page after the delete request is accepted.
 
 ![The More actions menu open in the agent page header](../images/agent-page-menu.png)
 

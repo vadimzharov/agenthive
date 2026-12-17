@@ -115,6 +115,9 @@ export const api = {
       await sleep(intervalMs, signal);
     }
   },
+  createInstanceBackup: (id, payload) => request(`/api/instances/${encodeURIComponent(id)}/backups`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
   createInstance: (payload) =>
     request("/api/instances", {
       method: "POST",

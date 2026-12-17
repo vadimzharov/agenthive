@@ -141,6 +141,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const isTask = instance.spec.mode === "task";
   const isFinishedTask = isTask && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
   const isStopped = instance.spec.stopped === true;
+  const backingUp = instance.phase === "BackingUp";
   const restoreOnHold = isRestoreOnHold(instance);
   const conditionStates = instanceConditions(instance);
   const actions = instanceActions(instance);
@@ -163,7 +164,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     ...(metricsStatus?.enabled ? [{ id: "metrics", label: "Metrics" }] : []),
     { id: "network", label: "Network" },
   ];
-  const activeTab = tabs.some((t) => t.id === tab) ? tab : isTask ? "output" : "terminal";
+  let effectiveTab = tabs.some((t) => t.id === tab) ? tab : isTask ? "output" : "terminal";
+  if (backingUp) {
+    const t = tabs.find((t) => t.id === effectiveTab);
+    if (t?.pod || effectiveTab === "terminal") effectiveTab = "status";
+  }
+  const activeTab = effectiveTab;
   const podSecurityLevel = instance.podSecurityLevel || "restricted";
   const podSecurityReasons = instance.podSecurityReasons || [];
   const securityTone = podSecurityLevel === "privileged"
@@ -316,8 +322,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
         <div className="flex items-center rounded-md bg-muted p-0.5 max-[1400px]:col-span-2 max-[1400px]:row-start-2 max-[1400px]:justify-self-center">
           {tabs.map(({ id, label, pod }) => {
-            const disabled = (pod && isFinishedTask) || (pod && !actions.podTabsEnabled);
-            const title = pod && !actions.podTabsEnabled ? "Agent is stopped; start it to use the terminal" : (pod && isFinishedTask ? "Task finished: no running pod" : undefined);
+            const isPodTab = pod || (backingUp && id === "terminal");
+            const disabled = (isPodTab && isFinishedTask) || (isPodTab && !actions.podTabsEnabled);
+            const unavailableReason = instance.phase === "BackingUp"
+              ? "Backing up: the agent is stopped until the download ends"
+              : instance.phase === "Restoring"
+                ? "Restoring: pod tools are unavailable while volumes are restored"
+                : "Agent is stopped; start it to use the terminal";
+            const title = isPodTab && !actions.podTabsEnabled ? unavailableReason : (isPodTab && isFinishedTask ? "Task finished: no running pod" : undefined);
             return (
               <span key={id} className="relative" tabIndex={disabled ? 0 : undefined} title={title}>
                 <button
@@ -340,7 +352,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
           <div className="flex items-center gap-3">
-            {(isStopped || instance.phase === "NotDeployed") && canEdit && !restoreOnHold && (
+            {(isStopped || instance.phase === "NotDeployed") && canEdit && !restoreOnHold && !backingUp && (
               <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
                 <Play className="h-3.5 w-3.5" /> {instance.phase === "NotDeployed" && isTask ? "Run task again" : "Start agent"}
               </Button>
@@ -448,7 +460,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} />
+          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} showBackupProgress={backingUp} />
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
         {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} />}
@@ -461,7 +473,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           />
         )}
         <div className="min-h-0 flex-1">
-          {(isStopped || restoreOnHold) && activeTab !== "output" && activeTab !== "status" && (
+          {(isStopped || restoreOnHold) && activeTab !== "output" && activeTab !== "status" && !backingUp && (
             <div className="flex h-full items-center justify-center">
               <div className="max-w-md text-center px-6">
                 <p className="text-base text-muted-foreground mb-4">{restoreOnHold ? "This agent is on hold while the restore issue is resolved." : "This agent is shut down. Its workspace, config and credentials are kept."}</p>

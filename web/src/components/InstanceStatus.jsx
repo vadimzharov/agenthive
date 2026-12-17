@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { instanceConditions } from "../lib/instanceActions.js";
 import { cn, formatRelativeTime } from "../lib/utils";
 import { createFailureBanner, createFailureDetail, hintFor, retryFailureText } from "./statusErrors";
+import { BackupProgressCard } from "./BackupProgressCard";
 
 // Negative-polarity conditions: True means something is wrong.
 const NEGATIVE_CONDITIONS = new Set(["HostConflict"]);
@@ -233,7 +234,7 @@ function SectionTitle({ children, right }) {
 }
 
 // Full status view: the agent page's Status tab.
-export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart }) {
+export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart, showBackupProgress }) {
   const [protectionBusy, setProtectionBusy] = useState(false);
   const [protectionError, setProtectionError] = useState("");
   const conditions = instance.conditions || [];
@@ -256,6 +257,7 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-4xl mx-auto px-8 py-6 space-y-6">
+        {showBackupProgress && <BackupProgressCard instance={instance} />}
         {!instanceConditions(instance).restoreOnHold && <section className="rounded-lg border border-border p-4">
           <label className="flex items-start justify-between gap-4">
             <span><span className="flex items-center gap-2 text-sm font-medium">{instance.spec.deletionProtection && <Lock className="h-3.5 w-3.5" />}Deletion protection</span><span className="mt-1 block text-xs text-muted-foreground">Prevents this agent from being deleted until you turn this off.</span></span>
@@ -263,7 +265,7 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
           </label>
           {protectionError && <p className="mt-2 text-xs text-destructive">{protectionError}</p>}
         </section>}
-        {onStopOrStart && (instance.phase === "NotDeployed" || instance.spec.mode !== "task") && !instanceConditions(instance).restoreOnHold && (
+        {onStopOrStart && (instance.phase === "NotDeployed" || instance.spec.mode !== "task") && !instanceConditions(instance).restoreOnHold && instance.phase !== "BackingUp" && (
           <section className="rounded-lg border border-border p-4">
             <div className="flex items-center gap-3">
               {["Stopping", "Starting"].includes(instance.phase) ? (

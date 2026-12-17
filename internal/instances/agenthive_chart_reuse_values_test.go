@@ -146,3 +146,56 @@ func TestAgentHiveChartReuseValuesFromV076(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentHiveChartReuseValuesBackupServiceAccount(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(chart.Values, "backup")
+
+	render := func(vals map[string]any) map[string]string {
+		t.Helper()
+		values, err := chartutil.ToRenderValues(chart, vals, chartutil.ReleaseOptions{Name: "agenthive", Namespace: "agenthive"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := engine.Render(chart, values)
+		if err != nil {
+			t.Fatalf("render chart: %v", err)
+		}
+		return out
+	}
+
+	for _, tc := range []struct {
+		name       string
+		vals       map[string]any
+		wantBackup bool
+	}{
+		{
+			name: "missing backup values",
+			vals: map[string]any{"auth": map[string]any{"mode": "none"}},
+		},
+		{
+			name: "backup service account enabled",
+			vals: map[string]any{
+				"auth":   map[string]any{"mode": "none"},
+				"backup": map[string]any{"serviceAccount": map[string]any{"create": true}},
+			},
+			wantBackup: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := render(tc.vals)
+			found := false
+			for _, doc := range out {
+				if strings.Contains(doc, "kind: ServiceAccount") && strings.Contains(doc, "name: agenthive-backup") {
+					found = true
+				}
+			}
+			if found != tc.wantBackup {
+				t.Errorf("agenthive-backup ServiceAccount rendered = %v, want %v", found, tc.wantBackup)
+			}
+		})
+	}
+}
