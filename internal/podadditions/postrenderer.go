@@ -387,9 +387,13 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 				claimCopy.Labels = map[string]string{}
 			}
 			claimCopy.Labels["agenthive.io/instance-id"] = strings.TrimSuffix(strings.TrimPrefix(r.namespace, "hive-"), "-build")
-			key := claimCopy.Kind + "/" + claimCopy.Name
+			key := claimCopy.APIVersion + "/" + claimCopy.Kind + "/" + claimCopy.Name
 			if previous, ok := objectNames[key]; ok {
-				return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
+				// The chart already renders this PVC (e.g. code-server-data
+				// from persistent-pvcs.yaml). Skip adding a duplicate; the
+				// claim is still available for volume mounts.
+				ownClaims[claim.Name] = struct{}{}
+				continue
 			}
 			objectNames[key] = owner
 			claimObj, err := toUnstructured(claimCopy)
