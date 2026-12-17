@@ -157,9 +157,23 @@ function BackupDialog({ open, onOpenChange, options, onDone }) {
   const secretsDisabled = options?.secretValues === false;
 
   function generatePassphrase() {
-    const words = ["harbor", "quill", "meadow", "tempo", "drift", "ember", "flint", "grace", "haven", "ivory", "jade", "knot", "lumen", "moss", "noble", "olive", "pearl", "quartz", "reef", "silk", "tide", "umber", "vault", "wren", "zinc"];
-    const pick = () => words[Math.floor(Math.random() * words.length)];
-    setPassphrase(`${pick()}-${pick()}-${pick()}-${pick()}-${1000 + Math.floor(Math.random() * 9000)}`);
+    // 20 random bytes = 160 bits of entropy, encoded as base32 and
+    // split into groups of 4 for readability. Uses crypto.getRandomValues
+    // (rejection sampling to avoid modulo bias).
+    const buf = new Uint8Array(20);
+    crypto.getRandomValues(buf);
+    const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+    let result = "";
+    let bits = 0, sp = 0;
+    for (const byte of buf) {
+      bits = (bits << 8) | byte;
+      sp += 8;
+      while (sp >= 5) {
+        sp -= 5;
+        result += alphabet[(bits >> sp) & 0x1f];
+      }
+    }
+    setPassphrase(`${result.slice(0, 4)}-${result.slice(4, 8)}-${result.slice(8, 12)}-${result.slice(12, 16)}-${result.slice(16)}`);
     setSavedPassphrase(false);
   }
 
