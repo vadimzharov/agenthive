@@ -92,6 +92,7 @@ func workChanged() predicate.Predicate {
 			return o.GetGeneration() != n.GetGeneration() ||
 				o.GetAnnotations()[requestAnnotation] != n.GetAnnotations()[requestAnnotation] ||
 				o.GetAnnotations()[taskNudgeAnnotation] != n.GetAnnotations()[taskNudgeAnnotation] ||
+				o.GetAnnotations()[backupFillAnnotation] != n.GetAnnotations()[backupFillAnnotation] ||
 				(o.GetDeletionTimestamp() == nil) != (n.GetDeletionTimestamp() == nil) ||
 				!slices.Equal(o.GetFinalizers(), n.GetFinalizers())
 		},
@@ -409,7 +410,11 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepAgentHiveKey, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	restoreStep := stepRestore
+	if spec.BackupFill != "" {
+		restoreStep = stepRestoreBackup
+	}
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepAgentHiveKey, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, restoreStep, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -497,7 +502,21 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if restoreConfigID == "" {
 		restoreConfigID = spec.RestoredConfigFrom
 	}
-	if restoreConfigID != "" {
+	if spec.BackupFill != "" {
+		// The volumes are filled by the restore's upload (#1077), which
+		// waits for this step; the install waits for the volumes.
+		done, err := p.backupFillStep(spec)
+		if err != nil {
+			return applyResult{}, steps.run(ctx, stepRestoreBackup, func() error { return err })
+		}
+		if !done {
+			steps.running(ctx, stepRestoreBackup)
+			return applyResult{requeueAfter: restoreFillRequeue}, nil
+		}
+		if err := steps.run(ctx, stepRestoreBackup, func() error { return nil }); err != nil {
+			return applyResult{}, err
+		}
+	} else if restoreConfigID != "" {
 		if err := steps.run(ctx, stepRestore, func() error {
 			if err := p.restoreConfig(ctx, spec, restoreConfigID); err != nil {
 				return fmt.Errorf("restoring saved config %q: %w", restoreConfigID, err)

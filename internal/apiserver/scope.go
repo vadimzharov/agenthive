@@ -116,6 +116,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"POST /api/instances/{id}/save-config":             false,
 	"POST /api/instances/{id}/backups":                 false,
 	"GET /api/instance-backups/{token}":                false,
+	"POST /api/instance-restores/preview":              false,
+	"POST /api/instances/restore":                      false,
 	"POST /api/restores":                               false,
 	"POST /api/restores/{id}/preview":                  false,
 	"POST /api/restores/{id}/apply":                    false,
