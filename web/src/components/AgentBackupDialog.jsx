@@ -37,7 +37,9 @@ export function AgentBackupDialog({ instance, open, onOpenChange }) {
   async function download(event) {
     event.preventDefault(); setBusy(true); setError("");
     try {
-      const result = await api.createInstanceBackup(instance.spec.id, { passphrase, volumes: selected });
+      const options = { passphrase };
+      if (selected.length !== volumes.length) options.volumes = selected;
+      const result = await api.createInstanceBackup(instance.spec.id, options);
       onOpenChange(false);
       window.location.assign(result.downloadUrl);
     } catch (err) { setError(err.message); setBusy(false); }
