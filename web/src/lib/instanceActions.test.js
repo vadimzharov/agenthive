@@ -117,3 +117,20 @@ test("BackingUp: no stop/start, no pod tabs, no process restart", () => {
   assert.equal(actions.podTabsEnabled, false);
   assert.equal(actions.processRestartEnabled, false);
 });
+
+test("Restoring: no stop/start, no pod tabs, no process restart", () => {
+  const actions = instanceActions(inst("Restoring"));
+  assert.equal(actions.stopStartAction, null);
+  assert.equal(actions.podTabsEnabled, false);
+  assert.equal(actions.processRestartEnabled, false);
+});
+
+test("NotDeployed: start, also for a stopped or task agent; nothing else", () => {
+  for (const spec of [{ mode: "persistent", agentType: "opencode", stopped: true }, { mode: "task", agentType: "opencode" }]) {
+    const actions = instanceActions({ phase: "NotDeployed", spec });
+    assert.equal(actions.stopStartAction, "start");
+    assert.equal(actions.podTabsEnabled, false);
+    assert.equal(actions.processRestartEnabled, false);
+    assert.equal(actions.saveConfigEnabled, false);
+  }
+});
