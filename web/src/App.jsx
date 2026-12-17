@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { loadAgentDefinitions } from "./lib/agentDefinitions.js";
 import { Sidebar, MobileDrawer, MobileHeader } from "./components/Sidebar";
+import { RestoreBanner } from "./components/BackupRestore";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
 import { SettingsPage } from "./components/SettingsPage";
@@ -499,6 +500,7 @@ export default function App() {
         onToggleCollapsed={toggleSidebar}
       />
        <main className="flex-1 overflow-y-auto min-w-0 mobile-main">
+        <RestoreBanner />
         {isFullBleed ? page : <div className="px-8 py-8 mobile-page-content">{page}</div>}
       </main>
     </div>
