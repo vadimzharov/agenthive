@@ -60,6 +60,9 @@ function BackupRestoreAdminTile() {
     });
   }, []);
 
+  // Declared before the callbacks below: their dependency lists read it during render.
+  const pendingUpload = restoreStatus?.upload;
+
   // Reload tile after discarding a pending upload.
   const handleDiscardUpload = useCallback(async () => {
     setDiscardError("");
@@ -74,7 +77,6 @@ function BackupRestoreAdminTile() {
 
   const installEmpty = restoreStatus?.installEmpty ?? false;
   const found = restoreStatus?.found ?? [];
-  const pendingUpload = restoreStatus?.upload;
 
   return (
     <>
