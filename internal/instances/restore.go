@@ -323,6 +323,9 @@ func (p *Provisioner) startNotDeployed(ctx context.Context, spec StoredSpec) (*I
 		return nil, err
 	}
 	spec.Stopped = false
+	// The spec while the hold still keeps the controller away, then the
+	// hold's removal together with a new request: the controller only
+	// wakes up for a new request, and then sees the whole create.
 	if err := p.store.SaveSpec(ctx, spec, reqID); err != nil {
 		return nil, err
 	}
@@ -330,11 +333,30 @@ func (p *Provisioner) startNotDeployed(ctx context.Context, spec StoredSpec) (*I
 	if err != nil {
 		return nil, err
 	}
-	if err := p.store.setHold(ctx, latest, ""); err != nil {
+	if reqID, err = newRequestID(); err != nil {
+		return nil, err
+	}
+	if err := p.store.releaseHold(ctx, latest, reqID); err != nil {
 		return nil, err
 	}
 	spec.Restored = ""
 	return p.finishRequest(ctx, spec, reqID, false)
+}
+
+// releaseHold removes the hold and sets a new request in one patch.
+func (s *Store) releaseHold(ctx context.Context, cr *v1alpha1.AgentInstance, requestID string) error {
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"uid": string(cr.UID), "annotations": map[string]any{backup.HoldAnnotation: nil, requestAnnotation: requestID}}})
+	if err != nil {
+		return err
+	}
+	if _, err := s.crs().Patch(ctx, cr.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	s.notifyChange(cr.Name)
+	return nil
 }
 
 // deleteRestored removes the record of an agent on hold or not deployed,

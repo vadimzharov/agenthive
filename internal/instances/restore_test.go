@@ -15,8 +15,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
@@ -233,8 +236,21 @@ func TestNotDeployedAgentStartRunsTheCreate(t *testing.T) {
 		}
 	}
 
+	// The controller's watch only wakes up for a new request: the write
+	// that removes the hold must bring one, or nothing creates the agent
+	// (seen on k8s-03).
+	var holdReleased []string
+	p.store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if body := string(a.(k8stesting.PatchAction).GetPatch()); strings.Contains(body, `"`+backup.HoldAnnotation+`":null`) {
+			holdReleased = append(holdReleased, body)
+		}
+		return false, nil, nil
+	})
 	if _, err := p.Start(ctx, restoredID); err != nil {
 		t.Fatalf("Start: %v", err)
+	}
+	if len(holdReleased) != 1 || !strings.Contains(holdReleased[0], requestAnnotation) {
+		t.Errorf("hold released by %v", holdReleased)
 	}
 	cr, _ := p.store.GetCR(ctx, restoredID)
 	if _, held := cr.Annotations[backup.HoldAnnotation]; held {
