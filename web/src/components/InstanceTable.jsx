@@ -92,7 +92,8 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
 }
 
 function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user, onRestartAgent, onNavigate }) {
-  const pAction = isRestoreOnHold(inst) ? null : primaryAction(inst);
+  const restoreOnHold = isRestoreOnHold(inst);
+  const pAction = restoreOnHold ? null : primaryAction(inst);
   const conditionStates = instanceConditions(inst);
 
   const [tagEditorOpen, setTagEditorOpen] = useState(false);

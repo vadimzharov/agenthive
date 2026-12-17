@@ -5,6 +5,7 @@ import { PhaseBadge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { api } from "../lib/api";
+import { instanceConditions } from "../lib/instanceActions.js";
 import { cn, formatRelativeTime } from "../lib/utils";
 import { createFailureBanner, createFailureDetail, hintFor, retryFailureText } from "./statusErrors";
 
