@@ -58,6 +58,7 @@ var Registry = []Entry{
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-credname-*", Decision: LeftOut, Reason: "created again on restore"},
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-pending-*", Decision: LeftOut, Reason: "temporary state"},
 	{Kind: "ConfigMap", Resource: configMaps, Name: "kube-root-ca.crt", Decision: LeftOut, Reason: "cluster service-account trust bundle"},
+	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-restore", Decision: LeftOut, Reason: "state of a restore into this install"},
 	{Kind: "Secret", Resource: secrets, Name: "credential-*", Decision: Secret},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-local-users", Decision: Secret},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-key-*", Decision: Secret, Reason: "personal API key digests; instance-scoped API keys are excluded", Annotations: []string{"agenthive.io/scope", "agenthive.io/owner-subject", "agenthive.io/owner-email", "agenthive.io/owner-email-verified", "agenthive.io/proxy-subject", "agenthive.io/created-at", "agenthive.io/expires-at", "agenthive.io/key-name", "agenthive.io/key-id"}},
