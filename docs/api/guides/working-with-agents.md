@@ -799,8 +799,9 @@ replacing existing ones. The preview's `deployFromFile` field is `true` for
 such agents. With `restoreSettings: false`, the record's settings stay as
 they are; with `true`, the backup's settings apply first (same field rules
 as a rollback). The agent is created with a new namespace, and the volumes
-are filled before the agent is installed. If anything fails, the agent is
-deleted.
+are filled before the agent is installed. If the fill fails, the namespace is cleaned up and the agent is left in
+the **Not deployed** phase with its original settings, so it can be tried
+again or started empty.
 
 ## Agents restored from a backup
 

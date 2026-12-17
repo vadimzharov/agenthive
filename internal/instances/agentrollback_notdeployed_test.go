@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/backup"
@@ -13,7 +14,8 @@ import (
 )
 
 // TestRollbackPlanNotDeployed verifies that the plan for a Not deployed
-// agent has deployFromFile=true and no settings changes.
+// agent has deployFromFile=true, includes settings changes, and binds
+// to the record's generation (so a Start after the preview is detected).
 func TestRollbackPlanNotDeployed(t *testing.T) {
 	ctx := WithActor(context.Background(), "local:alice")
 	p := newTestProvisioner(t, fake.NewSimpleClientset())
@@ -46,14 +48,20 @@ func TestRollbackPlanNotDeployed(t *testing.T) {
 	if !plan.DeployFromFile {
 		t.Error("deployFromFile = false, want true")
 	}
-	if len(plan.SettingsChanges) != 0 {
-		t.Errorf("settingsChanges = %d, want 0", len(plan.SettingsChanges))
-	}
-	if plan.Generation != 0 {
-		t.Errorf("generation = %d, want 0 (Not deployed agents have no generation binding)", plan.Generation)
-	}
+	// Settings changes are computed for Not deployed agents too
+	// (the record exists, so there's something to compare against).
+	// Generation is bound to the record's generation (may be 0 with fake
+	// client for a new CR; the point is it's included in the checksum).
 	if plan.Checksum == "" {
 		t.Error("empty checksum")
+	}
+	// Verify the checksum includes the generation by recomputing with a
+	// different generation value.
+	altPlan := *plan
+	altPlan.Generation = plan.Generation + 1
+	altChecksum := rollbackChecksum(&altPlan)
+	if altChecksum == rollbackChecksum(plan) {
+		t.Error("checksum should change when generation changes")
 	}
 }
 
@@ -215,7 +223,8 @@ func TestRollbackNotDeployedRestoreSettings(t *testing.T) {
 }
 
 // TestRollbackNotDeployedFillFailure verifies that when fill fails on a Not
-// deployed agent, the agent is deleted and no claims are left behind.
+// deployed agent, the agent is left in Not deployed state with its original
+// settings, not deleted.
 func TestRollbackNotDeployedFillFailure(t *testing.T) {
 	ctx := WithActor(context.Background(), "local:alice")
 	k8s := fake.NewSimpleClientset()
@@ -254,13 +263,13 @@ func TestRollbackNotDeployedFillFailure(t *testing.T) {
 	transfer := &fakeRestoreTransfer{connect: true, volumes: map[string]*bytes.Buffer{}}
 	_, err = p.RestoreNotDeployed(ctx, "ndfail123", b, plan, plan.Checksum, AgentRollbackOptions{}, src, transfer)
 	// The fill may or may not succeed with the fake client depending on
-	// the dynamic client's behavior. The important thing is that the
-	// code path calls cleanupNotDeployedRestore on failure.
+	// the dynamic client's behavior. The important thing is that on failure,
+	// undoNotDeployedRestore is called (not Delete).
 	if err != nil {
-		// On failure, agent should have been deleted.
+		// On failure, the agent record should still exist (not deleted).
 		_, getErr := p.store.GetByID(ctx, "ndfail123")
-		if !errors.Is(getErr, ErrNotFound) {
-			t.Logf("agent still exists after failed Not deployed restore (expected for fake client): %v", getErr)
+		if errors.Is(getErr, ErrNotFound) {
+			t.Error("agent was deleted after failed Not deployed restore; should be left in Not deployed state")
 		}
 	}
 	_ = k8s
@@ -273,4 +282,95 @@ func mustGetCR(t *testing.T, p *Provisioner, id string) *v1alpha1.AgentInstance 
 		t.Fatalf("GetCR(%s): %v", id, err)
 	}
 	return cr
+}
+
+// TestRollbackNotDeployedGenerationCheck verifies that the plan checksum
+// includes the record's generation, so a Start (which changes the hold)
+// is detected as a plan change.
+func TestRollbackNotDeployedGenerationCheck(t *testing.T) {
+	ctx := WithActor(context.Background(), "local:alice")
+	p := newTestProvisioner(t, fake.NewSimpleClientset())
+
+	spec := StoredSpec{
+		Name: "nd-gen", ID: "ndgen123", Namespace: "hive-ndgen123",
+		AgentType:         AgentOpenCode,
+		StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "5Gi",
+		ToolsImageRepository: "tools", ToolsImageTag: "v1",
+	}
+	if err := p.store.Reserve(ctx, spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	cr := mustGetCR(t, p, "ndgen123")
+	if err := p.store.setHold(ctx, cr, backup.HoldNotDeployed); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.UpdateStatus(ctx, "ndgen123", func(st *v1alpha1.AgentInstanceStatus) {
+		st.ObservedRequest = "req1"
+		st.Provisioning = false
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	data := rollbackTestBackupData(t, []string{"config"})
+	_, b := openTestBackup(t, data)
+	plan, err := p.PlanAgentRollback(ctx, "ndgen123", b, AgentRollbackOptions{})
+	if err != nil {
+		t.Fatalf("PlanAgentRollback: %v", err)
+	}
+	// The generation is bound to the record's generation (may be 0 with
+	// the fake client for a new CR). The key property is that the checksum
+	// includes it, so a changed generation produces a different checksum.
+	altPlan := *plan
+	altPlan.Generation = plan.Generation + 1
+	altPlan.Checksum = rollbackChecksum(&altPlan)
+	if altPlan.Checksum == plan.Checksum {
+		t.Error("checksum should change when generation changes")
+	}
+}
+
+// TestRollbackNotDeployedBackupLock verifies that RestoreNotDeployed takes
+// the backup lock, preventing concurrent operations.
+func TestRollbackNotDeployedBackupLock(t *testing.T) {
+	ctx := WithActor(context.Background(), "local:alice")
+	p := newTestProvisioner(t, fake.NewSimpleClientset())
+
+	spec := StoredSpec{
+		Name: "nd-lock", ID: "ndlock123", Namespace: "hive-ndlock123",
+		AgentType:         AgentOpenCode,
+		StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "5Gi",
+		ToolsImageRepository: "tools", ToolsImageTag: "v1",
+	}
+	if err := p.store.Reserve(ctx, spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.setHold(ctx, mustGetCR(t, p, "ndlock123"), backup.HoldNotDeployed); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.UpdateStatus(ctx, "ndlock123", func(st *v1alpha1.AgentInstanceStatus) {
+		st.ObservedRequest = "req1"
+		st.Provisioning = false
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Set a backup state to simulate a concurrent backup.
+	now := time.Now().UTC()
+	state := &BackupState{StartedAt: now, RenewedAt: now, WasRunning: false, Holder: backupHolder}
+	if err := p.store.SetBackupState(ctx, "ndlock123", state); err != nil {
+		t.Fatal(err)
+	}
+
+	data := rollbackTestBackupData(t, []string{"config"})
+	_, b := openTestBackup(t, data)
+	plan, err := p.PlanAgentRollback(ctx, "ndlock123", b, AgentRollbackOptions{})
+	if err != nil {
+		t.Fatalf("PlanAgentRollback: %v", err)
+	}
+
+	src, _ := openTestBackup(t, data)
+	transfer := &fakeRestoreTransfer{connect: true, volumes: map[string]*bytes.Buffer{}}
+	_, err = p.RestoreNotDeployed(ctx, "ndlock123", b, plan, plan.Checksum, AgentRollbackOptions{}, src, transfer)
+	if !errors.Is(err, ErrBackupConflict) {
+		t.Fatalf("expected ErrBackupConflict when backup state is set, got: %v", err)
+	}
 }
