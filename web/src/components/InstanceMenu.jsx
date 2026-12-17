@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 import { InstanceDialog } from "./InstanceDialog.jsx";
 import { ProcessRestartDialog } from "./ProcessRestartDialog.jsx";
+import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
 import { RestartDialog } from "./RestartDialog.jsx";
 import { api } from "../lib/api.js";
 import { dropdownMenuItems } from "../lib/rowActions.js";
