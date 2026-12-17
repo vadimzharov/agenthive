@@ -44,6 +44,10 @@ type childCleanupRunnable struct {
 	namespace   string
 	interval    time.Duration
 	now         func() time.Time
+	// restoreActive pauses both cleanups while a restore from a backup
+	// is incomplete or connecting agents (#994): restored records keep
+	// their old finish times and parents, and would be deleted at once.
+	restoreActive func(context.Context) bool
 }
 
 func (r childCleanupRunnable) Start(ctx context.Context) error {
@@ -62,6 +66,9 @@ func (r childCleanupRunnable) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+			if r.restoreActive != nil && r.restoreActive(ctx) {
+				continue
+			}
 			if r.client != nil {
 				var hooks v1alpha1.AgentWebhookList
 				if err := r.client.List(ctx, &hooks, client.InNamespace(r.namespace)); err != nil {

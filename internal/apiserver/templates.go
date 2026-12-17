@@ -3,8 +3,6 @@ package apiserver
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +17,7 @@ import (
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/builtintemplates"
 	"github.com/vadimzharov/agenthive/internal/crdseed"
 	"github.com/vadimzharov/agenthive/internal/credentials"
@@ -401,8 +400,7 @@ func templateID() (string, error) {
 	return instances.NewID()
 }
 func templateNameClaim(owner, name string) string {
-	sum := sha256.Sum256([]byte(instances.EffectiveOwner(owner) + "\x00" + strings.ToLower(strings.TrimSpace(name))))
-	return "template-name-" + hex.EncodeToString(sum[:12])
+	return backup.TemplateNameClaim(owner, name)
 }
 func (s *Server) claimTemplateName(ctx context.Context, owner, name, id string) error {
 	return s.templateClient.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(owner, name), Namespace: s.definitionNS}, Data: map[string]string{"template": id}})
