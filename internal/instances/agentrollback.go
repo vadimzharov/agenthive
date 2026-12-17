@@ -187,7 +187,7 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	updated.VolumeClaimNames = newNames
 	rollbackClaimSizes(&updated, plan.RestorePlan)
 	if opts.RestoreSettingsEnabled() {
-		copyRollbackSettings(&updated, b.Spec, plan.RestorePlan)
+		copyRollbackSettings(&updated, b.Spec, plan.RestorePlan, opts.Credentials)
 	}
 	reqID, err := newRequestID()
 	if err != nil {
@@ -301,7 +301,7 @@ func (p *Provisioner) RestoreNotDeployed(ctx context.Context, id string, b *Agen
 	// Apply backup settings if requested.
 	working := *spec
 	if opts.RestoreSettingsEnabled() {
-		copyRollbackSettings(&working, b.Spec, plan.RestorePlan)
+		copyRollbackSettings(&working, b.Spec, plan.RestorePlan, opts.Credentials)
 	}
 	// Set volume sizes from the plan.
 	for _, v := range plan.RestorePlan.Volumes {

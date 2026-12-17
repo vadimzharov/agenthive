@@ -100,7 +100,8 @@ func repoDisplay(s StoredSpec) string {
 // copyRollbackSettings copies the backup's settings into the current spec
 // for a rollback with restoreSettings enabled.  It covers the same fields
 // as rollbackSettingsDiff (via rollbackFieldDesc) so they can't drift.
-func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePlan) {
+// credReplacements maps old credential IDs to replacement IDs.
+func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePlan, credReplacements map[string]string) {
 	dst.Name = src.Name
 	dst.ImageRepository = src.ImageRepository
 	dst.ImageTag = src.ImageTag
@@ -116,21 +117,25 @@ func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePla
 	dst.Tags = append([]string(nil), src.Tags...)
 	dst.VolumeRetentionPolicy = src.VolumeRetentionPolicy
 
-	// Credentials: copy names; IDs are resolved by the controller.
+	// Credentials: apply replacements.
 	dst.SSHCredentialName = src.SSHCredentialName
-	dst.SSHCredentialID = src.SSHCredentialID
+	if r := credReplacements[src.SSHCredentialID]; r != "" {
+		dst.SSHCredentialID = r
+	} else {
+		dst.SSHCredentialID = src.SSHCredentialID
+	}
 	dst.EnvCredentialNames = append([]string(nil), src.EnvCredentialNames...)
-	dst.EnvCredentialIDs = append([]string(nil), src.EnvCredentialIDs...)
+	dst.EnvCredentialIDs = replaceIDs(src.EnvCredentialIDs, credReplacements)
 	dst.FileCredentialNames = append([]string(nil), src.FileCredentialNames...)
-	dst.FileCredentialIDs = append([]string(nil), src.FileCredentialIDs...)
+	dst.FileCredentialIDs = replaceIDs(src.FileCredentialIDs, credReplacements)
 	dst.DockerConfigCredentialNames = append([]string(nil), src.DockerConfigCredentialNames...)
-	dst.DockerConfigCredentialIDs = append([]string(nil), src.DockerConfigCredentialIDs...)
+	dst.DockerConfigCredentialIDs = replaceIDs(src.DockerConfigCredentialIDs, credReplacements)
 
 	// Environment variables (names only; values are never secrets here).
 	dst.Env = make([]EnvVar, len(src.Env))
 	copy(dst.Env, src.Env)
 
-	// Capabilities: copy the map, minus left-out ones.
+	// Capabilities: copy the map, minus left-out ones, with credential replacements.
 	if len(src.Capabilities) > 0 {
 		dst.Capabilities = make(map[string]json.RawMessage, len(src.Capabilities))
 		for k, v := range src.Capabilities {
@@ -138,6 +143,9 @@ func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePla
 		}
 		for _, id := range plan.LeftOutCapabilities {
 			delete(dst.Capabilities, id)
+		}
+		if registryIDs, ok, err := registryCredentialIDsFromCapabilities(dst.Capabilities); err == nil && ok {
+			_ = setRegistryCredentialIDs(dst.Capabilities, replaceIDs(registryIDs, credReplacements))
 		}
 	}
 
@@ -150,4 +158,16 @@ func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePla
 	dst.Repos = make([]RepoSpec, len(src.Repos))
 	copy(dst.Repos, src.Repos)
 	dst.CloneIntoSubdir = src.CloneIntoSubdir
+}
+
+func replaceIDs(ids []string, replacements map[string]string) []string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if r := replacements[id]; r != "" {
+			out = append(out, r)
+		} else {
+			out = append(out, id)
+		}
+	}
+	return out
 }
