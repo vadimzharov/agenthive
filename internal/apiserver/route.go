@@ -338,6 +338,14 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		// effort, at most one write per user per hour.
 		s.knownUsers.Seen(id)
 
+		if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete) && !strings.HasPrefix(r.URL.Path, "/api/restores") && r.URL.Path != "/api/auth/login" && r.URL.Path != "/api/auth/logout" {
+			if blocked, reason := s.restoreBlocked(r.Context()); blocked {
+				w.Header().Set("Retry-After", "5")
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": reason})
+				return
+			}
+		}
+
 		// 7. Wrap ResponseWriter with onStart callback
 		var mu sync.Mutex
 		var emitted bool

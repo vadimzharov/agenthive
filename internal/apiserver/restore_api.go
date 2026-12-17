@@ -1,8 +1,10 @@
 package apiserver
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vadimzharov/agenthive/internal/backup/archive"
 	"github.com/vadimzharov/agenthive/internal/backup/restore"
 )
 
@@ -39,6 +42,9 @@ func (s *Server) restoreAPI() *restoreAPIState {
 }
 
 func (s *Server) handleUploadRestore(w http.ResponseWriter, r *http.Request) {
+	if s.rejectRestoreCaller(w, r) {
+		return
+	}
 	st := s.restoreAPI()
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -71,19 +77,22 @@ func (s *Server) handleUploadRestore(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, u)
 }
 
-func (s *Server) handleRestorePreview(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotImplemented, errors.New("restore preview unavailable"))
-}
-func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotImplemented, errors.New("restore apply unavailable"))
-}
 func (s *Server) handleGetRestore(w http.ResponseWriter, r *http.Request) {
+	if s.rejectRestoreCaller(w, r) {
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"upload": s.restoreAPI().upload})
 }
 func (s *Server) handleGetCurrentRestore(w http.ResponseWriter, r *http.Request) {
+	if s.rejectRestoreCaller(w, r) {
+		return
+	}
 	s.handleGetRestore(w, r)
 }
 func (s *Server) handleDeleteRestore(w http.ResponseWriter, r *http.Request) {
+	if s.rejectRestoreCaller(w, r) {
+		return
+	}
 	st := s.restoreAPI()
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -94,4 +103,127 @@ func (s *Server) handleDeleteRestore(w http.ResponseWriter, r *http.Request) {
 	_ = os.Remove(filepath.Join(os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR"), ".restores", st.upload.ID))
 	st.upload = nil
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type restoreChoice struct {
+	LeaveOutAPIKeys          bool              `json:"leaveOutApiKeys"`
+	StorageClassReplacements map[string]string `json:"storageClassReplacements"`
+}
+type restorePreviewRequest struct {
+	Passphrase string `json:"passphrase"`
+	restoreChoice
+}
+type restoreApplyRequest struct {
+	Passphrase   string `json:"passphrase"`
+	PlanChecksum string `json:"planChecksum"`
+	restoreChoice
+}
+
+func (s *Server) restoreInput(ctx context.Context, id, pass string, choice restoreChoice) (*restore.Backup, *restore.Plan, error) {
+	if err := archive.CheckPassphrase(pass); err != nil {
+		return nil, nil, err
+	}
+	st := s.restoreAPI()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.upload == nil || st.upload.ID != id {
+		return nil, nil, os.ErrNotExist
+	}
+	f, err := os.Open(filepath.Join(os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR"), ".restores", id))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	b, err := restore.Load(f, pass, restore.DefaultLimits)
+	if err != nil {
+		return nil, nil, err
+	}
+	cl := restore.Cluster{Kubernetes: s.provisioner.KubernetesClient(), Dynamic: s.provisioner.DynamicClient(), Namespace: s.agentSettings.Namespace()}
+	p, err := b.Plan(ctx, cl, restore.Options{LeaveOutAPIKeys: choice.LeaveOutAPIKeys, StorageClassReplacements: choice.StorageClassReplacements})
+	return b, p, err
+}
+func planDigest(p *restore.Plan) string {
+	raw, _ := json.Marshal(p)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+func (s *Server) handleRestorePreview(w http.ResponseWriter, r *http.Request) {
+	var req restorePreviewRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	_, p, err := s.restoreInput(r.Context(), r.PathValue("id"), req.Passphrase, req.restoreChoice)
+	if err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{"plan": p, "planChecksum": planDigest(p)})
+}
+func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request) {
+	var req restoreApplyRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	b, p, err := s.restoreInput(r.Context(), r.PathValue("id"), req.Passphrase, req.restoreChoice)
+	if err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	if planDigest(p) != req.PlanChecksum {
+		writeError(w, 409, errors.New("the cluster changed since the preview"))
+		return
+	}
+	st := s.restoreAPI()
+	st.mu.Lock()
+	checksum := st.upload.SHA256
+	st.mu.Unlock()
+	writeJSON(w, 202, map[string]string{"status": "applying"})
+	go func() {
+		cl := restore.Cluster{Kubernetes: s.provisioner.KubernetesClient(), Dynamic: s.provisioner.DynamicClient(), Namespace: s.agentSettings.Namespace()}
+		res, err := b.Write(context.Background(), cl, restore.WriteOptions{Options: restore.Options{LeaveOutAPIKeys: req.LeaveOutAPIKeys, StorageClassReplacements: req.StorageClassReplacements}, Checksum: checksum})
+		if err != nil {
+			return
+		}
+		if res != nil && res.RestartNeeded {
+			time.Sleep(3 * time.Second)
+			st.exit(0)
+		}
+	}()
+}
+
+func (s *Server) restoreBlocked(ctx context.Context) (bool, string) {
+	st := s.restoreAPI()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if time.Since(st.cacheAt) < 3*time.Second {
+		if st.cache != nil && st.cache.Active() {
+			return true, st.cache.Reason()
+		}
+		return false, ""
+	}
+	state, err := restore.ReadState(ctx, s.provisioner.KubernetesClient(), s.agentSettings.Namespace())
+	st.cacheAt = time.Now()
+	if err != nil {
+		st.cache = &restore.State{Phase: restore.PhaseIncomplete}
+		return true, st.cache.Reason()
+	}
+	st.cache = state
+	if state != nil && state.Active() {
+		return true, state.Reason()
+	}
+	return false, ""
+}
+func (s *Server) rejectRestoreCaller(w http.ResponseWriter, r *http.Request) bool {
+	id := identityFromContext(r.Context())
+	if id.Via == "api-key" {
+		writeError(w, http.StatusForbidden, errors.New("API keys cannot use restore routes"))
+		return true
+	}
+	if id.Subject != "" && roleFor(id, s.authMode) != "admin" {
+		writeError(w, http.StatusForbidden, errors.New("admin access required"))
+		return true
+	}
+	return false
 }

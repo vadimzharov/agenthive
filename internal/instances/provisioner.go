@@ -217,6 +217,9 @@ func (p *Provisioner) SetLiveStateReader(reader LiveStateReader) {
 // must not use it for list-response reads after installing a LiveStateReader.
 func (p *Provisioner) KubernetesClient() kubernetes.Interface { return p.k8s }
 
+// DynamicClient returns the direct dynamic client for restore operations.
+func (p *Provisioner) DynamicClient() dynamic.Interface { return p.dyn }
+
 // SetCapabilityClient sets the controller-runtime client used to read
 // AgentCapability CRs for extension rendering. Only needed for extension
 // capabilities from AgentCapability objects (#325).

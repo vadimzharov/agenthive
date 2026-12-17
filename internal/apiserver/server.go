@@ -493,6 +493,12 @@ func (s *Server) routes() {
 	// explicitly, whenever, not as a delete-time checkbox.
 	s.route("POST /api/instances/{id}/save-config", owner, s.handleSaveConfig)
 	// Agent backups (#1076): a one-time link, then the download.
+	s.routeSensitive("POST /api/restores", admin, s.handleUploadRestore)
+	s.routeSensitive("POST /api/restores/{id}/preview", admin, s.handleRestorePreview)
+	s.routeSensitive("POST /api/restores/{id}/apply", admin, s.handleRestoreApply)
+	s.routeSensitive("GET /api/restores/{id}", admin, s.handleGetRestore)
+	s.routeSensitive("GET /api/restores/current", admin, s.handleGetCurrentRestore)
+	s.routeSensitive("DELETE /api/restores/{id}", admin, s.handleDeleteRestore)
 	s.routeSensitive("POST /api/instances/{id}/backups", owner, s.handleCreateBackup)
 	s.routeSensitive("GET /api/instance-backups/{token}", user, s.handleDownloadBackup)
 	// Admin-only: transfer ownership of an instance to another user.
