@@ -520,6 +520,7 @@ export function AgentsPage({
         onOpenChange={(v) => !v && setStopStartTarget(null)}
         instance={stopStartTarget}
         action={stopStartAction}
+        onNavigate={onNavigate}
         onDone={() => { setStopStartTarget(null); onRefresh(); }}
       />
     </div>

@@ -12,6 +12,7 @@ import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
+import { credentialNeedsValueBanner } from "../lib/credentialNeeds";
 import {
   filterCredentialsByAccessAndKind,
   readCredentialKindFilter,
@@ -215,7 +216,7 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
           </Button>
         </div>
       </div>
-      {needsValueCount > 0 && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{needsValueCount} of your credential{needsValueCount === 1 ? "" : "s"} need a value. They were restored from a backup without secret values. Agents that are running keep working with their copies, but they can’t be edited, updated or started until you enter the values.</p>}
+      {needsValueCount > 0 && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{credentialNeedsValueBanner(needsValueCount)} They were restored from a backup without secret values. Agents that are running keep working with their copies, but they can’t be edited, updated or started until you enter the values.</p>}
       {error && <p role="status" className="text-sm text-destructive mb-3">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-600 mb-3">{notice}</p>}
 

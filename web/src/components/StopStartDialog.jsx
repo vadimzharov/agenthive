@@ -3,8 +3,9 @@ import { Loader2, Play, Power } from "lucide-react";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { api } from "../lib/api";
+import { isMissingRestoredCredentialValueError } from "../lib/credentialNeeds";
 
-export function StopStartDialog({ open, onOpenChange, instance, action, onDone }) {
+export function StopStartDialog({ open, onOpenChange, instance, action, onDone, onNavigate }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
@@ -133,7 +134,7 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
               This scales the agent and the workloads that Stop scaled down back up. Its workspace and config are as they were; tasks cancelled by the stop are not resumed.
             </p>
           )}
-          {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+          {error && <p className="mt-2 text-sm text-destructive">{error}{!isStop && isMissingRestoredCredentialValueError(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</p>}
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>

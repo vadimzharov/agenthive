@@ -524,6 +524,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onOpenChange={(v) => !v && setStopStartTarget(null)}
         instance={stopStartTarget}
         action={stopStartAction}
+        onNavigate={onNavigate}
         onDone={() => { setStopStartTarget(null); onRefresh?.(); }}
       />
       <RunTaskDialog
