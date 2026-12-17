@@ -41,17 +41,18 @@ directly instead of just closing the dialog. See
 Choose **More actions** (⋯) in the page header to use the actions available
 from the Agents table without leaving the agent page. The menu includes
 **Start agent** or **Stop agent**, **Run task…**, **Restart agent**,
-**Back up…**, **Save config**, **Save as template…**, **Change owner** (for
-admins), and **Delete**. Actions that do not apply to an agent type are
-omitted. For example, **Run task…** is for persistent agents, and **Restart
-agent** is available when the agent has a web process. **Back up…** is
-available for a running persistent agent you can edit. The agent is stopped
-while its encrypted backup downloads in your browser; it starts again when
-the download finishes. Choose and save a passphrase somewhere safe: AgentHive
-does not keep it, and the backup cannot be opened without it. **Run task…**
-and **Save config** are disabled while the agent is stopped; **Delete** is
-disabled when deletion protection is on. Deleting from this menu returns you
-to the Agents page after the delete request is accepted.
+**Back up…**, **Restore from backup…**, **Save config**, **Save as
+template…**, **Change owner** (for admins), and **Delete**. Actions that do
+not apply to an agent type are omitted. For example, **Run task…** is for
+persistent agents, and **Restart agent** is available when the agent has a web
+process. **Back up…** and **Restore from backup…** are available for a running
+or stopped persistent agent you can edit. The agent is stopped while its
+encrypted backup downloads in your browser; it starts again when the download
+finishes. Choose and save a passphrase somewhere safe: AgentHive does not keep
+it, and the backup cannot be opened without it. **Run task…** and **Save
+config** are disabled while the agent is stopped; **Delete** is disabled when
+deletion protection is on. Deleting from this menu returns you to the Agents
+page after the delete request is accepted.
 
 ![The More actions menu open in the agent page header](../images/agent-page-menu.png)
 
@@ -62,6 +63,19 @@ is running, it is cancelled; queued tasks stay queued. This is useful for
 applying changes to `opencode.json` without losing your terminal session.
 If the agent was created before this feature was added, the button falls
 back to a full pod restart — update the agent once to enable quick restarts.
+
+## Restore from a backup
+
+**Restore from backup…** in the **More actions** menu rolls an agent back to
+a previous point from a backup file. Choose the file and its passphrase, then
+review what changes: which volumes are replaced, whether the agent's settings
+are restored from the backup, and which credentials need a replacement. The
+agent restarts once after the upload is done. Its current volumes are deleted
+only after it runs again.
+
+The dialog is not available while the agent is backing up, already restoring,
+or in the **Not deployed** phase. For a **Not deployed** agent, use **Start**
+and choose **Fill the volumes from a backup file** instead.
 
 | Tab | What it is |
 |---|---|

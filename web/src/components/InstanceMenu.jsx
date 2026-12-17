@@ -16,8 +16,9 @@ import { effectiveOwner } from "../lib/owner.js";
 import { loadOwnerSuggestions } from "../lib/ownerSuggestions.js";
 
 // The Agents table and the agent page share this menu and its dialogs.
-export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop = false, user, onRunTask, onDelete, onTransferOwner, onStopOrStart, onRestartAgent, onNavigate }) {
-  const menuItems = dropdownMenuItems(instance, canEdit, showOwners, { includeStartStop });
+export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop = false, user, onRunTask, onDelete, onTransferOwner, onStopOrStart, onRestartAgent, onNavigate, onRestoreFromBackup }) {
+  const menuItems = dropdownMenuItems(instance, canEdit, showOwners, { includeStartStop })
+    .filter((item) => item.action !== "restoreFromBackup" || onRestoreFromBackup);
   const [saveConfigOpen, setSaveConfigOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [saveConfigName, setSaveConfigName] = useState("");
@@ -89,6 +90,7 @@ export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop =
       case "changeOwner": window.setTimeout(() => { setTransferOwner(effectiveOwner(instance.spec.owner)); setTransferError(""); setTransferOpen(true); }, 0); break;
       case "delete": onDelete?.(instance.spec.id); break;
       case "restartAgent": window.setTimeout(() => setProcessRestartTarget(instance), 0); break;
+      case "restoreFromBackup": window.setTimeout(() => onRestoreFromBackup?.(instance), 0); break;
     }
   }
 

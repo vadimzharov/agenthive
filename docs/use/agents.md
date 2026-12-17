@@ -119,13 +119,17 @@ Each row has a primary action (**Stop** / **Start** for persistent agents,
 menu with additional actions:
 
 - **Run task…** (persistent agents) queues a task on the agent. See
-  [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
-  Disabled while the agent is stopped.
+   [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
+   Disabled while the agent is stopped.
 - **Save config** saves a snapshot of the agent's config to start future
-  agents from. Claude Code, Codex and pi snapshots include login and session
-  history; opencode snapshots include config files only. See
-  [Saved configs](credentials.md#saved-configs). Disabled while the agent
-  is stopped.
+   agents from. Claude Code, Codex and pi snapshots include login and session
+   history; opencode snapshots include config files only. See
+   [Saved configs](credentials.md#saved-configs). Disabled while the agent
+   is stopped.
+- **Restore from backup…** rolls the agent back from a backup file. Choose
+   the file and passphrase, review what changes (volumes, settings,
+   credentials), then confirm. The agent restarts once. Not available while
+   the agent is backing up, restoring, or in the **Not deployed** phase.
 - **Change owner** (admins only) transfers the agent to another user, with
    suggestions for known owners and free text for any subject.
 - **Restart agent** (web agents only) restarts only the agent process
@@ -211,6 +215,18 @@ that the workspace, config and credentials are kept. TTY, Bash and Browser
 are unavailable while the agent is stopped, and Save config is disabled.
 Starting applies the current chart. Tasks cancelled by Stop are not
 resumed.
+
+### Not deployed agents
+
+An agent in the **Not deployed** phase was restored from an AgentHive
+backup without its namespace. Its volumes were not in that backup. Choose
+**Start** to deploy it:
+
+- **Start with empty volumes** — the repositories are cloned again.
+  Sign-ins, sessions and work in progress are gone.
+- **Fill the volumes from a backup file** — choose a backup file made with
+  **Back up…** for this agent. The preview shows the volumes and settings
+  from the file, with **Also restore the agent's settings** off by default.
 
 ## Staying up to date
 

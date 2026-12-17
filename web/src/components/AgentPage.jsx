@@ -35,6 +35,7 @@ import { MetricsTab } from "./metrics/MetricsTab";
 import { AgentNetworkTab } from "./agent/AgentNetworkTab";
 import { InstanceMenu } from "./InstanceMenu.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
+import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -71,6 +72,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [processRestartTarget, setProcessRestartTarget] = useState(null);
   const [stopStartTarget, setStopStartTarget] = useState(null);
   const [stopStartAction, setStopStartAction] = useState(null);
+  const [rollbackOpen, setRollbackOpen] = useState(false);
+  const [rollbackMode, setRollbackMode] = useState("rollback");
   // Stable identity: TaskOutputPage re-publishes its header controls whenever
   // onRerun changes, and that sets state here; a new arrow function on every
   // render made that an endless render loop.
@@ -390,6 +393,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               onTransferOwner={onTransferOwner}
               onStopOrStart={handleStopOrStart}
               onRestartAgent={() => onRefresh?.()}
+              onRestoreFromBackup={() => { setRollbackMode("rollback"); setRollbackOpen(true); }}
             />
           </div>
         </div>
@@ -537,7 +541,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         instance={stopStartTarget}
         action={stopStartAction}
         onNavigate={onNavigate}
+        onFillFromBackup={() => { setStopStartTarget(null); setRollbackMode("fill"); setRollbackOpen(true); }}
         onDone={() => { setStopStartTarget(null); onRefresh?.(); }}
+      />
+      <AgentRollbackDialog
+        instance={instance}
+        mode={rollbackMode}
+        open={rollbackOpen}
+        onOpenChange={setRollbackOpen}
+        onDone={() => { setRollbackOpen(false); onRefresh?.(); }}
       />
       <RunTaskDialog
         open={runTaskOpen}

@@ -44,6 +44,7 @@ export function dropdownMenuItems(inst, canEdit, showOwners, opts = {}) {
   // Encrypted agent backup downloads are available for persistent agents.
   if (canEdit && inst.spec.mode === "persistent" && ["Running", "Stopped"].includes(inst.phase)) {
     items.push({ label: "Back up…", action: "backup", disabled: false });
+    items.push({ label: "Restore from backup…", action: "restoreFromBackup", disabled: false });
   }
 
   // Save config

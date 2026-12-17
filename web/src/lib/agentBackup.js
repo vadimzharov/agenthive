@@ -32,3 +32,27 @@ export function uploadAgentRestore(url, file, options, onProgress) {
     xhr.send(restoreMultipart(file, options));
   });
 }
+
+export async function previewAgentRollback(id, file, options) {
+  const body = new FormData();
+  body.append("options", new Blob([JSON.stringify(options)], { type: "application/json" }));
+  body.append("file", file.slice(0, 1024 * 1024), file.name);
+  const response = await fetch(`/api/instances/${encodeURIComponent(id)}/restore/preview`, {
+    method: "POST", headers: { "X-AgentHive-Upload": "1" }, body,
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(payload.error || `Restore preview failed (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+export function uploadAgentRollback(id, file, options, onProgress) {
+  return uploadAgentRestore(`/api/instances/${encodeURIComponent(id)}/restore`, file, options, onProgress);
+}
+
+export function rollbackDefaults(mode) {
+  return { restoreSettings: mode === "rollback" };
+}
