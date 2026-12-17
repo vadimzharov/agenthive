@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 
+	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -62,7 +63,8 @@ func readRollbackParts(r *http.Request) (*rollbackRequest, *multipart.Part, erro
 }
 
 // handlePreviewRollback answers what rolling back the agent from a backup
-// file would do. It changes nothing and binds to the agent's generation.
+// file would do. It changes nothing and binds to the agent's generation
+// (or deployFromFile for Not deployed agents).
 func (s *Server) handlePreviewRollback(w http.ResponseWriter, r *http.Request) {
 	spec, _, _ := s.instanceFor(w, r)
 	if spec == nil {
@@ -90,7 +92,8 @@ func (s *Server) handlePreviewRollback(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, plan)
 }
 
-// handleRollback rolls back an existing agent from a backup file.
+// handleRollback rolls back an existing agent from a backup file, or
+// deploys a Not deployed agent with volumes filled from the file.
 func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 	spec, _, _ := s.instanceFor(w, r)
 	if spec == nil {
@@ -130,7 +133,12 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 		}
 		transfer = t
 	}
-	inst, err := s.provisioner.RollbackAgent(r.Context(), spec.ID, b, plan, req.PlanChecksum, req.AgentRollbackOptions, reader, transfer)
+	var inst *instances.Instance
+	if spec.Restored == backup.HoldNotDeployed {
+		inst, err = s.provisioner.RestoreNotDeployed(r.Context(), spec.ID, b, plan, req.PlanChecksum, req.AgentRollbackOptions, reader, transfer)
+	} else {
+		inst, err = s.provisioner.RollbackAgent(r.Context(), spec.ID, b, plan, req.PlanChecksum, req.AgentRollbackOptions, reader, transfer)
+	}
 	if err != nil {
 		writeRollbackError(w, err)
 		return

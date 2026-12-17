@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -28,6 +30,9 @@ type AgentRollbackPlan struct {
 	SettingsChanges []AgentRestoreSettingChange `json:"settingsChanges"`
 	Generation      int64                       `json:"generation"`
 	Checksum        string                      `json:"checksum"`
+	// DeployFromFile is true for a Not deployed agent: the restore creates
+	// the namespace and fills volumes, rather than replacing existing ones.
+	DeployFromFile bool `json:"deployFromFile,omitempty"`
 }
 
 // PlanAgentRollback previews restoring a backup over an existing agent.
@@ -49,6 +54,15 @@ func (p *Provisioner) PlanAgentRollback(ctx context.Context, id string, backup *
 	restore.Name = spec.Name
 	restore.NameAvailable = true
 	restore.NameError, restore.nameErr = "", nil
+
+	if spec.notDeployed() {
+		// Not deployed: no settings diff (nothing to compare against),
+		// no generation binding (the record won't change before restore).
+		plan := &AgentRollbackPlan{RestorePlan: restore, DeployFromFile: true}
+		plan.Checksum = rollbackChecksum(plan)
+		return plan, nil
+	}
+
 	changes := rollbackSettingsDiff(*spec, backup.Spec)
 	record, err := p.store.GetRecord(ctx, id)
 	if err != nil {
@@ -209,6 +223,127 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	}
 	p.deleteRollbackClaims(ctx, spec.Namespace, old)
 	return p.Get(ctx, id)
+}
+
+// RestoreNotDeployed deploys a Not deployed agent with volumes filled from
+// a backup file. It reuses the backupFill mechanism from PR A: registers a
+// fill, sets the token, starts the agent the way Start does for a Not
+// deployed agent, and fills when the controller's Restore from backup step
+// allows it. With restoreSettings false, the record's settings stay as they
+// are; with true, the backup's settings apply first (same field rules as
+// rollback). Answer 200 with the agent when installed, like PR A.
+func (p *Provisioner) RestoreNotDeployed(ctx context.Context, id string, b *AgentBackup, plan *AgentRollbackPlan, checksum string, opts AgentRollbackOptions, src *archive.Reader, transfer RestoreTransfer) (*Instance, error) {
+	if transfer != nil {
+		defer transfer.Invalidate()
+	}
+	if plan == nil || plan.Checksum != checksum || rollbackChecksum(plan) != checksum {
+		return nil, ErrRestorePlanChanged
+	}
+	spec, err := p.store.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !spec.notDeployed() {
+		return nil, fmt.Errorf("%w: the agent is not in the Not deployed phase", ErrRestoreRefused)
+	}
+
+	// Apply backup settings if requested.
+	working := *spec
+	if opts.RestoreSettingsEnabled() {
+		copyRollbackSettings(&working, b.Spec, plan.RestorePlan)
+	}
+	// Set volume sizes from the plan.
+	for _, v := range plan.RestorePlan.Volumes {
+		switch v.Role {
+		case "config":
+			working.StorageConfigSize = v.RestoreSize
+		case "data":
+			working.StorageDataSize = v.RestoreSize
+		case "workspace":
+			working.StorageWorkspaceSize = v.RestoreSize
+		}
+	}
+
+	// Register a fill and set the token.
+	token, fill := p.fills.add()
+	defer p.fills.remove(token)
+	working.BackupFill = token
+
+	// Start the agent: set status, save spec with fill token, release hold.
+	if err := p.store.UpdateStatus(ctx, spec.ID, func(s *v1alpha1.AgentInstanceStatus) {
+		created := s.CreatedAt
+		*s = v1alpha1.AgentInstanceStatus{Provisioning: true, CreatedAt: created}
+		if created == nil {
+			now := metav1.Now()
+			s.CreatedAt = &now
+		}
+		if spec.Mode == "task" {
+			s.TaskStatus = "Running"
+		}
+	}); err != nil {
+		return nil, err
+	}
+	reqID, err := newRequestID()
+	if err != nil {
+		return nil, err
+	}
+	working.Stopped = false
+	if err := p.store.SaveSpec(ctx, working, reqID); err != nil {
+		return nil, err
+	}
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		return nil, err
+	}
+	reqID2, err := newRequestID()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.store.releaseHold(ctx, cr, reqID2); err != nil {
+		return nil, err
+	}
+
+	// Wait for the controller to reach the restore step.
+	if err := p.waitFillReady(ctx, id, fill); err != nil {
+		fill.finish(err)
+		p.cleanupNotDeployedRestore(ctx, id)
+		return nil, err
+	}
+
+	// Fill volumes from the backup.
+	currentSpec, err := p.store.GetByID(ctx, id)
+	if err != nil {
+		fill.finish(err)
+		p.cleanupNotDeployedRestore(ctx, id)
+		return nil, err
+	}
+	if err := p.fillVolumes(ctx, *currentSpec, b, plan.RestorePlan, src, transfer); err != nil {
+		fill.finish(err)
+		p.cleanupNotDeployedRestore(ctx, id)
+		return nil, err
+	}
+
+	// Volumes filled; let the controller finish the install.
+	fill.finish(nil)
+	log.Printf("restore %s: volumes filled from the backup of %s (%s) for Not deployed agent", id, b.Manifest.Agent.Name, b.Manifest.Agent.ID)
+	inst, err := p.finishRequest(ctx, *currentSpec, reqID2, true)
+	if err == nil {
+		if err := p.store.removeBackupFill(context.WithoutCancel(ctx), id); err != nil {
+			log.Printf("restore %s: removing the %s annotation: %v", id, backupFillAnnotation, err)
+		}
+	}
+	return inst, err
+}
+
+// cleanupNotDeployedRestore deletes the agent when a Not deployed restore fails.
+func (p *Provisioner) cleanupNotDeployedRestore(ctx context.Context, id string) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	if spec, err := p.store.GetByID(cleanup, id); err == nil {
+		if _, err := p.Delete(cleanup, *spec, false); err != nil {
+			log.Printf("restore %s: deleting the agent after a failed Not deployed restore: %v", id, err)
+		}
+	}
 }
 
 func nextRollbackClaim(ctx context.Context, current string, client kubernetes.Interface, namespace string) (string, error) {
