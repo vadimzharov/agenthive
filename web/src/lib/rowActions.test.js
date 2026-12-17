@@ -9,7 +9,7 @@ setAgentDefinitionsForTests([
   { agentType: "codex", interactive: { terminal: true }, saveConfig: { enabled: true } },
 ]);
 
-const instance = (spec, phase = "Running", extra = {}) => ({ spec, phase, ...extra });
+const instance = (spec, phase = "Running", extra = {}) => ({ spec: { mode: "persistent", ...spec }, phase, ...extra });
 
 test("persistent Running agent: runTask, restartAgent, saveConfig, delete", () => {
   const items = dropdownMenuItems(instance({ agentType: "opencode" }), true, false);
