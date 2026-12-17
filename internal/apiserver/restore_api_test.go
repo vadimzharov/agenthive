@@ -83,6 +83,16 @@ func TestRestoreCallerRejectsAPIKeys(t *testing.T) {
 	}
 }
 
+func TestRestoreCallerRequiresAdminSession(t *testing.T) {
+	s := &Server{authMode: AuthModeLocal}
+	ctx := withIdentity(context.Background(), Identity{Subject: "local:user", Role: "user", Via: "local"}, "user")
+	r := httptest.NewRequest(http.MethodGet, "/api/restores/current", nil).WithContext(ctx)
+	w := httptest.NewRecorder()
+	if !s.rejectRestoreCaller(w, r) || w.Code != http.StatusForbidden {
+		t.Fatalf("non-admin rejection = %s, %d", w.Body.String(), w.Code)
+	}
+}
+
 func TestRestoreStateBlocksOnlyActiveState(t *testing.T) {
 	if !(&restore.State{Phase: restore.PhaseWriting}).Active() {
 		t.Fatal("writing restore must be active")

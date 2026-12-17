@@ -69,6 +69,13 @@ func TestLoadSavedConfigAndWriteWithoutOverwrite(t *testing.T) {
 	}
 }
 
+func TestLoadSavedConfigEnforcesSizeLimits(t *testing.T) {
+	data := makeRawBackup(t, archive.Manifest{}, []rawEntry{{"files/saved-configs/config", []byte("12345")}})
+	if _, err := Load(bytes.NewReader(data), restorePass, Limits{ObjectBytes: 4}); err == nil || !strings.Contains(err.Error(), "size limit") {
+		t.Fatalf("Load error = %v", err)
+	}
+}
+
 func TestLoadRejectsUnsafeSavedConfigPaths(t *testing.T) {
 	for _, name := range []string{"", "../escape", "../../escape", "/absolute", "nested/../escape", `nested\escape`} {
 		if safeSavedConfigPath(name) {
