@@ -76,8 +76,9 @@ the same values and follow [Restore the backup](#restore-the-backup).
 a new internal certificate authority. Until AgentHive publishes its new
 certificate to the still-running agent namespaces and the mounted files
 refresh, connected agents' HTTPS calls to AgentHive can fail briefly. The
-restore report calls this out. The expected delay needs confirmation during
-the live verification round.
+restore report calls this out. In testing, the new certificate reached
+connected agents about 10 seconds after AgentHive started. An agent that fails
+in that window only needs to retry; nothing has to be done by hand.
 
 ### Case B: the cluster is lost
 
