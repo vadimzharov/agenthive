@@ -672,6 +672,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getRestoreStatusCurrent: () => request("/api/restores/current"),
+  discardRestoreUpload: (id) => request(`/api/restores/${encodeURIComponent(id)}`, { method: "DELETE" }),
   deleteRestoreCurrent: () => request("/api/restores/current", { method: "DELETE", headers: { "Content-Type": "application/json" } }),
   // Lightweight status for every signed-in user (banner).
   getRestoreStatus: () => request("/api/restore-status"),

@@ -29,6 +29,7 @@ function BackupRestoreAdminTile() {
   const [backupDialogOpen, setBackupDialogOpen] = useState(false);
   const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
   const [restoreReport, setRestoreReport] = useState(null);
+  const [discardError, setDiscardError] = useState("");
 
   useEffect(() => {
     Promise.all([
@@ -60,11 +61,16 @@ function BackupRestoreAdminTile() {
   }, []);
 
   // Reload tile after discarding a pending upload.
-  const handleDiscardUpload = useCallback(() => {
-    api.deleteRestoreCurrent().then(() => {
-      api.getRestoreStatusCurrent().then((rs) => setRestoreStatus(rs));
-    });
-  }, []);
+  const handleDiscardUpload = useCallback(async () => {
+    setDiscardError("");
+    try {
+      await api.discardRestoreUpload(pendingUpload.id);
+      const rs = await api.getRestoreStatusCurrent();
+      setRestoreStatus(rs);
+    } catch (err) {
+      setDiscardError(err.message);
+    }
+  }, [pendingUpload]);
 
   const installEmpty = restoreStatus?.installEmpty ?? false;
   const found = restoreStatus?.found ?? [];
@@ -117,6 +123,7 @@ function BackupRestoreAdminTile() {
         {pendingUpload && !restoreReport && (
           <PendingUpload upload={pendingUpload} onDiscard={handleDiscardUpload} onContinue={() => setRestoreDialogOpen(true)} />
         )}
+        {discardError && <p className="mt-2 text-sm text-destructive">{discardError}</p>}
         {/* Backup done summary */}
         {backupDone && (
           <div className="mt-4 space-y-2">
