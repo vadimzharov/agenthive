@@ -214,7 +214,10 @@ func RenderAgentBlock(
 	for _, vs := range rendered.Volumes {
 		vol := corev1.Volume{Name: volName(id, vs.Name)}
 		if vs.Persistent != nil && vs.Persistent.Size != "" {
-			claimName := pvcName(namespace, id, vs.Name)
+			claimName := vs.Persistent.ClaimName
+			if claimName == "" {
+				claimName = pvcName(namespace, id, vs.Name)
+			}
 			vol.VolumeSource.PersistentVolumeClaim = &corev1.PersistentVolumeClaimVolumeSource{
 				ClaimName: claimName,
 			}
@@ -385,6 +388,9 @@ type RenderedVolume struct {
 // PersistentVolumeSpec is the persistent volume config.
 type PersistentVolumeSpec struct {
 	Size string `json:"size,omitempty"`
+	// ClaimName optionally selects a pre-existing claim name supplied by the
+	// owning instance. Empty keeps the capability's generated name.
+	ClaimName string `json:"claimName,omitempty"`
 }
 
 // RenderedFile is a rendered file spec.

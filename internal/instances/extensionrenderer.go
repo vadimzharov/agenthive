@@ -170,6 +170,22 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 			errors = append(errors, fmt.Sprintf("capability %s is invalid: render error: %v", id, err))
 			continue
 		}
+		// The code-server data volume is part of the instance's restorable
+		// volume set. Use the same claim-name override as the base volumes so
+		// rollback can switch it atomically with the other claims.
+		if id == "code-server" {
+			claimName := volumeClaimName(spec, "code-server-data")
+			for i := range result.Volumes {
+				if result.Volumes[i].Name == id+"-data" && result.Volumes[i].PersistentVolumeClaim != nil {
+					result.Volumes[i].PersistentVolumeClaim.ClaimName = claimName
+				}
+			}
+			for i := range result.VolumeClaims {
+				if result.VolumeClaims[i].Name == spec.Namespace+"-"+id+"-data" {
+					result.VolumeClaims[i].Name = claimName
+				}
+			}
+		}
 
 		if result == nil {
 			// No agent block, but may have a skill.
