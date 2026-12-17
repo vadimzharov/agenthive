@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -55,15 +56,21 @@ func (p *Provisioner) PlanAgentRollback(ctx context.Context, id string, backup *
 	restore.NameAvailable = true
 	restore.NameError, restore.nameErr = "", nil
 
+	changes := rollbackSettingsDiff(*spec, backup.Spec)
+
 	if spec.notDeployed() {
-		// Not deployed: no settings diff (nothing to compare against),
-		// no generation binding (the record won't change before restore).
-		plan := &AgentRollbackPlan{RestorePlan: restore, DeployFromFile: true}
+		// Not deployed: include generation in the checksum so a Start
+		// (which changes the hold) is detected as a plan change.
+		record, err := p.store.GetRecord(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		gen := record.GetGeneration()
+		plan := &AgentRollbackPlan{RestorePlan: restore, SettingsChanges: changes, Generation: gen, DeployFromFile: true}
 		plan.Checksum = rollbackChecksum(plan)
 		return plan, nil
 	}
 
-	changes := rollbackSettingsDiff(*spec, backup.Spec)
 	record, err := p.store.GetRecord(ctx, id)
 	if err != nil {
 		return nil, err
@@ -243,9 +250,53 @@ func (p *Provisioner) RestoreNotDeployed(ctx context.Context, id string, b *Agen
 	if err != nil {
 		return nil, err
 	}
+	if spec.Backup != nil {
+		return nil, ErrBackupConflict
+	}
 	if !spec.notDeployed() {
 		return nil, fmt.Errorf("%w: the agent is not in the Not deployed phase", ErrRestoreRefused)
 	}
+	// Generation check: refuse if the agent left Not deployed since the
+	// preview (e.g. someone pressed Start).
+	record, err := p.store.GetRecord(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if record.GetGeneration() != plan.Generation {
+		return nil, ErrRestorePlanChanged
+	}
+
+	// Take the backup lock so a second restore, a backup, or a Start
+	// can't run on the same agent at the same time.
+	now := time.Now().UTC()
+	state := &BackupState{StartedAt: now, RenewedAt: now, WasRunning: false, Holder: backupHolder}
+	if err := p.store.SetBackupState(ctx, id, state); err != nil {
+		return nil, err
+	}
+	p.backups.mu.Lock()
+	if p.backups.active == nil {
+		p.backups.active = map[string]bool{}
+	}
+	p.backups.active[id] = true
+	p.backups.mu.Unlock()
+	defer func() {
+		p.backups.mu.Lock()
+		delete(p.backups.active, id)
+		p.backups.mu.Unlock()
+		_ = p.store.SetBackupState(context.WithoutCancel(ctx), id, nil)
+	}()
+	var stateMu sync.Mutex
+	currentState := func() BackupState {
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		return *state
+	}
+	renewCtx, stopRenew := context.WithCancel(ctx)
+	defer stopRenew()
+	go p.renewBackupState(renewCtx, id, currentState)
+
+	// Keep the original spec for rollback on failure.
+	original := *spec
 
 	// Apply backup settings if requested.
 	working := *spec
@@ -306,7 +357,7 @@ func (p *Provisioner) RestoreNotDeployed(ctx context.Context, id string, b *Agen
 	// Wait for the controller to reach the restore step.
 	if err := p.waitFillReady(ctx, id, fill); err != nil {
 		fill.finish(err)
-		p.cleanupNotDeployedRestore(ctx, id)
+		p.undoNotDeployedRestore(ctx, id, original, true)
 		return nil, err
 	}
 
@@ -314,12 +365,12 @@ func (p *Provisioner) RestoreNotDeployed(ctx context.Context, id string, b *Agen
 	currentSpec, err := p.store.GetByID(ctx, id)
 	if err != nil {
 		fill.finish(err)
-		p.cleanupNotDeployedRestore(ctx, id)
+		p.undoNotDeployedRestore(ctx, id, original, false)
 		return nil, err
 	}
 	if err := p.fillVolumes(ctx, *currentSpec, b, plan.RestorePlan, src, transfer); err != nil {
 		fill.finish(err)
-		p.cleanupNotDeployedRestore(ctx, id)
+		p.undoNotDeployedRestore(ctx, id, original, false)
 		return nil, err
 	}
 
@@ -335,14 +386,51 @@ func (p *Provisioner) RestoreNotDeployed(ctx context.Context, id string, b *Agen
 	return inst, err
 }
 
-// cleanupNotDeployedRestore deletes the agent when a Not deployed restore fails.
-func (p *Provisioner) cleanupNotDeployedRestore(ctx context.Context, id string) {
+// undoNotDeployedRestore tears down a failed Not deployed restore. It does
+// NOT delete the agent record. Instead it:
+// - tears down the Helm release, namespace and claims (if already deployed);
+// - restores the original spec (settings, sizes, Stopped, no BackupFill);
+// - re-sets the Not deployed hold so the agent can be tried again or
+//   started empty.
+func (p *Provisioner) undoNotDeployedRestore(ctx context.Context, id string, original StoredSpec, beforeDeploy bool) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
-	if spec, err := p.store.GetByID(cleanup, id); err == nil {
-		if _, err := p.Delete(cleanup, *spec, false); err != nil {
-			log.Printf("restore %s: deleting the agent after a failed Not deployed restore: %v", id, err)
+
+	if beforeDeploy {
+		// The hold was released but the fill wasn't ready yet; the
+		// controller may not have created the namespace. Just reset
+		// the status and spec.
+		original.Stopped = true
+		original.BackupFill = ""
+		_ = p.store.SaveSpec(cleanup, original, "")
+		_ = p.store.UpdateStatus(cleanup, id, func(s *v1alpha1.AgentInstanceStatus) {
+			*s = v1alpha1.AgentInstanceStatus{Provisioning: false, CreatedAt: s.CreatedAt}
+		})
+		cr, err := p.store.GetCR(cleanup, id)
+		if err == nil {
+			_ = p.store.setHold(cleanup, cr, backup.HoldNotDeployed)
 		}
+		return
+	}
+
+	// Already deployed: tear down what the attempt created.
+	if err := p.helm.Uninstall(cleanup, original.Namespace, original.releaseName()); err != nil && !apierrors.IsNotFound(err) {
+		log.Printf("restore %s: uninstalling release after failed Not deployed restore: %v", id, err)
+	}
+	if err := p.k8s.CoreV1().Namespaces().Delete(cleanup, original.Namespace, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		log.Printf("restore %s: deleting namespace after failed Not deployed restore: %v", id, err)
+	}
+
+	// Restore the original spec and re-set the hold.
+	original.Stopped = true
+	original.BackupFill = ""
+	_ = p.store.SaveSpec(cleanup, original, "")
+	_ = p.store.UpdateStatus(cleanup, id, func(s *v1alpha1.AgentInstanceStatus) {
+		*s = v1alpha1.AgentInstanceStatus{Provisioning: false, CreatedAt: s.CreatedAt}
+	})
+	cr, err := p.store.GetCR(cleanup, id)
+	if err == nil {
+		_ = p.store.setHold(cleanup, cr, backup.HoldNotDeployed)
 	}
 }
 
