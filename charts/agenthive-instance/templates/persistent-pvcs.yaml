@@ -1,5 +1,5 @@
 {{- if eq .Values.mode "persistent" }}
-{{- range $role := list "config" "data" "workspace" }}
+{{- range $role := list "config" "data" "workspace" "code-server-data" }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

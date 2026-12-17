@@ -133,9 +133,8 @@ type AgentRestoreCredential struct {
 	LeftOut     bool   `json:"leftOut,omitempty"`
 }
 
-// restorableRoles are the volumes a new agent can get from a file. The
-// code-server data volume needs a claim-name override first (#1077 PR B).
-var restorableRoles = map[string]bool{"config": true, "data": true, "workspace": true}
+// restorableRoles are the volumes an agent can get from a backup file.
+var restorableRoles = map[string]bool{"config": true, "data": true, "workspace": true, "code-server-data": true}
 
 // PlanAgentRestore checks a file against this install and the caller's
 // choices, and changes nothing.

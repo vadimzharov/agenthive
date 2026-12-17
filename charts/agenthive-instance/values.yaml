@@ -200,6 +200,10 @@ persistence:
   workspace:
     claimName: ""
     size: 20Gi
+  # Persistent code-server home and extensions.
+  code-server-data:
+    claimName: ""
+    size: 5Gi
 
 # One-time git clone into the `workspace` PVC, run as a Helm pre-install
 # hook Job (see templates/clone-job.yaml) -- fires once, during the
