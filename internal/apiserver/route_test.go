@@ -251,6 +251,8 @@ var goldenRoutes = []struct {
 	{"GET /api/restores/{id}", admin, true},
 	{"GET /api/restores/current", admin, true},
 	{"DELETE /api/restores/{id}", admin, true},
+	{"GET /api/backups/options", admin, false},
+	{"GET /api/restore-status", user, false},
 	{"GET /healthz", public, false},
 	{"GET /readyz", public, false},
 	{"POST /hooks/{id}", public, false},
