@@ -59,8 +59,14 @@ this order:
    `agenthive.io/teardown` finalizer is blocking deletion. Remove that finalizer
    only after confirming AgentHive is stopped; otherwise its controller may
    tear down the agents or add the finalizer back.
-3. Wait for the old AgentHive namespace to finish deleting before installing
-   AgentHive again with the same release name and namespace.
+3. Wait for the old AgentHive namespace to finish deleting. If its conditions
+   report remaining built-in `AgentCapability` or `AgentDefinition` objects
+   with the `agenthive.io/in-use` finalizer, first confirm that no
+   `AgentInstance` records remain in the control-plane namespace, then remove
+   that finalizer from those remaining built-in objects. A fresh install seeds
+   them again. Do not remove finalizers from agent namespaces you intend to
+   keep.
+4. Install AgentHive again with the same release name and namespace.
 
 Do not remove finalizers from, or delete, the `hive-<id>` namespaces of agents
 you intend to keep. Once the control-plane namespace is gone, reinstall with
