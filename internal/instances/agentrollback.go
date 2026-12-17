@@ -149,6 +149,7 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	}
 	updated := *spec
 	updated.VolumeClaimNames = newNames
+	rollbackClaimSizes(&updated, plan.RestorePlan)
 	if opts.RestoreSettingsEnabled() {
 		copyRollbackSettings(&updated, b.Spec, plan.RestorePlan)
 	}
@@ -260,17 +261,34 @@ func (p *Provisioner) deleteRollbackClaims(ctx context.Context, namespace string
 func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePlan) {
 	dst.AgentType = src.AgentType
 	dst.LLMBaseURL, dst.LLMModels = src.LLMBaseURL, append([]string(nil), src.LLMModels...)
+}
+
+func rollbackClaimSizes(dst *StoredSpec, plan *AgentRestorePlan) {
 	for _, v := range plan.Volumes {
 		if !v.Restored {
 			continue
 		}
-		switch v.Role {
-		case "config":
-			dst.StorageConfigSize = v.RestoreSize
-		case "data":
-			dst.StorageDataSize = v.RestoreSize
-		case "workspace":
-			dst.StorageWorkspaceSize = v.RestoreSize
+		current := specVolumeSize(*dst, v.Role)
+		if current == "" {
+			continue
+		}
+		currentQ, err := resource.ParseQuantity(current)
+		if err != nil {
+			continue
+		}
+		restoreQ, err := resource.ParseQuantity(v.RestoreSize)
+		if err != nil {
+			continue
+		}
+		if restoreQ.Cmp(currentQ) > 0 {
+			switch v.Role {
+			case "config":
+				dst.StorageConfigSize = v.RestoreSize
+			case "data":
+				dst.StorageDataSize = v.RestoreSize
+			case "workspace":
+				dst.StorageWorkspaceSize = v.RestoreSize
+			}
 		}
 	}
 }
