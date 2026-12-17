@@ -31,6 +31,7 @@ type restoreUpload struct {
 
 type restoreAPIState struct {
 	mu      sync.Mutex
+	cacheMu sync.Mutex
 	upload  *restoreUpload
 	cache   *restore.State
 	cacheAt time.Time
@@ -61,8 +62,6 @@ func sweepRestoreUploads(root string, st *restoreAPIState) error {
 	if err != nil {
 		return err
 	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	var newest *restoreUpload
 	cutoff := time.Now().Add(-24 * time.Hour)
 	for _, entry := range entries {
@@ -93,7 +92,9 @@ func sweepRestoreUploads(root string, st *restoreAPIState) error {
 			newest = u
 		}
 	}
+	st.mu.Lock()
 	st.upload = newest
+	st.mu.Unlock()
 	return nil
 }
 
@@ -310,26 +311,32 @@ func (s *Server) restoreBlocked(ctx context.Context) (bool, string) {
 		return false, ""
 	}
 	st := s.restoreAPI()
-	st.mu.Lock()
-	defer st.mu.Unlock()
+	st.cacheMu.Lock()
 	if time.Since(st.cacheAt) < 3*time.Second {
-		if st.cache != nil && st.cache.Active() {
-			return true, st.cache.Reason()
+		cached := st.cache
+		st.cacheMu.Unlock()
+		if cached != nil && cached.Active() {
+			return true, cached.Reason()
 		}
 		return false, ""
 	}
+	st.cacheMu.Unlock()
 	state, err := restore.ReadState(ctx, s.provisioner.KubernetesClient(), s.agentSettings.Namespace())
-	st.cacheAt = time.Now()
 	if err != nil {
-		st.cache = &restore.State{Phase: restore.PhaseIncomplete}
-		return true, st.cache.Reason()
+		state = &restore.State{Phase: restore.PhaseIncomplete}
 	}
-	st.cache = state
+	st.cacheMu.Lock()
+	st.cache, st.cacheAt = state, time.Now()
+	st.cacheMu.Unlock()
+	if err != nil {
+		return true, state.Reason()
+	}
 	if state != nil && state.Active() {
 		return true, state.Reason()
 	}
 	return false, ""
 }
+
 func (s *Server) rejectRestoreCaller(w http.ResponseWriter, r *http.Request) bool {
 	id := identityFromContext(r.Context())
 	if id.Via == "api-key" {
