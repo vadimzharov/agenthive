@@ -215,7 +215,7 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 		}
 	}
 	if wasRunning {
-		podName := spec.releaseName() + "-0"
+		podName := updated.podName()
 		if err := ops.waitPodRunning(ctx, spec.Namespace, podName); err != nil {
 			undoCurrent, readErr := p.store.GetByID(context.WithoutCancel(ctx), id)
 			if readErr == nil {
