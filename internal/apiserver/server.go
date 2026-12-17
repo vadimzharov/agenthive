@@ -502,11 +502,14 @@ func (s *Server) routes() {
 	s.routeSensitive("GET /api/restores/{id}", admin, s.handleGetRestore)
 	s.routeSensitive("GET /api/restores/current", admin, s.handleGetCurrentRestore)
 	s.routeSensitive("DELETE /api/restores/{id}", admin, s.handleDeleteRestore)
+	// Restore status for every signed-in user (banner on every page).
+	s.route("GET /api/restore-status", user, s.handleRestoreStatus)
 	s.routeSensitive("POST /api/instances/{id}/backups", owner, s.handleCreateBackup)
 	s.routeSensitive("GET /api/instance-backups/{token}", user, s.handleDownloadBackup)
 	// Control-plane backups (#995): the capability ID is redacted from logs.
 	s.routeSensitive("POST /api/backups", admin, s.handleCreateControlPlaneBackup)
 	s.routeSensitive("GET /api/backups/{id}/download", admin, s.handleDownloadControlPlaneBackup)
+	s.route("GET /api/backups/options", admin, s.handleBackupOptions)
 	// Admin-only: transfer ownership of an instance to another user.
 	s.route("PUT /api/instances/{id}/owner", admin, s.handleTransferOwner)
 	// Admin-only: every owner subject with what it owns, and moving all

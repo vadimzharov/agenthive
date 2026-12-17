@@ -190,6 +190,25 @@ func controlPlaneBackupStreamError(w http.ResponseWriter, out *controlPlaneBacku
 	panic(http.ErrAbortHandler)
 }
 
+// handleBackupOptions returns whether secret values can be included in a
+// control-plane backup, and why not if they can't. The UI uses it to decide
+// whether to enable the "Include secret values" checkbox.
+func (s *Server) handleBackupOptions(w http.ResponseWriter, r *http.Request) {
+	if !s.controlPlaneBackupAdmin(w, r) {
+		return
+	}
+	reason := ""
+	allowSecrets := true
+	if s.authMode == AuthModeNone {
+		allowSecrets = false
+		reason = "authModeNone"
+	} else if os.Getenv("AGENTHIVE_BACKUP_UI_SECRET_VALUES") == "false" {
+		allowSecrets = false
+		reason = "turnedOffByChart"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"secretValues": allowSecrets, "reason": reason})
+}
+
 func (s *Server) controlPlaneBackupAdmin(w http.ResponseWriter, r *http.Request) bool {
 	id := identityFromContext(r.Context())
 	if id.Via == "api-key" || roleFor(id, s.authMode) != "admin" {
