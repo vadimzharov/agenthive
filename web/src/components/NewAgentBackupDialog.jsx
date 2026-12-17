@@ -19,7 +19,10 @@ export function NewAgentBackupDialog({ open, onOpenChange, onCreated, instances 
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setFile(null); setPassphrase(""); setName(""); setPlan(null); setChoices({}); setProgress(null); setError("");
+      return;
+    }
     api.listCredentials({ attachable: true }).then(setCredentials).catch(() => setCredentials([]));
   }, [open]);
 
