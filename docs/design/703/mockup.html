@@ -451,7 +451,18 @@ V["06-restore-progress"] = () => agentPage({ phase: '<span class="badge b-indigo
   "The upload is a request from this tab, unlike the backup's download, so the page has to stay open.",
   "<b>Cancel restore</b> works until the switch: the new volumes are deleted and the agent isn't touched.",
 ]);
-V["10-errors"] = () => agentPage({ phase: '<span class="badge b-run">Running</span>', body: "" }) + overlay(restorePick({ err: true }) , 60) + `<div style="position:relative;z-index:32;margin-top:470px" class="card"><h4>Other messages in the same place</h4><ul class="msgs">
+V["10-errors"] = () => agentPage({ phase: '<span class="badge b-indigo">Restoring</span>', body: `
+  <div class="card"><h4>${ic("restore")} Restoring from ${FILE}</h4>
+    <div class="callout err" style="margin:8px 0 14px">${ic("warn")}<div><b>The file contains an entry that can't be restored:</b> <code>volumes/workspace/../tmp/payload</code> escapes its volume. The file may be crafted or corrupted. The restore stopped (HTTP 400); the new volumes were deleted and api-dev wasn't changed.</div></div>
+    <ul class="steps">
+      <li class="done"><span class="dot">${ic("check", 11)}</span>Create new volumes<span class="r">deleted after failure</span></li>
+      <li class="now"><span class="dot">!</span><b>Upload stopped: refused entry</b><span class="r">HTTP 400</span></li>
+      <li><span class="dot"></span>Switch to the new volumes and restart</li>
+      <li><span class="dot"></span>Apply the settings from the backup</li>
+      <li><span class="dot"></span>Delete the old volumes</li>
+    </ul>
+    <div class="f"><span class="msg">The running agent and its current volumes are unchanged.</span><button class="btn">Close</button></div>
+  </div>` }) + `<div style="position:relative;z-index:32;margin-top:24px" class="card"><h4>Other messages in the same place</h4><ul class="msgs">
   <li><b>This passphrase doesn't open the file.</b> Check it and try again.</li>
   <li><b>The file is incomplete or damaged.</b> It may have been cut off while it downloaded. Use another backup.</li>
   <li><b>This backup is for an opencode agent.</b> api-dev is Claude Code. Create a new agent from it in <b>New instance → From backup file</b>.</li>
@@ -459,9 +470,9 @@ V["10-errors"] = () => agentPage({ phase: '<span class="badge b-run">Running</sp
   <li><b>The upload stopped at 2.3 GiB.</b> The connection was lost. api-dev wasn't changed; you can try again.</li>
   <li><b>Not enough room for the new volumes.</b> The restore needs 6.5 GiB more while it runs, and this agent's namespace allows 2 GiB. Ask your admin, or restore into a new agent.</li>
   <li><b>The agent definition "claude-old" isn't on this install.</b> Ask your admin to add it, or the agent can't run.</li>
-  <li><b>The file contains an entry that can't be restored: <code>volumes/workspace/../tmp/payload</code> escapes its volume.</b> The file may be crafted or corrupted. Use another backup.</li>
 </ul></div>` + notes([
-  "Every message says what happened, whether the agent changed (it never does before the switch), and what to do next.",
+  "A refused entry is found while unpacking during the restore upload, after the preview. The upload stops with HTTP 400 and the new volumes are deleted; the existing agent remains untouched.",
+  "Every message says what happened, whether the agent changed, and what to do next.",
   "The proxy case (HTTP 413) gets its own text and a link to the install docs, because a user can't fix it themselves.",
 ]);
 

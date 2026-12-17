@@ -28,7 +28,7 @@ hardcoded, and the user is `alice`, an owner who isn't an admin.
 | 09 | **Start** on a **Not deployed** agent: empty volumes, or fill them from a backup file |
 | 10 | Errors: the proxy refusing a large upload, wrong passphrase, damaged file, refused entry, and other messages |
 
-## Decisions to agree
+## Decided
 
 1. **New instance from backup: simplified dialog, not the full create dialog.**
    The design note (`agent-backup.md`) says "the create dialog with the
@@ -37,19 +37,14 @@ hardcoded, and the user is `alice`, an owner who isn't an admin.
    The API (`POST /api/instances/restore`) creates the agent directly from
    the file — it doesn't go through the normal create endpoint. The
    preview only lets the user choose a name and credential replacements.
-   **Recommendation:** keep the simplified flow. The user can always
-   delete and recreate, or edit the agent after creation.
-   **Open question:** should there be an **Edit settings…** button that
-   opens the full create dialog filled from the backup (like templates
-   do), letting the user change resources, capabilities, etc. before the
-   upload? That would require a two-phase API: preview first, then a
-   separate create with the edited settings and the file.
+   **Decision:** keep the simplified flow. There is no **Edit settings…**
+   button and no two-phase API. The user can edit the agent after creation.
 
 2. **Generated passphrase: confirmation checkbox.**
    When the user clicks **Generate**, a checkbox **I've saved this
    passphrase somewhere safe** must be ticked before the button enables.
    Typed passphrases don't need the tick (they're typed twice).
-   **Recommendation:** as drawn. This matches the control-plane backup
+   **Decision:** as drawn. This matches the control-plane backup
    (#985 screen 03).
 
 3. **Also restore the agent's settings: default on for rollback, off for Not deployed.**
@@ -57,25 +52,25 @@ hardcoded, and the user is `alice`, an owner who isn't an admin.
    by default — the user is restoring to a known point. On a **Not
    deployed** agent (screen 09), it's off — the control-plane backup's
    record is newer than most agent backups.
-   **Recommendation:** as drawn.
+   **Decision:** as drawn.
 
 4. **Credential replacement: Leave out option.**
    Each credential that can't be attached offers a dropdown with
    replacements and a **Leave out** option (screen 08). The restore
    button stays disabled until every credential has a choice.
-   **Recommendation:** as drawn.
+   **Decision:** as drawn.
 
 5. **Backup download: browser download manager, not fetch.**
    The backup uses a one-time link that the browser's download manager
    handles. The page can be left or closed. This is different from the
    restore upload, which requires the tab to stay open.
-   **Recommendation:** as drawn. The design note says so, and it avoids
+   **Decision:** as drawn. The design note says so, and it avoids
    holding a large file in memory.
 
-6. **Entry check errors: shown at preview time.**
-   A crafted file entry (e.g., one that escapes its volume with `..`)
-   is refused at the preview step, before any data is uploaded
-   (screen 10). The error says the entry name and that the file may be
-   crafted or corrupted.
-   **Recommendation:** as drawn. The API already checks entries before
-   unpacking (PR #1107).
+6. **Refused entries: shown during restore.**
+   The preview reads only the first MiB, so it cannot inspect volume
+   entries. A crafted file entry (e.g., one that escapes its volume with
+   `..`) is refused during the restore upload (screen 10). The upload
+   stops with HTTP 400, and the new agent or rollback volumes are deleted;
+   the existing agent is untouched. The error names the entry and says
+   the file may be crafted or corrupted (PR #1107).
