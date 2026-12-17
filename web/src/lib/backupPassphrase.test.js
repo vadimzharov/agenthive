@@ -1,23 +1,25 @@
-import { generatePassphrase } from "./backupPassphrase";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { generatePassphrase } from "./backupPassphrase.js";
 
-describe("generatePassphrase", () => {
-  it("produces 8 groups of 4 base32 characters", () => {
-    const pp = generatePassphrase();
-    const parts = pp.split("-");
-    expect(parts).toHaveLength(8);
-    for (const part of parts) {
-      expect(part).toHaveLength(4);
-      expect(part).toMatch(/^[a-z2-7]{4}$/);
-    }
-  });
+// Node 19+ has globalThis.crypto with getRandomValues, so no mock needed.
 
-  it("is at least 39 characters long (8*4 + 7 dashes)", () => {
-    expect(generatePassphrase().length).toBe(39);
-  });
+test("generatePassphrase produces 8 groups of 4 base32 characters", () => {
+  const pp = generatePassphrase();
+  const parts = pp.split("-");
+  assert.strictEqual(parts.length, 8);
+  for (const part of parts) {
+    assert.strictEqual(part.length, 4);
+    assert.match(part, /^[a-z2-7]{4}$/);
+  }
+});
 
-  it("produces different values on each call", () => {
-    const a = generatePassphrase();
-    const b = generatePassphrase();
-    expect(a).not.toBe(b);
-  });
+test("generatePassphrase is exactly 39 characters long", () => {
+  assert.strictEqual(generatePassphrase().length, 39);
+});
+
+test("generatePassphrase produces different values on each call", () => {
+  const a = generatePassphrase();
+  const b = generatePassphrase();
+  assert.notStrictEqual(a, b);
 });
