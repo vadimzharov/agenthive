@@ -41,6 +41,11 @@ export function dropdownMenuItems(inst, canEdit, showOwners, opts = {}) {
     });
   }
 
+  // Encrypted agent backup downloads are available for persistent agents.
+  if (canEdit && inst.spec.mode === "persistent" && inst.phase === "Running") {
+    items.push({ label: "Back up…", action: "backup", disabled: false });
+  }
+
   // Save config
   if (def?.saveConfig?.enabled && inst.spec.mode !== "task") {
     items.push({
