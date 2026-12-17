@@ -76,3 +76,70 @@ uses **Start**, AgentHive creates new volumes and clones repositories again;
 for a task agent, Start runs its task again from the beginning. Choose
 replacement storage classes during the restore preview when the old classes
 are unavailable.
+
+## Restore the backup
+
+Restore only into an empty AgentHive install. The Settings page explains why
+restore is unavailable if the install contains agents, credentials, custom
+skills, templates or definitions beyond the built-ins. On the empty install,
+open **Settings**, then **Backup and restore**, and choose **Restore from a
+backup**.
+
+1. Upload the encrypted file and enter its passphrase. The preview checks the
+   archive without changing anything. Review the backup age and version,
+   agent outcomes, storage class replacements, unknown namespaces, and any
+   warning that removed users or API keys will return. Choose **Leave out API
+   keys** if you don't want personal API keys restored. Confirm only after
+   reviewing the plan.
+2. AgentHive writes the restored objects, with agents last and parents before
+   their children, then restarts. The normal startup migrations run before
+   agents reconnect. Sign in again afterward. With local sign-in and secret
+   values included, use a password from the backup; without those values, the
+   new install's admin account remains.
+3. Review and dismiss the restore report. It lists outcomes and reasons, not
+   secret values. A successful restore must report no unknown objects.
+
+**An interrupted restore can be finished.** If writing fails, the install
+stays blocked and the restore remains marked incomplete across restarts. Fix
+the reported cause, return to **Settings** → **Backup and restore**, and use
+**Finish the restore** with the same uploaded file. Objects that already match
+are skipped. Agents are held during the restore, so this does not delete or
+restart their namespaces.
+
+**A backup without secret values needs follow-up.** Restored credentials
+without their values show **Needs a value**. Enter the missing value before
+using that credential for a new or edited agent. Agents that were already
+connected keep their in-namespace copies and continue working; changing or
+starting one is blocked if it would replace a working copy with an empty value.
+The new install's local admin account is retained when local password hashes
+were not backed up.
+
+## What the backup includes
+
+The encrypted file contains AgentHive configuration, records, and optionally
+secret values and saved configs. In particular, it can include settings,
+users, credentials, definitions, templates, presets, custom skills, image
+recipes and agent records. Secret values, local password hashes, personal API
+key digests and webhook signing values are included only when selected and
+allowed by the UI settings. Saved configs are optional and may contain logins
+or session history.
+
+It omits agents' own access keys, signing keys, internal TLS keys, task output,
+build history, metrics history, and the Helm values file and Secrets it
+references. It does not include agent volumes. See the [Storage reference](../reference/storage.md#backup-and-uninstall-boundaries)
+for the data held in each part of an installation.
+
+## Alternatives and limits
+
+Velero and etcd snapshots can help recover a whole cluster, including
+Kubernetes resources and persistent volumes when configured for them. They
+need cluster-level access and are broader than an AgentHive control-plane
+backup. They do not by themselves provide AgentHive's restore checks, protect
+running agents from records restored without status, or solve differences in
+storage classes and cluster configuration. Use them as part of a cluster
+disaster-recovery plan, and test that plan separately.
+
+This control-plane backup restores configuration and records, not agent data.
+For a lost cluster, restored agents have new empty volumes and must clone
+repositories and rerun tasks as described above. For additional API options,
+see the [administration API guide](../api/guides/administration-api.md#restore-agenthive).
