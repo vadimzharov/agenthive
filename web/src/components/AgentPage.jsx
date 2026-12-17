@@ -35,7 +35,6 @@ import { MetricsTab } from "./metrics/MetricsTab";
 import { AgentNetworkTab } from "./agent/AgentNetworkTab";
 import { InstanceMenu } from "./InstanceMenu.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
-import { BackupProgressCard } from "./BackupProgressCard";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -460,9 +459,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
-        {backingUp && <BackupProgressCard instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} />
+          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} showBackupProgress={backingUp} />
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
         {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} />}
