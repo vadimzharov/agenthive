@@ -1,4 +1,4 @@
-{{- if .Values.backup.serviceAccount.create }}
+{{- if ((.Values.backup | default dict).serviceAccount | default dict).create }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
