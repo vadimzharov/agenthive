@@ -167,14 +167,20 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	}
 	if wasRunning {
 		if _, err := p.Start(ctx, id); err != nil {
-			_ = p.store.SaveSpec(context.WithoutCancel(ctx), *spec, reqID)
+			undoSpec := *spec
+			undoSpec.VolumeClaimNames = mergeClaimNames(spec.VolumeClaimNames, newNames)
+			undoReqID, _ := newRequestID()
+			_ = p.store.SaveSpec(context.WithoutCancel(ctx), undoSpec, undoReqID)
 			_, _ = p.Start(context.WithoutCancel(ctx), id)
 			return nil, err
 		}
 	}
 	if wasRunning {
 		if err := p.waitRollbackRunning(ctx, id); err != nil {
-			_ = p.store.SaveSpec(context.WithoutCancel(ctx), *spec, reqID)
+			undoSpec := *spec
+			undoSpec.VolumeClaimNames = mergeClaimNames(spec.VolumeClaimNames, newNames)
+			undoReqID, _ := newRequestID()
+			_ = p.store.SaveSpec(context.WithoutCancel(ctx), undoSpec, undoReqID)
 			_, _ = p.Start(context.WithoutCancel(ctx), id)
 			return nil, err
 		}
@@ -248,6 +254,16 @@ func (p *Provisioner) ensureRollbackClaims(ctx context.Context, spec StoredSpec,
 		}
 	}
 	return nil
+}
+
+func mergeClaimNames(old, new map[string]string) map[string]string {
+	out := cloneStringMap(old)
+	for k, v := range new {
+		if _, ok := out[k]; !ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func (p *Provisioner) deleteRollbackClaims(ctx context.Context, namespace string, names map[string]string) {
