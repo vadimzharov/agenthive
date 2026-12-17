@@ -250,17 +250,24 @@ func run() error {
 	}
 	apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
 	provisioner.SetInstanceKeyStore(apiKeyStore)
-	if err := apiKeyStore.SweepInstanceKeys(context.Background(), func(ctx context.Context, id string) (bool, error) {
-		spec, err := provisioner.GetStoredSpecByID(ctx, id)
-		if errors.Is(err, instances.ErrNotFound) {
-			return false, nil
+	sweepInstanceKeys := func() error {
+		// Skipped until a restore has connected its agents (#994).
+		if restoreBlocks(context.Background(), clientset, storeNamespace, "the agent key sweep") {
+			return nil
 		}
-		if err != nil {
-			return false, err
-		}
-		_, enabled := spec.Capabilities["agenthive-access"]
-		return enabled, nil
-	}); err != nil {
+		return apiKeyStore.SweepInstanceKeys(context.Background(), func(ctx context.Context, id string) (bool, error) {
+			spec, err := provisioner.GetStoredSpecByID(ctx, id)
+			if errors.Is(err, instances.ErrNotFound) {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			_, enabled := spec.Capabilities["agenthive-access"]
+			return enabled, nil
+		})
+	}
+	if err := sweepInstanceKeys(); err != nil {
 		log.Printf("warning: sweeping stale instance API keys: %v", err)
 	}
 	if strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_ENABLED"), "true") {
@@ -367,7 +374,9 @@ func run() error {
 	if err := mgr.Add(workspaceReaperRunnable{provisioner: provisioner}); err != nil {
 		return fmt.Errorf("registering workspace reaper: %w", err)
 	}
-	if err := mgr.Add(childCleanupRunnable{provisioner: provisioner, audit: srv.AuditLogger(), client: mgr.GetClient(), namespace: storeNamespace}); err != nil {
+	if err := mgr.Add(childCleanupRunnable{provisioner: provisioner, audit: srv.AuditLogger(), client: mgr.GetClient(), namespace: storeNamespace, restoreActive: func(ctx context.Context) bool {
+		return restoreBlocks(ctx, clientset, storeNamespace, "child and webhook agent cleanup")
+	}}); err != nil {
 		return fmt.Errorf("registering child cleanup sweep: %w", err)
 	}
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))

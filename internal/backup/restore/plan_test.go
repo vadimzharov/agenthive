@@ -63,6 +63,13 @@ func (l secretLister) ListSecretMetadata(context.Context, string) (*metav1.Parti
 // Collect the backup command uses.
 func sourceBackup(t *testing.T) []byte {
 	t.Helper()
+	return sourceBackupWith(t, true)
+}
+
+// sourceBackupWith is sourceBackup with or without secret values, and with
+// extra custom objects in the source install.
+func sourceBackupWith(t *testing.T, secretValues bool, extra ...runtime.Object) []byte {
+	t.Helper()
 	ctx := context.Background()
 	configMaps := []runtime.Object{
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "agent-settings", Namespace: "agenthive"}, Data: map[string]string{"global.storageClassName": "old-fast"}},
@@ -81,14 +88,15 @@ func sourceBackup(t *testing.T) []byte {
 		lister = append(lister, metav1.PartialObjectMetadata{ObjectMeta: s.ObjectMeta})
 	}
 	kube := k8sfake.NewSimpleClientset(objects...)
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds,
+	sourceObjects := append([]runtime.Object{
 		agent("aconnect", "alpha", "old-fast"),
 		agent("anotdep", "bravo", "old-slow"),
 		agent("aconflict", "charlie", "old-conflict"),
 		agent("await", "delta", "old-wait"),
 		custom("AgentWebhook", "hook-one", map[string]interface{}{"name": "Hook", "keep": int64(20)}, nil),
-	)
-	collection, err := backup.Collect(ctx, kube, dyn, lister, backup.CollectOptions{Namespace: "agenthive", IncludeSecretValues: true})
+	}, extra...)
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, sourceObjects...)
+	collection, err := backup.Collect(ctx, kube, dyn, lister, backup.CollectOptions{Namespace: "agenthive", IncludeSecretValues: secretValues})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +104,7 @@ func sourceBackup(t *testing.T) []byte {
 	w, err := archive.NewWriter(&out, restorePass, archive.Manifest{
 		Kind: archive.KindControlPlane, CreatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), AgentHiveVersion: "v0.9.0",
 		Namespace: "agenthive", Service: "agenthive-old", AuthMode: "none",
-		Includes: &archive.Includes{SecretValues: true}, Counts: collection.Counts,
+		Includes: &archive.Includes{SecretValues: secretValues}, Counts: collection.Counts,
 	})
 	if err != nil {
 		t.Fatal(err)
