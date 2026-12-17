@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -25,11 +25,15 @@ export function AgentBackupDialog({ instance, open, onOpenChange }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const totalBytes = volumes.reduce((sum, volume) => sum + parseSize(volume.size), 0);
+  useEffect(() => { if (!open) { setPassphrase(""); setRepeat(""); setSaved(false); setGenerated(false); setError(""); } }, [open]);
   const valid = passphrase.length >= 16 && (generated ? saved : passphrase === repeat);
 
   function toggle(role) { setSelected((current) => current.includes(role) ? current.filter((item) => item !== role) : [...current, role]); }
   function generate() { setPassphrase(generateBackupPassphrase()); setRepeat(""); setGenerated(true); setSaved(false); setCopied(false); }
-  async function copyPassphrase() { await navigator.clipboard.writeText(passphrase); setCopied(true); }
+  async function copyPassphrase() {
+    try { await navigator.clipboard.writeText(passphrase); setCopied(true); }
+    catch { setError("Could not copy the passphrase. Select and copy it manually."); }
+  }
   async function download(event) {
     event.preventDefault(); setBusy(true); setError("");
     try {
