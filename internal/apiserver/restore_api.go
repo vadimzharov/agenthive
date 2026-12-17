@@ -247,6 +247,9 @@ func planDigest(p *restore.Plan) string {
 	return hex.EncodeToString(sum[:])
 }
 func (s *Server) handleRestorePreview(w http.ResponseWriter, r *http.Request) {
+	if s.rejectRestoreCaller(w, r) {
+		return
+	}
 	var req restorePreviewRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, 400, err)
@@ -260,6 +263,9 @@ func (s *Server) handleRestorePreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]interface{}{"plan": p, "planChecksum": planDigest(p)})
 }
 func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request) {
+	if s.rejectRestoreCaller(w, r) {
+		return
+	}
 	var req restoreApplyRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, 400, err)
@@ -330,7 +336,7 @@ func (s *Server) rejectRestoreCaller(w http.ResponseWriter, r *http.Request) boo
 		writeError(w, http.StatusForbidden, errors.New("API keys cannot use restore routes"))
 		return true
 	}
-	if id.Subject != "" && roleFor(id, s.authMode) != "admin" {
+	if roleFor(id, s.authMode) != "admin" {
 		writeError(w, http.StatusForbidden, errors.New("admin access required"))
 		return true
 	}
