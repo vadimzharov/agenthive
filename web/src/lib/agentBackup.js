@@ -1,8 +1,6 @@
-const WORDS = ["amber", "birch", "cabin", "delta", "ember", "forest", "globe", "harbor", "island", "jungle", "kitten", "lemon", "meadow", "nectar", "ocean", "planet", "quiet", "river", "silver", "tunnel", "velvet", "willow", "yellow", "zebra"];
-
 export function generateBackupPassphrase(randomValues = (values) => crypto.getRandomValues(values)) {
-  const bytes = randomValues(new Uint32Array(5));
-  return `${Array.from(bytes, (value) => WORDS[value % WORDS.length]).join("-")}-${bytes[4] % 10000}`;
+  const bytes = randomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 export function formatBackupBytes(value) {
