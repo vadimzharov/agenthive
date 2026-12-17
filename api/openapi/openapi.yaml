@@ -7243,98 +7243,127 @@ paths:
       operationId: uploadControlPlaneRestore
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
-      summary: Upload an encrypted control-plane backup
-      description: Uploads at most 512 MiB. A second upload is refused while one exists. Uploads expire after 24 hours. API keys are refused. Audited as sensitive.
       tags: [Administration]
       security: [{cookieAuth: []}]
+      summary: Upload a control-plane backup to restore
+      description: |
+        Stores the encrypted file, at most 512 MiB, in a hidden directory on
+        the saved-configs volume. One upload at a time; it is deleted after a
+        successful restore or after 24 hours. Admins signed in only: every
+        API key is refused. Audited as sensitive.
       requestBody:
         required: true
         content:
           application/octet-stream:
             schema: {type: string, format: binary}
       responses:
-        "201": {description: Upload stored, content: {application/json: {schema: {type: object, properties: {id: {type: string}, size: {type: integer}, sha256: {type: string}}}}}}
+        "201":
+          description: The upload is stored.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RestoreUpload'}
         "400": {$ref: "#/components/responses/BadRequest"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "409": {$ref: "#/components/responses/Conflict"}
+        "409": {description: "Another upload exists: discard it first."}
+        "413": {description: The file is larger than 512 MiB.}
+        "503": {description: "The saved-configs volume isn't configured."}
   /api/restores/{id}/preview:
     post:
       operationId: previewControlPlaneRestore
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
-      summary: Preview a control-plane restore
       tags: [Administration]
       security: [{cookieAuth: []}]
-      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      parameters: [{name: id, in: path, required: true, description: The upload's ID from POST /api/restores., schema: {type: string}}]
+      summary: Preview a restore
+      description: Reads and checks the whole file with the passphrase and plans the restore. Changes nothing. Audited as sensitive.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [passphrase]
-              properties:
-                passphrase: {type: string, writeOnly: true}
-                leaveOutApiKeys: {type: boolean}
-                storageClassReplacements: {type: object, additionalProperties: {type: string}}
+            schema: {$ref: '#/components/schemas/RestorePreviewRequest'}
       responses:
-        "200": {description: Restore plan and planChecksum}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "200":
+          description: The plan, the saved configs in the file, and the plan's checksum for apply.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RestorePreview'}
+        "400": {description: 'A wrong passphrase, or a damaged or unsupported file.'}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/restores/{id}/apply:
     post:
       operationId: applyControlPlaneRestore
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
-      summary: Apply a control-plane restore
       tags: [Administration]
       security: [{cookieAuth: []}]
-      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      parameters: [{name: id, in: path, required: true, description: The upload's ID from POST /api/restores., schema: {type: string}}]
+      summary: Apply a restore
+      description: |
+        Plans again and compares the checksum with the preview's, then
+        returns 202 and restores in the background: saved configs (never
+        replacing a file), then the objects. AgentHive then exits and
+        Kubernetes restarts it; after the restart it connects the agents.
+        Follow the progress with GET /api/restores/current. Audited as
+        sensitive.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [passphrase, planChecksum]
-              properties:
-                passphrase: {type: string, writeOnly: true}
-                planChecksum: {type: string}
-                leaveOutApiKeys: {type: boolean}
-                storageClassReplacements: {type: object, additionalProperties: {type: string}}
+            schema: {$ref: '#/components/schemas/RestoreApplyRequest'}
       responses:
-        "202": {description: Restore is running}
-        "409": {$ref: "#/components/responses/Conflict"}
+        "202": {description: The restore started.}
+        "400": {description: 'A wrong passphrase, a damaged file, or no planChecksum.'}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: 'The cluster or the choices changed since the preview, the install is not empty, a storage class has no replacement, or a restore is already running or written.'}
   /api/restores/{id}:
     get:
       operationId: getControlPlaneRestore
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
-      summary: Get restore status
       tags: [Administration]
       security: [{cookieAuth: []}]
-      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
-      responses: {"200": {description: Upload and restore state}}
+      parameters: [{name: id, in: path, required: true, description: The upload's ID from POST /api/restores., schema: {type: string}}]
+      summary: Get an upload and the restore state
+      responses:
+        "200":
+          description: The upload and the restore state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RestoreStatus'}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
     delete:
       operationId: discardControlPlaneRestore
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
-      summary: Discard an upload or completed restore report
       tags: [Administration]
       security: [{cookieAuth: []}]
-      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
-      responses: {"204": {description: Discarded}, "409": {$ref: "#/components/responses/Conflict"}}
+      parameters: [{name: id, in: path, required: true, description: "An upload's ID to discard it, or `current` to dismiss a finished restore's report.", schema: {type: string}}]
+      summary: Discard an upload, or dismiss a finished restore's report
+      responses:
+        "204": {description: Discarded.}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: "The upload is being restored, or the restore isn't done."}
   /api/restores/current:
     get:
       operationId: getCurrentControlPlaneRestore
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
-      summary: Get the current restore state
       tags: [Administration]
       security: [{cookieAuth: []}]
-      responses: {"200": {description: Current restore state}}
-
+      summary: Get the current restore state
+      description: The upload, if any, and the restore state, if any. The restore state stays until it is dismissed.
+      responses:
+        "200":
+          description: The upload and the restore state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RestoreStatus'}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /api/backups:
     post:
       operationId: createControlPlaneBackup
@@ -7413,6 +7442,58 @@ components:
       description: API key for `auth.mode=local` or `auth.mode=proxy`.
 
   schemas:
+    RestoreUpload:
+      type: object
+      required: [id, size, sha256, createdAt]
+      properties:
+        id: {type: string}
+        size: {type: integer, format: int64}
+        sha256: {type: string, description: SHA-256 of the encrypted file.}
+        createdAt: {type: string, format: date-time}
+    RestorePreviewRequest:
+      type: object
+      required: [passphrase]
+      properties:
+        passphrase: {type: string, minLength: 16, writeOnly: true}
+        leaveOutApiKeys: {type: boolean, default: false}
+        storageClassReplacements: {type: object, additionalProperties: {type: string}, description: A storage class the cluster lacks mapped to the one to use.}
+    RestoreApplyRequest:
+      allOf:
+        - $ref: '#/components/schemas/RestorePreviewRequest'
+        - type: object
+          required: [planChecksum]
+          properties:
+            planChecksum: {type: string}
+    RestorePreview:
+      type: object
+      required: [upload, plan, planChecksum, savedConfigs]
+      properties:
+        upload: {$ref: '#/components/schemas/RestoreUpload'}
+        plan:
+          type: object
+          description: 'What the restore would do: `empty` and `found` (what makes the install non-empty), counts, the backup''s `createdAt` and versions, each agent''s `outcome` (connect, notDeployed, conflict, wait), unknown `hive-*` namespaces, storage classes and the unresolved ones, other differences, the number of API keys, and whether secret values are included.'
+          additionalProperties: true
+        planChecksum: {type: string}
+        savedConfigs:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              size: {type: integer, format: int64}
+    RestoreStatus:
+      type: object
+      properties:
+        upload:
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/RestoreUpload'}]
+        restore:
+          type: object
+          nullable: true
+          description: 'The restore state: `phase` (writing, incomplete, restart, connecting, done), `checksum`, `startedAt`, `updatedAt`, `error`, `counts` per kind and result, and `entries`, the report (names and reasons only).'
+          additionalProperties: true
+        applying: {type: boolean, description: An apply is running in this AgentHive process.}
+        error: {type: string, description: Why the last apply failed after it started.}
     CreateControlPlaneBackupRequest:
       type: object
       required: [passphrase]
