@@ -102,6 +102,10 @@ func (s *Server) webhookLock(id string) *sync.Mutex {
 }
 
 func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
+	if blocked, reason := s.restoreBlocked(r.Context()); blocked {
+		writeRestoreBlocked(w, reason)
+		return
+	}
 	if s.templateClient == nil || s.definitionNS == "" {
 		writeError(w, 503, errors.New("webhook storage unavailable"))
 		return

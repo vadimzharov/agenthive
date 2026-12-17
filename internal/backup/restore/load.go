@@ -19,17 +19,21 @@ type Limits struct {
 	Objects     int
 	ObjectBytes int64
 	TotalBytes  int64
+	// SavedConfigBytes bounds all saved-config files together. They are
+	// streamed to disk, never held in memory.
+	SavedConfigBytes int64
 }
 
 var secretsResource = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
 
-var DefaultLimits = Limits{Objects: 20000, ObjectBytes: 1 << 20, TotalBytes: 64 << 20}
+var DefaultLimits = Limits{Objects: 20000, ObjectBytes: 1 << 20, TotalBytes: 64 << 20, SavedConfigBytes: 4 << 30}
 
 // Backup contains validated objects and archive metadata. Secret values are
 // retained only in memory for the later restore writer.
 type Backup struct {
-	Manifest archive.Manifest
-	Objects  []*unstructured.Unstructured
+	Manifest     archive.Manifest
+	Objects      []*unstructured.Unstructured
+	SavedConfigs []SavedConfig
 }
 
 // Load decrypts and validates a control-plane archive without exposing object
@@ -56,6 +60,12 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 		if err != nil {
 			return nil, err
 		}
+		if strings.HasPrefix(h.Name, savedConfigsPrefix) {
+			if err := b.addSavedConfig(h, limits); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if h.Typeflag != tar.TypeReg {
 			return nil, fmt.Errorf("entry %q is not a regular object", h.Name)
 		}
@@ -71,6 +81,10 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 		if !ok && parts[1] == "Secret" && webhooks[name] {
 			// A webhook's signing Secret is named after its AgentWebhook,
 			// which the backup lists before any Secret.
+			entry, ok = backup.Entry{Kind: "Secret", Resource: secretsResource, Name: name, Decision: backup.Secret}, true
+		}
+		if !ok && parts[1] == "Secret" && m.LocalUsersSecret != "" && name == m.LocalUsersSecret {
+			// The local accounts, under the name the chart was given.
 			entry, ok = backup.Entry{Kind: "Secret", Resource: secretsResource, Name: name, Decision: backup.Secret}, true
 		}
 		if !ok || entry.Decision == backup.LeftOut {
@@ -136,6 +150,9 @@ func normalizedLimits(l Limits) Limits {
 	}
 	if l.TotalBytes <= 0 {
 		l.TotalBytes = DefaultLimits.TotalBytes
+	}
+	if l.SavedConfigBytes <= 0 {
+		l.SavedConfigBytes = DefaultLimits.SavedConfigBytes
 	}
 	return l
 }

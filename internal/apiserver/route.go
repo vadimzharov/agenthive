@@ -114,7 +114,7 @@ func (s *Server) route(pattern string, level AccessLevel, handler http.HandlerFu
 
 // routeSensitive registers a route with the sensitive-read flag set,
 // so the audit logger marks it as a sensitive read.
-func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.HandlerFunc) {
+func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.HandlerFunc, rawBody ...bool) {
 	if level == levelUnset {
 		panic(fmt.Sprintf("route %q registered without an access level", pattern))
 	}
@@ -127,7 +127,7 @@ func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.
 	}
 	instanceAllowed := instanceAllowedPatterns[pattern]
 	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, sensitiveRead: true, readOnlyAllowed: readOnlyAllowed, instanceAllowed: instanceAllowed})
-	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, readOnlyAllowed, instanceAllowed, handler, false))
+	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, readOnlyAllowed, instanceAllowed, handler, rawBody...))
 }
 
 // shouldAudit reports whether this request should produce an audit line.
@@ -337,6 +337,13 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		// subject when moving ownership to it (issue #275). Async, best
 		// effort, at most one write per user per hour.
 		s.knownUsers.Seen(id)
+
+		if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete) && !restoreExemptPattern(r.Pattern) {
+			if blocked, reason := s.restoreBlocked(r.Context()); blocked {
+				writeRestoreBlocked(w, reason)
+				return
+			}
+		}
 
 		// 7. Wrap ResponseWriter with onStart callback
 		var mu sync.Mutex
@@ -639,4 +646,13 @@ func isProxySubtreePattern(pattern string) bool {
 // known is false when the subject no longer exists.
 type subjectRoleResolver interface {
 	RoleForSubject(subject string) (role string, known bool)
+}
+
+func restoreExemptPattern(pattern string) bool {
+	switch pattern {
+	case "POST /api/auth/login", "POST /api/auth/logout", "POST /api/restores", "POST /api/restores/{id}/preview", "POST /api/restores/{id}/apply", "GET /api/restores/{id}", "GET /api/restores/current", "DELETE /api/restores/{id}":
+		return true
+	default:
+		return false
+	}
 }

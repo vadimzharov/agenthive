@@ -40,6 +40,9 @@ type WriteOptions struct {
 	// file). An incomplete restore continues only with the same file.
 	Checksum string
 	Now      func() time.Time
+	// SavedConfigsKept are the backup's saved configs that weren't copied
+	// because a file with the same name exists. They go into the report.
+	SavedConfigsKept []string
 }
 
 // Result is the outcome of Write.
@@ -106,6 +109,9 @@ func (b *Backup) Write(ctx context.Context, c Cluster, opts WriteOptions) (*Resu
 	}
 	if resume {
 		state.StartedAt = previous.StartedAt
+	}
+	for _, name := range opts.SavedConfigsKept {
+		state.record(ReportEntry{Kind: "SavedConfig", Name: name, Result: ResultSkipped, Reason: "a saved config with this name already exists"})
 	}
 	state.UpdatedAt = now().UTC()
 	if err := writeState(ctx, c.Kubernetes, c.Namespace, state); err != nil {
@@ -195,6 +201,14 @@ func (w *writer) writeObject(ctx context.Context, src *unstructured.Unstructured
 		if w.opts.LeaveOutAPIKeys && strings.HasPrefix(name, "agenthive-key-") {
 			w.state.record(ReportEntry{Kind: kind, Name: name, Result: ResultSkipped, Reason: "API keys left out"})
 			return nil
+		}
+		// The local accounts go into the Secret this install reads them
+		// from, which may have another name than the backup's.
+		if name == usersSecretName(w.b.Manifest.LocalUsersSecret) {
+			if target := usersSecretName(w.c.LocalUsersSecret); target != name {
+				obj.SetName(target)
+				name = target
+			}
 		}
 	case "ConfigMap":
 		if name == fleetSettings {
@@ -466,4 +480,13 @@ func parentsFirst(agents []*unstructured.Unstructured) []*unstructured.Unstructu
 		return out[i].GetName() < out[j].GetName()
 	})
 	return out
+}
+
+const defaultLocalUsersSecret = "agenthive-local-users"
+
+func usersSecretName(name string) string {
+	if name == "" {
+		return defaultLocalUsersSecret
+	}
+	return name
 }

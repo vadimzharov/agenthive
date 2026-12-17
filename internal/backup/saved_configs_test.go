@@ -10,11 +10,11 @@ import (
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
 )
 
-// Hidden entries in the saved-configs directory are AgentHive's own
-// working files (restore uploads, #995) and never go into a backup.
-func TestAddSavedConfigsSkipsHiddenEntries(t *testing.T) {
+// Only the saved-config store's own files go into a backup: not restore
+// uploads (#995), a filesystem's lost+found, or anything else.
+func TestAddSavedConfigsTakesOnlyStoreFiles(t *testing.T) {
 	root := t.TempDir()
-	for name, content := range map[string]string{"cfg1/opencode.json": "{}", ".restores/upload1": "encrypted", ".hidden": "x"} {
+	for name, content := range map[string]string{"abc.tar.gz": "tarball", "abc.json": "{}", ".restores/upload-1": "encrypted", ".hidden.json": "x", "lost+found/x": "x", "notes.txt": "x"} {
 		path := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -50,7 +50,7 @@ func TestAddSavedConfigsSkipsHiddenEntries(t *testing.T) {
 		}
 		names = append(names, h.Name)
 	}
-	if len(names) != 1 || names[0] != "files/saved-configs/cfg1/opencode.json" {
+	if len(names) != 2 || names[0] != "files/saved-configs/abc.json" || names[1] != "files/saved-configs/abc.tar.gz" {
 		t.Errorf("entries = %v", names)
 	}
 }

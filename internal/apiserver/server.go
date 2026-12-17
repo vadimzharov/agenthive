@@ -51,6 +51,8 @@ type Server struct {
 	backupTokens             *backupTokenStore
 	controlPlaneBackupTokens *controlPlaneBackupTokenStore
 	backupTransfers          *backupTransferStore
+	restoreOnce              sync.Once
+	restores                 *restoreAPIState
 	webDir                   string
 	docsDir                  string
 	docsDirWarn              sync.Once
@@ -158,6 +160,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 	}
 	p.SetInstanceChangeNotifier(s.instanceWaitHub.notify)
 	s.routes()
+	s.maintainRestoreUploads()
 	s.definitionsReady.Store(true)
 	return s, nil
 }
@@ -493,6 +496,12 @@ func (s *Server) routes() {
 	// explicitly, whenever, not as a delete-time checkbox.
 	s.route("POST /api/instances/{id}/save-config", owner, s.handleSaveConfig)
 	// Agent backups (#1076): a one-time link, then the download.
+	s.routeSensitive("POST /api/restores", admin, s.handleUploadRestore, true)
+	s.routeSensitive("POST /api/restores/{id}/preview", admin, s.handleRestorePreview)
+	s.routeSensitive("POST /api/restores/{id}/apply", admin, s.handleRestoreApply)
+	s.routeSensitive("GET /api/restores/{id}", admin, s.handleGetRestore)
+	s.routeSensitive("GET /api/restores/current", admin, s.handleGetCurrentRestore)
+	s.routeSensitive("DELETE /api/restores/{id}", admin, s.handleDeleteRestore)
 	s.routeSensitive("POST /api/instances/{id}/backups", owner, s.handleCreateBackup)
 	s.routeSensitive("GET /api/instance-backups/{token}", user, s.handleDownloadBackup)
 	// Control-plane backups (#995): the capability ID is redacted from logs.

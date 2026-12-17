@@ -41,6 +41,73 @@ is an administrator. The command-line backup has separate controls and is not
 affected by this chart value.
 
 
+## Restore AgentHive
+
+A restore works on an empty install only: no agents, credentials, custom
+skills, or templates and definitions other than the built-ins. Only a
+signed-in admin can restore (or anyone with `auth.mode: none`): API keys are
+refused, whatever their scope. Sign in as in
+[Back up AgentHive](#back-up-agenthive) and keep the cookie jar in `$JAR`.
+
+1. **Upload** the file as `application/octet-stream`, at most 512 MiB. It is
+   stored still encrypted in a hidden directory on the saved-configs volume.
+   The response gives its `id`, `size` and `sha256`. There is one upload at
+   a time: a second one gets `409` until the first is discarded
+   (`DELETE /api/restores/{id}`) or restored. An upload is deleted after a
+   successful restore, or after 24 hours.
+
+    ```sh
+    ID=$(curl -fsS -b "$JAR" -H 'Content-Type: application/octet-stream' \
+      --data-binary @agenthive-backup.tar.gz.age "$AGENTHIVE_URL/api/restores" | jq -r .id)
+    ```
+
+2. **Preview** with the passphrase. AgentHive reads and checks the whole file
+   and changes nothing. The response has the `plan` (counts, each agent's
+   outcome, what makes the install non-empty in `found`, storage classes
+   without a replacement, other differences), the saved configs in the file,
+   and a `planChecksum`. A wrong passphrase or a damaged file gets `400`.
+   Choices go in the same body: `leaveOutApiKeys`, and
+   `storageClassReplacements` (a map from a storage class the cluster lacks
+   to the one to use).
+
+    ```sh
+    jq -n --rawfile p /secure/backup-passphrase '{passphrase:($p|rtrimstr("\n"))}' \
+      | curl -fsS -b "$JAR" -H 'Content-Type: application/json' --data @- \
+        "$AGENTHIVE_URL/api/restores/$ID/preview" > preview.json
+    ```
+
+3. **Apply** with the same passphrase and choices, and the preview's
+   `planChecksum`. `202` means the restore started. `409` means it can't:
+   the cluster or the choices changed since the preview (preview again), the
+   install isn't empty (the message lists what was found), a storage class
+   has no replacement, or a restore is already running or written.
+
+    ```sh
+    jq -n --rawfile p /secure/backup-passphrase --slurpfile v preview.json \
+        '{passphrase:($p|rtrimstr("\n")), planChecksum:$v[0].planChecksum}' \
+      | curl -fsS -b "$JAR" -H 'Content-Type: application/json' --data @- \
+        "$AGENTHIVE_URL/api/restores/$ID/apply"
+    ```
+
+4. **Wait.** AgentHive copies the saved configs (an existing file with the
+   same name is kept and reported), writes the objects, then exits, and
+   Kubernetes starts it again. After the restart it connects the agents.
+   `GET /api/restores/current` shows the `restore` state: its `phase`
+   (`writing`, `incomplete`, `restart`, `connecting`, `done`), counts and
+   the report. `error` shows why an apply that started has failed.
+5. **Sign in again** after the restart. With local accounts, use a password
+   from the backup if it includes secret values; otherwise the new install's
+   admin account is kept.
+6. **Dismiss** the report when you've read it: `DELETE /api/restores/current`.
+   A restore that isn't `done` can't be dismissed (`409`).
+
+While a restore is writing, incomplete, or waiting to connect its agents,
+every changing request gets `503` with the reason and `Retry-After: 30`, and
+so do webhook deliveries. Reads, sign-in, sign-out and the restore routes
+keep working. If writing fails, the state stays `incomplete` and the install
+stays blocked: fix the cause and apply the same file again, which continues
+where it stopped.
+
 ## Agent quotas
 
 Admins read and replace fleet quota settings with `GET /api/settings/agent-quota`

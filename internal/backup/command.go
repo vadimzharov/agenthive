@@ -97,7 +97,7 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		}
 		output = file
 	}
-	manifest := archive.Manifest{Kind: archive.KindControlPlane, AgentHiveVersion: version.Version, Namespace: *namespace, Service: "agenthive", AuthMode: authMode, Includes: &archive.Includes{SecretValues: *includeSecrets, SavedConfigs: *includeSaved}, Counts: collection.Counts, Warnings: collection.Warnings}
+	manifest := archive.Manifest{Kind: archive.KindControlPlane, AgentHiveVersion: version.Version, Namespace: *namespace, Service: "agenthive", AuthMode: authMode, LocalUsersSecret: localUsersSecret, Includes: &archive.Includes{SecretValues: *includeSecrets, SavedConfigs: *includeSaved}, Counts: collection.Counts, Warnings: collection.Warnings}
 	writer, err := archive.NewWriter(output, string(passphrase), manifest)
 	if err != nil {
 		return err
@@ -207,44 +207,49 @@ func defaultNamespace() string {
 	return "agenthive"
 }
 
-// AddSavedConfigs adds the saved-configs directory to a control-plane
-// archive. Hidden entries are skipped: they hold AgentHive's own working
-// files, such as restore uploads (#995), which are no saved configs.
+// AddSavedConfigs adds the saved-config store's files to a control-plane
+// archive: <id>.tar.gz and <id>.json at the top of root. Anything else,
+// such as restore uploads in .restores/ or a filesystem's lost+found, is
+// AgentHive's own or the filesystem's and stays out.
 func AddSavedConfigs(writer *archive.Writer, root string) error {
-	return filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if path != root && strings.HasPrefix(entry.Name(), ".") {
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.IsDir() {
-			return nil
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !SavedConfigName(entry.Name()) {
+			continue
 		}
 		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("saved-configs entry %q is not a regular file", entry.Name())
+			continue
 		}
-		relative, err := filepath.Rel(root, path)
+		file, err := os.Open(filepath.Join(root, entry.Name()))
 		if err != nil {
 			return err
 		}
-		file, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		header := &tar.Header{Name: "files/saved-configs/" + filepath.ToSlash(relative), Size: info.Size(), Mode: int64(info.Mode().Perm()), Typeflag: tar.TypeReg, ModTime: info.ModTime()}
+		header := &tar.Header{Name: "files/saved-configs/" + entry.Name(), Size: info.Size(), Mode: int64(info.Mode().Perm()), Typeflag: tar.TypeReg, ModTime: info.ModTime()}
 		addErr := writer.AddFile(header, file)
 		closeErr := file.Close()
 		if addErr != nil {
 			return addErr
 		}
-		return closeErr
-	})
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
+}
+
+// SavedConfigName reports whether name is a file the saved-config store
+// writes (internal/instances/savedconfigs.go): <id>.tar.gz or <id>.json,
+// or the legacy <name>.tar.gz and <name>.json, at the top of its directory.
+func SavedConfigName(name string) bool {
+	if name == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "/\\") {
+		return false
+	}
+	return strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".json")
 }

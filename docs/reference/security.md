@@ -1286,3 +1286,13 @@ servers. Consider the following when using it:
 ## IDE access to agent credentials
 
 The code-server capability normally shares only the workspace with the agent. Its optional **Use the agent’s configuration** setting, available for Claude Code, Codex and pi, also shares the agent's environment, credentials, home/config/data and read-only tool mounts with IDE users. It defaults off. Anyone who can use the IDE password can act with the attached agent credentials, so keep that password restricted and enable sharing only for trusted users. The IDE's own `PASSWORD` value takes precedence over a same-named agent variable.
+
+Restoring needs an admin's sign-in; API keys are refused regardless of
+scope. The archive is uploaded with a 512 MiB limit and stored, still
+encrypted, in a hidden directory on the saved-configs volume, readable by
+AgentHive only (mode `0600`). It is deleted after the restore or after 24
+hours, and never goes into a backup. The passphrase is sent with the preview
+and the apply in the request body, kept in memory only while they run, and
+never stored or logged. Saved configs from a backup never replace a file. During an active restore, changing
+API requests and webhook deliveries receive `503` with `Retry-After`; this
+prevents new work from being added while restored records are being written.

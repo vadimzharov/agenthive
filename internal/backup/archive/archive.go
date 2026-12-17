@@ -96,11 +96,14 @@ type Manifest struct {
 	CreatedAt        time.Time `json:"createdAt"`
 
 	// Control-plane backups (KindControlPlane).
-	Namespace string         `json:"namespace,omitempty"`
-	Service   string         `json:"service,omitempty"`
-	AuthMode  string         `json:"authMode,omitempty"`
-	Includes  *Includes      `json:"includes,omitempty"`
-	Counts    map[string]int `json:"counts,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	Service   string `json:"service,omitempty"`
+	AuthMode  string `json:"authMode,omitempty"`
+	// LocalUsersSecret names the Secret with the local accounts when the
+	// chart's auth.local.usersSecret isn't the default.
+	LocalUsersSecret string         `json:"localUsersSecret,omitempty"`
+	Includes         *Includes      `json:"includes,omitempty"`
+	Counts           map[string]int `json:"counts,omitempty"`
 
 	// Agent backups (KindAgent).
 	Agent   *AgentRef             `json:"agent,omitempty"`
