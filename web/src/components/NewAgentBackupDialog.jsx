@@ -64,7 +64,7 @@ export function NewAgentBackupDialog({ open, onOpenChange, onCreated, instances 
     try {
       const restored = await uploadAgentRestore("/api/instances/restore", file, { ...previewOptions, passphrase, planChecksum: plan.checksum }, setProgress);
       onCreated?.(restored); onOpenChange(false);
-    } catch (err) { setError(err.message); }
+    } catch (err) { setError(err.status === 400 && /entry/i.test(err.message) ? `${err.message} The new agent was deleted.` : err.message); }
     finally { setBusy(false); }
   }
 
@@ -80,7 +80,7 @@ export function NewAgentBackupDialog({ open, onOpenChange, onCreated, instances 
           <ul className="space-y-1">{plan.volumes?.map((volume) => <li key={volume.role}>{volume.role}: {formatBackupBytes(volume.usedBytes)} · {volume.restoreSize}{volume.raised ? " (size increased)" : ""}</li>)}</ul>
           {plan.credentials?.map((credential) => <div key={credential.id} className="block">{credential.name || credential.kind}{credential.available ? <span className="ml-2 text-muted-foreground">Attached</span> : <select aria-label={`Replacement for ${credential.name || credential.kind}`} className="ml-2 rounded border border-border bg-background p-1" value={choices[credential.id] ?? ""} onChange={(event) => setChoices((current) => ({ ...current, [credential.id]: event.target.value }))}><option value="">Leave out</option>{credentials.filter((item) => item.kind === credential.kind).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}</div>)}
           {plan.leftOutCapabilities?.length > 0 && <p>Capabilities left out: {plan.leftOutCapabilities.join(", ")}</p>}{plan.warnings?.map((warning) => <p key={warning} className="text-amber-300">{warning}</p>)}</section>}
-        {progress !== null && <progress className="w-full" max="1" value={progress} aria-label="Upload progress" />}{error && <p role="alert" className="text-sm text-destructive">{error}{/upload|ingress|connection/i.test(error) && <> <a className="underline" href="/docs/admin/install/#file-uploads" target="_blank" rel="noreferrer">Check the install guide’s ingress upload settings.</a></>}</p>}
+        {progress !== null && (progress >= 1 ? <p className="text-sm text-muted-foreground">Uploaded. Filling the volumes; this can take a few minutes.</p> : <progress className="w-full" max="1" value={progress} aria-label="Upload progress" />)}{error && <p role="alert" className="text-sm text-destructive">{error}{/upload|ingress|connection/i.test(error) && <> <a className="underline" href="/docs/admin/install/#file-uploads" target="_blank" rel="noreferrer">Check the install guide’s ingress upload settings.</a></>}</p>}
       </DialogBody>
       <DialogFooter><span className="mr-auto text-xs text-muted-foreground">{file ? `Uploads ${formatBackupBytes(file.size)}. Keep this tab open until it’s done.` : "Only the start of the file is read for preview."}</span><Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button><Button type="submit" disabled={busy || !resolved}>{busy ? "Creating…" : "Create from backup"}</Button></DialogFooter>
     </form>
