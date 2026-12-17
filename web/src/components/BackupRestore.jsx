@@ -9,6 +9,7 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from ".
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { generatePassphrase } from "../lib/backupPassphrase";
+import { restoreUploadId } from "../lib/restoreUpload";
 import { PendingUpload } from "./PendingUpload";
 import { RestoreReport } from "./RestoreReport";
 
@@ -317,7 +318,7 @@ function RestoreDialog({ open, onOpenChange, onDone, pendingUpload }) {
       // If resuming from a pending upload, start at the preview step.
       if (pendingUpload) {
         setStep(1);
-        setUploadId("current");
+        setUploadId(restoreUploadId(pendingUpload));
       } else {
         setStep(0);
         setUploadId(null);
@@ -368,7 +369,7 @@ function RestoreDialog({ open, onOpenChange, onDone, pendingUpload }) {
     } catch (err) {
       // If a restore upload already exists, switch to resume mode.
       if (err.message?.includes("already exists") || err.message?.includes("discard")) {
-        setUploadId("current");
+        setUploadId(restoreUploadId(pendingUpload));
         setStep(1);
         setError("");
         setPending(false);
@@ -385,7 +386,7 @@ function RestoreDialog({ open, onOpenChange, onDone, pendingUpload }) {
     if (!passphrase) { setError("Passphrase is required."); return; }
     setPending(true); setError("");
     try {
-      const previewResp = await api.previewRestore("current", {
+      const previewResp = await api.previewRestore(restoreUploadId(pendingUpload), {
         passphrase,
         leaveOutApiKeys: false,
         storageClassReplacements: {},
