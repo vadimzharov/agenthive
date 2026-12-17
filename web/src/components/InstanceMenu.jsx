@@ -18,6 +18,7 @@ import { loadOwnerSuggestions } from "../lib/ownerSuggestions.js";
 export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop = false, user, onRunTask, onDelete, onTransferOwner, onStopOrStart, onRestartAgent, onNavigate }) {
   const menuItems = dropdownMenuItems(instance, canEdit, showOwners, { includeStartStop });
   const [saveConfigOpen, setSaveConfigOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [saveConfigName, setSaveConfigName] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
   const [saveConfigError, setSaveConfigError] = useState("");
@@ -82,6 +83,7 @@ export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop =
       case "stop": onStopOrStart?.(action, instance); break;
       // Let the dropdown finish closing before mounting a modal (#1044).
       case "saveConfig": window.setTimeout(openSaveConfig, 0); break;
+      case "backup": window.setTimeout(() => setBackupOpen(true), 0); break;
       case "saveAsTemplate": window.setTimeout(() => setSaveAsTemplateOpen(true), 0); break;
       case "changeOwner": window.setTimeout(() => { setTransferOwner(effectiveOwner(instance.spec.owner)); setTransferError(""); setTransferOpen(true); }, 0); break;
       case "delete": onDelete?.(instance.spec.id); break;
@@ -143,6 +145,7 @@ export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop =
       </DialogContent>
     </Dialog>
 
+    <AgentBackupDialog instance={instance} open={backupOpen} onOpenChange={(open) => { setBackupOpen(open); if (!open) onRestartAgent?.(instance); }} />
     <ProcessRestartDialog instance={processRestartTarget} onOpenChange={(open) => !open && setProcessRestartTarget(null)} onRestarted={() => { setProcessRestartTarget(null); onRestartAgent?.(instance); }} onFallbackRestart={(target, reason) => { setProcessRestartTarget(null); setRestartFallbackReason(reason); setRestartFallbackTarget(target); }} />
     <RestartDialog instance={restartFallbackTarget} onOpenChange={(open) => { if (!open) setRestartFallbackTarget(null); setRestartFallbackReason(null); }} onRestarted={() => { setRestartFallbackTarget(null); setRestartFallbackReason(null); onRestartAgent?.(instance); }} fallbackReason={restartFallbackReason} />
   </>;
