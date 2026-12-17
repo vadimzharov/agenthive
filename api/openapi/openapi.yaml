@@ -7413,6 +7413,19 @@ components:
       description: API key for `auth.mode=local` or `auth.mode=proxy`.
 
   schemas:
+    CreateControlPlaneBackupRequest:
+      type: object
+      required: [passphrase]
+      properties:
+        passphrase: {type: string, minLength: 16, writeOnly: true}
+        includeSecretValues: {type: boolean, default: false}
+        includeSavedConfigs: {type: boolean, default: false}
+    CreateControlPlaneBackupResponse:
+      type: object
+      required: [downloadUrl, expiresAt]
+      properties:
+        downloadUrl: {type: string}
+        expiresAt: {type: string, format: date-time}
     AgentImageOverrides:
       type: object
       additionalProperties: {$ref: '#/components/schemas/AgentImageOverride'}
