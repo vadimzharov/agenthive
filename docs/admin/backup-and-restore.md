@@ -18,8 +18,8 @@ cluster. It does not contain the Helm values file or Kubernetes Secrets that
 file refers to, such as OIDC client credentials, proxy credentials or image
 pull credentials. Keep those in your deployment's secure configuration store.
 It also does not contain agent volumes; those include workspaces and other
-agent data. Agent volume backup and restore is covered separately by [agent
-backups](../use/credentials.md).
+agent data. Back up agent volumes separately with the storage backup process
+for your installation.
 
 ## Make a backup
 
@@ -33,7 +33,7 @@ The UI does not offer secret values when authentication is disabled or the
 chart setting `backup.ui.secretValues` is `false`. A backup without secret
 values still contains credential names and configuration, but not the values
 needed to use those credentials. See the [security reference](../reference/security.md#control-plane-backups)
-for who can read backup values, and the [administration API guide](../api/guides/administration-api.md#control-plane-backups)
+for who can read backup values, and the [administration API guide](../api/guides/administration-api.md#back-up-agenthive)
 for automated backups and API details.
 
 ## Choose the recovery path
@@ -51,13 +51,20 @@ restarting their pods. Their running workloads continue while AgentHive is
 reinstalled. A task that was running continues in its pod, but its request and
 output history are not in this backup and it is reported as interrupted.
 
-If AgentHive's namespace is stuck in `Terminating`, wait until the old
-AgentHive process has stopped before handling its teardown finalizer. First
-inspect the namespace's remaining resources and confirm the old control plane
-cannot restart; then remove the `agenthive.io/teardown` finalizer from affected
-AgentInstance records so the namespace can finish deleting. Do not delete the
-`hive-<id>` namespaces for agents you intend to keep. Reinstall AgentHive with
-the same values, then follow [Restore the backup](#restore-the-backup).
+If AgentHive's namespace is stuck in `Terminating`, handle its finalizers in
+this order:
+
+1. Stop the old AgentHive pod and make sure its controller cannot restart.
+2. In the control-plane namespace, find the `AgentInstance` records whose
+   `agenthive.io/teardown` finalizer is blocking deletion. Remove that finalizer
+   only after confirming AgentHive is stopped; otherwise its controller may
+   tear down the agents or add the finalizer back.
+3. Wait for the old AgentHive namespace to finish deleting before installing
+   AgentHive again with the same release name and namespace.
+
+Do not remove finalizers from, or delete, the `hive-<id>` namespaces of agents
+you intend to keep. Once the control-plane namespace is gone, reinstall with
+the same values and follow [Restore the backup](#restore-the-backup).
 
 **Connected agents have a short certificate gap.** A fresh install generates
 a new internal certificate authority. Until AgentHive publishes its new
