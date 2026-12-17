@@ -7238,6 +7238,59 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/backups:
+    post:
+      operationId: createControlPlaneBackup
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create a one-time control-plane backup download link
+      description: >
+        Creates an encrypted backup link bound to the signed-in administrator.
+        It works once within 60 seconds. API keys are refused. Secret values
+        cannot be included when auth.mode is none or backup.ui.secretValues
+        is disabled. Audited as a sensitive request.
+      tags: [Administration]
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateControlPlaneBackupRequest'}
+      responses:
+        '201':
+          description: One-time download link created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreateControlPlaneBackupResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/backups/{id}/download:
+    get:
+      operationId: downloadControlPlaneBackup
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Download an encrypted control-plane backup
+      description: The one-time link is bound to the administrator who created it. Audited as a sensitive request.
+      tags: [Administration]
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Encrypted backup archive.
+          headers:
+            Content-Disposition: {schema: {type: string}}
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
 components:
   parameters:
     CapabilityID:
@@ -7262,6 +7315,19 @@ components:
       description: API key for `auth.mode=local` or `auth.mode=proxy`.
 
   schemas:
+    CreateControlPlaneBackupRequest:
+      type: object
+      required: [passphrase]
+      properties:
+        passphrase: {type: string, minLength: 16, writeOnly: true}
+        includeSecretValues: {type: boolean, default: false}
+        includeSavedConfigs: {type: boolean, default: false}
+    CreateControlPlaneBackupResponse:
+      type: object
+      required: [downloadUrl, expiresAt]
+      properties:
+        downloadUrl: {type: string}
+        expiresAt: {type: string, format: date-time}
     AgentImageOverrides:
       type: object
       additionalProperties: {$ref: '#/components/schemas/AgentImageOverride'}

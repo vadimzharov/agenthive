@@ -194,8 +194,14 @@ spec:
             {{- $proxy := $auth.proxy | default dict }}
 {{- $oidc := $auth.oidc | default dict }}
 {{- $authMode := include "agenthive.authMode" . }}
+            {{- $backup := .Values.backup | default dict }}
+            {{- $backupUI := $backup.ui | default dict }}
+            {{- $backupSecretValues := true }}
+            {{- if hasKey $backupUI "secretValues" }}{{ $backupSecretValues = $backupUI.secretValues }}{{ end }}
             - name: AGENTHIVE_AUTH_MODE
               value: {{ include "agenthive.authMode" . | quote }}
+            - name: AGENTHIVE_BACKUP_UI_SECRET_VALUES
+              value: {{ $backupSecretValues | toString | quote }}
             {{- if and (eq $authMode "oidc") $local.enabled }}
             - name: AGENTHIVE_LOCAL_AUTH_ENABLED
               value: "true"

@@ -13,6 +13,7 @@ auth:
     # List of usernames that are admin users. On first start the
     # users Secret is created with these users.
     adminUsers: [admin]
+
   proxy:
     # trust: "jwt" (recommended, signature-verified) or "sharedSecret" (fallback).
     trust: ""
@@ -296,6 +297,11 @@ serviceAccount:
 backup:
   serviceAccount:
     create: false
+  ui:
+    # Admins may include Secret values in a backup made through the API
+    # (never with auth.mode none). The `agenthive backup` command isn't
+    # affected.
+    secretValues: true
 
 # In-cluster TLS listener.
 tls:

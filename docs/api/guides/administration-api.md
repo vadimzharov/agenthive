@@ -1,5 +1,46 @@
 # Administration API
 
+## Back up AgentHive
+
+Admins can create an encrypted control-plane backup with `POST /api/backups`.
+The response contains a one-time `downloadUrl` and its `expiresAt`. The link
+works for the same signed-in admin once, within 60 seconds. Both routes are
+audited as sensitive requests, and API keys are refused regardless of scope.
+
+Both routes need an admin's sign-in, not an API key. With local accounts,
+sign in with `curl` and keep the session cookie. With OIDC or a proxy, call
+the routes through a signed-in session the same way the UI does.
+
+The passphrase must have at least 16 characters. Keep it in a file apart
+from the archive: you need it to restore. The server keeps it in memory only,
+until the link is used or expires. For example, with the passphrase in
+`/secure/backup-passphrase`:
+
+```sh
+JAR=$(mktemp)
+jq -n --arg u admin --rawfile p /secure/admin-password '{username:$u,password:($p|rtrimstr("\n"))}' \
+  | curl -fsS -c "$JAR" -H 'Content-Type: application/json' --data @- "$AGENTHIVE_URL/api/auth/login" >/dev/null
+LINK=$(jq -n --rawfile p /secure/backup-passphrase \
+    '{passphrase:($p|rtrimstr("\n")),includeSecretValues:false,includeSavedConfigs:false}' \
+  | curl -fsS -b "$JAR" -H 'Content-Type: application/json' --data @- "$AGENTHIVE_URL/api/backups" \
+  | jq -r .downloadUrl)
+curl -fsS -b "$JAR" "$AGENTHIVE_URL$LINK" -o agenthive-backup.tar.gz.age
+rm -f "$JAR"
+```
+
+If the download stops midway, the server closes the connection and `curl`
+exits with an error: delete the partial file. Check a backup with
+`agenthive backup inspect --passphrase-file /secure/backup-passphrase
+agenthive-backup.tar.gz.age`.
+
+Set `includeSavedConfigs` to `true` to include saved agent login and session
+files. They may contain sensitive data. Secret values can be included only
+when authentication is enabled and `backup.ui.secretValues` is `true`; this
+option is disabled in `auth.mode: none` because everyone who reaches the API
+is an administrator. The command-line backup has separate controls and is not
+affected by this chart value.
+
+
 ## Agent quotas
 
 Admins read and replace fleet quota settings with `GET /api/settings/agent-quota`

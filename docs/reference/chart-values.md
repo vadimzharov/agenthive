@@ -220,6 +220,7 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | Value | Default |
 |---|---|
 | `backup.serviceAccount.create` | `false` |
+| `backup.ui.secretValues` | `true` |
 
 ### `tls`
 

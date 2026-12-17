@@ -109,7 +109,7 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		}
 	}
 	if *includeSaved {
-		if err := addSavedConfigs(writer, *savedDir); err != nil {
+		if err := AddSavedConfigs(writer, *savedDir); err != nil {
 			return err
 		}
 	}
@@ -207,10 +207,19 @@ func defaultNamespace() string {
 	return "agenthive"
 }
 
-func addSavedConfigs(writer *archive.Writer, root string) error {
+// AddSavedConfigs adds the saved-configs directory to a control-plane
+// archive. Hidden entries are skipped: they hold AgentHive's own working
+// files, such as restore uploads (#995), which are no saved configs.
+func AddSavedConfigs(writer *archive.Writer, root string) error {
 	return filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if path != root && strings.HasPrefix(entry.Name(), ".") {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if entry.IsDir() {
 			return nil

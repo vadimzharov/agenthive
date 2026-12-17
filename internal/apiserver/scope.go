@@ -47,6 +47,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /healthz":                                     false,
 	"GET /readyz":                                      false,
 	"GET /api/version":                                 false,
+	"POST /api/backups":                                false,
+	"GET /api/backups/{id}/download":                   false,
 	"GET /api/openapi.json":                            true,
 	"GET /api/auth/me":                                 true,
 	"GET /api/auth/config":                             false,
