@@ -195,12 +195,6 @@ instanceDefaults:
 # config history can accumulate -- grow it (most CSI drivers support
 # online PVC expansion) rather than relying on PVC auto-expansion logic
 # this chart doesn't implement.
-backup:
-  ui:
-    # Administrators may include Kubernetes Secret values in web backups.
-    # This does not affect the command-line backup.
-    secretValues: true
-
 savedConfigs:
   size: 5Gi
   # Empty means the cluster's default StorageClass.
@@ -303,6 +297,11 @@ serviceAccount:
 backup:
   serviceAccount:
     create: false
+  ui:
+    # Admins may include Secret values in a backup made through the API
+    # (never with auth.mode none). The `agenthive backup` command isn't
+    # affected.
+    secretValues: true
 
 # In-cluster TLS listener.
 tls:

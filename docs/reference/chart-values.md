@@ -121,12 +121,6 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | `instanceDefaults.runtimeImage.tag` | `v0.1.1` |
 | `instanceDefaults.gatewayParentRefs` | `[]` |
 
-### `backup`
-
-| Value | Default |
-|---|---|
-| `backup.serviceAccount.create` | `false` |
-
 ### `savedConfigs`
 
 | Value | Default |
@@ -220,6 +214,13 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | Value | Default |
 |---|---|
 | `serviceAccount.name` | `agenthive` |
+
+### `backup`
+
+| Value | Default |
+|---|---|
+| `backup.serviceAccount.create` | `false` |
+| `backup.ui.secretValues` | `true` |
 
 ### `tls`
 

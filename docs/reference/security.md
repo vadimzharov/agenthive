@@ -42,8 +42,9 @@ limit access to both.
 
 The web API also lets an administrator create a one-time encrypted backup
 link. API keys are refused. The passphrase stays in memory for up to 60 seconds
-and is removed when the link is used or expires. Web backups omit secret values
-when `auth.mode` is `none` or `backup.ui.secretValues` is `false`. Set
+and is removed when the link is used or expires. A request to include secret values
+is refused (`400`) when `auth.mode` is `none` or `backup.ui.secretValues` is
+`false`. Set
 `backup.ui.secretValues: false` when administrators must not be able to decrypt
 users' credentials from a web backup; the command-line backup is unaffected.
 
