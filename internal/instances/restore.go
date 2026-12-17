@@ -14,6 +14,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/backup"
+	"github.com/vadimzharov/agenthive/internal/backup/restore"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -51,6 +52,8 @@ const (
 	settingsOutdatedCondition = "SettingsMayBeOutOfDate"
 	restoredCondition         = "Restored"
 	restoreHoldRequeue        = time.Minute
+	restoreWaitRequeue        = 15 * time.Second
+	reasonNamespaceConflict   = "NamespaceConflict"
 	// releaseClockSkew tolerates the Helm release being written moments
 	// before the record's updatedAt in a normal apply.
 	releaseClockSkew = 2 * time.Minute
@@ -73,19 +76,64 @@ func (r *instanceReconciler) reconcileRestored(ctx context.Context, cr *v1alpha1
 		return true, reconcile.Result{}, nil
 	}
 	p := r.p
+	// Only after the restart: while the restore is still writing, a
+	// record's status may not be written yet.
+	if allowed, err := restore.AllowsConnecting(ctx, p.k8s, p.store.namespace); err != nil || !allowed {
+		return true, reconcile.Result{RequeueAfter: restoreWaitRequeue}, err
+	}
+	res, err := p.placeRestored(ctx, cr)
+	if err == nil {
+		p.finishRestoreIfConnected(ctx)
+	}
+	return true, res, err
+}
+
+func (p *Provisioner) placeRestored(ctx context.Context, cr *v1alpha1.AgentInstance) (reconcile.Result, error) {
 	ns, err := p.k8s.CoreV1().Namespaces().Get(ctx, cr.Spec.Namespace, metav1.GetOptions{})
 	switch {
 	case apierrors.IsNotFound(err):
 		log.Printf("controller: instance %q (%s): restored without a namespace: not deployed", cr.Spec.Name, cr.Name)
-		return true, reconcile.Result{}, p.store.setHold(ctx, cr, backup.HoldNotDeployed)
+		return reconcile.Result{}, p.store.setHold(ctx, cr, backup.HoldNotDeployed)
 	case err != nil:
-		return true, reconcile.Result{}, err
+		return reconcile.Result{}, err
 	case ns.DeletionTimestamp != nil:
-		return true, reconcile.Result{RequeueAfter: namespaceGoneRequeue}, p.setRestoreReason(ctx, cr, "NamespaceTerminating", "waiting for namespace "+ns.Name+" to be deleted")
+		return reconcile.Result{RequeueAfter: namespaceGoneRequeue}, p.setRestoreReason(ctx, cr, "NamespaceTerminating", "waiting for namespace "+ns.Name+" to be deleted")
 	case ns.Labels[instanceIDLabel] != cr.Name:
-		return true, reconcile.Result{RequeueAfter: restoreHoldRequeue}, p.setRestoreReason(ctx, cr, "NamespaceConflict", "namespace "+ns.Name+" belongs to another agent or to none; the agent stays on hold")
+		return reconcile.Result{RequeueAfter: restoreHoldRequeue}, p.setRestoreReason(ctx, cr, reasonNamespaceConflict, "namespace "+ns.Name+" belongs to another agent or to none; the agent stays on hold")
 	}
-	return true, reconcile.Result{}, p.connectRestored(ctx, cr)
+	return reconcile.Result{}, p.connectRestored(ctx, cr)
+}
+
+// FinishRestoreIfConnected ends a restore in PhaseConnecting once every
+// record on hold has been connected, marked Not deployed, or left on hold
+// because its namespace belongs to something else. AgentHive calls it at
+// startup too, for a restore with no agents to connect.
+func (p *Provisioner) FinishRestoreIfConnected(ctx context.Context) { p.finishRestoreIfConnected(ctx) }
+
+func (p *Provisioner) finishRestoreIfConnected(ctx context.Context) {
+	specs, err := p.store.ListSpecs(ctx)
+	if err != nil {
+		log.Printf("restore: listing agents: %v", err)
+		return
+	}
+	waiting := 0
+	var left []string
+	for _, s := range specs {
+		if !s.onHold() {
+			continue
+		}
+		if c := apiMeta.FindStatusCondition(s.Conditions, restoredCondition); c != nil && c.Reason == reasonNamespaceConflict {
+			left = append(left, s.ID)
+			continue
+		}
+		waiting++
+	}
+	done, err := restore.FinishConnecting(ctx, p.k8s, p.store.namespace, waiting, left, time.Now())
+	if err != nil {
+		log.Printf("restore: finishing: %v", err)
+	} else if done {
+		log.Printf("restore: all agents placed (%d left on hold); the install is unblocked", len(left))
+	}
 }
 
 func (p *Provisioner) setRestoreReason(ctx context.Context, cr *v1alpha1.AgentInstance, reason, message string) error {

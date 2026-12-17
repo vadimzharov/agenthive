@@ -42,6 +42,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/backup"
+	"github.com/vadimzharov/agenthive/internal/backup/restore"
 	"github.com/vadimzharov/agenthive/internal/builtintemplates"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
@@ -250,6 +251,14 @@ func run() error {
 	}
 	apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
 	provisioner.SetInstanceKeyStore(apiKeyStore)
+	// A restore written before this restart now connects its agents
+	// (#994): the migrations above ran on the restored data.
+	if moved, err := restore.MarkRestarted(context.Background(), clientset, storeNamespace, time.Now()); err != nil {
+		log.Printf("restore: %v", err)
+	} else if moved {
+		log.Printf("restore: AgentHive restarted; connecting the restored agents")
+		provisioner.FinishRestoreIfConnected(context.Background())
+	}
 	sweepInstanceKeys := func() error {
 		// Skipped until a restore has connected its agents (#994).
 		if restoreBlocks(context.Background(), clientset, storeNamespace, "the agent key sweep") {

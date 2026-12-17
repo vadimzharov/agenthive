@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/backup"
 	corev1 "k8s.io/api/core/v1"
@@ -286,5 +287,38 @@ func TestRestoreStateActive(t *testing.T) {
 	_, _ = c.Kubernetes.CoreV1().ConfigMaps("agenthive").Update(ctx, cm, metav1.UpdateOptions{})
 	if active, _, _ := Active(ctx, c.Kubernetes, "agenthive"); !active {
 		t.Error("an unreadable state doesn't block")
+	}
+}
+
+func TestRestorePhasesAfterWriting(t *testing.T) {
+	ctx := context.Background()
+	c := freshInstall()
+	if ok, _ := AllowsConnecting(ctx, c.Kubernetes, "agenthive"); !ok {
+		t.Error("no restore blocks connecting")
+	}
+	if moved, _ := MarkRestarted(ctx, c.Kubernetes, "agenthive", time.Now()); moved {
+		t.Error("moved without a restore")
+	}
+	for _, phase := range []Phase{PhaseWriting, PhaseIncomplete, PhaseRestart} {
+		_ = writeState(ctx, c.Kubernetes, "agenthive", &State{Phase: phase, Checksum: "x"})
+		if ok, _ := AllowsConnecting(ctx, c.Kubernetes, "agenthive"); ok {
+			t.Errorf("connecting allowed in %s", phase)
+		}
+	}
+	if moved, err := MarkRestarted(ctx, c.Kubernetes, "agenthive", time.Now()); !moved || err != nil {
+		t.Fatalf("MarkRestarted: %v %v", moved, err)
+	}
+	if ok, _ := AllowsConnecting(ctx, c.Kubernetes, "agenthive"); !ok {
+		t.Error("connecting not allowed after the restart")
+	}
+	if done, _ := FinishConnecting(ctx, c.Kubernetes, "agenthive", 1, nil, time.Now()); done {
+		t.Error("finished with an agent waiting")
+	}
+	if done, err := FinishConnecting(ctx, c.Kubernetes, "agenthive", 0, []string{"a1"}, time.Now()); !done || err != nil {
+		t.Fatalf("FinishConnecting: %v %v", done, err)
+	}
+	s, _ := ReadState(ctx, c.Kubernetes, "agenthive")
+	if s.Active() || len(s.Entries) != 1 || s.Entries[0].Name != "a1" || s.Entries[0].Result != ResultSkipped {
+		t.Errorf("state = %+v", s)
 	}
 }

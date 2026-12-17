@@ -11,6 +11,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/backup"
+	"github.com/vadimzharov/agenthive/internal/backup/restore"
 	corev1 "k8s.io/api/core/v1"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -287,5 +288,39 @@ func TestSkipRestoredAndPhases(t *testing.T) {
 	}
 	if phase, _ := phaseFor(StoredSpec{Restored: backup.HoldNotDeployed, Deleting: true}, "", ""); phase != PhaseDeleting {
 		t.Errorf("deleting phase = %s", phase)
+	}
+}
+
+// Records on hold are connected only after the restart, and the restore
+// ends once none is left to connect.
+func TestRestoredAgentsConnectOnlyAfterTheRestart(t *testing.T) {
+	ctx := context.Background()
+	p, client := newReconcileTestProvisioner(t)
+	state := func(phase string) {
+		t.Helper()
+		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: restore.StateConfigMap, Namespace: storeTestNS}, Data: map[string]string{"state.json": `{"phase":"` + phase + `","checksum":"x"}`}}
+		_ = client.CoreV1().ConfigMaps(storeTestNS).Delete(ctx, cm.Name, metav1.DeleteOptions{})
+		if _, err := client.CoreV1().ConfigMaps(storeTestNS).Create(ctx, cm, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state("restart")
+	restoredRecord(t, p, restoredSpec(), backup.HoldPending, time.Now())
+	if res := reconcileRestored(t, p); res.RequeueAfter == 0 {
+		t.Error("no requeue while the restore waits for the restart")
+	}
+	if cr, _ := p.store.GetCR(ctx, restoredID); cr.Annotations[backup.HoldAnnotation] != backup.HoldPending {
+		t.Fatalf("placed before the restart: %v", cr.Annotations)
+	}
+	if moved, err := restore.MarkRestarted(ctx, client, storeTestNS, time.Now()); err != nil || !moved {
+		t.Fatalf("MarkRestarted: %v %v", moved, err)
+	}
+	reconcileRestored(t, p) // no namespace: not deployed, and nothing left
+	if cr, _ := p.store.GetCR(ctx, restoredID); cr.Annotations[backup.HoldAnnotation] != backup.HoldNotDeployed {
+		t.Fatalf("after the restart: %v", cr.Annotations)
+	}
+	s, err := restore.ReadState(ctx, client, storeTestNS)
+	if err != nil || s.Phase != restore.PhaseDone {
+		t.Fatalf("state = %+v, %v", s, err)
 	}
 }
