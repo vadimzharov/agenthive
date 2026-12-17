@@ -152,9 +152,15 @@ func (s *Server) handleGetCurrentRestore(w http.ResponseWriter, r *http.Request)
 // signed-in caller (not just admins). Used by the UI banner to poll
 // whether a restore is active. Only counts and phase, no object names.
 func (s *Server) handleRestoreStatus(w http.ResponseWriter, r *http.Request) {
-	// Accept any authenticated caller. Instance keys are already refused
-	// by the route layer (GET /api/restore-status is not in
-	// instanceAllowedPatterns).
+	// Accept any authenticated caller; refuse instance-scoped API keys.
+	// The route layer also blocks them (GET /api/restore-status is not in
+	// instanceAllowedPatterns), but the handler checks explicitly in case
+	// it's called directly.
+	id := identityFromContext(r.Context())
+	if id.Via == "api-key" && id.APIKeyScope == "instance" {
+		writeError(w, http.StatusForbidden, errors.New("instance keys can't access this"))
+		return
+	}
 	st := s.restoreAPI()
 	st.mu.Lock()
 	applying := st.applying
