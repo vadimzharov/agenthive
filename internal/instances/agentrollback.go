@@ -68,18 +68,6 @@ func rollbackChecksum(plan *AgentRollbackPlan) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func rollbackSettingsDiff(current, backup StoredSpec) []AgentRestoreSettingChange {
-	// These fields are safe display values; credential material and IDs are omitted.
-	fields := [][3]string{{"agentType", string(current.AgentType), string(backup.AgentType)}, {"llmBaseUrl", current.LLMBaseURL, backup.LLMBaseURL}, {"storageConfigSize", current.StorageConfigSize, backup.StorageConfigSize}, {"storageDataSize", current.StorageDataSize, backup.StorageDataSize}, {"storageWorkspaceSize", current.StorageWorkspaceSize, backup.StorageWorkspaceSize}}
-	var out []AgentRestoreSettingChange
-	for _, f := range fields {
-		if f[1] != f[2] {
-			out = append(out, AgentRestoreSettingChange{Field: f[0], Current: f[1], Backup: f[2]})
-		}
-	}
-	return out
-}
-
 // RollbackAgent restores the selected backup over an existing persistent agent.
 func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBackup, plan *AgentRollbackPlan, checksum string, opts AgentRollbackOptions, src *archive.Reader, transfer RestoreTransfer) (*Instance, error) {
 	if transfer != nil {
@@ -295,11 +283,6 @@ func (p *Provisioner) deleteRollbackClaims(ctx context.Context, namespace string
 			_ = p.k8s.CoreV1().PersistentVolumeClaims(namespace).Delete(ctx, name, metav1.DeleteOptions{})
 		}
 	}
-}
-
-func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePlan) {
-	dst.AgentType = src.AgentType
-	dst.LLMBaseURL, dst.LLMModels = src.LLMBaseURL, append([]string(nil), src.LLMModels...)
 }
 
 func rollbackClaimSizes(dst *StoredSpec, plan *AgentRestorePlan) {
