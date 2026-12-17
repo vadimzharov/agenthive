@@ -1893,6 +1893,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
+	if existing.Backup != nil {
+		// A backup or a rollback stops, starts and re-points the agent
+		// itself; an edit now would race its volume switch.
+		return nil, ErrBackupInProgress
+	}
 	if existing.onHold() {
 		return nil, ErrRestoreHold
 	}

@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -166,5 +167,20 @@ func TestRollbackClaimNamesKeptOnMerge(t *testing.T) {
 	}
 	if merged["config"] != "old-config" {
 		t.Fatal("old config claim overwritten by new")
+	}
+}
+
+// An edit while a backup or rollback holds the agent would race its stop,
+// start and volume switch, so it is refused like Stop and Start.
+func TestUpdateRefusedWhileBackupLockHeld(t *testing.T) {
+	ctx := context.Background()
+	p, k8s, _ := newBackupTestProvisioner(t)
+	spec := addBackupAgent(t, p, k8s, "editlock1", true, "config")
+	now := time.Now().UTC()
+	if err := p.store.SetBackupState(ctx, spec.ID, &BackupState{StartedAt: now, RenewedAt: now, WasRunning: true, Holder: backupHolder}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Update(ctx, spec.ID, UpdateRequest{}, false); !errors.Is(err, ErrBackupInProgress) {
+		t.Fatalf("Update during a backup: %v, want ErrBackupInProgress", err)
 	}
 }
