@@ -83,6 +83,12 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
 
 ## Step 1: Check prerequisites
 
+Before upgrading, make an encrypted control-plane backup and verify it can be
+opened. Follow [Back up and restore](docs/admin/backup-and-restore.md) for the
+UI workflow, both recovery cases, and the information the archive does not
+contain. Keep the Helm values file, referenced Kubernetes Secrets, and agent
+volume backups separately.
+
 Run these and report any failures before going further:
 
 ```sh
@@ -637,11 +643,11 @@ From v0.8.5, re-creating an `AgentInstance` record from a backup while its
 original `hive-<id>` namespace exists makes the controller adopt that
 namespace and update the agent. Releases before v0.8.5 delete the namespace
 in this situation. If the namespace is already gone, the record creates a
-fresh agent; the record backup does not restore its data or the other
-resources needed for a complete restore (issue #985). Deleting a live record
-to replace it still deletes its agent; removing its
-`agenthive.io/teardown` finalizer first doesn't help while AgentHive runs,
-because the controller adds it back at once.
+fresh agent. This record-only file is not a recovery archive; follow the
+[Back up and restore guide](docs/admin/backup-and-restore.md) for control-plane
+recovery and its limits (issue #985). Deleting a live record to replace it
+still deletes its agent; removing its `agenthive.io/teardown` finalizer first
+doesn't help while AgentHive runs, because the controller adds it back at once.
 
 Common problems:
 

@@ -1,6 +1,6 @@
 # Storage {#storage}
 
-AgentHive stores durable state in Kubernetes resources and PVC-backed files; it has no external database. This page is an inventory of the main storage locations and lifecycle boundaries, not a backup or recovery procedure. Object names and optional resources below are based on the current code and charts. The control-plane namespace is the Helm release namespace (often `agenthive`); instance namespaces use a generated 12-character ID, not the user-visible instance name.
+AgentHive stores durable state in Kubernetes resources and PVC-backed files; it has no external database. This page inventories the main storage locations, lifecycle boundaries and what the encrypted control-plane backup includes. Object names and optional resources below are based on the current code and charts. The control-plane namespace is the Helm release namespace (often `agenthive`); instance namespaces use a generated 12-character ID, not the user-visible instance name.
 
 ## Quick reference
 
@@ -143,19 +143,20 @@ Some state is intentionally process-local, including browser authentication cach
 
 ## Backup and uninstall boundaries
 
-Treat this as a **backup inventory only**; it is not a tested restore procedure. Use a cluster backup system that covers both Kubernetes API resources and persistent storage, and validate restore behavior for the chosen cluster, storage classes, and AgentHive version before relying on it.
+The encrypted [control-plane backup](../admin/backup-and-restore.md) covers selected AgentHive state. Secret values and saved configs are optional; agent volumes and cluster deployment inputs remain separate. The backup registry reports unknown AgentHive ConfigMaps and Secrets so they can be reviewed.
 
-A recovery inventory should consider:
+| Data | Control-plane backup |
+|---|---|
+| Agent records | Included, with selected status needed to reconnect agents safely. |
+| Fleet settings, capability and definition resources, templates, presets, custom skills and image recipes | Included, preserving built-in edit markers where applicable. |
+| Credentials and local users | Metadata is included. Secret values and local password hashes are included only when secret values are selected and allowed. Without them, credentials need values entered again and the new local admin account is retained. |
+| Personal API keys | Included only with secret values; the backup holds their digests, not raw API keys. Agents' own access keys are not included. |
+| Saved configs | Optional; may contain logins and session history. |
+| Agent volumes and capability/build workload volumes | Not included. Back these up separately if their data must survive cluster loss. |
+| Helm values and Secrets referenced by those values | Not included. Store them in the deployment's secure backup system. |
+| Signing keys, internal TLS keys, task output, build history and metrics history | Not included. Signing and TLS material is generated again; history is not restored. |
 
-- The control-plane namespace's AgentHive resources: `AgentInstance` (agents), `AgentCapability` (capability definitions), `AgentDefinition` (agent type definitions), `AgentTemplate` (templates) and `EgressPreset` (egress presets).
-- The control-plane namespace's ConfigMaps, Secrets, Helm release history and saved-config PVC. These contain different classes of configuration, credentials, task data and snapshot data, including fleet settings, image recipes (`agenthive-image-recipes`) and the users AgentHive has seen sign in (`agenthive-known-users`).
-- The instance, build, registry and capability namespaces that actually exist, including their Secrets and PVCs. Instance configuration/data/workspace and capability PVCs may contain user data; storage reclaim behavior is separate from Kubernetes-object backup.
-- The cluster-scoped CRDs for those resources and any retained PVs needed for recovery. The CRDs are kept on control-plane Helm uninstall; retained PVs need separate handling and may no longer have a bound claim.
-
-Some workloads, policies, quotas and other objects are regenerated from records, settings and chart definitions, but this page does not assert that restoring those inputs alone is sufficient.
-
-!!! warning "A record backup does not restore an agent"
-    From v0.8.5, re-creating a record while its original `hive-<id>` namespace exists makes the controller adopt that namespace and update the agent. Releases before v0.8.5 delete it in this situation. If the namespace is already gone, the record creates a fresh agent. A record backup does not include agent volumes or other resources needed for a complete restore ([#985](https://github.com/vadimzharov/agenthive/issues/985)); see [Upgrade: AgentInstance records](../admin/upgrade.md#agentinstance-backup). PVC snapshots, CSI snapshots, PV reclaim behavior, and storage-class availability require separate planning. Task requests/output, logs and saved configs are not automatically safe to discard.
+An etcd snapshot or cluster backup system can capture broader Kubernetes resources and persistent volumes, but has different access and recovery boundaries. See [Back up and restore](../admin/backup-and-restore.md#alternatives-and-limits) for the recovery procedure and comparison. The tables above do not mean that restoring arbitrary Kubernetes YAML is safe: use the AgentHive restore workflow to keep running agents protected.
 
 `helm uninstall <release> -n <control-plane-namespace>` removes chart-managed control-plane resources except AgentHive's CRDs, which are annotated `helm.sh/resource-policy: keep`. It does not delete the namespace itself or run AgentHive's instance teardown. AgentInstance records and dynamically created objects can therefore remain, while their instance namespaces/releases and workloads continue to exist without the controller managing them. The chart-managed `agenthive-saved-configs` PVC has no keep annotation and is removed with the release; the backing PV outcome is governed separately by its reclaim policy. Uninstall is not an instance-deletion or cleanup procedure. See [Installation: uninstalling](../admin/upgrade.md#uninstalling) before uninstalling.
 
