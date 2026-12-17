@@ -15,6 +15,8 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
 	"github.com/vadimzharov/agenthive/internal/backup/restore"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const restoreUploadLimit = 512 << 20
@@ -112,12 +114,28 @@ func (s *Server) handleDeleteRestore(w http.ResponseWriter, r *http.Request) {
 	st := s.restoreAPI()
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.upload == nil || st.upload.ID != r.PathValue("id") {
+	id := r.PathValue("id")
+	if st.upload != nil && st.upload.ID == id {
+		_ = os.Remove(filepath.Join(os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR"), ".restores", st.upload.ID))
+		st.upload = nil
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	state, err := restore.ReadState(r.Context(), s.provisioner.KubernetesClient(), s.agentSettings.Namespace())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	if state == nil || state.Phase != restore.PhaseDone {
 		http.NotFound(w, r)
 		return
 	}
-	_ = os.Remove(filepath.Join(os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR"), ".restores", st.upload.ID))
-	st.upload = nil
+	if err := s.provisioner.KubernetesClient().CoreV1().ConfigMaps(s.agentSettings.Namespace()).Delete(r.Context(), restore.StateConfigMap, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		writeError(w, 500, err)
+		return
+	}
+	st.cache = nil
+	st.cacheAt = time.Time{}
 	w.WriteHeader(http.StatusNoContent)
 }
 
