@@ -839,6 +839,24 @@ they do not receive the CA private key. When `auth.networkPolicy.enabled` is
 false, a client that can reach AgentHive may still choose plain HTTP on the Kubernetes Service
 port `80`; enabling the HTTPS listener does not disable that port.
 
+### Agent backup transfers {#agent-backup-transfers}
+
+An agent backup's helper pod uploads the volumes to `PUT /internal/transfers/{id}`.
+AgentHive serves this route only on the in-cluster HTTPS port (`8443`); on
+port `8080` it answers `404`. The route accepts nothing but the transfer's
+own token: no sign-in, no API key. Each backup gets a new 256-bit token in a
+Kubernetes Secret next to the helper pod, owned by the pod and mounted into it
+as a file, never as an environment variable or a command-line argument.
+AgentHive compares the token in constant time and accepts it once. It stops
+working when the transfer ends, or when AgentHive falls back to the
+Kubernetes API because the pod didn't connect within 30 seconds; a late
+upload gets `404`. The request log writes the path as
+`/internal/transfers/<id>`, and the token never appears in a log or an event.
+
+The helper pod mounts the agent's volumes read-only and checks AgentHive's
+certificate against the CA in its namespace. A NetworkPolicy lets it reach
+only AgentHive's pods on `8443`, and DNS, for the time of the backup.
+
 ### Optional cert-manager source
 
 The chart can create a cert-manager `Certificate` from an existing `Issuer`

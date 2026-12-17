@@ -76,6 +76,22 @@ type BackupState struct {
 	RenewedAt  time.Time `json:"renewedAt"`
 	WasRunning bool      `json:"wasRunning"`
 	Holder     string    `json:"holder"`
+	// Transfer is how the volumes are copied (TransferDirect or
+	// TransferExec), once that is decided; Reason says why the Kubernetes
+	// API is used.
+	Transfer string `json:"transfer,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// Message is the agent's status message while it's being backed up.
+func (s *BackupState) Message() string {
+	switch s.Transfer {
+	case TransferDirect:
+		return "backing up (direct connection)"
+	case TransferExec:
+		return "backing up through the Kubernetes API: " + s.Reason
+	}
+	return "backing up"
 }
 
 func parseBackupState(value string) *BackupState {
@@ -289,8 +305,14 @@ func (p *Provisioner) backupClaims(ctx context.Context, spec StoredSpec) (map[st
 // StreamBackup writes the encrypted backup of plan to w. It stops the agent
 // if it runs, copies the volumes through a helper pod and starts the agent
 // again when the stream ends, fails or ctx is cancelled. version is the
-// AgentHive version recorded in the manifest.
-func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passphrase, version string, w io.Writer) (err error) {
+// AgentHive version recorded in the manifest. With a transfer, the helper
+// pod uploads the volumes over AgentHive's in-cluster HTTPS port; without
+// one, or when the pod doesn't connect in time, they're copied through the
+// Kubernetes API.
+func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passphrase, version string, w io.Writer, transfer BackupTransfer) (err error) {
+	if transfer != nil {
+		defer transfer.Invalidate()
+	}
 	spec, err := p.store.GetByID(ctx, plan.InstanceID)
 	if err != nil {
 		if apierrors.IsNotFound(err) || errors.Is(err, ErrNotFound) {
@@ -329,6 +351,12 @@ func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passph
 	if err := p.store.SetBackupState(ctx, spec.ID, state); err != nil {
 		return fmt.Errorf("marking the agent as being backed up: %w", err)
 	}
+	var stateMu sync.Mutex
+	currentState := func() BackupState {
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		return *state
+	}
 	p.invalidateInstanceList()
 	ops := p.backupOperations()
 	podName := ""
@@ -341,7 +369,33 @@ func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passph
 
 	renewCtx, stopRenew := context.WithCancel(ctx)
 	defer stopRenew()
-	go p.renewBackupState(renewCtx, spec.ID, state)
+	go p.renewBackupState(renewCtx, spec.ID, currentState)
+	setTransfer := func(how, reason string) {
+		stateMu.Lock()
+		state.Transfer, state.Reason = how, reason
+		snapshot := *state
+		stateMu.Unlock()
+		if how == TransferDirect {
+			log.Printf("backup %s: copying the volumes over a direct connection", spec.ID)
+		} else {
+			log.Printf("backup %s: copying the volumes through the Kubernetes API: %s", spec.ID, reason)
+		}
+		if err := p.store.SetBackupState(ctx, spec.ID, &snapshot); err != nil {
+			log.Printf("backup %s: recording the transfer: %v", spec.ID, err)
+		}
+		p.invalidateInstanceList()
+	}
+
+	url, direct := "", false
+	if transfer != nil {
+		url, direct = p.transferURL(transfer.ID())
+		if !direct {
+			transfer.Invalidate()
+			setTransfer(TransferExec, "in-cluster HTTPS is turned off")
+		}
+	} else {
+		setTransfer(TransferExec, "no direct transfer was set up")
+	}
 
 	if state.WasRunning {
 		if err := ops.stop(ctx, spec.ID); err != nil {
@@ -355,15 +409,32 @@ func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passph
 	if err := p.waitForClaimsFree(ctx, spec.Namespace, claims); err != nil {
 		return err
 	}
+	if direct {
+		if err := p.ensureTransferPolicy(ctx, spec.Namespace); err != nil {
+			// An admin's own policies may still let the pod through;
+			// otherwise the fallback takes over.
+			log.Printf("backup %s: creating the transfer policy: %v", spec.ID, err)
+		}
+	}
 	podName = spec.releaseName() + "-backup-" + randomSuffix()
 	pod := backupHelperPod(*spec, podName, plan.Volumes)
-	if _, err := p.k8s.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+	if direct {
+		useDirectTransfer(pod, url, plan.Volumes)
+	}
+	created, err := p.k8s.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{})
+	if err != nil {
 		podName = ""
 		return fmt.Errorf("creating the backup helper pod: %w", err)
+	}
+	if direct {
+		if err := p.createTransferSecret(ctx, created, transfer.Token()); err != nil {
+			return fmt.Errorf("creating the transfer Secret: %w", err)
+		}
 	}
 	if err := ops.waitPodRunning(ctx, spec.Namespace, podName); err != nil {
 		return fmt.Errorf("waiting for the backup helper pod: %w", err)
 	}
+	connectBy := time.Now().Add(p.backupConnectTimeout())
 
 	manifest := archive.Manifest{
 		Kind:             archive.KindAgent,
@@ -391,12 +462,38 @@ func (p *Provisioner) StreamBackup(ctx context.Context, plan *BackupPlan, passph
 	if err := out.AddJSON("objects/AgentInstance/"+spec.ID+".json", cleanBackupRecord(record).Object); err != nil {
 		return err
 	}
-	for _, volume := range plan.Volumes {
-		if err := copyVolume(ctx, ops, out, spec.Namespace, podName, volume.Role); err != nil {
+	if direct {
+		connected, err := waitForUpload(ctx, transfer, connectBy)
+		if err != nil {
 			return err
+		}
+		if !connected {
+			// Refused from now on: a late upload gets 404.
+			transfer.Invalidate()
+			direct = false
+			setTransfer(TransferExec, fmt.Sprintf("the helper pod didn't connect within %s", p.backupConnectTimeout()))
+		}
+	}
+	if direct {
+		setTransfer(TransferDirect, "")
+		if err := receiveDirect(ctx, ops, out, transfer, spec.Namespace, podName, plan.Volumes); err != nil {
+			return err
+		}
+	} else {
+		for _, volume := range plan.Volumes {
+			if err := copyVolume(ctx, ops, out, spec.Namespace, podName, volume.Role); err != nil {
+				return err
+			}
 		}
 	}
 	return out.Close()
+}
+
+func (p *Provisioner) backupConnectTimeout() time.Duration {
+	if p.backupConnectWait > 0 {
+		return p.backupConnectWait
+	}
+	return backupConnectWait
 }
 
 // finishBackup deletes the helper pod, starts the agent if it was running
@@ -406,6 +503,7 @@ func (p *Provisioner) finishBackup(ctx context.Context, spec StoredSpec, wasRunn
 	if err := p.deleteBackupPods(ctx, spec.Namespace, podName); err != nil {
 		log.Printf("backup %s: deleting the helper pod: %v", spec.ID, err)
 	}
+	p.deleteTransferObjects(ctx, spec.Namespace)
 	if wasRunning {
 		if err := ops.start(ctx, spec.ID); err != nil {
 			log.Printf("backup %s: starting the agent again: %v (the sweep retries)", spec.ID, err)
@@ -419,7 +517,7 @@ func (p *Provisioner) finishBackup(ctx context.Context, spec StoredSpec, wasRunn
 }
 
 // renewBackupState keeps the annotation fresh while the stream runs.
-func (p *Provisioner) renewBackupState(ctx context.Context, id string, state *BackupState) {
+func (p *Provisioner) renewBackupState(ctx context.Context, id string, current func() BackupState) {
 	ticker := time.NewTicker(backupRenewEvery)
 	defer ticker.Stop()
 	for {
@@ -428,7 +526,7 @@ func (p *Provisioner) renewBackupState(ctx context.Context, id string, state *Ba
 			return
 		case <-ticker.C:
 		}
-		renewed := *state
+		renewed := current()
 		renewed.RenewedAt = time.Now().UTC()
 		if err := p.store.SetBackupState(ctx, id, &renewed); err != nil && ctx.Err() == nil {
 			log.Printf("backup %s: renewing the backup annotation: %v", id, err)
@@ -492,6 +590,10 @@ func backupHelperPod(spec StoredSpec, name string, volumes []BackupVolume) *core
 	pod.Name = name
 	pod.Labels[transferLabel] = "true"
 	pod.Labels[instanceIDLabel] = spec.ID
+	// sleep ignores SIGTERM: without this, a finished helper pod holds the
+	// agent's volumes for the default 30 seconds.
+	grace := int64(1)
+	pod.Spec.TerminationGracePeriodSeconds = &grace
 	onRootMismatch := corev1.FSGroupChangeOnRootMismatch
 	pod.Spec.SecurityContext.FSGroupChangePolicy = &onRootMismatch
 	container := &pod.Spec.Containers[0]

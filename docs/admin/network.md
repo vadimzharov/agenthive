@@ -320,4 +320,27 @@ On Cilium, connections the new rules don't allow are cut within seconds;
 with other network plugins, existing connections may continue until they
 close.
 
+## Agent backups {#agent-backups}
+
+When someone backs up an agent, a short-lived helper pod in the agent's
+namespace reads its volumes and uploads them to AgentHive's in-cluster HTTPS
+port (`8443`). The helper pod carries the label
+`agenthive.io/transfer: "true"`. For the time of the backup, AgentHive adds
+a NetworkPolicy, `agenthive-backup-transfer`, in the agent's namespace. It
+lets only the helper pods reach AgentHive's pods on `8443`, and DNS, and
+nothing else. It removes the policy when the backup ends. Cilium applies
+Kubernetes NetworkPolicies together with its own policies, so the same rule
+works there.
+
+With [`auth.networkPolicy.enabled`](#restrict-who-can-reach-agenthive), the
+chart's policy for AgentHive accepts these helper pods on `8443` from
+namespaces labelled `app.kubernetes.io/managed-by: agenthive`, the label every
+agent namespace has.
+
+If your own policies block the upload, or `tls.internal.enabled` is false,
+the backup still works: after 30 seconds it copies the volumes through the
+Kubernetes API instead, which is slower and loads the API server. To keep the
+direct path, allow egress from pods labelled `agenthive.io/transfer: "true"`
+in agent namespaces to the AgentHive pods on TCP `8443`, and to DNS.
+
 

@@ -206,7 +206,7 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	if np.Name == "" {
 		t.Fatal("networkpolicy.yaml not rendered")
 	}
-	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[1].From) != 2 {
+	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[1].From) != 3 {
 		t.Fatalf("want ingress source and AgentHive-access rules, got %+v", np.Spec.Ingress)
 	}
 	p := np.Spec.Ingress[0].From[0]
@@ -262,7 +262,7 @@ func TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly(t *testing.T) {
 		"proxy":         map[string]any{"trust": "jwt", "jwt": map[string]any{"issuerURL": "https://idp.example", "audience": "agenthive"}, "adminUsers": []any{"admin@example.com"}},
 		"networkPolicy": map[string]any{"enabled": true, "from": from},
 	})
-	if len(proxy.Spec.Ingress) != 2 || len(proxy.Spec.Ingress[1].From) != 2 || len(proxy.Spec.Ingress[1].Ports) != 1 || proxy.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
+	if len(proxy.Spec.Ingress) != 2 || len(proxy.Spec.Ingress[1].From) != 3 || len(proxy.Spec.Ingress[1].Ports) != 1 || proxy.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
 		t.Fatalf("proxy-mode ingress = %+v, want configured peers and capability peers on 8443", proxy.Spec.Ingress)
 	}
 	if got := proxy.Spec.Ingress[1].From[0].NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"]; got != "true" {
@@ -270,6 +270,11 @@ func TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly(t *testing.T) {
 	}
 	if got := proxy.Spec.Ingress[1].From[1].NamespaceSelector.MatchLabels["agenthive.io/agenthive-docs"]; got != "true" {
 		t.Fatalf("agenthive-docs peer selector = %q", got)
+	}
+	// Backup helper pods in agent namespaces upload over 8443 (#1076).
+	transfer := proxy.Spec.Ingress[1].From[2]
+	if transfer.NamespaceSelector.MatchLabels["app.kubernetes.io/managed-by"] != "agenthive" || transfer.PodSelector == nil || transfer.PodSelector.MatchLabels["agenthive.io/transfer"] != "true" {
+		t.Fatalf("backup transfer peer = %+v", transfer)
 	}
 	// Without an authenticating proxy the setting has no meaning, so the
 	// chart refuses it rather than silently ignoring it (#672).

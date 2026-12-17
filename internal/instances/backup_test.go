@@ -31,6 +31,7 @@ type fakeBackupOps struct {
 	volumes  map[string]map[string]string
 	failRole string
 	hangRole string
+	tarRC    string // what `cat /transfer-state/tar-rc` prints; "0" when empty
 	onExec   func(command []string)
 }
 
@@ -53,6 +54,13 @@ func (f *fakeBackupOps) waitPodRunning(context.Context, string, string) error { 
 func (f *fakeBackupOps) exec(ctx context.Context, _, _ string, command []string) (io.ReadCloser, error) {
 	if f.onExec != nil {
 		f.onExec(command)
+	}
+	if command[0] == "cat" {
+		rc := f.tarRC
+		if rc == "" {
+			rc = "0"
+		}
+		return io.NopCloser(strings.NewReader(rc + "\n")), nil
 	}
 	if command[0] == "du" {
 		return io.NopCloser(strings.NewReader("123\t" + command[2] + "\n")), nil
@@ -190,7 +198,7 @@ func TestStreamBackupWritesArchive(t *testing.T) {
 		t.Fatalf("PlanBackup: %v", err)
 	}
 	var out bytes.Buffer
-	if err := p.StreamBackup(ctx, plan, testBackupPassphrase, "v9.9.9", &out); err != nil {
+	if err := p.StreamBackup(ctx, plan, testBackupPassphrase, "v9.9.9", &out, nil); err != nil {
 		t.Fatalf("StreamBackup: %v", err)
 	}
 
@@ -274,7 +282,7 @@ func TestStreamBackupStopsAndStartsRunningAgent(t *testing.T) {
 		t.Errorf("leftOut = %v, want [config]", plan.LeftOut)
 	}
 	var out bytes.Buffer
-	if err := p.StreamBackup(ctx, plan, testBackupPassphrase, "v1", &out); err != nil {
+	if err := p.StreamBackup(ctx, plan, testBackupPassphrase, "v1", &out, nil); err != nil {
 		t.Fatalf("StreamBackup: %v", err)
 	}
 	if ops.stops != 1 || ops.starts != 1 {
@@ -309,7 +317,7 @@ func TestStreamBackupFailureStartsAgentAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := p.StreamBackup(ctx, plan, testBackupPassphrase, "v1", &out); err == nil {
+	if err := p.StreamBackup(ctx, plan, testBackupPassphrase, "v1", &out, nil); err == nil {
 		t.Fatal("StreamBackup succeeded on a failed tar")
 	}
 	if ops.starts != 1 {
@@ -346,7 +354,7 @@ func TestStreamBackupClientGoneStartsAgentAgain(t *testing.T) {
 			}()
 		}
 	}
-	if err := p.StreamBackup(ctx, plan, testBackupPassphrase, "v1", io.Discard); err == nil {
+	if err := p.StreamBackup(ctx, plan, testBackupPassphrase, "v1", io.Discard, nil); err == nil {
 		t.Fatal("StreamBackup succeeded after the client went away")
 	}
 	if ops.starts != 1 {

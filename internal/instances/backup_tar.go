@@ -2,6 +2,7 @@ package instances
 
 import (
 	"archive/tar"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -43,6 +44,49 @@ func copyBackupVolume(dst *archive.Writer, role string, src io.Reader) error {
 		hdr.Name = prefix + name
 		if hdr.Typeflag == tar.TypeLink {
 			hdr.Linkname = prefix + strings.TrimPrefix(hdr.Linkname, "./")
+		}
+		if err := dst.AddFile(hdr, tr); err != nil {
+			return fmt.Errorf("writing the %s volume: %w", role, err)
+		}
+	}
+}
+
+// copyBackupTransferTar rewrites the one combined helper tar. Its first
+// path component names the volume role and must be part of the requested plan.
+func copyBackupTransferTar(ctx context.Context, dst *archive.Writer, src io.Reader, allowed map[string]bool) error {
+	tr := tar.NewReader(src)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading combined backup tar: %w", err)
+		}
+		name := strings.TrimPrefix(hdr.Name, "./")
+		if name == "" || name == "." {
+			continue
+		}
+		role, rest, ok := strings.Cut(name, "/")
+		if !ok || !allowed[role] {
+			return fmt.Errorf("backup transfer contains an unplanned volume role")
+		}
+		if rest == "" {
+			continue
+		}
+		switch hdr.Typeflag {
+		case tar.TypeReg, tar.TypeDir, tar.TypeSymlink, tar.TypeLink:
+		default:
+			log.Printf("backup: skipping %s volume entry %q of type %q", role, rest, hdr.Typeflag)
+			continue
+		}
+		prefix := "volumes/" + role + "/"
+		hdr.Name = prefix + rest
+		if hdr.Typeflag == tar.TypeLink {
+			hdr.Linkname = prefix + strings.TrimPrefix(strings.TrimPrefix(hdr.Linkname, "./"), role+"/")
 		}
 		if err := dst.AddFile(hdr, tr); err != nil {
 			return fmt.Errorf("writing the %s volume: %w", role, err)

@@ -100,7 +100,7 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 		}
 		return PhaseDeleting, "being deleted"
 	case spec.Backup != nil:
-		return PhaseBackingUp, "backing up"
+		return PhaseBackingUp, spec.Backup.Message()
 	case spec.Provisioning && spec.ReconcileError != "":
 		return PhaseFailed, "creating failed (retrying; edit the instance to fix it, or delete it): " + spec.ReconcileError
 	case spec.Provisioning:
