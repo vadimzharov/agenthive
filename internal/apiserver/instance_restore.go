@@ -158,7 +158,8 @@ func writeAgentRestoreError(w http.ResponseWriter, err error) {
 	case errors.Is(err, instances.ErrRestorePlanChanged):
 		writeError(w, http.StatusConflict, err)
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken),
-		errors.Is(err, instances.ErrOwnerQuotaLimit):
+		errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit),
+		errors.Is(err, instances.ErrOwnerQuotaLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
 	case errors.Is(err, archive.ErrWrongPassphrase), errors.Is(err, archive.ErrPassphraseTooShort),
 		errors.Is(err, archive.ErrWorkFactorTooHigh), errors.Is(err, archive.ErrNotAnArchive),

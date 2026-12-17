@@ -94,10 +94,12 @@ type AgentRestorePlan struct {
 	Name          string `json:"name"`
 	NameAvailable bool   `json:"nameAvailable"`
 	// NameError says why the name can't be used.
-	NameError string                   `json:"nameError,omitempty"`
-	Volumes   []AgentRestoreVolume     `json:"volumes"`
-	LeftOut   []string                 `json:"leftOut"`
-	Creds     []AgentRestoreCredential `json:"credentials"`
+	NameError string `json:"nameError,omitempty"`
+	// nameErr is NameError's error, so a taken name answers like a create.
+	nameErr error
+	Volumes []AgentRestoreVolume     `json:"volumes"`
+	LeftOut []string                 `json:"leftOut"`
+	Creds   []AgentRestoreCredential `json:"credentials"`
 	// Unresolved: a credential that can't be attached has no choice yet.
 	Unresolved          bool     `json:"unresolved"`
 	LeftOutCapabilities []string `json:"leftOutCapabilities"`
@@ -158,6 +160,7 @@ func (p *Provisioner) PlanAgentRestore(ctx context.Context, b *AgentBackup, opts
 	}
 	if err := p.checkNameAvailable(ctx, plan.Name); err != nil {
 		plan.NameError = err.Error()
+		plan.nameErr = err
 	} else {
 		plan.NameAvailable = true
 	}
@@ -391,6 +394,9 @@ func checkRestorePlan(plan *AgentRestorePlan, checksum string) error {
 		return ErrRestorePlanChanged
 	}
 	if !plan.NameAvailable {
+		if plan.nameErr != nil {
+			return fmt.Errorf("%w: %w", ErrRestoreRefused, plan.nameErr)
+		}
 		return fmt.Errorf("%w: %s", ErrRestoreRefused, strings.TrimSpace(plan.NameError))
 	}
 	if plan.Unresolved {

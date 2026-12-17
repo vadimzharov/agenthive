@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
+	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
 const agentRestorePass = "an agent backup passphrase"
@@ -262,4 +264,13 @@ func restoreTestBackupWith(t *testing.T, passphrase string) []byte {
 		t.Fatal(err)
 	}
 	return out.Bytes()
+}
+
+func TestWriteAgentRestoreErrorTakenNameIsConflict(t *testing.T) {
+	err := fmt.Errorf("%w: %w", instances.ErrRestoreRefused, instances.ErrAlreadyExists)
+	w := httptest.NewRecorder()
+	writeAgentRestoreError(w, err)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", w.Code)
+	}
 }

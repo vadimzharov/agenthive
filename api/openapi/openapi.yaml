@@ -4086,7 +4086,7 @@ paths:
                 $ref: "#/components/schemas/Instance"
         "400":
           description: >
-            As for the preview; also a name that's taken or invalid, a
+            As for the preview; also an invalid name, a
             credential without a choice, a refused entry, a file cut off or
             changed, or a create check that failed.
           content:

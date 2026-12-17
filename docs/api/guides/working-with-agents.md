@@ -725,8 +725,8 @@ within 30 seconds. AgentHive's log says which path it used.
 
 | Status | When |
 |---|---|
-| `400` | A wrong or short passphrase, a file that isn't an agent backup or is damaged, a task agent, a missing agent type or definition, a name that's taken, a credential without a choice, a refused entry, or a create check that failed. |
-| `409` | The plan differs from the preview, or your agent quota is full. |
+| `400` | A wrong or short passphrase, a file that isn't an agent backup or is damaged, a task agent, a missing agent type or definition, an invalid name, a credential without a choice, a refused entry, or a create check that failed. |
+| `409` | The plan differs from the preview, the name is taken, or your agent quota is full. |
 | `415` | The body isn't multipart, or `X-AgentHive-Upload: 1` is missing. |
 
 ## Agents restored from a backup
