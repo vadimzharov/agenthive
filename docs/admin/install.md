@@ -113,13 +113,18 @@ isolated Service; the receiver enforces POST for every controller. If
 any source so the Gateway can connect. Use an internet-facing route only
 with HTTPS at the Gateway or Ingress.
 
-**File uploads.** Users can upload files up to `uploads.maxFileSize` per
+### File uploads
+
+Users can upload files up to `uploads.maxFileSize` per
 file (default `50Mi`). This limit applies to terminal drops and the Files
 tab. If AgentHive is behind an ingress controller, set its request-body
 limit at least as high. For ingress-nginx with the default chart value, add
 `nginx.ingress.kubernetes.io/proxy-body-size: "50m"` to the AgentHive
 Ingress annotations, and raise it if you raise `uploads.maxFileSize`. An
-HTTPRoute's body limit depends on its Gateway.
+HTTPRoute's body limit depends on its Gateway. Restoring an agent from a
+backup uploads the whole backup file, which can be much larger than the
+ordinary file-upload limit; allow the largest backup you expect at the Ingress
+or Gateway.
 
 ### Without an Ingress or HTTPRoute
 
