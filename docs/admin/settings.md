@@ -2,6 +2,33 @@
 
 The **Settings** page (admins only) holds fleet-wide settings.
 
+### Backup and restore {#backup-and-restore}
+
+The **Backup and restore** tile (at the top of Settings) lets an administrator download an encrypted file with AgentHive's configuration — settings, users, credentials, definitions, templates, webhooks and the list of agents — and restore it into a new, empty install. Agents' volumes are not included; back those up per agent.
+
+**Back up AgentHive** opens a dialog with two options:
+
+- **Include secret values** (on by default): credential values, password hashes of local users, API keys and webhook secrets. Without them, restored credentials need their values entered again, and local users and API keys don't come back. This option is disabled when `auth.mode: none` (everyone is an admin, so the file could be made by anyone) or when the chart value `backup.ui.secretValues` is `false`.
+- **Include saved configs**: the files on the saved-configs volume. They can contain sign-ins and session history.
+
+The passphrase is generated (with **Generate**) or typed, and must be saved before the download proceeds. Without the passphrase the file can't be opened. AgentHive doesn't store it. After the download, the tile shows what's in the file and any warnings from the manifest (unknown objects, broken references).
+
+**Restore from a backup** is only available on a new, empty install. On a working install it is unavailable with a list of what was found and a link to the recovery guide. The restore dialog walks through:
+
+1. **Upload**: choose the encrypted file and enter its passphrase. The file is kept encrypted for 24 hours.
+2. **Preview**: what happens to each agent (connected, not deployed, or on hold), storage classes that need a replacement, the option to leave out API keys, and other differences between the backup and this install.
+3. **Confirm**: a summary of choices, and a warning that the admin will sign in again with a password from the backup. AgentHive restarts during the restore.
+4. **Restore**: the objects are written and AgentHive exits so that Kubernetes restarts it.
+5. **Report**: what was restored, what needs attention (agents on hold, not deployed agents), and a **Dismiss** button.
+
+An incomplete restore (some objects failed) shows a red banner on every page for every user, with the failed objects and their reasons. An admin can fix the cause and finish the restore with the same file.
+
+While a restore runs, a banner shows on every page for every user with the current step and progress. Changes to AgentHive are refused with a 503 response. Agents keep running.
+
+#### Recovery from a lost cluster {#recovery}
+
+To recover from a lost cluster or control plane: install AgentHive again on the new cluster (a fresh `helm install`), then use **Restore from a backup** on the Settings page. Agents whose namespaces survived (for example from a persistent volume) are connected again without a restart. Others are restored as **Not deployed** — their owners or an admin can start them.
+
 ### Agent quota
 
 The **Agent quota** tile sets a default number of active agents per user and

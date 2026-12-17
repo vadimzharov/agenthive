@@ -40,6 +40,21 @@ option is disabled in `auth.mode: none` because everyone who reaches the API
 is an administrator. The command-line backup has separate controls and is not
 affected by this chart value.
 
+**Check backup options:** `GET /api/backups/options` (admin, sign-in required)
+returns `{"secretValues": true, "reason": ""}` when secret values can be
+included, or `{"secretValues": false, "reason": "authModeNone"}` /
+`{"secretValues": false, "reason": "turnedOffByChart"}` when they can't.
+API keys are refused. This lets a client decide whether to offer the
+secret-values option before calling `POST /api/backups`.
+
+## Restore status (all users) {#restore-status}
+
+`GET /api/restore-status` returns a lightweight restore status for every
+signed-in user (not agent keys). The response has `active` (bool), and
+when active: `phase`, `startedAt`, `written` (count of objects successfully
+written), and `total` (total objects). No object names or error details are
+included. This route is exempt from the 503 block during a restore, so it
+keeps answering while everything else is paused.
 
 ## Restore AgentHive
 
