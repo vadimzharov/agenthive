@@ -94,10 +94,10 @@ type AgentRestorePlan struct {
 	Name          string `json:"name"`
 	NameAvailable bool   `json:"nameAvailable"`
 	// NameError says why the name can't be used.
-	NameError string                    `json:"nameError,omitempty"`
-	Volumes   []AgentRestoreVolume      `json:"volumes"`
-	LeftOut   []string                  `json:"leftOut"`
-	Creds     []AgentRestoreCredential  `json:"credentials"`
+	NameError string                   `json:"nameError,omitempty"`
+	Volumes   []AgentRestoreVolume     `json:"volumes"`
+	LeftOut   []string                 `json:"leftOut"`
+	Creds     []AgentRestoreCredential `json:"credentials"`
 	// Unresolved: a credential that can't be attached has no choice yet.
 	Unresolved          bool     `json:"unresolved"`
 	LeftOutCapabilities []string `json:"leftOutCapabilities"`

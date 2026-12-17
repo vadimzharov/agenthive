@@ -408,7 +408,7 @@ func TestPlanAgentRestore(t *testing.T) {
 
 	req, err := restoreCreateRequest(CreateRequest{
 		Name: "api-dev", SSHCredentialID: "sshgone", EnvCredentialIDs: []string{"envmine", "envgone"},
-		Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "no-such-capability": json.RawMessage(`{}`)},
+		Capabilities:        map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "no-such-capability": json.RawMessage(`{}`)},
 		RestoreConfigFromID: "cfg1",
 	}, plan2)
 	if err != nil {
