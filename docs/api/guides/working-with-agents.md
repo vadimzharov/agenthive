@@ -644,6 +644,91 @@ the volumes are in the file, which is why it's always encrypted.
 | `409` | A task is running on the agent, another backup of it is running, or a change to it is still being applied. |
 | `429` | Two backups are already running across the fleet. Try again when one has finished. |
 
+## Restore an agent from a backup file
+
+A backup file can become a new agent, on this install or another one. It
+takes two requests, each a `multipart/form-data` body with an `options` part
+(JSON) first and a `file` part second. Both need the header
+`X-AgentHive-Upload: 1`, which a form on another page can't send. As for
+backups, use a `full` personal API key or a sign-in; agents' own keys get
+`403`.
+
+1. `POST /api/instance-restores/preview` reads the start of the file. The
+   first MiB is enough, and the rest is ignored. It changes nothing and
+   returns the plan:
+   - the agent's name and type, and the volumes with their sizes;
+   - `restoreSize` raised when the data doesn't fit;
+   - the credentials, with `available: false` for each one you can't attach
+     here;
+   - the capabilities this install doesn't have, which are left out;
+   - the `checksum`.
+
+   A file made by a newer AgentHive, a task agent, or an agent type or
+   definition this install doesn't have is refused with `400`.
+2. `POST /api/instances/restore` sends the whole file, with the preview's
+   `checksum` as `planChecksum`. It's refused with `409` when the plan
+   differs from the preview, for example because a credential was deleted
+   in between.
+
+For each credential with `available: false`, choose in `credentials` the ID
+of a replacement of the same kind, or `""` to leave it out. Otherwise the
+restore is refused. `name` gives the new agent another name, for example
+when the agent in the file still exists.
+
+```sh
+# The passphrase is in a file only you can read.
+opts=$(jq -n --rawfile p "$HOME/.agent-backup-passphrase" \
+  '{passphrase: ($p | rtrimstr("\n")), name: "api-dev-restored"}')
+head -c 1048576 agent-backup.agent.tar.gz.age > /tmp/start.age
+plan=$(curl -sS --fail-with-body -X POST "$AH/api/instance-restores/preview" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'X-AgentHive-Upload: 1' \
+  -F "options=$opts;type=application/json" -F 'file=@/tmp/start.age') || exit 1
+echo "$plan" | jq '{name, nameAvailable, credentials, warnings}'
+
+opts=$(echo "$opts" | jq --arg c "$(echo "$plan" | jq -r .checksum)" '. + {planChecksum: $c}')
+curl -sS --fail-with-body -X POST "$AH/api/instances/restore" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'X-AgentHive-Upload: 1' \
+  -F "options=$opts;type=application/json" -F 'file=@agent-backup.agent.tar.gz.age'
+```
+
+`curl -F` sends the parts in the order given, `options` first, as AgentHive
+requires.
+
+The new agent goes through the same checks as `POST /api/instances`: the
+name, your agent quota, the definitions and the credentials. It gets a new
+ID, namespace, passwords, URLs and agent key, and you're its owner. Its
+volumes are created and filled from the file before the agent is installed,
+so its repositories aren't cloned again. Meanwhile its status shows the step
+`Restore from backup`. The request answers when the agent is installed, like
+a create with `wait`. If anything fails, including a file that is cut off or
+was changed, the agent is deleted. Neither a parent link nor a webhook link
+is restored. The code-server data volume isn't restored yet: the new agent
+starts with it empty.
+
+AgentHive checks every entry of the file before it reaches the agent's
+volumes:
+
+- names stay inside their volume;
+- there are no device files;
+- hard links stay inside their volume;
+- nothing is written through a symbolic link that the file created.
+
+Symbolic links themselves are kept as they are, absolute ones included,
+because agents and installers create them. A file that breaks a rule is
+refused with `400`, and the agent is deleted. Read-only directories, such
+as Go's module cache, are filled first and get their modes back afterwards.
+
+As with backups, a helper pod in the agent's namespace fetches one volume at
+a time from AgentHive's in-cluster HTTPS port. It falls back to the
+Kubernetes API when in-cluster HTTPS is off or the pod hasn't connected
+within 30 seconds. AgentHive's log says which path it used.
+
+| Status | When |
+|---|---|
+| `400` | A wrong or short passphrase, a file that isn't an agent backup or is damaged, a task agent, a missing agent type or definition, a name that's taken, a credential without a choice, a refused entry, or a create check that failed. |
+| `409` | The plan differs from the preview, or your agent quota is full. |
+| `415` | The body isn't multipart, or `X-AgentHive-Upload: 1` is missing. |
+
 ## Agents restored from a backup
 
 An agent restored from a control-plane backup has one of two phases until
