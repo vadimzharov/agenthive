@@ -21,13 +21,13 @@ import (
 // rollbackBackupOps is a fake backupOps that can fail stop/start/wait
 // and records calls for assertions.
 type rollbackBackupOps struct {
-	mu          sync.Mutex
-	stops       int
-	starts      int
-	waitErr     error
-	failStop    bool
-	failStart   bool
-	volumes     map[string]map[string]string
+	mu           sync.Mutex
+	stops        int
+	starts       int
+	waitErr      error
+	failStop     bool
+	failStart    bool
+	volumes      map[string]map[string]string
 	failTarRole  string
 	failWaitRole string
 }

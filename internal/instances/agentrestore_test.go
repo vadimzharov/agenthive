@@ -549,9 +549,9 @@ func TestFillVolumesDirect(t *testing.T) {
 		t.Fatalf("helper pod = %+v", podSeen)
 	}
 	c := podSeen.Spec.Containers[0]
-if !strings.Contains(strings.Join(c.Command, " "), "/volumes/$role") || c.Command[len(c.Command)-3] != "config" || c.Command[len(c.Command)-2] != "workspace" || c.Command[len(c.Command)-1] != "code-server-data" {
-			t.Errorf("command = %v", c.Command)
-		}
+	if !strings.Contains(strings.Join(c.Command, " "), "/volumes/$role") || c.Command[len(c.Command)-3] != "config" || c.Command[len(c.Command)-2] != "workspace" || c.Command[len(c.Command)-1] != "code-server-data" {
+		t.Errorf("command = %v", c.Command)
+	}
 	for _, m := range c.VolumeMounts {
 		if (m.Name == "config" || m.Name == "workspace" || m.Name == "code-server-data") && (m.ReadOnly || m.MountPath != restoreMountRoot+"/"+m.Name) {
 			t.Errorf("mount %+v", m)
