@@ -70,13 +70,10 @@ func TestLoadSavedConfigAndWriteWithoutOverwrite(t *testing.T) {
 }
 
 func TestLoadRejectsUnsafeSavedConfigPaths(t *testing.T) {
-	for _, name := range []string{"files/saved-configs/../escape", "files/saved-configs//absolute", "files/saved-configs/../../escape"} {
-		t.Run(name, func(t *testing.T) {
-			data := makeRawBackup(t, archive.Manifest{}, []rawEntry{{name, []byte("x")}})
-			if _, err := Load(bytes.NewReader(data), restorePass, Limits{}); err == nil {
-				t.Fatal("unsafe path accepted")
-			}
-		})
+	for _, name := range []string{"", "../escape", "../../escape", "/absolute", "nested/../escape", `nested\escape`} {
+		if safeSavedConfigPath(name) {
+			t.Errorf("unsafe path %q accepted", name)
+		}
 	}
 }
 

@@ -7244,7 +7244,7 @@ paths:
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
       summary: Upload an encrypted control-plane backup
-      description: Uploads at most 512 MiB. API keys are refused. Audited as sensitive.
+      description: Uploads at most 512 MiB. A second upload is refused while one exists. Uploads expire after 24 hours. API keys are refused. Audited as sensitive.
       tags: [Administration]
       security: [{cookieAuth: []}]
       requestBody:

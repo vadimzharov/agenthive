@@ -31,7 +31,7 @@ func (b *Backup) WriteSavedConfigs(root string) ([]string, error) {
 	}
 	var skipped []string
 	for _, file := range b.SavedConfigs {
-		if !filepath.IsLocal(file.Path) || path.Clean(file.Path) != file.Path || strings.Contains(file.Path, "\\") {
+		if !safeSavedConfigPath(file.Path) {
 			return skipped, fmt.Errorf("invalid saved config path")
 		}
 		dest := filepath.Join(root, filepath.FromSlash(file.Path))
@@ -58,6 +58,10 @@ func (b *Backup) WriteSavedConfigs(root string) ([]string, error) {
 		}
 	}
 	return skipped, nil
+}
+
+func safeSavedConfigPath(rel string) bool {
+	return rel != "" && filepath.IsLocal(rel) && path.Clean(rel) == rel && !strings.Contains(rel, "\\")
 }
 
 var secretsResource = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
@@ -104,7 +108,7 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 		}
 		if strings.HasPrefix(h.Name, "files/saved-configs/") {
 			rel := strings.TrimPrefix(h.Name, "files/saved-configs/")
-			if h.Typeflag != tar.TypeReg || rel == "" || !filepath.IsLocal(rel) || path.Clean(rel) != rel || strings.Contains(rel, "\\") {
+			if h.Typeflag != tar.TypeReg || !safeSavedConfigPath(rel) {
 				return nil, fmt.Errorf("invalid saved config entry %q", h.Name)
 			}
 			if h.Size > limits.ObjectBytes {

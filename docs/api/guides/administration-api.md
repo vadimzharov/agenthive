@@ -391,3 +391,7 @@ same choices and passphrase. A changed cluster returns `409`, so preview again.
 Poll `GET /api/restores/current` for progress. While a restore is active,
 changing requests return `503` with `Retry-After`; reads remain available.
 When AgentHive restarts, sign in again using the password from the backup.
+An interrupted upload remains available for up to 24 hours and is swept at
+startup and hourly. A second upload is rejected while one is present. Saved
+configuration files in the archive are restored beneath the saved-configs
+directory; existing files are left in place and reported as skipped.
