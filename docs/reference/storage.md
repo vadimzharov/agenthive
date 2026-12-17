@@ -143,7 +143,7 @@ Some state is intentionally process-local, including browser authentication cach
 
 ## Backup and uninstall boundaries
 
-The encrypted [control-plane backup](../admin/backup-and-restore.md) covers selected AgentHive state. Secret values and saved configs are optional; agent volumes and cluster deployment inputs remain separate. The backup registry reports unknown AgentHive ConfigMaps and Secrets so they can be reviewed.
+The encrypted [control-plane backup](../admin/backup-and-restore.md) covers selected AgentHive state. The [backup and restore guide](../admin/backup-and-restore.md) describes its recovery procedure. It does not include agent volumes or cluster deployment inputs. The backup registry reports unknown AgentHive ConfigMaps and Secrets so they can be reviewed.
 
 | Data | Control-plane backup |
 |---|---|
@@ -152,11 +152,12 @@ The encrypted [control-plane backup](../admin/backup-and-restore.md) covers sele
 | Credentials and local users | Metadata is included. Secret values and local password hashes are included only when secret values are selected and allowed. Without them, credentials need values entered again and the new local admin account is retained. |
 | Personal API keys | Included only with secret values; the backup holds their digests, not raw API keys. Agents' own access keys are not included. |
 | Saved configs | Optional; may contain logins and session history. |
-| Agent volumes and capability/build workload volumes | Not included. Back these up separately if their data must survive cluster loss. |
+| Agent volumes | Use an [agent backup](security.md#agent-backups) to save one agent's settings and volumes in an encrypted file. The user with its passphrase restores it through AgentHive. |
+| Capability and build workload volumes | Not included. Back these up separately if their data must survive cluster loss. |
 | Helm values and Secrets referenced by those values | Not included. Store them in the deployment's secure backup system. |
 | Signing keys, internal TLS keys, task output, build history and metrics history | Not included. Signing and TLS material is generated again; history is not restored. |
 
-An etcd snapshot or cluster backup system can capture broader Kubernetes resources and persistent volumes, but has different access and recovery boundaries. See [Back up and restore](../admin/backup-and-restore.md#alternatives-and-limits) for the recovery procedure and comparison. The tables above do not mean that restoring arbitrary Kubernetes YAML is safe: use the AgentHive restore workflow to keep running agents protected.
+Saved configs, agent backups, and **Retain volumes on delete** preserve different data. Saved configs are shared files in the control-plane namespace; administrators can restore them through the Settings page. Agent backups contain one agent's settings and volumes in an encrypted file; its user restores it through AgentHive, and administrators can read the volumes in the backup. Retain volumes on delete keeps that agent's volumes in its namespace after deletion; an administrator can recover them from the cluster, but they are not a portable backup. These mechanisms have different access and recovery boundaries. An etcd snapshot or cluster backup system can capture broader resources; see [Back up and restore](../admin/backup-and-restore.md#alternatives-and-limits) for its recovery procedure.
 
 `helm uninstall <release> -n <control-plane-namespace>` removes chart-managed control-plane resources except AgentHive's CRDs, which are annotated `helm.sh/resource-policy: keep`. It does not delete the namespace itself or run AgentHive's instance teardown. AgentInstance records and dynamically created objects can therefore remain, while their instance namespaces/releases and workloads continue to exist without the controller managing them. The chart-managed `agenthive-saved-configs` PVC has no keep annotation and is removed with the release; the backing PV outcome is governed separately by its reclaim policy. Uninstall is not an instance-deletion or cleanup procedure. See [Installation: uninstalling](../admin/upgrade.md#uninstalling) before uninstalling.
 
