@@ -338,9 +338,9 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		// effort, at most one write per user per hour.
 		s.knownUsers.Seen(id)
 
-		if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete) && !strings.HasPrefix(r.URL.Path, "/api/restores") && r.URL.Path != "/api/auth/login" && r.URL.Path != "/api/auth/logout" {
+		if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete) && !restoreExemptPattern(r.Pattern) {
 			if blocked, reason := s.restoreBlocked(r.Context()); blocked {
-				w.Header().Set("Retry-After", "5")
+				w.Header().Set("Retry-After", "30")
 				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": reason})
 				return
 			}
@@ -647,4 +647,13 @@ func isProxySubtreePattern(pattern string) bool {
 // known is false when the subject no longer exists.
 type subjectRoleResolver interface {
 	RoleForSubject(subject string) (role string, known bool)
+}
+
+func restoreExemptPattern(pattern string) bool {
+	switch pattern {
+	case "POST /api/auth/login", "POST /api/auth/logout", "POST /api/restores", "POST /api/restores/{id}/preview", "POST /api/restores/{id}/apply", "GET /api/restores/{id}", "GET /api/restores/current", "DELETE /api/restores/{id}":
+		return true
+	default:
+		return false
+	}
 }
