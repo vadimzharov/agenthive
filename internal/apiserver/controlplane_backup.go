@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"sync"
@@ -149,7 +150,7 @@ func (s *Server) handleDownloadControlPlaneBackup(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	manifest := archive.Manifest{Kind: archive.KindControlPlane, AgentHiveVersion: version.Version, Namespace: ns, Service: "agenthive", AuthMode: authMode, Includes: &archive.Includes{SecretValues: entry.includeSecrets, SavedConfigs: entry.includeSaved}, Counts: collection.Counts, Warnings: collection.Warnings}
+	manifest := archive.Manifest{Kind: archive.KindControlPlane, AgentHiveVersion: version.Version, Namespace: ns, Service: "agenthive", AuthMode: authMode, LocalUsersSecret: usersSecret, Includes: &archive.Includes{SecretValues: entry.includeSecrets, SavedConfigs: entry.includeSaved}, Counts: collection.Counts, Warnings: collection.Warnings}
 	filename := "agenthive-backup-" + time.Now().UTC().Format("2006-01-02T1504Z") + ".tar.gz.age"
 	out := &controlPlaneBackupResponseWriter{w: w, filename: filename}
 	archiveWriter, err := archive.NewWriter(out, entry.passphrase, manifest)
@@ -179,9 +180,13 @@ func (s *Server) handleDownloadControlPlaneBackup(w http.ResponseWriter, r *http
 
 func controlPlaneBackupStreamError(w http.ResponseWriter, out *controlPlaneBackupResponseWriter, err error) {
 	if !out.started {
+		log.Printf("backup: failed: %v", err)
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	// Abort the connection, so that the client sees an incomplete download
+	// rather than a complete file.
+	log.Printf("backup: failed after the download started, aborting it: %v", err)
 	panic(http.ErrAbortHandler)
 }
 

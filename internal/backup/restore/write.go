@@ -202,6 +202,14 @@ func (w *writer) writeObject(ctx context.Context, src *unstructured.Unstructured
 			w.state.record(ReportEntry{Kind: kind, Name: name, Result: ResultSkipped, Reason: "API keys left out"})
 			return nil
 		}
+		// The local accounts go into the Secret this install reads them
+		// from, which may have another name than the backup's.
+		if name == usersSecretName(w.b.Manifest.LocalUsersSecret) {
+			if target := usersSecretName(w.c.LocalUsersSecret); target != name {
+				obj.SetName(target)
+				name = target
+			}
+		}
 	case "ConfigMap":
 		if name == fleetSettings {
 			if class, _, _ := unstructured.NestedString(obj.Object, "data", fleetStorageClassKey); class != "" {
@@ -472,4 +480,13 @@ func parentsFirst(agents []*unstructured.Unstructured) []*unstructured.Unstructu
 		return out[i].GetName() < out[j].GetName()
 	})
 	return out
+}
+
+const defaultLocalUsersSecret = "agenthive-local-users"
+
+func usersSecretName(name string) string {
+	if name == "" {
+		return defaultLocalUsersSecret
+	}
+	return name
 }

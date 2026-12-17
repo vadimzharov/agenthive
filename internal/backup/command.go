@@ -97,7 +97,7 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		}
 		output = file
 	}
-	manifest := archive.Manifest{Kind: archive.KindControlPlane, AgentHiveVersion: version.Version, Namespace: *namespace, Service: "agenthive", AuthMode: authMode, Includes: &archive.Includes{SecretValues: *includeSecrets, SavedConfigs: *includeSaved}, Counts: collection.Counts, Warnings: collection.Warnings}
+	manifest := archive.Manifest{Kind: archive.KindControlPlane, AgentHiveVersion: version.Version, Namespace: *namespace, Service: "agenthive", AuthMode: authMode, LocalUsersSecret: localUsersSecret, Includes: &archive.Includes{SecretValues: *includeSecrets, SavedConfigs: *includeSaved}, Counts: collection.Counts, Warnings: collection.Warnings}
 	writer, err := archive.NewWriter(output, string(passphrase), manifest)
 	if err != nil {
 		return err

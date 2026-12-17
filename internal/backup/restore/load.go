@@ -83,6 +83,10 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 			// which the backup lists before any Secret.
 			entry, ok = backup.Entry{Kind: "Secret", Resource: secretsResource, Name: name, Decision: backup.Secret}, true
 		}
+		if !ok && parts[1] == "Secret" && m.LocalUsersSecret != "" && name == m.LocalUsersSecret {
+			// The local accounts, under the name the chart was given.
+			entry, ok = backup.Entry{Kind: "Secret", Resource: secretsResource, Name: name, Decision: backup.Secret}, true
+		}
 		if !ok || entry.Decision == backup.LeftOut {
 			return nil, fmt.Errorf("object entry %q is not restorable", h.Name)
 		}

@@ -23,6 +23,9 @@ type Cluster struct {
 	Namespace  string
 	Service    string
 	AuthMode   string
+	// LocalUsersSecret is this install's Secret with the local accounts
+	// (the chart's auth.local.usersSecret). Empty means the default.
+	LocalUsersSecret string
 }
 
 // Options contains administrator choices applied to preview calculations.

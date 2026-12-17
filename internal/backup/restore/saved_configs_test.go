@@ -3,12 +3,14 @@ package restore
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // A saved config's tarball is often well above the 1 MiB object limit: it
@@ -104,5 +106,34 @@ func TestLoadSavedConfigSizeLimits(t *testing.T) {
 	})
 	if _, err := Load(bytes.NewReader(data), restorePass, Limits{SavedConfigBytes: 8}); err == nil || !strings.Contains(err.Error(), "size limit") {
 		t.Errorf("total limit: %v", err)
+	}
+}
+
+// An install whose chart names its own local-users Secret: Load accepts it
+// under the name the manifest records, and Write puts it where the new
+// install reads its accounts from.
+func TestLocalUsersSecretWithAnotherName(t *testing.T) {
+	users := `{"apiVersion":"v1","kind":"Secret","metadata":{"name":"my-users","namespace":"agenthive"},"data":{"htpasswd":"YWRtaW46eA=="}}`
+	data := makeRawBackup(t, archive.Manifest{LocalUsersSecret: "my-users", Includes: &archive.Includes{SecretValues: true}}, []rawEntry{{"objects/Secret/my-users.json", []byte(users)}})
+	b, err := Load(bytes.NewReader(data), restorePass, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	without := makeRawBackup(t, archive.Manifest{Includes: &archive.Includes{SecretValues: true}}, []rawEntry{{"objects/Secret/my-users.json", []byte(users)}})
+	if _, err := Load(bytes.NewReader(without), restorePass, Limits{}); err == nil {
+		t.Error("an unknown Secret was accepted without the manifest naming it")
+	}
+	ctx := context.Background()
+	c := freshInstall()
+	c.LocalUsersSecret = "other-users"
+	if _, err := b.Write(ctx, c, writeOpts()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Kubernetes.CoreV1().Secrets("agenthive").Get(ctx, "other-users", metav1.GetOptions{})
+	if err != nil || string(got.Data["htpasswd"]) != "admin:x" {
+		t.Fatalf("users Secret under the new install's name: %v %v", got, err)
+	}
+	if _, err := c.Kubernetes.CoreV1().Secrets("agenthive").Get(ctx, "my-users", metav1.GetOptions{}); err == nil {
+		t.Error("the users Secret was also written under the backup's name")
 	}
 }

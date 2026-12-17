@@ -229,6 +229,7 @@ func (s *Server) restoreCluster() (restore.Cluster, error) {
 	return restore.Cluster{
 		Kubernetes: s.provisioner.KubernetesClient(), Dynamic: dyn,
 		Namespace: s.agentSettings.Namespace(), Service: "agenthive", AuthMode: string(s.authMode),
+		LocalUsersSecret: os.Getenv("AGENTHIVE_LOCAL_USERS_SECRET"),
 	}, nil
 }
 
