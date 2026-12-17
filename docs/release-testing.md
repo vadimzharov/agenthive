@@ -70,6 +70,7 @@ Rows are identified by the script's row names. Each row is run sequentially
 unless `--rows` selects a subset.
 
 | Row ID | Steps | Pass condition | Prerequisites | Time |
+| `backup-restore` | **Manual; not run by `hack/release-smoke.sh`.** Prepare a backup with local users, credentials, definitions/templates, skills, and agent records. Restore it on an empty install; verify connected agents keep their pod UIDs and volumes, a missing namespace becomes **Not deployed**, and an interrupted restore can be finished. Also exercise a backup without secret values and review the final report. | Restored objects match expected contents, connected agents are not restarted, **Finish the restore** completes an interrupted write, and the report lists **no unknown objects**. | Empty install and a prepared encrypted backup with its passphrase | ~20 min |
 |---|---|---|---|---|
 | `create-opencode-browser-off` | POST with `agentType:opencode`, no `browser` entry, SSH repo and temporary `smoke-custom` skill. Poll to Running. Check spec, PSA, clone, and skills listed by `opencode debug skill` against mounted skill ConfigMaps. | `phase=Running`, spec matches request, namespace PSA=`restricted`, clone clean, every mounted skill is listed | SSH credential | ~2 min |
 | `create-opencode-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean, every mounted skill is listed | SSH credential | ~2 min |
