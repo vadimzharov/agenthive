@@ -3,7 +3,8 @@ import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { api } from "../lib/api.js";
-import { formatBackupBytes, generateBackupPassphrase } from "../lib/agentBackup.js";
+import { formatBackupBytes } from "../lib/agentBackup.js";
+import { generatePassphrase } from "../lib/backupPassphrase.js";
 
 function backupVolumes(instance) {
   const spec = instance.spec;
@@ -29,7 +30,7 @@ export function AgentBackupDialog({ instance, open, onOpenChange }) {
   const valid = passphrase.length >= 16 && (generated ? saved : passphrase === repeat);
 
   function toggle(role) { setSelected((current) => current.includes(role) ? current.filter((item) => item !== role) : [...current, role]); }
-  function generate() { setPassphrase(generateBackupPassphrase()); setRepeat(""); setGenerated(true); setSaved(false); setCopied(false); }
+  function generate() { setPassphrase(generatePassphrase()); setRepeat(""); setGenerated(true); setSaved(false); setCopied(false); }
   async function copyPassphrase() {
     try { await navigator.clipboard.writeText(passphrase); setCopied(true); }
     catch { setError("Could not copy the passphrase. Select and copy it manually."); }

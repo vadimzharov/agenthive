@@ -1,8 +1,3 @@
-export function generateBackupPassphrase(randomValues = (values) => crypto.getRandomValues(values)) {
-  const bytes = randomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
 export function formatBackupBytes(value) {
   if (!Number.isFinite(value) || value < 0) return "Unknown";
   if (value < 1024 ** 2) return `${Math.round(value / 1024)} KiB`;
