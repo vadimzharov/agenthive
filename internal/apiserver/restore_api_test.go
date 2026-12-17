@@ -273,3 +273,63 @@ func TestRestoreUploadSweep(t *testing.T) {
 	}
 	env.upload(t, []byte("encrypted again"))
 }
+
+func TestRestoreStatusCallerRules(t *testing.T) {
+	env := newRestoreTestEnv(t)
+	call := func(id Identity, via string) int {
+		r := httptest.NewRequest(http.MethodGet, "/api/restore-status", nil)
+		r = r.WithContext(withIdentity(context.Background(), id, via))
+		w := httptest.NewRecorder()
+		env.server.handleRestoreStatus(w, r)
+		return w.Code
+	}
+	// Signed-in user: allowed
+	if got := call(Identity{Subject: "local:user", Via: "local"}, "local"); got != http.StatusOK {
+		t.Fatalf("user = %d", got)
+	}
+	// Admin: allowed
+	if got := call(Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "local"); got != http.StatusOK {
+		t.Fatalf("admin = %d", got)
+	}
+	// Agent key: refused
+	if got := call(Identity{Subject: "local:user", Via: "agent-key"}, "agent-key"); got != http.StatusForbidden {
+		t.Fatalf("agent-key = %d", got)
+	}
+}
+
+func TestRestoreStatusNoRestore(t *testing.T) {
+	env := newRestoreTestEnv(t)
+	r := httptest.NewRequest(http.MethodGet, "/api/restore-status", nil)
+	r = r.WithContext(withIdentity(context.Background(), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"))
+	w := httptest.NewRecorder()
+	env.server.handleRestoreStatus(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d", w.Code)
+	}
+	var body map[string]any
+	json.Unmarshal(w.Body.Bytes(), &body)
+	if body["active"] != false {
+		t.Fatalf("active = %v", body["active"])
+	}
+}
+
+func TestRestoreCounts(t *testing.T) {
+	state := &restore.State{
+		Counts: map[string]map[string]int{
+			"AgentInstance": {"created": 5, "failed": 2, "skipped": 1},
+			"Secret":        {"replaced": 3, "unchanged": 1},
+		},
+	}
+	written, total := restoreCounts(state)
+	if total != 12 {
+		t.Errorf("total = %d, want 12", total)
+	}
+	if written != 9 {
+		t.Errorf("written = %d, want 9", written)
+	}
+	// Nil state
+	w2, t2 := restoreCounts(nil)
+	if w2 != 0 || t2 != 0 {
+		t.Errorf("nil = %d, %d", w2, t2)
+	}
+}

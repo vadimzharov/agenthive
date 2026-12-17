@@ -7546,13 +7546,13 @@ components:
         reason:
           type: string
           description: 'Why secret values are disabled: empty when allowed, `authModeNone` when auth.mode is none, `turnedOffByChart` when backup.ui.secretValues is false.'
-          enum: ["", authModeNone, turnedOffByChart]
+          enum: ['""', authModeNone, turnedOffByChart]
     RestoreStatusLight:
       type: object
       required: [active]
       properties:
-        active: {type: boolean, description: Whether a restore is active (blocks changes).}
-        phase: {type: string, description: Current restore phase: writing, incomplete, restart, connecting, done.}
+        active: {type: boolean, description: 'Whether a restore is active (blocks changes).'}
+        phase: {type: string, description: 'Current restore phase: writing, incomplete, restart, connecting, done.'}
         startedAt: {type: string, format: date-time, description: When the restore started.}
         written: {type: integer, description: Number of objects successfully written.}
         total: {type: integer, description: Total number of objects in the restore.}
