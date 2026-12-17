@@ -210,6 +210,9 @@ func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) restoreBlocked(ctx context.Context) (bool, string) {
+	if s.provisioner == nil || s.agentSettings == nil {
+		return false, ""
+	}
 	st := s.restoreAPI()
 	st.mu.Lock()
 	defer st.mu.Unlock()
