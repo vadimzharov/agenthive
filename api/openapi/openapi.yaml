@@ -7238,6 +7238,103 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/restores:
+    post:
+      operationId: uploadControlPlaneRestore
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Upload an encrypted control-plane backup
+      description: Uploads at most 512 MiB. API keys are refused. Audited as sensitive.
+      tags: [Administration]
+      security: [{cookieAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "201": {description: Upload stored, content: {application/json: {schema: {type: object, properties: {id: {type: string}, size: {type: integer}, sha256: {type: string}}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/restores/{id}/preview:
+    post:
+      operationId: previewControlPlaneRestore
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preview a control-plane restore
+      tags: [Administration]
+      security: [{cookieAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [passphrase]
+              properties:
+                passphrase: {type: string, writeOnly: true}
+                leaveOutApiKeys: {type: boolean}
+                storageClassReplacements: {type: object, additionalProperties: {type: string}}
+      responses:
+        "200": {description: Restore plan and planChecksum}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/restores/{id}/apply:
+    post:
+      operationId: applyControlPlaneRestore
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Apply a control-plane restore
+      tags: [Administration]
+      security: [{cookieAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [passphrase, planChecksum]
+              properties:
+                passphrase: {type: string, writeOnly: true}
+                planChecksum: {type: string}
+                leaveOutApiKeys: {type: boolean}
+                storageClassReplacements: {type: object, additionalProperties: {type: string}}
+      responses:
+        "202": {description: Restore is running}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/restores/{id}:
+    get:
+      operationId: getControlPlaneRestore
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get restore status
+      tags: [Administration]
+      security: [{cookieAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses: {"200": {description: Upload and restore state}}
+    delete:
+      operationId: discardControlPlaneRestore
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Discard an upload or completed restore report
+      tags: [Administration]
+      security: [{cookieAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses: {"204": {description: Discarded}, "409": {$ref: "#/components/responses/Conflict"}}
+  /api/restores/current:
+    get:
+      operationId: getCurrentControlPlaneRestore
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get the current restore state
+      tags: [Administration]
+      security: [{cookieAuth: []}]
+      responses: {"200": {description: Current restore state}}
+
 components:
   parameters:
     CapabilityID:

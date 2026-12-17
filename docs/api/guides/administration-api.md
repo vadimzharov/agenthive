@@ -369,3 +369,25 @@ for the file format and request options.
 ## Agent metrics status
 
 `GET /api/metrics/status` reports whether metrics are enabled, the source, availability, reason, interval and retention. `available` is omitted until the first collection attempt completes; `collecting` is true during that initial attempt. Admin responses also include `lastCollection`, `lastCleanup` and `storage`; those fleet-wide fields are omitted for other signed-in users. With metrics disabled, only `enabled` and `source` are meaningful. Read-only API keys may call this route. See [Agent metrics](working-with-agents.md#agent-metrics) for per-agent history.
+
+## Restore AgentHive
+
+An admin can restore an encrypted control-plane backup on an empty install. API
+keys are refused; sign in with an admin session. Upload the encrypted archive
+as `application/octet-stream` (maximum 512 MiB), preview it, then apply the
+preview using its checksum:
+
+```sh
+curl -X POST "$AGENTHIVE_URL/api/restores" \
+  -H "Cookie: $AGENTHIVE_SESSION" -H 'Content-Type: application/octet-stream' \
+  --data-binary @agenthive-backup.age
+curl -X POST "$AGENTHIVE_URL/api/restores/UPLOAD_ID/preview" \
+  -H "Cookie: $AGENTHIVE_SESSION" -H 'Content-Type: application/json' \
+  --data "{\"passphrase\":\"$(cat /secure/backup-passphrase)\"}"
+```
+
+Use the returned `planChecksum` in `POST /api/restores/{id}/apply` with the
+same choices and passphrase. A changed cluster returns `409`, so preview again.
+Poll `GET /api/restores/current` for progress. While a restore is active,
+changing requests return `503` with `Retry-After`; reads remain available.
+When AgentHive restarts, sign in again using the password from the backup.

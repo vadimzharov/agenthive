@@ -81,13 +81,29 @@ func (s *Server) handleGetRestore(w http.ResponseWriter, r *http.Request) {
 	if s.rejectRestoreCaller(w, r) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"upload": s.restoreAPI().upload})
+	s.writeRestoreStatus(w, r.PathValue("id"))
 }
 func (s *Server) handleGetCurrentRestore(w http.ResponseWriter, r *http.Request) {
 	if s.rejectRestoreCaller(w, r) {
 		return
 	}
-	s.handleGetRestore(w, r)
+	s.writeRestoreStatus(w, "")
+}
+func (s *Server) writeRestoreStatus(w http.ResponseWriter, id string) {
+	st := s.restoreAPI()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var upload *restoreUpload
+	if st.upload != nil && (id == "" || id == st.upload.ID) {
+		copy := *st.upload
+		upload = &copy
+	}
+	state, err := restore.ReadState(context.Background(), s.provisioner.KubernetesClient(), s.agentSettings.Namespace())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{"upload": upload, "restore": state})
 }
 func (s *Server) handleDeleteRestore(w http.ResponseWriter, r *http.Request) {
 	if s.rejectRestoreCaller(w, r) {
