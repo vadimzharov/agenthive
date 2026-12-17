@@ -18,7 +18,10 @@ Each row is one agent. Every agent runs in its own Kubernetes namespace,
 [agent's page](agent-page.md), the same page its sidebar entry opens. A
 mode icon beside the name tells agents apart: a bot for persistent agents,
 a checklist for one-shot tasks. Each row also shows the agent type, the
-live [phase](#phase-badge), the public URLs and actions.
+live [phase](#phase-badge), the public URLs and actions. When agents restored
+without their namespace are present, the **Not deployed** checkbox shows their
+count and filters the list to those agents. This filter combines with search,
+tags, owner, and other filters.
 
 When metrics are enabled and available, the table adds **CPU · last hour**
 and **Memory · now / limit** cells. CPU shows a sparkline and the latest
@@ -164,6 +167,8 @@ The phase badge says where an agent is:
 | **Failed** | Creating it failed (or, for a task, the task failed). |
 | **Succeeded** | A task that finished successfully (only appears for task agents). |
 | **Deleting** | Being deleted; it disappears from the list when it's gone. |
+| **Not deployed** | Restored from a backup without its agent namespace. Start creates it again with empty volumes; repositories are cloned again. |
+| **On hold** | A restored agent is waiting for an administrator to resolve a restore issue. Only Delete is available. |
 
 Under the badge, a line says what's going on:
 
@@ -184,6 +189,15 @@ For help interpreting a phase or its reason, see
 [Troubleshooting](../reference/troubleshooting.md#an-agent-stays-in-provisioning-or-becomes-degraded).
 
 ## Stopping and starting agents
+
+**Settings may be out of date** appears when a restored agent's settings differ
+from the current installation. Hover the label to read the reason; the agent's
+next edit applies the current settings.
+
+Start a **Not deployed** agent with **Start** in its row or on its page. It
+starts with empty volumes, and repositories are cloned again. A task agent's
+confirmation explains that starting it runs the task again from the beginning.
+If AgentHive cannot deploy it, the server's reason is shown in the confirmation.
 
 Stop a persistent agent with **Stop** in its table row. The confirmation
 lists the workloads that will be scaled down, and any

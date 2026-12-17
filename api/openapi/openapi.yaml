@@ -11082,6 +11082,9 @@ components:
           type: string
         shared:
           type: boolean
+        needsValue:
+          type: boolean
+          description: True when a restored credential has no secret value yet.
         envKeys:
           type: array
           items:
@@ -11136,6 +11139,7 @@ components:
         - kind
         - owner
         - shared
+        - needsValue
         - createdAt
         - usedBy
         - usedByTemplates

@@ -1,4 +1,4 @@
-export function filterAgents(instances, { tags = [], query = "", runningOnly = false } = {}) {
+export function filterAgents(instances, { tags = [], query = "", runningOnly = false, notDeployedOnly = false } = {}) {
   const needle = query.trim().toLowerCase();
 
   // Group tags by prefix: cap:, type:, and everything else (including owner:
@@ -14,7 +14,8 @@ export function filterAgents(instances, { tags = [], query = "", runningOnly = f
     );
     const queryMatch = !needle || instance.spec.name.toLowerCase().includes(needle);
     const runningMatch = !runningOnly || instance.phase === "Running";
-    return tagMatch && queryMatch && runningMatch;
+    const notDeployedMatch = !notDeployedOnly || instance.phase === "NotDeployed";
+    return tagMatch && queryMatch && runningMatch && notDeployedMatch;
   });
 }
 

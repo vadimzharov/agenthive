@@ -34,9 +34,11 @@ const PHASE_STYLES = {
   Starting: "bg-amber-950 text-amber-300",
   // Stopped for a backup download (issue #1076).
   BackingUp: "bg-violet-950 text-violet-300",
+  NotDeployed: "border border-dashed border-zinc-500 bg-zinc-900 text-zinc-300",
+  OnHold: "bg-amber-950 text-amber-300",
 };
 
-const PHASE_LABELS = { BackingUp: "Backing up" };
+const PHASE_LABELS = { BackingUp: "Backing up", NotDeployed: "Not deployed", OnHold: "On hold" };
 
 export function PhaseBadge({ phase, title }) {
   return (

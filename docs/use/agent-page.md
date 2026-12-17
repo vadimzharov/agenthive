@@ -8,6 +8,8 @@ Click an agent under **Agents** in the sidebar, or its name in the
 Persistent agents open on **TTY**. Task agents open on **Output**; see
 [Tasks](tasks.md#output-tab) for their tabs.
 Task agents created from a webhook show **Started by webhook** below the name.
+Restored agents waiting for attention show **On hold** with the reason in its
+tooltip; only **Delete** is available until the restore issue is resolved.
 
 On a task agent's **Output** tab, the **Handoff** report appears above the
 run output when available. It includes the outcome, artifact links, and a
@@ -28,8 +30,12 @@ dialog; the chips themselves are not an editor. See
 **Edit** in the page header opens the same edit dialog as the Agents
 table. It's visible on every tab and uses the same permission rules: you
 can edit an agent if you own it, you're an admin, or authentication is
-disabled. After saving a change that needs a restart, the page opens the
-restart confirmation directly instead of just closing the dialog. See
+disabled. A restored agent whose settings may be out of date shows that label
+with the reason in its tooltip. A **Not deployed** agent has a **Start agent**
+action; its volumes are empty and its repositories are cloned again. For a
+task agent, confirming Start runs the task again from the beginning. After
+saving a change that needs a restart, the page opens the restart confirmation
+directly instead of just closing the dialog. See
 [Restart pending](agents.md#restart-pending).
 
 Choose **More actions** (⋯) in the page header to use the actions available

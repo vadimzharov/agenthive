@@ -1,7 +1,19 @@
+import { cachedDefinition } from "./agentDefinitions.js";
+
 const STOP_UNAVAILABLE_PHASES = new Set(["Deleting", "Provisioning", "Stopping", "Starting", "BackingUp", "Restoring"]);
 const POD_UNAVAILABLE_PHASES = new Set(["Stopped", "Stopping", "BackingUp", "Restoring", "NotDeployed"]);
 
-import { cachedDefinition } from "./agentDefinitions.js";
+export function isRestoreOnHold(instance) {
+  return instance?.phase === "Restoring" && !!instanceConditions(instance).restoreOnHold;
+}
+
+export function instanceConditions(instance) {
+  const conditions = instance?.conditions || [];
+  return {
+    settingsOutOfDate: conditions.find((condition) => condition.type === "SettingsMayBeOutOfDate" && condition.status === "True") || null,
+    restoreOnHold: instance?.phase === "Restoring" ? conditions.find((condition) => condition.type === "Restored" && condition.status === "False") || null : null,
+  };
+}
 
 export function instanceActions(instance) {
   const stopped = instance?.spec?.stopped === true;

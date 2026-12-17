@@ -389,6 +389,7 @@ export default function App() {
         onBack={() => navigate({ type: "agents" })}
         onRefresh={refreshInstances}
         onOpenAgent={(child) => navigate({ type: "agent", id: child.spec.id })}
+        onNavigate={navigate}
         user={user}
         authMode={authMode}
         onTransferOwner={handleTransferOwner}
@@ -399,7 +400,7 @@ export default function App() {
   } else if (activeView.type === "network") {
     page = <NetworkPage />;
   } else if (activeView.type === "credentials") {
-    page = <CredentialsPage user={user} authMode={authMode} />;
+    page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} onCreate={handleCreate} />;
   } else if (activeView.type === "webhooks") {
@@ -447,6 +448,7 @@ export default function App() {
         onOpenStatus={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "status" })}
         onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: inst.spec.mode === "task" ? "output" : "terminal" })}
         onOpenAgentTab={(inst, tab) => navigate({ type: "agent", id: inst.spec.id, tab })}
+        onNavigate={navigate}
         showOwners={showOwners}
         onTransferOwner={handleTransferOwner}
         user={user}
