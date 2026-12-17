@@ -28,9 +28,9 @@ test("task agent: no runTask, no saveConfig", () => {
   assert.deepEqual(labels, ["Save as template…", "Delete"]);
 });
 
-test("Back up is hidden for read-only, stopped and task agents", () => {
+test("Back up is hidden for read-only and task agents, and offered for stopped agents", () => {
   assert.equal(dropdownMenuItems(instance({ agentType: "claude" }), false, false).some((item) => item.action === "backup"), false);
-  assert.equal(dropdownMenuItems(instance({ agentType: "claude", stopped: true }, "Stopped"), true, false).some((item) => item.action === "backup"), false);
+  assert.equal(dropdownMenuItems(instance({ agentType: "claude", stopped: true }, "Stopped"), true, false).some((item) => item.action === "backup"), true);
   assert.equal(dropdownMenuItems(instance({ agentType: "claude", mode: "task" }), true, false).some((item) => item.action === "backup"), false);
 });
 
