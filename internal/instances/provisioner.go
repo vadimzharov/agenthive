@@ -217,8 +217,20 @@ func (p *Provisioner) SetLiveStateReader(reader LiveStateReader) {
 // must not use it for list-response reads after installing a LiveStateReader.
 func (p *Provisioner) KubernetesClient() kubernetes.Interface { return p.k8s }
 
-// DynamicClient returns the direct dynamic client for restore operations.
-func (p *Provisioner) DynamicClient() dynamic.Interface { return p.dyn }
+// DynamicClient and RESTConfig expose the direct clients used by control-plane
+// maintenance operations such as encrypted backups.
+func (p *Provisioner) DynamicClient() (dynamic.Interface, error) {
+	if p.dyn != nil {
+		return p.dyn, nil
+	}
+	return nil, errors.New("dynamic Kubernetes client is unavailable")
+}
+func (p *Provisioner) RESTConfig() (*rest.Config, error) {
+	if p.restConfig == nil {
+		return nil, errors.New("Kubernetes REST config is unavailable")
+	}
+	return rest.CopyConfig(p.restConfig), nil
+}
 
 // SetCapabilityClient sets the controller-runtime client used to read
 // AgentCapability CRs for extension rendering. Only needed for extension

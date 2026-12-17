@@ -233,7 +233,11 @@ func (s *Server) restoreInput(ctx context.Context, id, pass string, choice resto
 	if err != nil {
 		return nil, nil, err
 	}
-	cl := restore.Cluster{Kubernetes: s.provisioner.KubernetesClient(), Dynamic: s.provisioner.DynamicClient(), Namespace: s.agentSettings.Namespace()}
+	dyn, err := s.provisioner.DynamicClient()
+	if err != nil {
+		return nil, nil, err
+	}
+	cl := restore.Cluster{Kubernetes: s.provisioner.KubernetesClient(), Dynamic: dyn, Namespace: s.agentSettings.Namespace()}
 	p, err := b.Plan(ctx, cl, restore.Options{LeaveOutAPIKeys: choice.LeaveOutAPIKeys, StorageClassReplacements: choice.StorageClassReplacements})
 	return b, p, err
 }
@@ -276,7 +280,11 @@ func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request) {
 	st.mu.Unlock()
 	writeJSON(w, 202, map[string]string{"status": "applying"})
 	go func() {
-		cl := restore.Cluster{Kubernetes: s.provisioner.KubernetesClient(), Dynamic: s.provisioner.DynamicClient(), Namespace: s.agentSettings.Namespace()}
+		dyn, err := s.provisioner.DynamicClient()
+		if err != nil {
+			return
+		}
+		cl := restore.Cluster{Kubernetes: s.provisioner.KubernetesClient(), Dynamic: dyn, Namespace: s.agentSettings.Namespace()}
 		res, err := b.Write(context.Background(), cl, restore.WriteOptions{Options: restore.Options{LeaveOutAPIKeys: req.LeaveOutAPIKeys, StorageClassReplacements: req.StorageClassReplacements}, Checksum: checksum})
 		if err != nil {
 			return
