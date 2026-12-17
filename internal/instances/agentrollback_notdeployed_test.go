@@ -20,7 +20,7 @@ func TestRollbackPlanNotDeployed(t *testing.T) {
 
 	spec := StoredSpec{
 		Name: "nd-agent", ID: "nd123", Namespace: "hive-nd123",
-		AgentType: AgentOpenCode,
+		AgentType:         AgentOpenCode,
 		StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "5Gi",
 		ToolsImageRepository: "tools", ToolsImageTag: "v1",
 	}
@@ -65,7 +65,7 @@ func TestRollbackNotDeployedRefused(t *testing.T) {
 
 	spec := StoredSpec{
 		Name: "running-agent", ID: "run123", Namespace: "hive-run123",
-		AgentType: AgentOpenCode,
+		AgentType:            AgentOpenCode,
 		ToolsImageRepository: "tools", ToolsImageTag: "v1",
 	}
 	if err := p.store.Reserve(ctx, spec, "req1"); err != nil {
@@ -102,8 +102,8 @@ func TestRollbackNotDeployedPreviewNoVolumesReplaced(t *testing.T) {
 
 	spec := StoredSpec{
 		Name: "nd-preview", ID: "ndprev123", Namespace: "hive-ndprev123",
-		AgentType: AgentOpenCode,
-		StorageConfigSize: "1Gi",
+		AgentType:            AgentOpenCode,
+		StorageConfigSize:    "1Gi",
 		ToolsImageRepository: "tools", ToolsImageTag: "v1",
 	}
 	if err := p.store.Reserve(ctx, spec, "req1"); err != nil {
@@ -144,7 +144,7 @@ func TestRollbackNotDeployedRestoreSettings(t *testing.T) {
 
 	spec := StoredSpec{
 		Name: "nd-settings", ID: "nds123", Namespace: "hive-nds123",
-		AgentType: AgentOpenCode,
+		AgentType:       AgentOpenCode,
 		ImageRepository: "current-repo", ImageTag: "v2",
 		StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "5Gi",
 		ToolsImageRepository: "tools", ToolsImageTag: "v1",
@@ -223,7 +223,7 @@ func TestRollbackNotDeployedFillFailure(t *testing.T) {
 
 	spec := StoredSpec{
 		Name: "nd-fail", ID: "ndfail123", Namespace: "hive-ndfail123",
-		AgentType: AgentOpenCode,
+		AgentType:         AgentOpenCode,
 		StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "5Gi",
 		ToolsImageRepository: "tools", ToolsImageTag: "v1",
 	}
