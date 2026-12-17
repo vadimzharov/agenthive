@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { loadAgentDefinitions } from "./lib/agentDefinitions.js";
 import { Sidebar, MobileDrawer, MobileHeader } from "./components/Sidebar";
 import { RestoreBanner } from "./components/BackupRestore";
+import { RestoreWaiting } from "./components/RestoreWaiting";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
 import { SettingsPage } from "./components/SettingsPage";
@@ -146,6 +147,7 @@ export default function App() {
       setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
       setPermissionError("");
       setSessionExpired(false);
+      sessionStorage.removeItem("restoreWaiting");
       // Refresh instances after login so the agent-ID check has data (issue #252).
       refreshInstancesRef.current?.();
       // Navigate to the saved destination or /agents, replacing /login in history (issue #729).
@@ -461,6 +463,14 @@ export default function App() {
   // max-width column, no page padding) -- a real terminal panel should
   // fill the space it's given, same reasoning a code editor panel would.
   const isFullBleed = activeView.type === "agent" || activeView.type === "saved-config-files";
+
+  // Restore waiting screen: shown after a restore apply starts and the
+  // session becomes invalid. Polls /api/version until AgentHive is back,
+  // then redirects to sign-in.
+  const restoreWaiting = sessionStorage.getItem("restoreWaiting") === "1";
+  if (restoreWaiting) {
+    return <RestoreWaiting />;
+  }
 
   // Login view (or an unauthenticated session): no sidebar, full-width
   // centered form or prompt.

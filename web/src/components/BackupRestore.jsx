@@ -9,6 +9,8 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from ".
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { generatePassphrase } from "../lib/backupPassphrase";
+import { PendingUpload } from "./PendingUpload";
+import { RestoreReport } from "./RestoreReport";
 
 // ------------------------------------------------------------------ tile
 
@@ -56,8 +58,16 @@ function BackupRestoreAdminTile() {
     });
   }, []);
 
+  // Reload tile after discarding a pending upload.
+  const handleDiscardUpload = useCallback(() => {
+    api.deleteRestoreCurrent().then(() => {
+      api.getRestoreStatusCurrent().then((rs) => setRestoreStatus(rs));
+    });
+  }, []);
+
   const installEmpty = restoreStatus?.installEmpty ?? false;
   const found = restoreStatus?.found ?? [];
+  const pendingUpload = restoreStatus?.upload;
 
   return (
     <>
@@ -102,6 +112,10 @@ function BackupRestoreAdminTile() {
             </div>
           </div>
         }
+        {/* Pending upload */}
+        {pendingUpload && !restoreReport && (
+          <PendingUpload upload={pendingUpload} onDiscard={handleDiscardUpload} onContinue={() => setRestoreDialogOpen(true)} />
+        )}
         {/* Backup done summary */}
         {backupDone && (
           <div className="mt-4 space-y-2">
@@ -128,7 +142,7 @@ function BackupRestoreAdminTile() {
         {restoreReport && <RestoreReport report={restoreReport} onDismiss={() => { api.deleteRestoreCurrent().then(() => setRestoreReport(null)); }} />}
       </SettingsTile>
       <BackupDialog open={backupDialogOpen} onOpenChange={setBackupDialogOpen} options={options} onDone={handleBackupDone} />
-      <RestoreDialog open={restoreDialogOpen} onOpenChange={setRestoreDialogOpen} onDone={handleRestoreDone} />
+      <RestoreDialog open={restoreDialogOpen} onOpenChange={setRestoreDialogOpen} onDone={handleRestoreDone} pendingUpload={pendingUpload} />
     </>
   );
 }
@@ -279,7 +293,7 @@ function BackupDialog({ open, onOpenChange, options, onDone }) {
 
 const RESTORE_STEPS = ["Upload", "Preview", "Confirm", "Restore", "Report"];
 
-function RestoreDialog({ open, onOpenChange, onDone }) {
+function RestoreDialog({ open, onOpenChange, onDone, pendingUpload }) {
   const [step, setStep] = useState(0); // 0=upload, 1=preview, 2=confirm, 3=restore, 4=report
   const [file, setFile] = useState(null);
   const [passphrase, setPassphrase] = useState("");
@@ -296,12 +310,20 @@ function RestoreDialog({ open, onOpenChange, onDone }) {
 
   useEffect(() => {
     if (open) {
-      setStep(0); setFile(null); setPassphrase(""); setUploadId(null);
-      setPreview(null); setPlanChecksum(""); setError("");
+      setFile(null); setPassphrase(""); setPreview(null);
+      setPlanChecksum(""); setError("");
       setLeaveOutApiKeys(false); setScReplacements({});
       setPending(false); setRestoring(false); setRestoreState(null);
+      // If resuming from a pending upload, start at the preview step.
+      if (pendingUpload) {
+        setStep(1);
+        setUploadId("current");
+      } else {
+        setStep(0);
+        setUploadId(null);
+      }
     }
-  }, [open]);
+  }, [open, pendingUpload]);
 
   // Poll restore status while restoring.
   useEffect(() => {
@@ -344,6 +366,33 @@ function RestoreDialog({ open, onOpenChange, onDone }) {
       setPlanChecksum(previewResp.planChecksum);
       setStep(1);
     } catch (err) {
+      // If a restore upload already exists, switch to resume mode.
+      if (err.message?.includes("already exists") || err.message?.includes("discard")) {
+        setUploadId("current");
+        setStep(1);
+        setError("");
+        setPending(false);
+        return;
+      }
+      setError(err.message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  // Resume from a pending upload: read the preview with the passphrase.
+  async function handleResumePreview() {
+    if (!passphrase) { setError("Passphrase is required."); return; }
+    setPending(true); setError("");
+    try {
+      const previewResp = await api.previewRestore("current", {
+        passphrase,
+        leaveOutApiKeys: false,
+        storageClassReplacements: {},
+      });
+      setPreview(previewResp.plan);
+      setPlanChecksum(previewResp.planChecksum);
+    } catch (err) {
       setError(err.message);
     } finally {
       setPending(false);
@@ -380,6 +429,8 @@ function RestoreDialog({ open, onOpenChange, onDone }) {
       setPending(false);
       setRestoring(true);
       setStep(3);
+      // Signal App.jsx to show the waiting screen when 401s start.
+      sessionStorage.setItem("restoreWaiting", "1");
     } catch (err) {
       setError(err.message);
       setPending(false);
@@ -406,7 +457,8 @@ function RestoreDialog({ open, onOpenChange, onDone }) {
           </div>
 
           {step === 0 && <RestoreUploadStep file={file} setFile={setFile} passphrase={passphrase} setPassphrase={setPassphrase} onUpload={handleUpload} pending={pending} error={error} />}
-          {step === 1 && <RestorePreviewStep preview={preview} leaveOutApiKeys={leaveOutApiKeys} setLeaveOutApiKeys={setLeaveOutApiKeys} scReplacements={scReplacements} setScReplacements={setScReplacements} onRefresh={handlePreviewRefresh} pending={pending} error={error} />}
+          {step === 1 && !preview && pendingUpload && <RestoreResumeStep passphrase={passphrase} setPassphrase={setPassphrase} onResume={handleResumePreview} pending={pending} error={error} />}
+          {step === 1 && preview && <RestorePreviewStep preview={preview} leaveOutApiKeys={leaveOutApiKeys} setLeaveOutApiKeys={setLeaveOutApiKeys} scReplacements={scReplacements} setScReplacements={setScReplacements} onRefresh={handlePreviewRefresh} pending={pending} error={error} />}
           {step === 2 && <RestoreConfirmStep preview={preview} leaveOutApiKeys={leaveOutApiKeys} scReplacements={scReplacements} />}
           {step === 3 && <RestoreRunningStep restoreState={restoreState} />}
           {step === 4 && <RestoreReportStep restoreState={restoreState} onDone={onDone} />}
@@ -419,7 +471,11 @@ function RestoreDialog({ open, onOpenChange, onDone }) {
             <Button variant="secondary" onClick={handleClose}>Cancel</Button>
             <Button onClick={handleUpload} disabled={pending || !file || !passphrase}>Read backup</Button>
           </>}
-          {step === 1 && <>
+          {step === 1 && !preview && pendingUpload && <>
+            <Button variant="secondary" onClick={handleClose}>Cancel</Button>
+            <Button onClick={handleResumePreview} disabled={pending || !passphrase}>Read backup</Button>
+          </>}
+          {step === 1 && preview && <>
             <Button variant="secondary" onClick={handleClose}>Cancel</Button>
             <Button onClick={() => setStep(2)} disabled={pending || preview?.unresolvedStorageClasses?.length > 0}>Continue</Button>
           </>}
@@ -437,11 +493,34 @@ function RestoreDialog({ open, onOpenChange, onDone }) {
 }
 
 function RestoreUploadStep({ file, setFile, passphrase, setPassphrase, onUpload, pending, error }) {
+  function chooseFile() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".tar.gz.age,.age,.gz";
+    input.onchange = () => setFile(input.files[0]);
+    input.click();
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer?.files?.[0]) {
+      setFile(e.dataTransfer.files[0]);
+    }
+  }
+
+  function handleDragOver(e) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   return (
     <div>
       <div
         className={`rounded-lg border-2 p-5 text-sm mb-3 cursor-pointer ${file ? "border-accent/50 bg-accent/4 text-foreground flex items-center gap-3" : "border-dashed border-border text-muted-foreground"}`}
-        onClick={() => { const input = document.createElement("input"); input.type = "file"; input.accept = ".tar.gz.age,.age,.gz"; input.onchange = () => setFile(input.files[0]); input.click(); }}
+        onClick={chooseFile}
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
       >
         {file ? <>
           <FileText className="h-5 w-5 flex-none" />
@@ -449,6 +528,27 @@ function RestoreUploadStep({ file, setFile, passphrase, setPassphrase, onUpload,
         </> : <>
           <div className="text-center">Drop a backup file here or click to choose</div>
         </>}
+      </div>
+      <div className="mb-3">
+        <label className="text-xs font-semibold block mb-1.5">Passphrase</label>
+        <Input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="The backup's passphrase" />
+      </div>
+      <p className="text-xs text-muted-foreground">The file is kept, still encrypted, for 24 hours or until the restore ends. The passphrase isn't kept.</p>
+    </div>
+  );
+}
+
+// Resume step: shown when continuing from a pending upload.
+// The file is already uploaded; the user needs to enter the passphrase.
+function RestoreResumeStep({ passphrase, setPassphrase, onResume, pending, error }) {
+  return (
+    <div>
+      <div className="flex items-start gap-2 rounded-md border border-accent/30 bg-accent/4 p-3 text-xs mb-3">
+        <FileText className="h-3.5 w-3.5 mt-0.5 flex-none" />
+        <div>
+          <span className="font-semibold">Resuming from a pending upload.</span>
+          Enter the passphrase to read the backup preview.
+        </div>
       </div>
       <div className="mb-3">
         <label className="text-xs font-semibold block mb-1.5">Passphrase</label>
