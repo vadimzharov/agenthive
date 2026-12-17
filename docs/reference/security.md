@@ -29,6 +29,19 @@ users Secret and OIDC sessions use the identity provider. Disabling local
 accounts invalidates local sessions and API keys while leaving OIDC access
 available.
 
+## Agent backups {#agent-backups}
+
+An agent backup contains the agent's settings and volume files. Those files
+can hold logins, sessions, and tokens the agent saved. The backup file is
+always encrypted with age using scrypt and the user's passphrase. Credential
+references contain IDs and names only; credential values are not included.
+
+Anyone with the backup file and passphrase can read the agent's saved data.
+Administrators can read any agent's volumes through a backup, so treat backup
+files and passphrases as sensitive. The download uses a one-time link. The
+helper pod transfers volume data using the controls described in
+[Agent backup transfers](security.md#agent-backup-transfers).
+
 ## Control-plane backups {#control-plane-backups}
 
 The `agenthive backup` command can include credential values, local password
