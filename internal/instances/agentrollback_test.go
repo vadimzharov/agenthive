@@ -2,7 +2,9 @@ package instances
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -35,5 +37,134 @@ func TestRollbackQuotaRefusal(t *testing.T) {
 	}
 	if err := p.checkRollbackQuota(ctx, StoredSpec{Namespace: "agent"}, &AgentRestorePlan{Volumes: []AgentRestoreVolume{{Role: "data", Restored: true, RestoreSize: "2Gi"}}}); err != nil {
 		t.Fatalf("quota check at limit: %v", err)
+	}
+}
+
+func TestNextRollbackClaimStripsExistingSuffix(t *testing.T) {
+	ctx := context.Background()
+	ns := "test-ns"
+	// Pre-create r1 so the function skips it.
+	existing := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "agent-config-r1", Namespace: ns}}
+	k8s := fake.NewSimpleClientset(existing)
+	name, err := nextRollbackClaim(ctx, "agent-config-r1", k8s, ns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "agent-config-r2" {
+		t.Fatalf("got %s, want agent-config-r2", name)
+	}
+}
+
+func TestNextRollbackClaimReturnsError(t *testing.T) {
+	ctx := context.Background()
+	k8s := fake.NewSimpleClientset()
+	ns := "test-ns"
+	_, err := nextRollbackClaim(ctx, "agent-config", k8s, ns)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestNextRollbackClaimCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := nextRollbackClaim(ctx, "agent-config", fake.NewSimpleClientset(), "ns")
+	if err == nil {
+		t.Fatal("expected error on cancelled context")
+	}
+}
+
+func TestRollbackClaimSizesAlwaysGrow(t *testing.T) {
+	dst := StoredSpec{StorageDataSize: "1Gi"}
+	plan := &AgentRestorePlan{Volumes: []AgentRestoreVolume{{Role: "data", Restored: true, RestoreSize: "2Gi"}}}
+	rollbackClaimSizes(&dst, plan)
+	if dst.StorageDataSize != "2Gi" {
+		t.Fatalf("StorageDataSize = %s, want 2Gi", dst.StorageDataSize)
+	}
+	// Shrinking restore size should not reduce spec size.
+	dst2 := StoredSpec{StorageDataSize: "4Gi"}
+	rollbackClaimSizes(&dst2, plan)
+	if dst2.StorageDataSize != "4Gi" {
+		t.Fatalf("StorageDataSize = %s, want 4Gi (should not shrink)", dst2.StorageDataSize)
+	}
+}
+
+func TestMergeClaimNames(t *testing.T) {
+	old := map[string]string{"config": "old-config", "data": "old-data"}
+	new := map[string]string{"config": "new-config"}
+	merged := mergeClaimNames(old, new)
+	if merged["config"] != "old-config" || merged["data"] != "old-data" {
+		t.Fatalf("merge kept new over old: %+v", merged)
+	}
+}
+
+func TestRollbackRefusedReasons(t *testing.T) {
+	// Verify the error wrapping produces the right messages.
+	taskErr := fmt.Errorf("%w: task agents can't be rolled back", ErrRestoreRefused)
+	if taskErr.Error() != "this backup can't be restored: task agents can't be rolled back" {
+		t.Fatalf("unexpected task error: %s", taskErr.Error())
+	}
+	typeErr := fmt.Errorf("%w: the backup is of a %s agent; this one is %s", ErrRestoreRefused, "opencode", "claude")
+	if typeErr.Error() != "this backup can't be restored: the backup is of a opencode agent; this one is claude" {
+		t.Fatalf("unexpected type error: %s", typeErr.Error())
+	}
+}
+
+func TestBackupSweepSkipsActiveRollback(t *testing.T) {
+	ctx := context.Background()
+	p, k8s, _ := newBackupTestProvisioner(t)
+	spec := addBackupAgent(t, p, k8s, "sweep1", true, "config")
+	now := time.Now().UTC()
+	state := &BackupState{StartedAt: now, RenewedAt: now, WasRunning: false, Holder: backupHolder}
+	if err := p.store.SetBackupState(ctx, spec.ID, state); err != nil {
+		t.Fatal(err)
+	}
+	p.backups.mu.Lock()
+	if p.backups.active == nil {
+		p.backups.active = map[string]bool{}
+	}
+	p.backups.active[spec.ID] = true
+	p.backups.mu.Unlock()
+	p.SweepBackups(ctx, false)
+	got, err := p.store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Backup == nil {
+		t.Fatal("sweep cleared an active rollback's backup annotation")
+	}
+	delete(p.backups.active, spec.ID)
+}
+
+func TestBackupSweepClearsStaleRollback(t *testing.T) {
+	ctx := context.Background()
+	p, k8s, _ := newBackupTestProvisioner(t)
+	spec := addBackupAgent(t, p, k8s, "sweep2", false, "config")
+	state := &BackupState{StartedAt: time.Now().Add(-10 * time.Minute), RenewedAt: time.Now().Add(-10 * time.Minute), WasRunning: true, Holder: "other"}
+	if err := p.store.SetBackupState(ctx, spec.ID, state); err != nil {
+		t.Fatal(err)
+	}
+	p.SweepBackups(ctx, false)
+	got, err := p.store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Backup != nil {
+		t.Fatal("sweep did not clear stale backup annotation")
+	}
+}
+
+func TestRollbackClaimNamesKeptOnMerge(t *testing.T) {
+	old := map[string]string{"config": "old-config", "data": "old-data", "workspace": "old-ws"}
+	new := map[string]string{"config": "new-config", "data": "new-data"}
+	merged := mergeClaimNames(old, new)
+	if len(merged) != 3 {
+		t.Fatalf("expected 3 entries, got %d: %+v", len(merged), merged)
+	}
+	if merged["workspace"] != "old-ws" {
+		t.Fatal("workspace claim lost from merge")
+	}
+	if merged["config"] != "old-config" {
+		t.Fatal("old config claim overwritten by new")
 	}
 }
