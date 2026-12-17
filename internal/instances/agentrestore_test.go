@@ -611,24 +611,34 @@ func TestFillVolumesRefusesUnsafeEntryBeforeUnpacking(t *testing.T) {
 
 func TestBackupFillStep(t *testing.T) {
 	p := newTestProvisioner(t, fake.NewSimpleClientset())
-	if _, err := p.backupFillStep(StoredSpec{BackupFill: "unknown"}); !errors.Is(err, errBackupFillLost) {
+	ctx := context.Background()
+	if err := p.backupFillStep(ctx, StoredSpec{BackupFill: "unknown"}); !errors.Is(err, errBackupFillLost) {
 		t.Errorf("lost fill: err = %v", err)
 	}
 	token, fill := p.fills.add()
-	done, err := p.backupFillStep(StoredSpec{BackupFill: token})
-	if done || err != nil {
-		t.Errorf("running fill: done=%v err=%v", done, err)
-	}
+	result := make(chan error, 1)
+	go func() { result <- p.backupFillStep(ctx, StoredSpec{BackupFill: token}) }()
 	select {
 	case <-fill.ready:
-	default:
-		t.Error("the controller didn't mark the fill ready")
+	case <-time.After(5 * time.Second):
+		t.Fatal("the controller didn't mark the fill ready")
+	}
+	select {
+	case err := <-result:
+		t.Fatalf("the step returned before the fill finished: %v", err)
+	case <-time.After(50 * time.Millisecond):
 	}
 	fill.finish(errors.New("boom"))
-	if _, err := p.backupFillStep(StoredSpec{BackupFill: token}); err == nil || err.Error() != "boom" {
+	if err := <-result; err == nil || err.Error() != "boom" {
 		t.Errorf("failed fill: err = %v", err)
 	}
-	if done, err := p.backupFillStep(StoredSpec{BackupFill: backupFillDone}); !done || err != nil {
-		t.Errorf("done fill: done=%v err=%v", done, err)
+	// A create that starts over must not install over removed volumes.
+	if err := p.backupFillStep(ctx, StoredSpec{BackupFill: token}); !errors.Is(err, errBackupFillAgain) {
+		t.Errorf("second pass: err = %v", err)
+	}
+	token2, fill2 := p.fills.add()
+	fill2.finish(nil)
+	if err := p.backupFillStep(ctx, StoredSpec{BackupFill: token2}); err != nil {
+		t.Errorf("filled: err = %v", err)
 	}
 }

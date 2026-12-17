@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -26,9 +27,8 @@ import (
 const (
 	// backupFillAnnotation marks a new agent whose volumes are filled from
 	// a backup file before it's installed. Its value is the fill's token in
-	// this process, or backupFillDone once the volumes are filled.
+	// this process; it's removed once the agent is installed.
 	backupFillAnnotation = "agenthive.io/backup-fill"
-	backupFillDone       = "done"
 	stepRestoreBackup    = "Restore from backup"
 	// restoreFillWait bounds waiting for the controller to reach the
 	// restore step, and restoreVolumeWait the helper pod's request for
@@ -37,14 +37,15 @@ const (
 	restoreVolumeWait = 2 * time.Minute
 	restoreStateWait  = time.Minute
 	restoreMountRoot  = "/restore"
-	// restoreFillRequeue is how often the controller looks at a fill that
-	// is still running; a finished fill wakes it at once.
-	restoreFillRequeue = 30 * time.Second
 )
 
 // errBackupFillLost: the upload that was filling the agent's volumes is
 // gone, because AgentHive restarted.
 var errBackupFillLost = errors.New("the upload of the backup file ended before the volumes were filled (AgentHive restarted): delete the agent and restore it again")
+
+// errBackupFillAgain: the create started over after the volumes were
+// filled, which removed them.
+var errBackupFillAgain = errors.New("creating the agent started over after its volumes were filled from the backup, which removed them: delete the agent and restore it again")
 
 // RestoreTransfer is a direct transfer to the helper pod: it fetches one
 // volume at a time over AgentHive's in-cluster HTTPS port, with a one-time
@@ -65,6 +66,7 @@ type RestoreTransfer interface {
 // the controller, which creates the namespace first and installs the agent
 // after.
 type backupFill struct {
+	claimed   atomic.Bool
 	ready     chan struct{}
 	readyOnce sync.Once
 	done      chan struct{}
@@ -158,12 +160,15 @@ func (p *Provisioner) RestoreNewAgent(ctx context.Context, b *AgentBackup, plan 
 	if err := p.fillVolumes(ctx, *spec, b, plan, src, transfer); err != nil {
 		return fail(err)
 	}
-	if err := p.store.setBackupFill(ctx, id, backupFillDone); err != nil {
-		return fail(fmt.Errorf("marking the volumes as filled: %w", err))
-	}
 	fill.finish(nil)
 	log.Printf("restore %s: volumes filled from the backup of %s (%s)", id, b.Manifest.Agent.Name, b.Manifest.Agent.ID)
-	return p.finishRequest(ctx, *spec, created.RequestID, true)
+	inst, err := p.finishRequest(ctx, *spec, created.RequestID, true)
+	if err == nil {
+		if err := p.store.removeBackupFill(context.WithoutCancel(ctx), id); err != nil {
+			log.Printf("restore %s: removing the %s annotation: %v", id, backupFillAnnotation, err)
+		}
+	}
+	return inst, err
 }
 
 // waitFillReady waits until the controller has reached the restore step:
@@ -193,32 +198,30 @@ func (p *Provisioner) waitFillReady(ctx context.Context, id string, fill *backup
 	}
 }
 
-// backupFillStep is the controller's side of a fill, in a create. It
-// returns done when the volumes are filled, and an error when the fill
-// failed or its upload is gone.
-func (p *Provisioner) backupFillStep(spec StoredSpec) (done bool, err error) {
-	if spec.BackupFill == backupFillDone {
-		return true, nil
-	}
+// backupFillStep is the controller's side of a fill, in a create: it lets
+// the upload fill the volumes, which exist from now on, and waits until it
+// has. It fails when the fill failed, when its upload is gone, and when a
+// create that started over reaches it a second time.
+func (p *Provisioner) backupFillStep(ctx context.Context, spec StoredSpec) error {
 	fill := p.fills.get(spec.BackupFill)
 	if fill == nil {
-		return false, errBackupFillLost
+		return errBackupFillLost
+	}
+	if !fill.claimed.CompareAndSwap(false, true) {
+		return errBackupFillAgain
 	}
 	fill.markReady()
 	select {
 	case <-fill.done:
-		if fill.err != nil {
-			return false, fill.err
-		}
-		return true, nil
-	default:
-		return false, nil
+		return fill.err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
-// setBackupFill writes the fill annotation; a change wakes the controller.
-func (s *Store) setBackupFill(ctx context.Context, id, value string) error {
-	patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]any{backupFillAnnotation: value}}})
+// removeBackupFill removes the fill annotation of an installed agent.
+func (s *Store) removeBackupFill(ctx context.Context, id string) error {
+	patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]any{backupFillAnnotation: nil}}})
 	_, err := s.crs().Patch(ctx, id, types.MergePatchType, patch, metav1.PatchOptions{})
 	if apierrors.IsNotFound(err) {
 		return ErrNotFound
@@ -235,7 +238,7 @@ func (p *Provisioner) SweepBackupFills(ctx context.Context) {
 		return
 	}
 	for _, spec := range specs {
-		if spec.BackupFill == "" || spec.BackupFill == backupFillDone || p.fills.get(spec.BackupFill) != nil || spec.Deleting {
+		if spec.BackupFill == "" || p.fills.get(spec.BackupFill) != nil || spec.Deleting {
 			continue
 		}
 		log.Printf("restore sweep: deleting agent %s (%s): %v", spec.Name, spec.ID, errBackupFillLost)

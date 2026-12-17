@@ -99,18 +99,6 @@ func (r *stepRecorder) run(ctx context.Context, name string, fn func() error) er
 	return nil
 }
 
-// running marks a step that has started and goes on after this apply
-// returns: the apply is retried until it's done.
-func (r *stepRecorder) running(ctx context.Context, name string) {
-	st := r.find(name)
-	if st.StartedAt == nil {
-		now := metav1.Now()
-		st.StartedAt = &now
-	}
-	st.State = v1alpha1.StepRunning
-	r.write(ctx, nil)
-}
-
 // skip marks a step that doesn't apply to this change.
 func (r *stepRecorder) skip(name string) { r.find(name).State = v1alpha1.StepSkipped }
 

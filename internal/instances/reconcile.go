@@ -92,7 +92,6 @@ func workChanged() predicate.Predicate {
 			return o.GetGeneration() != n.GetGeneration() ||
 				o.GetAnnotations()[requestAnnotation] != n.GetAnnotations()[requestAnnotation] ||
 				o.GetAnnotations()[taskNudgeAnnotation] != n.GetAnnotations()[taskNudgeAnnotation] ||
-				o.GetAnnotations()[backupFillAnnotation] != n.GetAnnotations()[backupFillAnnotation] ||
 				(o.GetDeletionTimestamp() == nil) != (n.GetDeletionTimestamp() == nil) ||
 				!slices.Equal(o.GetFinalizers(), n.GetFinalizers())
 		},
@@ -504,16 +503,10 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}
 	if spec.BackupFill != "" {
 		// The volumes are filled by the restore's upload (#1077), which
-		// waits for this step; the install waits for the volumes.
-		done, err := p.backupFillStep(spec)
-		if err != nil {
-			return applyResult{}, steps.run(ctx, stepRestoreBackup, func() error { return err })
-		}
-		if !done {
-			steps.running(ctx, stepRestoreBackup)
-			return applyResult{requeueAfter: restoreFillRequeue}, nil
-		}
-		if err := steps.run(ctx, stepRestoreBackup, func() error { return nil }); err != nil {
+		// waits for this step; this step waits for the volumes. It
+		// blocks: a create is never resumed, so a requeue would start
+		// it over and remove the volumes being filled.
+		if err := steps.run(ctx, stepRestoreBackup, func() error { return p.backupFillStep(ctx, spec) }); err != nil {
 			return applyResult{}, err
 		}
 	} else if restoreConfigID != "" {
