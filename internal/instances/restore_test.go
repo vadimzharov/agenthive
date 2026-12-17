@@ -100,7 +100,7 @@ func TestReconcileConnectsRestoredAgent(t *testing.T) {
 		t.Errorf("finalizers = %v", cr.Finalizers)
 	}
 	st := cr.Status
-	if st.ObservedRequest != "req-backup" || st.ObservedGeneration != cr.Generation || st.Provisioning || st.UpdatedAt == nil || !st.UpdatedAt.Time.Equal(metav1.NewTime(updatedAt).Time) {
+	if st.ObservedRequest != "req-backup" || st.ObservedGeneration != cr.Generation || st.Provisioning || st.UpdatedAt == nil || st.UpdatedAt.Unix() != updatedAt.Unix() {
 		t.Errorf("status = %+v", st)
 	}
 	if c := apiMeta.FindStatusCondition(st.Conditions, settingsOutdatedCondition); c == nil || c.Status != metav1.ConditionTrue {

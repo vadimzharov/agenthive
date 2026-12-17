@@ -78,6 +78,9 @@ func (p *Provisioner) Start(ctx context.Context, id string) (*Instance, error) {
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
+	if spec.onHold() {
+		return nil, ErrRestoreHold
+	}
 	if spec.notDeployed() {
 		// The normal create, for persistent and task agents alike (#994).
 		return p.startNotDeployed(ctx, *spec)
