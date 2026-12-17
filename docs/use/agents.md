@@ -160,6 +160,7 @@ The phase badge says where an agent is:
 |---|---|
 | **Provisioning** | Being created, or its new pod is still starting (a volume binding, an image pulling) for up to 5 minutes. |
 | **Stopping** / **Starting** | Stop or start is being applied. |
+| **Backing up** | The agent is stopped while its encrypted backup file downloads. Its terminal, browser and IDE connections are unavailable until the download ends. |
 | **Stopped** | A persistent agent has been scaled down; its stored data is retained. |
 | **Updating** | An edit is saved and being applied. |
 | **Running** | Up (for a task: still running). |
