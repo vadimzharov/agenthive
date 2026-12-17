@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
@@ -122,7 +123,11 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	for _, v := range plan.RestorePlan.Volumes {
 		if v.Restored {
 			current := volumeClaimName(*spec, v.Role)
-			newNames[v.Role] = nextRollbackClaim(current, p.k8s, spec.Namespace)
+			name, err := nextRollbackClaim(ctx, current, p.k8s, spec.Namespace)
+			if err != nil {
+				return nil, err
+			}
+			newNames[v.Role] = name
 		}
 	}
 	working := *spec
@@ -177,14 +182,27 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	return p.Get(ctx, id)
 }
 
-func nextRollbackClaim(current string, client kubernetes.Interface, namespace string) string {
-	for n := 1; ; n++ {
-		name := current + "-r" + strconv.Itoa(n)
-		_, err := client.CoreV1().PersistentVolumeClaims(namespace).Get(context.Background(), name, metav1.GetOptions{})
-		if apierrors.IsNotFound(err) {
-			return name
+func nextRollbackClaim(ctx context.Context, current string, client kubernetes.Interface, namespace string) (string, error) {
+	base := current
+	if i := strings.LastIndex(base, "-r"); i > 0 {
+		if _, err := strconv.Atoi(base[i+2:]); err == nil {
+			base = base[:i]
 		}
 	}
+	for n := 1; n <= 1000; n++ {
+		name := base + "-r" + strconv.Itoa(n)
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		_, err := client.CoreV1().PersistentVolumeClaims(namespace).Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return name, nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("too many rollback claims for %s", base)
 }
 
 func (p *Provisioner) checkRollbackQuota(ctx context.Context, spec StoredSpec, plan *AgentRestorePlan) error {
