@@ -135,7 +135,7 @@ func (b *Backup) Plan(ctx context.Context, c Cluster, options Options) (*Plan, e
 		}
 	}
 
-	found, err := currentUserObjects(ctx, c)
+	found, err := CurrentUserObjects(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -154,8 +154,8 @@ func (b *Backup) Plan(ctx context.Context, c Cluster, options Options) (*Plan, e
 	return p, nil
 }
 
-// currentUserObjects lists what makes the install not empty, as Kind/name.
-func currentUserObjects(ctx context.Context, c Cluster) ([]string, error) {
+// CurrentUserObjects lists what makes the install not empty, as Kind/name.
+func CurrentUserObjects(ctx context.Context, c Cluster) ([]string, error) {
 	found := []string{}
 	for _, k := range userKinds {
 		entry, ok := backup.Match(k.kind, "*")

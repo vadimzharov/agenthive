@@ -96,8 +96,7 @@ type CredentialMetadata struct {
 	Size         int
 	EnvVar       string
 	Description  string
-	// NeedsValue: restored from a backup without its value (#994).
-	NeedsValue bool
+	NeedsValue   bool
 }
 
 func validID(id string) bool {
@@ -750,6 +749,7 @@ func (m *Manager) List(ctx context.Context, owners ...string) ([]Credential, err
 		if cred.Kind == KindEnv {
 			cred.ReservedKeys = reservedEnvKeys(cred.EnvKeys)
 		}
+		cred.NeedsValue = list.Items[i].Annotations[backup.NeedsValueAnnotation] == "true"
 		creds = append(creds, cred)
 	}
 	sort.Slice(creds, func(i, j int) bool {

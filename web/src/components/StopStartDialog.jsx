@@ -3,8 +3,9 @@ import { Loader2, Play, Power } from "lucide-react";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { api } from "../lib/api";
+import { isMissingRestoredCredentialValueError } from "../lib/credentialNeeds";
 
-export function StopStartDialog({ open, onOpenChange, instance, action, onDone }) {
+export function StopStartDialog({ open, onOpenChange, instance, action, onDone, onNavigate }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
@@ -55,12 +56,14 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
   if (!instance) return null;
 
   const isStop = action === "stop";
+  const notDeployed = instance.phase === "NotDeployed";
+  const taskRestart = notDeployed && instance.spec.mode === "task";
   const isTransition = ["Stopping", "Starting"].includes(instance.phase);
 
   return (
     <Dialog open={open} onOpenChange={(v) => !pending && onOpenChange(v)}>
       <DialogContent>
-        <DialogHeader title={isStop ? `Stop "${instance.spec.name}"?` : `Start "${instance.spec.name}"?`} />
+        <DialogHeader title={isStop ? `Stop "${instance.spec.name}"?` : taskRestart ? `Start ${instance.spec.name}?` : `Start "${instance.spec.name}"?`} />
         <DialogBody>
           {isStop ? (
             <>
@@ -116,12 +119,22 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
                 </div>
               )}
             </>
+          ) : taskRestart ? (
+            <div className="space-y-2 text-sm">
+              <p>This agent was restored from a backup without its volumes.</p>
+              <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-200">
+                <strong>Starting runs its task again</strong>, from the beginning, with a new, empty workspace. The output of the earlier run isn’t in the backup.
+              </div>
+              <p className="text-xs text-muted-foreground">Its repositories are cloned again, with new passwords and a new AgentHive key.</p>
+            </div>
+          ) : notDeployed ? (
+            <p className="text-sm">Starts with empty volumes. Its repositories are cloned again, with new passwords and a new AgentHive key.</p>
           ) : (
             <p className="text-sm">
               This scales the agent and the workloads that Stop scaled down back up. Its workspace and config are as they were; tasks cancelled by the stop are not resumed.
             </p>
           )}
-          {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+          {error && <p className="mt-2 text-sm text-destructive">{error}{!isStop && isMissingRestoredCredentialValueError(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</p>}
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
@@ -135,6 +148,8 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
           >
             {pending ? "Working…" : isStop ? (
               <><Power className="h-3.5 w-3.5" /> Stop</>
+            ) : taskRestart ? (
+              <><Play className="h-3.5 w-3.5" /> Run the task again</>
             ) : (
               <><Play className="h-3.5 w-3.5" /> Start</>
             )}

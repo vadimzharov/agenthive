@@ -13,6 +13,7 @@ import { RESOURCE_FIELDS, resourceTileRows, resourceTileSavePayload } from "../l
 import { quotaUsageRows, quotaOwnerSuggestions } from "../lib/agentQuota";
 import { DOCS } from "../lib/docsLinks";
 import { ownerLabel } from "../lib/owner";
+import { BackupRestoreTile } from "./BackupRestore";
 
 // Each settings concern gets its own <SettingsTile> below, stacked in this
 // page -- AgentImagesTile is the first; a future one (e.g. quotas,
@@ -27,6 +28,7 @@ export function SettingsPage({ authMode }) {
       </div>
 
       <div className="space-y-6">
+        <BackupRestoreTile isAdmin />
         <AgentQuotaTile authMode={authMode} />
         <AgentImagesTile />
         <TaskHandoffTile />
