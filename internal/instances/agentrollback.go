@@ -388,10 +388,10 @@ func (p *Provisioner) RestoreNotDeployed(ctx context.Context, id string, b *Agen
 
 // undoNotDeployedRestore tears down a failed Not deployed restore. It does
 // NOT delete the agent record. Instead it:
-// - tears down the Helm release, namespace and claims (if already deployed);
-// - restores the original spec (settings, sizes, Stopped, no BackupFill);
-// - re-sets the Not deployed hold so the agent can be tried again or
-//   started empty.
+//   - tears down the Helm release, namespace and claims (if already deployed);
+//   - restores the original spec (settings, sizes, Stopped, no BackupFill);
+//   - re-sets the Not deployed hold so the agent can be tried again or
+//     started empty.
 func (p *Provisioner) undoNotDeployedRestore(ctx context.Context, id string, original StoredSpec, beforeDeploy bool) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
