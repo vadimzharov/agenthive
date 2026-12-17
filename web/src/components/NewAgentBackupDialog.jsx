@@ -4,6 +4,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from ".
 import { Input } from "./ui/input";
 import { api } from "../lib/api.js";
 import { formatBackupBytes, uploadAgentRestore } from "../lib/agentBackup.js";
+import { BackupFileDrop } from "./BackupFileDrop.jsx";
 
 const MiB = 1024 * 1024;
 
@@ -56,7 +57,7 @@ export function NewAgentBackupDialog({ open, onOpenChange, onCreated, instances 
     <form onSubmit={create}>
       <DialogBody className="space-y-4">
         <label className="block text-sm font-medium">Name<Input className="mt-1" value={name} onChange={(event) => { setName(event.target.value); setPlan(null); }} placeholder="Name from the backup" /></label>
-        <label className="block rounded-lg border border-dashed border-border p-5 text-center text-sm text-muted-foreground">{file ? `${file.name} · ${formatBackupBytes(file.size)}` : "Choose an agent backup file"}<input className="mt-3 block w-full text-xs" type="file" accept=".agent.tar.gz.age" onChange={(event) => chooseFile(event.target.files?.[0] || null)} /></label>
+        <BackupFileDrop file={file} onFile={chooseFile} />
         <label className="block text-sm font-medium">Passphrase<Input className="mt-1" type="password" autoComplete="off" value={passphrase} onChange={(event) => { setPassphrase(event.target.value); setPlan(null); }} /></label>
         <div className="flex gap-2"><Button type="button" variant="secondary" disabled={!file || !passphrase || busy} onClick={() => readBackup()}>Read backup preview</Button>{duplicate && <span role="alert" className="self-center text-sm text-destructive">An agent with this name already exists.</span>}</div>
         {plan && <section className="space-y-3 rounded-md border border-border p-3 text-sm"><p><b>{plan.agent?.name || plan.name}</b> · {plan.agent?.agentType || "Agent"} · {plan.agent?.mode || "persistent"}</p><p className="text-muted-foreground">Volumes are filled before the agent starts.</p>
