@@ -291,9 +291,10 @@ func TestRestoreStatusCallerRules(t *testing.T) {
 	if got := call(Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "local"); got != http.StatusOK {
 		t.Fatalf("admin = %d", got)
 	}
-	// Agent key: refused
-	if got := call(Identity{Subject: "local:user", Via: "agent-key"}, "agent-key"); got != http.StatusForbidden {
-		t.Fatalf("agent-key = %d", got)
+	// Agent key (instance-scoped API key): refused by the route layer
+	// (GET /api/restore-status is not in instanceAllowedPatterns).
+	if got := call(Identity{Subject: "local:user", Via: "api-key", APIKeyScope: "instance", Instance: "abc123"}, "user"); got != http.StatusForbidden {
+		t.Fatalf("instance key = %d", got)
 	}
 }
 
@@ -310,6 +311,34 @@ func TestRestoreStatusNoRestore(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &body)
 	if body["active"] != false {
 		t.Fatalf("active = %v", body["active"])
+	}
+}
+
+// When applying is true but the state ConfigMap hasn't been written yet,
+// handleRestoreStatus must not panic on a nil state.
+func TestRestoreStatusApplyingNoState(t *testing.T) {
+	env := newRestoreTestEnv(t)
+	st := env.server.restoreAPI()
+	st.mu.Lock()
+	st.applying = true
+	st.mu.Unlock()
+	r := httptest.NewRequest(http.MethodGet, "/api/restore-status", nil)
+	r = r.WithContext(withIdentity(context.Background(), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"))
+	w := httptest.NewRecorder()
+	env.server.handleRestoreStatus(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d %s", w.Code, w.Body.String())
+	}
+	var body map[string]any
+	json.Unmarshal(w.Body.Bytes(), &body)
+	if body["active"] != true {
+		t.Fatalf("active = %v, want true", body["active"])
+	}
+	if _, ok := body["phase"]; ok {
+		t.Error("phase should not be set when state is nil")
+	}
+	if _, ok := body["startedAt"]; ok {
+		t.Error("startedAt should not be set when state is nil")
 	}
 }
 

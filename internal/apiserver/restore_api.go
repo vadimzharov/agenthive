@@ -152,12 +152,9 @@ func (s *Server) handleGetCurrentRestore(w http.ResponseWriter, r *http.Request)
 // signed-in caller (not just admins). Used by the UI banner to poll
 // whether a restore is active. Only counts and phase, no object names.
 func (s *Server) handleRestoreStatus(w http.ResponseWriter, r *http.Request) {
-	// Accept any authenticated caller; refuse agent keys.
-	id := identityFromContext(r.Context())
-	if id.Via == "agent-key" {
-		writeError(w, http.StatusForbidden, errors.New("agent keys can't access this"))
-		return
-	}
+	// Accept any authenticated caller. Instance keys are already refused
+	// by the route layer (GET /api/restore-status is not in
+	// instanceAllowedPatterns).
 	st := s.restoreAPI()
 	st.mu.Lock()
 	applying := st.applying
@@ -172,13 +169,16 @@ func (s *Server) handleRestoreStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	written, total := restoreCounts(state)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"active":    state != nil && state.Active() || applying,
-		"phase":     state.Phase,
-		"startedAt": state.StartedAt,
-		"written":   written,
-		"total":     total,
-	})
+	resp := map[string]any{
+		"active":  state != nil && state.Active() || applying,
+		"written": written,
+		"total":   total,
+	}
+	if state != nil {
+		resp["phase"] = state.Phase
+		resp["startedAt"] = state.StartedAt
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func restoreCounts(state *restore.State) (written, total int) {
