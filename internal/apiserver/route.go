@@ -340,8 +340,7 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 
 		if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete) && !restoreExemptPattern(r.Pattern) {
 			if blocked, reason := s.restoreBlocked(r.Context()); blocked {
-				w.Header().Set("Retry-After", "30")
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": reason})
+				writeRestoreBlocked(w, reason)
 				return
 			}
 		}
