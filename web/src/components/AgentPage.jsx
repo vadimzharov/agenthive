@@ -317,7 +317,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         <div className="flex items-center rounded-md bg-muted p-0.5 max-[1400px]:col-span-2 max-[1400px]:row-start-2 max-[1400px]:justify-self-center">
           {tabs.map(({ id, label, pod }) => {
             const disabled = (pod && isFinishedTask) || (pod && !actions.podTabsEnabled);
-            const title = pod && !actions.podTabsEnabled ? "Agent is stopped; start it to use the terminal" : (pod && isFinishedTask ? "Task finished: no running pod" : undefined);
+            const unavailableReason = instance.phase === "BackingUp"
+              ? "Backing up: the agent is stopped until the download ends"
+              : instance.phase === "Restoring"
+                ? "Restoring: pod tools are unavailable while volumes are restored"
+                : "Agent is stopped; start it to use the terminal";
+            const title = pod && !actions.podTabsEnabled ? unavailableReason : (pod && isFinishedTask ? "Task finished: no running pod" : undefined);
             return (
               <span key={id} className="relative" tabIndex={disabled ? 0 : undefined} title={title}>
                 <button
