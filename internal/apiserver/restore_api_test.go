@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/backup/restore"
 )
@@ -40,6 +41,35 @@ func TestRestoreUploadStoresEncryptedBytesOnce(t *testing.T) {
 	}
 	if second := call(); second.Code != http.StatusConflict {
 		t.Fatalf("second upload status %d", second.Code)
+	}
+}
+
+func TestRestoreUploadSweepRecoversFreshAndDeletesExpired(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, ".restores")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "upload-fresh"), []byte("encrypted"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(root, "upload-old")
+	if err := os.WriteFile(old, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ago := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(old, ago, ago); err != nil {
+		t.Fatal(err)
+	}
+	st := &restoreAPIState{}
+	if err := sweepRestoreUploads(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	if st.upload == nil || st.upload.ID != "upload-fresh" || st.upload.SHA256 == "" {
+		t.Fatalf("recovered upload %#v", st.upload)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("expired upload remains: %v", err)
 	}
 }
 

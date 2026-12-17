@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +35,66 @@ type restoreAPIState struct {
 	cache   *restore.State
 	cacheAt time.Time
 	exit    func(int)
+}
+
+func (s *Server) maintainRestoreUploads() {
+	st := s.restoreAPI()
+	_ = sweepRestoreUploads(os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR"), st)
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for range t.C {
+			_ = sweepRestoreUploads(os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR"), st)
+		}
+	}()
+}
+
+func sweepRestoreUploads(root string, st *restoreAPIState) error {
+	if root == "" {
+		return nil
+	}
+	dir := filepath.Join(root, ".restores")
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var newest *restoreUpload
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, entry := range entries {
+		info, e := entry.Info()
+		if e != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		full := filepath.Join(dir, entry.Name())
+		if info.ModTime().Before(cutoff) {
+			_ = os.Remove(full)
+			continue
+		}
+		if !strings.HasPrefix(entry.Name(), "upload-") {
+			continue
+		}
+		f, e := os.Open(full)
+		if e != nil {
+			continue
+		}
+		h := sha256.New()
+		n, e := io.Copy(h, f)
+		_ = f.Close()
+		if e != nil {
+			continue
+		}
+		u := &restoreUpload{ID: entry.Name(), Size: n, SHA256: hex.EncodeToString(h.Sum(nil)), CreatedAt: info.ModTime().UTC()}
+		if newest == nil || u.CreatedAt.After(newest.CreatedAt) {
+			newest = u
+		}
+	}
+	st.upload = newest
+	return nil
 }
 
 func (s *Server) restoreAPI() *restoreAPIState {
@@ -218,6 +279,9 @@ func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request) {
 		cl := restore.Cluster{Kubernetes: s.provisioner.KubernetesClient(), Dynamic: s.provisioner.DynamicClient(), Namespace: s.agentSettings.Namespace()}
 		res, err := b.Write(context.Background(), cl, restore.WriteOptions{Options: restore.Options{LeaveOutAPIKeys: req.LeaveOutAPIKeys, StorageClassReplacements: req.StorageClassReplacements}, Checksum: checksum})
 		if err != nil {
+			return
+		}
+		if _, err := b.WriteSavedConfigs(os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR")); err != nil {
 			return
 		}
 		if res != nil && res.RestartNeeded {

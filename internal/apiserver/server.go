@@ -158,6 +158,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 	}
 	p.SetInstanceChangeNotifier(s.instanceWaitHub.notify)
 	s.routes()
+	s.maintainRestoreUploads()
 	s.definitionsReady.Store(true)
 	return s, nil
 }

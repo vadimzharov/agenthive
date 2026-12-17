@@ -5,7 +5,9 @@ import (
 	"archive/tar"
 	"fmt"
 	"io"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/backup"
@@ -21,6 +23,43 @@ type Limits struct {
 	TotalBytes  int64
 }
 
+// WriteSavedConfigs copies validated saved configs without replacing existing files.
+// Existing paths are returned to the caller for reporting.
+func (b *Backup) WriteSavedConfigs(root string) ([]string, error) {
+	if len(b.SavedConfigs) > 0 && root == "" {
+		return nil, fmt.Errorf("saved-configs directory is not configured")
+	}
+	var skipped []string
+	for _, file := range b.SavedConfigs {
+		if !filepath.IsLocal(file.Path) || path.Clean(file.Path) != file.Path || strings.Contains(file.Path, "\\") {
+			return skipped, fmt.Errorf("invalid saved config path")
+		}
+		dest := filepath.Join(root, filepath.FromSlash(file.Path))
+		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			return skipped, err
+		}
+		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if os.IsExist(err) {
+			skipped = append(skipped, file.Path)
+			continue
+		}
+		if err != nil {
+			return skipped, err
+		}
+		_, copyErr := f.Write(file.Data)
+		closeErr := f.Close()
+		if copyErr != nil {
+			_ = os.Remove(dest)
+			return skipped, copyErr
+		}
+		if closeErr != nil {
+			_ = os.Remove(dest)
+			return skipped, closeErr
+		}
+	}
+	return skipped, nil
+}
+
 var secretsResource = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
 
 var DefaultLimits = Limits{Objects: 20000, ObjectBytes: 1 << 20, TotalBytes: 64 << 20}
@@ -28,8 +67,15 @@ var DefaultLimits = Limits{Objects: 20000, ObjectBytes: 1 << 20, TotalBytes: 64 
 // Backup contains validated objects and archive metadata. Secret values are
 // retained only in memory for the later restore writer.
 type Backup struct {
-	Manifest archive.Manifest
-	Objects  []*unstructured.Unstructured
+	Manifest     archive.Manifest
+	Objects      []*unstructured.Unstructured
+	SavedConfigs []SavedConfig
+}
+
+// SavedConfig is a validated regular file from files/saved-configs/.
+type SavedConfig struct {
+	Path string
+	Data []byte
 }
 
 // Load decrypts and validates a control-plane archive without exposing object
@@ -55,6 +101,31 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 		}
 		if err != nil {
 			return nil, err
+		}
+		if strings.HasPrefix(h.Name, "files/saved-configs/") {
+			rel := strings.TrimPrefix(h.Name, "files/saved-configs/")
+			if h.Typeflag != tar.TypeReg || rel == "" || !filepath.IsLocal(rel) || path.Clean(rel) != rel || strings.Contains(rel, "\\") {
+				return nil, fmt.Errorf("invalid saved config entry %q", h.Name)
+			}
+			if h.Size > limits.ObjectBytes {
+				return nil, fmt.Errorf("saved config size limit exceeded at %q", h.Name)
+			}
+			total += h.Size
+			if total > limits.TotalBytes {
+				return nil, fmt.Errorf("total size limit exceeded at %q", h.Name)
+			}
+			for _, existing := range b.SavedConfigs {
+				if existing.Path == rel {
+					return nil, fmt.Errorf("duplicate saved config entry %q", h.Name)
+				}
+			}
+			data, readErr := io.ReadAll(io.LimitReader(ar, limits.ObjectBytes+1))
+			if readErr != nil || int64(len(data)) != h.Size {
+				clear(data)
+				return nil, fmt.Errorf("invalid saved config size at %q", h.Name)
+			}
+			b.SavedConfigs = append(b.SavedConfigs, SavedConfig{Path: rel, Data: data})
+			continue
 		}
 		if h.Typeflag != tar.TypeReg {
 			return nil, fmt.Errorf("entry %q is not a regular object", h.Name)
