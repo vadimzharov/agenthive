@@ -639,4 +639,44 @@ export const api = {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   }),
+
+  // Control-plane backup & restore (#996)
+  getBackupOptions: () => request("/api/backups/options"),
+  createControlPlaneBackup: (payload) =>
+    request("/api/backups", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  uploadRestore: async (data) => {
+    const res = await fetch("/api/restores", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: data,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const err = new Error(body.error || `${res.status} ${res.statusText}`);
+      err.status = res.status;
+      throw err;
+    }
+    return res.json().catch(() => ({}));
+  },
+  previewRestore: (id, payload) =>
+    request(`/api/restores/${encodeURIComponent(id)}/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  applyRestore: (id, payload) =>
+    request(`/api/restores/${encodeURIComponent(id)}/apply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  getRestoreStatusCurrent: () => request("/api/restores/current"),
+  discardRestoreUpload: (id) => request(`/api/restores/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteRestoreCurrent: () => request("/api/restores/current", { method: "DELETE", headers: { "Content-Type": "application/json" } }),
+  // Lightweight status for every signed-in user (banner).
+  getRestoreStatus: () => request("/api/restore-status"),
 };

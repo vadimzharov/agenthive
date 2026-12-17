@@ -108,3 +108,52 @@ func TestControlPlaneBackupRefusesSecretValues(t *testing.T) {
 		t.Errorf("auth.mode none = %d", got)
 	}
 }
+
+func TestBackupOptions(t *testing.T) {
+	s := &Server{authMode: AuthModeLocal}
+	call := func() (int, string) {
+		r := httptest.NewRequest(http.MethodGet, "/api/backups/options", nil)
+		r = r.WithContext(withIdentity(context.Background(), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"))
+		w := httptest.NewRecorder()
+		s.handleBackupOptions(w, r)
+		return w.Code, w.Body.String()
+	}
+	// Admin, signed in: secret values allowed
+	code, body := call()
+	if code != http.StatusOK || !strings.Contains(body, `"secretValues":true`) {
+		t.Fatalf("signed-in admin = %d %s", code, body)
+	}
+	// auth.mode none: refused with reason
+	s.authMode = AuthModeNone
+	code, body = call()
+	if code != http.StatusOK || !strings.Contains(body, `"secretValues":false`) || !strings.Contains(body, `authModeNone`) {
+		t.Fatalf("auth.mode none = %d %s", code, body)
+	}
+	// Chart value false: refused with reason
+	s.authMode = AuthModeLocal
+	t.Setenv("AGENTHIVE_BACKUP_UI_SECRET_VALUES", "false")
+	code, body = call()
+	if code != http.StatusOK || !strings.Contains(body, `"secretValues":false`) || !strings.Contains(body, `turnedOffByChart`) {
+		t.Fatalf("chart value false = %d %s", code, body)
+	}
+}
+
+func TestBackupOptionsCallerRules(t *testing.T) {
+	s := &Server{authMode: AuthModeLocal}
+	call := func(id Identity, role string) int {
+		r := httptest.NewRequest(http.MethodGet, "/api/backups/options", nil)
+		r = r.WithContext(withIdentity(context.Background(), id, role))
+		w := httptest.NewRecorder()
+		s.handleBackupOptions(w, r)
+		return w.Code
+	}
+	if got := call(Identity{Subject: "local:user", Via: "local"}, "user"); got != http.StatusForbidden {
+		t.Fatalf("user = %d", got)
+	}
+	if got := call(Identity{Subject: "local:admin", Role: "admin", Via: "api-key"}, "admin"); got != http.StatusForbidden {
+		t.Fatalf("API key = %d", got)
+	}
+	if got := call(Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"); got != http.StatusOK {
+		t.Fatalf("admin = %d", got)
+	}
+}

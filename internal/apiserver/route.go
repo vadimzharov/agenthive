@@ -655,7 +655,7 @@ type subjectRoleResolver interface {
 
 func restoreExemptPattern(pattern string) bool {
 	switch pattern {
-	case "POST /api/auth/login", "POST /api/auth/logout", "POST /api/restores", "POST /api/restores/{id}/preview", "POST /api/restores/{id}/apply", "GET /api/restores/{id}", "GET /api/restores/current", "DELETE /api/restores/{id}":
+	case "POST /api/auth/login", "POST /api/auth/logout", "POST /api/restores", "POST /api/restores/{id}/preview", "POST /api/restores/{id}/apply", "GET /api/restores/{id}", "GET /api/restores/current", "DELETE /api/restores/{id}", "GET /api/restore-status":
 		return true
 	default:
 		return false
