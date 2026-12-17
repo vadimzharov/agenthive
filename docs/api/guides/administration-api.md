@@ -1,5 +1,34 @@
 # Administration API
 
+## Back up AgentHive
+
+Admins can create an encrypted control-plane backup with `POST /api/backups`.
+The response contains a one-time `downloadUrl` and its `expiresAt`. The link
+works for the same signed-in admin once, within 60 seconds. Both routes are
+audited as sensitive requests, and API keys are refused regardless of scope.
+
+The passphrase must contain at least 16 characters. Keep it in a file that is
+separate from the downloaded archive; it is held in memory only until the link
+is used or expires. For example, with the passphrase stored in
+`/secure/backup-passphrase`:
+
+```sh
+LINK=$(curl -fsS -X POST "$AGENTHIVE_URL/api/backups" \
+  -H 'Content-Type: application/json' \
+  --data "$(jq -n --rawfile passphrase /secure/backup-passphrase '{passphrase:$passphrase,includeSecretValues:false,includeSavedConfigs:false}')" \
+  | jq -r .downloadUrl)
+curl -fsS "$AGENTHIVE_URL$LINK" -o agenthive-backup.tar.gz.age
+unset LINK
+```
+
+Set `includeSavedConfigs` to `true` to include saved agent login and session
+files. They may contain sensitive data. Secret values can be included only
+when authentication is enabled and `backup.ui.secretValues` is `true`; this
+option is disabled in `auth.mode: none` because everyone who reaches the API
+is an administrator. The command-line backup has separate controls and is not
+affected by this chart value.
+
+
 ## Agent quotas
 
 Admins read and replace fleet quota settings with `GET /api/settings/agent-quota`

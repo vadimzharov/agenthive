@@ -54,14 +54,22 @@ func (s *controlPlaneBackupTokenStore) Issue(subject, passphrase string, secrets
 		}
 	}
 	s.tokens[token] = controlPlaneBackupToken{subject: subject, passphrase: passphrase, includeSecrets: secrets, includeSaved: saved, expiresAt: expires}
+	time.AfterFunc(time.Until(expires), func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.tokens, token)
+	})
 	return token, expires, nil
 }
 func (s *controlPlaneBackupTokenStore) Consume(token, subject string, now time.Time) (controlPlaneBackupToken, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.tokens[token]
-	if !ok || entry.subject != subject || !now.Before(entry.expiresAt) {
+	if !ok || !now.Before(entry.expiresAt) {
 		delete(s.tokens, token)
+		return controlPlaneBackupToken{}, false
+	}
+	if entry.subject != subject {
 		return controlPlaneBackupToken{}, false
 	}
 	delete(s.tokens, token)
@@ -163,6 +171,10 @@ func (s *Server) handleDownloadControlPlaneBackup(w http.ResponseWriter, r *http
 	if err == nil {
 		return
 	}
+	controlPlaneBackupStreamError(w, out, err)
+}
+
+func controlPlaneBackupStreamError(w http.ResponseWriter, out *controlPlaneBackupResponseWriter, err error) {
 	if !out.started {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -192,6 +204,7 @@ func (w *controlPlaneBackupResponseWriter) Write(p []byte) (int, error) {
 		w.w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", w.filename))
 		w.w.Header().Set("Cache-Control", "no-store")
 		w.w.WriteHeader(http.StatusOK)
+		w.Flush()
 	}
 	return w.w.Write(p)
 }

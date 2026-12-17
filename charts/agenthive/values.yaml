@@ -13,6 +13,7 @@ auth:
     # List of usernames that are admin users. On first start the
     # users Secret is created with these users.
     adminUsers: [admin]
+
   proxy:
     # trust: "jwt" (recommended, signature-verified) or "sharedSecret" (fallback).
     trust: ""
@@ -194,6 +195,12 @@ instanceDefaults:
 # config history can accumulate -- grow it (most CSI drivers support
 # online PVC expansion) rather than relying on PVC auto-expansion logic
 # this chart doesn't implement.
+backup:
+  ui:
+    # Administrators may include Kubernetes Secret values in web backups.
+    # This does not affect the command-line backup.
+    secretValues: true
+
 savedConfigs:
   size: 5Gi
   # Empty means the cluster's default StorageClass.
