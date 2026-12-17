@@ -206,7 +206,7 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	if np.Name == "" {
 		t.Fatal("networkpolicy.yaml not rendered")
 	}
-	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[1].From) != 2 {
+	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[1].From) != 3 {
 		t.Fatalf("want ingress source and AgentHive-access rules, got %+v", np.Spec.Ingress)
 	}
 	p := np.Spec.Ingress[0].From[0]
