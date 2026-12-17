@@ -34,8 +34,11 @@ func (p *Provisioner) PlanAgentRollback(ctx context.Context, id string, backup *
 	if err != nil {
 		return nil, err
 	}
-	if spec.Mode == "task" || string(spec.AgentType) != string(backup.Spec.AgentType) {
-		return nil, ErrRestoreRefused
+	if spec.Mode == "task" {
+		return nil, fmt.Errorf("%w: task agents can't be rolled back", ErrRestoreRefused)
+	}
+	if string(spec.AgentType) != string(backup.Spec.AgentType) {
+		return nil, fmt.Errorf("%w: the backup is of a %s agent; this one is %s", ErrRestoreRefused, backup.Spec.AgentType, spec.AgentType)
 	}
 	restore, err := p.PlanAgentRestore(ctx, backup, AgentRestoreOptions{Credentials: opts.Credentials})
 	if err != nil {
