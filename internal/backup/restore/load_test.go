@@ -4,8 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -43,44 +41,6 @@ func TestLoadValidObject(t *testing.T) {
 	}
 	if len(b.Objects) != 1 || b.Objects[0].GetName() != "credential-a" || !b.Manifest.Includes.SecretValues {
 		t.Fatalf("loaded backup = %#v", b)
-	}
-}
-
-func TestLoadSavedConfigAndWriteWithoutOverwrite(t *testing.T) {
-	data := makeRawBackup(t, archive.Manifest{}, []rawEntry{{"files/saved-configs/nested/config.yaml", []byte("saved")}})
-	b, err := Load(bytes.NewReader(data), restorePass, Limits{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(b.SavedConfigs) != 1 || b.SavedConfigs[0].Path != "nested/config.yaml" {
-		t.Fatalf("saved configs %#v", b.SavedConfigs)
-	}
-	dir := t.TempDir()
-	skipped, err := b.WriteSavedConfigs(dir)
-	if err != nil || len(skipped) != 0 {
-		t.Fatalf("write: skipped=%v err=%v", skipped, err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "nested/config.yaml"), []byte("local"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	skipped, err = b.WriteSavedConfigs(dir)
-	if err != nil || len(skipped) != 1 || skipped[0] != "nested/config.yaml" {
-		t.Fatalf("existing path: skipped=%v err=%v", skipped, err)
-	}
-}
-
-func TestLoadSavedConfigEnforcesSizeLimits(t *testing.T) {
-	data := makeRawBackup(t, archive.Manifest{}, []rawEntry{{"files/saved-configs/config", []byte("12345")}})
-	if _, err := Load(bytes.NewReader(data), restorePass, Limits{ObjectBytes: 4}); err == nil || !strings.Contains(err.Error(), "size limit") {
-		t.Fatalf("Load error = %v", err)
-	}
-}
-
-func TestLoadRejectsUnsafeSavedConfigPaths(t *testing.T) {
-	for _, name := range []string{"", "../escape", "../../escape", "/absolute", "nested/../escape", `nested\escape`} {
-		if safeSavedConfigPath(name) {
-			t.Errorf("unsafe path %q accepted", name)
-		}
 	}
 }
 

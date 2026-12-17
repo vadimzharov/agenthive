@@ -40,6 +40,9 @@ type WriteOptions struct {
 	// file). An incomplete restore continues only with the same file.
 	Checksum string
 	Now      func() time.Time
+	// SavedConfigsKept are the backup's saved configs that weren't copied
+	// because a file with the same name exists. They go into the report.
+	SavedConfigsKept []string
 }
 
 // Result is the outcome of Write.
@@ -106,6 +109,9 @@ func (b *Backup) Write(ctx context.Context, c Cluster, opts WriteOptions) (*Resu
 	}
 	if resume {
 		state.StartedAt = previous.StartedAt
+	}
+	for _, name := range opts.SavedConfigsKept {
+		state.record(ReportEntry{Kind: "SavedConfig", Name: name, Result: ResultSkipped, Reason: "a saved config with this name already exists"})
 	}
 	state.UpdatedAt = now().UTC()
 	if err := writeState(ctx, c.Kubernetes, c.Namespace, state); err != nil {
