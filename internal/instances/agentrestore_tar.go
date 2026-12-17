@@ -157,6 +157,7 @@ func (e *restoreEntries) writeVolume(ctx context.Context, role string, w io.Writ
 		switch hdr.Typeflag {
 		case tar.TypeReg:
 			out.Size = hdr.Size
+			out.Format = restoreEntryFormat(hdr.Size)
 		case tar.TypeDir:
 			out.Name += "/"
 			if hdr.Mode&0o700 != 0o700 {
@@ -202,4 +203,19 @@ func throughLink(links map[string]bool, name string) string {
 		}
 	}
 	return ""
+}
+
+// ustarMaxSize is the largest file size a plain tar header can hold.
+const ustarMaxSize = 1<<33 - 1
+
+// restoreEntryFormat picks the header format for a regular file that the
+// helper pod's tar unpacks. That tar is BusyBox in most agent images: it
+// ignores a PAX size record and reads a file of 8 GiB or more as empty,
+// then fails on its data. The GNU format stores such a size in the header
+// itself (base-256), which BusyBox reads.
+func restoreEntryFormat(size int64) tar.Format {
+	if size > ustarMaxSize {
+		return tar.FormatGNU
+	}
+	return tar.FormatPAX
 }
