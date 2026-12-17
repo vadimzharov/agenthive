@@ -133,6 +133,17 @@ cleaned up by the instance teardown.
 
 On **AgentHive-managed instance deletion**, `volumeRetentionPolicy: retain` patches the reclaim policy of bound PVCs matching the `config`, `data`, `workspace` and `code-server-data` name roles to `Retain` before the instance release and namespace are deleted. This matcher can include both StatefulSet claim names and standalone claim names; it does not retain BuildKit cache or registry-data PVs. With the default `delete` policy, PV reclaim is left to the StorageClass/PV. A PVC annotation and the PV's reclaim policy are different mechanisms: whether a backing volume survives PVC deletion depends on the PV reclaim policy and storage provisioner. Retained PVs are left `Released` and need operator-managed recovery and cleanup.
 
+### Rollback volumes
+
+When a rollback replaces an agent's volumes, it creates new PVCs named
+`<release>-<role>-r1` (or `-r2`, `-r3`, etc. for subsequent rollbacks).
+The namespace's storage quota must have room for both the old and new
+volumes simultaneously. After the agent runs on the new volumes, the old
+set is deleted. If the rollback fails after the switch, the volumes are
+switched back and both sets are kept (so the next rollback creates `-r2`).
+If it fails before the switch, the new volumes are deleted and the agent
+is untouched.
+
 ## Secret material and APIs
 
 Secret values can exist in Kubernetes Secrets, saved-config archives, agent PVCs, task output/logs and configuration supplied to agents. Some rendered passwords also occur in instance Helm release data. AgentHive's API includes password read-back and routes for task output, logs, shells and saved-config editing; configuration and other responses can also contain sensitive information. Do not infer that an API response is safe solely from its route or read-only scope. See the [API reference](../api/index.md) and [Security reference](security.md) for endpoint behavior and access controls. Do not read stored Secret data, task output, logs, full settings or Helm values for routine inventory.

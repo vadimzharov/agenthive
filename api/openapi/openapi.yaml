@@ -4117,18 +4117,20 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Preview rolling back an agent from a backup file
       description: >
-        Reads the manifest and the agent's settings from the start of an
-        agent backup file and says what a rollback would do. It changes
-        nothing. The plan is bound to the agent's current generation, so a
-        change after the preview gives `409`. The answer includes
-        `settingsChanges` (display values, never secret values) and
-        defaults `restoreSettings` to `true`. Agents' own API keys are
-        refused. Agents in phase `Restoring` (on hold) get `409`. Task
-        agents and type mismatches get `400`. The body is
-        `multipart/form-data` with an `options` part (JSON,
-        `AgentRollbackOptions` with the `passphrase`) first, then a
-        `file` part, and the request needs the header
-        `X-AgentHive-Upload: 1`. Audited as a sensitive request.
+         Reads the manifest and the agent's settings from the start of an
+         agent backup file and says what a rollback would do. It changes
+         nothing. The plan is bound to the agent's current generation, so a
+         change after the preview gives `409`. The answer includes
+         `settingsChanges` (display values, never secret values) and
+         defaults `restoreSettings` to `true`. For an agent in phase
+         `NotDeployed`, the plan has `deployFromFile: true` and no
+         generation binding (the agent will be deployed, not rolled back).
+         Agents' own API keys are refused. Agents in phase `Restoring`
+         (on hold) get `409`. Task agents and type mismatches get `400`.
+         The body is `multipart/form-data` with an `options` part (JSON,
+         `AgentRollbackOptions` with the `passphrase`) first, then a
+         `file` part, and the request needs the header
+         `X-AgentHive-Upload: 1`. Audited as a sensitive request.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -4193,21 +4195,25 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Roll back an agent from a backup file
       description: >
-        Restores a backup over an existing agent: creates replacement
-        volumes, fills them from the file, stops the agent, switches to the
-        new volumes (and the restored settings, unless
-        `restoreSettings` is `false`), then starts it again. The old
-        volumes are deleted after the agent runs. If anything fails before
-        the switch, the new volumes are deleted and the agent is untouched.
-        If it fails after the switch, the volumes are switched back and
-        both sets are kept. The body is like the preview's, with the whole
-        file and the preview's `planChecksum` in the options. The answer
-        is the agent, `200`. Agents' own API keys are refused. Agents in
-        phase `Restoring` (on hold) get `409`. The plan differs from the
-        preview (`planChecksum`) gives `409`. Storage quota that can't
-        hold the new volumes gives `409`. Every entry of the file is
-        checked before it reaches the agent's volumes. Audited as a
-        sensitive request.
+         Restores a backup over an existing agent: creates replacement
+         volumes, fills them from the file, stops the agent, switches to the
+         new volumes (and the restored settings, unless
+         `restoreSettings` is `false`), then starts it again. The old
+         volumes are deleted after the agent runs. If anything fails before
+         the switch, the new volumes are deleted and the agent is untouched.
+         If it fails after the switch, the volumes are switched back and
+         both sets are kept. For an agent in phase `NotDeployed`, the
+         backup's volumes are filled and the agent is deployed (the preview
+         has `deployFromFile: true`). With `restoreSettings: false`, the
+         record's settings stay as they are; with `true`, the backup's
+         settings apply first. If anything fails, the agent is deleted.
+         The body is like the preview's, with the whole file and the
+         preview's `planChecksum` in the options. The answer is the agent,
+         `200`. Agents' own API keys are refused. Agents in phase
+         `Restoring` (on hold) get `409`. The plan differs from the preview
+         (`planChecksum`) gives `409`. Storage quota that can't hold the
+         new volumes gives `409`. Every entry of the file is checked before
+         it reaches the agent's volumes. Audited as a sensitive request.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -10047,6 +10053,13 @@ components:
         checksum:
           type: string
           description: SHA-256 of the plan (including generation), to send as `planChecksum`.
+        deployFromFile:
+          type: boolean
+          description: >
+            True for a Not deployed agent: the restore deploys it with
+            volumes filled from the file, rather than replacing existing
+            ones. The plan has no generation binding and no settings
+            changes.
     AgentRestoreSettingChange:
       type: object
       required: [field, current, backup]

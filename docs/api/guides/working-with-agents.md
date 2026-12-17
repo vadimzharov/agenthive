@@ -729,6 +729,79 @@ within 30 seconds. AgentHive's log says which path it used.
 | `409` | The plan differs from the preview, the name is taken, or your agent quota is full. |
 | `415` | The body isn't multipart, or `X-AgentHive-Upload: 1` is missing. |
 
+## Roll back an agent from a backup
+
+A backup file can also restore an existing agent. Unlike a fresh restore
+(above), a rollback replaces the agent's volumes while keeping the same ID,
+namespace and owner. It takes two requests, each a `multipart/form-data` body
+with an `options` part (JSON) first and a `file` part second, and the header
+`X-AgentHive-Upload: 1`. Use a `full` personal API key or a sign-in; agents'
+own keys get `403`.
+
+1. `POST /api/instances/{id}/restore/preview` reads the start of the file.
+   It changes nothing and returns the plan:
+   - the restore plan (volumes, credentials, left-out capabilities);
+   - `settingsChanges`: the differences between the agent's current settings
+     and the backup's (display values only, never secret values);
+   - `generation` and `checksum`, which bind the plan to the agent's current
+     state.
+
+   By default the rollback also restores the agent's settings from the backup
+   (`restoreSettings: true`). Pass `restoreSettings: false` to keep the
+   current settings. The preview shows the same settings changes regardless
+   of this option.
+
+2. `POST /api/instances/{id}/restore` sends the whole file, with the
+   preview's `planChecksum`. It creates replacement volumes (named
+   `<role>-r1`), fills them from the file, stops the agent, switches to the
+   new volumes, and starts it again. The old volumes are deleted after the
+   agent runs successfully. If anything fails before the switch, the new
+   volumes are deleted and the agent is untouched. If it fails after the
+   switch, the volumes are switched back and both sets are kept.
+
+   The plan's `checksum` must match: a change to the agent after the preview
+   returns `409`. The agent's storage quota must have room for both the old
+   and new volumes simultaneously.
+
+```sh
+# Preview
+opts=$(jq -n --rawfile p "$HOME/.agent-backup-passphrase" \
+  '{passphrase: ($p | rtrimstr("\n"))}')
+head -c 1048576 agent-backup.agent.tar.gz.age > /tmp/start.age
+plan=$(curl -sS --fail-with-body \
+  -X POST "$AH/api/instances/$INSTANCE_ID/restore/preview" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'X-AgentHive-Upload: 1' \
+  -F "options=$opts;type=application/json" -F 'file=@/tmp/start.age') || exit 1
+echo "$plan" | jq '{restorePlan: .restorePlan.volumes, settingsChanges, checksum}'
+
+# Apply
+opts=$(echo "$opts" | jq --arg c "$(echo "$plan" | jq -r .checksum)" '. + {planChecksum: $c}')
+curl -sS --fail-with-body \
+  -X POST "$AH/api/instances/$INSTANCE_ID/restore" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'X-AgentHive-Upload: 1' \
+  -F "options=$opts;type=application/json" -F 'file=@agent-backup.agent.tar.gz.age'
+```
+
+For each credential with `available: false` in the preview, choose a
+replacement in `credentials` (same as a fresh restore).
+
+| Status | When |
+|---|---|
+| `400` | A wrong or short passphrase, a task agent, an agent type mismatch, or a credential without a choice. |
+| `409` | The plan differs from the preview (`planChecksum`), a backup or rollback is already running, the agent is on hold (phase `Restoring`), or the storage quota can't hold the replacement volumes. |
+| `415` | The body isn't multipart, or `X-AgentHive-Upload: 1` is missing. |
+
+### Not deployed agents
+
+`POST /api/instances/{id}/restore` on an agent in phase `NotDeployed`
+deploys it with its volumes filled from the backup file, rather than
+replacing existing ones. The preview's `deployFromFile` field is `true` for
+such agents. With `restoreSettings: false`, the record's settings stay as
+they are; with `true`, the backup's settings apply first (same field rules
+as a rollback). The agent is created with a new namespace, and the volumes
+are filled before the agent is installed. If anything fails, the agent is
+deleted.
+
 ## Agents restored from a backup
 
 An agent restored from a control-plane backup has one of two phases until
