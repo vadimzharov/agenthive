@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { instanceActions } from "./instanceActions.js";
+import { instanceActions, instanceConditions, isRestoreOnHold } from "./instanceActions.js";
 import { setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 beforeEach(() => {
@@ -133,4 +133,20 @@ test("NotDeployed: start, also for a stopped or task agent; nothing else", () =>
     assert.equal(actions.processRestartEnabled, false);
     assert.equal(actions.saveConfigEnabled, false);
   }
+});
+
+test("restore condition states are recognized only when active", () => {
+  const instance = {
+    phase: "Restoring",
+    conditions: [
+      { type: "SettingsMayBeOutOfDate", status: "True", message: "Settings changed" },
+      { type: "Restored", status: "False", message: "Waiting for review" },
+    ],
+  };
+  assert.equal(isRestoreOnHold(instance), true);
+  assert.equal(instanceConditions(instance).settingsOutOfDate.message, "Settings changed");
+  assert.equal(instanceConditions(instance).restoreOnHold.message, "Waiting for review");
+  assert.equal(isRestoreOnHold({ ...instance, phase: "Running" }), false);
+  assert.equal(instanceConditions({ ...instance, phase: "Running" }).restoreOnHold, null);
+  assert.equal(isRestoreOnHold({ phase: "Restoring", conditions: [{ type: "Restored", status: "True" }] }), false);
 });

@@ -15,7 +15,7 @@ import { effectiveOwner } from "../lib/owner.js";
 import { loadOwnerSuggestions } from "../lib/ownerSuggestions.js";
 
 // The Agents table and the agent page share this menu and its dialogs.
-export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop = false, user, onRunTask, onDelete, onTransferOwner, onStopOrStart, onRestartAgent }) {
+export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop = false, user, onRunTask, onDelete, onTransferOwner, onStopOrStart, onRestartAgent, onNavigate }) {
   const menuItems = dropdownMenuItems(instance, canEdit, showOwners, { includeStartStop });
   const [saveConfigOpen, setSaveConfigOpen] = useState(false);
   const [saveConfigName, setSaveConfigName] = useState("");
@@ -121,7 +121,7 @@ export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop =
     </Dialog>
 
     <SaveAsTemplateDialog open={saveAsTemplateOpen} onOpenChange={setSaveAsTemplateOpen} instanceId={instance.spec.id} user={user} onCreated={(template, openParameters) => openParameters && setCreatedTemplate(template)} />
-    {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; } }} />}
+    {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} onNavigate={onNavigate} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; } }} />}
 
     <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
       <DialogContent>

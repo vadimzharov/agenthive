@@ -42,6 +42,7 @@ export function AgentsPage({
   onOpenStatus,
   onOpenAgent,
   onOpenAgentTab,
+  onNavigate,
   showOwners,
   onTransferOwner,
   user,
@@ -78,6 +79,7 @@ export function AgentsPage({
     return readTagState(window.location.search, stored);
   });
   const [runningOnly, setRunningOnly] = useState(false);
+  const [notDeployedOnly, setNotDeployedOnly] = useState(false);
   const addTagFilter = (tag) => setTagState((state) => ({ ...state, tags: state.tags.includes(tag) ? state.tags : [...state.tags, tag] }));
   useEffect(() => {
     const update = () => setTagState(readTagState(window.location.search, null));
@@ -150,7 +152,6 @@ export function AgentsPage({
           ),
     [instances, showFinishedTasks]
   );
-
   const uniqueOwners = useMemo(() => {
     const set = new Set(instances.map((i) => effectiveOwner(i.spec.owner)));
     return [...set].filter((o) => o !== "none:").sort();
@@ -182,9 +183,10 @@ export function AgentsPage({
     return filteredInstances.filter((i) => effectiveOwner(i.spec.owner) === effectiveOwnerFilter);
   }, [filteredInstances, effectiveOwnerFilter, ownerFilteringEnabled, user]);
   const displayedInstances = ownerFilteringEnabled ? ownerFilteredInstances : filteredInstances;
+  const notDeployedCount = displayedInstances.filter((instance) => instance.phase === "NotDeployed").length;
   const taggedInstances = useMemo(
-    () => filterAgents(displayedInstances, { ...tagState, runningOnly }),
-    [displayedInstances, tagState, runningOnly],
+    () => filterAgents(displayedInstances, { ...tagState, runningOnly, notDeployedOnly }),
+    [displayedInstances, tagState, runningOnly, notDeployedOnly],
   );
   const noAgentsForOwner = ownerFilteringEnabled && effectiveOwnerFilter !== "all" && displayedInstances.length === 0;
 
@@ -276,7 +278,11 @@ export function AgentsPage({
             <input type="checkbox" aria-label="Running only" checked={runningOnly} onChange={(e) => setRunningOnly(e.target.checked)} className="rounded border-border" />
             Running
           </label>
- 
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap">
+            <input type="checkbox" aria-label="Not deployed" checked={notDeployedOnly} disabled={notDeployedCount === 0} onChange={(e) => setNotDeployedOnly(e.target.checked)} className="rounded border-border" />
+            Not deployed <span className="tabular-nums">({notDeployedCount})</span>
+          </label>
+
           <div className="flex rounded-md border border-border overflow-hidden">
             <button
               type="button"
@@ -380,6 +386,7 @@ export function AgentsPage({
         <Card className="overflow-hidden">
            <InstanceTable
             instances={updateFilteredInstances}
+            onNavigate={onNavigate}
             loading={loading}
             error={error}
             onEdit={openEdit}
@@ -397,8 +404,8 @@ export function AgentsPage({
             onUpdate={setSingleUpdateTarget}
             onStopOrStart={handleStopOrStart}
             canEdit={(inst) => canEditInstance(inst, user, showOwners)}
-            filtersActive={tagState.tags.length > 0 || tagState.query || runningOnly || showUpdateFilter || (ownerFilteringEnabled && effectiveOwnerFilter !== "all") || !showFinishedTasks}
-            onClearFilters={() => { setTagState({ tags: [], query: "" }); setRunningOnly(false); setShowUpdateFilter(false); if (ownerFilteringEnabled) setOwnerFilter("all"); setShowFinishedTasks(true); }}
+            filtersActive={tagState.tags.length > 0 || tagState.query || runningOnly || notDeployedOnly || showUpdateFilter || (ownerFilteringEnabled && effectiveOwnerFilter !== "all") || !showFinishedTasks}
+            onClearFilters={() => { setTagState({ tags: [], query: "" }); setRunningOnly(false); setNotDeployedOnly(false); setShowUpdateFilter(false); if (ownerFilteringEnabled) setOwnerFilter("all"); setShowFinishedTasks(true); }}
             metricsRows={metricsRows}
             user={user}
             onRestartAgent={onRefresh}
@@ -432,6 +439,7 @@ export function AgentsPage({
         onSaved={handleSaved}
         onApplyingInBackground={() => onRefresh()}
         user={user}
+        onNavigate={onNavigate}
       />
 
       <DeleteInstanceDialog instance={deleteTarget} open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)} onDeleted={onRefresh} />

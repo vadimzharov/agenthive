@@ -170,6 +170,47 @@ func TestNetworkPolicySettingsAuthNoneReportsEffectiveOpen(t *testing.T) {
 	}
 }
 
+func TestCredentialListExposesNeedsValueWithoutReturningSecretValues(t *testing.T) {
+	ts := newTestServer(t)
+	ts.creds = credentials.NewManager(ts.k8s, testNS)
+	ctx := withIdentity(actor.With(context.Background(), "local:alice"), Identity{Subject: "local:alice"}, "user")
+	credential, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "restored-env", Kind: credentials.KindEnv, EnvValues: map[string]string{"TOKEN": "temporary-value"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmName := "credential-" + credential.ID
+	cm, err := ts.k8s.CoreV1().ConfigMaps(testNS).Get(ctx, cmName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm.Annotations = map[string]string{"agenthive.io/needs-value": "true"}
+	if _, err := ts.k8s.CoreV1().ConfigMaps(testNS).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	w := httptest.NewRecorder()
+	ts.handleListCredentials(w, httptest.NewRequest(http.MethodGet, "/api/credentials", nil).WithContext(ctx))
+	if w.Code != http.StatusOK {
+		t.Fatalf("list status %d: %s", w.Code, w.Body.String())
+	}
+	var rows []credentialResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.ID == credential.ID {
+			if !row.NeedsValue {
+				t.Fatal("needsValue is false")
+			}
+			if strings.Contains(w.Body.String(), "temporary-value") {
+				t.Fatal("list response contains credential value")
+			}
+			return
+		}
+	}
+	t.Fatalf("credential %q missing from response: %s", credential.ID, w.Body.String())
+}
+
 func TestCredentialHandlersNeverReturnSecretValues(t *testing.T) {
 	ts := newTestServer(t)
 	ts.creds = credentials.NewManager(ts.k8s, testNS)

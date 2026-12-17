@@ -22,7 +22,7 @@ import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
-import { instanceActions } from "../lib/instanceActions";
+import { instanceActions, instanceConditions, isRestoreOnHold } from "../lib/instanceActions";
 import { shouldShowRestartAfterSave } from "../lib/agentPage.js";
 import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
@@ -41,7 +41,7 @@ import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, instances = [] }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, onNavigate, instances = [] }) {
   const [outputControls, setOutputControls] = useState(null);
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
@@ -141,6 +141,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const isTask = instance.spec.mode === "task";
   const isFinishedTask = isTask && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
   const isStopped = instance.spec.stopped === true;
+  const restoreOnHold = isRestoreOnHold(instance);
+  const conditionStates = instanceConditions(instance);
   const actions = instanceActions(instance);
   const canEdit = authMode === "none" || user?.role === "admin" || effectiveOwner(instance.spec.owner) === effectiveOwner(user?.subject);
   const unknownDefinition = !cachedDefinition(instance.spec.agentType);
@@ -302,8 +304,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             </span>
           )}
           <span className="shrink-0">
-            <PhaseBadge phase={instance.phase} title={[instance.message, stepSummary(instance)].filter(Boolean).join("\n")} />
+            <PhaseBadge phase={restoreOnHold ? "OnHold" : instance.phase} title={[instance.message, conditionStates.restoreOnHold?.message || conditionStates.restoreOnHold?.reason, conditionStates.settingsOutOfDate?.message || conditionStates.settingsOutOfDate?.reason, stepSummary(instance)].filter(Boolean).join("\n")} />
           </span>
+          {conditionStates.settingsOutOfDate && <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300" title={conditionStates.settingsOutOfDate.message || conditionStates.settingsOutOfDate.reason}>Settings may be out of date</span>}
+          {conditionStates.restoreOnHold && <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300" title={conditionStates.restoreOnHold.message || conditionStates.restoreOnHold.reason}>On hold</span>}
           <span className={cn("shrink-0 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium", securityTone)} title={podSecurityReasons.length > 0 ? podSecurityReasons.join("; ") : `Pod Security Standard: ${podSecurityLevel}`}>
             <Shield className="h-3 w-3" />
             {podSecurityLevel}
@@ -336,36 +340,37 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
           <div className="flex items-center gap-3">
-            {isStopped && canEdit && (
+            {(isStopped || instance.phase === "NotDeployed") && canEdit && !restoreOnHold && (
               <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
-                <Play className="h-3.5 w-3.5" /> Start agent
+                <Play className="h-3.5 w-3.5" /> {instance.phase === "NotDeployed" && isTask ? "Run task again" : "Start agent"}
               </Button>
             )}
-            {canEdit && (
+            {canEdit && !restoreOnHold && (
               <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)} title="Edit">
                 <Pencil className="h-3.5 w-3.5" /> Edit
               </Button>
             )}
-            {actions.processRestartEnabled && (
+            {!restoreOnHold && actions.processRestartEnabled && (
               <Button variant="ghost" size="sm" onClick={() => setProcessRestartTarget(instance)} title="Restart agent process">
                 <RotateCw className="h-3.5 w-3.5" /> Restart agent
               </Button>
             )}
-            {instance.updateAvailable && (
+            {!restoreOnHold && instance.updateAvailable && (
               <UpdateBadge
                 updateAvailable={instance.updateAvailable}
                 onUpdate={() => setUpdateOpen(true)}
                 inst={instance}
               />
             )}
-            {instance.skillsOutdated && instance.skillsOutdated.length > 0 && (
+            {!restoreOnHold && instance.skillsOutdated && instance.skillsOutdated.length > 0 && (
               <SkillsOutdatedBadge outdated={instance.skillsOutdated} onSkillsOutdated={() => setUpdateOpen(true)} />
             )}
             {headerRight}
             <InstanceMenu
               instance={instance}
-              canEdit={canEdit}
-              showOwners={user?.role === "admin" && authMode !== "none"}
+              onNavigate={onNavigate}
+              canEdit={canEdit && !restoreOnHold}
+              showOwners={!restoreOnHold && user?.role === "admin" && authMode !== "none"}
               includeStartStop
               user={user}
               onRunTask={() => { setRunTaskPrefill(null); setRunTaskOpen(true); }}
@@ -428,7 +433,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       )}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {accessEnabled && !instance.spec.parentId && (
+        {accessEnabled && !instance.spec.parentId && !restoreOnHold && (
           <section className="mx-6 mt-3 shrink-0 rounded-lg border border-border p-3 text-sm">
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-medium">AgentHive access</span>
@@ -443,11 +448,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={canEdit ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
+          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} />
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
-        {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit ? () => setEditOpen(true) : null} />}
-        {activeTab === "tasks" && instance.spec.mode !== "task" && (
+        {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} />}
+        {!restoreOnHold && activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab
             instance={instance}
             definition={cachedDefinition(instance.spec.agentType)}
@@ -456,22 +461,22 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           />
         )}
         <div className="min-h-0 flex-1">
-          {isStopped && activeTab !== "output" && activeTab !== "status" && (
+          {(isStopped || restoreOnHold) && activeTab !== "output" && activeTab !== "status" && (
             <div className="flex h-full items-center justify-center">
               <div className="max-w-md text-center px-6">
-                <p className="text-base text-muted-foreground mb-4">This agent is shut down. Its workspace, config and credentials are kept.</p>
-                {canEdit && (
+                <p className="text-base text-muted-foreground mb-4">{restoreOnHold ? "This agent is on hold while the restore issue is resolved." : "This agent is shut down. Its workspace, config and credentials are kept."}</p>
+                {canEdit && instance.phase !== "NotDeployed" && !restoreOnHold && (
                   <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
-                    <Play className="h-3.5 w-3.5" /> Start agent
+                <Play className="h-3.5 w-3.5" /> {instance.phase === "NotDeployed" && isTask ? "Run task again" : "Start agent"}
                   </Button>
                 )}
               </div>
             </div>
           )}
-          {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
-          {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
-          {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
-          {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
+          {!isStopped && !restoreOnHold && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
+          {!isStopped && !restoreOnHold && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
+          {!isStopped && !restoreOnHold && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
+          {!isStopped && !restoreOnHold && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         </div>
       </div>
 
@@ -488,6 +493,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         }}
         onApplyingInBackground={() => onRefresh?.()}
         user={user}
+        onNavigate={onNavigate}
       />
       <ConfirmDialog
         open={rotateKeyOpen}

@@ -15,13 +15,14 @@ import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { ConnectionsButton } from "./ConnectionsPanel";
 import { primaryAction } from "../lib/rowActions.js";
+import { instanceConditions, isRestoreOnHold } from "../lib/instanceActions.js";
 import { groupInstances } from "../lib/agenthiveAccess.js";
 import { normalizeUserTags } from "./instance-dialog/tags.js";
 import { TagChips } from "./TagChips";
 import { formatCPUCell, formatMemory, memoryBarModel, sparklineCoordinates } from "./metrics/usage.js";
 import { InstanceMenu } from "./InstanceMenu.jsx";
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user, onRestartAgent }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user, onRestartAgent, onNavigate }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -56,11 +57,13 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
       <Tbody>
         {groupedRows.map(({ instance: original, child, parent, orphan }) => {
           const inst = { ...original, _lineage: { child, parent, orphan } };
+          const restoreOnHold = isRestoreOnHold(inst);
           return (
           <InstanceRow
             key={inst.spec.id}
             inst={inst}
             user={user}
+            onNavigate={onNavigate}
             onEdit={onEdit}
             onDelete={onDelete}
             onRestart={onRestart}
@@ -69,16 +72,17 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             showOwners={showOwners}
             onTransferOwner={onTransferOwner}
             onUpdate={onUpdate}
-            onStopOrStart={canEditFn(inst) ? onStopOrStart : null}
+            onStopOrStart={canEditFn(inst) && !restoreOnHold ? onStopOrStart : null}
             onRunTask={onRunTask}
             onOpenAgentTab={onOpenAgentTab}
-            canEdit={canEditFn ? canEditFn(inst) : false}
+            canEdit={canEditFn ? canEditFn(inst) && !restoreOnHold : false}
             onTagsSaved={onTagsSaved}
             onTagClick={onTagClick}
             metrics={metricsRows?.[inst.spec.id]}
             showMetrics={Boolean(metricsRows)}
             onOpenMetrics={() => onOpenAgentTab?.(inst, "metrics")}
             onRestartAgent={onRestartAgent}
+            onNavigate={onNavigate}
           />
           );
         })}
@@ -87,8 +91,9 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
   );
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user, onRestartAgent }) {
-  const pAction = primaryAction(inst);
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user, onRestartAgent, onNavigate }) {
+  const pAction = isRestoreOnHold(inst) ? null : primaryAction(inst);
+  const conditionStates = instanceConditions(inst);
 
   const [tagEditorOpen, setTagEditorOpen] = useState(false);
   const [tagText, setTagText] = useState((inst.spec.tags || []).join(", "));
@@ -162,17 +167,19 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           <button
             type="button"
             className="rounded-full hover:ring-1 hover:ring-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-            title={[inst.message, stepSummary(inst), "Open the Status tab"].filter(Boolean).join("\n")}
+            title={[inst.message, stepSummary(inst), conditionStates.restoreOnHold?.message || conditionStates.restoreOnHold?.reason, conditionStates.settingsOutOfDate?.message || conditionStates.settingsOutOfDate?.reason, "Open the Status tab"].filter(Boolean).join("\n")}
             onClick={() => onOpenStatus?.(inst)}
           >
-            <PhaseBadge phase={inst.phase} />
+            <PhaseBadge phase={restoreOnHold ? "OnHold" : inst.phase} />
           </button>
-          <RestartBadge inst={inst} onRestart={onRestart} />
-          <UpdateBadge updateAvailable={inst.updateAvailable} onUpdate={() => onUpdate?.(inst)} onRestart={onRestart} inst={inst} />
-          {inst.skillsOutdated && inst.skillsOutdated.length > 0 && (
+          {conditionStates.settingsOutOfDate && <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300" title={conditionStates.settingsOutOfDate.message || conditionStates.settingsOutOfDate.reason}>Settings may be out of date</span>}
+          {conditionStates.restoreOnHold && <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300" title={conditionStates.restoreOnHold.message || conditionStates.restoreOnHold.reason}>On hold</span>}
+          {!restoreOnHold && <RestartBadge inst={inst} onRestart={onRestart} />}
+          {!restoreOnHold && <UpdateBadge updateAvailable={inst.updateAvailable} onUpdate={() => onUpdate?.(inst)} onRestart={onRestart} inst={inst} />}
+          {!restoreOnHold && inst.skillsOutdated && inst.skillsOutdated.length > 0 && (
             <SkillsOutdatedBadge outdated={inst.skillsOutdated} onSkillsOutdated={() => onUpdate?.(inst)} />
           )}
-          {inst.spec.mode !== "task" && inst.activeTask && (
+          {!restoreOnHold && inst.spec.mode !== "task" && inst.activeTask && (
             <TaskChip activeTask={inst.activeTask} onOpenAgentTab={() => onOpenAgentTab?.(inst, "tasks")} />
           )}
         </div>
@@ -184,13 +191,13 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
       </Td>
       {showMetrics && <>
         <Td>
-          {inst.phase === "Running" && metrics?.cpu?.length > 0 ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open CPU metrics">
+          {!restoreOnHold && inst.phase === "Running" && metrics?.cpu?.length > 0 ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open CPU metrics">
             <CpuSparkline points={metrics.cpu} />
             <span className="whitespace-nowrap font-mono text-xs">{formatCPUCell(metrics.cpu[metrics.cpu.length - 1].cpuMillicores, metrics.cpuLimitMillicores)}</span>
           </button> : <span className="text-muted-foreground">—</span>}
         </Td>
         <Td>
-          {inst.phase === "Running" && metrics?.cpu?.length > 0 && metrics?.at ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open memory metrics">
+          {!restoreOnHold && inst.phase === "Running" && metrics?.cpu?.length > 0 && metrics?.at ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open memory metrics">
             <MemoryUsage memory={metrics.memory} />
           </button> : <span className="text-muted-foreground">—</span>}
         </Td>
@@ -205,7 +212,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           )}
           {pAction === "start" && onStopOrStart && (
             <Button variant="secondary" size="sm" onClick={() => onStopOrStart("start", inst)}>
-              <Play className="h-3.5 w-3.5" /> Start
+              <Play className="h-3.5 w-3.5" /> {inst.phase === "NotDeployed" && inst.spec.mode === "task" ? "Run task again" : "Start"}
             </Button>
           )}
           {pAction === "viewOutput" && (
@@ -221,7 +228,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             </span>
           ) : null}
           {/* Icon-only Edit — shown on every row; API enforces permissions */}
-          <Button
+          {!restoreOnHold && <Button
             variant="ghost"
             size="icon"
             aria-label="Edit"
@@ -229,8 +236,9 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             onClick={() => onEdit(inst)}
           >
             <Pencil className="h-3.5 w-3.5" />
-          </Button>
-          <InstanceMenu instance={inst} canEdit={canEdit} showOwners={showOwners} user={user} onRunTask={onRunTask} onDelete={onDelete} onTransferOwner={onTransferOwner} onStopOrStart={onStopOrStart} onRestartAgent={onRestartAgent} />
+          </Button>}
+          {!restoreOnHold && <InstanceMenu instance={inst} canEdit={canEdit} showOwners={showOwners} user={user} onRunTask={onRunTask} onDelete={onDelete} onTransferOwner={onTransferOwner} onStopOrStart={onStopOrStart} onRestartAgent={onRestartAgent} onNavigate={onNavigate} />}
+          {restoreOnHold && <InstanceMenu instance={inst} canEdit={false} showOwners={false} user={user} onDelete={onDelete} onNavigate={onNavigate} />}
         </div>
       </Td>
 
