@@ -734,26 +734,6 @@ function restoreCountsTotal(counts) {
   return n;
 }
 
-function RestoreReport({ report, onDismiss }) {
-  const entries = report.entries || [];
-  const failed = entries.filter((e) => e.result === "failed");
-  const skipped = entries.filter((e) => e.result === "skipped");
-  return (
-    <div className="mt-4 rounded-lg border border-border p-4">
-      <h4 className="flex items-center gap-2 text-sm font-semibold mb-3">
-        <Check className="h-4 w-4 text-emerald-400" /> Restore finished
-      </h4>
-      <div className="text-xs text-muted-foreground mb-3 space-y-1">
-        {skipped.length > 0 && skipped.map((e, i) => <p key={i}><b>{e.name}</b> is on hold: {e.reason}. <a className="text-accent hover:underline">Open</a></p>)}
-      </div>
-      <div className="flex gap-2">
-        <Button size="sm" variant="secondary" onClick={() => navigator.clipboard?.writeText(JSON.stringify(report, null, 2))}>Copy report</Button>
-        <Button size="sm" onClick={onDismiss}>Dismiss report</Button>
-      </div>
-    </div>
-  );
-}
-
 // ------------------------------------------------------------------ restore banner
 
 export function RestoreBanner() {
