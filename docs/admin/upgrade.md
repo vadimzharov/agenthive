@@ -57,6 +57,11 @@ are published separately. See
 
 ### 2. Upgrade
 
+**Before upgrading, make and check an encrypted control-plane backup.** Follow
+[Back up and restore](backup-and-restore.md) to keep the archive and passphrase
+separately and confirm the archive can be read. This protects AgentHive
+configuration if the control plane is lost; it does not include agent volumes.
+
 Changing `auth.mode` changes user identities and can leave existing agents
 and other resources with their previous owners. Plan the change using
 [Switching auth.mode](sign-in.md#switching-authmode) before upgrading.
@@ -296,7 +301,7 @@ agenthive backup inspect --passphrase-file /run/secrets/backup-passphrase \
 Kubernetes Secret values are left out unless `--include-secret-values` is
 set. The `inspect` command reads the complete archive and prints its manifest
 and per-kind counts; it never prints object contents or Kubernetes Secret
-data. See the [security reference](../reference/security.md#control-plane-backups)
+data. For the UI workflow, recovery steps and limits, see [Back up and restore](backup-and-restore.md). See the [security reference](../reference/security.md#control-plane-backups)
 before including Secret values.
 
 For a schedule, the chart can create the dedicated, namespace-scoped reader
@@ -442,10 +447,11 @@ the record creates a fresh agent; this does not restore the old data.
 
 Agent metrics are opt-in. When enabled, the chart creates a dedicated PVC. Setting `metrics.enabled` to `false` removes that PVC and permanently deletes its collected history; enabling it again starts with an empty volume. Back up the metrics volume separately if its history must survive turning the feature off.
 
-See the [Storage reference](../reference/storage.md) for a scoped inventory of AgentHive's
-Kubernetes objects and PVC-backed data. It is not a tested restore procedure;
-include the control-plane resources and persistent storage relevant to your
-installation in your established backup plan.
+See the [Back up and restore guide](backup-and-restore.md) for AgentHive's
+encrypted control-plane backup and recovery procedure. Agent volumes, the Helm
+values file and the Secrets it refers to need separate backup planning. The
+[Storage reference](../reference/storage.md) lists what is stored and what the
+control-plane backup includes.
 
 ## Uninstall {#uninstalling}
 

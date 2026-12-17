@@ -21,6 +21,25 @@ To reuse a saved setup, switch **New instance** from **Blank** to **From
 template**. See [Create an agent from a template](templates.md#create-an-agent-from-a-template)
 for the picker, open fields, and **Customise…** option.
 
+## Create from a backup file
+
+On the Agents page, choose **From a backup file** to create an agent from an
+encrypted agent backup. Select the file and enter the passphrase used when it
+was made. **Read backup preview** reads only the start of the file and shows
+the agent name, volumes, credentials and capabilities that can be restored.
+
+Choose a new name. For any credential that cannot be attached automatically,
+select an available replacement or **Leave out**. AgentHive also lists
+capabilities that are not available on this install. **Create from backup**
+uploads the complete file and creates the agent with its restored volumes
+before it starts. Keep the page open until the upload finishes. If the upload
+is cut off, ask an administrator to check the [file upload and ingress
+limits](../admin/install.md#file-uploads), then try again.
+
+This flow creates the agent directly from the backup. It does not open the
+full **New instance** settings dialog; you can edit the agent after it is
+created.
+
 ## The create dialog
 
 ![New instance — Agent step](../images/new-instance.png)

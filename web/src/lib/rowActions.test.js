@@ -9,22 +9,29 @@ setAgentDefinitionsForTests([
   { agentType: "codex", interactive: { terminal: true }, saveConfig: { enabled: true } },
 ]);
 
-const instance = (spec, phase = "Running", extra = {}) => ({ spec, phase, ...extra });
+const instance = (spec, phase = "Running", extra = {}) => ({ spec: { mode: "persistent", ...spec }, phase, ...extra });
 
 test("persistent Running agent: runTask, restartAgent, saveConfig, delete", () => {
   const items = dropdownMenuItems(instance({ agentType: "opencode" }), true, false);
   const labels = items.filter((i) => !i.separator).map((i) => i.label);
-  assert.deepEqual(labels, ["Run task…", "Restart agent", "Save config", "Save as template…", "Delete"]);
+  assert.deepEqual(labels, ["Run task…", "Restart agent", "Back up…", "Save config", "Save as template…", "Delete"]);
   const nonSep = items.filter((i) => !i.separator);
   assert.equal(nonSep[0].disabled, false);
   assert.equal(nonSep[1].disabled, false);
-  assert.equal(nonSep[3].disabled, false);
+  assert.equal(nonSep[2].action, "backup");
+  assert.equal(nonSep[4].disabled, false);
 });
 
 test("task agent: no runTask, no saveConfig", () => {
   const items = dropdownMenuItems({ spec: { agentType: "opencode", mode: "task" }, phase: "Running" }, true, false);
   const labels = items.filter((i) => !i.separator).map((i) => i.label);
   assert.deepEqual(labels, ["Save as template…", "Delete"]);
+});
+
+test("Back up is hidden for read-only and task agents, and offered for stopped agents", () => {
+  assert.equal(dropdownMenuItems(instance({ agentType: "claude" }), false, false).some((item) => item.action === "backup"), false);
+  assert.equal(dropdownMenuItems(instance({ agentType: "claude", stopped: true }, "Stopped"), true, false).some((item) => item.action === "backup"), true);
+  assert.equal(dropdownMenuItems(instance({ agentType: "claude", mode: "task" }), true, false).some((item) => item.action === "backup"), false);
 });
 
 test("stopped agent: runTask and saveConfig disabled with reasons", () => {
@@ -83,6 +90,18 @@ test("agent page menu adds Start/Stop before the row menu with identical remaini
       }
     }
   }
+});
+
+test("held restore offers only Delete", () => {
+  const items = dropdownMenuItems({ spec: { agentType: "opencode", deletionProtection: true }, phase: "Restoring", conditions: [{ type: "Restored", status: "False" }] }, true, true);
+  assert.deepEqual(items.map((item) => item.action), ["delete"]);
+  assert.equal(items[0].disabled, true);
+});
+
+test("NotDeployed task primary action is Start", () => {
+  assert.equal(primaryAction({ spec: { agentType: "opencode", mode: "task" }, phase: "NotDeployed" }), "start");
+  const menu = dropdownMenuItems({ spec: { agentType: "opencode", mode: "task" }, phase: "NotDeployed" }, true, false, { includeStartStop: true });
+  assert.equal(menu[0].label, "Run task again");
 });
 
 test("primaryAction: persistent Running → stop", () => {

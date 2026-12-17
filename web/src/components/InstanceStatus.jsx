@@ -5,8 +5,10 @@ import { PhaseBadge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { api } from "../lib/api";
+import { instanceConditions } from "../lib/instanceActions.js";
 import { cn, formatRelativeTime } from "../lib/utils";
 import { createFailureBanner, createFailureDetail, hintFor, retryFailureText } from "./statusErrors";
+import { BackupProgressCard } from "./BackupProgressCard";
 
 // Negative-polarity conditions: True means something is wrong.
 const NEGATIVE_CONDITIONS = new Set(["HostConflict"]);
@@ -232,7 +234,7 @@ function SectionTitle({ children, right }) {
 }
 
 // Full status view: the agent page's Status tab.
-export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart }) {
+export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart, showBackupProgress }) {
   const [protectionBusy, setProtectionBusy] = useState(false);
   const [protectionError, setProtectionError] = useState("");
   const conditions = instance.conditions || [];
@@ -255,14 +257,15 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-4xl mx-auto px-8 py-6 space-y-6">
-        <section className="rounded-lg border border-border p-4">
+        {showBackupProgress && <BackupProgressCard instance={instance} />}
+        {!instanceConditions(instance).restoreOnHold && <section className="rounded-lg border border-border p-4">
           <label className="flex items-start justify-between gap-4">
             <span><span className="flex items-center gap-2 text-sm font-medium">{instance.spec.deletionProtection && <Lock className="h-3.5 w-3.5" />}Deletion protection</span><span className="mt-1 block text-xs text-muted-foreground">Prevents this agent from being deleted until you turn this off.</span></span>
             <Checkbox aria-label="Deletion protection" className="mt-1" checked={instance.spec.deletionProtection === true} disabled={protectionBusy || !onProtectionChange} onCheckedChange={async (checked) => { setProtectionBusy(true); setProtectionError(""); try { await onProtectionChange(checked === true); } catch (err) { setProtectionError(err.message); } finally { setProtectionBusy(false); } }} />
           </label>
           {protectionError && <p className="mt-2 text-xs text-destructive">{protectionError}</p>}
-        </section>
-        {instance.spec.mode !== "task" && onStopOrStart && (
+        </section>}
+        {onStopOrStart && (instance.phase === "NotDeployed" || instance.spec.mode !== "task") && !instanceConditions(instance).restoreOnHold && instance.phase !== "BackingUp" && (
           <section className="rounded-lg border border-border p-4">
             <div className="flex items-center gap-3">
               {["Stopping", "Starting"].includes(instance.phase) ? (
@@ -270,6 +273,8 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   {instance.phase === "Stopping" ? "Shutting down…" : "Starting…"}
                 </span>
+              ) : instance.phase === "NotDeployed" ? (
+                <Button size="sm" onClick={() => onStopOrStart("start", instance)}>Start</Button>
               ) : instance.spec.stopped ? (
                 <>
                   <Button size="sm" onClick={() => onStopOrStart("start", instance)}>
@@ -291,7 +296,7 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
 
         <section>
           <div className="flex flex-wrap items-center gap-3 status-status-line">
-            <PhaseBadge phase={instance.phase} />
+            <PhaseBadge phase={instanceConditions(instance).restoreOnHold ? "OnHold" : instance.phase} title={[instance.message, instanceConditions(instance).restoreOnHold?.message, stepSummary(instance)].filter(Boolean).join("\n")} />
             <span className="min-w-0 flex-1 text-sm text-muted-foreground break-words">
               {createFailed || createRetrying || banner ? "" : instance.message}
             </span>
@@ -302,6 +307,7 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
               </button>
             </span>
           </div>
+          {instanceConditions(instance).settingsOutOfDate && <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">Settings may be out of date: {instanceConditions(instance).settingsOutOfDate.message || instanceConditions(instance).settingsOutOfDate.reason}</p>}
           {instance.applyError && instance.phase !== "Failed" && (
             <p className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive break-words">
               The last change failed to apply (AgentHive keeps retrying; edit the instance to fix it): {instance.applyError}
@@ -369,6 +375,7 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
           )}
         </section>
 
+        {instanceConditions(instance).restoreOnHold && <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">On hold: {instanceConditions(instance).restoreOnHold.message || instanceConditions(instance).restoreOnHold.reason}</p>}
         {conditions.length > 0 && (
           <section>
             <SectionTitle>Conditions</SectionTitle>

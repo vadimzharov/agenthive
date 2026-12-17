@@ -29,6 +29,19 @@ users Secret and OIDC sessions use the identity provider. Disabling local
 accounts invalidates local sessions and API keys while leaving OIDC access
 available.
 
+## Agent backups {#agent-backups}
+
+An agent backup contains the agent's settings and volume files. Those files
+can hold logins, sessions, and tokens the agent saved. The backup file is
+always encrypted with age using scrypt and the user's passphrase. Credential
+references contain IDs and names only; credential values are not included.
+
+Anyone with the backup file and passphrase can read the agent's saved data.
+Administrators can read any agent's volumes through a backup, so treat backup
+files and passphrases as sensitive. The download uses a one-time link. The
+helper pod transfers volume data using the controls described in
+[Agent backup transfers](security.md#agent-backup-transfers).
+
 ## Control-plane backups {#control-plane-backups}
 
 The `agenthive backup` command can include credential values, local password
@@ -40,13 +53,17 @@ passphrase. Anyone who can read both the archive and its passphrase can
 decrypt those values. Keep the passphrase separately from the backup file and
 limit access to both.
 
-The web API also lets an administrator create a one-time encrypted backup
-link. API keys are refused. The passphrase stays in memory for up to 60 seconds
-and is removed when the link is used or expires. A request to include secret values
-is refused (`400`) when `auth.mode` is `none` or `backup.ui.secretValues` is
-`false`. Set
-`backup.ui.secretValues: false` when administrators must not be able to decrypt
-users' credentials from a web backup; the command-line backup is unaffected.
+The Settings page lets an administrator download a one-time encrypted
+backup. It can include credential values, local password hashes, personal API
+key digests and webhook signing values. API keys cannot create or download a
+backup; a signed-in administrator can. The passphrase stays in memory for up
+to 60 seconds and is removed when the download link is used or expires. A UI
+request to include secret values is refused (`400`) when `auth.mode` is `none`
+or `backup.ui.secretValues` is `false`; the chart value defaults to `true`.
+Set `backup.ui.secretValues: false` when administrators must not be able to
+decrypt users' credentials from a web backup; the command-line backup is
+unaffected. See [Back up and restore](../admin/backup-and-restore.md) for
+recovery steps and what each option contains.
 
 The command runs with Kubernetes permissions from its kubeconfig or service
 account. The optional `backup.serviceAccount.create` chart value creates a

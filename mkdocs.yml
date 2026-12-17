@@ -54,6 +54,7 @@ nav:
       - Sign-in setup: admin/sign-in.md
       - Network isolation: admin/network.md
       - Upgrade, back up and uninstall: admin/upgrade.md
+      - Back up and restore: admin/backup-and-restore.md
       - Users and access: admin/users-and-access.md
       - The Harness page: admin/harness-page.md
       - Images: admin/images.md

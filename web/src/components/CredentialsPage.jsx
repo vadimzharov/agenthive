@@ -12,6 +12,7 @@ import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
+import { credentialNeedsValueBanner } from "../lib/credentialNeeds";
 import {
   filterCredentialsByAccessAndKind,
   readCredentialKindFilter,
@@ -27,7 +28,7 @@ const EMPTY_FILE_FORM = { name: "", fileName: "", contentBase64: "", description
 
 const CREDENTIAL_KIND_FILTERS = [["all", "All"], ["ssh", "SSH"], ["env", "Env"], ["file", "File"], ["registry", "Registry"]];
 
-export function CredentialsPage({ user, authMode }) {
+export function CredentialsPage({ user, authMode, onNavigate }) {
   const [creds, setCreds] = useState([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -178,6 +179,7 @@ export function CredentialsPage({ user, authMode }) {
   }
 
   const filteredCreds = filterCredentialsByAccessAndKind(creds, accessFilter, kindFilter);
+  const needsValueCount = creds.filter((credential) => credential.needsValue && canManage(credential)).length;
 
   function setAccessFilterValue(value) {
     setAccessFilter(value);
@@ -214,6 +216,7 @@ export function CredentialsPage({ user, authMode }) {
           </Button>
         </div>
       </div>
+      {needsValueCount > 0 && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{credentialNeedsValueBanner(needsValueCount)} They were restored from a backup without secret values. Agents that are running keep working with their copies, but they can’t be edited, updated or started until you enter the values.</p>}
       {error && <p role="status" className="text-sm text-destructive mb-3">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-600 mb-3">{notice}</p>}
 
@@ -313,13 +316,14 @@ export function CredentialsPage({ user, authMode }) {
                   {isAdmin && <Td className="text-muted-foreground">{c.usedBySettings?.length ? c.usedBySettings.join(", ") : "—"}</Td>}
                   <Td className="text-right whitespace-nowrap">
                     {/* In use: the API refuses the delete (409), so say why up front. */}
+                    {c.needsValue && <span className="mr-2 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-300">Needs a value</span>}
                     <span title={[...(c.usedBy || []).map((name) => `agent ${name}`), ...(c.usedByTemplates || []).map((name) => `template ${name}`), ...(isAdmin ? c.usedBySettings || [] : [])].length ? `Used by ${[...(c.usedBy || []).map((name) => `agent ${name}`), ...(c.usedByTemplates || []).map((name) => `template ${name}`), ...(isAdmin ? c.usedBySettings || [] : [])].join(", ")}` : undefined}>
                       {isAdmin && authMode !== "none" && (effectiveOwner(c.owner) === "none:" || effectiveOwner(c.owner) === effectiveOwner(user?.subject)) && (
                         <Button variant="secondary" size="sm" className="mr-2" onClick={() => toggleShared(c)}>
                           <Users className="h-3.5 w-3.5" /> {c.shared ? "Unshare" : "Share"}
                         </Button>
                       )}
-                      {canManage(c) && <Button variant="secondary" size="sm" className="mr-2" onClick={() => editCredential(c)}><Pencil className="h-3.5 w-3.5" /> Edit</Button>}
+                      {canManage(c) && <Button variant={c.needsValue ? "default" : "secondary"} size="sm" className="mr-2" onClick={() => editCredential(c)}><Pencil className="h-3.5 w-3.5" /> {c.needsValue ? "Enter value…" : "Edit"}</Button>}
                       {canManage(c) && <Button
                         variant="danger"
                         size="sm"

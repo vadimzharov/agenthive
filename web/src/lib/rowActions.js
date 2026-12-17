@@ -1,10 +1,11 @@
-import { instanceActions } from "./instanceActions.js";
+import { instanceActions, isRestoreOnHold } from "./instanceActions.js";
 import { cachedDefinition } from "./agentDefinitions.js";
 
 // Returns the menu items for the "..." dropdown menu on an instance row.
 // Each item: { label, action, disabled, disabledReason, separatorAfter }
 export function dropdownMenuItems(inst, canEdit, showOwners, opts = {}) {
   const actions = instanceActions(inst);
+  if (isRestoreOnHold(inst)) return [{ label: "Delete", action: "delete", disabled: inst.spec.deletionProtection === true, disabledReason: inst.spec.deletionProtection ? "Turn off deletion protection before deleting this agent" : "", destructive: true }];
   const def = cachedDefinition(inst.spec.agentType);
   const items = [];
 
@@ -13,7 +14,7 @@ export function dropdownMenuItems(inst, canEdit, showOwners, opts = {}) {
   if (opts.includeStartStop && actions.stopStartAction) {
     const start = actions.stopStartAction === "start";
     items.push({
-      label: start ? "Start agent" : "Stop agent",
+      label: start && inst.phase === "NotDeployed" && inst.spec.mode === "task" ? "Run task again" : start ? "Start agent" : "Stop agent",
       action: actions.stopStartAction,
       disabled: !canEdit,
       disabledReason: !canEdit ? "You do not have permission to start or stop this agent" : "",
@@ -38,6 +39,11 @@ export function dropdownMenuItems(inst, canEdit, showOwners, opts = {}) {
       action: "restartAgent",
       disabled: false,
     });
+  }
+
+  // Encrypted agent backup downloads are available for persistent agents.
+  if (canEdit && inst.spec.mode === "persistent" && ["Running", "Stopped"].includes(inst.phase)) {
+    items.push({ label: "Back up…", action: "backup", disabled: false });
   }
 
   // Save config
@@ -81,6 +87,7 @@ export function dropdownMenuItems(inst, canEdit, showOwners, opts = {}) {
 // or null (for task agents that aren't running, or during transitions).
 export function primaryAction(inst) {
   const actions = instanceActions(inst);
+  if (actions.stopStartAction === "start" && inst.phase === "NotDeployed") return "start";
   if (inst.spec.mode === "task") {
     return "viewOutput";
   }

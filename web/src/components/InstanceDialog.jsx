@@ -272,7 +272,7 @@ const EMPTY_FORM = {
   childEgressPresets: [],
 };
 
-export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate }) {
+export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate, onNavigate, onCreateFromBackup }) {
   const editingId = instance && !templateMode ? instance.spec.id : null;
   const editingName = instance && !templateMode ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
@@ -1411,10 +1411,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         }}
       >
         {createView === "template" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From template</button></div><span className="ml-auto"/></div>
+          <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From template</button><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={onCreateFromBackup}>From backup file</button></div><span className="ml-auto"/></div>
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""} credentials={creds} gateways={llmEndpoints} showRequiredErrors={showTemplateRequiredErrors}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} toolboxImages={harnessToolImages} selectedId={selectedTemplate?.id} onSelect={(template) => { setTemplateValues(initialTemplateParameters(template)); setShowTemplateRequiredErrors(false); setSelectedTemplate(template); }}/></>}
-          {error && !error.startsWith("An agent named") && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
+          {error && !error.startsWith("An agent named") && <p role="alert" className="mt-3 text-sm text-destructive">{error}{/credential.*need a value after a restore/i.test(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</p>}
           </div><div className="flex justify-end gap-2 border-t border-border px-5 py-3"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={customiseCurrentTemplate}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
         </form> : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
           <DialogStepper
@@ -1432,7 +1432,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             visitedSteps={[...visitedSteps]}
             templateMode={!!templateMode}
             templateTitle={templateMode?.template ? "Edit template" : "New template"}
-            templateControls={!editingName && !templateMode ? <div className="inline-flex rounded-md border border-border p-0.5"><button type="button" onClick={() => setCreateView("blank")} className={`rounded px-2 py-1 text-xs ${createView === "blank" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>Blank</button><button type="button" onClick={() => setCreateView("template")} className={`rounded px-2 py-1 text-xs ${createView === "template" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>From template</button></div> : null}
+            templateControls={!editingName && !templateMode ? <div className="inline-flex rounded-md border border-border p-0.5"><button type="button" onClick={() => setCreateView("blank")} className={`rounded px-2 py-1 text-xs ${createView === "blank" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>Blank</button><button type="button" onClick={() => setCreateView("template")} className={`rounded px-2 py-1 text-xs ${createView === "template" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>From template</button><button type="button" onClick={onCreateFromBackup} className="rounded px-2 py-1 text-xs text-muted-foreground">From backup file</button></div> : null}
           >
             <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
               <div className="flex min-h-0 flex-col sm:h-[600px] sm:shrink lg:flex-row">
@@ -2292,7 +2292,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           <DialogFooter className="flex-row flex-wrap items-center gap-2 bg-transparent px-4 py-3 sm:px-5">
             {!templateMode && <Button type="button" variant="secondary" onClick={() => setSaveAsOpen(true)}>Save as template…</Button>}
             {error ? (
-              <span role="alert" className="flex basis-full items-start gap-1 text-xs text-red-400 sm:mr-auto sm:basis-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}.</span>
+              <span role="alert" className="flex basis-full items-start gap-1 text-xs text-red-400 sm:mr-auto sm:basis-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}{/credentials need a value after a restore/i.test(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</span>
             ) : footerMessage ? (
               <span className="basis-full text-xs text-muted-foreground sm:mr-auto sm:basis-auto">
                 {blocked && firstStep !== null ? (

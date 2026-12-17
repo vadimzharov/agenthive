@@ -97,10 +97,12 @@ func (st *restoreAPIState) invalidateCache() {
 }
 
 type restoreStatusResponse struct {
-	Upload   *restoreUpload `json:"upload"`
-	Restore  *restore.State `json:"restore"`
-	Applying bool           `json:"applying"`
-	Error    string         `json:"error,omitempty"`
+	Upload       *restoreUpload `json:"upload"`
+	Restore      *restore.State `json:"restore"`
+	Applying     bool           `json:"applying"`
+	Error        string         `json:"error,omitempty"`
+	InstallEmpty bool           `json:"installEmpty"`
+	Found        []string       `json:"found"`
 }
 
 // handleGetRestore returns an upload and the restore state.
@@ -131,11 +133,73 @@ func (s *Server) handleGetRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp.Restore = state
+	cluster, cerr := s.restoreCluster()
+	if cerr == nil {
+		found, ferr := restore.CurrentUserObjects(r.Context(), cluster)
+		if ferr == nil {
+			resp.Found = found
+			resp.InstallEmpty = len(found) == 0
+		}
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleGetCurrentRestore(w http.ResponseWriter, r *http.Request) {
 	s.handleGetRestore(w, r)
+}
+
+// handleRestoreStatus returns a lightweight restore status for every
+// signed-in caller (not just admins). Used by the UI banner to poll
+// whether a restore is active. Only counts and phase, no object names.
+func (s *Server) handleRestoreStatus(w http.ResponseWriter, r *http.Request) {
+	// Accept any authenticated caller; refuse instance-scoped API keys.
+	// The route layer also blocks them (GET /api/restore-status is not in
+	// instanceAllowedPatterns), but the handler checks explicitly in case
+	// it's called directly.
+	id := identityFromContext(r.Context())
+	if id.Via == "api-key" && id.APIKeyScope == "instance" {
+		writeError(w, http.StatusForbidden, errors.New("instance keys can't access this"))
+		return
+	}
+	st := s.restoreAPI()
+	st.mu.Lock()
+	applying := st.applying
+	st.mu.Unlock()
+	state, err := restore.ReadState(r.Context(), s.provisioner.KubernetesClient(), s.agentSettings.Namespace())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if state == nil && !applying {
+		writeJSON(w, http.StatusOK, map[string]any{"active": false})
+		return
+	}
+	written, total := restoreCounts(state)
+	resp := map[string]any{
+		"active":  state != nil && state.Active() || applying,
+		"written": written,
+		"total":   total,
+	}
+	if state != nil {
+		resp["phase"] = state.Phase
+		resp["startedAt"] = state.StartedAt
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func restoreCounts(state *restore.State) (written, total int) {
+	if state == nil || state.Counts == nil {
+		return 0, 0
+	}
+	for _, results := range state.Counts {
+		for res, n := range results {
+			total += n
+			if res == restore.ResultCreated || res == restore.ResultReplaced || res == restore.ResultUnchanged {
+				written += n
+			}
+		}
+	}
+	return written, total
 }
 
 // handleDeleteRestore discards an upload (DELETE /api/restores/{id}) or

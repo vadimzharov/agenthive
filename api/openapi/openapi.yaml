@@ -7712,6 +7712,45 @@ paths:
               schema: {type: string, format: binary}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/backups/options:
+    get:
+      operationId: getBackupOptions
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Check backup options
+      description: >
+        Returns whether secret values can be included in a control-plane backup,
+        and why not if they can't. Used by the UI to decide whether to enable
+        the "Include secret values" checkbox. Admin sign-in required; API keys
+        are refused.
+      tags: [Administration]
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Backup options.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BackupOptions'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/restore-status:
+    get:
+      operationId: getRestoreStatus
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get restore status
+      description: >
+        Lightweight restore status for every signed-in user (not agent keys).
+        Returns whether a restore is active, its phase, and progress counts.
+        Used by the UI banner to poll whether a restore is in progress.
+      tags: [Administration]
+      responses:
+        '200':
+          description: Restore status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RestoreStatusLight'}
+        '403': {$ref: '#/components/responses/Forbidden'}
 
 
 components:
@@ -7790,6 +7829,29 @@ components:
           additionalProperties: true
         applying: {type: boolean, description: An apply is running in this AgentHive process.}
         error: {type: string, description: Why the last apply failed after it started.}
+        installEmpty: {type: boolean, description: Whether the install has no user data that would block a restore.}
+        found:
+          type: array
+          description: 'What makes the install non-empty: `Kind/name` for each user object.'
+          items: {type: string}
+    BackupOptions:
+      type: object
+      required: [secretValues, reason]
+      properties:
+        secretValues: {type: boolean, description: Whether secret values can be included in a backup.}
+        reason:
+          type: string
+          description: 'Why secret values are disabled: empty when allowed, `authModeNone` when auth.mode is none, `turnedOffByChart` when backup.ui.secretValues is false.'
+          enum: ['""', authModeNone, turnedOffByChart]
+    RestoreStatusLight:
+      type: object
+      required: [active]
+      properties:
+        active: {type: boolean, description: 'Whether a restore is active (blocks changes).'}
+        phase: {type: string, description: 'Current restore phase: writing, incomplete, restart, connecting, done.'}
+        startedAt: {type: string, format: date-time, description: When the restore started.}
+        written: {type: integer, description: Number of objects successfully written.}
+        total: {type: integer, description: Total number of objects in the restore.}
     CreateControlPlaneBackupRequest:
       type: object
       required: [passphrase]
@@ -11320,6 +11382,9 @@ components:
           type: string
         shared:
           type: boolean
+        needsValue:
+          type: boolean
+          description: True when a restored credential has no secret value yet.
         envKeys:
           type: array
           items:
@@ -11374,6 +11439,7 @@ components:
         - kind
         - owner
         - shared
+        - needsValue
         - createdAt
         - usedBy
         - usedByTemplates
