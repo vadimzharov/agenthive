@@ -1195,6 +1195,7 @@ func (s *Server) handleDeleteSavedConfig(w http.ResponseWriter, r *http.Request)
 // Delete up front (issue #101). Metadata only, never values.
 type credentialResponse struct {
 	credentials.Credential
+	NeedsValue      bool     `json:"needsValue"`
 	UsedBy          []string `json:"usedBy"`
 	UsedByTemplates []string `json:"usedByTemplates"`
 	UsedBySettings  []string `json:"usedBySettings,omitempty"`
@@ -1310,7 +1311,7 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 		}
 
 		usedByTemplates := append([]string{}, usage.TemplateCredentials[c.ID]...)
-		out = append(out, credentialResponse{Credential: c, UsedBy: usedBy, UsedByTemplates: usedByTemplates, UsedBySettings: usedBySettings})
+		out = append(out, credentialResponse{Credential: c, NeedsValue: c.NeedsValue, UsedBy: usedBy, UsedByTemplates: usedByTemplates, UsedBySettings: usedBySettings})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

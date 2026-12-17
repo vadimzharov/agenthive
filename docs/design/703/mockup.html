@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent backup and restore mockup (#1078)</title>
+<title>Agent backup and restore mockup (#1078, updated for #1107 restore API)</title>
 <style>
 :root{
   --bg:0 0% 5%; --fg:240 5% 96%; --card:240 4% 9%; --border:240 5% 16%;
@@ -297,21 +297,18 @@ const VOLS = [
 ];
 const PASS = "tundra-pellet-civic-anvil-7491";
 
-let S = { screen: new URLSearchParams(location.search).get("s") || "01-agents-menu" };
+let S = { screen: new URLSearchParams(location.search).get("s") || "01-backup-dialog" };
 const SCREENS = [
-  ["01-agents-menu", "Agents: Back up… and Restore from backup… in the row menu"],
-  ["02-backup-options", "Back up: volumes, downtime, passphrase"],
-  ["03-backup-generated", "Back up: generated passphrase"],
-  ["04-backup-running", "Agent page while the backup downloads"],
-  ["05-backup-refused", "Back up refused: a task is running"],
-  ["06-restore-pick", "Roll back: choose the file"],
-  ["07-restore-preview", "Roll back: preview"],
-  ["08-restore-progress", "Roll back: upload and progress"],
-  ["09-restore-errors", "Restore errors"],
-  ["10-new-pick", "New instance → From backup file"],
-  ["11-new-preview", "From backup file: preview"],
-  ["12-not-deployed-start", "Start a Not deployed agent (#985)"],
-  ["13-agent-page-menu", "Agent page: the ⋯ menu with every action (admin)"],
+  ["01-backup-dialog", "Back up dialog: volumes, downtime, passphrase"],
+  ["02-backup-generated", "Back up: generated passphrase"],
+  ["03-backing-up", "Agent page while the backup downloads"],
+  ["04-restore-upload", "Restore (rollback): upload and passphrase"],
+  ["05-restore-preview", "Restore (rollback): preview and confirm"],
+  ["06-restore-progress", "Restore (rollback): upload progress"],
+  ["07-new-pick", "New instance → From backup file: upload"],
+  ["08-new-preview", "New instance → From backup file: preview"],
+  ["09-not-deployed-start", "Not deployed agent: Start choices"],
+  ["10-errors", "Errors: upload cut off, wrong passphrase, refused entry"],
 ];
 function go(p) { Object.assign(S, p); render(); }
 
@@ -351,11 +348,10 @@ const overlay = (inner, top = 90, wide = false) => `<div class="ov2"></div><div 
 
 // ------------------------------------------------------------------ screens
 const V = {};
-V["01-agents-menu"] = () => agentsPage({ menu: true }) + `<div style="height:200px"></div>` + notes([
-  "Two new items in the row's ⋯ menu, next to <b>Save config</b>: <b>Back up…</b> (screen 02) and <b>Restore from backup…</b> (screen 06). The agent page gets the same two in a new ⋯ menu in its header (screen 04).",
-  "Shown to the agent's owner and to admins, for persistent agents only. Task agents (<code>fix-812</code>) don't get them.",
-  "<b>Back up…</b> is disabled while a task runs, while another backup or restore runs for this agent, or while it's starting or stopping, with the reason on hover. A stopped agent can be backed up: it stays stopped.",
-  "Creating an agent from a file is in <b>New instance</b> (screen 10), not here.",
+V["01-backup-dialog"] = () => agentsPage() + overlay(backupDialog(), 40) + `<div style="height:640px"></div>` + notes([
+  "Opened from the agent page's ⋯ menu or the row menu. <b>Back up…</b> is the entry point.",
+  "Each volume can be left out, with what's in it and how much is used. The download uses the browser's own download manager — the page can be left open or closed.",
+  "<b>Stop agent and download</b> is disabled until the passphrase is entered (typed twice, or generated with the confirmation tick).",
 ]);
 
 function backupDialog({ generated = false, refused = false } = {}) {
@@ -373,17 +369,12 @@ function backupDialog({ generated = false, refused = false } = {}) {
   </div>
   <div class="f"><button class="btn">Cancel</button><button class="btn primary" ${generated ? "" : "disabled"}>${ic("down", 13)} Stop agent and download</button></div>`;
 }
-V["02-backup-options"] = () => agentsPage() + overlay(backupDialog(), 40) + `<div style="height:640px"></div>` + notes([
-  "Each volume can be left out, with what's in it and how much is used (measured when the dialog opens). Leaving out the workspace makes a small backup of logins and settings.",
-  "The downtime warning comes before the button, with the size and two example speeds. The button says what happens: <b>Stop agent and download</b>.",
-  "The download is a normal browser download (a one-time link), so the file goes straight to disk and the page can be left.",
-  "The same passphrase rules as the control-plane backup (#985): at least 16 characters, typed twice or generated (screen 03).",
-]);
-V["03-backup-generated"] = () => agentsPage() + overlay(backupDialog({ generated: true }), 40) + `<div style="height:600px"></div>` + notes([
+V["02-backup-generated"] = () => agentsPage() + overlay(backupDialog({ generated: true }), 40) + `<div style="height:600px"></div>` + notes([
   "<b>Generate</b> fills one field with a readable passphrase (words and digits) and shows it in clear, with <b>Copy</b>. The repeat field goes away.",
   "<b>Stop agent and download</b> stays disabled until <b>I've saved this passphrase somewhere safe</b> is ticked. Typed passphrases don't need the tick.",
 ]);
-V["04-backup-running"] = () => agentPage({ phase: '<span class="badge b-amber">Backing up</span>', tabsOff: true, body: `
+
+V["03-backing-up"] = () => agentPage({ phase: '<span class="badge b-amber">Backing up</span>', tabsOff: true, body: `
   <div class="card"><h4>${ic("down")} Backing up</h4>
     <div style="display:flex;font-size:13.5px"><span><b>2.4 GiB</b> of about 6.1 GiB sent</span><span class="muted" style="margin-left:auto">started 6 min ago · about 9 min left</span></div>
     <div class="bar"><i style="width:39%"></i></div>
@@ -396,15 +387,11 @@ V["04-backup-running"] = () => agentPage({ phase: '<span class="badge b-amber">B
     <div style="display:flex;gap:10px;align-items:center;margin-top:12px"><span class="hint" style="margin:0">The file is in your browser's downloads. Closing this page doesn't stop it; cancelling the download in the browser does.</span><button class="btn sm" style="margin-left:auto">${ic("x", 12)} Cancel backup</button></div>
   </div>
   <div class="card"><h4>Status</h4><div class="muted" style="font-size:13px">Pod: stopped for the backup · Volumes: config, data, workspace, code-server data</div></div>` }) + notes([
-  "A new phase, <b>Backing up</b> (amber, like Stopping/Starting), on the agent page, in the Agents table and in the Hive view. The progress card is on the <b>Status</b> tab, and the agent opens on it while a backup runs.",
+  "A new phase, <b>Backing up</b> (amber), on the agent page and in the Agents table. The progress card is on the <b>Status</b> tab.",
   "The terminal, Bash, Files and Browser tabs are disabled with the reason on hover: <i>Backing up: the agent is stopped until the download ends</i>.",
-  "<b>Cancel backup</b> ends the download (the file stays incomplete, and it won't open) and starts the agent again. Anyone who can edit the agent can cancel, so an admin can free a stuck agent.",
-  "The ⋯ menu in the header is new: it has every action of the row menu (screen 13).",
+  "<b>Cancel backup</b> ends the download and starts the agent again.",
 ]);
-V["05-backup-refused"] = () => agentsPage() + overlay(backupDialog({ refused: true }), 40) + `<div style="height:640px"></div>` + notes([
-  "The dialog asks the server before the user fills it in, so a refusal shows up at once, with the reason and what to do. The other reasons:",
-  "<i>A backup or restore is already running for api-dev.</i> · <i>api-dev is starting/stopping; try again when it's done.</i> · <i>Two backups are running already. Try again in a few minutes.</i> (fleet limit of two copies at once).",
-]);
+
 
 function restorePick({ err = false } = {}) {
   return `<div class="h"><h3>Restore api-dev from a backup</h3><p>Replaces this agent's volumes, and optionally its settings, with the ones in a backup file.</p></div>
@@ -416,12 +403,12 @@ function restorePick({ err = false } = {}) {
   </div>
   <div class="f"><button class="btn">Cancel</button><button class="btn primary">Read backup</button></div>`;
 }
-V["06-restore-pick"] = () => agentPage({ phase: '<span class="badge b-run">Running</span>', menu: true, body: `<div class="card"><h4>Status</h4><div class="muted" style="font-size:13px">Running · 1 pod</div></div>` }) + overlay(restorePick(), 120) + `<div style="height:420px"></div>` + notes([
-  "Opened from the row menu (screen 01) or from the agent page's new ⋯ menu (screen 13, shown open behind the dialog).",
-  "<b>Read backup</b> sends only the first 1 MiB of the file with the passphrase (the browser reads a slice of the file). That's enough for the settings and the list of volumes, so the preview (screen 07) comes back within seconds even for a large file.",
-  "A wrong passphrase or another agent's type is caught here, before anything is uploaded (screen 09).",
+V["04-restore-upload"] = () => agentPage({ phase: '<span class="badge b-run">Running</span>', body: `<div class="card"><h4>Status</h4><div class="muted" style="font-size:13px">Running · 1 pod</div></div>` }) + overlay(restorePick(), 120) + `<div style="height:420px"></div>` + notes([
+  "Opened from the agent page's ⋯ menu or the row menu. <b>Restore from backup…</b> opens this dialog.",
+  "<b>Read backup</b> sends only the first 1 MiB of the file with the passphrase. That's enough for the settings and the list of volumes, so the preview (screen 05) comes back within seconds.",
+  "A wrong passphrase is caught here, before anything is uploaded (screen 10).",
 ]);
-V["07-restore-preview"] = () => agentPage({ phase: '<span class="badge b-run">Running</span>', body: "" }) + overlay(`<div class="h"><h3>Restore api-dev from a backup</h3><p>Check what changes, then confirm.</p></div>
+V["05-restore-preview"] = () => agentPage({ phase: '<span class="badge b-run">Running</span>', body: "" }) + overlay(`<div class="h"><h3>Restore api-dev from a backup</h3><p>Check what changes, then confirm.</p></div>
   <div class="b">
     <div class="kv"><span>Backup</span><span><b>api-dev</b> · Claude Code · made 3 days ago (13 Dec 2026, 15:00)</span><span>Made with</span><span>AgentHive v0.9.0</span></div>
     <div class="sec">Volumes</div>
@@ -443,11 +430,11 @@ V["07-restore-preview"] = () => agentPage({ phase: '<span class="badge b-run">Ru
   <div class="f"><button class="btn">Cancel</button><button class="btn">${ic("left", 12)} Back</button><button class="btn primary">${ic("up", 13)} Restore</button></div>`, 30, true) + `<div style="height:720px"></div>` + notes([
   "The volume table says what happens to each volume. A volume that isn't in the file keeps its data.",
   "<b>Also restore the agent's settings</b> is on by default and lists only what differs. Off, only the volumes change.",
-  "A credential that can't be attached any more needs a choice: a replacement the user can attach, or <i>Leave it out</i>. <b>Restore</b> stays disabled until each one has a choice.",
+  "A credential that can't be attached any more needs a choice: a replacement the user can attach, or <b>Leave out</b>. <b>Restore</b> stays disabled until each one has a choice.",
   "If a volume's data is larger than its size, a row says <i>Grown from 20 GiB to 25 GiB</i>; sizes only grow.",
-  "No second passphrase prompt: the browser keeps the one from screen 06 in memory for the upload.",
+  "No second passphrase prompt: the browser keeps the one from screen 04 in memory for the upload.",
 ]);
-V["08-restore-progress"] = () => agentPage({ phase: '<span class="badge b-indigo">Restoring</span>', body: `
+V["06-restore-progress"] = () => agentPage({ phase: '<span class="badge b-indigo">Restoring</span>', body: `
   <div class="card"><h4>${ic("restore")} Restoring from ${FILE}</h4>
     <div style="display:flex;font-size:13.5px"><span><b>3.2 GiB</b> of 6.1 GiB uploaded</span><span class="muted" style="margin-left:auto">about 5 min left</span></div>
     <div class="bar"><i style="width:52%"></i></div>
@@ -460,12 +447,22 @@ V["08-restore-progress"] = () => agentPage({ phase: '<span class="badge b-indigo
     </ul>
     <div class="callout warn" style="margin:12px 0 0">${ic("warn")}<div class="grow"><b>Keep this tab open until the upload is done.</b> Closing it cancels the restore, and api-dev isn't changed.</div><button class="btn sm">${ic("x", 12)} Cancel restore</button></div>
   </div>` }) + notes([
-  "A new phase, <b>Restoring</b> (indigo, like Updating). The tabs stay usable: the agent runs until the switch.",
-  "The upload is a request from this tab, unlike the backup's download, so the page has to stay open. The warning says so, and the browser asks before the tab is closed.",
-  "<b>Cancel restore</b> works until the switch: the new volumes are deleted and the agent isn't touched. After that the steps can't be cancelled.",
-  "Restoring into a new agent (screen 11) shows the same card on the new agent's page, with <i>Install the agent</i> instead of the switch.",
+  "A new phase, <b>Restoring</b> (indigo). The tabs stay usable: the agent runs until the switch.",
+  "The upload is a request from this tab, unlike the backup's download, so the page has to stay open.",
+  "<b>Cancel restore</b> works until the switch: the new volumes are deleted and the agent isn't touched.",
 ]);
-V["09-restore-errors"] = () => agentPage({ phase: '<span class="badge b-run">Running</span>', body: "" }) + overlay(restorePick({ err: true }) , 60) + `<div style="position:relative;z-index:32;margin-top:470px" class="card"><h4>Other messages in the same place</h4><ul class="msgs">
+V["10-errors"] = () => agentPage({ phase: '<span class="badge b-indigo">Restoring</span>', body: `
+  <div class="card"><h4>${ic("restore")} Restoring from ${FILE}</h4>
+    <div class="callout err" style="margin:8px 0 14px">${ic("warn")}<div><b>The file contains an entry that can't be restored:</b> <code>volumes/workspace/../tmp/payload</code> escapes its volume. The file may be crafted or corrupted. The restore stopped (HTTP 400); the new volumes were deleted and api-dev wasn't changed.</div></div>
+    <ul class="steps">
+      <li class="done"><span class="dot">${ic("check", 11)}</span>Create new volumes<span class="r">deleted after failure</span></li>
+      <li class="now"><span class="dot">!</span><b>Upload stopped: refused entry</b><span class="r">HTTP 400</span></li>
+      <li><span class="dot"></span>Switch to the new volumes and restart</li>
+      <li><span class="dot"></span>Apply the settings from the backup</li>
+      <li><span class="dot"></span>Delete the old volumes</li>
+    </ul>
+    <div class="f"><span class="msg">The running agent and its current volumes are unchanged.</span><button class="btn">Close</button></div>
+  </div>` }) + `<div style="position:relative;z-index:32;margin-top:24px" class="card"><h4>Other messages in the same place</h4><ul class="msgs">
   <li><b>This passphrase doesn't open the file.</b> Check it and try again.</li>
   <li><b>The file is incomplete or damaged.</b> It may have been cut off while it downloaded. Use another backup.</li>
   <li><b>This backup is for an opencode agent.</b> api-dev is Claude Code. Create a new agent from it in <b>New instance → From backup file</b>.</li>
@@ -474,7 +471,8 @@ V["09-restore-errors"] = () => agentPage({ phase: '<span class="badge b-run">Run
   <li><b>Not enough room for the new volumes.</b> The restore needs 6.5 GiB more while it runs, and this agent's namespace allows 2 GiB. Ask your admin, or restore into a new agent.</li>
   <li><b>The agent definition "claude-old" isn't on this install.</b> Ask your admin to add it, or the agent can't run.</li>
 </ul></div>` + notes([
-  "Every message says what happened, whether the agent changed (it never does before the switch), and what to do next.",
+  "A refused entry is found while unpacking during the restore upload, after the preview. The upload stops with HTTP 400 and the new volumes are deleted; the existing agent remains untouched.",
+  "Every message says what happened, whether the agent changed, and what to do next.",
   "The proxy case (HTTP 413) gets its own text and a link to the install docs, because a user can't fix it themselves.",
 ]);
 
@@ -485,15 +483,15 @@ function newDialog(body, foot, nameBad = false, name = "") {
     <div class="db"><div class="l full">${body}</div></div>
     <div class="df">${foot}</div></div>`;
 }
-V["10-new-pick"] = () => agentsPage() + newDialog(`<h4>Create an agent from a backup file</h4><p class="lead">The new agent gets the settings and the files of the backed-up one, with a new address, passwords and AgentHive key.</p>
+V["07-new-pick"] = () => agentsPage() + newDialog(`<h4>Create an agent from a backup file</h4><p class="lead">The new agent gets the settings and the files of the backed-up one, with a new address, passwords and AgentHive key.</p>
     <div style="max-width:620px">
       <div class="drop">${ic("up", 20)}<div style="margin-top:6px">Drop a backup file here, or <a>choose a file</a></div><div class="hint">A file ending in <code>.agent.tar.gz.age</code>, made with <b>Back up…</b> on this or another AgentHive.</div></div>
       <div class="field"><label>Passphrase</label><input class="input" type="password" placeholder="The passphrase chosen when the backup was made"></div>
     </div>`, `<span class="msg">Only the start of the file is read until you confirm.</span><button class="btn">Cancel</button><button class="btn primary" disabled>Read backup</button>`) + notes([
-  "A third choice in the New instance header, after <b>Blank</b> and <b>From template</b> (#105's switch). The name field stays in the header and is filled from the backup in screen 11.",
+  "A third choice in the New instance header, after <b>Blank</b> and <b>From template</b>. The name field stays in the header and is filled from the backup in screen 08.",
   "Same first step as a rollback: the file and its passphrase, and only its first 1 MiB is read.",
 ]);
-V["11-new-preview"] = () => agentsPage() + newDialog(`<h4>From ${FILE}</h4><p class="lead">Check the new agent, then create it. The volumes are filled from the file before the agent starts.</p>
+V["08-new-preview"] = () => agentsPage() + newDialog(`<h4>From ${FILE}</h4><p class="lead">Check the new agent, then create it. The volumes are filled from the file before the agent starts.</p>
     <div class="callout err" style="max-width:820px">${ic("warn")}<div><b>You already have an agent named api-dev.</b> Pick another name in the header, for example <a>api-dev-restored</a>.</div></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;max-width:1040px">
       <div>
@@ -508,18 +506,18 @@ V["11-new-preview"] = () => agentsPage() + newDialog(`<h4>From ${FILE}</h4><p cl
       </div>
       <div>
         <div class="sec">Needs your choice</div>
-        <div class="card" style="padding:12px 14px"><div style="font-size:13.5px;margin-bottom:8px"><b>llm-gateway-key</b> <span class="muted">· environment secret · not on this install</span></div><select class="select"><option>Replace with my-llm-key</option></select></div>
+        <div class="card" style="padding:12px 14px"><div style="font-size:13.5px;margin-bottom:8px"><b>llm-gateway-key</b> <span class="muted">· environment secret · not on this install</span></div><select class="select"><option>Replace with my-llm-key</option><option value="">Leave out</option></select></div>
         <div class="card" style="padding:12px 14px"><div style="font-size:13.5px;margin-bottom:8px"><b>github-deploy</b> <span class="muted">· SSH key · found</span></div><div class="hint" style="margin:0">${ic("check", 12)} Attached as in the backup</div></div>
         <div class="sec" style="margin-top:14px">Left out</div>
         <div class="callout">${ic("info")}<div><b>Registry</b> isn't available on this install, so the new agent won't have it. Its images were never in the backup.</div></div>
       </div>
-    </div>`, `<span class="msg">Uploads 6.1 GiB. Keep this tab open until it's done.</span><button class="btn">Cancel</button><button class="btn">${ic("edit", 12)} Edit settings…</button><button class="btn primary" disabled>${ic("up", 13)} Create from backup</button>`, true, "api-dev") + notes([
-  "The name precheck runs here, before the upload starts (the AGENTS.md rule for fast, knowable failures). <b>Create from backup</b> is disabled until the name is free and every credential has a choice.",
-  "Credentials are matched by ID on the same install and need a choice on another one. Only credentials the user can attach are offered.",
-  "<b>Edit settings…</b> opens the full dialog filled from the backup, like <b>Customise…</b> for templates (#105 screen 11), and creates from there.",
+    </div>`, `<span class="msg">Uploads 6.1 GiB. Keep this tab open until it's done.</span><button class="btn">Cancel</button><button class="btn primary" disabled>${ic("up", 13)} Create from backup</button>`, true, "api-dev") + notes([
+  "The name precheck runs here, before the upload starts. <b>Create from backup</b> is disabled until the name is free and every credential has a choice.",
+  "Credentials are matched by ID on the same install and need a choice on another one. Only credentials the user can attach are offered. <b>Leave out</b> is available for each credential.",
+  "This is a simplified dialog: the API creates the agent from the file directly, without the full create dialog. See README for the deviation and open question.",
   "The user becomes the owner. Parent and webhook links from the original agent aren't kept.",
 ]);
-V["12-not-deployed-start"] = () => agentsPage({ nd: true }) + overlay(`<div class="h"><h3>Start old-api</h3><p>old-api was restored from an AgentHive backup. Its volumes weren't in that backup.</p></div>
+V["09-not-deployed-start"] = () => agentsPage({ nd: true }) + overlay(`<div class="h"><h3>Start old-api</h3><p>old-api was restored from an AgentHive backup. Its volumes weren't in that backup.</p></div>
   <div class="b">
     <div class="radio"><span class="rd"></span><div><b>Start with empty volumes</b><p>The repositories are cloned again. Sign-ins, sessions and work in progress are gone.</p></div></div>
     <div class="radio on"><span class="rd"></span><div><b>Fill the volumes from a backup file</b><p>A file made with <b>Back up…</b> for this agent. Its settings are shown but not applied, unless you choose to.</p></div></div>
@@ -528,24 +526,16 @@ V["12-not-deployed-start"] = () => agentsPage({ nd: true }) + overlay(`<div clas
   </div>
   <div class="f"><button class="btn">Cancel</button><button class="btn primary">Read backup</button></div>`, 70) + `<div style="height:420px"></div>` + notes([
   "For agents restored by the control-plane restore (#985) without their namespace: the <b>Not deployed</b> phase and its <b>Start</b> come from #996; this dialog adds the second choice.",
-  "<b>Read backup</b> leads to the same preview as a rollback (screen 07), with the volume table and <b>Also restore the agent's settings</b> off by default: the record from the control-plane backup is newer than most agent backups.",
+  "<b>Read backup</b> leads to the same preview as a rollback (screen 05), with the volume table and <b>Also restore the agent's settings</b> off by default: the record from the control-plane backup is newer than most agent backups.",
   "The owner or an admin can do it, as with <b>Start</b>.",
 ]);
 
-V["13-agent-page-menu"] = () => agentPage({ phase: '<span class="badge b-run">Running</span>', menu: "full", body: `<div class="card"><h4>Status</h4><div class="muted" style="font-size:13px">Running · 1 pod</div></div><div style="height:260px"></div>` }) + notes([
-  "Decided (2026-12-16): the agent page gets a ⋯ menu in its header with <b>every action of the row menu</b>, not only the backup ones. Today the agent page has no menu: Stop and Delete are only on the Status tab, and Run task…, Save config, Save as template… and Change owner only in the Agents table.",
-  "Both menus come from one list (<code>dropdownMenuItems</code> in <code>web/src/lib/rowActions.js</code>), so the two can't drift: same items, same order, same disabled reasons, and a new action lands in both.",
-  "The order: <b>Stop agent</b> (or <b>Start agent</b>), Run task…, Restart agent, Save config, Back up…, Restore from backup…, Save as template…, Change owner (admins only), then Delete after a separator. Items that don't apply are left out as in the row menu: no Run task… or backups for task agents, no Restart agent for agents without a web process.",
-  "The header buttons stay as they are (<b>Start agent</b> when stopped, <b>Edit</b>, <b>Restart agent</b>, update badges). The menu repeats Start/Stop and Restart so that it's complete on its own.",
-  "The Status tab keeps its Stop, Delete and deletion-protection controls.",
-  "This menu doesn't depend on backups: it can ship before #1078, with the two backup items added when they exist.",
-]);
 
 // ------------------------------------------------------------------ render
 function render() {
   document.getElementById("screenSel").innerHTML = SCREENS.map(([k, l]) => `<option value="${k}" ${k === S.screen ? "selected" : ""}>${k.slice(0, 2)} · ${l}</option>`).join("");
   renderSide("agents");
-  document.getElementById("main").innerHTML = (V[S.screen] || V["01-agents-menu"])();
+  document.getElementById("main").innerHTML = (V[S.screen] || V["01-backup-dialog"])();
   try { history.replaceState(null, "", "?s=" + S.screen); } catch (e) { /* sandboxed viewers */ }
 }
 render();

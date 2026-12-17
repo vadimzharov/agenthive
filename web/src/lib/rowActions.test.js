@@ -85,6 +85,18 @@ test("agent page menu adds Start/Stop before the row menu with identical remaini
   }
 });
 
+test("held restore offers only Delete", () => {
+  const items = dropdownMenuItems({ spec: { agentType: "opencode", deletionProtection: true }, phase: "Restoring", conditions: [{ type: "Restored", status: "False" }] }, true, true);
+  assert.deepEqual(items.map((item) => item.action), ["delete"]);
+  assert.equal(items[0].disabled, true);
+});
+
+test("NotDeployed task primary action is Start", () => {
+  assert.equal(primaryAction({ spec: { agentType: "opencode", mode: "task" }, phase: "NotDeployed" }), "start");
+  const menu = dropdownMenuItems({ spec: { agentType: "opencode", mode: "task" }, phase: "NotDeployed" }, true, false, { includeStartStop: true });
+  assert.equal(menu[0].label, "Run task again");
+});
+
 test("primaryAction: persistent Running → stop", () => {
   assert.equal(primaryAction(instance({ agentType: "opencode" })), "stop");
 });

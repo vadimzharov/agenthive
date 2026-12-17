@@ -33,6 +33,24 @@ type fakeBackupOps struct {
 	hangRole string
 	tarRC    string // what `cat /transfer-state/tar-rc` prints; "0" when empty
 	onExec   func(command []string)
+	// stdinRuns records execStdin calls: the command and what it read.
+	stdinRuns []stdinRun
+}
+
+type stdinRun struct {
+	command []string
+	input   []byte
+}
+
+func (f *fakeBackupOps) execStdin(_ context.Context, _, _ string, command []string, stdin io.Reader) error {
+	raw, err := io.ReadAll(stdin)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stdinRuns = append(f.stdinRuns, stdinRun{command: command, input: raw})
+	return nil
 }
 
 func (f *fakeBackupOps) stop(context.Context, string) error {

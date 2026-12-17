@@ -134,6 +134,8 @@ type backupOps interface {
 	start(ctx context.Context, id string) error
 	waitPodRunning(ctx context.Context, namespace, pod string) error
 	exec(ctx context.Context, namespace, pod string, command []string) (io.ReadCloser, error)
+	// execStdin runs command with stdin, for unpacking a restore.
+	execStdin(ctx context.Context, namespace, pod string, command []string, stdin io.Reader) error
 }
 
 type provisionerBackupOps struct{ p *Provisioner }
@@ -160,6 +162,10 @@ func (o provisionerBackupOps) waitPodRunning(ctx context.Context, namespace, pod
 
 func (o provisionerBackupOps) exec(ctx context.Context, namespace, pod string, command []string) (io.ReadCloser, error) {
 	return o.p.execPipedStdout(ctx, namespace, pod, backupContainer, command)
+}
+
+func (o provisionerBackupOps) execStdin(ctx context.Context, namespace, pod string, command []string, stdin io.Reader) error {
+	return o.p.execWithStdin(ctx, namespace, pod, backupContainer, command, stdin)
 }
 
 // backupRuns tracks the streams of this process.
@@ -700,9 +706,11 @@ func (p *Provisioner) SweepBackups(ctx context.Context, startup bool) {
 	}
 }
 
-// RunBackupSweeper sweeps lost backups at startup and then every minute.
+// RunBackupSweeper sweeps lost backups and restores at startup, and lost
+// backups every minute.
 func (p *Provisioner) RunBackupSweeper(ctx context.Context) {
 	p.SweepBackups(ctx, true)
+	p.SweepBackupFills(ctx)
 	ticker := time.NewTicker(backupRenewEvery)
 	defer ticker.Stop()
 	for {

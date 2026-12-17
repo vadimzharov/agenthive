@@ -51,6 +51,7 @@ type Server struct {
 	backupTokens             *backupTokenStore
 	controlPlaneBackupTokens *controlPlaneBackupTokenStore
 	backupTransfers          *backupTransferStore
+	restoreTransfers         *restoreTransferStore
 	restoreOnce              sync.Once
 	restores                 *restoreAPIState
 	webDir                   string
@@ -142,6 +143,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		backupTokens:             newBackupTokenStore(),
 		controlPlaneBackupTokens: newControlPlaneBackupTokenStore(),
 		backupTransfers:          newBackupTransferStore(),
+		restoreTransfers:         newRestoreTransferStore(),
 		provisioner:              p,
 		creds:                    creds,
 		agentSettings:            agentSettings,
@@ -349,7 +351,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) InternalTLSHandler() http.Handler {
 	return withLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/internal/transfers/") {
-			s.handleBackupTransfer(w, r)
+			s.handleTransfer(w, r)
 			return
 		}
 		s.mux.ServeHTTP(w, r)
@@ -502,11 +504,17 @@ func (s *Server) routes() {
 	s.routeSensitive("GET /api/restores/{id}", admin, s.handleGetRestore)
 	s.routeSensitive("GET /api/restores/current", admin, s.handleGetCurrentRestore)
 	s.routeSensitive("DELETE /api/restores/{id}", admin, s.handleDeleteRestore)
+	// Restore status for every signed-in user (banner on every page).
+	s.route("GET /api/restore-status", user, s.handleRestoreStatus)
 	s.routeSensitive("POST /api/instances/{id}/backups", owner, s.handleCreateBackup)
 	s.routeSensitive("GET /api/instance-backups/{token}", user, s.handleDownloadBackup)
+	// Agent restores (#1077): the passphrase is in the request body only.
+	s.routeSensitive("POST /api/instance-restores/preview", user, s.handlePreviewAgentRestore, true)
+	s.routeSensitive("POST /api/instances/restore", user, s.handleRestoreNewAgent, true)
 	// Control-plane backups (#995): the capability ID is redacted from logs.
 	s.routeSensitive("POST /api/backups", admin, s.handleCreateControlPlaneBackup)
 	s.routeSensitive("GET /api/backups/{id}/download", admin, s.handleDownloadControlPlaneBackup)
+	s.route("GET /api/backups/options", admin, s.handleBackupOptions)
 	// Admin-only: transfer ownership of an instance to another user.
 	s.route("PUT /api/instances/{id}/owner", admin, s.handleTransferOwner)
 	// Admin-only: every owner subject with what it owns, and moving all

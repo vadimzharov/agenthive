@@ -22,8 +22,12 @@ Credentials you create once and attach to many agents:
 Credential contents are never shown again after you save them. The page
 shows only metadata: names, descriptions, and environment keys for environment
 credentials, and file name, size, and optional environment variable for file
-credentials. Descriptions are available for every kind; write one that agents
-using the AgentHive access capability and people can recognize, such as
+credentials. A restored credential whose value was not included in the backup
+is marked **Needs a value**. Choose **Enter value…** and provide the missing
+value before using it. If editing an agent is refused because an attached
+credential needs a value, use the link in the dialog to open this page.
+Descriptions are available for every kind; write one that agents using the
+AgentHive access capability and people can recognize, such as
 `GitHub token for worker agents: push branches, open PRs`. Descriptions can be
 up to 500 characters.
 

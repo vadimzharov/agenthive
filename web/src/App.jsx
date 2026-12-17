@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { loadAgentDefinitions } from "./lib/agentDefinitions.js";
 import { Sidebar, MobileDrawer, MobileHeader } from "./components/Sidebar";
+import { RestoreBanner } from "./components/BackupRestore";
+import { RestoreWaiting } from "./components/RestoreWaiting";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
 import { SettingsPage } from "./components/SettingsPage";
@@ -145,6 +147,7 @@ export default function App() {
       setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
       setPermissionError("");
       setSessionExpired(false);
+      sessionStorage.removeItem("restoreWaiting");
       // Refresh instances after login so the agent-ID check has data (issue #252).
       refreshInstancesRef.current?.();
       // Navigate to the saved destination or /agents, replacing /login in history (issue #729).
@@ -389,6 +392,7 @@ export default function App() {
         onBack={() => navigate({ type: "agents" })}
         onRefresh={refreshInstances}
         onOpenAgent={(child) => navigate({ type: "agent", id: child.spec.id })}
+        onNavigate={navigate}
         user={user}
         authMode={authMode}
         onTransferOwner={handleTransferOwner}
@@ -399,7 +403,7 @@ export default function App() {
   } else if (activeView.type === "network") {
     page = <NetworkPage />;
   } else if (activeView.type === "credentials") {
-    page = <CredentialsPage user={user} authMode={authMode} />;
+    page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} onCreate={handleCreate} />;
   } else if (activeView.type === "webhooks") {
@@ -447,6 +451,7 @@ export default function App() {
         onOpenStatus={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "status" })}
         onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: inst.spec.mode === "task" ? "output" : "terminal" })}
         onOpenAgentTab={(inst, tab) => navigate({ type: "agent", id: inst.spec.id, tab })}
+        onNavigate={navigate}
         showOwners={showOwners}
         onTransferOwner={handleTransferOwner}
         user={user}
@@ -460,6 +465,14 @@ export default function App() {
   // max-width column, no page padding) -- a real terminal panel should
   // fill the space it's given, same reasoning a code editor panel would.
   const isFullBleed = activeView.type === "agent" || activeView.type === "saved-config-files";
+
+  // Restore waiting screen: shown after a restore apply starts and the
+  // session becomes invalid. Polls /api/version until AgentHive is back,
+  // then redirects to sign-in.
+  const restoreWaiting = sessionStorage.getItem("restoreWaiting") === "1";
+  if (restoreWaiting) {
+    return <RestoreWaiting />;
+  }
 
   // Login view (or an unauthenticated session): no sidebar, full-width
   // centered form or prompt.
@@ -499,6 +512,7 @@ export default function App() {
         onToggleCollapsed={toggleSidebar}
       />
        <main className="flex-1 overflow-y-auto min-w-0 mobile-main">
+        <RestoreBanner />
         {isFullBleed ? page : <div className="px-8 py-8 mobile-page-content">{page}</div>}
       </main>
     </div>

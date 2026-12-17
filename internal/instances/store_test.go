@@ -156,7 +156,7 @@ func TestCRConversionRoundTrip(t *testing.T) {
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i).Name
 		switch f {
-		case "TaskOutput", "RepoURL", "RepoRef", "ReconcileError", "Deleting", "Backup", "Restored", "RequestID", "ObservedRequest", "ReplacedStuckPods", "OpencodeTerminalEnabled", "OpencodeTerminalHost",
+		case "TaskOutput", "RepoURL", "RepoRef", "ReconcileError", "Deleting", "Backup", "BackupFill", "Restored", "RequestID", "ObservedRequest", "ReplacedStuckPods", "OpencodeTerminalEnabled", "OpencodeTerminalHost",
 			"WorkloadPhase", "WorkloadMessage", "Steps", "StepsRequest", "Conditions", "HostConflicts", "UpdatedBy", "RenderedWithCR", "BuildkitCertExpiresCR", "BuildkitIsolationCR", "ObservedTaskRun", "CapabilitiesStatus", "Stopped":
 			continue
 		}

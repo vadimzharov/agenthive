@@ -202,12 +202,17 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 				// Octet-stream cannot be sent by a cross-site HTML form without CORS preflight.
 				valid := strings.HasPrefix(ct, "application/json")
 				if isRaw {
-					valid = strings.EqualFold(strings.TrimSpace(strings.Split(ct, ";")[0]), "application/octet-stream")
+					media := strings.TrimSpace(strings.Split(ct, ";")[0])
+					// Multipart needs a header no HTML form can send: agents'
+					// pages are on the same site as AgentHive, and a form from
+					// one would carry the SameSite=Lax session cookie.
+					valid = strings.EqualFold(media, "application/octet-stream") ||
+						strings.EqualFold(media, "multipart/form-data") && r.Header.Get(uploadHeader) == "1"
 				}
 				if !valid {
 					msg := "Content-Type must be application/json for mutating requests"
 					if isRaw {
-						msg = "Content-Type must be application/octet-stream for this upload route"
+						msg = "Content-Type must be application/octet-stream for this upload route, or multipart/form-data with the header " + uploadHeader + ": 1"
 					}
 					writeError(w, http.StatusUnsupportedMediaType, errors.New(msg))
 					if s.auditLogger != nil {
@@ -650,7 +655,7 @@ type subjectRoleResolver interface {
 
 func restoreExemptPattern(pattern string) bool {
 	switch pattern {
-	case "POST /api/auth/login", "POST /api/auth/logout", "POST /api/restores", "POST /api/restores/{id}/preview", "POST /api/restores/{id}/apply", "GET /api/restores/{id}", "GET /api/restores/current", "DELETE /api/restores/{id}":
+	case "POST /api/auth/login", "POST /api/auth/logout", "POST /api/restores", "POST /api/restores/{id}/preview", "POST /api/restores/{id}/apply", "GET /api/restores/{id}", "GET /api/restores/current", "DELETE /api/restores/{id}", "GET /api/restore-status":
 		return true
 	default:
 		return false

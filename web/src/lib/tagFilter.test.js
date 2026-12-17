@@ -9,6 +9,16 @@ const agent = (id, { parentId, tags = [], systemTags = [], phase = "Running", na
   phase,
 });
 
+test("Not deployed filter narrows alongside tags, query, and Running", () => {
+  const agents = [
+    agent("not-deployed", { phase: "NotDeployed", tags: ["team:one"], name: "Payments" }),
+    agent("running", { phase: "Running", tags: ["team:one"], name: "Payments" }),
+    agent("other-team", { phase: "NotDeployed", tags: ["team:two"], name: "Payments" }),
+  ];
+  assert.deepEqual(filterAgents(agents, { tags: ["team:one"], query: "pay", notDeployedOnly: true }).map((item) => item.spec.id), ["not-deployed"]);
+  assert.deepEqual(filterAgents(agents, { notDeployedOnly: true, runningOnly: true }), []);
+});
+
 test("filters AND across tag groups while query and Running narrow results", () => {
   const agents = [
     agent("one", { tags: ["team:one", "cap:browser"], name: "Payments API" }),

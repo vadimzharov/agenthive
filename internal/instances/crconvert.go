@@ -203,6 +203,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		DeletionProtection:          cr.Annotations[deletionProtectionAnnotation] == "true",
 		Backup:                      parseBackupState(cr.Annotations[backupAnnotation]),
 		Restored:                    cr.Annotations[backup.HoldAnnotation],
+		BackupFill:                  cr.Annotations[backupFillAnnotation],
 		Name:                        s.Name,
 		ID:                          s.ID,
 		Namespace:                   s.Namespace,

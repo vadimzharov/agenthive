@@ -21,31 +21,56 @@ hardcoded, and the user is `alice`, an owner who isn't an admin.
 
 | Screens | What they show |
 |---|---|
-| 01 | Agents table: **Back up…** and **Restore from backup…** in the row's ⋯ menu, for persistent agents |
-| 02–03 | **Back up** dialog: the volumes with their usage, the downtime warning with the size and example speeds, the passphrase typed twice or generated, **Stop agent and download** |
-| 04 | Agent page while the file downloads: the **Backing up** phase, disabled pod tabs, progress on the **Status** tab, **Cancel backup**, and a new ⋯ menu in the header |
-| 05 | Back up refused while a task runs, with the reason and what to do |
-| 06–08 | Roll back: choose the file and passphrase, a preview (what happens to each volume, **Also restore the agent's settings** with the differences, a credential to replace), then upload progress with the **Restoring** phase |
-| 09 | Restore errors: the proxy refusing a large upload, and the other messages |
-| 10–11 | **New instance → From backup file**: the file and passphrase, then a preview with the name precheck, credentials to replace and capabilities left out, **Edit settings…** and **Create from backup** |
-| 12 | **Start** on a **Not deployed** agent: empty volumes, or fill them from a backup file |
-| 13 | Agent page: the new ⋯ menu in the header, with every action of the row menu (admin view) |
+| 01–02 | **Back up** dialog: the volumes with their usage, the downtime warning with the size and example speeds, the passphrase typed twice or generated, **Stop agent and download** |
+| 03 | Agent page while the file downloads: the **Backing up** phase, disabled pod tabs, progress on the **Status** tab, **Cancel backup** |
+| 04–06 | Roll back: choose the file and passphrase, a preview (what happens to each volume, **Also restore the agent's settings** with the differences, a credential to replace), then upload progress with the **Restoring** phase |
+| 07–08 | **New instance → From backup file**: the file and passphrase, then a simplified preview with the name precheck, credentials to replace and capabilities left out, **Create from backup** |
+| 09 | **Start** on a **Not deployed** agent: empty volumes, or fill them from a backup file |
+| 10 | Errors: the proxy refusing a large upload, wrong passphrase, damaged file, refused entry, and other messages |
 
 ## Decided
 
-- **Agent page menu** (2026-12-16): the agent page gets a ⋯ menu in its
-  header with every action of the row menu, built from the same list
-  (`dropdownMenuItems` in `web/src/lib/rowActions.js`), so the two menus stay
-  the same (screen 13). It doesn't depend on backups and can ship first.
-- **Generated passphrase** (2026-12-16): words and digits, shown in clear
-  with **Copy**, and **Stop agent and download** stays disabled until **I've
-  saved this passphrase somewhere safe** is ticked (screen 03). A typed
-  passphrase doesn't need the tick.
-- **Settings on a rollback** (2026-12-16): **Also restore the agent's
-  settings** is on by default (screen 07). For a **Not deployed** agent it's
-  off (screen 12).
-- **New instance entry** (2026-12-16): **From backup file** is a third button
-  in the New instance header switch, next to **Blank** and **From template**
-  (screen 10).
+1. **New instance from backup: simplified dialog, not the full create dialog.**
+   The design note (`agent-backup.md`) says "the create dialog with the
+   settings filled in". This mockup shows a **simplified** two-step flow
+   (upload + preview, then confirm) without an **Edit settings…** button.
+   The API (`POST /api/instances/restore`) creates the agent directly from
+   the file — it doesn't go through the normal create endpoint. The
+   preview only lets the user choose a name and credential replacements.
+   **Decision:** keep the simplified flow. There is no **Edit settings…**
+   button and no two-phase API. The user can edit the agent after creation.
 
-No open questions remain.
+2. **Generated passphrase: confirmation checkbox.**
+   When the user clicks **Generate**, a checkbox **I've saved this
+   passphrase somewhere safe** must be ticked before the button enables.
+   Typed passphrases don't need the tick (they're typed twice).
+   **Decision:** as drawn. This matches the control-plane backup
+   (#985 screen 03).
+
+3. **Also restore the agent's settings: default on for rollback, off for Not deployed.**
+   On a rollback (screen 05), **Also restore the agent's settings** is on
+   by default — the user is restoring to a known point. On a **Not
+   deployed** agent (screen 09), it's off — the control-plane backup's
+   record is newer than most agent backups.
+   **Decision:** as drawn.
+
+4. **Credential replacement: Leave out option.**
+   Each credential that can't be attached offers a dropdown with
+   replacements and a **Leave out** option (screen 08). The restore
+   button stays disabled until every credential has a choice.
+   **Decision:** as drawn.
+
+5. **Backup download: browser download manager, not fetch.**
+   The backup uses a one-time link that the browser's download manager
+   handles. The page can be left or closed. This is different from the
+   restore upload, which requires the tab to stay open.
+   **Decision:** as drawn. The design note says so, and it avoids
+   holding a large file in memory.
+
+6. **Refused entries: shown during restore.**
+   The preview reads only the first MiB, so it cannot inspect volume
+   entries. A crafted file entry (e.g., one that escapes its volume with
+   `..`) is refused during the restore upload (screen 10). The upload
+   stops with HTTP 400, and the new agent or rollback volumes are deleted;
+   the existing agent is untouched. The error names the entry and says
+   the file may be crafted or corrupted (PR #1107).

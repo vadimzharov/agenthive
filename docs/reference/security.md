@@ -869,6 +869,27 @@ The helper pod mounts the agent's volumes read-only and checks AgentHive's
 certificate against the CA in its namespace. A NetworkPolicy lets it reach
 only AgentHive's pods on `8443`, and DNS, for the time of the backup.
 
+A restore from an agent backup file works the other way round. The helper
+pod fetches each volume with `GET /internal/transfers/{id}/volumes/{role}`,
+under the same rules: the in-cluster HTTPS port only, a new 256-bit token in
+a Secret mounted as a file, and each volume served once. The token stops
+working when the restore ends or falls back to the Kubernetes API.
+AgentHive checks every entry of the file before it sends the entry to the
+pod:
+
+- names are relative and inside their volume;
+- entries are only files, directories, and symbolic and hard links;
+- hard links stay inside their volume;
+- no entry is written through a symbolic link of the file.
+
+Each volume is unpacked by its own `tar -x`, run as UID 1000, in its own
+directory. A crafted file can only write into the volumes of the new agent,
+which its owner can already do from that agent's terminal. The upload routes
+take `multipart/form-data` only with the header `X-AgentHive-Upload: 1`.
+An HTML form can't send that header, so a page on the same site as
+AgentHive, such as an agent's own page, can't make a signed-in browser send
+a restore.
+
 ### Optional cert-manager source
 
 The chart can create a cert-manager `Certificate` from an existing `Issuer`
