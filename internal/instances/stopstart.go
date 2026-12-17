@@ -31,6 +31,12 @@ func (p *Provisioner) Stop(ctx context.Context, id string) (*Instance, error) {
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
+	if spec.onHold() {
+		return nil, ErrRestoreHold
+	}
+	if spec.notDeployed() {
+		return nil, ErrNotDeployed
+	}
 	if spec.Mode == "task" {
 		return nil, ErrStopTaskMode
 	}
@@ -72,6 +78,13 @@ func (p *Provisioner) Start(ctx context.Context, id string) (*Instance, error) {
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
+	if spec.onHold() {
+		return nil, ErrRestoreHold
+	}
+	if spec.notDeployed() {
+		// The normal create, for persistent and task agents alike (#994).
+		return p.startNotDeployed(ctx, *spec)
+	}
 	if spec.Mode == "task" {
 		return nil, ErrStopTaskMode
 	}
@@ -80,6 +93,9 @@ func (p *Provisioner) Start(ctx context.Context, id string) (*Instance, error) {
 	}
 	if !spec.Stopped {
 		return nil, ErrAlreadyRunning
+	}
+	if err := p.checkRestoredChange(ctx, *spec); err != nil {
+		return nil, err
 	}
 
 	// Persist stopped=false.

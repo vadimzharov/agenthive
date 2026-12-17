@@ -644,6 +644,33 @@ the volumes are in the file, which is why it's always encrypted.
 | `409` | A task is running on the agent, another backup of it is running, or a change to it is still being applied. |
 | `429` | Two backups are already running across the fleet. Try again when one has finished. |
 
+## Agents restored from a backup
+
+An agent restored from a control-plane backup has one of two phases until
+it's back to normal:
+
+- `Restoring`: the agent's record is back, and AgentHive hasn't connected it
+  to the agent in its namespace yet. That happens after AgentHive restarts.
+  It doesn't re-render or restart the agent. While an agent is `Restoring`,
+  every change to it returns `409`. Its `message` says why it waits when
+  its namespace belongs to another agent.
+- `NotDeployed`: its namespace was gone when it was restored, so it has a
+  record and a name and nothing in the cluster. `POST
+  /api/instances/{id}/start` creates it again as a new agent would be
+  created, with empty volumes, the repositories cloned again and new
+  passwords. A task agent runs its task again. `PUT /api/instances/{id}`
+  saves settings without applying them. `DELETE` removes the record only.
+  Stop, restart and update return `409`.
+
+A connected agent that was changed after the backup was made has the
+condition `SettingsMayBeOutOfDate`: the next edit applies the restored
+settings, so check them first.
+
+A restore without secret values brings credentials back without their
+values. Until an admin gives such a credential a value again, changes that
+copy credentials into an agent that uses it return `409` and name the
+credential: an edit, an update, a start and a task rerun.
+
 ## Restart the agent process (opencode only)
 
 `POST /api/instances/{id}/restart-process` restarts only the opencode web

@@ -32,6 +32,10 @@ import (
 // keeps current by watching the StatefulSet / task Job (issue #141), and
 // from the cluster directly only until it has observed the instance once.
 func computeStatus(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (Phase, string) {
+	if spec.restoreHeld() && !spec.Deleting {
+		// No workload of its own to look at (#994).
+		return phaseFor(spec, "", "")
+	}
 	if spec.WorkloadPhase != "" || spec.Provisioning || spec.Deleting {
 		phase, msg := phaseFor(spec, Phase(spec.WorkloadPhase), spec.WorkloadMessage)
 		// While provisioning, show the clone hook's live progress if it exists.
@@ -49,7 +53,7 @@ func computeStatus(ctx context.Context, client kubernetes.Interface, spec Stored
 // computeAgentReady reports whether the agent's own pod can serve interactive
 // tabs. Capability workloads intentionally do not affect this value.
 func computeAgentReady(ctx context.Context, client kubernetes.Interface, spec StoredSpec) bool {
-	if client == nil || spec.Stopped || spec.Deleting {
+	if client == nil || spec.Stopped || spec.Deleting || spec.restoreHeld() {
 		return false
 	}
 	if spec.Mode == "task" {
@@ -99,6 +103,15 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 			return PhaseDeleting, "being deleted -- the last teardown attempt failed (retrying): " + spec.ReconcileError
 		}
 		return PhaseDeleting, "being deleted"
+	case spec.notDeployed():
+		return PhaseNotDeployed, notDeployedMessage
+	case spec.onHold():
+		for _, c := range spec.Conditions {
+			if c.Type == restoredCondition && c.Status == metav1.ConditionFalse {
+				return PhaseRestoring, "restored from a backup; not connected: " + c.Message
+			}
+		}
+		return PhaseRestoring, "restored from a backup; waiting to be connected"
 	case spec.Backup != nil:
 		return PhaseBackingUp, spec.Backup.Message()
 	case spec.Provisioning && spec.ReconcileError != "":

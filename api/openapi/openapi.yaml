@@ -9378,8 +9378,13 @@ components:
           type: string
           enum:
             [Provisioning, Running, Degraded, Deleting, Updating,
-             Stopping, Stopped, Starting, BackingUp, Unknown, Succeeded, Failed]
-          description: Coarse lifecycle state.
+             Stopping, Stopped, Starting, BackingUp, Restoring, NotDeployed,
+             Unknown, Succeeded, Failed]
+          description: >-
+            Coarse lifecycle state. `Restoring`: restored from a backup and
+            not connected to the agent in its namespace yet. `NotDeployed`:
+            restored from a backup without its namespace; start it to create
+            it again, with empty volumes.
         agentReady:
           type: boolean
           description: Whether the agent's own pod is ready for interactive tabs, independent of capability workload health.

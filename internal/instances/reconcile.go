@@ -121,6 +121,12 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		}
 		return reconcile.Result{}, err
 	}
+	// A record restored from a backup (#994) is connected, or marked Not
+	// deployed, before anything else: it has no finalizer yet and nothing
+	// of it may be rendered.
+	if handled, res, err := r.reconcileRestored(ctx, cr); handled {
+		return res, err
+	}
 	if err := p.store.EnsureFinalizer(ctx, cr); err != nil {
 		return reconcile.Result{}, err
 	}

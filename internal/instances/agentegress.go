@@ -127,6 +127,7 @@ func (p *Provisioner) reconcileAgentEgress(ctx context.Context, failedOnly bool)
 	if err != nil {
 		return []NetworkPolicyFailure{{Error: err.Error()}}
 	}
+	items = skipRestored(items) // #994
 	var failures []NetworkPolicyFailure
 	for _, spec := range items {
 		if failedOnly && !egressPoliciesFailed(spec.Conditions) {

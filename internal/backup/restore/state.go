@@ -150,3 +150,51 @@ func writeState(ctx context.Context, kube kubernetes.Interface, namespace string
 	_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
 	return err
 }
+
+// AllowsConnecting reports whether the controller may connect records on
+// hold: not while objects are written or AgentHive hasn't restarted yet,
+// since a record connected before its status is written would be
+// re-rendered.
+func AllowsConnecting(ctx context.Context, kube kubernetes.Interface, namespace string) (bool, error) {
+	s, err := ReadState(ctx, kube, namespace)
+	if err != nil {
+		return false, err
+	}
+	if s == nil {
+		return true, nil
+	}
+	switch s.Phase {
+	case PhaseWriting, PhaseIncomplete, PhaseRestart:
+		return false, nil
+	}
+	return true, nil
+}
+
+// MarkRestarted moves a written restore to PhaseConnecting. AgentHive calls
+// it at startup, after the migrations ran on the restored data.
+func MarkRestarted(ctx context.Context, kube kubernetes.Interface, namespace string, now time.Time) (bool, error) {
+	s, err := ReadState(ctx, kube, namespace)
+	if err != nil || s == nil || s.Phase != PhaseRestart {
+		return false, err
+	}
+	s.Phase = PhaseConnecting
+	s.UpdatedAt = now.UTC()
+	return true, writeState(ctx, kube, namespace, s)
+}
+
+// FinishConnecting ends a restore once no agent is waiting to be
+// connected: the install is no longer blocked and the cleanups resume.
+// The state, with its report, stays until it's dismissed. Agents left on
+// hold (their namespace belongs to something else) are listed in it.
+func FinishConnecting(ctx context.Context, kube kubernetes.Interface, namespace string, waiting int, leftOnHold []string, now time.Time) (bool, error) {
+	s, err := ReadState(ctx, kube, namespace)
+	if err != nil || s == nil || s.Phase != PhaseConnecting || waiting > 0 {
+		return false, err
+	}
+	for _, id := range leftOnHold {
+		s.record(ReportEntry{Kind: "AgentInstance", Name: id, Result: ResultSkipped, Reason: "left on hold: its namespace belongs to another agent or to none"})
+	}
+	s.Phase = PhaseDone
+	s.UpdatedAt = now.UTC()
+	return true, writeState(ctx, kube, namespace, s)
+}

@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/backup"
 )
 
 func taskModeHandoffRequestToCR(r *TaskHandoffRequest) *v1alpha1.TaskModeHandoffRequest {
@@ -201,6 +202,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Template:                    s.Template,
 		DeletionProtection:          cr.Annotations[deletionProtectionAnnotation] == "true",
 		Backup:                      parseBackupState(cr.Annotations[backupAnnotation]),
+		Restored:                    cr.Annotations[backup.HoldAnnotation],
 		Name:                        s.Name,
 		ID:                          s.ID,
 		Namespace:                   s.Namespace,

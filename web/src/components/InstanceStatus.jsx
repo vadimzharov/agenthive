@@ -119,7 +119,10 @@ export function statusReason(inst) {
     case "Stopping":
     case "Starting":
     case "BackingUp":
+    case "Restoring":
       return inst.message ? { text: inst.message, tone: "progress" } : null;
+    case "NotDeployed":
+      return inst.message ? { text: inst.message, tone: "warn" } : null;
     case "Stopped":
       return null;
     default:

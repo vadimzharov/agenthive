@@ -64,6 +64,15 @@ func (p *Provisioner) Rerun(ctx context.Context, id string, req RerunRequest) (*
 	if spec.Mode != "task" {
 		return nil, ErrRerunNotTask
 	}
+	if spec.onHold() {
+		return nil, ErrRestoreHold
+	}
+	if spec.notDeployed() {
+		return nil, ErrNotDeployed
+	}
+	if err := p.checkCredentialsHaveValues(ctx, *spec); err != nil {
+		return nil, err
+	}
 	if req.TaskHandoff != nil {
 		if err := ValidateTaskHandoffRequest(req.TaskHandoff.Request); err != nil {
 			return nil, err

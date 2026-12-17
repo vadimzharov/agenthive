@@ -63,6 +63,11 @@ type Credential struct {
 	UpdatedBy string `json:"updatedBy,omitempty"`
 	// UpdatedAt is when the credential was last created/modified (issue #223).
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+	// NeedsValue: restored from a backup without secret values (#994).
+	// Read from the ConfigMap's agenthive.io/needs-value annotation, never
+	// stored in the metadata; agents that use it can't be edited, updated
+	// or started until an admin gives it a value again.
+	NeedsValue bool `json:"-"`
 }
 
 // CreateRequest is the payload for creating one credential. Exactly one of

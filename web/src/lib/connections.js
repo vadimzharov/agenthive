@@ -66,6 +66,12 @@ export function connectionsDisabledReason(inst, catalog = []) {
   if (phase === "BackingUp") {
     return "No connections: the agent is stopped for a backup";
   }
+  if (phase === "Restoring") {
+    return "No connections: the agent was restored from a backup and isn't connected yet";
+  }
+  if (phase === "NotDeployed") {
+    return "No connections: the agent was restored from a backup without its volumes; start it";
+  }
   if (inst.spec?.stopped === true || phase === "Stopped" || phase === "Stopping") {
     return "No connections: start the agent";
   }
