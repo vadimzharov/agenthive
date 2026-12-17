@@ -566,6 +566,12 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
+	if spec.onHold() {
+		return nil, ErrRestoreHold
+	}
+	if spec.notDeployed() {
+		return nil, ErrNotDeployed
+	}
 	if spec.Mode == "task" {
 		return nil, ErrRestartTaskMode
 	}

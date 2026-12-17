@@ -155,6 +155,65 @@ func (s *Store) IssueInstanceKey(ctx context.Context, instanceID, instanceNamesp
 	return id, nil
 }
 
+// ErrNoInstanceKey: the agent's namespace holds no key to register.
+var ErrNoInstanceKey = errors.New("the agent's namespace has no AgentHive access key")
+
+// RegisterInstanceKey registers the key an agent already has, after a
+// restore from a backup (#994): it reads the value from the agent's own
+// Secret, stores only its digest, and removes any other key of the agent.
+// The agent keeps its key and its pod. The value is never logged or
+// returned.
+func (s *Store) RegisterInstanceKey(ctx context.Context, instanceID, instanceNamespace, keyName string) (string, error) {
+	if instanceID == "" || instanceNamespace == "" {
+		return "", errors.New("instance ID and namespace are required")
+	}
+	if !ValidKeyName(keyName) {
+		return "", errors.New("key name must be 1-64 printable characters")
+	}
+	podSecret, err := s.client.CoreV1().Secrets(instanceNamespace).Get(ctx, "agenthive-access", metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return "", ErrNoInstanceKey
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading the agent's key: %w", err)
+	}
+	id, _, ok := ParseKey(string(podSecret.Data["api-key"]))
+	if !ok {
+		return "", errors.New("the agent's AgentHive access key isn't valid")
+	}
+	digest := HashSecret(string(podSecret.Data["api-key"]))
+	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue + "," + LabelKeyInstance + "=" + instanceID})
+	if err != nil {
+		return "", fmt.Errorf("listing instance API keys: %w", err)
+	}
+	registered := false
+	for i := range secs.Items {
+		sec := &secs.Items[i]
+		if sec.Name == SecretName(id) && subtle.ConstantTimeCompare(sec.Data["digest"], digest) == 1 {
+			registered = true
+			continue
+		}
+		if err := s.client.CoreV1().Secrets(s.namespace).Delete(ctx, sec.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return "", err
+		}
+	}
+	if registered {
+		return id, nil
+	}
+	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: SecretName(id), Namespace: s.namespace,
+		Labels:      map[string]string{"app.kubernetes.io/managed-by": LabelManagedBy, LabelKeyKind: LabelKeyKindValue, LabelKeyInstance: instanceID},
+		Annotations: map[string]string{AnnotationScope: string(ScopeInstance), AnnotationKeyName: keyName, AnnotationKeyID: id, AnnotationCreatedAt: time.Now().UTC().Format(time.RFC3339)}},
+		Data: map[string][]byte{"digest": digest}}
+	if _, err := s.client.CoreV1().Secrets(s.namespace).Create(ctx, sec, metav1.CreateOptions{}); err != nil {
+		if apierrors.IsAlreadyExists(err) {
+			// The ID belongs to a key of something else: never take it over.
+			return "", errors.New("the agent's key ID is already in use")
+		}
+		return "", fmt.Errorf("registering the agent's key: %w", err)
+	}
+	return id, nil
+}
+
 // RotateInstanceKey issues a replacement key, invalidating the previous value.
 func (s *Store) RotateInstanceKey(ctx context.Context, instanceID, instanceNamespace, keyName string) (string, error) {
 	return s.IssueInstanceKey(ctx, instanceID, instanceNamespace, keyName)

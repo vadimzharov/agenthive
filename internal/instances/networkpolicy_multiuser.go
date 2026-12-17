@@ -308,7 +308,7 @@ func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting Netw
 	if setting.AgentEgress == "restricted" && (previous == nil || previous.AgentEgress != "restricted") && p.store != nil {
 		if agents, err := p.store.List(ctx); err == nil {
 			defaults := p.defaultEgressPresetNames(ctx)
-			for _, agent := range agents {
+			for _, agent := range skipRestored(agents) {
 				if len(agent.EgressPresets) == 0 && len(defaults) > 0 {
 					agent.EgressPresets = append([]string(nil), defaults...)
 					if err := p.store.SaveSpec(ctx, agent, ""); err != nil {
@@ -661,6 +661,9 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 	if err != nil {
 		return 0, nil, err
 	}
+	// Agents restored from a backup and not connected have no namespace
+	// AgentHive may change yet (#994).
+	instances = skipRestored(instances)
 	failed := []NetworkPolicyFailure{}
 	for _, spec := range instances {
 		if err := p.ensureNetworkPoliciesForSpecUnlocked(ctx, spec); err != nil {

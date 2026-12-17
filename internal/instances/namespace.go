@@ -281,7 +281,7 @@ func (p *Provisioner) MigrateLegacySandboxBindings(ctx context.Context) {
 		log.Printf("legacy sandbox bindings migration: listing instances: %v", err)
 		return
 	}
-	for _, spec := range instances {
+	for _, spec := range skipRestored(instances) {
 		if !spec.K8sSandboxEnabled {
 			continue
 		}

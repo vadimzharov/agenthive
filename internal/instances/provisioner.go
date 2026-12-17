@@ -1876,6 +1876,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
+	if existing.onHold() {
+		return nil, ErrRestoreHold
+	}
 	if req.TaskHandoff != nil {
 		if existing.Mode != "task" {
 			return nil, fmt.Errorf("taskHandoff is only supported for task-mode instances")
@@ -2293,6 +2296,13 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.checkPersistentVolumeUpdate(ctx, *existing, req); err != nil {
 		return nil, err
 	}
+	// An agent that isn't deployed only saves its settings (#994); any
+	// other edit copies the credentials into the agent again.
+	if !existing.notDeployed() {
+		if err := p.checkCredentialsHaveValues(ctx, spec); err != nil {
+			return nil, err
+		}
+	}
 	pw := pendingPasswords{Server: req.ServerPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, cr); err != nil {
 		return nil, fmt.Errorf("saving passwords: %w", err)
@@ -2358,6 +2368,12 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if spec.Mode == "task" {
 		return nil, fmt.Errorf("task-mode instances cannot be updated")
 	}
+	if spec.notDeployed() {
+		return nil, ErrNotDeployed
+	}
+	if err := p.checkRestoredChange(ctx, *spec); err != nil {
+		return nil, err
+	}
 
 	if restart {
 		if err := p.cancelActiveTask(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
@@ -2405,7 +2421,9 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 // controller keeps retrying it (issue #140). Without wait it returns
 // right away; the caller follows requestId on the instance (issue #147).
 func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, requestID string, wait bool) (*Instance, error) {
-	if wait {
+	// The controller leaves an agent that isn't deployed alone (#994): its
+	// edits are saved, not applied, so there's nothing to wait for.
+	if wait && !spec.notDeployed() {
 		if _, err := p.store.WaitForRequest(ctx, spec.ID, requestID); err != nil {
 			latest, getErr := p.store.GetByID(context.WithoutCancel(ctx), spec.ID)
 			if getErr == nil {
@@ -2448,6 +2466,9 @@ func (e *CreatePendingError) Unwrap() error { return e.Cause }
 // name alone no longer identifies a namespace (issue #110).
 func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
+	if spec.restoreHeld() && !spec.Deleting {
+		return nil, p.deleteRestored(ctx, spec, wait)
+	}
 	cr, err := p.store.GetCR(ctx, spec.ID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
@@ -3532,7 +3553,11 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	} else {
 		inst.RestartState = p.computeRestartStateUsing(ctx, spec, readClient)
 	}
-	inst.SkillsOutdated = computeSkillsOutdated(spec, library)
+	if !spec.restoreHeld() {
+		// Update all skips agents restored from a backup and not
+		// connected or not deployed (#994).
+		inst.SkillsOutdated = computeSkillsOutdated(spec, library)
+	}
 	inst.RequestID = spec.RequestID
 	inst.ObservedRequestID = spec.ObservedRequest
 	inst.ApplyError = spec.ReconcileError
@@ -3552,10 +3577,10 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		inst.HostConflicts = spec.HostConflicts
 	}
 	// Update available (#240): compare stored fingerprint with current.
-	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil {
+	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil && !spec.restoreHeld() {
 		inst.UpdateAvailable = ua
 	}
-	if spec.Mode != "task" && p.k8s != nil {
+	if spec.Mode != "task" && p.k8s != nil && !spec.restoreHeld() {
 		if sts, err := readClient.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{}); err == nil && len(sts.Spec.VolumeClaimTemplates) > 0 {
 			if inst.UpdateAvailable == nil {
 				renderedBy := "unknown"

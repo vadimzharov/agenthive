@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/backup"
 )
 
 const (
@@ -95,6 +96,8 @@ type CredentialMetadata struct {
 	Size         int
 	EnvVar       string
 	Description  string
+	// NeedsValue: restored from a backup without its value (#994).
+	NeedsValue bool
 }
 
 func validID(id string) bool {
@@ -290,7 +293,21 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Cr
 		cred.Description = *req.Description
 	}
 	secrets := m.k8s.CoreV1().Secrets(m.namespace)
+	needsValue := cm.Annotations[backup.NeedsValueAnnotation] == "true"
 	secret, err := secrets.Get(ctx, objectName(id), metav1.GetOptions{})
+	missing := false
+	if apierrors.IsNotFound(err) && needsValue {
+		// Restored from a backup without secret values (#994): this update
+		// gives it its value again, so every value is required (there are
+		// no old ones to keep) and the Secret is created.
+		missing = true
+		secretType := corev1.SecretTypeOpaque
+		if cred.Kind == KindRegistry {
+			secretType = corev1.SecretTypeDockerConfigJson
+		}
+		secret = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: objectName(id), Namespace: m.namespace, Labels: credentialLabels(cred)}, Type: secretType}
+		err = nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -409,17 +426,30 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Cr
 	}
 	previous := secret.DeepCopy()
 	secret.Data = data
-	if _, err = secrets.Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+	if missing {
+		_, err = secrets.Create(ctx, secret, metav1.CreateOptions{})
+	} else {
+		_, err = secrets.Update(ctx, secret, metav1.UpdateOptions{})
+	}
+	if err != nil {
 		return nil, fmt.Errorf("updating credential secret: %w", err)
 	}
 	if a := actor.From(ctx); a != "" {
 		cred.UpdatedBy = a
 	}
 	cred.UpdatedAt = time.Now().UTC()
+	cred.NeedsValue = false
 	encoded, err := json.Marshal(cred)
 	if err == nil {
 		cm.Data[metaKey] = string(encoded)
+		if needsValue {
+			delete(cm.Annotations, backup.NeedsValueAnnotation)
+		}
 		_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
+	}
+	if err != nil && missing {
+		_ = secrets.Delete(context.WithoutCancel(ctx), secret.Name, metav1.DeleteOptions{})
+		return nil, fmt.Errorf("updating credential metadata: %w", err)
 	}
 	if err != nil {
 		_, restoreErr := secrets.Update(ctx, previous, metav1.UpdateOptions{})
@@ -753,6 +783,7 @@ func (m *Manager) lookup(ctx context.Context, id string) (*corev1.ConfigMap, Cre
 			if cred.Kind == KindEnv {
 				cred.ReservedKeys = reservedEnvKeys(cred.EnvKeys)
 			}
+			cred.NeedsValue = cm.Annotations[backup.NeedsValueAnnotation] == "true"
 			return cm, cred, nil
 		}
 	} else if err != nil && !apierrors.IsNotFound(err) {
@@ -776,6 +807,7 @@ func (m *Manager) lookup(ctx context.Context, id string) (*corev1.ConfigMap, Cre
 			if cred.Kind == KindEnv {
 				cred.ReservedKeys = reservedEnvKeys(cred.EnvKeys)
 			}
+			cred.NeedsValue = item.Annotations[backup.NeedsValueAnnotation] == "true"
 			return item, cred, nil
 		}
 	}
@@ -791,7 +823,7 @@ func metadata(cred Credential) CredentialMetadata {
 			}
 		}
 	}
-	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt, EnvKeys: append([]string(nil), cred.EnvKeys...), ReservedKeys: reserved, FileName: cred.FileName, Size: cred.Size, EnvVar: cred.EnvVar, Description: cred.Description}
+	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt, EnvKeys: append([]string(nil), cred.EnvKeys...), ReservedKeys: reserved, FileName: cred.FileName, Size: cred.Size, EnvVar: cred.EnvVar, Description: cred.Description, NeedsValue: cred.NeedsValue}
 }
 
 func (m *Manager) CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error) {
@@ -845,6 +877,7 @@ func (m *Manager) credentials(ctx context.Context) ([]Credential, error) {
 		if cred.ID == "" || labelID != "" && labelID != cred.ID {
 			continue
 		}
+		cred.NeedsValue = cm.Annotations[backup.NeedsValueAnnotation] == "true"
 		out = append(out, cred)
 	}
 	return out, nil

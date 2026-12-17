@@ -489,6 +489,10 @@ type StoredSpec struct {
 	Deleting       bool   `json:"-"`
 	// Backup is set while a backup of the agent runs (agenthive.io/backup).
 	Backup *BackupState `json:"-"`
+	// Restored is the hold of a record restored from a backup (#994):
+	// "pending" until the controller connects it, "not-deployed" when its
+	// namespace was gone. Empty for every other record.
+	Restored string `json:"-"`
 	// RequestID is the latest change asked for (the request annotation),
 	// ObservedRequest the latest the controller handled, and
 	// ReplacedStuckPods what that one replaced (issue #147).
@@ -961,7 +965,13 @@ const (
 	PhaseStarting Phase = "Starting"
 	// PhaseBackingUp: the agent is stopped for a backup (issue #1076).
 	PhaseBackingUp Phase = "BackingUp"
-	PhaseUnknown   Phase = "Unknown"
+	// PhaseRestoring: restored from a backup, waiting to be connected to
+	// the agent in its namespace (#994).
+	PhaseRestoring Phase = "Restoring"
+	// PhaseNotDeployed: restored from a backup without its namespace; it
+	// has a record and a name, and nothing in the cluster until started.
+	PhaseNotDeployed Phase = "NotDeployed"
+	PhaseUnknown     Phase = "Unknown"
 	// PhaseSucceeded/PhaseFailed are task-mode-only terminal phases (see
 	// status.go's computeTaskStatus) -- a persistent instance never
 	// reports either.

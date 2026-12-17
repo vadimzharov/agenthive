@@ -227,6 +227,10 @@ func (p *Provisioner) checkBackupAllowed(ctx context.Context, spec StoredSpec) e
 	switch {
 	case spec.Mode == "task":
 		return ErrBackupTaskMode
+	case spec.onHold():
+		return fmt.Errorf("%w: %v", ErrBackupConflict, ErrRestoreHold)
+	case spec.notDeployed():
+		return fmt.Errorf("%w: %v", ErrBackupConflict, ErrNotDeployed)
 	case spec.Deleting:
 		return fmt.Errorf("%w: it is being deleted", ErrBackupConflict)
 	case spec.Provisioning:

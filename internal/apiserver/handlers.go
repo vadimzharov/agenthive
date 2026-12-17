@@ -70,7 +70,17 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {
+	if (status == http.StatusBadRequest || status >= http.StatusInternalServerError) && isRestoreConflict(err) {
+		// A request the agent's restore state refuses (#994) is a conflict
+		// whichever handler reports it, not a server failure.
+		status = http.StatusConflict
+	}
 	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+func isRestoreConflict(err error) bool {
+	var needsValue *instances.CredentialNeedsValueError
+	return errors.Is(err, instances.ErrRestoreHold) || errors.Is(err, instances.ErrNotDeployed) || errors.As(err, &needsValue)
 }
 
 // decodeJSON decodes a JSON request body into v, rejecting unknown fields.

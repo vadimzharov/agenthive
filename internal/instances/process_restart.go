@@ -47,6 +47,13 @@ func (p *Provisioner) RestartProcess(ctx context.Context, id string) (*Instance,
 		return nil, err
 	}
 
+	if spec.onHold() {
+		return nil, ErrRestoreHold
+	}
+	if spec.notDeployed() {
+		return nil, ErrNotDeployed
+	}
+
 	// Validate: not task-mode
 	if spec.Mode == "task" {
 		return nil, &ProcessRestartUnavailable{Reason: "task-mode"}
