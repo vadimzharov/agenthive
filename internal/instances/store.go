@@ -605,6 +605,9 @@ func (s *Store) createCR(ctx context.Context, spec StoredSpec, requestID string)
 	if requestID != "" {
 		want.Annotations[requestAnnotation] = requestID
 	}
+	if spec.BackupFill != "" {
+		want.Annotations[backupFillAnnotation] = spec.BackupFill
+	}
 	// Stamp updatedBy/updatedAt (issue #223)
 	if actor := ActorFrom(ctx); actor != "" {
 		want.Annotations[updatedByAnnotation] = actor

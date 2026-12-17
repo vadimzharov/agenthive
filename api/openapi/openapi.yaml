@@ -3978,6 +3978,138 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/instance-restores/preview:
+    post:
+      operationId: previewInstanceRestore
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preview restoring an agent from a backup file
+      description: >
+        Reads the manifest and the agent's settings from the start of an
+        agent backup file and says what a restore would do. It changes
+        nothing. Send at most the first MiB of the file; the rest is
+        ignored. The body is `multipart/form-data` with an `options` part
+        (JSON, `AgentRestoreOptions` with the `passphrase`) first, then a
+        `file` part, and the request needs the header
+        `X-AgentHive-Upload: 1`. The answer's `checksum` is sent with the
+        restore, which is refused with `409` when its plan differs.
+        Agents' own API keys are refused. Audited as a sensitive request;
+        the passphrase is never logged or returned.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: X-AgentHive-Upload
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: ["1"]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/AgentRestoreUpload"
+      responses:
+        "200":
+          description: What the restore would do.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRestorePlan"
+        "400":
+          description: >
+            A wrong or short passphrase, a file that isn't an agent backup,
+            was made by a newer AgentHive or is damaged, a task agent, an
+            agent type or definition this install doesn't have, or a
+            replacement credential that can't be attached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          description: Not multipart, or without `X-AgentHive-Upload`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/instances/restore:
+    post:
+      operationId: restoreInstanceFromBackup
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create an agent from a backup file
+      description: >
+        Creates a new agent from an agent backup file, as the preview
+        described: a new ID, namespace, passwords, URLs and agent key, with
+        the caller as the owner. It goes through the same checks as
+        `POST /api/instances`. The volumes in the file are created and
+        filled before the agent is installed, so its repositories aren't
+        cloned again. The body is like the preview's, with the whole file
+        and the preview's `planChecksum` in the options. The answer comes
+        when the agent is installed, as for a create with `wait`; the
+        agent's status shows the step `Restore from backup` meanwhile. If
+        anything fails, the agent is deleted. Every entry of the file is
+        checked before it reaches the agent's volumes (names inside their
+        volume, no device files, hard links inside their volume, nothing
+        written through a symbolic link), and the file is read to its end,
+        which verifies it, before the agent is installed. The code-server
+        data volume isn't restored yet. Audited as a sensitive request.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: X-AgentHive-Upload
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: ["1"]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/AgentRestoreUpload"
+      responses:
+        "201":
+          description: The new agent, installed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "400":
+          description: >
+            As for the preview; also an invalid name, a
+            credential without a choice, a refused entry, a file cut off or
+            changed, or a create check that failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: The plan differs from the preview (`planChecksum`), or the name or quota is taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          description: Not multipart, or without `X-AgentHive-Upload`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/instances/{id}/owner:
     put:
       operationId: transferOwner
@@ -9577,6 +9709,132 @@ components:
         state: {type: string, enum: [available, notShared, deleted]}
       required: [id, name, kind, state]
 
+    AgentRestoreUpload:
+      type: object
+      description: >
+        The multipart body of an agent restore: the `options` part first,
+        then the `file` part.
+      required: [options, file]
+      properties:
+        options:
+          $ref: "#/components/schemas/AgentRestoreOptions"
+        file:
+          type: string
+          format: binary
+          description: The backup file (`.agent.tar.gz.age`); for a preview, its first MiB is enough.
+    AgentRestoreOptions:
+      type: object
+      required: [passphrase]
+      properties:
+        passphrase:
+          type: string
+          description: The file's passphrase. Never returned or logged.
+        planChecksum:
+          type: string
+          description: The preview's `checksum`; required to restore.
+        name:
+          type: string
+          description: The new agent's name; empty keeps the name in the file.
+        credentials:
+          type: object
+          additionalProperties:
+            type: string
+          description: >
+            For each credential ID in the file that can't be attached
+            (`available: false`), the ID of a replacement of the same kind,
+            or `""` to leave it out.
+    AgentRestorePlan:
+      type: object
+      required: [agent, createdAt, name, nameAvailable, volumes, leftOut, credentials, unresolved, leftOutCapabilities, warnings, checksum]
+      properties:
+        agent:
+          type: object
+          description: The agent in the file.
+          required: [id, name, agentType]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            agentType:
+              type: string
+        createdAt:
+          type: string
+          format: date-time
+        agentHiveVersion:
+          type: string
+        name:
+          type: string
+          description: The new agent's name.
+        nameAvailable:
+          type: boolean
+        nameError:
+          type: string
+          description: Why the name can't be used.
+        volumes:
+          type: array
+          items:
+            type: object
+            required: [role, usedBytes, restoreSize, restored]
+            properties:
+              role:
+                type: string
+                enum: [config, data, workspace, code-server-data]
+              usedBytes:
+                type: integer
+                format: int64
+              size:
+                type: string
+                description: The volume's size when it was backed up.
+              restoreSize:
+                type: string
+                description: The size the new volume gets.
+              raised:
+                type: boolean
+                description: The data doesn't fit in `size`, so the volume is larger.
+              restored:
+                type: boolean
+                description: False for a volume this restore leaves out (the code-server data, for now).
+        leftOut:
+          type: array
+          items:
+            type: string
+          description: Volumes that were left out of the backup.
+        credentials:
+          type: array
+          items:
+            type: object
+            required: [id, kind, available]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              kind:
+                type: string
+                enum: [ssh, env, file, registry]
+              available:
+                type: boolean
+                description: The caller can attach it on this install.
+              replacement:
+                type: string
+              leftOut:
+                type: boolean
+        unresolved:
+          type: boolean
+          description: A credential that can't be attached has no replacement and isn't left out; the restore is refused until it has one.
+        leftOutCapabilities:
+          type: array
+          items:
+            type: string
+          description: Capabilities this install doesn't have; the agent is restored without them.
+        warnings:
+          type: array
+          items:
+            type: string
+        checksum:
+          type: string
+          description: SHA-256 of the plan, to send as `planChecksum`.
     Instance:
       type: object
       description: >

@@ -493,6 +493,9 @@ type StoredSpec struct {
 	// "pending" until the controller connects it, "not-deployed" when its
 	// namespace was gone. Empty for every other record.
 	Restored string `json:"-"`
+	// BackupFill is set while a restore fills a new agent's volumes from
+	// a backup file (#1077): the fill's token, then "done".
+	BackupFill string `json:"-"`
 	// RequestID is the latest change asked for (the request annotation),
 	// ObservedRequest the latest the controller handled, and
 	// ReplacedStuckPods what that one replaced (issue #147).
@@ -622,10 +625,12 @@ type Toleration struct {
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
 	// Webhook lifecycle fields are set only by the webhook receiver, never by API clients.
-	WebhookID          string    `json:"-"`
-	TaskTimeoutSeconds int32     `json:"-"`
-	WebhookDeleteAfter string    `json:"-"`
-	EgressPresets      *[]string `json:"egressPresets,omitempty"`
+	WebhookID          string `json:"-"`
+	TaskTimeoutSeconds int32  `json:"-"`
+	WebhookDeleteAfter string `json:"-"`
+	// backupFill is set by RestoreNewAgent only (#1077).
+	backupFill    string
+	EgressPresets *[]string `json:"egressPresets,omitempty"`
 	// TemplateOpenSSH and TemplateOpenEnvKeys are set only by template save validation.
 	// They are excluded from JSON so API callers cannot bypass setup checks.
 	TemplateOpenSSH     bool     `json:"-"`

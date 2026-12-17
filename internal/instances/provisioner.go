@@ -87,6 +87,7 @@ type Provisioner struct {
 	// backups tracks this process's backup streams; backupOps replaces
 	// the cluster operations in tests.
 	backups   backupRuns
+	fills     backupFills
 	backupOps backupOps
 	// backupConnectWait overrides backupConnectWait in tests.
 	backupConnectWait time.Duration
@@ -665,6 +666,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		WebhookID:              req.WebhookID,
 		TaskTimeoutSeconds:     req.TaskTimeoutSeconds,
 		WebhookDeleteAfter:     req.WebhookDeleteAfter,
+		BackupFill:             req.backupFill,
 		Template:               req.Template,
 		DeletionProtection:     req.DeletionProtection,
 		Name:                   req.Name,
