@@ -3,6 +3,13 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { advanceRestoreWait, RESTORE_WAIT_TIMEOUT_MS } from "../lib/restoreWait";
 
 // Full-page waiting screen shown after a restore apply starts.
+// The app shows this screen while the session flag is set, so clear it
+// before leaving, or the next page load lands here again.
+function leaveRestoreWait() {
+  sessionStorage.removeItem("restoreWaiting");
+  window.location.href = "/";
+}
+
 export function RestoreWaiting() {
   const [phase, setPhase] = useState("starting");
   const [attempts, setAttempts] = useState(0);
@@ -31,7 +38,7 @@ export function RestoreWaiting() {
         setPhase("ready");
         clearInterval(timerRef.current);
         timerRef.current = setTimeout(() => {
-          window.location.href = "/";
+          leaveRestoreWait();
         }, 1500);
         return;
       }
@@ -62,7 +69,7 @@ export function RestoreWaiting() {
           AgentHive is restarting. Sign in again with a password from the backup.
         </p>
         {phase === "timedout" ? (
-          <p className="text-sm text-muted-foreground">Still waiting. <button className="text-accent underline" onClick={() => window.location.reload()}>Reload</button></p>
+          <p className="text-sm text-muted-foreground">Still waiting. <button className="text-accent underline" onClick={leaveRestoreWait}>Reload</button></p>
         ) : (
           <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
