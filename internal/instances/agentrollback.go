@@ -157,7 +157,12 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 			return nil, err
 		}
 	}
-	updated := *spec
+	updatedSpec, err := p.store.GetByID(ctx, id)
+	if err != nil {
+		p.deleteRollbackClaims(ctx, spec.Namespace, newNames)
+		return nil, err
+	}
+	updated := *updatedSpec
 	updated.VolumeClaimNames = newNames
 	rollbackClaimSizes(&updated, plan.RestorePlan)
 	if opts.RestoreSettingsEnabled() {
@@ -177,10 +182,13 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	}
 	if wasRunning {
 		if err := ops.start(ctx, id); err != nil {
-			undoSpec := *spec
-			undoSpec.VolumeClaimNames = mergeClaimNames(spec.VolumeClaimNames, newNames)
-			undoReqID, _ := newRequestID()
-			_ = p.store.SaveSpec(context.WithoutCancel(ctx), undoSpec, undoReqID)
+			undoCurrent, readErr := p.store.GetByID(context.WithoutCancel(ctx), id)
+			if readErr == nil {
+				undoSpec := *undoCurrent
+				undoSpec.VolumeClaimNames = cloneStringMap(old)
+				undoReqID, _ := newRequestID()
+				_ = p.store.SaveSpec(context.WithoutCancel(ctx), undoSpec, undoReqID)
+			}
 			_ = ops.start(context.WithoutCancel(ctx), id)
 			return nil, err
 		}
@@ -188,10 +196,13 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	if wasRunning {
 		podName := spec.releaseName() + "-0"
 		if err := ops.waitPodRunning(ctx, spec.Namespace, podName); err != nil {
-			undoSpec := *spec
-			undoSpec.VolumeClaimNames = mergeClaimNames(spec.VolumeClaimNames, newNames)
-			undoReqID, _ := newRequestID()
-			_ = p.store.SaveSpec(context.WithoutCancel(ctx), undoSpec, undoReqID)
+			undoCurrent, readErr := p.store.GetByID(context.WithoutCancel(ctx), id)
+			if readErr == nil {
+				undoSpec := *undoCurrent
+				undoSpec.VolumeClaimNames = cloneStringMap(old)
+				undoReqID, _ := newRequestID()
+				_ = p.store.SaveSpec(context.WithoutCancel(ctx), undoSpec, undoReqID)
+			}
 			_ = ops.start(context.WithoutCancel(ctx), id)
 			return nil, err
 		}
