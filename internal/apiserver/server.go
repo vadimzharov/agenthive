@@ -50,6 +50,8 @@ type Server struct {
 	metrics                *metrics.Service
 	backupTokens           *backupTokenStore
 	backupTransfers        *backupTransferStore
+	restoreOnce            sync.Once
+	restores               *restoreAPIState
 	webDir                 string
 	docsDir                string
 	docsDirWarn            sync.Once
