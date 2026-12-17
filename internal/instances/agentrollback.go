@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
@@ -109,7 +110,27 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	if err := p.store.SetBackupState(ctx, id, state); err != nil {
 		return nil, err
 	}
-	defer func() { _ = p.store.SetBackupState(context.WithoutCancel(ctx), id, nil) }()
+	p.backups.mu.Lock()
+	if p.backups.active == nil {
+		p.backups.active = map[string]bool{}
+	}
+	p.backups.active[id] = true
+	p.backups.mu.Unlock()
+	defer func() {
+		p.backups.mu.Lock()
+		delete(p.backups.active, id)
+		p.backups.mu.Unlock()
+		_ = p.store.SetBackupState(context.WithoutCancel(ctx), id, nil)
+	}()
+	var stateMu sync.Mutex
+	currentState := func() BackupState {
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		return *state
+	}
+	renewCtx, stopRenew := context.WithCancel(ctx)
+	defer stopRenew()
+	go p.renewBackupState(renewCtx, id, currentState)
 	old := cloneStringMap(spec.VolumeClaimNames)
 	if old == nil {
 		old = map[string]string{}
@@ -141,8 +162,9 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 		return nil, err
 	}
 	wasRunning := !spec.Stopped
+	ops := p.backupOperations()
 	if wasRunning {
-		if _, err := p.Stop(ctx, id); err != nil {
+		if err := ops.stop(ctx, id); err != nil {
 			p.deleteRollbackClaims(ctx, spec.Namespace, newNames)
 			return nil, err
 		}
@@ -161,27 +183,28 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 	if err := p.store.SaveSpec(ctx, updated, reqID); err != nil {
 		p.deleteRollbackClaims(ctx, spec.Namespace, newNames)
 		if wasRunning {
-			_, _ = p.Start(context.WithoutCancel(ctx), id)
+			_ = ops.start(context.WithoutCancel(ctx), id)
 		}
 		return nil, err
 	}
 	if wasRunning {
-		if _, err := p.Start(ctx, id); err != nil {
+		if err := ops.start(ctx, id); err != nil {
 			undoSpec := *spec
 			undoSpec.VolumeClaimNames = mergeClaimNames(spec.VolumeClaimNames, newNames)
 			undoReqID, _ := newRequestID()
 			_ = p.store.SaveSpec(context.WithoutCancel(ctx), undoSpec, undoReqID)
-			_, _ = p.Start(context.WithoutCancel(ctx), id)
+			_ = ops.start(context.WithoutCancel(ctx), id)
 			return nil, err
 		}
 	}
 	if wasRunning {
-		if err := p.waitRollbackRunning(ctx, id); err != nil {
+		podName := spec.releaseName() + "-0"
+		if err := ops.waitPodRunning(ctx, spec.Namespace, podName); err != nil {
 			undoSpec := *spec
 			undoSpec.VolumeClaimNames = mergeClaimNames(spec.VolumeClaimNames, newNames)
 			undoReqID, _ := newRequestID()
 			_ = p.store.SaveSpec(context.WithoutCancel(ctx), undoSpec, undoReqID)
-			_, _ = p.Start(context.WithoutCancel(ctx), id)
+			_ = ops.start(context.WithoutCancel(ctx), id)
 			return nil, err
 		}
 	}
@@ -309,25 +332,3 @@ func rollbackClaimSizes(dst *StoredSpec, plan *AgentRestorePlan) {
 	}
 }
 
-func (p *Provisioner) waitRollbackRunning(ctx context.Context, id string) error {
-	deadline := time.NewTimer(restoreStateWait)
-	defer deadline.Stop()
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		inst, err := p.Get(ctx, id)
-		if err != nil {
-			return err
-		}
-		if inst.Phase == PhaseRunning {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline.C:
-			return fmt.Errorf("waiting for the agent to run after rollback")
-		case <-ticker.C:
-		}
-	}
-}
