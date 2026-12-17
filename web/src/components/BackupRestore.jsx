@@ -8,6 +8,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
+import { generatePassphrase } from "../lib/backupPassphrase";
 
 // ------------------------------------------------------------------ tile
 
@@ -156,24 +157,8 @@ function BackupDialog({ open, onOpenChange, options, onDone }) {
 
   const secretsDisabled = options?.secretValues === false;
 
-  function generatePassphrase() {
-    // 20 random bytes = 160 bits of entropy, encoded as base32 and
-    // split into groups of 4 for readability. Uses crypto.getRandomValues
-    // (rejection sampling to avoid modulo bias).
-    const buf = new Uint8Array(20);
-    crypto.getRandomValues(buf);
-    const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
-    let result = "";
-    let bits = 0, sp = 0;
-    for (const byte of buf) {
-      bits = (bits << 8) | byte;
-      sp += 8;
-      while (sp >= 5) {
-        sp -= 5;
-        result += alphabet[(bits >> sp) & 0x1f];
-      }
-    }
-    setPassphrase(`${result.slice(0, 4)}-${result.slice(4, 8)}-${result.slice(8, 12)}-${result.slice(12, 16)}-${result.slice(16)}`);
+  function handleGeneratePassphrase() {
+    setPassphrase(generatePassphrase());
     setSavedPassphrase(false);
   }
 
@@ -194,23 +179,21 @@ function BackupDialog({ open, onOpenChange, options, onDone }) {
         includeSecretValues: includeSecrets && !secretsDisabled,
         includeSavedConfigs: includeSaved,
       });
-      // Download through the returned link.
-      const downloadRes = await fetch(resp.downloadUrl);
-      if (!downloadRes.ok) throw new Error(`Download failed: ${downloadRes.status}`);
-      const blob = await downloadRes.blob();
-      const url = URL.createObjectURL(blob);
+      // Download through the browser's own download manager via a hidden link.
       const a = document.createElement("a");
-      a.href = url;
-      a.download = downloadRes.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] || "agenthive-backup.tar.gz.age";
+      a.href = resp.downloadUrl;
+      a.download = "";
+      a.style.display = "none";
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      document.body.removeChild(a);
       onOpenChange(false);
       onDone?.({
-        filename: a.download,
-        size: `${Math.round(blob.size / 1024)} KiB`,
-        summary: "backup complete",
+        filename: resp.filename || "agenthive-backup.tar.gz.age",
+        size: resp.size || "backup complete",
+        summary: resp.summary || "backup complete",
         secretValues: includeSecrets && !secretsDisabled,
-        warnings: [],
+        warnings: resp.warnings || [],
       });
     } catch (err) {
       setError(err.message);
@@ -266,7 +249,7 @@ function BackupDialog({ open, onOpenChange, options, onDone }) {
               <Button variant="secondary" size="sm" onClick={() => navigator.clipboard?.writeText(passphrase)}>
                 <Copy className="h-3.5 w-3.5" /> Copy
               </Button>
-              <Button variant="secondary" size="sm" onClick={generatePassphrase}>
+              <Button variant="secondary" size="sm" onClick={handleGeneratePassphrase}>
                 <Dice5 className="h-3.5 w-3.5" /> Generate
               </Button>
             </div>
@@ -412,7 +395,7 @@ function RestoreDialog({ open, onOpenChange, onDone }) {
   return (
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent size="xl" className="max-w-3xl">
-        <DialogHeader title="Restore from a backup" description={step < 2 ? "Nothing changes until you confirm." : step === 3 ? "AgentHive will restart." : "Review the restore results."} />
+        <DialogHeader title="Restore from a backup" description={step < 2 ? "Nothing changes until you confirm." : step === 2 ? "Check what happens, then restore." : step === 3 ? "AgentHive will restart." : "Review the restore results."} />
         <DialogBody>
           <div className="flex gap-1.5 mb-4">
             {RESTORE_STEPS.map((s, i) => (
@@ -499,7 +482,7 @@ function RestorePreviewStep({ preview, leaveOutApiKeys, setLeaveOutApiKeys, scRe
             {preview.agents.map((a, i) => (
               <div key={i} className="flex items-center gap-3 px-3 py-2 text-xs border-t border-border">
                 <span className="w-40 flex-none"><b>{a.name}</b> <span className="text-muted-foreground">· {a.owner}</span></span>
-                <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold uppercase ${a.outcome === "connect" ? "border-green-500/50 text-green-400" : a.outcome === "conflict" ? "border-red-500/50 text-red-400" : "border-border text-muted-foreground"}`}>{a.outcome}</span>
+                <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold uppercase ${a.outcome === "connect" ? "border-green-500/50 text-green-400" : a.outcome === "conflict" ? "border-red-500/50 text-red-400" : "border-border text-muted-foreground"}`}>{a.outcome === "connect" ? "Connected" : a.outcome === "conflict" ? "On hold" : a.outcome === "notDeployed" ? "Not deployed" : a.outcome}</span>
                 <span className="text-muted-foreground flex-1">{a.outcome === "connect" ? "Namespace exists; will be connected." : a.outcome === "notDeployed" ? "No namespace. Restored stopped." : a.outcome === "conflict" ? "Namespace belongs to another agent." : "Waiting."}</span>
               </div>
             ))}
@@ -682,8 +665,10 @@ export function RestoreBanner() {
       try {
         const s = await api.getRestoreStatus();
         setStatus(s);
-      } catch {
+      } catch (err) {
         // During a restart the server may not answer; keep polling.
+        // But a 401 means not signed in — don't poll.
+        if (err?.status === 401) return;
       }
     };
     poll();
@@ -699,7 +684,10 @@ export function RestoreBanner() {
       try {
         const s = await api.getRestoreStatus();
         setStatus(s);
-      } catch { /* keep polling */ }
+      } catch (err) {
+        if (err?.status === 401) return;
+        /* keep polling */
+      }
     };
     pollRef.current = setInterval(fastPoll, 3000);
     return () => clearInterval(pollRef.current);
