@@ -4110,6 +4110,164 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/instances/{id}/restore/preview:
+    post:
+      operationId: previewInstanceRollback
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preview rolling back an agent from a backup file
+      description: >
+        Reads the manifest and the agent's settings from the start of an
+        agent backup file and says what a rollback would do. It changes
+        nothing. The plan is bound to the agent's current generation, so a
+        change after the preview gives `409`. The answer includes
+        `settingsChanges` (display values, never secret values) and
+        defaults `restoreSettings` to `true`. Agents' own API keys are
+        refused. Agents in phase `Restoring` (on hold) get `409`. Task
+        agents and type mismatches get `400`. The body is
+        `multipart/form-data` with an `options` part (JSON,
+        `AgentRollbackOptions` with the `passphrase`) first, then a
+        `file` part, and the request needs the header
+        `X-AgentHive-Upload: 1`. Audited as a sensitive request.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: X-AgentHive-Upload
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: ["1"]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/AgentRollbackUpload"
+      responses:
+        "200":
+          description: What the rollback would do.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRollbackPlan"
+        "400":
+          description: >
+            A wrong or short passphrase, a file that isn't an agent backup,
+            was made by a newer AgentHive or is damaged, a task agent, an
+            agent type mismatch, or a replacement credential that can't be
+            attached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The agent is on hold (phase `Restoring`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          description: Not multipart, or without `X-AgentHive-Upload`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/instances/{id}/restore:
+    post:
+      operationId: rollbackInstanceFromBackup
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Roll back an agent from a backup file
+      description: >
+        Restores a backup over an existing agent: creates replacement
+        volumes, fills them from the file, stops the agent, switches to the
+        new volumes (and the restored settings, unless
+        `restoreSettings` is `false`), then starts it again. The old
+        volumes are deleted after the agent runs. If anything fails before
+        the switch, the new volumes are deleted and the agent is untouched.
+        If it fails after the switch, the volumes are switched back and
+        both sets are kept. The body is like the preview's, with the whole
+        file and the preview's `planChecksum` in the options. The answer
+        is the agent, `200`. Agents' own API keys are refused. Agents in
+        phase `Restoring` (on hold) get `409`. The plan differs from the
+        preview (`planChecksum`) gives `409`. Storage quota that can't
+        hold the new volumes gives `409`. Every entry of the file is
+        checked before it reaches the agent's volumes. Audited as a
+        sensitive request.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: X-AgentHive-Upload
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: ["1"]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/AgentRollbackUpload"
+      responses:
+        "200":
+          description: The agent, rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "400":
+          description: >
+            As for the preview; also a refused entry, a file cut off or
+            changed, or a replacement credential that can't be attached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: >
+            The plan differs from the preview (`planChecksum`), a backup or
+            rollback is already running, the agent is on hold, or the
+            namespace's storage quota can't hold the new volumes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          description: Not multipart, or without `X-AgentHive-Upload`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/instances/{id}/owner:
     put:
       operationId: transferOwner
@@ -9835,6 +9993,73 @@ components:
         checksum:
           type: string
           description: SHA-256 of the plan, to send as `planChecksum`.
+    AgentRollbackUpload:
+      type: object
+      description: >
+        The multipart body of a rollback: the `options` part first,
+        then the `file` part.
+      required: [options, file]
+      properties:
+        options:
+          $ref: "#/components/schemas/AgentRollbackOptions"
+        file:
+          type: string
+          format: binary
+          description: The backup file (`.agent.tar.gz.age`); for a preview, its first MiB is enough.
+    AgentRollbackOptions:
+      type: object
+      required: [passphrase]
+      properties:
+        passphrase:
+          type: string
+          description: The file's passphrase. Never returned or logged.
+        planChecksum:
+          type: string
+          description: The preview's `checksum`; required to roll back.
+        credentials:
+          type: object
+          additionalProperties:
+            type: string
+          description: >
+            For each credential ID in the file that can't be attached
+            (`available: false`), the ID of a replacement of the same kind,
+            or `""` to leave it out.
+        restoreSettings:
+          type: boolean
+          description: >
+            Whether to apply the backup's settings (display name, image,
+            resources, capabilities, etc.). Defaults to `true` when omitted.
+    AgentRollbackPlan:
+      type: object
+      required: [restorePlan, settingsChanges, generation, checksum]
+      properties:
+        restorePlan:
+          $ref: "#/components/schemas/AgentRestorePlan"
+        settingsChanges:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRestoreSettingChange"
+          description: Display-safe differences between the current agent and the backup.
+        generation:
+          type: integer
+          format: int64
+          description: The agent's current generation; the plan is bound to it.
+        checksum:
+          type: string
+          description: SHA-256 of the plan (including generation), to send as `planChecksum`.
+    AgentRestoreSettingChange:
+      type: object
+      required: [field, current, backup]
+      properties:
+        field:
+          type: string
+          description: The setting name (e.g. `displayName`, `image`, `capabilities`).
+        current:
+          type: string
+          description: The agent's current value (display-safe).
+        backup:
+          type: string
+          description: The value in the backup (display-safe).
     Instance:
       type: object
       description: >
