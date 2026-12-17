@@ -121,10 +121,17 @@ tab. If AgentHive is behind an ingress controller, set its request-body
 limit at least as high. For ingress-nginx with the default chart value, add
 `nginx.ingress.kubernetes.io/proxy-body-size: "50m"` to the AgentHive
 Ingress annotations, and raise it if you raise `uploads.maxFileSize`. An
-HTTPRoute's body limit depends on its Gateway. Restoring an agent from a
-backup uploads the whole backup file, which can be much larger than the
-ordinary file-upload limit; allow the largest backup you expect at the Ingress
-or Gateway.
+HTTPRoute's body limit depends on its Gateway. Agent backup downloads and restore uploads can each take minutes and involve
+many GiB. Set the proxy or Gateway limits for the largest backup you expect;
+otherwise the transfer can stop and the UI points you back to this guidance.
+For ingress-nginx, set `nginx.ingress.kubernetes.io/proxy-body-size: "0"`,
+`nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"`,
+`nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"`, and
+`nginx.ingress.kubernetes.io/proxy-request-buffering: "off"`. The zero body
+limit allows large uploads, the timeouts allow long transfers, and disabling
+request buffering streams the upload. For Gateway API, configure the
+implementation's request timeout on the route or policy for long uploads and
+downloads.
 
 ### Without an Ingress or HTTPRoute
 
