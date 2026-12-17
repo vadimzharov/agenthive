@@ -1,14 +1,12 @@
 package apiserver
 
 import (
-	"archive/tar"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -163,7 +161,12 @@ func (s *Server) handleDownloadControlPlaneBackup(w http.ResponseWriter, r *http
 		}
 	}
 	if err == nil && entry.includeSaved {
-		err = addSavedConfigArchive(archiveWriter, os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR"))
+		root := os.Getenv("AGENTHIVE_SAVED_CONFIGS_DIR")
+		if root == "" {
+			err = errors.New("saved configs directory is not configured")
+		} else {
+			err = backup.AddSavedConfigs(archiveWriter, root)
+		}
 	}
 	if err == nil {
 		err = archiveWriter.Close()
@@ -212,34 +215,4 @@ func (w *controlPlaneBackupResponseWriter) Flush() {
 	if f, ok := w.w.(http.Flusher); ok {
 		f.Flush()
 	}
-}
-
-func addSavedConfigArchive(w *archive.Writer, root string) error {
-	if root == "" {
-		return errors.New("saved configs directory is not configured")
-	}
-	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if path == root {
-			return nil
-		}
-		if info.IsDir() {
-			return nil
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("saved config is not a regular file")
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		return w.AddFile(&tar.Header{Name: filepath.ToSlash(filepath.Join("files/saved-configs", rel)), Mode: 0o600, Size: info.Size()}, f)
-	})
 }

@@ -83,3 +83,28 @@ func TestControlPlaneBackupAbortsAfterStreamingFailure(t *testing.T) {
 	}()
 	controlPlaneBackupStreamError(recorder, out, context.DeadlineExceeded)
 }
+
+// Secret values are refused through the API without sign-in or when the
+// chart turns them off; the command isn't affected.
+func TestControlPlaneBackupRefusesSecretValues(t *testing.T) {
+	s := &Server{authMode: AuthModeLocal, controlPlaneBackupTokens: newControlPlaneBackupTokenStore()}
+	call := func() int {
+		r := httptest.NewRequest(http.MethodPost, "/api/backups", strings.NewReader(`{"passphrase":"sixteen characters minimum","includeSecretValues":true}`))
+		r = r.WithContext(withIdentity(context.Background(), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"))
+		w := httptest.NewRecorder()
+		s.handleCreateControlPlaneBackup(w, r)
+		return w.Code
+	}
+	if got := call(); got != http.StatusCreated {
+		t.Fatalf("signed-in admin = %d", got)
+	}
+	t.Setenv("AGENTHIVE_BACKUP_UI_SECRET_VALUES", "false")
+	if got := call(); got != http.StatusBadRequest {
+		t.Errorf("chart value false = %d", got)
+	}
+	t.Setenv("AGENTHIVE_BACKUP_UI_SECRET_VALUES", "true")
+	s.authMode = AuthModeNone
+	if got := call(); got != http.StatusBadRequest {
+		t.Errorf("auth.mode none = %d", got)
+	}
+}
