@@ -307,10 +307,7 @@ export function AgentsPage({
               Hive
             </button>
           </div>
-          <div className="flex gap-2">
-            <Button onClick={openCreate}><Plus className="h-4 w-4" /> New instance</Button>
-            <Button variant="secondary" onClick={() => setNewBackupOpen(true)}>From a backup file</Button>
-          </div>
+          <Button onClick={openCreate}><Plus className="h-4 w-4" /> New instance</Button>
         </div>
         {quotaLabel(quota) && <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">{quotaLabel(quota)}</p>}
       </div>
@@ -445,6 +442,7 @@ export function AgentsPage({
         onApplyingInBackground={() => onRefresh()}
         user={user}
         onNavigate={onNavigate}
+        onCreateFromBackup={() => { setInstanceDialogOpen(false); setNewBackupOpen(true); }}
       />
 
       <DeleteInstanceDialog instance={deleteTarget} open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)} onDeleted={onRefresh} />
