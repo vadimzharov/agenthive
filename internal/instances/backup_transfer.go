@@ -55,10 +55,24 @@ const (
 // Kubernetes API fallback can still use the pod. Its arguments are the URL
 // and the roles; tar's exit status is kept for AgentHive to check, because
 // curl can't report a tar that failed after the upload started.
+//
+// The tools image keeps curl in an alternate apk root with its own
+// libraries (agents/agent-tools/Dockerfile), not on PATH. Without curl the
+// script uploads nothing, and AgentHive falls back.
 const transferScript = `url="$1"; shift
-(tar -c -f - -C /backup "$@"; echo $? > ` + transferStateDir + `/tar-rc) |
-  curl -sS --fail --connect-timeout 20 --cacert ` + transferCADir + `/ca.crt -H @` + transferTokenDir + `/header -T - "$url"
-echo $? > ` + transferStateDir + `/curl-rc
+state=` + transferStateDir + `
+apkroot=/opt/agent-tools-root
+curl=$(command -v curl) libs=
+if [ -z "$curl" ] && [ -x "$apkroot/usr/bin/curl" ]; then
+  curl="$apkroot/usr/bin/curl" libs="$apkroot/usr/lib:$apkroot/lib"
+fi
+if [ -n "$curl" ]; then
+  (tar -c -f - -C /backup "$@"; echo $? > "$state/tar-rc") |
+    LD_LIBRARY_PATH="$libs" "$curl" -sS --fail --connect-timeout 20 --cacert ` + transferCADir + `/ca.crt -H @` + transferTokenDir + `/header -T - "$url"
+  echo $? > "$state/curl-rc"
+else
+  echo "no curl in the tools image" > "$state/curl-rc"
+fi
 exec sleep 86400`
 
 // transferURL is the in-cluster HTTPS address for transfer id, and false

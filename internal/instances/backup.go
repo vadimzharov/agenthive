@@ -590,6 +590,10 @@ func backupHelperPod(spec StoredSpec, name string, volumes []BackupVolume) *core
 	pod.Name = name
 	pod.Labels[transferLabel] = "true"
 	pod.Labels[instanceIDLabel] = spec.ID
+	// sleep ignores SIGTERM: without this, a finished helper pod holds the
+	// agent's volumes for the default 30 seconds.
+	grace := int64(1)
+	pod.Spec.TerminationGracePeriodSeconds = &grace
 	onRootMismatch := corev1.FSGroupChangeOnRootMismatch
 	pod.Spec.SecurityContext.FSGroupChangePolicy = &onRootMismatch
 	container := &pod.Spec.Containers[0]
