@@ -93,6 +93,9 @@ list" breadcrumb goes back to the catalog. The tabs:
 - **Fleet settings**: image repository/tag, resources, hive label, and
   capability-specific settings. They apply fleet-wide, when agents are next
   created or updated. See below for Docker build.
+  When a value is overridden, use **Reset to default** to remove the stored
+  value and return to the capability definition's default. The image reset
+  restores repository, tag, and pull credential together.
 - **Skill**: the capability's built-in SKILL.md: name, description, and
   body (Markdown). Editing a core skill marks it **Edited**; choose
   **Revert to built-in** to restore the bundled text. After an upgrade,

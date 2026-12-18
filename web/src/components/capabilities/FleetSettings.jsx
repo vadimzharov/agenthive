@@ -9,6 +9,7 @@ import { presetRuleSummaries, presetIsInvalid } from "../network/egressPresetHel
 export function FleetSettings({ id, instances = [], onSaved, onNavigate }) {
   const [schema, setSchema] = useState([]);
   const [values, setValues] = useState({});
+  const [overridden, setOverridden] = useState([]);
   const [dirty, setDirty] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -31,6 +32,7 @@ export function FleetSettings({ id, instances = [], onSaved, onNavigate }) {
       .then(([response, rc, presets, netSettings]) => {
         setSchema(response.schema);
         setValues(response.values);
+        setOverridden(response.overridden || []);
         setDirty({});
         setRuntimeClasses(rc);
         setEgressPresets(presets || []);
@@ -53,9 +55,29 @@ export function FleetSettings({ id, instances = [], onSaved, onNavigate }) {
     try {
       // Send only what changed: the endpoint merges (#323), so untouched keys keep their stored values.
       const changed = Object.fromEntries(Object.keys(dirty).map((key) => [key, values[key]]));
-      await api.setCapabilityFleetSettings(id, { values: changed });
+      const response = await api.setCapabilityFleetSettings(id, { values: changed });
+      setValues(response.values);
+      setOverridden(response.overridden || []);
       setSaved(true);
       setDirty({});
+      onSaved?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function resetSetting(key) {
+    setError("");
+    setSaving(true);
+    setSaved(false);
+    try {
+      const response = await api.setCapabilityFleetSettings(id, { values: { [key]: null } });
+      setValues(response.values);
+      setOverridden(response.overridden || []);
+      setDirty({});
+      setSaved(true);
       onSaved?.();
     } catch (err) {
       setError(err.message);
@@ -85,6 +107,15 @@ export function FleetSettings({ id, instances = [], onSaved, onNavigate }) {
         </p>
         {/* Core-specific UI (allowed for core capabilities): buildkit's runtime class is a dropdown of the cluster's RuntimeClasses. */}
         <SchemaRenderer schema={isBuildkit ? schema.filter((s) => s.key !== "runtimeClassName" && !buildEgressKeys.has(s.key)) : schema} values={values} onChange={update} showPullCredential onNavigate={onNavigate} />
+        {schema.filter((setting) => overridden.some((key) => key === setting.key || key.startsWith(`${setting.key}.`))).map((setting) => {
+          const defaultImage = setting.key === "image" ? setting.default : null;
+          const defaultLabel = defaultImage?.repository ? ` (${defaultImage.repository}:${defaultImage.tag || "latest"})` : "";
+          return <div key={setting.key} className="mt-2 flex justify-end">
+            <Button variant="ghost" size="sm" disabled={saving || hasChanges} onClick={() => resetSetting(setting.key)}>
+              Reset to default{defaultLabel}
+            </Button>
+          </div>;
+        })}
         {isBuildkit && (
           <div className="mt-3">
             <label className="text-sm font-medium" htmlFor="buildkit-runtime-class">Runtime class (kata)</label>

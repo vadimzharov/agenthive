@@ -8281,20 +8281,26 @@ components:
           type: object
           description: Current effective values for each setting key.
           additionalProperties: true
+        overridden:
+          type: array
+          description: Dotted setting paths with values stored by an administrator; a stored value equal to the default is still listed.
+          items: {type: string}
       required:
         - schema
         - values
+        - overridden
 
     FleetSettingsPutRequest:
       type: object
       description: >
         Request body for PUT `/api/capabilities/{id}/fleet-settings`.
         Only keys present in `values` are merged; omitted keys are
-        unchanged. Unknown keys are rejected with `400`.
+        unchanged. A known key set to `null` removes its stored value and restores the definition default; for a group such as
+        `image` or `resources`, this removes all stored sub-keys. Unknown keys are rejected with `400`, including null values.
       properties:
         values:
           type: object
-          description: Settings to update. Only known keys are accepted.
+          description: Settings to update. Only known keys are accepted; null resets that setting or group to its definition default.
           additionalProperties: true
       required:
         - values

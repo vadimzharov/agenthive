@@ -505,6 +505,42 @@ func TestFleetSettingsPutUnknownKey400(t *testing.T) {
 	}
 }
 
+func TestFleetSettingsResetBuildkitResourcesAndReportsOverrides(t *testing.T) {
+	s := newCatalogTestServer(t)
+	put := func(value interface{}) *httptest.ResponseRecorder {
+		return doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", map[string]interface{}{"values": value})
+	}
+	if rec := put(map[string]interface{}{"resources": map[string]interface{}{"requests": map[string]interface{}{"cpu": "2", "memory": "4Gi"}}}); rec.Code != http.StatusOK {
+		t.Fatalf("set: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := put(map[string]interface{}{"resources": map[string]interface{}{"requests": map[string]interface{}{"cpu": nil}}}); rec.Code != http.StatusOK {
+		t.Fatalf("reset sub-key: %d %s", rec.Code, rec.Body.String())
+	} else if !strings.Contains(rec.Body.String(), "resources.requests.memory") {
+		t.Fatalf("remaining override missing: %s", rec.Body.String())
+	}
+	got := put(map[string]interface{}{"resources": nil})
+	if got.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", got.Code, got.Body.String())
+	}
+	var resp instances.FleetSettingsResponse
+	if err := json.Unmarshal(got.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range resp.Overridden {
+		if strings.HasPrefix(key, "resources.") {
+			t.Fatalf("resources still overridden: %v", resp.Overridden)
+		}
+	}
+}
+
+func TestFleetSettingsUnknownNullKeyIsRejected(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", map[string]interface{}{"values": map[string]interface{}{"unknown": nil}})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestFleetSettingsRejectsUnknownNestedKeyWithoutWrites(t *testing.T) {
 	s := newCatalogTestServer(t)
 	s.k8s.ClearActions()

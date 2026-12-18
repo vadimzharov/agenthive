@@ -39,6 +39,75 @@ func TestHarnessToolImageSourceBuildRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRemoveCapabilityFleetSettingsPreservesOtherKeys(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := s.PatchCapabilityFleetSettings(ctx, map[string]string{
+		"capability.registry.image.repository": "custom/repo",
+		"capability.registry.image.tag":        "custom-tag",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveCapabilityFleetSettings(ctx, []string{"capability.registry.image.tag"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := data["capability.registry.image.tag"]; ok {
+		t.Fatal("reset tag remains stored")
+	}
+	if data["capability.registry.image.repository"] != "custom/repo" {
+		t.Fatalf("repository = %q", data["capability.registry.image.repository"])
+	}
+}
+
+func TestResetK8sSandboxExtensionClearsLegacyAlias(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[k8sSandboxPodSecurityLevelKey] = "baseline"
+		data["capability.k8s-sandbox.podSecurity"] = "baseline"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetExtensionFleetSettings(ctx, "k8s-sandbox", nil, []string{"podSecurity"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetExtensionFleetSettings(ctx, "k8s-sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["podSecurity"]; ok {
+		t.Fatalf("legacy override returned after reset: %v", got)
+	}
+}
+
+func TestFleetSettingResetChangesHashFromStoredOverride(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := s.SetExtensionFleetSettings(ctx, "k8s-awareness", map[string]string{"label": "CUSTOM"}); err != nil {
+		t.Fatal(err)
+	}
+	beforeValues, err := s.GetExtensionFleetSettings(ctx, "k8s-awareness")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := json.Marshal(map[string]interface{}{"spec": json.RawMessage(`{}`), "fleetValues": beforeValues})
+	if err := s.SetExtensionFleetSettings(ctx, "k8s-awareness", nil, []string{"label"}); err != nil {
+		t.Fatal(err)
+	}
+	afterValues, err := s.GetExtensionFleetSettings(ctx, "k8s-awareness")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := json.Marshal(map[string]interface{}{"spec": json.RawMessage(`{}`), "fleetValues": afterValues})
+	if harnessHashOf(before) == harnessHashOf(after) {
+		t.Fatal("reset did not change the fleet settings hash")
+	}
+}
+
 func TestHarnessToolImageToolsNormalizeAndValidate(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
