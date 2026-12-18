@@ -356,7 +356,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
           <div className="flex items-center gap-3">
-            <ConnectionsButton inst={instance} />
+            <ConnectionsButton inst={instance} labelClassName="max-[1400px]:sr-only" />
             {(isStopped || instance.phase === "NotDeployed") && canEdit && !restoreOnHold && !backingUp && (
               <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
                 <Play className="h-3.5 w-3.5" /> {instance.phase === "NotDeployed" && isTask ? "Run task again" : "Start agent"}
