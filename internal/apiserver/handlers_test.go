@@ -1255,6 +1255,43 @@ func TestHandleRestartStoppedIsConflict(t *testing.T) {
 	}
 }
 
+func TestHandleResetBuildCacheConfirmation(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{Name: "dev", ID: "bcdfghjklmnq", Namespace: "hive-bcdfghjklmnq", AgentType: instances.AgentOpenCode, Owner: "local:alice", BuildkitEnabled: true}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.UpdateStatus(context.Background(), spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Provisioning = false
+		st.ObservedRequest = "req1"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	request := func(query, subject string) *httptest.ResponseRecorder {
+		requestContext := ctx
+		if subject != "" {
+			requestContext = actor.With(context.Background(), subject)
+			requestContext = withIdentity(requestContext, Identity{Subject: subject}, "")
+		}
+		req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/buildkit/reset-cache"+query, nil).WithContext(requestContext)
+		req.SetPathValue("id", spec.ID)
+		rec := httptest.NewRecorder()
+		s.handleResetBuildCache(rec, req)
+		return rec
+	}
+	if rec := request("", "local:alice"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Running builds fail") || !strings.Contains(rec.Body.String(), "Retain") {
+		t.Fatalf("confirmation response = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := request("?confirm=true", "local:bob"); rec.Code != http.StatusNotFound {
+		t.Fatalf("non-owner reset status = %d, want 404", rec.Code)
+	}
+	if rec := request("?confirm=true", "local:alice"); rec.Code != http.StatusAccepted {
+		t.Fatalf("confirmed reset status = %d body=%s, want 202", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCreateTaskRestoreConfigAuthz(t *testing.T) {
 	s := newTestServer(t)
 	s.mux.HandleFunc("POST /api/instances", s.handleCreate)

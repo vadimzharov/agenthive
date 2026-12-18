@@ -72,6 +72,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     setEditOpen(true);
   };
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [resetBuildCacheOpen, setResetBuildCacheOpen] = useState(false);
   // Update confirmation (issue #240)
   const [updateOpen, setUpdateOpen] = useState(false);
   const [rerunOpen, setRerunOpen] = useState(false);
@@ -405,6 +406,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               onStopOrStart={handleStopOrStart}
               onRestartAgent={() => onRefresh?.()}
               onRestoreFromBackup={() => { setRollbackMode("rollback"); setRollbackOpen(true); }}
+              onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null}
             />
           </div>
         </div>
@@ -475,7 +477,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} showBackupProgress={backingUp} />
+          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null} showBackupProgress={backingUp} />
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
         {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} />}
@@ -581,6 +583,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onOpenChange={(v) => !v && setProcessRestartTarget(null)}
         onRestarted={() => { setProcessRestartTarget(null); onRefresh?.(); }}
         onFallbackRestart={(inst, reason) => { setProcessRestartTarget(null); setRestartFallbackReason(reason); setRestartTarget(inst); }}
+      />
+      <ConfirmDialog
+        open={resetBuildCacheOpen}
+        onOpenChange={setResetBuildCacheOpen}
+        title="Reset build cache?"
+        description="This empties the build cache. Running builds fail while buildkitd stops. The agent pod and its terminal session stay running. If the storage volume uses Retain, its persistent volume is left Released for an administrator to recover or clean up."
+        confirmLabel="Reset build cache"
+        onConfirm={async () => { await api.resetBuildCache(instance.spec.id); onRefresh?.(); }}
       />
     </div>
   );

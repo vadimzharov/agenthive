@@ -58,6 +58,8 @@ The chart-rendered auth Secrets include `<workload-name>-server-auth`; `browser-
 
 BuildKit, when enabled, uses namespace `hive-<id>-build`; its cache PVC and workload are named `<release>-buildkitd-cache` and `<release>-buildkitd`, and its NetworkPolicy is `<release>-buildkitd-network-policy`. BuildKit also uses `<release>-buildkit-tls` in that namespace and `<release>-buildkit-client-tls` in the instance namespace; when registry credentials are attached, `<release>-docker-config` is copied into the build namespace. The Go-managed build namespace also gets `buildkit-quota` and `buildkit-limits`. The registry capability uses `hive-<id>-registry` when enabled. Capability namespaces get a `default-deny-ingress` policy, `agent-<short-name>-quota` and `agent-<short-name>-limits`; access policies depend on the capability definition. When its role requests the allowed sandbox ClusterRole, the capability namespace gets the `agent-sa-sandbox` RoleBinding. These are conditional resources, not a promise that every installation has each object.
 
+### BuildKit cache
+
 The BuildKit cache PVC is 20Gi. BuildKit garbage collection is enabled by
 default, with limits derived from that size: it keeps 10% of the volume
 reserved, tries to keep 20% free, and caps the cache at 70% of the volume.
@@ -65,6 +67,12 @@ Garbage collection runs between builds, so a single large build can still go
 past the cap while it runs. These limits are fixed defaults in this release
 and cannot be configured. The cache is disposable: garbage collection and loss
 of the PVC can make later builds slower, but do not remove agent workspace data.
+For an agent with bundled BuildKit, choose **Reset build cache** from the
+agent page's **More actions** menu to empty it. Running builds fail while the
+BuildKit daemon is stopped; the agent pod is not restarted. Deleting the cache
+claim with a `Retain` reclaim policy leaves its persistent volume (PV) in
+`Released` state for an administrator to recover or clean up. The action is
+not available when the agent uses an external `BUILDKIT_HOST`.
 
 The agent Kubernetes StatefulSet, the clone Kubernetes Job, and the task
 Kubernetes Job all use `fsGroupChangePolicy: OnRootMismatch`. Kubernetes

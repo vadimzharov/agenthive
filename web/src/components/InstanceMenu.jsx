@@ -16,7 +16,7 @@ import { effectiveOwner } from "../lib/owner.js";
 import { loadOwnerSuggestions } from "../lib/ownerSuggestions.js";
 
 // The Agents table and the agent page share this menu and its dialogs.
-export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop = false, user, onRunTask, onDelete, onTransferOwner, onStopOrStart, onRestartAgent, onNavigate, onRestoreFromBackup }) {
+export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop = false, user, onRunTask, onDelete, onTransferOwner, onStopOrStart, onRestartAgent, onNavigate, onRestoreFromBackup, onResetBuildCache }) {
   const menuItems = dropdownMenuItems(instance, canEdit, showOwners, { includeStartStop })
     .filter((item) => item.action !== "restoreFromBackup" || onRestoreFromBackup);
   const [saveConfigOpen, setSaveConfigOpen] = useState(false);
@@ -102,6 +102,7 @@ export function InstanceMenu({ instance, canEdit, showOwners, includeStartStop =
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {onResetBuildCache && instance.spec.capabilities?.buildkit != null && !instance.spec.stopped && !["Provisioning", "Updating", "Starting", "Stopping", "BackingUp", "Restoring", "NotDeployed"].includes(instance.phase) && !instance.spec.env?.some((item) => item.name === "BUILDKIT_HOST" && item.value) && <DropdownMenuItem onSelect={() => onResetBuildCache(instance)}>Reset build cache</DropdownMenuItem>}
         {menuItems.map((item, index) => item.separator
           ? <DropdownMenuSeparator key={index} />
           : <DropdownMenuItem key={index} destructive={item.destructive} disabled={item.disabled} disabledReason={item.disabledReason} onSelect={() => handleAction(item.action)}>{item.label}</DropdownMenuItem>)}
