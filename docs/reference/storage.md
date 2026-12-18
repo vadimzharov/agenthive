@@ -105,8 +105,9 @@ PVC names depend on the workload mode and options:
 
 **Growing and retaining volumes:** persistent config, data and workspace
 claims can grow when their StorageClass allows expansion; they cannot
-shrink. The instance response reports observed claim names, requested sizes,
-capacity, StorageClass and resize status. If an operator expands a claim by
+shrink. The optional code-server IDE claim follows the same rules. The instance
+response reports observed claim names, requested sizes, capacity, StorageClass
+and resize status. If an operator expands a claim by
 hand, AgentHive never shrinks it back: the next time the agent is saved in
 **Edit** (or its volumes are migrated), the stored size is raised to the
 claim's live size. Until then, the instance response shows the live capacity
@@ -199,4 +200,4 @@ If BuildKit is enabled for your test instance, use the second command with `hive
 
 ### code-server volumes
 
-The code-server capability uses a standalone PVC for the IDE user's home and its settings, extensions and other saved files. With agent configuration inheritance off, it mounts at `/home/coder`. With inheritance enabled, it mounts at `$HOME/.local/share/code-server` inside the agent's shared home volume, which is code-server's default user-data path. New claims request 5 Gi. When a claim already exists, AgentHive renders its current requested size, so an upgrade neither expands nor shrinks it. The agent's existing home, config and data PVCs remain separate chart volumes; none is a StatefulSet `volumeClaimTemplate`.
+The code-server capability uses a standalone PVC for the IDE user's home and its settings, extensions and other saved files. With agent configuration inheritance off, it mounts at `/home/coder`. With inheritance enabled, it mounts at `$HOME/.local/share/code-server` inside the agent's shared home volume, which is code-server's default user-data path. Its **IDE volume size** setting accepts Kubernetes quantities of at least 1 Gi. Left empty, a new agent gets 5 Gi and an existing volume keeps its current size. Setting a larger size in **Edit → Capabilities → code-server IDE → Configure** grows the volume. Like the other persistent volumes, it cannot shrink; AgentHive rejects a shrink or a growth request when the volume's storage class does not allow expansion. If an operator expanded the claim manually, the renderer retains the larger live request. The agent's existing home, config and data PVCs remain separate chart volumes; none is a StatefulSet `volumeClaimTemplate`.

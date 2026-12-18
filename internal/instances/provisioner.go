@@ -1735,38 +1735,68 @@ func (p *Provisioner) checkPersistentVolumeUpdate(ctx context.Context, spec Stor
 		if next == "" || next == current[role] {
 			continue
 		}
-		want, e := resource.ParseQuantity(next)
-		if e != nil {
+		if _, e := resource.ParseQuantity(next); e != nil {
 			continue
 		}
 		claim := claims[role]
 		if claim == "" {
 			claim = volumeClaimName(spec, role)
 		}
-		pvc, e := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, claim, metav1.GetOptions{})
-		if e != nil {
-			return fmt.Errorf("checking %s volume PVC %q: %w", role, claim, e)
+		if err := p.checkClaimResize(ctx, spec.Namespace, claim, role+" volume", next); err != nil {
+			return err
 		}
-		old, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]
-		if !ok {
-			old = pvc.Status.Capacity[corev1.ResourceStorage]
+	}
+	if raw := req.Capabilities["code-server"]; len(raw) > 0 {
+		var settings map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			return fmt.Errorf("capabilities.code-server: invalid JSON")
 		}
-		if want.Cmp(old) < 0 {
-			return fmt.Errorf("%s volume cannot be shrunk", role)
+		if value, ok := settings["volumeSize"]; ok {
+			var next string
+			if err := json.Unmarshal(value, &next); err != nil {
+				return fmt.Errorf("capabilities.code-server.volumeSize: must be a Kubernetes quantity like 5Gi")
+			}
+			// Empty keeps the existing claim's size: nothing to check.
+			if _, err := resource.ParseQuantity(next); next != "" && err == nil {
+				if err := p.checkClaimResize(ctx, spec.Namespace, volumeClaimName(spec, "code-server-data"), "IDE volume", next); err != nil {
+					return err
+				}
+			}
 		}
-		if want.Cmp(old) == 0 {
-			continue
-		}
-		if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName == "" {
-			return fmt.Errorf("%s volume has no StorageClass and cannot be expanded", role)
-		}
-		sc, e := p.k8s.StorageV1().StorageClasses().Get(ctx, *pvc.Spec.StorageClassName, metav1.GetOptions{})
-		if e != nil {
-			return fmt.Errorf("checking %s volume StorageClass %q: %w", role, *pvc.Spec.StorageClassName, e)
-		}
-		if sc.AllowVolumeExpansion == nil || !*sc.AllowVolumeExpansion {
-			return fmt.Errorf("%s volume: StorageClass `%s` doesn't allow volume expansion", role, sc.Name)
-		}
+	}
+	return nil
+}
+
+// checkClaimResize validates a requested PVC resize against the live claim
+// and its StorageClass. It is shared by built-in and capability volumes.
+func (p *Provisioner) checkClaimResize(ctx context.Context, namespace, claim, role, wanted string) error {
+	want, err := resource.ParseQuantity(wanted)
+	if err != nil {
+		return nil // request validation reports malformed quantities
+	}
+	pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(namespace).Get(ctx, claim, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("checking %s PVC %q: %w", role, claim, err)
+	}
+	old, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]
+	if !ok {
+		old = pvc.Status.Capacity[corev1.ResourceStorage]
+	}
+	if want.Cmp(old) < 0 {
+		return fmt.Errorf("%s cannot be shrunk (currently %s)", role, old.String())
+	}
+	if want.Cmp(old) == 0 {
+		return nil
+	}
+	if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName == "" {
+		return fmt.Errorf("%s has no StorageClass and cannot be expanded", role)
+	}
+	sc, err := p.k8s.StorageV1().StorageClasses().Get(ctx, *pvc.Spec.StorageClassName, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("checking %s StorageClass %q: %w", role, *pvc.Spec.StorageClassName, err)
+	}
+	if sc.AllowVolumeExpansion == nil || !*sc.AllowVolumeExpansion {
+		return fmt.Errorf("%s: StorageClass `%s` doesn't allow volume expansion", role, sc.Name)
 	}
 	return nil
 }
@@ -3544,6 +3574,25 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 				}
 			}
 			inst.Volumes[role] = v
+		}
+		claim := volumeClaimName(spec, "code-server-data")
+		if pvc := pvcByName[claim]; pvc != nil {
+			v := InstanceVolume{ClaimName: claim}
+			if q, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; ok {
+				v.RequestedSize = q.String()
+			}
+			if q, ok := pvc.Status.Capacity[corev1.ResourceStorage]; ok {
+				v.Capacity = q.String()
+			}
+			if pvc.Spec.StorageClassName != nil {
+				v.StorageClassName = *pvc.Spec.StorageClassName
+			}
+			for _, condition := range pvc.Status.Conditions {
+				if condition.Type == corev1.PersistentVolumeClaimFileSystemResizePending {
+					v.ResizePending = true
+				}
+			}
+			inst.Volumes["code-server-data"] = v
 		}
 	}
 	if active := activeTask(spec.TaskRecords); active != nil {

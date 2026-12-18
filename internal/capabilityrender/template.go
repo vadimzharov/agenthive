@@ -239,6 +239,9 @@ func RenderAgentBlock(
 					},
 				},
 			}
+			if vs.Persistent.GrowExisting == "true" {
+				claim.Annotations[GrowExistingAnnotation] = "true"
+			}
 			// The post-renderer turns VolumeClaims into the one PVC object
 			// (and applies the legacy claim-template rule); emitting another
 			// PVC here made a fresh install create the claim twice.
@@ -384,7 +387,8 @@ type RenderedVolume struct {
 
 // PersistentVolumeSpec is the persistent volume config.
 type PersistentVolumeSpec struct {
-	Size string `json:"size,omitempty"`
+	Size         string `json:"size,omitempty"`
+	GrowExisting string `json:"growExisting,omitempty"`
 }
 
 // RenderedFile is a rendered file spec.
@@ -636,6 +640,11 @@ func volName(capID, volName string) string {
 // pvcName is an extension volume's claim: <release>-<id>-<volume>. An agent's
 // Helm release name is its namespace (hive-<id>), so code-server's data claim
 // stays <release>-code-server-data, the name the chart used before #325.
+// GrowExistingAnnotation marks a capability claim whose size was set
+// explicitly, so the post-renderer may grow an existing, smaller claim to it.
+// Without it an existing claim keeps its live size.
+const GrowExistingAnnotation = "agenthive.io/grow-existing"
+
 func pvcName(release, capID, volName string) string {
 	return release + "-" + capID + "-" + volName
 }

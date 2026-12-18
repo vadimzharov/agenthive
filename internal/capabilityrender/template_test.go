@@ -1,6 +1,12 @@
 package capabilityrender
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/yaml"
+)
 
 func TestRenderTemplateMissingMapKeyKeepsDefaultBehavior(t *testing.T) {
 	got, err := RenderTemplate("{{ .missing.value }}", map[string]interface{}{})
@@ -15,5 +21,53 @@ func TestRenderTemplateMissingMapKeyKeepsDefaultBehavior(t *testing.T) {
 func TestRenderTemplateStrictRejectsMissingMapKey(t *testing.T) {
 	if _, err := RenderTemplateStrict("{{ .missing.value }}", map[string]interface{}{}); err == nil {
 		t.Fatal("RenderTemplateStrict accepted a missing key")
+	}
+}
+
+func TestCapabilityPersistentSizeUsesSettingAndDefault(t *testing.T) {
+	const definition = `
+apiVersion: agenthive.io/v1alpha1
+kind: AgentCapability
+metadata:
+  name: code-server
+spec:
+  agent:
+    volumes:
+      - name: data
+        persistent:
+          size: '{{ .settings.volumeSize | default "5Gi" }}'
+          growExisting: '{{ if .settings.volumeSize }}true{{ end }}'
+`
+	var capability v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(definition), &capability); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, value, want string
+		grow              bool
+	}{
+		{name: "empty uses default", want: "5Gi"},
+		{name: "configured size", value: "8Gi", want: "8Gi", grow: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := map[string]interface{}{}
+			if tc.value != "" {
+				settings["volumeSize"] = tc.value
+			}
+			got, err := RenderAgentBlock(&capability, "agent-id", "hive-agent-id", "agent", "opencode", "persistent", "UTC", settings, nil, nil, nil, "agenthive")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.VolumeClaims) != 1 {
+				t.Fatalf("claims = %d, want 1", len(got.VolumeClaims))
+			}
+			quantity := got.VolumeClaims[0].Spec.Resources.Requests[corev1.ResourceStorage]
+			if size := quantity.String(); size != tc.want {
+				t.Errorf("claim size = %q, want %q", size, tc.want)
+			}
+			if got := got.VolumeClaims[0].Annotations[GrowExistingAnnotation] == "true"; got != tc.grow {
+				t.Errorf("grow-existing annotation = %v, want %v", got, tc.grow)
+			}
+		})
 	}
 }

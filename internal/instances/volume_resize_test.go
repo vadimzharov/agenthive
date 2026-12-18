@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -10,7 +11,13 @@ import (
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
 )
 
 func TestCheckPersistentVolumeUpdate(t *testing.T) {
@@ -135,6 +142,123 @@ func TestPersistentVolumeUpdateEntryPoints(t *testing.T) {
 			err := entry.call(p, spec, UpdateRequest{StorageDataSize: "6Gi"})
 			if err == nil || !strings.Contains(err.Error(), "volumes can't be resized from AgentHive yet") {
 				t.Fatalf("error = %v, want existing task size guard", err)
+			}
+		})
+	}
+}
+
+func TestCheckCodeServerVolumeResize(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-ide-size"
+	scName := "no-expand"
+	allow := false
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "opencode", Namespace: ns}}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: ns + "-code-server-data", Namespace: ns}, Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: &scName, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}}}}
+	p := &Provisioner{k8s: fake.NewSimpleClientset(sts, pvc, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: scName}, AllowVolumeExpansion: &allow})}
+	spec := StoredSpec{Namespace: ns, WorkloadName: "opencode", Mode: "persistent"}
+	for _, tc := range []struct {
+		name, settings, wantError string
+	}{
+		{name: "equal size", settings: `{"volumeSize":"5Gi"}`},
+		{name: "shrink", settings: `{"volumeSize":"4Gi"}`, wantError: "IDE volume cannot be shrunk (currently 5Gi)"},
+		{name: "non expandable", settings: `{"volumeSize":"6Gi"}`, wantError: "StorageClass `no-expand` doesn't allow volume expansion"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := p.checkPersistentVolumeUpdate(ctx, spec, UpdateRequest{Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(tc.settings)}})
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("error = %v, want %q", err, tc.wantError)
+			}
+		})
+	}
+}
+
+func TestCodeServerResizePrecheckAndUpdateRejectUnsupportedGrowth(t *testing.T) {
+	ctx := context.Background()
+	for _, entry := range []struct {
+		name string
+		call func(*Provisioner, string, UpdateRequest) error
+	}{
+		{"CheckUpdateAvailable", func(p *Provisioner, id string, req UpdateRequest) error {
+			_, err := p.CheckUpdateAvailable(ctx, id, req)
+			return err
+		}},
+		{"Update", func(p *Provisioner, id string, req UpdateRequest) error {
+			_, err := p.Update(ctx, id, req, false)
+			return err
+		}},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			p := newTestProvisionerWithVersion(t, "v1.31.0")
+			ns, id, scName := "hive-codeserver", "codeserver", "no-expand"
+			spec := StoredSpec{Name: "ide", ID: id, Namespace: ns, AgentType: AgentOpenCode, Mode: "persistent", WorkloadName: "opencode", Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(`{"volumeSize":"5Gi"}`)}}
+			if err := p.store.Reserve(ctx, spec, "create-1"); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = p.k8s.AppsV1().StatefulSets(ns).Create(ctx, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "opencode", Namespace: ns}}, metav1.CreateOptions{})
+			_, _ = p.k8s.CoreV1().PersistentVolumeClaims(ns).Create(ctx, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: ns + "-code-server-data", Namespace: ns}, Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: &scName, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}}}}, metav1.CreateOptions{})
+			allow := false
+			_, _ = p.k8s.StorageV1().StorageClasses().Create(ctx, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: scName}, AllowVolumeExpansion: &allow}, metav1.CreateOptions{})
+			if err := addCodeServerSeedToProvisioner(p); err != nil {
+				t.Fatal(err)
+			}
+			err := entry.call(p, id, UpdateRequest{Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(`{"volumeSize":"6Gi"}`)}})
+			if err == nil || !strings.Contains(err.Error(), "StorageClass `no-expand` doesn't allow volume expansion") {
+				t.Fatalf("error = %v, want unsupported expansion error", err)
+			}
+		})
+	}
+}
+
+func addCodeServerSeedToProvisioner(p *Provisioner) error {
+	var definition v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "code-server" {
+			if err := yaml.Unmarshal([]byte(seed.YAML), &definition); err != nil {
+				return err
+			}
+			definition.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue}}
+			break
+		}
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		return err
+	}
+	client := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(&definition).Build()
+	p.extensionRenderer = NewExtensionRenderer(client, "agenthive")
+	return nil
+}
+
+// An old 2Gi IDE claim on a StorageClass without expansion must stay
+// editable when no size is set: only an explicit size is checked (#1123).
+func TestCodeServerVolumeResizeChecksOnlyExplicitSize(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-ide-old"
+	scName := "no-expand"
+	allow := false
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "opencode", Namespace: ns}}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: ns + "-code-server-data", Namespace: ns}, Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: &scName, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("2Gi")}}}}
+	p := &Provisioner{k8s: fake.NewSimpleClientset(sts, pvc, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: scName}, AllowVolumeExpansion: &allow})}
+	spec := StoredSpec{Namespace: ns, WorkloadName: "opencode", Mode: "persistent"}
+	for _, tc := range []struct {
+		name, settings, wantError string
+	}{
+		{name: "empty size", settings: `{"volumeSize":""}`},
+		{name: "no size key", settings: `{"inheritAgentConfig":true}`},
+		{name: "explicit default size", settings: `{"volumeSize":"5Gi"}`, wantError: "doesn't allow volume expansion"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := p.checkPersistentVolumeUpdate(ctx, spec, UpdateRequest{Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(tc.settings)}})
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("error = %v, want %q", err, tc.wantError)
 			}
 		})
 	}
