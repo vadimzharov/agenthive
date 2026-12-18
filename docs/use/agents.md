@@ -119,17 +119,13 @@ Each row has a primary action (**Stop** / **Start** for persistent agents,
 menu with additional actions:
 
 - **Run task…** (persistent agents) queues a task on the agent. See
-   [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
-   Disabled while the agent is stopped.
+  [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
+  Disabled while the agent is stopped.
 - **Save config** saves a snapshot of the agent's config to start future
-   agents from. Claude Code, Codex and pi snapshots include login and session
-   history; opencode snapshots include config files only. See
-   [Saved configs](credentials.md#saved-configs). Disabled while the agent
-   is stopped.
-- **Restore from backup…** rolls the agent back from a backup file. Choose
-   the file and passphrase, review what changes (volumes, settings,
-   credentials), then confirm. The agent restarts once. Not available while
-   the agent is backing up, restoring, or in the **Not deployed** phase.
+  agents from. Claude Code, Codex and pi snapshots include login and session
+  history; opencode snapshots include config files only. See
+  [Saved configs](credentials.md#saved-configs). Disabled while the agent
+  is stopped.
 - **Change owner** (admins only) transfers the agent to another user, with
    suggestions for known owners and free text for any subject.
 - **Restart agent** (web agents only) restarts only the agent process
@@ -227,6 +223,10 @@ backup without its namespace. Its volumes were not in that backup. Choose
 - **Fill the volumes from a backup file** — choose a backup file made with
   **Back up…** for this agent. The preview shows the volumes and settings
   from the file, with **Also restore the agent's settings** off by default.
+
+Both choices are on the agent's page. To roll back a deployed agent from a
+backup file, use **Restore from backup…** in the agent page's menu; see
+[Restore from a backup](agent-page.md#restore-from-a-backup).
 
 ## Staying up to date
 
