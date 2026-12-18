@@ -685,6 +685,51 @@ func TestMigrateLegacyBrowserImage(t *testing.T) {
 	}
 }
 
+func TestMigrateLegacyCodeServerImage(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		repo, tag string
+		wantKept  bool
+	}{
+		{"codercom/code-server", "4.140.0", false},
+		{"docker.io/codercom/code-server", "4.140.0", false},
+		{"ghcr.io/vadimzharov/agenthive-code-server", "v0.1.0", false},
+		{"codercom/code-server", "4.150.0", true},
+		{"ghcr.io/vadimzharov/agenthive-code-server", "v0.1.1", true},
+		{"registry.example.com/team/code-server", "4.140.0", true},
+	} {
+		client := fake.NewSimpleClientset(&corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+			Data: map[string]string{
+				"capability.code-server.image.repository":     tc.repo,
+				"capability.code-server.image.tag":            tc.tag,
+				"capability.code-server.image.pullCredential": "cred1",
+				"capability.code-server.label":                "IDE",
+			},
+		})
+		s := NewAgentSettingsStore(client, "ns")
+		for i := 0; i < 2; i++ { // idempotent
+			if err := s.MigrateLegacyCodeServerImage(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cm, _ := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+		_, repoKept := cm.Data["capability.code-server.image.repository"]
+		_, tagKept := cm.Data["capability.code-server.image.tag"]
+		if repoKept != tc.wantKept || tagKept != tc.wantKept {
+			t.Errorf("%s:%s: repo kept=%v tag kept=%v, want %v", tc.repo, tc.tag, repoKept, tagKept, tc.wantKept)
+		}
+		if cm.Data["capability.code-server.label"] != "IDE" || cm.Data["capability.code-server.image.pullCredential"] != "cred1" {
+			t.Errorf("%s:%s: unrelated key lost", tc.repo, tc.tag)
+		}
+	}
+	// Nothing saved: no error, nothing created.
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := s.MigrateLegacyCodeServerImage(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTaskHandoffMaxBytesSetting(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")

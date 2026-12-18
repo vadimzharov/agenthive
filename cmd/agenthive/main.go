@@ -204,6 +204,9 @@ func run() error {
 	if err := agentSettings.MigrateLegacyBrowserImage(context.Background()); err != nil {
 		log.Printf("warning: legacy browser image migration: %v", err)
 	}
+	if err := agentSettings.MigrateLegacyCodeServerImage(context.Background()); err != nil {
+		log.Printf("warning: legacy code-server image migration: %v", err)
+	}
 	// Fleet-wide defaults that are inherently cluster-specific, so they
 	// come from the agenthive chart's instanceDefaults (see
 	// charts/agenthive/templates/deployment.yaml) rather than being baked
