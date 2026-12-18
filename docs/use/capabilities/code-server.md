@@ -2,8 +2,8 @@
 
 The code-server IDE adds a VS Code-like web interface as a sidecar
 container, sharing the agent's workspace. A human can inspect or edit
-files while the agent works. code-server has its own persistent volume
-(2 Gi) for its settings and extensions.
+files while the agent works. Its persistent volume holds the whole IDE
+home, including settings, extensions and other files saved by the IDE.
 
 ## How to enable and configure
 
@@ -34,11 +34,13 @@ reach it. The address asks for a password; copy it from the Agents table's
 
 ## Security
 
-code-server runs as a non-root user (ID 1000) with all capabilities dropped. It shares the agent's workspace persistent volume, so it can see and modify the same files the agent works on.
+code-server runs as a non-root user (ID 1000) with all capabilities dropped. It shares the agent's workspace persistent volume, so it can see and modify the same files the agent works on. Its terminal uses the `/bin/bash` shell when available.
 
 In **Configure**, owners may enable **Use the agent’s configuration**. This is off by default and applies only to Claude Code, Codex and pi. OpenCode keeps the existing code-server capability without this setting; support for its configuration model is tracked in follow-up #1041. When enabled, the IDE inherits the agent's environment and credentials, config and home volumes, and read-only tool mounts. IDE users can act with those credentials; protect the IDE password and only enable this for trusted users. The IDE password takes precedence over an agent variable named `PASSWORD`.
 
-Inherited mode uses the separate **Inherited resources** fleet setting (3Gi memory limit by default); otherwise the existing resource setting applies. The code-server data PVC stores extensions, logins and settings at code-server’s default user-data path, `$HOME/.local/share/code-server`. Open VSX egress is permitted for extension installation.
+Inherited mode uses the separate **Inherited resources** fleet setting (3Gi memory limit by default); otherwise the existing resource setting applies. The code-server data volume is mounted at `/home/coder` when inheritance is off, and at `$HOME/.local/share/code-server` when inheritance is on. New volumes request 5 Gi; an existing volume keeps its current size. Settings and extensions saved in the former user-data directory are not migrated when an existing agent switches to the full-home mount, so its IDE starts with default settings and no extensions. Open VSX egress is permitted for extension installation.
+
+**IDE data is part of the agent backup.** Git logins, tokens, SSH keys and other files saved in the IDE home are included in agent backup files. Protect the backup file and passphrase accordingly; see [Agent backups](../../reference/security.md#agent-backups).
 
 ## Fleet settings
 

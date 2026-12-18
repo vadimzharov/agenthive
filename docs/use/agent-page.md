@@ -54,6 +54,10 @@ config** are disabled while the agent is stopped; **Delete** is disabled when
 deletion protection is on. Deleting from this menu returns you to the Agents
 page after the delete request is accepted.
 
+Agent backups include the volumes selected for backup. If the agent has
+code-server, its IDE home can contain git logins, tokens and SSH keys; protect
+the encrypted backup file and its passphrase.
+
 ![The More actions menu open in the agent page header](../images/agent-page-menu.png)
 
 **Restart agent** in the page header (opencode agents only) restarts only
