@@ -4179,7 +4179,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			if spec.TaskHandoff != nil {
 				request = spec.TaskHandoff.Request
 			}
-			instructions += TaskHandoffContract(request, handoffLimit)
+			instructions += TaskHandoffContract(request, handoffLimit, TaskModeHandoffPath)
 		}
 		values["task"] = map[string]interface{}{
 			"instructions":    instructions,

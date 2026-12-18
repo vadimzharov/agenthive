@@ -54,6 +54,8 @@ var taskPrivateDir = func(id string) string { return "/workspace/.agenthive/task
 
 func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
+func taskHandoffPath(id string) string { return taskPrivateDir(id) + "/handoff.md" }
+
 func taskExitReason(code int) string {
 	switch code {
 	case 0:
@@ -570,7 +572,7 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 			return TaskRecord{}, err
 		}
 	}
-	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions+taskHandoffInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes)))); err != nil {
+	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions+taskHandoffInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes), req.ID))); err != nil {
 		return TaskRecord{}, err
 	}
 	runnerRequest.sessionID = req.SessionID
@@ -1038,7 +1040,7 @@ func unstartedCancelRequests(requests []*corev1.ConfigMap, activeID string) []*c
 	return out
 }
 
-func taskHandoffInstruction(req TaskRequest, maxBytes int) string {
+func taskHandoffInstruction(req TaskRequest, maxBytes int, taskID string) string {
 	if req.Handoff != nil && req.Handoff.Enabled != nil && !*req.Handoff.Enabled {
 		return ""
 	}
@@ -1046,7 +1048,7 @@ func taskHandoffInstruction(req TaskRequest, maxBytes int) string {
 	if req.Handoff != nil {
 		request = req.Handoff.Request
 	}
-	return TaskHandoffContract(request, maxBytes)
+	return TaskHandoffContract(request, maxBytes, taskHandoffPath(taskID))
 }
 
 func firstNonZero(a, b int) int {

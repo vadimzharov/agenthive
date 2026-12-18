@@ -16,6 +16,7 @@ const (
 	DefaultTaskHandoffMaxBytes = 8192
 	MaxTaskHandoffRequestBytes = 2 * 1024
 	MaxTaskHandoffArtifacts    = 20
+	TaskModeHandoffPath        = "/workspace/.agenthive-handoff.md"
 )
 
 var ErrInvalidTaskHandoffRequest = errors.New("invalid taskHandoff request")
@@ -91,11 +92,11 @@ type TaskHandoffRequest struct {
 
 // TaskHandoffContract is appended only to the run-time instructions; callers
 // should preserve the original request for storage and display.
-func TaskHandoffContract(request string, maxBytes int) string {
+func TaskHandoffContract(request string, maxBytes int, handoffPath string) string {
 	contract := fmt.Sprintf(`
 
 ## Task handoff
-Write your final handoff to the file named by AGENTHIVE_HANDOFF_FILE. Use Markdown, optionally beginning with YAML front matter containing outcome (completed, partial, blocked, or failed) and artifacts (at most 20 strings). Keep the entire file within AGENTHIVE_HANDOFF_MAX_BYTES (%d bytes). The handoff is collected when this run ends. Write it last, after completing your work and validation.`, maxBytes)
+Write your final handoff to %s (also in AGENTHIVE_HANDOFF_FILE). The path is different for every task run: use this one, not one from an earlier run. Use Markdown, optionally beginning with YAML front matter containing outcome (completed, partial, blocked, or failed) and artifacts (at most 20 strings). Keep the entire file within AGENTHIVE_HANDOFF_MAX_BYTES (%d bytes). The handoff is collected when this run ends. Write it last, after completing your work and validation.`, handoffPath, maxBytes)
 	if request != "" {
 		contract += "\n\nAdditional handoff request: " + request
 	}
