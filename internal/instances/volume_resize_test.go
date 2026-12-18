@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -135,6 +136,35 @@ func TestPersistentVolumeUpdateEntryPoints(t *testing.T) {
 			err := entry.call(p, spec, UpdateRequest{StorageDataSize: "6Gi"})
 			if err == nil || !strings.Contains(err.Error(), "volumes can't be resized from AgentHive yet") {
 				t.Fatalf("error = %v, want existing task size guard", err)
+			}
+		})
+	}
+}
+
+func TestCheckCodeServerVolumeResize(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-ide-size"
+	scName := "no-expand"
+	allow := false
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "opencode", Namespace: ns}}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: ns + "-code-server-data", Namespace: ns}, Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: &scName, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}}}}
+	p := &Provisioner{k8s: fake.NewSimpleClientset(sts, pvc, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: scName}, AllowVolumeExpansion: &allow})}
+	spec := StoredSpec{Namespace: ns, WorkloadName: "opencode", Mode: "persistent"}
+	for _, tc := range []struct {
+		name, settings, wantError string
+	}{
+		{name: "equal size", settings: `{"volumeSize":"5Gi"}`},
+		{name: "shrink", settings: `{"volumeSize":"4Gi"}`, wantError: "IDE volume cannot be shrunk (currently 5Gi)"},
+		{name: "non expandable", settings: `{"volumeSize":"6Gi"}`, wantError: "StorageClass `no-expand` doesn't allow volume expansion"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := p.checkPersistentVolumeUpdate(ctx, spec, UpdateRequest{Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(tc.settings)}})
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("error = %v, want %q", err, tc.wantError)
 			}
 		})
 	}

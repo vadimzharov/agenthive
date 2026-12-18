@@ -373,6 +373,9 @@ func validateSettingValue(schema SettingSchema, raw json.RawMessage) error {
 		if q.Sign() <= 0 {
 			return fmt.Errorf("must be greater than zero")
 		}
+		if schema.Key == "volumeSize" && q.Cmp(resource.MustParse("1Gi")) < 0 {
+			return fmt.Errorf("must be at least 1Gi")
+		}
 		return nil
 	case "int", "image", "resources", "secret", "quota":
 		// These are validated more strictly in the API layer.

@@ -72,3 +72,20 @@ func TestStringArrayCapabilitySettingsRequireStringArrays(t *testing.T) {
 		t.Fatal("scalar string accepted as array")
 	}
 }
+
+func TestCodeServerVolumeSizeValidation(t *testing.T) {
+	schema := SettingSchema{Key: "volumeSize", Type: "quantity"}
+	for _, tc := range []struct {
+		value string
+		valid bool
+	}{
+		{value: `"5Gi"`, valid: true},
+		{value: `"1Gi"`, valid: true},
+		{value: `"512Mi"`},
+		{value: `"invalid"`},
+	} {
+		if err := validateSettingValue(schema, json.RawMessage(tc.value)); (err == nil) != tc.valid {
+			t.Errorf("validateSettingValue(%s) error = %v, valid=%v", tc.value, err, tc.valid)
+		}
+	}
+}
