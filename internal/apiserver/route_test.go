@@ -303,6 +303,7 @@ var goldenRoutes = []struct {
 	{"DELETE /api/instances/{id}", owner, false},
 	{"PUT /api/instances/{id}/deletion-protection", owner, false},
 	{"POST /api/instances/{id}/restart", owner, false},
+	{"POST /api/instances/{id}/buildkit/reset-cache", owner, false},
 	{"POST /api/instances/{id}/restart-process", owner, false},
 	{"POST /api/instances/{id}/rerun", owner, false},
 	{"POST /api/instances/{id}/workspace", owner, false},

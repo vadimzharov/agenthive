@@ -11,6 +11,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
@@ -132,6 +133,14 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 		return PhaseStopped, "stopped"
 	case workload == PhaseStopped:
 		return PhaseStarting, "starting"
+	}
+	if condition := apiMeta.FindStatusCondition(spec.Conditions, buildCacheResetCondition); condition != nil && condition.Status == metav1.ConditionFalse {
+		if condition.Reason == "Failed" {
+			return PhaseDegraded, condition.Message
+		}
+		if condition.Reason == "Resetting" {
+			return PhaseUpdating, condition.Message
+		}
 	}
 	if spec.ReconcileError != "" && (workload == PhaseRunning || workload == PhaseProvisioning || workload == PhaseDegraded) {
 		return PhaseDegraded, "the last change failed to apply (retrying; edit again to fix it): " + spec.ReconcileError

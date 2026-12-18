@@ -726,6 +726,30 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) handleResetBuildCache(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	if r.URL.Query().Get("confirm") != "true" {
+		writeJSON(w, http.StatusOK, map[string]string{"description": "Empties the build cache. Running builds fail. The agent pod is not restarted. A Retain persistent volume is left Released."})
+		return
+	}
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+	inst, err := s.provisioner.ResetBuildCache(ctx, spec.ID)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrBuildCacheUnavailable), errors.Is(err, instances.ErrBuildCacheResetting), errors.Is(err, instances.ErrRestoreHold), errors.Is(err, instances.ErrNotDeployed):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		writeJSON(w, http.StatusAccepted, inst)
+	}
+}
+
 // handleRestartProcess restarts only the agent web process inside a running
 // pod without replacing the pod (#1018). Falls back to 409 when the pod
 // has the old entrypoint, is not a web agent, or has a pending restart.

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
@@ -34,7 +36,7 @@ func TestResetBuildCacheResourceOrderAndRequest(t *testing.T) {
 		return false, nil, nil
 	})
 	p := &Provisioner{k8s: kube, store: store}
-	if err := p.resetBuildCacheResources(ctx, spec); err != nil {
+	if _, err := p.resetBuildCacheResources(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
 	dep, err := kube.AppsV1().Deployments(ns+"-build").Get(ctx, ns+"-buildkitd", metav1.GetOptions{})
@@ -65,6 +67,60 @@ func TestResetBuildCacheResourceOrderAndRequest(t *testing.T) {
 	}
 	if updateIndex < 0 || podsIndex < 0 || deleteIndex < 0 || saveIndex < 0 || !(updateIndex < podsIndex && podsIndex < deleteIndex && deleteIndex < saveIndex) {
 		t.Fatalf("expected scale down, pod check, PVC delete, request save order; events = %v", events)
+	}
+}
+
+func TestResetBuildCacheWaitsForPodsBeforeDeletingPVC(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	const ns = "hive-bcdfghjklmnp-build"
+	deployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-buildkitd", Namespace: ns}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "buildkitd-0", Namespace: ns, Labels: map[string]string{"app": "hive-bcdfghjklmnp-buildkitd"}}}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-buildkitd-cache", Namespace: ns}}
+	kube := fake.NewSimpleClientset(deployment, pod, pvc)
+	listed := make(chan struct{})
+	kube.PrependReactor("list", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		select {
+		case <-listed:
+		default:
+			close(listed)
+		}
+		return false, nil, nil
+	})
+	store := NewStore(kube, newFakeDynamic(), "agenthive")
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "reset-test", Namespace: "hive-bcdfghjklmnp", Mode: "persistent", AgentType: AgentOpenCode, BuildkitEnabled: true}
+	if err := store.Reserve(context.Background(), spec, "req"); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: kube, store: store}
+	finished := make(chan error, 1)
+	go func() {
+		_, err := p.resetBuildCacheResources(ctx, spec)
+		finished <- err
+	}()
+	select {
+	case <-listed:
+	case <-time.After(time.Second):
+		t.Fatal("reset did not check for buildkitd pods")
+	}
+	cancel()
+	if err := <-finished; err == nil {
+		t.Fatal("reset continued while buildkitd pod remained")
+	}
+	if _, err := kube.CoreV1().PersistentVolumeClaims(ns).Get(context.Background(), pvc.Name, metav1.GetOptions{}); err != nil {
+		t.Fatalf("cache PVC deleted before the pod stopped: %v", err)
+	}
+}
+
+func TestBuildCacheResetConditionAppearsInStatus(t *testing.T) {
+	spec := StoredSpec{WorkloadPhase: string(PhaseRunning)}
+	apiMeta.SetStatusCondition(&spec.Conditions, metav1.Condition{Type: buildCacheResetCondition, Status: metav1.ConditionFalse, Reason: "Resetting", Message: "Resetting the build cache"})
+	if phase, message := phaseFor(spec, PhaseRunning, ""); phase != PhaseUpdating || message != "Resetting the build cache" {
+		t.Fatalf("reset status = %s %q, want Updating with progress", phase, message)
+	}
+	apiMeta.SetStatusCondition(&spec.Conditions, metav1.Condition{Type: buildCacheResetCondition, Status: metav1.ConditionFalse, Reason: "Failed", Message: "Build cache reset failed: timed out"})
+	if phase, message := phaseFor(spec, PhaseRunning, ""); phase != PhaseDegraded || message != "Build cache reset failed: timed out" {
+		t.Fatalf("failed reset status = %s %q, want Degraded with error", phase, message)
 	}
 }
 

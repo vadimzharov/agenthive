@@ -2354,6 +2354,62 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/instances/{id}/buildkit/reset-cache:
+    post:
+      operationId: resetInstanceBuildCache
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset an instance's build cache
+      description: >
+        With `confirm=true`, scales down the bundled buildkitd, deletes its
+        cache PVC, and asks the controller to recreate it. Running builds
+        fail; the agent pod is not restarted. A `Retain` PV is left `Released`.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: confirm
+          in: query
+          required: false
+          schema:
+            type: boolean
+            enum: [true]
+          description: Required to start the reset; without it the API describes the effect.
+      responses:
+        "200":
+          description: Confirmation description.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [description]
+                properties:
+                  description:
+                    type: string
+        "202":
+          description: Reset accepted; current instance state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/instances/{id}/restart-process:
     post:
       operationId: restartAgentProcess
