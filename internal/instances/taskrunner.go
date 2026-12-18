@@ -283,7 +283,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 			if !ok {
 				return "", fmt.Errorf("agent definition %q requests adapter task output without a task output adapter", agent)
 			}
-			b.WriteString("{ timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + taskCommandShell(cli) + " 2>&1; echo $? > \"$TASK_DIR/cli.rc\"; } | tee \"$TASK_DIR/events.jsonl\" | awk -v sidfile=\"$TASK_DIR/session.id\" " + shellQuote(adapter.TaskOutput()) + "\n")
+			b.WriteString("{ timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + taskCommandShell(cli) + " 2>&1; echo $? > \"$TASK_DIR/cli.rc\"; } | tee \"$TASK_DIR/events.jsonl\" | " + adapter.TaskOutputCommand("\"$TASK_DIR/session.id\"") + "\n")
 			b.WriteString("rc=$(cat \"$TASK_DIR/cli.rc\" 2>/dev/null); finish \"${rc:-1}\"\n")
 			return b.String(), nil
 		}

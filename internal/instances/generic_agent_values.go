@@ -220,8 +220,16 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		}
 	}
 	taskCommand := ""
+	taskValues := map[string]interface{}{"command": taskCommand}
 	if s.Task != nil {
 		taskCommand = shellCommand(s.Task.Command)
+		taskValues["command"] = taskCommand
+		if s.Task.Output == "adapter" && d.Spec.Adapter == "claude" {
+			if adapter, ok := adapterFor(d.Spec.Adapter).(taskOutputAdapter); ok {
+				taskValues["outputArgs"] = shellCommand(adapter.TaskArgs())
+				taskValues["outputProjector"] = shArg(claudeProjectNode)
+			}
+		}
 	}
 	// #958: resolve the per-definition image override here, before the npm flow branches.
 	// npm definitions (#640): an init container installs the pinned CLI onto
@@ -270,7 +278,7 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
-		"task": map[string]interface{}{"command": taskCommand}, "setupScript": s.Setup,
+		"task": taskValues, "setupScript": s.Setup,
 		"cli":       cli,
 		"cliBin":    cliBin,
 		"extraPath": stringsToInterfaces(s.Install.ExtraPath),

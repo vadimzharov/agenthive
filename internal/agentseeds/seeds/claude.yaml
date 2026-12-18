@@ -6,6 +6,7 @@ spec:
   displayName: Claude Code
   hiveLabel: CC
   summary: Anthropic's terminal coding agent.
+  adapter: claude
   hint: For Claude Code, an attached ANTHROPIC_API_KEY takes precedence over a restored subscription login.
   install:
     # Pinned per release (RELEASING.md); admins can pin another version.
@@ -178,7 +179,7 @@ spec:
       generate: uuid
       startArgs: {position: end, args: [--session-id, "{{ .sessionId }}"]}
       resumeArgs: {position: end, args: [--resume, "{{ .sessionId }}"]}
-    output: text
+    output: adapter
   resources:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {memory: 2Gi}

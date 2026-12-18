@@ -35,11 +35,11 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 		command string
 	}{
 		{AgentOpenCode, `opencode run --auto --format json -- "$AGENTHIVE_INSTRUCTIONS"`},
-		{AgentClaude, `claude -p --dangerously-skip-permissions --session-id `},
+		{AgentClaude, `claude -p --dangerously-skip-permissions --output-format stream-json --verbose --session-id '01234567-89ab-4cde-8fab-0123456789ab' -- "$AGENTHIVE_INSTRUCTIONS"`},
 		{AgentCodex, `codex exec --dangerously-bypass-approvals-and-sandbox -- "$AGENTHIVE_INSTRUCTIONS"`},
 	}
 	for _, tc := range cases {
-		script, err := taskRunnerScript(tc.agent, "0123456789abcdef", "/workspace/tasks/0123456789abcdef", TaskRequest{Instructions: "prompt stays in file", TimeoutSeconds: 3600})
+		script, err := taskRunnerScript(tc.agent, "0123456789abcdef", "/workspace/tasks/0123456789abcdef", TaskRequest{Instructions: "prompt stays in file", TimeoutSeconds: 3600, sessionID: "01234567-89ab-4cde-8fab-0123456789ab"})
 		if err != nil {
 			t.Fatalf("%s script: %v", tc.agent, err)
 		}
@@ -66,8 +66,8 @@ func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
 		agent     AgentType
 		continued bool
 		want      []string
-	}{{AgentClaude, false, []string{"claude -p --dangerously-skip-permissions --session-id '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
-		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
+	}{{AgentClaude, false, []string{"claude -p --dangerously-skip-permissions --output-format stream-json --verbose --session-id '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
+		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --output-format stream-json --verbose --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: ([0-9a-f-]+)"}},
 		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentOpenCode, false, []string{"opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"", "| awk -v sidfile=", "events.jsonl"}},
@@ -328,7 +328,7 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 	instructions := "-x test\n--foo test\n---\nname: x\n---\nbody"
 	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
 		id := "0123456789abcdef"
-		script, err := taskRunnerScript(agent, id, filepath.Join(root, "work"), TaskRequest{Instructions: instructions, TimeoutSeconds: 60})
+		script, err := taskRunnerScript(agent, id, filepath.Join(root, "work"), TaskRequest{Instructions: instructions, TimeoutSeconds: 60, sessionID: "01234567-89ab-4cde-8fab-0123456789ab"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -367,11 +367,13 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 			t.Fatal(err)
 		}
 		// argv after the program name: opencode run --auto --format json -- X (6),
-		// claude -p --dangerously-skip-permissions --session-id ID -- X (6),
+		// claude -p --dangerously-skip-permissions --output-format stream-json --verbose --session-id ID -- X (9),
 		// codex exec --dangerously-bypass-approvals-and-sandbox -- X (4).
 		wantCount := "4\n"
-		if agent == AgentOpenCode || agent == AgentClaude {
+		if agent == AgentOpenCode {
 			wantCount = "6\n"
+		} else if agent == AgentClaude {
+			wantCount = "9\n"
 		}
 		if string(count) != wantCount || string(got) != instructions {
 			t.Errorf("%s argv count=%q instruction=%q", agent, count, got)
@@ -491,6 +493,18 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 			}
 		}
 		definition := agentSpecFor(agent)
+		if agent == AgentClaude {
+			commands := strings.ReplaceAll(files["agent-commands.sh"], `"`, "")
+			for _, marker := range []string{
+				"claude -p --dangerously-skip-permissions --output-format stream-json --verbose -- $AGENT_TASK_INSTRUCTIONS",
+				"node -e", "cli_rc=$?", "wait $child || rc=$?", "cat $status_file", "AGENTHIVE-HANDOFF-BEGIN", "exit $rc",
+			} {
+				if !strings.Contains(commands, marker) {
+					t.Errorf("rendered Claude task command missing %q:\n%s", marker, files["agent-commands.sh"])
+				}
+			}
+			continue
+		}
 		cli := append(append([]string(nil), definition.Task.Command...), "--", `"$AGENTHIVE_INSTRUCTIONS"`)
 		args := make([]string, len(cli)-1)
 		for i, arg := range cli[1:] {
@@ -778,6 +792,49 @@ func TestOpenCodeContinuationChain(t *testing.T) {
 	}
 	if !strings.Contains(contScript, "session.id") {
 		t.Error("continuation opencode task should write session.id")
+	}
+}
+
+func TestClaudeProjectorUsesSanitizedStreamSample(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is required to run the Claude projector test")
+	}
+	sessionFile := filepath.Join(t.TempDir(), "session.id")
+	sample, err := os.ReadFile("testdata/claude-stream.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "-e", claudeProjectNode, sessionFile)
+	cmd.Stdin = strings.NewReader(string(sample))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node projector: %v", err)
+	}
+	if got, want := string(out), "> Bash: printf tool-sample\nDone.\n"; got != want {
+		t.Errorf("projected output = %q, want %q", got, want)
+	}
+	if got, err := os.ReadFile(sessionFile); err != nil || string(got) != "session-sample\n" {
+		t.Errorf("session id = %q, err = %v", got, err)
+	}
+}
+
+func TestClaudeProjectorPassesWarningsAndPrintsOnlyToolErrorFirstLine(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is required to run the Claude projector test")
+	}
+	events := `{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":[{"type":"text","text":"permission denied\nprivate detail"}]}]}}
+CLI warning: retrying
+`
+	cmd := exec.Command(node, "-e", claudeProjectNode)
+	cmd.Stdin = strings.NewReader(events)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node projector: %v", err)
+	}
+	if got, want := string(out), "Error: permission denied\nCLI warning: retrying\n"; got != want {
+		t.Errorf("projected output = %q, want %q", got, want)
 	}
 }
 
