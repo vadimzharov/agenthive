@@ -885,8 +885,8 @@ rm -f "$status_file"
 owner. Without a query parameter it returns `200 OK` with a short description
 of the reset. Add `?confirm=true` to start it; the API returns `202 Accepted`
 with the current agent. A `409 Conflict` means the agent has no bundled
-BuildKit daemon, is stopped or being created, is held by a backup or restore,
-or already has a reset running.
+BuildKit daemon, is stopped or being created, is still applying an earlier
+change, is held by a backup or restore, or already has a reset running.
 
 The reset scales down `buildkitd`, deletes its cache volume, and asks the
 controller to restore it. Running builds fail while the daemon stops. The

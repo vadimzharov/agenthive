@@ -2369,6 +2369,9 @@ paths:
         With `confirm=true`, scales down the bundled buildkitd, deletes its
         cache PVC, and asks the controller to recreate it. Running builds
         fail; the agent pod is not restarted. A `Retain` PV is left `Released`.
+        Returns `409` when the agent has no bundled buildkitd, is stopped, being
+        created or still applying an earlier change, is held by a backup or
+        restore, or already has a reset running.
       tags: [Instances]
       security:
         - cookieAuth: []
