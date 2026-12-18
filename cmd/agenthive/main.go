@@ -469,6 +469,7 @@ func run() error {
 	tlsManager := agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), CAConfigMap: caConfigMap, CASecret: caSecret, CAKey: os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_KEY"), GracePeriod: rotationPolicy.Grace, RetireAfter: rotationPolicy.Retire, CAValidity: rotationPolicy.CAValidity, RenewBefore: rotationPolicy.RenewBefore, Wake: make(chan struct{}, 1)}
 	srv.SetInternalTLSStatus(tlsManager.Status)
 	srv.SetInternalTLSRotation(tlsManager.RequestRotation)
+	srv.SetInternalTLSRetire(tlsManager.RequestRetire)
 	if err := mgr.Add(internalTLSRunnable{controller: tlsManager}); err != nil {
 		return fmt.Errorf("registering internal TLS controller: %w", err)
 	}
