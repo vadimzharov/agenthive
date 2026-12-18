@@ -468,6 +468,7 @@ export const api = {
   getAPIKeyExpirySettings: () => request("/api/settings/api-key-expiry"),
   getInternalTLSStatus: () => request("/api/settings/internal-tls-status"),
   rotateInternalTLSCA: () => request("/api/settings/internal-tls/rotate", { method: "POST" }),
+  retireInternalTLSCA: () => request("/api/settings/internal-tls/retire", { method: "POST" }),
   setAPIKeyExpirySettings: (payload) =>
     request("/api/settings/api-key-expiry", {
       method: "PUT",

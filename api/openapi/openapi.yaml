@@ -887,6 +887,7 @@ paths:
                     switchInProgress: true
                     rotationAvailable: false
                     rotationUnavailableReason: switch_in_progress
+                    retireAvailable: false
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -927,6 +928,7 @@ paths:
                 switchInProgress: true
                 rotationAvailable: false
                 rotationUnavailableReason: switch_in_progress
+                retireAvailable: false
         "409":
           description: Rotation is unavailable.
           content:
@@ -936,6 +938,56 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {description: Rotation controller is unavailable}
+
+  /api/settings/internal-tls/retire:
+    post:
+      operationId: retireInternalTLSCA
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Retire the old CA immediately
+      description: Moves a retiring CA switch to stable, removing the old CA from every agent's trust bundle. Returns 409 when not in the retiring phase or when cert-manager manages the certificate.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "202":
+          description: Old CA retired; transition status.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalTLSStatus"}
+              example:
+                mode: built-in
+                ready: true
+                reason: ""
+                phase: stable
+                activeSource: builtin
+                activeSecret: agenthive-internal-tls-active
+                activeCAFingerprint: "fedcba9876543210"
+                oldCAFingerprint: ""
+                newCAFingerprint: "fedcba9876543210"
+                startedAt: "2026-01-01T00:00:00Z"
+                publishedAt: "2026-01-01T00:00:00Z"
+                retireAt: ""
+                caExpiresAt: "2036-01-01T00:00:00Z"
+                automaticRotationAt: "2035-01-01T00:00:00Z"
+                switchInProgress: false
+                rotationAvailable: true
+                rotationUnavailableReason: ""
+                retireAvailable: false
+        "409":
+          description: Retirement is unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: {type: string}
+                  reason: {type: string, enum: [not_retiring, cert_manager]}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: Retirement controller is unavailable}
 
   /api/images/recipes:
     get:
@@ -8988,7 +9040,8 @@ components:
         switchInProgress: {type: boolean}
         rotationAvailable: {type: boolean}
         rotationUnavailableReason: {type: string, enum: ["", switch_in_progress, cert_manager]}
-      required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt, caExpiresAt, automaticRotationAt, switchInProgress, rotationAvailable, rotationUnavailableReason]
+        retireAvailable: {type: boolean}
+      required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt, caExpiresAt, automaticRotationAt, switchInProgress, rotationAvailable, rotationUnavailableReason, retireAvailable]
 
     BaseToolbox:
       type: object

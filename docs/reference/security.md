@@ -941,9 +941,12 @@ file. When cert-manager manages
 the certificate, the route returns `409` (`cert_manager`); cert-manager
 continues to renew it. If the built-in Secret is deleted, AgentHive recreates
 it while retaining the persisted CA in the published trust bundle during the
-recovery overlap. After a CA private key is leaked, rotate the CA. The old CA
-stays in the agents' trust file for 24 hours after the switch, and this
-version has no way to retire it sooner.
+recovery overlap. After a CA private key is leaked, rotate the CA, then
+retire the old CA immediately with `POST /api/settings/internal-tls/retire`
+or the **Retire old CA now** button in Settings once the switch has happened
+(phase `retiring`). This removes the old CA from every agent's trust bundle
+at once; programs that haven't re-read the CA file since the switch will fail
+TLS to AgentHive until they reload it.
 
 ### Capability namespaces and extensions
 

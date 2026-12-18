@@ -259,6 +259,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/settings/api-key-expiry":       {"200", "401", "403"},
 		"GET /api/settings/internal-tls-status":  {"200", "401", "403"},
 		"POST /api/settings/internal-tls/rotate": {"202", "401", "403", "409", "500", "503"},
+		"POST /api/settings/internal-tls/retire": {"202", "401", "403", "409", "500", "503"},
 		"PUT /api/settings/api-key-expiry":       {"200", "400", "401", "403", "415"},
 		// Settings: storage-class, domain, routing
 		"GET /api/settings/storage-class":           {"200", "401", "403", "500"},
@@ -408,6 +409,7 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"get", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
 		{"get", "/api/settings/internal-tls-status", "200", "InternalTLSStatus"},
 		{"post", "/api/settings/internal-tls/rotate", "202", "InternalTLSStatus"},
+		{"post", "/api/settings/internal-tls/retire", "202", "InternalTLSStatus"},
 		{"put", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
 		// Settings: storage-class, domain, routing
 		{"get", "/api/settings/storage-class", "200", "StorageClassSettings"},
@@ -779,6 +781,7 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"get", "/api/settings/api-key-expiry", "200"},
 		{"get", "/api/settings/internal-tls-status", "200"},
 		{"post", "/api/settings/internal-tls/rotate", "202"},
+		{"post", "/api/settings/internal-tls/retire", "202"},
 		{"put", "/api/settings/api-key-expiry", "200"},
 		// Custom skills
 		{"get", "/api/custom-skills", "200"},

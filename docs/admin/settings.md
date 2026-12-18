@@ -92,7 +92,11 @@ adding a quota override never offer `none:` since nobody can sign in as it.
   source (built-in or cert-manager), readiness, fingerprints, transition
   phase and times. For the built-in source, the tile also shows the CA
   expiry and automatic rotation date, and lets administrators start a CA
-  rotation. It never displays certificate or key data. See
+  rotation. When a rotation has switched the serving certificate (phase
+  `retiring`), a **Retire old CA now** button removes the old CA from every
+  agent's trust bundle immediately; programs that haven't re-read the CA
+  file since the switch will fail TLS until they reload it. The tile never
+  displays certificate or key data. See
   [In-cluster HTTPS](../reference/security.md#in-cluster-https).
 
   ![The Internal TLS tile for the built-in certificate: ready, stable, with the CA fingerprints](../images/settings-internal-tls.png)

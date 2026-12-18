@@ -27,6 +27,17 @@ func TestAdvanceSwitchPublishesBeforeServingAndRetiresAfterGrace(t *testing.T) {
 	}
 }
 
+func TestRetireNow(t *testing.T) {
+	state := SwitchState{Phase: SwitchRetiring, ActiveSource: "cert-manager", TargetSource: "cert-manager", OldCA: "old", NewCA: "new"}
+	got, bundle, changed := RetireNow(state)
+	if !changed || got.Phase != SwitchStable || got.OldCA != "" || got.TargetSource != "" || string(bundle) != "new" {
+		t.Fatalf("RetireNow = %#v, %q, %v", got, bundle, changed)
+	}
+	if _, _, changed := RetireNow(SwitchState{Phase: SwitchStable}); changed {
+		t.Fatal("RetireNow changed stable state")
+	}
+}
+
 func TestAdvanceSwitchTargetChangeDuringOverlapKeepsServingCA(t *testing.T) {
 	now := time.Now()
 	state := SwitchState{Phase: SwitchOverlap, ActiveSource: "builtin", TargetSource: "cert-manager", OldCA: "ca-a", NewCA: "ca-b", StartedAt: now}

@@ -596,6 +596,124 @@ func TestAutomaticRotationDoesNotRepeatDuringSwitch(t *testing.T) {
 	}
 }
 
+func TestRequestRetireFromRetiringToStable(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agents", Labels: map[string]string{ManagedByLabel: ManagedByValue}}})
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	builtin, err := Generate("agenthive", "control", "cluster.local", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	if _, err := EnsureActiveSecret(client, "control", builtin); err != nil {
+		t.Fatal(err)
+	}
+	c := Controller{Client: client, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, GracePeriod: time.Minute, RetireAfter: time.Hour, Now: func() time.Time { return now }}
+	// Start a rotation.
+	if _, _, err := c.RequestRotation(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.reconcile(ctx)               // publish overlap bundle
+	now = now.Add(2 * time.Minute) // grace + retire
+	c.reconcile(ctx)               // advance to retiring
+	state, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil || state.Data["phase"] != string(SwitchRetiring) {
+		t.Fatalf("not retiring: %v %#v", err, state.Data)
+	}
+	// Retire now.
+	status, reason, err := c.RequestRetire(ctx)
+	if err != nil || reason != "" {
+		t.Fatalf("RequestRetire: reason=%q err=%v", reason, err)
+	}
+	if status["phase"] != string(SwitchStable) {
+		t.Fatalf("status phase = %v", status["phase"])
+	}
+	state, err = client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil || state.Data["phase"] != string(SwitchStable) || state.Data["oldCA"] != "" {
+		t.Fatalf("state not stable or old CA remains: %#v", state.Data)
+	}
+	trust, err := client.CoreV1().ConfigMaps("agents").Get(ctx, CAConfigMapName, metav1.GetOptions{})
+	if err != nil || strings.Contains(trust.Data["ca.crt"], string(builtin.Data["ca.crt"])) {
+		t.Fatalf("published bundle still contains old CA: %v", err)
+	}
+}
+
+func TestRequestRetireRejectsStableAndOverlap(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	builtin, err := Generate("agenthive", "control", "cluster.local", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	c := Controller{Client: client, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, Now: func() time.Time { return now }}
+	if _, reason, err := c.RequestRetire(ctx); err != nil || reason != "not_retiring" {
+		t.Fatalf("stable: reason=%q err=%v", reason, err)
+	}
+	// Put in overlap.
+	if err := c.saveSwitchState(ctx, SwitchState{Phase: SwitchOverlap, ActiveSource: "builtin", TargetSource: "builtin", OldCA: "old", NewCA: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, reason, err := c.RequestRetire(ctx); err != nil || reason != "not_retiring" {
+		t.Fatalf("overlap: reason=%q err=%v", reason, err)
+	}
+}
+
+func TestRequestRetireRejectsCertManager(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	builtin, err := Generate("agenthive", "control", "cluster.local", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	c := Controller{Client: client, Namespace: "control", CertManagerEnabled: true, Now: func() time.Time { return now }}
+	if _, reason, err := c.RequestRetire(ctx); err != nil || reason != "cert_manager" {
+		t.Fatalf("cert-manager: reason=%q err=%v", reason, err)
+	}
+}
+
+func TestRequestRetireReconcileDoesNotRestoreOldCA(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agents", Labels: map[string]string{ManagedByLabel: ManagedByValue}}})
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	builtin, err := Generate("agenthive", "control", "cluster.local", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	if _, err := EnsureActiveSecret(client, "control", builtin); err != nil {
+		t.Fatal(err)
+	}
+	c := Controller{Client: client, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, GracePeriod: time.Minute, RetireAfter: time.Hour, Now: func() time.Time { return now }}
+	if _, _, err := c.RequestRotation(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.reconcile(ctx)
+	now = now.Add(2 * time.Minute)
+	c.reconcile(ctx)
+	// Retire now.
+	if _, _, err := c.RequestRetire(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A following reconcile must not bring the old CA back.
+	c.reconcile(ctx)
+	state, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil || state.Data["phase"] != string(SwitchStable) || state.Data["oldCA"] != "" {
+		t.Fatalf("reconcile after retire restored old CA: %#v", state.Data)
+	}
+	trust, err := client.CoreV1().ConfigMaps("agents").Get(ctx, CAConfigMapName, metav1.GetOptions{})
+	if err != nil || strings.Contains(trust.Data["ca.crt"], string(builtin.Data["ca.crt"])) {
+		t.Fatalf("published bundle contains old CA after reconcile: %v", err)
+	}
+}
+
 func TestDeletedBuiltinSecretUsesPersistedCAOverlap(t *testing.T) {
 	ctx := context.Background()
 	client := kubeFake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agents", Labels: map[string]string{ManagedByLabel: ManagedByValue}}})

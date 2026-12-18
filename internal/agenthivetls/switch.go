@@ -56,6 +56,15 @@ func BundleHash(bundle []byte) string {
 
 // AdvanceSwitch computes the next durable phase. Callers persist the returned
 // state before publishing its bundle or changing the active serving Secret.
+// RetireNow ends a retiring switch at once: only the new CA stays trusted.
+func RetireNow(state SwitchState) (SwitchState, []byte, bool) {
+	if state.Phase != SwitchRetiring {
+		return state, nil, false
+	}
+	state.Phase, state.OldCA, state.TargetSource = SwitchStable, "", ""
+	return state, []byte(state.NewCA), true
+}
+
 func AdvanceSwitch(state SwitchState, targetSource string, targetCA []byte, now time.Time, grace, retire time.Duration) (SwitchState, []byte, bool) {
 	if grace <= 0 {
 		grace = SwitchGracePeriod

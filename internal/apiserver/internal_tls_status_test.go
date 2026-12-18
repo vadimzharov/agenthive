@@ -79,3 +79,51 @@ func TestInternalTLSRotationHandlerReportsStableConflicts(t *testing.T) {
 		t.Fatalf("success status = %d, body=%s", r.Code, r.Body.String())
 	}
 }
+
+func TestInternalTLSRetireRouteEmitsAuditRecord(t *testing.T) {
+	var output bytes.Buffer
+	s := newAuthTestServer()
+	s.auditLogger = NewAuditLogger(&output)
+	s.SetInternalTLSRetire(func(context.Context) (map[string]interface{}, string, error) {
+		return map[string]interface{}{"phase": "stable"}, "", nil
+	})
+	s.routes()
+	r := httptest.NewRecorder()
+	s.mux.ServeHTTP(r, httptest.NewRequest("POST", "/api/settings/internal-tls/retire", nil))
+	if r.Code != 202 {
+		t.Fatalf("status=%d body=%s", r.Code, r.Body.String())
+	}
+	var record AuditRecord
+	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
+		t.Fatalf("decode audit record: %v", err)
+	}
+	if record.Action != "POST /api/settings/internal-tls/retire" || record.Status != 202 {
+		t.Fatalf("audit record action=%q status=%d", record.Action, record.Status)
+	}
+}
+
+func TestInternalTLSRetireHandlerReportsConflicts(t *testing.T) {
+	for _, conflict := range []struct{ reason, message string }{
+		{"not_retiring", "CA retirement is unavailable: no CA switch is waiting to retire the old CA"},
+		{"cert_manager", "CA retirement is unavailable: cert-manager manages the in-cluster certificate"},
+	} {
+		t.Run(conflict.reason, func(t *testing.T) {
+			s := &Server{}
+			s.SetInternalTLSRetire(func(context.Context) (map[string]interface{}, string, error) { return nil, conflict.reason, nil })
+			r := httptest.NewRecorder()
+			s.handleRetireInternalTLS(r, httptest.NewRequest("POST", "/api/settings/internal-tls/retire", nil))
+			if r.Code != 409 || !strings.Contains(r.Body.String(), `"reason":"`+conflict.reason+`"`) || !strings.Contains(r.Body.String(), `"error":"`+conflict.message+`"`) {
+				t.Fatalf("status=%d body=%s", r.Code, r.Body.String())
+			}
+		})
+	}
+	s := &Server{}
+	s.SetInternalTLSRetire(func(context.Context) (map[string]interface{}, string, error) {
+		return map[string]interface{}{"phase": "stable"}, "", nil
+	})
+	r := httptest.NewRecorder()
+	s.handleRetireInternalTLS(r, httptest.NewRequest("POST", "/api/settings/internal-tls/retire", nil))
+	if r.Code != 202 {
+		t.Fatalf("success status = %d, body=%s", r.Code, r.Body.String())
+	}
+}
