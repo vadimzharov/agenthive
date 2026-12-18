@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -115,5 +116,30 @@ func TestExtensionFleetSettingsGetAndPut(t *testing.T) {
 	rec = doCatalogRequest(s, "GET", "/api/capabilities/no-such-capability/fleet-settings", nil)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("GET unknown capability = %d, want 404", rec.Code)
+	}
+}
+
+func TestExtensionFleetSettingsResetImageGroup(t *testing.T) {
+	s := newExtensionFleetServer(t)
+	set := doCatalogRequest(s, "PUT", "/api/capabilities/code-server/fleet-settings", map[string]interface{}{"values": map[string]interface{}{"image": map[string]interface{}{"repository": "custom/repo", "tag": "custom"}}})
+	if set.Code != http.StatusOK {
+		t.Fatalf("set: %d %s", set.Code, set.Body.String())
+	}
+	subkey := doCatalogRequest(s, "PUT", "/api/capabilities/code-server/fleet-settings", map[string]interface{}{"values": map[string]interface{}{"image": map[string]interface{}{"tag": nil}}})
+	if subkey.Code != http.StatusOK || !strings.Contains(subkey.Body.String(), "image.repository") {
+		t.Fatalf("reset sub-key: %d %s", subkey.Code, subkey.Body.String())
+	}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/code-server/fleet-settings", map[string]interface{}{"values": map[string]interface{}{"image": nil}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", rec.Code, rec.Body.String())
+	}
+	var got instances.FleetSettingsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range got.Overridden {
+		if strings.HasPrefix(key, "image.") {
+			t.Fatalf("image still overridden: %v", got.Overridden)
+		}
 	}
 }

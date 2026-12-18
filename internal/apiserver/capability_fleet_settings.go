@@ -173,7 +173,9 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 		return &capabilityFleetValidationError{message: fmt.Sprintf("capability %q has no fleet settings", id)}
 	}
 	patches := make(map[string]string)
+	removals := make([]string, 0)
 	changes := make(map[string]interface{})
+	resetDefaults := make(map[string]interface{})
 	stored, err := s.agentSettings.GetHarnessCapabilityImages(ctx)
 	if err != nil {
 		return err
@@ -183,8 +185,27 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 		if !ok {
 			return fleetValidationError(id, key, "unknown key")
 		}
-		if err := parseCapabilityFleetValue(id, key, rule, value, patches, changes); err != nil {
+		if value == nil {
+			collectFleetRuleKeys(rule, &removals)
+			if raw := fleetSchemaDefault(c, key); len(raw) > 0 {
+				var defaultValue interface{}
+				if err := json.Unmarshal(raw, &defaultValue); err == nil {
+					resetDefaults[key] = defaultValue
+				}
+			}
+			continue
+		}
+		removalCount := len(removals)
+		if err := parseCapabilityFleetValue(id, key, rule, value, patches, changes, &removals); err != nil {
 			return err
+		}
+		if len(removals) > removalCount {
+			if raw := fleetSchemaDefault(c, key); len(raw) > 0 {
+				var defaultValue interface{}
+				if err := json.Unmarshal(raw, &defaultValue); err == nil {
+					resetDefaults[key] = defaultValue
+				}
+			}
 		}
 		if image, ok := value.(map[string]interface{}); ok {
 			if credential, ok := image["pullCredential"].(string); ok {
@@ -209,13 +230,16 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 			}
 		}
 	}
-	if len(patches) == 0 {
+	if len(patches) == 0 && len(removals) == 0 {
 		return nil
 	}
 
 	effective, err := s.buildCapabilityFleetValues(ctx, c)
 	if err != nil {
 		return err
+	}
+	for key, value := range resetDefaults {
+		effective[key] = value
 	}
 	for key, value := range changes {
 		path := strings.Split(key, ".")
@@ -298,7 +322,7 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 			}
 		}
 	}
-	if err := s.agentSettings.PatchCapabilityFleetSettings(ctx, patches); err != nil {
+	if err := s.agentSettings.PatchCapabilityFleetSettings(ctx, patches, removals); err != nil {
 		return err
 	}
 	// podSecurity change no longer relabels existing namespaces immediately.
@@ -328,7 +352,45 @@ func (s *Server) validateBuildPresetNames(ctx context.Context, names []string) e
 	return nil
 }
 
-func parseCapabilityFleetValue(capability, key string, rule capabilityFleetRule, value interface{}, patches map[string]string, changes map[string]interface{}) error {
+func fleetSchemaDefault(c *instances.CatalogCapability, key string) json.RawMessage {
+	for _, setting := range c.FleetSettingsSchema() {
+		if setting.Key == key {
+			return setting.Default
+		}
+	}
+	return nil
+}
+
+func collectFleetRuleKeys(rule capabilityFleetRule, removals *[]string) {
+	if rule.configKey != "" {
+		*removals = append(*removals, rule.configKey)
+	}
+	for _, child := range rule.children {
+		collectFleetRuleKeys(child, removals)
+	}
+}
+
+func collectOverriddenFleetKeys(rule capabilityFleetRule, prefix string, raw map[string]string, keys *[]string) {
+	if rule.configKey != "" {
+		if _, ok := raw[rule.configKey]; ok {
+			*keys = append(*keys, prefix)
+		}
+		return
+	}
+	for name, child := range rule.children {
+		path := name
+		if prefix != "" {
+			path = prefix + "." + name
+		}
+		collectOverriddenFleetKeys(child, path, raw, keys)
+	}
+}
+
+func parseCapabilityFleetValue(capability, key string, rule capabilityFleetRule, value interface{}, patches map[string]string, changes map[string]interface{}, removals *[]string) error {
+	if value == nil {
+		collectFleetRuleKeys(rule, removals)
+		return nil
+	}
 	if rule.kind == "object" || rule.kind == "image" || rule.kind == "resources" || rule.kind == "quota" {
 		object, ok := value.(map[string]interface{})
 		if !ok {
@@ -339,7 +401,7 @@ func parseCapabilityFleetValue(capability, key string, rule capabilityFleetRule,
 			if !ok {
 				return fleetValidationError(capability, key+"."+name, "unknown key")
 			}
-			if err := parseCapabilityFleetValue(capability, key+"."+name, nestedRule, nestedValue, patches, changes); err != nil {
+			if err := parseCapabilityFleetValue(capability, key+"."+name, nestedRule, nestedValue, patches, changes, removals); err != nil {
 				return err
 			}
 		}

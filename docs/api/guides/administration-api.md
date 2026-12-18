@@ -309,6 +309,20 @@ images, resource defaults, labels, and built-in skills used while rendering
 instance workloads. Changes that affect an already-created instance are
 reported as update availability and take effect when that instance is updated.
 
+Capability fleet settings are available at
+`/api/capabilities/{id}/fleet-settings`. A successful GET or PUT response
+includes `overridden`, the dotted paths that have stored administrator values.
+To restore defaults, send `null` for a known setting; a group reset removes all
+its stored sub-keys:
+
+```json
+{"values":{"image":null}}
+```
+
+For a single override, address its dotted path inside the group, such as
+`{"values":{"image":{"tag":null}}}`. Unknown keys remain invalid, including
+keys whose value is `null`.
+
 ## Network policy and internal TLS
 
 Administrators can read or replace the live agent ingress policy with
