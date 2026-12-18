@@ -19,7 +19,9 @@ function loadCapabilityCatalog() {
   return capabilityCatalogPromise;
 }
 
-export function ConnectionsButton({ inst }) {
+// labelClassName styles the "Connections" text, e.g. to hide it on narrow
+// headers; the button keeps its title and aria-label.
+export function ConnectionsButton({ inst, labelClassName }) {
   const [catalog, setCatalog] = useState([]);
   useEffect(() => { loadCapabilityCatalog().then(setCatalog); }, []);
   const items = connectionItems(inst);
@@ -34,7 +36,7 @@ export function ConnectionsButton({ inst }) {
         aria-label={`Connections: ${disabled}`}
         className="whitespace-nowrap"
       >
-        <PlugZap className="h-3.5 w-3.5 shrink-0" /> Connections
+        <PlugZap className="h-3.5 w-3.5 shrink-0" /> <span className={labelClassName}>Connections</span>
       </Button>
     );
   }
@@ -49,7 +51,7 @@ export function ConnectionsButton({ inst }) {
           aria-label="Connections"
           className="whitespace-nowrap"
         >
-          <Plug className="h-3.5 w-3.5 shrink-0" /> Connections
+          <Plug className="h-3.5 w-3.5 shrink-0" /> <span className={labelClassName}>Connections</span>
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
