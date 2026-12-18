@@ -561,8 +561,8 @@ agent_terminal() {
 # Task mode: run once with the instructions.
 agent_task() {
 {{- if .Values.agent.task.outputProjector }}
-    status_file="/workspace/.agenthive-claude-task-$$.rc"
-    cli_pid_file="/workspace/.agenthive-claude-task-$$.pid"
+    status_file="/tmp/.agenthive-claude-task-$$.rc"
+    cli_pid_file="/tmp/.agenthive-claude-task-$$.pid"
     rm -f "$status_file" "$cli_pid_file"
     { cli_rc=0; {{ .Values.agent.task.command }} {{ .Values.agent.task.outputArgs }} -- "$AGENT_TASK_INSTRUCTIONS" 2>&1 & cli_pid=$!; printf '%s\n' "$cli_pid" > "$cli_pid_file"; wait "$cli_pid" || cli_rc=$?; printf '%s\n' "$cli_rc" > "$status_file"; } | node -e {{ .Values.agent.task.outputProjector }} &
 {{- else }}
