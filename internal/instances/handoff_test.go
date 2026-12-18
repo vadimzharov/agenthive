@@ -147,7 +147,7 @@ func TestTaskModeHandoffContractContainsChartPath(t *testing.T) {
 func TestTaskModeHandoffPathMatchesChartTemplate(t *testing.T) {
 	data, err := os.ReadFile("../../charts/agenthive-instance/templates/task-job.yaml")
 	if err != nil {
-		t.Skipf("chart template not found (not running from repo root): %v", err)
+		t.Fatalf("reading the instance chart's task-job template: %v", err)
 	}
 	// The chart template must use the same handoff path as TaskModeHandoffPath
 	if !strings.Contains(string(data), "value: "+TaskModeHandoffPath) {
