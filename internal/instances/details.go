@@ -172,8 +172,14 @@ func (p *Provisioner) Details(ctx context.Context, id string) (*Details, error) 
 			}
 		}
 	}
-	// Sort within each group by name.
-	sort.SliceStable(agentPods, func(i, j int) bool { return agentPods[i].Name < agentPods[j].Name })
+	// Sort within each group: workload first, then by name; other groups
+	// by namespace then name.
+	sort.SliceStable(agentPods, func(i, j int) bool {
+		if agentPods[i].Workload != agentPods[j].Workload {
+			return agentPods[i].Workload
+		}
+		return agentPods[i].Name < agentPods[j].Name
+	})
 	sort.SliceStable(otherPods, func(i, j int) bool {
 		if otherPods[i].Namespace != otherPods[j].Namespace {
 			return otherPods[i].Namespace < otherPods[j].Namespace
