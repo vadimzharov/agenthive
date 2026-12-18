@@ -13648,6 +13648,7 @@ components:
           label: BK
           defaultBuildEgressPresets: [internet-only]
           ownersMayChangeBuildEgress: false
+        overridden: []
 
     FleetSettingsK8sSandboxCustom:
       summary: K8s-sandbox fleet settings with defaults
@@ -13675,6 +13676,7 @@ components:
           deletePolicy: delete
           podSecurity: restricted
           label: SBX
+        overridden: []
 
     FleetSettingsBuildkitImageUpdate:
       summary: Update buildkit image tag
@@ -13718,6 +13720,7 @@ components:
           userNamespace: true
           runtimeClassName: ""
           label: BK
+        overridden: [image.tag]
 
     FleetSettingsK8sSandboxQuota:
       summary: Update k8s-sandbox quota

@@ -3070,8 +3070,9 @@ func TestSchemaDrift_FleetSettingsResponse(t *testing.T) {
 	doc := loadSpec(t)
 
 	wantRequired := map[string]bool{
-		"schema": true,
-		"values": true,
+		"schema":     true,
+		"values":     true,
+		"overridden": true,
 	}
 
 	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.FleetSettingsResponse{}), "FleetSettingsResponse", wantRequired, nil, nil, nil)
