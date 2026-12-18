@@ -36,7 +36,7 @@ func (p *Provisioner) ResetBuildCache(ctx context.Context, id string) (*Instance
 	if spec.onHold() {
 		return nil, ErrRestoreHold
 	}
-	if !spec.BuildkitEnabled || usesExternalBuildkit(*spec) || spec.Stopped || spec.Provisioning || spec.notDeployed() || spec.Backup != nil {
+	if !spec.BuildkitEnabled || usesExternalBuildkit(*spec) || spec.Stopped || spec.Provisioning || spec.notDeployed() || spec.Backup != nil || spec.RequestID != spec.ObservedRequest {
 		return nil, ErrBuildCacheUnavailable
 	}
 	if _, loaded := p.buildCacheResets.LoadOrStore(id, struct{}{}); loaded {

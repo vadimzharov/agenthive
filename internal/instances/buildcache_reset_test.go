@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
@@ -176,15 +177,23 @@ func TestResetBuildCacheRefusals(t *testing.T) {
 		{"buildkit off", func(s *StoredSpec) { s.BuildkitEnabled = false }, ErrBuildCacheUnavailable},
 		{"external buildkit", func(s *StoredSpec) { s.Env = []EnvVar{{Name: "BUILDKIT_HOST", Value: "tcp://builder"}} }, ErrBuildCacheUnavailable},
 		{"stopped", func(s *StoredSpec) { s.Stopped = true }, ErrBuildCacheUnavailable},
+		{"change applying", func(s *StoredSpec) {}, ErrBuildCacheUnavailable},
 		{"backup", func(s *StoredSpec) { s.Backup = &BackupState{} }, ErrBuildCacheUnavailable},
 		{"restore hold", func(s *StoredSpec) { s.Restored = "pending" }, ErrRestoreHold},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			spec := StoredSpec{ID: "bcdfghjklmnp", Name: "reset-test", Namespace: "hive-bcdfghjklmnp", Mode: "persistent", AgentType: AgentOpenCode, BuildkitEnabled: true}
+			spec := StoredSpec{ID: "bcdfghjklmnp", Name: "reset-test", Namespace: "hive-bcdfghjklmnp", Mode: "persistent", AgentType: AgentOpenCode, BuildkitEnabled: true, ObservedRequest: "req"}
 			tc.edit(&spec)
 			kube := fake.NewSimpleClientset()
 			store := NewStore(kube, newFakeDynamic(), "agenthive")
 			if err := store.Reserve(ctx, spec, "req"); err != nil {
+				t.Fatal(err)
+			}
+			observed := "req"
+			if tc.name == "change applying" {
+				observed = ""
+			}
+			if err := store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) { status.ObservedRequest = observed }); err != nil {
 				t.Fatal(err)
 			}
 			if tc.name == "backup" || tc.name == "restore hold" {
@@ -221,8 +230,11 @@ func TestResetBuildCacheRefusesConcurrentReset(t *testing.T) {
 	ctx := context.Background()
 	kube := fake.NewSimpleClientset()
 	store := NewStore(kube, newFakeDynamic(), "agenthive")
-	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "reset-test", Namespace: "hive-bcdfghjklmnp", Mode: "persistent", AgentType: AgentOpenCode, BuildkitEnabled: true}
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "reset-test", Namespace: "hive-bcdfghjklmnp", Mode: "persistent", AgentType: AgentOpenCode, BuildkitEnabled: true, ObservedRequest: "req"}
 	if err := store.Reserve(ctx, spec, "req"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) { status.ObservedRequest = "req" }); err != nil {
 		t.Fatal(err)
 	}
 	p := &Provisioner{k8s: kube, store: store}
