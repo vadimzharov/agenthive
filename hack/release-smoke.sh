@@ -178,7 +178,11 @@ cleanup_creds() {
     local creds remaining
     creds=$(ah_curl_short "$AH/api/credentials" 2>/dev/null || true)
     remaining=$(jq -r --arg prefix "$PREFIX-" '[.[] | select(.name | startswith($prefix)) | .name] | join(",")' <<<"$creds" 2>/dev/null || true)
-    [[ -z "$remaining" ]] || printf 'ERROR: run credentials remain after cleanup: %s\n' "$remaining" >&2
+    if [[ -n "$remaining" ]]; then
+        printf 'ERROR: run credentials remain after cleanup: %s\n' "$remaining" >&2
+        return 1
+    fi
+    return 0
 }
 
 # cleanup_row_ids deletes the IDs registered for a single row, waits for
@@ -264,7 +268,7 @@ stop_port_forward() {
 cleanup() {
     local status=$?
     cleanup_ids
-    cleanup_creds
+    cleanup_creds || status=1
     if [[ -n "$CUSTOM_SKILL_BACKUP_FILE" && -f "$CUSTOM_SKILL_BACKUP_FILE" && "$CUSTOM_SKILL_EXISTED" != unknown ]]; then
         if [[ "$CUSTOM_SKILL_EXISTED" == true ]]; then
             local skill_code
@@ -1534,6 +1538,7 @@ run_telegram_row() {
         2>/dev/null | jq -r '.id // empty')
     if [[ -z "$cred_id" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'could not create Telegram env credential'
+        cleanup_row_creds "$row"
         return 0
     fi
     register_cred_id "$cred_id"
@@ -1545,12 +1550,14 @@ run_telegram_row() {
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
+        cleanup_row_creds "$row"
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
     if ! check_health "$id"; then
         fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
         cleanup_row_ids "$row"
+        cleanup_row_creds "$row"
         return 0
     fi
 
