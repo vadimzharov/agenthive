@@ -3093,6 +3093,7 @@ func (s *Server) handleGetCapabilityFleetSettings(w http.ResponseWriter, r *http
 	for key, rule := range capabilityFleetRules[id] {
 		collectOverriddenFleetKeys(rule, key, rawOverrides, &overridden)
 	}
+	sort.Strings(overridden)
 
 	resp := instances.FleetSettingsResponse{
 		Schema:     c.FleetSettingsSchema(),

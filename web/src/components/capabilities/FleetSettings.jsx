@@ -4,6 +4,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Checkbox } from "../ui/checkbox";
 import { SchemaRenderer } from "./SchemaRenderer";
+import { defaultValue } from "./schemaDefaults";
 import { presetRuleSummaries, presetIsInvalid } from "../network/egressPresetHelpers.js";
 
 export function FleetSettings({ id, instances = [], onSaved, onNavigate }) {
@@ -108,11 +109,12 @@ export function FleetSettings({ id, instances = [], onSaved, onNavigate }) {
         {/* Core-specific UI (allowed for core capabilities): buildkit's runtime class is a dropdown of the cluster's RuntimeClasses. */}
         <SchemaRenderer schema={isBuildkit ? schema.filter((s) => s.key !== "runtimeClassName" && !buildEgressKeys.has(s.key)) : schema} values={values} onChange={update} showPullCredential onNavigate={onNavigate} />
         {schema.filter((setting) => overridden.some((key) => key === setting.key || key.startsWith(`${setting.key}.`))).map((setting) => {
-          const defaultImage = setting.key === "image" ? setting.default : null;
+          const defaultImage = setting.key === "image" ? defaultValue(setting) : null;
           const defaultLabel = defaultImage?.repository ? ` (${defaultImage.repository}:${defaultImage.tag || "latest"})` : "";
+          const name = setting.label || setting.key;
           return <div key={setting.key} className="mt-2 flex justify-end">
             <Button variant="ghost" size="sm" disabled={saving || hasChanges} onClick={() => resetSetting(setting.key)}>
-              Reset to default{defaultLabel}
+              Reset {name} to default{defaultLabel}
             </Button>
           </div>;
         })}

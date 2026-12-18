@@ -130,5 +130,6 @@ func (s *Server) extensionFleetSettingsResponse(ctx context.Context, cap *v1alph
 	for key := range overrides {
 		keys = append(keys, key)
 	}
+	sort.Strings(keys)
 	return instances.FleetSettingsResponse{Schema: instances.ExtensionFleetSchema(cap), Values: values, Overridden: keys}, nil
 }
