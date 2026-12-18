@@ -11,10 +11,10 @@ setAgentDefinitionsForTests([
 
 const instance = (spec, phase = "Running", extra = {}) => ({ spec: { mode: "persistent", ...spec }, phase, ...extra });
 
-test("persistent Running agent: runTask, restartAgent, saveConfig, delete", () => {
+test("persistent Running agent: runTask, restartAgent, saveConfig, restoreFromBackup, delete", () => {
   const items = dropdownMenuItems(instance({ agentType: "opencode" }), true, false);
   const labels = items.filter((i) => !i.separator).map((i) => i.label);
-  assert.deepEqual(labels, ["Run task…", "Restart agent", "Back up…", "Save config", "Save as template…", "Delete"]);
+  assert.deepEqual(labels, ["Run task…", "Restart agent", "Back up…", "Restore from backup…", "Save config", "Save as template…", "Delete"]);
   const nonSep = items.filter((i) => !i.separator);
   assert.equal(nonSep[0].disabled, false);
   assert.equal(nonSep[1].disabled, false);
@@ -122,4 +122,29 @@ test("primaryAction: Stopping → null", () => {
 
 test("primaryAction: Starting → null", () => {
   assert.equal(primaryAction(instance({ agentType: "opencode" }, "Starting")), null);
+});
+
+test("restoreFromBackup: excluded for task agents", () => {
+  const items = dropdownMenuItems({ spec: { agentType: "opencode", mode: "task" }, phase: "Running" }, true, false);
+  assert.equal(items.find((i) => i.action === "restoreFromBackup"), undefined);
+});
+
+test("restoreFromBackup: excluded while backing up", () => {
+  const items = dropdownMenuItems(instance({ agentType: "opencode" }, "BackingUp"), true, false);
+  assert.equal(items.find((i) => i.action === "restoreFromBackup"), undefined);
+});
+
+test("restoreFromBackup: excluded while restoring", () => {
+  const items = dropdownMenuItems(instance({ agentType: "opencode" }, "Restoring"), true, false);
+  assert.equal(items.find((i) => i.action === "restoreFromBackup"), undefined);
+});
+
+test("restoreFromBackup: excluded when NotDeployed", () => {
+  const items = dropdownMenuItems(instance({ agentType: "opencode" }, "NotDeployed"), true, false);
+  assert.equal(items.find((i) => i.action === "restoreFromBackup"), undefined);
+});
+
+test("restoreFromBackup: hidden when canEdit is false", () => {
+  const items = dropdownMenuItems(instance({ agentType: "opencode" }), false, false);
+  assert.equal(items.find((i) => i.action === "restoreFromBackup"), undefined);
 });

@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { api } from "../lib/api";
 import { isMissingRestoredCredentialValueError } from "../lib/credentialNeeds";
 
-export function StopStartDialog({ open, onOpenChange, instance, action, onDone, onNavigate }) {
+export function StopStartDialog({ open, onOpenChange, instance, action, onDone, onNavigate, onFillFromBackup }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
@@ -59,6 +59,7 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone, 
   const notDeployed = instance.phase === "NotDeployed";
   const taskRestart = notDeployed && instance.spec.mode === "task";
   const isTransition = ["Stopping", "Starting"].includes(instance.phase);
+  const isNotDeployed = instance.phase === "NotDeployed" && action === "start" && instance.spec.mode !== "task";
 
   return (
     <Dialog open={open} onOpenChange={(v) => !pending && onOpenChange(v)}>
@@ -127,6 +128,22 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone, 
               </div>
               <p className="text-xs text-muted-foreground">Its repositories are cloned again, with new passwords and a new AgentHive key.</p>
             </div>
+          ) : isNotDeployed && onFillFromBackup ? (
+            <>
+              <p className="text-sm mb-2">
+                {instance.spec.name} was restored from an AgentHive backup. Its volumes weren't in that backup.
+              </p>
+              <div className="space-y-2">
+                <button type="button" className="flex w-full items-start gap-3 rounded-md border border-border p-3 text-left text-sm hover:bg-muted/50" onClick={handleConfirm}>
+                  <span className="mt-0.5 flex-none text-muted-foreground">●</span>
+                  <div><span className="font-semibold">Start with empty volumes</span><p className="text-xs text-muted-foreground mt-0.5">The repositories are cloned again. Sign-ins, sessions and work in progress are gone.</p></div>
+                </button>
+                <button type="button" className="flex w-full items-start gap-3 rounded-md border border-border p-3 text-left text-sm hover:bg-muted/50" onClick={() => { onOpenChange(false); onFillFromBackup?.(); }}>
+                  <span className="mt-0.5 flex-none text-muted-foreground">●</span>
+                  <div><span className="font-semibold">Fill the volumes from a backup file</span><p className="text-xs text-muted-foreground mt-0.5">A file made with <b>Back up…</b> for this agent. Its settings are shown but not applied, unless you choose to.</p></div>
+                </button>
+              </div>
+            </>
           ) : notDeployed ? (
             <p className="text-sm">Starts with empty volumes. Its repositories are cloned again, with new passwords and a new AgentHive key.</p>
           ) : (
@@ -140,20 +157,22 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone, 
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
             Cancel
           </Button>
-          <Button
-            type="button"
-            variant={isStop ? "danger" : "default"}
-            onClick={handleConfirm}
-            disabled={pending || isTransition}
-          >
-            {pending ? "Working…" : isStop ? (
-              <><Power className="h-3.5 w-3.5" /> Stop</>
-            ) : taskRestart ? (
-              <><Play className="h-3.5 w-3.5" /> Run the task again</>
-            ) : (
-              <><Play className="h-3.5 w-3.5" /> Start</>
-            )}
-          </Button>
+          {!(isNotDeployed && onFillFromBackup) && (
+            <Button
+              type="button"
+              variant={isStop ? "danger" : "default"}
+              onClick={handleConfirm}
+              disabled={pending || isTransition}
+            >
+              {pending ? "Working…" : isStop ? (
+                <><Power className="h-3.5 w-3.5" /> Stop</>
+              ) : taskRestart ? (
+                <><Play className="h-3.5 w-3.5" /> Run the task again</>
+              ) : (
+                <><Play className="h-3.5 w-3.5" /> Start</>
+              )}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

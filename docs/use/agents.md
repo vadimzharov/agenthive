@@ -212,6 +212,22 @@ are unavailable while the agent is stopped, and Save config is disabled.
 Starting applies the current chart. Tasks cancelled by Stop are not
 resumed.
 
+### Not deployed agents
+
+An agent in the **Not deployed** phase was restored from an AgentHive
+backup without its namespace. Its volumes were not in that backup. Choose
+**Start** to deploy it:
+
+- **Start with empty volumes** — the repositories are cloned again.
+  Sign-ins, sessions and work in progress are gone.
+- **Fill the volumes from a backup file** — choose a backup file made with
+  **Back up…** for this agent. The preview shows the volumes and settings
+  from the file, with **Also restore the agent's settings** off by default.
+
+Both choices are on the agent's page. To roll back a deployed agent from a
+backup file, use **Restore from backup…** in the agent page's menu; see
+[Restore from a backup](agent-page.md#restore-from-a-backup).
+
 ## Staying up to date
 
 The Agents table, the Hive view and the sidebar's list of agents refresh by
