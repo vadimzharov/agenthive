@@ -153,6 +153,40 @@ func (c Controller) RequestRotation(ctx context.Context) (map[string]interface{}
 	return c.Status(ctx), "", nil
 }
 
+// RequestRetire moves a retiring switch to stable immediately, publishing
+// a bundle with only the new CA. Callers hold rotationMu.
+func (c Controller) RequestRetire(ctx context.Context) (map[string]interface{}, string, error) {
+	rotationMu.Lock()
+	defer rotationMu.Unlock()
+	if c.CertManagerEnabled {
+		return nil, "cert_manager", nil
+	}
+	state, err := c.loadSwitchState(ctx, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if state.Phase != SwitchRetiring {
+		return nil, "not_retiring", nil
+	}
+	next, bundle, changed := RetireNow(state)
+	if !changed {
+		return nil, "not_retiring", nil
+	}
+	if err := c.saveSwitchState(ctx, next); err != nil {
+		return nil, "", err
+	}
+	if _, err := c.publish(ctx, bundle); err != nil {
+		return nil, "", err
+	}
+	if c.Wake != nil {
+		select {
+		case c.Wake <- struct{}{}:
+		default:
+		}
+	}
+	return c.Status(ctx), "", nil
+}
+
 // beginBuiltinRotation records the current CA durably before replacing the
 // source Secret, then records the overlap. Callers must hold rotationMu.
 func (c Controller) beginBuiltinRotation(ctx context.Context, sec *corev1.Secret, state SwitchState, now time.Time) (*corev1.Secret, SwitchState, error) {
@@ -447,7 +481,8 @@ func (c Controller) Status(ctx context.Context) map[string]interface{} {
 	if inProgress {
 		unavailable = "switch_in_progress"
 	}
-	return map[string]interface{}{"mode": mode, "ready": d["reason"] == "", "reason": d["reason"], "phase": phase, "activeSource": source, "activeSecret": activeSecret, "activeCAFingerprint": BundleHash([]byte(activeCA)), "oldCAFingerprint": BundleHash([]byte(d["oldCA"])), "newCAFingerprint": BundleHash([]byte(d["newCA"])), "startedAt": timeString(started), "publishedAt": timeString(published), "retireAt": retireAt, "caExpiresAt": caExpiresAt, "automaticRotationAt": automaticRotationAt, "switchInProgress": inProgress, "rotationAvailable": unavailable == "", "rotationUnavailableReason": unavailable}
+	retireAvailable := !c.CertManagerEnabled && phase == string(SwitchRetiring)
+	return map[string]interface{}{"mode": mode, "ready": d["reason"] == "", "reason": d["reason"], "phase": phase, "activeSource": source, "activeSecret": activeSecret, "activeCAFingerprint": BundleHash([]byte(activeCA)), "oldCAFingerprint": BundleHash([]byte(d["oldCA"])), "newCAFingerprint": BundleHash([]byte(d["newCA"])), "startedAt": timeString(started), "publishedAt": timeString(published), "retireAt": retireAt, "caExpiresAt": caExpiresAt, "automaticRotationAt": automaticRotationAt, "switchInProgress": inProgress, "rotationAvailable": unavailable == "", "rotationUnavailableReason": unavailable, "retireAvailable": retireAvailable}
 }
 
 func timeString(t time.Time) string {
