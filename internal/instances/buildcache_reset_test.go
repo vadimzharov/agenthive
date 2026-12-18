@@ -162,8 +162,11 @@ func TestBuildCacheResetConditionAppearsInStatus(t *testing.T) {
 		t.Fatalf("reset status = %s %q, want Updating with progress", phase, message)
 	}
 	apiMeta.SetStatusCondition(&spec.Conditions, metav1.Condition{Type: buildCacheResetCondition, Status: metav1.ConditionFalse, Reason: "Failed", Message: "Build cache reset failed: timed out"})
-	if phase, message := phaseFor(spec, PhaseRunning, ""); phase != PhaseDegraded || message != "Build cache reset failed: timed out" {
-		t.Fatalf("failed reset status = %s %q, want Degraded with error", phase, message)
+	if phase, message := phaseFor(spec, PhaseRunning, ""); phase != PhaseRunning || message != "" {
+		t.Fatalf("failed reset on running workload = %s %q, want Running", phase, message)
+	}
+	if phase, message := phaseFor(spec, PhaseDegraded, "workload degraded"); phase != PhaseDegraded || message != "Build cache reset failed: timed out" {
+		t.Fatalf("failed reset on degraded workload = %s %q, want Degraded with reset error", phase, message)
 	}
 }
 

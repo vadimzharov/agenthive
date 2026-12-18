@@ -136,7 +136,9 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 	}
 	if condition := apiMeta.FindStatusCondition(spec.Conditions, buildCacheResetCondition); condition != nil && condition.Status == metav1.ConditionFalse {
 		if condition.Reason == "Failed" {
-			return PhaseDegraded, condition.Message
+			if workload != PhaseRunning {
+				return PhaseDegraded, condition.Message
+			}
 		}
 		if condition.Reason == "Resetting" {
 			return PhaseUpdating, condition.Message
