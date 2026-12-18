@@ -73,6 +73,7 @@ func (s *Server) setExtensionFleetValues(ctx context.Context, cap *v1alpha1.Agen
 		known[setting.Key] = struct{}{}
 	}
 	flat := make(map[string]string)
+	removals := make([]string, 0)
 	stored, err := s.agentSettings.GetExtensionFleetSettings(ctx, cap.Name)
 	if err != nil {
 		return err
@@ -90,24 +91,24 @@ func (s *Server) setExtensionFleetValues(ctx context.Context, cap *v1alpha1.Agen
 				}
 			}
 		}
-		flattenFleetValue(flat, key, value)
+		flattenFleetValue(flat, &removals, key, value)
 	}
-	if err := s.agentSettings.SetExtensionFleetSettings(ctx, cap.Name, flat); err != nil {
+	if err := s.agentSettings.SetExtensionFleetSettings(ctx, cap.Name, flat, removals); err != nil {
 		return err
 	}
 	return nil
 }
 
-func flattenFleetValue(out map[string]string, prefix string, value interface{}) {
+func flattenFleetValue(out map[string]string, removals *[]string, prefix string, value interface{}) {
 	switch v := value.(type) {
 	case map[string]interface{}:
 		for k, sub := range v {
-			flattenFleetValue(out, prefix+"."+k, sub)
+			flattenFleetValue(out, removals, prefix+"."+k, sub)
 		}
 	case string:
 		out[prefix] = v
 	case nil:
-		out[prefix] = ""
+		*removals = append(*removals, prefix)
 	default:
 		b, _ := json.Marshal(v)
 		out[prefix] = string(b)
@@ -121,5 +122,13 @@ func (s *Server) extensionFleetSettingsResponse(ctx context.Context, cap *v1alph
 	if err != nil {
 		return instances.FleetSettingsResponse{}, err
 	}
-	return instances.FleetSettingsResponse{Schema: instances.ExtensionFleetSchema(cap), Values: values}, nil
+	overrides, err := s.agentSettings.GetExtensionFleetSettings(ctx, cap.Name)
+	if err != nil {
+		return instances.FleetSettingsResponse{}, err
+	}
+	keys := make([]string, 0, len(overrides))
+	for key := range overrides {
+		keys = append(keys, key)
+	}
+	return instances.FleetSettingsResponse{Schema: instances.ExtensionFleetSchema(cap), Values: values, Overridden: keys}, nil
 }

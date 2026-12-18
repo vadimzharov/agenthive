@@ -119,8 +119,9 @@ type UIComponent struct {
 
 // FleetSettingsResponse is returned by GET /api/capabilities/{id}/fleet-settings.
 type FleetSettingsResponse struct {
-	Schema []SettingSchema        `json:"schema"`
-	Values map[string]interface{} `json:"values"`
+	Schema     []SettingSchema        `json:"schema"`
+	Values     map[string]interface{} `json:"values"`
+	Overridden []string               `json:"overridden"`
 }
 
 // FleetSettingsPutRequest is the body for PUT /api/capabilities/{id}/fleet-settings.

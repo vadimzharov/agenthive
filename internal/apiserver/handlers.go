@@ -3080,10 +3080,24 @@ func (s *Server) handleGetCapabilityFleetSettings(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	storedKeys, err := s.agentSettings.GetCapabilityFleetSettingKeys(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	rawOverrides := make(map[string]string, len(storedKeys))
+	for _, key := range storedKeys {
+		rawOverrides[key] = ""
+	}
+	overridden := make([]string, 0)
+	for key, rule := range capabilityFleetRules[id] {
+		collectOverriddenFleetKeys(rule, key, rawOverrides, &overridden)
+	}
 
 	resp := instances.FleetSettingsResponse{
-		Schema: c.FleetSettingsSchema(),
-		Values: values,
+		Schema:     c.FleetSettingsSchema(),
+		Values:     values,
+		Overridden: overridden,
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

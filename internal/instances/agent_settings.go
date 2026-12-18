@@ -2580,16 +2580,28 @@ var capabilityFleetSettingKeys = map[string]bool{
 	"capability.buildkit.ownersMayChangeBuildEgress": true,
 }
 
-func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, patches map[string]string) error {
+func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, patches map[string]string, removalSets ...[]string) error {
 
 	for key := range patches {
 		if !capabilityFleetSettingKeys[key] {
 			return fmt.Errorf("unsupported capability fleet setting key %q", key)
 		}
 	}
+	for _, keys := range removalSets {
+		for _, key := range keys {
+			if !capabilityFleetSettingKeys[key] {
+				return fmt.Errorf("unsupported capability fleet setting key %q", key)
+			}
+		}
+	}
 	return s.updateConfigMapData(ctx, func(data map[string]string) {
 		for key, value := range patches {
 			data[key] = value
+		}
+		for _, keys := range removalSets {
+			for _, key := range keys {
+				delete(data, key)
+			}
 		}
 	})
 }
@@ -2605,6 +2617,20 @@ func (s *AgentSettingsStore) RemoveCapabilityFleetSettings(ctx context.Context, 
 			delete(data, key)
 		}
 	})
+}
+
+func (s *AgentSettingsStore) GetCapabilityFleetSettingKeys(ctx context.Context) ([]string, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0)
+	for key := range capabilityFleetSettingKeys {
+		if _, ok := data[key]; ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
 }
 
 // BuildEgressFleetSettings returns the configured build-only preset defaults
@@ -2672,11 +2698,30 @@ func mapDeletePolicy(v string) string {
 
 // SetExtensionFleetSettings writes fleet settings for an extension
 // capability under capability.<id>.<key> in the ConfigMap.
-func (s *AgentSettingsStore) SetExtensionFleetSettings(ctx context.Context, id string, settings map[string]string) error {
+func (s *AgentSettingsStore) SetExtensionFleetSettings(ctx context.Context, id string, settings map[string]string, removalSets ...[]string) error {
 	return s.updateConfigMapData(ctx, func(data map[string]string) {
 		prefix := "capability." + id + "."
 		for k, v := range settings {
 			data[prefix+k] = v
+		}
+		for _, keys := range removalSets {
+			for _, key := range keys {
+				fullKey := prefix + key
+				delete(data, fullKey)
+				for storedKey := range data {
+					if strings.HasPrefix(storedKey, fullKey+".") {
+						delete(data, storedKey)
+					}
+				}
+				if id == "k8s-sandbox" {
+					if key == "podSecurity" {
+						delete(data, k8sSandboxPodSecurityLevelKey)
+					}
+					if key == "deletePolicy" {
+						delete(data, k8sSandboxAutoDeleteNamespaceKey)
+					}
+				}
+			}
 		}
 	})
 }
