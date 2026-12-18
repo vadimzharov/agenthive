@@ -2465,6 +2465,45 @@ func (s *AgentSettingsStore) MigrateLegacyBrowserImage(ctx context.Context) erro
 	})
 }
 
+// legacyCodeServerImages are code-server images that earlier releases used
+// as their built-in default and that may have been saved into the settings
+// ConfigMap: the pre-v0.6.5 Harness page stored every image with each save.
+// None of them works with the full-home IDE volume from v0.9.1 (#1127): they
+// can't move the volume's old contents, and their terminal is broken.
+var legacyCodeServerImages = map[string]string{
+	"codercom/code-server":                      "4.140.0",
+	"ghcr.io/vadimzharov/agenthive-code-server": "v0.1.0",
+}
+
+func isLegacyCodeServerImage(repo, tag string) bool {
+	r := strings.TrimPrefix(strings.TrimPrefix(repo, "docker.io/"), "index.docker.io/")
+	want, ok := legacyCodeServerImages[r]
+	return ok && tag == want
+}
+
+// MigrateLegacyCodeServerImage removes a saved code-server image that is
+// exactly an earlier built-in default (#1134), so every reader sees the
+// code-server definition's current default. Called once at startup;
+// idempotent. Any other saved image, including another tag of the same
+// repository, is left alone.
+func (s *AgentSettingsStore) MigrateLegacyCodeServerImage(ctx context.Context) error {
+	const repoKey, tagKey = "capability.code-server.image.repository", "capability.code-server.image.tag"
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return err
+	}
+	if !isLegacyCodeServerImage(data[repoKey], data[tagKey]) {
+		return nil
+	}
+	log.Printf("settings: dropping the saved code-server image %q:%q, an earlier default; using the code-server definition's default", data[repoKey], data[tagKey])
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		if isLegacyCodeServerImage(data[repoKey], data[tagKey]) {
+			delete(data, repoKey)
+			delete(data, tagKey)
+		}
+	})
+}
+
 var registryAliasPairs = []struct {
 	legacy    string
 	canonical string
