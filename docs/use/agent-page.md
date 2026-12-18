@@ -38,6 +38,11 @@ saving a change that needs a restart, the page opens the restart confirmation
 directly instead of just closing the dialog. See
 [Restart pending](agents.md#restart-pending).
 
+**Connections** in the page header opens the same connections panel as the
+Agents table, with **Open**, **Copy URL** and **Copy password** for each
+available connection. It's visible on every tab. See
+[Connections panel](agents.md#connections-panel).
+
 Choose **More actions** (⋯) in the page header to use the actions available
 from the Agents table without leaving the agent page. The menu includes
 **Start agent** or **Stop agent**, **Run task…**, **Restart agent**,

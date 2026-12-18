@@ -91,7 +91,8 @@ separately.
 
 ### Connections panel
 
-Each row has a **Connections** button (plug icon) that opens a panel
+Each row has a **Connections** button (plug icon) that opens a panel. The
+agent page header has the same button, visible on every tab.
 listing only that agent's available connections: **Terminal**, **Web UI**
 (opencode), **Browser**, **code-server IDE**, **Web share**, and any other
 URL-bearing capability. Each line has three actions: **Open** (opens the
