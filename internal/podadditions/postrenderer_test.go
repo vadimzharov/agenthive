@@ -404,7 +404,7 @@ func TestPostRendererPreservesExistingCapabilityClaimSize(t *testing.T) {
 		wantSize string
 	}{
 		{name: "new claim uses definition", wantSize: "5Gi"},
-		{name: "existing smaller claim is not expanded", existing: "2Gi", wantSize: "2Gi"},
+		{name: "existing smaller claim grows to definition", existing: "2Gi", wantSize: "5Gi"},
 		{name: "existing larger claim is not shrunk", existing: "8Gi", wantSize: "8Gi"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
