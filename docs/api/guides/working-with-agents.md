@@ -875,6 +875,21 @@ fi
 rm -f "$status_file"
 ```
 
+## Reset the BuildKit cache
+
+`POST /api/instances/{id}/buildkit/reset-cache` is available to the agent's
+owner. Without a query parameter it returns `200 OK` with a short description
+of the reset. Add `?confirm=true` to start it; the API returns `202 Accepted`
+with the current agent. A `409 Conflict` means the agent has no bundled
+BuildKit daemon, is stopped or being created, is held by a backup or restore,
+or already has a reset running.
+
+The reset scales down `buildkitd`, deletes its cache volume, and asks the
+controller to restore it. Running builds fail while the daemon stops. The
+agent pod and its terminal session keep running. If the persistent volume's
+reclaim policy is `Retain`, deleting the cache claim leaves the volume in
+`Released` state for an administrator to recover or clean up.
+
 ## Task-mode restrictions
 
 Task mode is a one-shot run configured at creation with `mode: "task"` and

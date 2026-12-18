@@ -59,6 +59,13 @@ config** are disabled while the agent is stopped; **Delete** is disabled when
 deletion protection is on. Deleting from this menu returns you to the Agents
 page after the delete request is accepted.
 
+Agents with bundled Docker build also have **Reset build cache**. Confirming
+stops the build service and empties its disposable cache; builds already
+running fail, while the agent pod and terminal session stay up. If the
+**Status** tab reports `buildkitd: … CrashLoopBackOff`, it suggests this
+action. See [Storage](../reference/storage.md#buildkit-cache) for what happens
+to retained storage.
+
 ![The More actions menu open in the agent page header](../images/agent-page-menu.png)
 
 **Restart agent** in the page header (opencode agents only) restarts only
