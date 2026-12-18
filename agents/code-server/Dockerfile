@@ -14,6 +14,7 @@ RUN apk add --no-cache bash ca-certificates libc6-compat libstdc++ nodejs npm ti
     && CFLAGS="-fno-lto" CXXFLAGS="-fno-lto" LDFLAGS="-fno-lto" npm_config_nodedir=/usr \
        node "$(npm root -g)/npm/node_modules/node-gyp/bin/node-gyp.js" rebuild \
     && rm -rf prebuilds/linux-* \
+    && NPM_ROOT="$(npm root -g)" node -e 'const pty = require(process.env.NPM_ROOT + "/code-server/lib/vscode/node_modules/node-pty"); let output = ""; const child = pty.spawn("/bin/sh", ["-c", "echo pty-ok"], {cwd: process.cwd(), env: process.env}); const timeout = setTimeout(() => { child.kill(); console.error("node-pty self-test timed out"); process.exit(1); }, 10000); child.onData(data => { output += data; if (output.includes("pty-ok")) { clearTimeout(timeout); child.kill(); process.exit(0); } }); child.onExit(({exitCode}) => { if (!output.includes("pty-ok")) { clearTimeout(timeout); console.error("node-pty self-test failed, exit " + exitCode); process.exit(1); } });' \
     && apk del .build-deps \
     && chmod 755 /usr/local/bin/code-server-entrypoint \
     && addgroup -g 1000 coder \
