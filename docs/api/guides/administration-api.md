@@ -337,6 +337,17 @@ authentication. It returns `409` with reason `switch_in_progress` if another
 CA switch is active, or `cert_manager` when cert-manager manages the
 certificate. In the latter case, cert-manager continues to renew it. The
 normal trust overlap and retirement periods apply to a requested rotation.
+
+`POST /api/settings/internal-tls/retire` retires the old CA immediately after
+a rotation's serving certificate has switched (phase `retiring`). It removes
+the old CA from every agent's trust bundle. Returns `409` with reason
+`not_retiring` if the phase is not `retiring`, or `cert_manager` when
+cert-manager manages the certificate. For example:
+
+```sh
+curl -X POST -b "$COOKIE" "$AGENTHIVE_URL/api/settings/internal-tls/retire"
+```
+
 All three endpoints require admin access; API keys must be writable admin keys.
 See the [API reference](../index.md) for complete schemas and responses.
 
