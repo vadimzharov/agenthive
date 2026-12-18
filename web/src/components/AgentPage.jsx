@@ -62,6 +62,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // The Status tab's "Edit & retry" and "Delete" for a failed create
   // (issue #42), same dialogs as the Agents table's.
   const [editOpen, setEditOpen] = useState(false);
+  // The dialog edits a snapshot taken when it opens, like the Agents
+  // table does: the live `instance` is replaced on every poll, and the
+  // dialog resets its form (and jumps back to Review) whenever
+  // instance.spec changes.
+  const [editInstance, setEditInstance] = useState(null);
+  const openEdit = () => {
+    setEditInstance(instance);
+    setEditOpen(true);
+  };
   const [deleteOpen, setDeleteOpen] = useState(false);
   // Update confirmation (issue #240)
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -363,7 +372,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               </Button>
             )}
             {canEdit && !restoreOnHold && (
-              <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)} title="Edit">
+              <Button variant="ghost" size="sm" onClick={openEdit} title="Edit">
                 <Pencil className="h-3.5 w-3.5" /> Edit
               </Button>
             )}
@@ -466,10 +475,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} showBackupProgress={backingUp} />
+          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} showBackupProgress={backingUp} />
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
-        {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? () => setEditOpen(true) : null} />}
+        {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} />}
         {!restoreOnHold && activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab
             instance={instance}
@@ -501,7 +510,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       <InstanceDialog
         open={editOpen}
         onOpenChange={setEditOpen}
-        instance={instance}
+        instance={editInstance || instance}
         onSaved={(updated) => {
           setEditOpen(false);
           if (shouldShowRestartAfterSave(updated)) {
