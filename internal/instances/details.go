@@ -33,6 +33,10 @@ type Details struct {
 
 type PodDetails struct {
 	Name string `json:"name"`
+	// Namespace is the Kubernetes namespace this pod runs in. For the
+	// agent's own pod this is spec.Namespace; for buildkitd it is
+	// spec.Namespace+"-build", etc.
+	Namespace string `json:"namespace"`
 	// Workload marks the agent's own pod (StatefulSet replica or task
 	// Job pod), as opposed to the clone Job's, buildkitd's, ...
 	Workload   bool               `json:"workload"`
@@ -74,6 +78,7 @@ type ContainerDetails struct {
 
 type VolumeDetails struct {
 	Name         string `json:"name"`
+	Namespace    string `json:"namespace"`
 	Phase        string `json:"phase"`
 	Size         string `json:"size,omitempty"`
 	StorageClass string `json:"storageClass,omitempty"`
@@ -95,6 +100,43 @@ const (
 	detailsLogMaxBytes = 8 * 1024
 )
 
+// detailsNamespaces returns the namespaces where AgentHive installs
+// workloads for this instance: the agent namespace, the build namespace
+// (when buildkit is enabled), and capability namespaces (when extension
+// capabilities with their own namespace are enabled). The k8s-sandbox
+// namespace is excluded: those are the agent's own workloads (#753).
+// Namespaces that don't exist yet are skipped quietly.
+func (p *Provisioner) detailsNamespaces(ctx context.Context, spec StoredSpec) []string {
+	ns := []string{spec.Namespace}
+	if spec.BuildkitEnabled {
+		ns = append(ns, spec.buildNamespace())
+	}
+	if p.extensionRenderer != nil {
+		for id, raw := range spec.Capabilities {
+			if raw == nil || string(raw) == "null" || isHardcodedCatalogID(id) {
+				continue
+			}
+			cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+			if err != nil || cap.Spec.Namespace == nil || cap.Spec.ShortName == "" {
+				continue
+			}
+			ns = append(ns, capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName))
+		}
+	}
+	return ns
+}
+
+// detailsEventNamespaces returns all namespaces whose events should appear
+// in Details: the workload namespaces (from detailsNamespaces) plus the
+// k8s-sandbox namespace (if enabled).
+func (p *Provisioner) detailsEventNamespaces(ctx context.Context, spec StoredSpec) []string {
+	ns := p.detailsNamespaces(ctx, spec)
+	if spec.K8sSandboxNamespace != "" {
+		ns = append(ns, spec.K8sSandboxNamespace)
+	}
+	return ns
+}
+
 // Details reads the live state of instance name's Kubernetes objects.
 func (p *Provisioner) Details(ctx context.Context, id string) (*Details, error) {
 	spec, err := p.store.GetByID(ctx, id)
@@ -109,28 +151,51 @@ func (p *Provisioner) Details(ctx context.Context, id string) (*Details, error) 
 		return d, nil
 	}
 
-	pods, err := p.k8s.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		d.Errors = append(d.Errors, fmt.Sprintf("listing pods: %v", err))
-	} else {
-		for i := range pods.Items {
-			d.Pods = append(d.Pods, p.podDetails(ctx, *spec, &pods.Items[i]))
+	// Pods and volumes from all workload namespaces (agent, build,
+	// capability namespaces). The agent's own namespace first.
+	workloadNS := p.detailsNamespaces(ctx, *spec)
+	agentPods := []PodDetails{}
+	otherPods := []PodDetails{}
+	for idx, ns := range workloadNS {
+		pods, err := p.k8s.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			d.Errors = append(d.Errors, fmt.Sprintf("listing pods in %s: %v", ns, err))
+			continue
 		}
-		// The agent's own pod first, then by name.
-		sort.SliceStable(d.Pods, func(i, j int) bool {
-			if d.Pods[i].Workload != d.Pods[j].Workload {
-				return d.Pods[i].Workload
+		for i := range pods.Items {
+			pd := p.podDetails(ctx, *spec, &pods.Items[i])
+			pd.Namespace = ns
+			if idx == 0 {
+				agentPods = append(agentPods, pd)
+			} else {
+				otherPods = append(otherPods, pd)
 			}
-			return d.Pods[i].Name < d.Pods[j].Name
-		})
+		}
 	}
+	// Sort within each group: workload first, then by name; other groups
+	// by namespace then name.
+	sort.SliceStable(agentPods, func(i, j int) bool {
+		if agentPods[i].Workload != agentPods[j].Workload {
+			return agentPods[i].Workload
+		}
+		return agentPods[i].Name < agentPods[j].Name
+	})
+	sort.SliceStable(otherPods, func(i, j int) bool {
+		if otherPods[i].Namespace != otherPods[j].Namespace {
+			return otherPods[i].Namespace < otherPods[j].Namespace
+		}
+		return otherPods[i].Name < otherPods[j].Name
+	})
+	d.Pods = append(agentPods, otherPods...)
 
-	pvcs, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		d.Errors = append(d.Errors, fmt.Sprintf("listing volumes: %v", err))
-	} else {
+	for _, ns := range workloadNS {
+		pvcs, err := p.k8s.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			d.Errors = append(d.Errors, fmt.Sprintf("listing volumes in %s: %v", ns, err))
+			continue
+		}
 		for _, pvc := range pvcs.Items {
-			v := VolumeDetails{Name: pvc.Name, Phase: string(pvc.Status.Phase)}
+			v := VolumeDetails{Name: pvc.Name, Namespace: ns, Phase: string(pvc.Status.Phase)}
 			if q, ok := pvc.Status.Capacity[corev1.ResourceStorage]; ok {
 				v.Size = q.String()
 			} else if q, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; ok {
@@ -141,14 +206,17 @@ func (p *Provisioner) Details(ctx context.Context, id string) (*Details, error) 
 			}
 			d.Volumes = append(d.Volumes, v)
 		}
-		sort.Slice(d.Volumes, func(i, j int) bool { return d.Volumes[i].Name < d.Volumes[j].Name })
 	}
+	sort.Slice(d.Volumes, func(i, j int) bool {
+		if d.Volumes[i].Namespace != d.Volumes[j].Namespace {
+			return d.Volumes[i].Namespace < d.Volumes[j].Namespace
+		}
+		return d.Volumes[i].Name < d.Volumes[j].Name
+	})
 
-	namespaces := []string{spec.Namespace}
-	if spec.K8sSandboxNamespace != "" {
-		namespaces = append(namespaces, spec.K8sSandboxNamespace)
-	}
-	for _, ns := range namespaces {
+	// Events from all namespaces (workload + sandbox).
+	eventNS := p.detailsEventNamespaces(ctx, *spec)
+	for _, ns := range eventNS {
 		events, err := p.k8s.CoreV1().Events(ns).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			d.Errors = append(d.Errors, fmt.Sprintf("listing events in %s: %v", ns, err))
