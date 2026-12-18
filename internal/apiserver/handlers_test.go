@@ -1261,7 +1261,10 @@ func TestHandleResetBuildCacheConfirmation(t *testing.T) {
 	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.UpdateStatus(context.Background(), spec.ID, func(st *v1alpha1.AgentInstanceStatus) { st.Provisioning = false }); err != nil {
+	if err := s.store.UpdateStatus(context.Background(), spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Provisioning = false
+		st.ObservedRequest = "req1"
+	}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := actor.With(context.Background(), "local:alice")
