@@ -35,7 +35,7 @@ spec:
   fleetSettings:
     - key: image
       type: image
-      default: '{"repository":"ghcr.io/vadimzharov/agenthive-code-server","tag":"v0.1.0"}'
+      default: '{"repository":"ghcr.io/vadimzharov/agenthive-code-server","tag":"v0.1.1"}'
     - key: resources
       type: resources
       default: '{"requests":{"cpu":"100m","memory":"256Mi"},"limits":{"memory":"1Gi"}}'
@@ -67,7 +67,7 @@ spec:
           - name: workspace
             mountPath: /workspace
           - name: data
-            mountPath: /home/coder/.local/share/code-server
+            mountPath: /home/coder
         resources: "{{ if .settings.inheritAgentConfig }}{{ .fleet.inheritedResources | toJson }}{{ else }}{{ .fleet.resources | toJson }}{{ end }}"
         securityContext:
           allowPrivilegeEscalation: false
@@ -87,7 +87,7 @@ spec:
     volumes:
       - name: data
         persistent:
-          size: 2Gi
+          size: 5Gi
     surfaces:
       - key: ide
         port: 8080
