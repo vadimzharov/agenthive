@@ -64,9 +64,11 @@ func (p *Provisioner) resetBuildCache(parent context.Context, spec StoredSpec) {
 	defer p.buildCacheResets.Delete(spec.ID)
 	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 	defer cancel()
-	requestID, err := p.resetBuildCacheResources(ctx, spec)
+	requestID, stopped, err := p.resetBuildCacheResources(ctx, spec)
 	if err == nil {
-		err = p.waitForBuildkitRecreated(ctx, spec, requestID)
+		if !stopped {
+			err = p.waitForBuildkitRecreated(ctx, spec, requestID)
+		}
 	}
 	if err != nil {
 		p.persistBuildCacheResetResult(parent, spec.ID, metav1.ConditionFalse, "Failed", "Build cache reset failed: "+err.Error())
@@ -87,29 +89,46 @@ func (p *Provisioner) persistBuildCacheResetResult(parent context.Context, id st
 	_ = p.setBuildCacheResetCondition(ctx, id, status, reason, message)
 }
 
-func (p *Provisioner) resetBuildCacheResources(ctx context.Context, spec StoredSpec) (string, error) {
+func (p *Provisioner) saveCurrentBuildCacheResetSpec(ctx context.Context, id, requestID string) (StoredSpec, error) {
+	current, err := p.store.GetByID(ctx, id)
+	if err != nil {
+		return StoredSpec{}, fmt.Errorf("reloading instance before build cache reset: %w", err)
+	}
+	if current.Deleting || current.notDeployed() || current.onHold() {
+		return StoredSpec{}, errors.New("instance is being deleted, not deployed, or on restore hold; cannot finish build cache reset")
+	}
+	if err := p.store.SaveSpec(ctx, *current, requestID); err != nil {
+		return StoredSpec{}, err
+	}
+	return *current, nil
+}
+
+func (p *Provisioner) resetBuildCacheResources(ctx context.Context, spec StoredSpec) (string, bool, error) {
 	ns := spec.buildNamespace()
 	name := spec.releaseName() + "-buildkitd"
 	deployment, err := p.k8s.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return "", fmt.Errorf("getting buildkitd Deployment: %w", err)
+		return "", false, fmt.Errorf("getting buildkitd Deployment: %w", err)
 	}
 	zero := int32(0)
 	deployment.Spec.Replicas = &zero
 	if _, err := p.k8s.AppsV1().Deployments(ns).Update(ctx, deployment, metav1.UpdateOptions{}); err != nil {
-		return "", fmt.Errorf("scaling buildkitd down: %w", err)
+		return "", false, fmt.Errorf("scaling buildkitd down: %w", err)
 	}
-	restoreAfterFailure := func(cause error) (string, error) {
+	restoreAfterFailure := func(cause error) (string, bool, error) {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		requestID, restoreErr := newRequestID()
+		stopped := false
 		if restoreErr == nil {
-			restoreErr = p.store.SaveSpec(cleanupCtx, spec, requestID)
+			var current StoredSpec
+			current, restoreErr = p.saveCurrentBuildCacheResetSpec(cleanupCtx, spec.ID, requestID)
+			stopped = current.Stopped
 		}
 		if restoreErr != nil {
-			return "", errors.Join(cause, fmt.Errorf("requesting buildkitd recovery: %w", restoreErr))
+			return "", false, errors.Join(cause, fmt.Errorf("requesting buildkitd recovery: %w", restoreErr))
 		}
-		return "", cause
+		return "", stopped, cause
 	}
 	selector := "app=" + name
 	if err := waitForBuildkitPodsGone(ctx, p, ns, selector); err != nil {
@@ -126,10 +145,11 @@ func (p *Provisioner) resetBuildCacheResources(ctx context.Context, spec StoredS
 	if err != nil {
 		return restoreAfterFailure(err)
 	}
-	if err := p.store.SaveSpec(ctx, spec, requestID); err != nil {
+	current, err := p.saveCurrentBuildCacheResetSpec(ctx, spec.ID, requestID)
+	if err != nil {
 		return restoreAfterFailure(fmt.Errorf("requesting buildkitd recreation: %w", err))
 	}
-	return requestID, nil
+	return requestID, current.Stopped, nil
 }
 
 func (p *Provisioner) waitForBuildkitRecreated(ctx context.Context, spec StoredSpec, requestID string) error {

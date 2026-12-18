@@ -26,6 +26,14 @@ func TestResetBuildCacheResourceOrderAndRequest(t *testing.T) {
 	if err := store.Reserve(ctx, spec, "old"); err != nil {
 		t.Fatal(err)
 	}
+	kube.PrependReactor("delete", "persistentvolumeclaims", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		current, err := store.GetByID(ctx, id)
+		if err != nil {
+			return true, nil, err
+		}
+		current.Env = append(current.Env, EnvVar{Name: "RESET_TEST", Value: "preserved"})
+		return true, nil, store.SaveSpec(ctx, *current, "concurrent-edit")
+	})
 	var events []string
 	kube.PrependReactor("*", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		events = append(events, fmt.Sprintf("kube-%s-%s", action.GetVerb(), action.GetResource().Resource))
@@ -36,7 +44,7 @@ func TestResetBuildCacheResourceOrderAndRequest(t *testing.T) {
 		return false, nil, nil
 	})
 	p := &Provisioner{k8s: kube, store: store}
-	if _, err := p.resetBuildCacheResources(ctx, spec); err != nil {
+	if _, _, err := p.resetBuildCacheResources(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
 	dep, err := kube.AppsV1().Deployments(ns+"-build").Get(ctx, ns+"-buildkitd", metav1.GetOptions{})
@@ -47,8 +55,11 @@ func TestResetBuildCacheResourceOrderAndRequest(t *testing.T) {
 		t.Fatal("cache PVC remains after reset")
 	}
 	updated, err := store.GetByID(ctx, id)
-	if err != nil || updated.RequestID == "old" || updated.RequestID == "" {
+	if err != nil || updated.RequestID == "old" || updated.RequestID == "" || updated.RequestID == "concurrent-edit" {
 		t.Fatalf("request ID = %q, err=%v; want a new request", updated.RequestID, err)
+	}
+	if len(updated.Env) != 1 || updated.Env[0].Name != "RESET_TEST" || updated.Env[0].Value != "preserved" {
+		t.Fatalf("concurrent edit was lost: env = %#v", updated.Env)
 	}
 	updateIndex, podsIndex, deleteIndex, saveIndex := -1, -1, -1, -1
 	for i, event := range events {
@@ -95,7 +106,7 @@ func TestResetBuildCacheWaitsForPodsBeforeDeletingPVC(t *testing.T) {
 	p := &Provisioner{k8s: kube, store: store}
 	finished := make(chan error, 1)
 	go func() {
-		_, err := p.resetBuildCacheResources(ctx, spec)
+		_, _, err := p.resetBuildCacheResources(ctx, spec)
 		finished <- err
 	}()
 	select {
@@ -109,6 +120,37 @@ func TestResetBuildCacheWaitsForPodsBeforeDeletingPVC(t *testing.T) {
 	}
 	if _, err := kube.CoreV1().PersistentVolumeClaims(ns).Get(context.Background(), pvc.Name, metav1.GetOptions{}); err != nil {
 		t.Fatalf("cache PVC deleted before the pod stopped: %v", err)
+	}
+}
+
+func TestResetBuildCachePreservesStopDuringReset(t *testing.T) {
+	ctx := context.Background()
+	const id, ns = "bcdfghjklmnp", "hive-bcdfghjklmnp"
+	kube := fake.NewSimpleClientset(
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: ns + "-buildkitd", Namespace: ns + "-build"}},
+		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: ns + "-buildkitd-cache", Namespace: ns + "-build"}},
+	)
+	store := NewStore(kube, newFakeDynamic(), "agenthive")
+	spec := StoredSpec{ID: id, Name: "reset-test", Namespace: ns, Mode: "persistent", AgentType: AgentOpenCode, BuildkitEnabled: true}
+	if err := store.Reserve(ctx, spec, "old"); err != nil {
+		t.Fatal(err)
+	}
+	kube.PrependReactor("delete", "persistentvolumeclaims", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		current, err := store.GetByID(ctx, id)
+		if err != nil {
+			return true, nil, err
+		}
+		current.Stopped = true
+		return true, nil, store.SaveSpec(ctx, *current, "stop-request")
+	})
+	p := &Provisioner{k8s: kube, store: store}
+	_, stopped, err := p.resetBuildCacheResources(ctx, spec)
+	if err != nil || !stopped {
+		t.Fatalf("reset stopped=%v, err=%v; want stopped reset", stopped, err)
+	}
+	updated, err := store.GetByID(ctx, id)
+	if err != nil || !updated.Stopped || updated.RequestID == "stop-request" {
+		t.Fatalf("stored stopped state/request = %v/%q, err=%v", updated.Stopped, updated.RequestID, err)
 	}
 }
 
