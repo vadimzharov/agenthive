@@ -38,7 +38,7 @@ func TestDetailsIncludesBuildNamespacePods(t *testing.T) {
 	// Agent pod in main namespace.
 	agentPod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: spec.podName(), Namespace: ns},
-		Status: corev1.PodStatus{Phase: corev1.PodRunning},
+		Status:     corev1.PodStatus{Phase: corev1.PodRunning},
 	}
 	if _, err := client.CoreV1().Pods(ns).Create(ctx, agentPod, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestDetailsExcludesSandboxPods(t *testing.T) {
 
 	// But events from sandbox should be included.
 	sandboxEvent := &corev1.Event{
-		ObjectMeta: metav1.ObjectMeta{Name: "event-1", Namespace: sandboxNS},
+		ObjectMeta:     metav1.ObjectMeta{Name: "event-1", Namespace: sandboxNS},
 		InvolvedObject: corev1.ObjectReference{Kind: "Pod", Name: "sandbox-pod"},
 		Type:           corev1.EventTypeWarning,
 		Reason:         "FailedMount",

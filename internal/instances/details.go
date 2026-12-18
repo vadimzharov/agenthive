@@ -36,7 +36,7 @@ type PodDetails struct {
 	// Namespace is the Kubernetes namespace this pod runs in. For the
 	// agent's own pod this is spec.Namespace; for buildkitd it is
 	// spec.Namespace+"-build", etc.
-	Namespace  string `json:"namespace"`
+	Namespace string `json:"namespace"`
 	// Workload marks the agent's own pod (StatefulSet replica or task
 	// Job pod), as opposed to the clone Job's, buildkitd's, ...
 	Workload   bool               `json:"workload"`
