@@ -54,6 +54,8 @@ var taskPrivateDir = func(id string) string { return "/workspace/.agenthive/task
 
 func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
+func taskHandoffPath(id string) string { return taskPrivateDir(id) + "/handoff.md" }
+
 func taskExitReason(code int) string {
 	switch code {
 	case 0:
@@ -238,7 +240,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	}
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
-	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport AGENTHIVE_HANDOFF_FILE=\"$TASK_DIR/handoff.md\" AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
+	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
 	b.WriteString("finish() { rc=$1; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; exit \"$rc\"; }\n")
 	b.WriteString("mkdir -p \"$WORKDIR\" || finish 125\ncd \"$WORKDIR\" || finish 125\n")
 	for _, repo := range req.Repos {
@@ -570,7 +572,7 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 			return TaskRecord{}, err
 		}
 	}
-	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions+taskHandoffInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes)))); err != nil {
+	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions+taskHandoffInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes), req.ID))); err != nil {
 		return TaskRecord{}, err
 	}
 	runnerRequest.sessionID = req.SessionID
@@ -869,7 +871,7 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 	if record.Handoff != nil && record.Handoff.State == TaskHandoffDisabled {
 		command = `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"`
 	}
-	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskPrivateDir(record.ID) + "/handoff.md", taskPrivateDir(record.ID), nonce, fmt.Sprint(limit)}
+	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskHandoffPath(record.ID), taskPrivateDir(record.ID), nonce, fmt.Sprint(limit)}
 	output, err := p.taskExec().Run(ctx, target, args, nil)
 	if err != nil {
 		output = ""
@@ -1038,7 +1040,7 @@ func unstartedCancelRequests(requests []*corev1.ConfigMap, activeID string) []*c
 	return out
 }
 
-func taskHandoffInstruction(req TaskRequest, maxBytes int) string {
+func taskHandoffInstruction(req TaskRequest, maxBytes int, taskID string) string {
 	if req.Handoff != nil && req.Handoff.Enabled != nil && !*req.Handoff.Enabled {
 		return ""
 	}
@@ -1046,7 +1048,7 @@ func taskHandoffInstruction(req TaskRequest, maxBytes int) string {
 	if req.Handoff != nil {
 		request = req.Handoff.Request
 	}
-	return TaskHandoffContract(request, maxBytes)
+	return TaskHandoffContract(request, maxBytes, taskHandoffPath(taskID))
 }
 
 func firstNonZero(a, b int) int {
