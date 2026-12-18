@@ -2546,48 +2546,63 @@ func (s *AgentSettingsStore) SetBuildkitIsolationSettings(ctx context.Context, s
 	})
 }
 
+var capabilityFleetSettingKeys = map[string]bool{
+	harnessBuildkitRepositoryKey: true, harnessBuildkitTagKey: true,
+	harnessRegistryRepositoryKey: true, harnessRegistryTagKey: true,
+	harnessCodeServerRepositoryKey: true, harnessCodeServerTagKey: true,
+	harnessBrowserRepositoryKey: true, harnessBrowserTagKey: true,
+	harnessBuildkitRequestsCPUKey: true, harnessBuildkitRequestsMemoryKey: true,
+	harnessBuildkitLimitsCPUKey: true, harnessBuildkitLimitsMemoryKey: true,
+	harnessRegistryRequestsCPUKey: true, harnessRegistryRequestsMemoryKey: true,
+	harnessRegistryLimitsMemoryKey:  true,
+	harnessCodeServerRequestsCPUKey: true, harnessCodeServerRequestsMemoryKey: true,
+	harnessCodeServerLimitsMemoryKey: true,
+	harnessBrowserRequestsCPUKey:     true, harnessBrowserRequestsMemoryKey: true,
+	harnessBrowserLimitsMemoryKey: true,
+	harnessBuildkitLabelKey:       true, harnessRegistryLabelKey: true,
+	harnessK8sSandboxLabelKey: true, harnessK8sAwarenessLabelKey: true,
+	harnessCodeServerLabelKey: true, harnessBrowserLabelKey: true,
+	harnessTerminalLabelKey: true, harnessToolboxLabelKey: true,
+	buildkitIsolationKey: true, buildkitUserNamespaceKey: true, buildkitRuntimeClassNameKey: true,
+	k8sSandboxQuotaMaxPodsKey: true, k8sSandboxQuotaCPURequestsKey: true,
+	k8sSandboxQuotaMemoryRequestsKey: true, k8sSandboxQuotaMemoryLimitsKey: true,
+	k8sSandboxQuotaStorageRequestsKey: true, k8sSandboxQuotaMaxPVCsKey: true,
+	k8sSandboxAutoDeleteNamespaceKey: true, k8sSandboxPodSecurityLevelKey: true,
+	// New capability.registry.* keys.
+	"capability.registry.image.repository": true, "capability.registry.image.tag": true,
+	"capability.registry.resources.requests.cpu": true, "capability.registry.resources.requests.memory": true,
+	"capability.registry.resources.limits.memory":    true,
+	"capability.agenthive-access.defaultMaxChildren": true,
+	"capability.agenthive-access.maxChildrenLimit":   true,
+	"capability.agenthive-access.finishedChildTTL":   true,
+	"capability.agenthive-access.apiURL":             true,
+	"capability.buildkit.defaultBuildEgressPresets":  true,
+	"capability.buildkit.ownersMayChangeBuildEgress": true,
+}
+
 func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, patches map[string]string) error {
-	allowed := map[string]bool{
-		harnessBuildkitRepositoryKey: true, harnessBuildkitTagKey: true,
-		harnessRegistryRepositoryKey: true, harnessRegistryTagKey: true,
-		harnessCodeServerRepositoryKey: true, harnessCodeServerTagKey: true,
-		harnessBrowserRepositoryKey: true, harnessBrowserTagKey: true,
-		harnessBuildkitRequestsCPUKey: true, harnessBuildkitRequestsMemoryKey: true,
-		harnessBuildkitLimitsCPUKey: true, harnessBuildkitLimitsMemoryKey: true,
-		harnessRegistryRequestsCPUKey: true, harnessRegistryRequestsMemoryKey: true,
-		harnessRegistryLimitsMemoryKey:  true,
-		harnessCodeServerRequestsCPUKey: true, harnessCodeServerRequestsMemoryKey: true,
-		harnessCodeServerLimitsMemoryKey: true,
-		harnessBrowserRequestsCPUKey:     true, harnessBrowserRequestsMemoryKey: true,
-		harnessBrowserLimitsMemoryKey: true,
-		harnessBuildkitLabelKey:       true, harnessRegistryLabelKey: true,
-		harnessK8sSandboxLabelKey: true, harnessK8sAwarenessLabelKey: true,
-		harnessCodeServerLabelKey: true, harnessBrowserLabelKey: true,
-		harnessTerminalLabelKey: true, harnessToolboxLabelKey: true,
-		buildkitIsolationKey: true, buildkitUserNamespaceKey: true, buildkitRuntimeClassNameKey: true,
-		k8sSandboxQuotaMaxPodsKey: true, k8sSandboxQuotaCPURequestsKey: true,
-		k8sSandboxQuotaMemoryRequestsKey: true, k8sSandboxQuotaMemoryLimitsKey: true,
-		k8sSandboxQuotaStorageRequestsKey: true, k8sSandboxQuotaMaxPVCsKey: true,
-		k8sSandboxAutoDeleteNamespaceKey: true, k8sSandboxPodSecurityLevelKey: true,
-		// New capability.registry.* keys.
-		"capability.registry.image.repository": true, "capability.registry.image.tag": true,
-		"capability.registry.resources.requests.cpu": true, "capability.registry.resources.requests.memory": true,
-		"capability.registry.resources.limits.memory":    true,
-		"capability.agenthive-access.defaultMaxChildren": true,
-		"capability.agenthive-access.maxChildrenLimit":   true,
-		"capability.agenthive-access.finishedChildTTL":   true,
-		"capability.agenthive-access.apiURL":             true,
-		"capability.buildkit.defaultBuildEgressPresets":  true,
-		"capability.buildkit.ownersMayChangeBuildEgress": true,
-	}
+
 	for key := range patches {
-		if !allowed[key] {
+		if !capabilityFleetSettingKeys[key] {
 			return fmt.Errorf("unsupported capability fleet setting key %q", key)
 		}
 	}
 	return s.updateConfigMapData(ctx, func(data map[string]string) {
 		for key, value := range patches {
 			data[key] = value
+		}
+	})
+}
+
+func (s *AgentSettingsStore) RemoveCapabilityFleetSettings(ctx context.Context, keys []string) error {
+	for _, key := range keys {
+		if !capabilityFleetSettingKeys[key] {
+			return fmt.Errorf("unsupported capability fleet setting key %q", key)
+		}
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		for _, key := range keys {
+			delete(data, key)
 		}
 	})
 }
