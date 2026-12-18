@@ -196,3 +196,16 @@ func TestRestoreLockShowsRestoring(t *testing.T) {
 		t.Errorf("backup lock: %s", phase)
 	}
 }
+
+// Restoring settings from a backup keeps the agent's own name: SaveSpec
+// refuses a renamed record, and a backup may come from a renamed agent.
+func TestCopyRollbackSettingsKeepsName(t *testing.T) {
+	dst := StoredSpec{Name: "current", ID: "id1", Owner: "local:alice", Tags: []string{"old"}}
+	copyRollbackSettings(&dst, StoredSpec{Name: "older-name", ID: "id0", Owner: "local:bob", Tags: []string{"new"}}, &AgentRestorePlan{}, nil)
+	if dst.Name != "current" || dst.ID != "id1" || dst.Owner != "local:alice" {
+		t.Errorf("identity changed: %q %q %q", dst.Name, dst.ID, dst.Owner)
+	}
+	if len(dst.Tags) != 1 || dst.Tags[0] != "new" {
+		t.Errorf("settings not copied: tags %v", dst.Tags)
+	}
+}

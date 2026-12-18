@@ -194,6 +194,11 @@ func (p *Provisioner) waitFillReady(ctx context.Context, id string, fill *backup
 			if spec.ReconcileError != "" {
 				return fmt.Errorf("creating the agent: %s", spec.ReconcileError)
 			}
+			if !spec.Provisioning {
+				// The create finished without the restore step, so the
+				// volumes were never filled; waiting longer can't help.
+				return errors.New("the agent was created without waiting for its volumes to be filled")
+			}
 		}
 	}
 }
@@ -217,6 +222,18 @@ func (p *Provisioner) backupFillStep(ctx context.Context, spec StoredSpec) error
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// setBackupFill marks an existing record (a Not deployed agent) so that its
+// next create waits for the volumes to be filled. SaveSpec writes the spec
+// only; a new agent gets the annotation from createCR.
+func (s *Store) setBackupFill(ctx context.Context, id, token string) error {
+	patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]any{backupFillAnnotation: token}}})
+	_, err := s.crs().Patch(ctx, id, types.MergePatchType, patch, metav1.PatchOptions{})
+	if apierrors.IsNotFound(err) {
+		return ErrNotFound
+	}
+	return err
 }
 
 // removeBackupFill removes the fill annotation of an installed agent.

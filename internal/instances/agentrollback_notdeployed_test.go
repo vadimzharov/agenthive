@@ -260,17 +260,23 @@ func TestRollbackNotDeployedFillFailure(t *testing.T) {
 		t.Fatalf("PlanAgentRollback: %v", err)
 	}
 
+	// Nothing plays the controller here, so the fill never becomes ready:
+	// the attempt fails when its deadline passes, and must be undone.
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
 	transfer := &fakeRestoreTransfer{connect: true, volumes: map[string]*bytes.Buffer{}}
-	_, err = p.RestoreNotDeployed(ctx, "ndfail123", b, plan, plan.Checksum, AgentRollbackOptions{}, src, transfer)
-	// The fill may or may not succeed with the fake client depending on
-	// the dynamic client's behavior. The important thing is that on failure,
-	// undoNotDeployedRestore is called (not Delete).
+	if _, err = p.RestoreNotDeployed(short, "ndfail123", b, plan, plan.Checksum, AgentRollbackOptions{}, src, transfer); err == nil {
+		t.Fatal("RestoreNotDeployed succeeded without a fill")
+	}
+	got, err := p.store.GetByID(ctx, "ndfail123")
 	if err != nil {
-		// On failure, the agent record should still exist (not deleted).
-		_, getErr := p.store.GetByID(ctx, "ndfail123")
-		if errors.Is(getErr, ErrNotFound) {
-			t.Error("agent was deleted after failed Not deployed restore; should be left in Not deployed state")
-		}
+		t.Fatalf("the record is gone after a failed Not deployed restore: %v", err)
+	}
+	if !got.notDeployed() || got.BackupFill != "" || got.Backup != nil {
+		t.Errorf("after the undo: notDeployed=%v fill=%q lock=%v", got.notDeployed(), got.BackupFill, got.Backup)
+	}
+	if got.StorageWorkspaceSize != "5Gi" {
+		t.Errorf("workspace size after the undo = %q, want the original 5Gi", got.StorageWorkspaceSize)
 	}
 	_ = k8s
 }
@@ -372,5 +378,67 @@ func TestRollbackNotDeployedBackupLock(t *testing.T) {
 	_, err = p.RestoreNotDeployed(ctx, "ndlock123", b, plan, plan.Checksum, AgentRollbackOptions{}, src, transfer)
 	if !errors.Is(err, ErrBackupConflict) {
 		t.Fatalf("expected ErrBackupConflict when backup state is set, got: %v", err)
+	}
+}
+
+// The controller pauses a create for the fill only when the record carries
+// the fill annotation, so a Not deployed restore must write it before the
+// hold is released, and the undo must remove it again.
+func TestRollbackNotDeployedMarksFill(t *testing.T) {
+	ctx, cancel := context.WithCancel(WithActor(context.Background(), "local:alice"))
+	defer cancel()
+	p, _, _ := newBackupTestProvisioner(t)
+	spec := StoredSpec{
+		Name: "nd-mark", ID: "ndmark123", Namespace: "hive-ndmark123",
+		AgentType:         AgentOpenCode,
+		StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "5Gi",
+		ToolsImageRepository: "tools", ToolsImageTag: "v1",
+	}
+	if err := p.store.Reserve(ctx, spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.setHold(ctx, mustGetCR(t, p, "ndmark123"), backup.HoldNotDeployed); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.UpdateStatus(ctx, "ndmark123", func(st *v1alpha1.AgentInstanceStatus) {
+		st.ObservedRequest = "req1"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	src, b := openTestBackup(t, rollbackTestBackupData(t, []string{"config", "workspace"}))
+	plan, err := p.PlanAgentRollback(ctx, "ndmark123", b, AgentRollbackOptions{})
+	if err != nil {
+		t.Fatalf("PlanAgentRollback: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.RestoreNotDeployed(ctx, "ndmark123", b, plan, plan.Checksum, AgentRollbackOptions{}, src, nil)
+		done <- err
+	}()
+	marked := false
+	for i := 0; i < 200 && !marked; i++ {
+		time.Sleep(10 * time.Millisecond)
+		if cr, err := p.store.GetCR(context.Background(), "ndmark123"); err == nil && cr.Annotations[backupFillAnnotation] != "" {
+			marked = true
+		}
+	}
+	if !marked {
+		select {
+		case err := <-done:
+			t.Fatalf("RestoreNotDeployed returned before marking the fill: %v", err)
+		default:
+		}
+		t.Fatal("the record never got the fill annotation, so the controller would create the agent on empty volumes")
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("RestoreNotDeployed succeeded after its context was cancelled")
+	}
+	cr := mustGetCR(t, p, "ndmark123")
+	if cr.Annotations[backupFillAnnotation] != "" {
+		t.Error("the fill annotation was left on the record after the undo")
+	}
+	if cr.Annotations[backup.HoldAnnotation] != backup.HoldNotDeployed {
+		t.Errorf("hold after the undo = %q, want %q", cr.Annotations[backup.HoldAnnotation], backup.HoldNotDeployed)
 	}
 }

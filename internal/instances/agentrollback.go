@@ -342,6 +342,9 @@ func (p *Provisioner) RestoreNotDeployed(ctx context.Context, id string, b *Agen
 	if err := p.store.SaveSpec(ctx, working, reqID); err != nil {
 		return nil, err
 	}
+	if err := p.store.setBackupFill(ctx, spec.ID, token); err != nil {
+		return nil, err
+	}
 	cr, err := p.store.GetCR(ctx, spec.ID)
 	if err != nil {
 		return nil, err
@@ -402,6 +405,7 @@ func (p *Provisioner) undoNotDeployedRestore(ctx context.Context, id string, ori
 		// the status and spec.
 		original.Stopped = true
 		original.BackupFill = ""
+		_ = p.store.removeBackupFill(cleanup, id)
 		_ = p.store.SaveSpec(cleanup, original, "")
 		_ = p.store.UpdateStatus(cleanup, id, func(s *v1alpha1.AgentInstanceStatus) {
 			*s = v1alpha1.AgentInstanceStatus{Provisioning: false, CreatedAt: s.CreatedAt}
@@ -424,6 +428,7 @@ func (p *Provisioner) undoNotDeployedRestore(ctx context.Context, id string, ori
 	// Restore the original spec and re-set the hold.
 	original.Stopped = true
 	original.BackupFill = ""
+	_ = p.store.removeBackupFill(cleanup, id)
 	_ = p.store.SaveSpec(cleanup, original, "")
 	_ = p.store.UpdateStatus(cleanup, id, func(s *v1alpha1.AgentInstanceStatus) {
 		*s = v1alpha1.AgentInstanceStatus{Provisioning: false, CreatedAt: s.CreatedAt}

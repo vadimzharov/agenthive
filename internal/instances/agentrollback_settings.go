@@ -102,7 +102,8 @@ func repoDisplay(s StoredSpec) string {
 // as rollbackSettingsDiff (via rollbackFieldDesc) so they can't drift.
 // credReplacements maps old credential IDs to replacement IDs.
 func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePlan, credReplacements map[string]string) {
-	dst.Name = src.Name
+	// The agent keeps its own name, ID and owner: only its settings come
+	// from the backup (SaveSpec also refuses a record whose name changed).
 	dst.ImageRepository = src.ImageRepository
 	dst.ImageTag = src.ImageTag
 	dst.ToolsImageRepository = src.ToolsImageRepository
