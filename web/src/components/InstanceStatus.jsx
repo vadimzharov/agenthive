@@ -234,7 +234,7 @@ function SectionTitle({ children, right }) {
 }
 
 // Full status view: the agent page's Status tab.
-export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart, showBackupProgress }) {
+export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart, onResetBuildCache, showBackupProgress }) {
   const [protectionBusy, setProtectionBusy] = useState(false);
   const [protectionError, setProtectionError] = useState("");
   const conditions = instance.conditions || [];
@@ -308,6 +308,12 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
             </span>
           </div>
           {instanceConditions(instance).settingsOutOfDate && <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">Settings may be out of date: {instanceConditions(instance).settingsOutOfDate.message || instanceConditions(instance).settingsOutOfDate.reason}</p>}
+          {onResetBuildCache && instance.spec.capabilities?.buildkit != null && /buildkitd.*CrashLoopBackOff/i.test(instance.message || "") && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+              <span>buildkitd is in CrashLoopBackOff. Resetting its disposable cache may help it start.</span>
+              <Button size="sm" variant="secondary" onClick={onResetBuildCache}>Reset build cache…</Button>
+            </div>
+          )}
           {instance.applyError && instance.phase !== "Failed" && (
             <p className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive break-words">
               The last change failed to apply (AgentHive keeps retrying; edit the instance to fix it): {instance.applyError}
