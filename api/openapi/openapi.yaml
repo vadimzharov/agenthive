@@ -8195,7 +8195,8 @@ components:
         The `type` field determines the expected JSON type of the value.
         For enum types, `values` lists the allowed options. `stringArray`
         represents an array of strings. For string types, `min`/`max constrain
-        the length.
+        the length. The built-in code-server capability includes a
+        `volumeSize` quantity setting (default `5Gi`, minimum `1Gi`).
       properties:
         key:
           type: string
@@ -10233,7 +10234,11 @@ components:
             owner:<subject> for admins only.
         volumes:
           type: object
-          description: Observed persistent volume claims by role.
+          description: >
+            Observed persistent volume claims by role. Capability PVCs use
+            their volume role; code-server IDE data is reported as
+            `code-server-data`. Each entry includes its claim name, requested
+            size, capacity, StorageClass and resize-pending status.
           additionalProperties:
             $ref: "#/components/schemas/InstanceVolume"
         credentialRefs:

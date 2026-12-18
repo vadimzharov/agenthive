@@ -340,8 +340,10 @@ agent's pod is removed.
 | **Workspace** | Cloned repositories and working files | Persistent | Persistent, kept for inspection and re-runs |
 
 Sizes are set at creation. In the edit dialog, persistent agent volumes can
-grow but can't shrink. Growing needs a StorageClass (the kind of disk the
-cluster provides) that allows volume expansion; AgentHive checks this before
+grow but can't shrink. The code-server IDE volume size is set in
+**Capabilities → code-server IDE → Configure** and follows the same rules.
+Growing needs a StorageClass (the kind of disk the cluster provides) that
+allows volume expansion; AgentHive checks this before
 saving. See
 [Storage](../reference/storage.md)
 for the full volume inventory.
@@ -523,6 +525,9 @@ and pi) show a "built in" chip and can't be removed, and its **Configure** sets
 the terminal's external URL. Newly added capabilities initialize their
 settings from their definition. For example, code-server's IDE URL starts
 selected when Settings has a default domain; you can clear it before saving.
+Its **IDE volume size** setting defaults to 5 Gi and can be increased in
+**Configure**. AgentHive checks that an edit will not shrink the existing volume
+and that its storage class allows expansion before saving.
 Existing capabilities keep their saved values when you edit an agent or
 customize a template.
 On a persistent agent you can add, configure and remove capabilities later
