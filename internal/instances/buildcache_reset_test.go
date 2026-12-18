@@ -33,7 +33,10 @@ func TestResetBuildCacheResourceOrderAndRequest(t *testing.T) {
 			return true, nil, err
 		}
 		current.Env = append(current.Env, EnvVar{Name: "RESET_TEST", Value: "preserved"})
-		return true, nil, store.SaveSpec(ctx, *current, "concurrent-edit")
+		if err := store.SaveSpec(ctx, *current, "concurrent-edit"); err != nil {
+			return true, nil, err
+		}
+		return false, nil, nil
 	})
 	var events []string
 	kube.PrependReactor("*", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
@@ -142,7 +145,10 @@ func TestResetBuildCachePreservesStopDuringReset(t *testing.T) {
 			return true, nil, err
 		}
 		current.Stopped = true
-		return true, nil, store.SaveSpec(ctx, *current, "stop-request")
+		if err := store.SaveSpec(ctx, *current, "stop-request"); err != nil {
+			return true, nil, err
+		}
+		return false, nil, nil
 	})
 	p := &Provisioner{k8s: kube, store: store}
 	_, stopped, err := p.resetBuildCacheResources(ctx, spec)
