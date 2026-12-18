@@ -115,7 +115,7 @@ func (p *Provisioner) RollbackAgent(ctx context.Context, id string, b *AgentBack
 		return nil, err
 	}
 	now := time.Now().UTC()
-	state := &BackupState{StartedAt: now, RenewedAt: now, WasRunning: !spec.Stopped, Holder: backupHolder}
+	state := &BackupState{StartedAt: now, RenewedAt: now, WasRunning: !spec.Stopped, Holder: backupHolder, Operation: BackupOpRestore}
 	if err := p.store.SetBackupState(ctx, id, state); err != nil {
 		return nil, err
 	}
@@ -269,7 +269,7 @@ func (p *Provisioner) RestoreNotDeployed(ctx context.Context, id string, b *Agen
 	// Take the backup lock so a second restore, a backup, or a Start
 	// can't run on the same agent at the same time.
 	now := time.Now().UTC()
-	state := &BackupState{StartedAt: now, RenewedAt: now, WasRunning: false, Holder: backupHolder}
+	state := &BackupState{StartedAt: now, RenewedAt: now, WasRunning: false, Holder: backupHolder, Operation: BackupOpRestore}
 	if err := p.store.SetBackupState(ctx, id, state); err != nil {
 		return nil, err
 	}
