@@ -36,6 +36,7 @@ spec:
       - name: data
         persistent:
           size: '{{ .settings.volumeSize | default "5Gi" }}'
+          growExisting: '{{ if .settings.volumeSize }}true{{ end }}'
 `
 	var capability v1alpha1.AgentCapability
 	if err := yaml.Unmarshal([]byte(definition), &capability); err != nil {
@@ -43,9 +44,10 @@ spec:
 	}
 	for _, tc := range []struct {
 		name, value, want string
+		grow              bool
 	}{
 		{name: "empty uses default", want: "5Gi"},
-		{name: "configured size", value: "8Gi", want: "8Gi"},
+		{name: "configured size", value: "8Gi", want: "8Gi", grow: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := map[string]interface{}{}
@@ -62,6 +64,9 @@ spec:
 			quantity := got.VolumeClaims[0].Spec.Resources.Requests[corev1.ResourceStorage]
 			if size := quantity.String(); size != tc.want {
 				t.Errorf("claim size = %q, want %q", size, tc.want)
+			}
+			if got := got.VolumeClaims[0].Annotations[GrowExistingAnnotation] == "true"; got != tc.grow {
+				t.Errorf("grow-existing annotation = %v, want %v", got, tc.grow)
 			}
 		})
 	}

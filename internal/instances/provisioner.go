@@ -1756,10 +1756,8 @@ func (p *Provisioner) checkPersistentVolumeUpdate(ctx context.Context, spec Stor
 			if err := json.Unmarshal(value, &next); err != nil {
 				return fmt.Errorf("capabilities.code-server.volumeSize: must be a Kubernetes quantity like 5Gi")
 			}
-			if next == "" {
-				next = "5Gi"
-			}
-			if _, err := resource.ParseQuantity(next); err == nil {
+			// Empty keeps the existing claim's size: nothing to check.
+			if _, err := resource.ParseQuantity(next); next != "" && err == nil {
 				if err := p.checkClaimResize(ctx, spec.Namespace, volumeClaimName(spec, "code-server-data"), "IDE volume", next); err != nil {
 					return err
 				}

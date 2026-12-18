@@ -24,8 +24,7 @@ spec:
     - key: volumeSize
       type: quantity
       label: "IDE volume size"
-      default: "5Gi"
-      help: "Grows only; requires a StorageClass that allows volume expansion."
+      help: "Empty: 5Gi for a new agent; an existing IDE volume keeps its size. Grows only; needs a StorageClass that allows volume expansion."
     - key: inheritAgentConfig
       type: bool
       label: "Use the agent’s configuration"
@@ -93,6 +92,7 @@ spec:
       - name: data
         persistent:
           size: '{{ .settings.volumeSize | default "5Gi" }}'
+          growExisting: '{{ if .settings.volumeSize }}true{{ end }}'
     surfaces:
       - key: ide
         port: 8080

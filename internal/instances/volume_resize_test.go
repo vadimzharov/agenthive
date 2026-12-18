@@ -232,3 +232,34 @@ func addCodeServerSeedToProvisioner(p *Provisioner) error {
 	p.extensionRenderer = NewExtensionRenderer(client, "agenthive")
 	return nil
 }
+
+// An old 2Gi IDE claim on a StorageClass without expansion must stay
+// editable when no size is set: only an explicit size is checked (#1123).
+func TestCodeServerVolumeResizeChecksOnlyExplicitSize(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-ide-old"
+	scName := "no-expand"
+	allow := false
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "opencode", Namespace: ns}}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: ns + "-code-server-data", Namespace: ns}, Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: &scName, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("2Gi")}}}}
+	p := &Provisioner{k8s: fake.NewSimpleClientset(sts, pvc, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: scName}, AllowVolumeExpansion: &allow})}
+	spec := StoredSpec{Namespace: ns, WorkloadName: "opencode", Mode: "persistent"}
+	for _, tc := range []struct {
+		name, settings, wantError string
+	}{
+		{name: "empty size", settings: `{"volumeSize":""}`},
+		{name: "no size key", settings: `{"inheritAgentConfig":true}`},
+		{name: "explicit default size", settings: `{"volumeSize":"5Gi"}`, wantError: "doesn't allow volume expansion"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := p.checkPersistentVolumeUpdate(ctx, spec, UpdateRequest{Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(tc.settings)}})
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("error = %v, want %q", err, tc.wantError)
+			}
+		})
+	}
+}

@@ -525,8 +525,8 @@ and pi) show a "built in" chip and can't be removed, and its **Configure** sets
 the terminal's external URL. Newly added capabilities initialize their
 settings from their definition. For example, code-server's IDE URL starts
 selected when Settings has a default domain; you can clear it before saving.
-Its **IDE volume size** setting defaults to 5 Gi and can be increased in
-**Configure**. AgentHive checks that an edit will not shrink the existing volume
+Its **IDE volume size** setting is empty by default (5 Gi for a new agent; an
+existing volume keeps its size) and can be set larger in **Configure**. AgentHive checks that an edit will not shrink the existing volume
 and that its storage class allows expansion before saving.
 Existing capabilities keep their saved values when you edit an agent or
 customize a template.

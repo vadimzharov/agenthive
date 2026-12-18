@@ -397,7 +397,10 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 				if err == nil {
 					liveSize, ok := live.Spec.Resources.Requests[corev1.ResourceStorage]
 					wantedSize, wanted := claimCopy.Spec.Resources.Requests[corev1.ResourceStorage]
-					if ok && (!wanted || liveSize.Cmp(wantedSize) > 0) {
+					// Grow only when the size was set explicitly (#1123);
+					// otherwise keep the live request (#1102).
+					grow := claimCopy.Annotations["agenthive.io/grow-existing"] == "true"
+					if ok && (!wanted || !grow || liveSize.Cmp(wantedSize) > 0) {
 						claimCopy.Spec.Resources.Requests[corev1.ResourceStorage] = liveSize.DeepCopy()
 					}
 				}

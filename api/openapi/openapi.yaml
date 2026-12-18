@@ -8721,6 +8721,9 @@ components:
       type: object
       properties:
         size: {type: string}
+        growExisting:
+          type: string
+          description: '"true" lets an existing, smaller claim grow to `size`. Without it an existing claim keeps its live size. Usually templated from a setting, e.g. `{{ if .settings.volumeSize }}true{{ end }}`.'
 
     FileSpec:
       type: object

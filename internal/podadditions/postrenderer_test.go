@@ -401,11 +401,15 @@ func TestPostRendererPreservesExistingCapabilityClaimSize(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		existing string
+		grow     bool
 		wantSize string
 	}{
 		{name: "new claim uses definition", wantSize: "5Gi"},
-		{name: "existing smaller claim grows to definition", existing: "2Gi", wantSize: "5Gi"},
+		{name: "existing smaller claim keeps its size without an explicit size", existing: "2Gi", wantSize: "2Gi"},
 		{name: "existing larger claim is not shrunk", existing: "8Gi", wantSize: "8Gi"},
+		{name: "explicit size grows a smaller claim", existing: "2Gi", grow: true, wantSize: "5Gi"},
+		{name: "explicit size never shrinks a larger claim", existing: "8Gi", grow: true, wantSize: "8Gi"},
+		{name: "explicit size on a new claim", grow: true, wantSize: "5Gi"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var objects []runtime.Object
@@ -417,8 +421,11 @@ func TestPostRendererPreservesExistingCapabilityClaimSize(t *testing.T) {
 			}
 			client := fake.NewSimpleClientset(objects...)
 			claim := corev1.PersistentVolumeClaim{
-				ObjectMeta: metav1.ObjectMeta{Name: "extension-storage"},
+				ObjectMeta: metav1.ObjectMeta{Name: "extension-storage", Annotations: map[string]string{}},
 				Spec:       corev1.PersistentVolumeClaimSpec{Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resourceQuantity("5Gi")}}},
+			}
+			if tc.grow {
+				claim.Annotations["agenthive.io/grow-existing"] = "true"
 			}
 			input := renderChart(t, "opencode", "persistent", nil)
 			add := Addition{Name: "storage", PodAdditions: PodAdditions{VolumeClaims: []corev1.PersistentVolumeClaim{claim}}}
