@@ -614,9 +614,9 @@ func TestRequestRetireFromRetiringToStable(t *testing.T) {
 	if _, _, err := c.RequestRotation(ctx); err != nil {
 		t.Fatal(err)
 	}
-	c.reconcile(ctx) // publish overlap bundle
+	c.reconcile(ctx)               // publish overlap bundle
 	now = now.Add(2 * time.Minute) // grace + retire
-	c.reconcile(ctx) // advance to retiring
+	c.reconcile(ctx)               // advance to retiring
 	state, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
 	if err != nil || state.Data["phase"] != string(SwitchRetiring) {
 		t.Fatalf("not retiring: %v %#v", err, state.Data)

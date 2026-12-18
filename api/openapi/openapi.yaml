@@ -928,6 +928,7 @@ paths:
                 switchInProgress: true
                 rotationAvailable: false
                 rotationUnavailableReason: switch_in_progress
+                retireAvailable: false
         "409":
           description: Rotation is unavailable.
           content:
