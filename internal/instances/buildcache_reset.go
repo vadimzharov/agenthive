@@ -33,7 +33,7 @@ func (p *Provisioner) ResetBuildCache(ctx context.Context, id string) (*Instance
 	if spec.onHold() {
 		return nil, ErrRestoreHold
 	}
-	if !spec.BuildkitEnabled || spec.Stopped || spec.notDeployed() || spec.Backup != nil {
+	if !spec.BuildkitEnabled || usesExternalBuildkit(*spec) || spec.Stopped || spec.notDeployed() || spec.Backup != nil {
 		return nil, ErrBuildCacheUnavailable
 	}
 	if _, loaded := p.buildCacheResets.LoadOrStore(id, struct{}{}); loaded {
@@ -41,6 +41,15 @@ func (p *Provisioner) ResetBuildCache(ctx context.Context, id string) (*Instance
 	}
 	go p.resetBuildCache(context.WithoutCancel(ctx), *spec)
 	return p.toInstance(ctx, *spec), nil
+}
+
+func usesExternalBuildkit(spec StoredSpec) bool {
+	for _, variable := range spec.Env {
+		if variable.Name == "BUILDKIT_HOST" && variable.Value != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Provisioner) resetBuildCache(parent context.Context, spec StoredSpec) {
