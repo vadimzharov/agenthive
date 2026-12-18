@@ -8248,7 +8248,8 @@ components:
         For enum types, `values` lists the allowed options. `stringArray`
         represents an array of strings. For string types, `min`/`max constrain
         the length. The built-in code-server capability includes a
-        `volumeSize` quantity setting (default `5Gi`, minimum `1Gi`).
+        `volumeSize` quantity setting (minimum `1Gi`; empty means `5Gi`
+        for a new agent, and an existing IDE volume keeps its size).
       properties:
         key:
           type: string
