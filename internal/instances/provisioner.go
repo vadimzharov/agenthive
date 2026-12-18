@@ -110,6 +110,7 @@ type Provisioner struct {
 	instanceListCacheRole  string
 	instanceListGeneration uint64
 	instanceListFlight     singleflight.Group
+	buildCacheResets       sync.Map
 }
 
 // SetInstanceChangeNotifier installs a callback invoked after an instance
