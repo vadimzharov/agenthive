@@ -502,8 +502,9 @@ function LiveDetails({ details }) {
         ) : (
           <div className="flex flex-wrap gap-2 text-xs">
             {details.volumes.map((v) => (
-              <span key={v.name} className="rounded-md border border-border bg-card px-2.5 py-1.5" title={v.storageClass ? `StorageClass ${v.storageClass}` : undefined}>
+              <span key={v.namespace + "/" + v.name} className="rounded-md border border-border bg-card px-2.5 py-1.5" title={v.storageClass ? `StorageClass ${v.storageClass}` : undefined}>
                 <span className="font-mono">{v.name}</span>{" "}
+                {v.namespace !== details.pods[0]?.namespace && <span className="text-muted-foreground">{v.namespace} </span>}
                 <span className={v.phase === "Bound" ? "text-emerald-300" : "text-amber-300"}>{v.phase}</span>{" "}
                 <span className="text-muted-foreground">{v.size}</span>
               </span>
@@ -540,6 +541,7 @@ function LiveDetails({ details }) {
                       {e.count > 1 && <span className="text-muted-foreground"> ×{e.count}</span>}
                     </td>
                     <td className="max-w-[14rem] truncate whitespace-nowrap px-3 py-1.5 font-mono text-muted-foreground" title={e.object}>{e.object}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 font-mono text-muted-foreground" title={e.namespace}>{e.namespace}</td>
                     <td className="px-3 py-1.5 break-words">{e.message}</td>
                   </tr>
                 ))}
@@ -548,7 +550,7 @@ function LiveDetails({ details }) {
           </div>
         )}
         <p className="mt-1.5 text-[11px] text-muted-foreground">
-          The latest {details.events.length} events in this agent's namespace (and its sandbox namespace, if any), newest first.
+          The latest {details.events.length} events across this agent's namespaces (agent, build, capability, sandbox), newest first.
         </p>
       </section>
     </>
@@ -556,11 +558,28 @@ function LiveDetails({ details }) {
 }
 
 function PodCard({ pod }) {
+  // Determine workload label from pod labels or namespace.
+  let workloadLabel = "";
+  if (pod.namespace) {
+    const nsParts = pod.namespace.split("-");
+    if (nsParts.length > 2 && nsParts[0] === "hive") {
+      const suffix = nsParts.slice(2).join("-");
+      if (suffix === "build") {
+        workloadLabel = "buildkitd";
+      } else if (suffix === "sandbox") {
+        workloadLabel = "sandbox";
+      } else {
+        workloadLabel = suffix;
+      }
+    }
+  }
   return (
     <div className="overflow-hidden rounded-md border border-border">
       <div className="bg-card px-4 py-3 text-sm">
         <div className="flex flex-wrap gap-x-6 gap-y-1">
           <span className="font-mono">{pod.name}</span>
+          {workloadLabel && <span className="text-xs rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground">{workloadLabel} · {pod.namespace}</span>}
+          {pod.namespace && !workloadLabel && <span className="text-xs text-muted-foreground">{pod.namespace}</span>}
           <span className="text-muted-foreground">phase <span className="text-foreground">{pod.phase}</span></span>
           {pod.node && <span className="text-muted-foreground">node <span className="text-foreground">{pod.node}</span></span>}
           {pod.startedAt && <span className="text-muted-foreground">started <span className="text-foreground">{formatRelativeTime(pod.startedAt)}</span></span>}
