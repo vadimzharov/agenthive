@@ -20,6 +20,7 @@ var (
 
 const buildCacheResetWait = 3 * time.Minute
 const buildCacheResetReadyWait = 10 * time.Minute
+const buildCacheResetInterruptedAfter = buildCacheResetReadyWait + buildCacheResetWait*2 + time.Minute
 const buildCacheResetCondition = "BuildCacheReset"
 
 // ResetBuildCache starts an asynchronous reset. It uses the same detached

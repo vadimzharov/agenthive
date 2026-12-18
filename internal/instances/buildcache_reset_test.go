@@ -170,6 +170,34 @@ func TestBuildCacheResetConditionAppearsInStatus(t *testing.T) {
 	}
 }
 
+func TestBuildCacheResetConditionPhases(t *testing.T) {
+	const interruptedMessage = "the build cache reset was interrupted; reset the build cache again"
+	for _, tc := range []struct {
+		name       string
+		reason     string
+		message    string
+		transition time.Time
+		workload   Phase
+		wantPhase  Phase
+		wantMsg    string
+	}{
+		{"resetting fresh", "Resetting", "Resetting the build cache", time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), PhaseRunning, PhaseUpdating, "Resetting the build cache"},
+		{"resetting stale", "Resetting", "Resetting the build cache", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), PhaseRunning, PhaseRunning, interruptedMessage},
+		{"failed running", "Failed", "Build cache reset failed: timed out", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), PhaseRunning, PhaseRunning, "workload message"},
+		{"failed degraded", "Failed", "Build cache reset failed: timed out", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), PhaseDegraded, PhaseDegraded, "Build cache reset failed: timed out"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := StoredSpec{Conditions: []metav1.Condition{{
+				Type: buildCacheResetCondition, Status: metav1.ConditionFalse,
+				Reason: tc.reason, Message: tc.message, LastTransitionTime: metav1.NewTime(tc.transition),
+			}}}
+			if phase, message := phaseFor(spec, tc.workload, "workload message"); phase != tc.wantPhase || message != tc.wantMsg {
+				t.Fatalf("phaseFor = %s %q, want %s %q", phase, message, tc.wantPhase, tc.wantMsg)
+			}
+		})
+	}
+}
+
 func TestResetBuildCacheRefusals(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {

@@ -141,6 +141,9 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 			}
 		}
 		if condition.Reason == "Resetting" {
+			if time.Since(condition.LastTransitionTime.Time) > buildCacheResetInterruptedAfter {
+				return workload, "the build cache reset was interrupted; reset the build cache again"
+			}
 			return PhaseUpdating, condition.Message
 		}
 	}
