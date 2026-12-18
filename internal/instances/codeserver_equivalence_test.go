@@ -190,7 +190,7 @@ func TestCodeServerEquivalence(t *testing.T) {
 		if vm.Name == "workspace" && vm.MountPath == "/workspace" {
 			hasWorkspace = true
 		}
-		if vm.Name == "code-server-data" && vm.MountPath == "/home/coder/.local/share/code-server" {
+		if vm.Name == "code-server-data" && vm.MountPath == "/home/coder" {
 			hasData = true
 		}
 	}
@@ -405,7 +405,7 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 				if vm.Name == "workspace" && vm.MountPath == "/workspace" {
 					hasWS = true
 				}
-				if vm.Name == "code-server-data" && vm.MountPath == "/home/coder/.local/share/code-server" {
+				if vm.Name == "code-server-data" && vm.MountPath == "/home/coder" {
 					hasData = true
 				}
 			}

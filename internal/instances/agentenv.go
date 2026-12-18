@@ -75,7 +75,7 @@ func (p *Provisioner) AgentEnvNames(ctx context.Context, spec StoredSpec) (map[s
 			}
 		}
 		psa, _ := podSecurityFor(spec)
-		return renderAgentEnvNames(ctx, chart, values, podadditions.NewPostRenderer(spec.Namespace, psa, ext), p.k8s, spec.Namespace, values["envSecretName"])
+		return renderAgentEnvNames(ctx, chart, values, podadditions.NewPostRenderer(spec.Namespace, psa, ext, p.k8s), p.k8s, spec.Namespace, values["envSecretName"])
 	}
 }
 

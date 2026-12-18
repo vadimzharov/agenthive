@@ -148,7 +148,8 @@ prerelease tags do not.
 The `code-server-vX.Y.Z` stream builds the pinned Alpine image from
 `agents/code-server/`. Follow the agent-tools checklist, substituting
 `code-server-vX.Y.Z` for the tag. Stable tags update `:latest`; prerelease
-tags do not.
+tags do not. Release `code-server-v0.1.1` before the AgentHive release that
+sets the built-in code-server fleet image default to `v0.1.1`.
 
 ## Checklist: AgentHive release
 

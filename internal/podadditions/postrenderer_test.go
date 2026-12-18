@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
+	"k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/yaml"
 
 	"helm.sh/helm/v3/pkg/chart/loader"
@@ -392,6 +393,53 @@ func TestPostRendererAddsPersistentClaimsForStatefulSetAndJob(t *testing.T) {
 					}
 				}
 			}
+		})
+	}
+}
+
+func TestPostRendererPreservesExistingCapabilityClaimSize(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		existing string
+		wantSize string
+	}{
+		{name: "new claim uses definition", wantSize: "5Gi"},
+		{name: "existing smaller claim is not expanded", existing: "2Gi", wantSize: "2Gi"},
+		{name: "existing larger claim is not shrunk", existing: "8Gi", wantSize: "8Gi"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var objects []runtime.Object
+			if tc.existing != "" {
+				objects = append(objects, &corev1.PersistentVolumeClaim{
+					ObjectMeta: metav1.ObjectMeta{Name: "extension-storage", Namespace: "hive-target"},
+					Spec:       corev1.PersistentVolumeClaimSpec{Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resourceQuantity(tc.existing)}}},
+				})
+			}
+			client := fake.NewSimpleClientset(objects...)
+			claim := corev1.PersistentVolumeClaim{
+				ObjectMeta: metav1.ObjectMeta{Name: "extension-storage"},
+				Spec:       corev1.PersistentVolumeClaimSpec{Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resourceQuantity("5Gi")}}},
+			}
+			input := renderChart(t, "opencode", "persistent", nil)
+			add := Addition{Name: "storage", PodAdditions: PodAdditions{VolumeClaims: []corev1.PersistentVolumeClaim{claim}}}
+			output, err := NewPostRenderer("hive-target", "restricted", []Addition{add}, client).Run(bytes.NewBuffer(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, object := range parseObjects(t, output.Bytes()) {
+				if object.GetKind() != "PersistentVolumeClaim" || object.GetName() != "extension-storage" {
+					continue
+				}
+				got, found, err := unstructured.NestedString(object.Object, "spec", "resources", "requests", "storage")
+				if err != nil || !found {
+					t.Fatalf("reading rendered storage request: found=%v err=%v", found, err)
+				}
+				if got != tc.wantSize {
+					t.Errorf("rendered storage = %q, want %q", got, tc.wantSize)
+				}
+				return
+			}
+			t.Fatal("rendered capability PVC missing")
 		})
 	}
 }

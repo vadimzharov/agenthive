@@ -31,8 +31,11 @@ available.
 
 ## Agent backups {#agent-backups}
 
-An agent backup contains the agent's settings and volume files. Those files
-can hold logins, sessions, and tokens the agent saved. The backup file is
+An agent backup contains the agent's settings and volume files, including the
+code-server data volume when that capability is enabled. That volume stores
+the IDE user's home: git logins, tokens, SSH keys, sessions, extensions and
+other files saved in the IDE can therefore be included in the backup. Those
+files can hold logins, sessions, and tokens the agent saved. The backup file is
 always encrypted with age using scrypt and the user's passphrase. Credential
 references contain IDs and names only; credential values are not included.
 
