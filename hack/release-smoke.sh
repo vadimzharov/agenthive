@@ -163,6 +163,28 @@ cleanup_ids() {
     [[ -z "$remaining" ]] || printf 'WARN: run instance records remain after cleanup: %s\n' "$remaining" >&2
 }
 
+cleanup_creds() {
+    [[ -n "$STATE_PATH" && -f "$STATE_PATH" && -n "$AH" ]] || return 0
+    local cred_id http_code
+    while IFS= read -r cred_id; do
+        [[ -n "$cred_id" ]] || continue
+        http_code=$(ah_curl_short -o /dev/null -w '%{http_code}' \
+            -X DELETE "$AH/api/credentials/$cred_id") || true
+        if [[ "$http_code" != 204 && "$http_code" != 404 ]]; then
+            printf 'WARN: DELETE credential %s returned %s\n' "$cred_id" "$http_code" >&2
+        fi
+    done < <(jq -r '.credIds[]?' "$STATE_PATH" 2>/dev/null || true)
+    # Final leftover check: fail loudly if a credential with the run prefix remains.
+    local creds remaining
+    creds=$(ah_curl_short "$AH/api/credentials" 2>/dev/null || true)
+    remaining=$(jq -r --arg prefix "$PREFIX-" '[.[] | select(.name | startswith($prefix)) | .name] | join(",")' <<<"$creds" 2>/dev/null || true)
+    if [[ -n "$remaining" ]]; then
+        printf 'ERROR: run credentials remain after cleanup: %s\n' "$remaining" >&2
+        return 1
+    fi
+    return 0
+}
+
 # cleanup_row_ids deletes the IDs registered for a single row, waits for
 # their instance records to disappear, so at most one row's agents exist
 # at a time. (Review round 2, point 1.) Failed deletions are kept
@@ -197,6 +219,25 @@ cleanup_row_ids() {
     return 0
 }
 
+cleanup_row_creds() {
+    local row=$1
+    local row_creds_file="$STATE_PATH-row-$row.creds"
+    [[ -f "$row_creds_file" ]] || return 0
+    local cred_id http_code
+    while IFS= read -r cred_id; do
+        [[ -n "$cred_id" ]] || continue
+        http_code=$(ah_curl_short -o /dev/null -w '%{http_code}' \
+            -X DELETE "$AH/api/credentials/$cred_id") || true
+        if [[ "$http_code" == 204 || "$http_code" == 404 ]]; then
+            unregister_cred_id "$cred_id"
+        else
+            printf 'WARN: cleanup_row_creds(%s): DELETE credential %s returned %s, kept for final cleanup\n' \
+                "$row" "$cred_id" "$http_code" >&2
+        fi
+    done < "$row_creds_file"
+    rm -f "$row_creds_file"
+}
+
 record_row_cleanup_failure() {
     local row=$1 count=$2 i
     for ((i=${#RESULTS[@]}-1; i>=0; i--)); do
@@ -227,6 +268,7 @@ stop_port_forward() {
 cleanup() {
     local status=$?
     cleanup_ids
+    cleanup_creds || status=1
     if [[ -n "$CUSTOM_SKILL_BACKUP_FILE" && -f "$CUSTOM_SKILL_BACKUP_FILE" && "$CUSTOM_SKILL_EXISTED" != unknown ]]; then
         if [[ "$CUSTOM_SKILL_EXISTED" == true ]]; then
             local skill_code
@@ -347,6 +389,26 @@ unregister_id() {
     local id=$1 tmp
     tmp=$(mktemp)
     jq --arg id "$id" '.ids = [(.ids // [])[] | select(. != $id)] | .recoverIds = [(.recoverIds // [])[] | select(. != $id)]' "$STATE_PATH" >"$tmp"
+    mv "$tmp" "$STATE_PATH"
+}
+
+# Credential tracking — separate from instance IDs so cleanup deletes
+# them through the credentials API, not the instances API.
+
+register_cred_id() {
+    local id=$1 tmp
+    tmp=$(mktemp)
+    jq --arg id "$id" '.credIds += [$id]' "$STATE_PATH" >"$tmp"
+    mv "$tmp" "$STATE_PATH"
+    if [[ -n "$CURRENT_ROW" ]]; then
+        printf '%s\n' "$id" >>"$STATE_PATH-row-$CURRENT_ROW.creds"
+    fi
+}
+
+unregister_cred_id() {
+    local id=$1 tmp
+    tmp=$(mktemp)
+    jq --arg id "$id" '.credIds = [(.credIds // [])[] | select(. != $id)]' "$STATE_PATH" >"$tmp"
     mv "$tmp" "$STATE_PATH"
 }
 
@@ -498,7 +560,7 @@ make_state() {
         fi
         STATE_PATH=${STATE_FILE:-$(mktemp "${TMPDIR:-/tmp}/release-smoke-state.XXXXXX")}
         valid_run_prefix "$PREFIX" || die 'prefix must be a DNS-safe name prefix'
-        (umask 077; printf '{"prefix":"%s","ids":[]}\n' "$PREFIX" >"$STATE_PATH")
+        (umask 077; printf '{"prefix":"%s","ids":[],"credIds":[]}\n' "$PREFIX" >"$STATE_PATH")
     fi
 }
 
@@ -1476,9 +1538,10 @@ run_telegram_row() {
         2>/dev/null | jq -r '.id // empty')
     if [[ -z "$cred_id" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'could not create Telegram env credential'
+        cleanup_row_creds "$row"
         return 0
     fi
-    register_id "$cred_id"
+    register_cred_id "$cred_id"
 
     # Create an opencode agent with toolbox + telegram and the credential.
     local payload
@@ -1487,12 +1550,14 @@ run_telegram_row() {
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
+        cleanup_row_creds "$row"
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
     if ! check_health "$id"; then
         fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
         cleanup_row_ids "$row"
+        cleanup_row_creds "$row"
         return 0
     fi
 
@@ -1509,6 +1574,7 @@ run_telegram_row() {
 
     pass_row "$row" "$((SECONDS-start))s" 'phase=Running, telegram skill mounted'
     cleanup_row_ids "$row"
+    cleanup_row_creds "$row"
 }
 
 run_codeserver_row() {
