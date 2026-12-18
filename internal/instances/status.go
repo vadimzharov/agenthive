@@ -112,6 +112,8 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 			}
 		}
 		return PhaseRestoring, "restored from a backup; waiting to be connected"
+	case spec.Backup != nil && spec.Backup.Operation == BackupOpRestore:
+		return PhaseRestoring, spec.Backup.Message()
 	case spec.Backup != nil:
 		return PhaseBackingUp, spec.Backup.Message()
 	case spec.Provisioning && spec.ReconcileError != "":

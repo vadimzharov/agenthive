@@ -759,6 +759,10 @@ own keys get `403`.
    volumes are deleted and the agent is untouched. If it fails after the
    switch, the volumes are switched back and both sets are kept.
 
+   While it runs, the agent's phase is `Restoring` with the message
+   `restoring from a backup file`, and stop, start, edit and backup requests
+   return `409`.
+
    The plan's `checksum` must match: a change to the agent after the preview
    returns `409`. The agent's storage quota must have room for both the old
    and new volumes simultaneously.

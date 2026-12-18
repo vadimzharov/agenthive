@@ -184,3 +184,15 @@ func TestUpdateRefusedWhileBackupLockHeld(t *testing.T) {
 		t.Fatalf("Update during a backup: %v, want ErrBackupInProgress", err)
 	}
 }
+
+// A restore over an agent shows as Restoring, not BackingUp.
+func TestRestoreLockShowsRestoring(t *testing.T) {
+	spec := StoredSpec{Backup: &BackupState{Operation: BackupOpRestore}}
+	if phase, msg := phaseFor(spec, PhaseRunning, ""); phase != PhaseRestoring || msg != "restoring from a backup file" {
+		t.Errorf("restore lock: %s %q", phase, msg)
+	}
+	spec.Backup.Operation = ""
+	if phase, _ := phaseFor(spec, PhaseRunning, ""); phase != PhaseBackingUp {
+		t.Errorf("backup lock: %s", phase)
+	}
+}
