@@ -19,7 +19,9 @@ file refers to, such as OIDC client credentials, proxy credentials or image
 pull credentials. Keep those in your deployment's secure configuration store.
 It also does not contain agent volumes; those include workspaces and other
 agent data. Back up agent volumes separately with the storage backup process
-for your installation.
+for your installation. An agent backup can include the code-server volume,
+which now contains the IDE user's home and may hold git logins, tokens and SSH
+keys saved in the IDE; protect that file and its passphrase.
 
 ## Make a backup
 

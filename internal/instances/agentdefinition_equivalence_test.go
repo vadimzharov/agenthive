@@ -66,7 +66,8 @@ func TestBuiltInDefinitionChartEquivalence(t *testing.T) {
 		if hasTerminal != profile.TerminalAlwaysOn {
 			t.Fatalf("%s terminal mode = %v, profile TerminalAlwaysOn = %v", typ, hasTerminal, profile.TerminalAlwaysOn)
 		}
-		_, hasOpenCodeAdapter := spec["adapter"]
+		adapter, hasAdapter := spec["adapter"]
+		hasOpenCodeAdapter := hasAdapter && adapter == "opencode"
 		if profile.SupportsOpencodeConfig != hasOpenCodeAdapter {
 			t.Fatalf("%s opencode adapter support mismatch", typ)
 		}

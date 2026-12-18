@@ -3,6 +3,7 @@ package podadditions
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,9 +14,11 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/pod-security-admission/api"
 	"k8s.io/pod-security-admission/policy"
 	"sigs.k8s.io/yaml"
@@ -72,12 +75,17 @@ type PostRenderer struct {
 	namespace string
 	psaLevel  string
 	adds      []Addition
+	k8s       kubernetes.Interface
 }
 
 var _ postrender.PostRenderer = (*PostRenderer)(nil)
 
-func NewPostRenderer(namespace, psaLevel string, adds []Addition) *PostRenderer {
-	return &PostRenderer{namespace: namespace, psaLevel: psaLevel, adds: adds}
+func NewPostRenderer(namespace, psaLevel string, adds []Addition, clients ...kubernetes.Interface) *PostRenderer {
+	renderer := &PostRenderer{namespace: namespace, psaLevel: psaLevel, adds: adds}
+	if len(clients) > 0 {
+		renderer.k8s = clients[0]
+	}
+	return renderer
 }
 
 func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
@@ -381,6 +389,17 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			// for both StatefulSet and Job (correction 1).
 			claimCopy := claim.DeepCopy()
 			claimCopy.Namespace = r.namespace
+			if r.k8s != nil {
+				live, err := r.k8s.CoreV1().PersistentVolumeClaims(r.namespace).Get(context.Background(), claimCopy.Name, metav1.GetOptions{})
+				if err != nil && !apierrors.IsNotFound(err) {
+					return nil, fmt.Errorf("reading existing capability PVC %q: %w", claimCopy.Name, err)
+				}
+				if err == nil {
+					if size, ok := live.Spec.Resources.Requests[corev1.ResourceStorage]; ok {
+						claimCopy.Spec.Resources.Requests[corev1.ResourceStorage] = size.DeepCopy()
+					}
+				}
+			}
 			claimCopy.APIVersion = "v1"
 			claimCopy.Kind = "PersistentVolumeClaim"
 			if claimCopy.Labels == nil {

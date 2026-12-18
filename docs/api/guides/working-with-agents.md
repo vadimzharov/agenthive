@@ -603,6 +603,9 @@ curl -sS --fail -o agent-backup.agent.tar.gz.age \
 
 Leave out `volumes` to copy every volume the agent has: `config`, `data`,
 `workspace`, and `code-server-data` when the agent has code-server. The
+code-server volume contains the IDE user's home and may include git logins,
+tokens, SSH keys and extensions saved in the IDE; protect the backup file and
+passphrase. The
 BuildKit cache and registry images are never copied. The response lists the
 volumes with their sizes, and `leftOut` names the ones the file won't
 contain.
@@ -698,12 +701,13 @@ The new agent goes through the same checks as `POST /api/instances`: the
 name, your agent quota, the definitions and the credentials. It gets a new
 ID, namespace, passwords, URLs and agent key, and you're its owner. Its
 volumes are created and filled from the file before the agent is installed,
-so its repositories aren't cloned again. Meanwhile its status shows the step
+so its repositories aren't cloned again. The code-server data volume is
+restored when the backup contains it and the agent has code-server enabled.
+Meanwhile its status shows the step
 `Restore from backup`. The request answers when the agent is installed, like
 a create with `wait`. If anything fails, including a file that is cut off or
 was changed, the agent is deleted. Neither a parent link nor a webhook link
-is restored. The code-server data volume isn't restored yet: the new agent
-starts with it empty.
+is restored.
 
 AgentHive checks every entry of the file before it reaches the agent's
 volumes:

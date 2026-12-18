@@ -92,6 +92,12 @@ pod (and is distinct from the captured `taskOutput` field on the instance);
 HTTP status before inspecting a response; a missing/inaccessible instance is
 reported as `404`.
 
+For Claude Code task-mode agents, the log projects assistant text as it
+arrives, one short line per tool call, and the first line of tool errors. It
+omits thinking and tool results and places the final answer last. Other agent
+types keep their existing CLI output; OpenCode task-mode output remains plain
+text.
+
 Add `?wait=55` to wait for a task-mode run to finish; persistent instances
 return immediately from this instance route. Task record reads also accept
 `?wait=55` and wait for that task to reach `Succeeded`, `Failed`, or
@@ -291,6 +297,14 @@ After it finishes, `GET /api/instances/{id}/tasks/{taskId}/output` returns
 plain text capped at the last 64 KiB (`409` while queued/running, `404` if
 missing). `GET .../logs` returns a bounded snapshot, including the current
 tail while running; add `?follow=true` to stream only while `Running`.
+
+For Claude Code tasks on a persistent agent, the live log shows assistant
+text as it arrives, one short line per tool call, and the first line of tool
+errors; it omits thinking and tool results and places the final answer last.
+OpenCode persistent-agent tasks keep their existing text projection, while
+Codex and pi keep their CLI output. In task mode, OpenCode output remains
+plain text and other agent types keep their existing CLI output.
+
 Unknown tasks or instances return `404`; live follow returns `409` unless the
 task is `Running`. Both endpoints are sensitive and require a full-scope key. The durable record
 and captured tail are held in AgentHive-owned ConfigMaps; runner logs also

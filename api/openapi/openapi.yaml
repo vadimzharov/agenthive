@@ -2180,9 +2180,14 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Get live instance details
       description: >
-        Reads live pod, container, volume, and recent event details. Secret
-        contents and environment values are excluded; log and event messages
-        are redacted. Partial Kubernetes read failures are reported in errors.
+        Reads live pod, container, volume, and recent event details across all
+        namespaces where AgentHive installs workloads for this instance: the
+        agent's own namespace, the build namespace (when buildkit is enabled),
+        and capability namespaces (when extension capabilities with their own
+        namespace are enabled). The k8s-sandbox namespace is included for events
+        only. Secret contents and environment values are excluded; log and event
+        messages are redacted. Partial Kubernetes read failures are reported in
+        errors.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -9804,6 +9809,9 @@ components:
       properties:
         name:
           type: string
+        namespace:
+          type: string
+          description: Kubernetes namespace this pod runs in.
         workload:
           type: boolean
         phase:
@@ -9882,6 +9890,9 @@ components:
       properties:
         name:
           type: string
+        namespace:
+          type: string
+          description: Kubernetes namespace this volume is in.
         phase:
           type: string
         size:

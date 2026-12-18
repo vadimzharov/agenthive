@@ -74,6 +74,12 @@ duplicate or missing lines. Once the task finishes, the tab shows its full
 captured output, without terminal color codes. **View output** in the Agents
 table opens this tab.
 
+For Claude Code, the log shows its response as it arrives, a short line for
+each action it takes, and the first line of any error. It leaves out tool
+results and internal reasoning, then shows the final answer at the end.
+Other agents keep their existing log format. OpenCode task-mode output
+remains plain text.
+
 The log fills the rest of the tab. The task's instructions appear above it,
 collapsed to two lines; **Show more** expands long instructions to a
 scrollable block of up to about a third of the tab, and the browser

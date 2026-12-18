@@ -66,6 +66,10 @@ running fail, while the agent pod and terminal session stay up. If the
 action. See [Storage](../reference/storage.md#buildkit-cache) for what happens
 to retained storage.
 
+Agent backups include the volumes selected for backup. If the agent has
+code-server, its IDE home can contain git logins, tokens and SSH keys; protect
+the encrypted backup file and its passphrase.
+
 ![The More actions menu open in the agent page header](../images/agent-page-menu.png)
 
 **Restart agent** in the page header (opencode agents only) restarts only
@@ -309,13 +313,15 @@ seconds:
 - when there are hostname conflicts, a section that lists each conflict
   with the hostname, which field it's on, and the conflicting resource
   (kind, namespace, name, and AgentHive agent name if known);
-- **Pods**: every pod in the agent's namespace, with its conditions and
-  each container's state, reason, restarts and image;
-- **Volumes**: the agent's persistent volumes (Kubernetes PVCs), with
-  their state and size;
-- **Recent events** in the namespace (and the sandbox namespace), newest
-  first, with a **Warnings only** filter. Kubernetes keeps events for about
-  an hour.
+- **Pods**: every pod in the agent's namespace, the build namespace (when
+  buildkit is enabled), and capability namespaces, with each pod's namespace
+  and workload label (buildkitd, etc.), its conditions, and each container's
+  state, reason, restarts and image;
+- **Volumes**: the agent's persistent volumes (Kubernetes PVCs) across all
+  its namespaces, with their namespace, state and size;
+- **Recent events** across all namespaces (agent, build, capability, and
+  sandbox), newest first, with a **Warnings only** filter. Kubernetes keeps
+  events for about an hour.
 
 Credentials in URLs are removed from log lines and events. The values of
 your credentials and environment variables are never shown.
