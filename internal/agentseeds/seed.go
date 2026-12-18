@@ -374,7 +374,7 @@ func validateSpec(s v1alpha1.AgentDefinitionSpec) []string {
 	if len(s.Modes) == 0 {
 		errs = append(errs, "at least one mode is required")
 	}
-	if s.Adapter != "" && s.Adapter != "opencode" {
+	if s.Adapter != "" && s.Adapter != "opencode" && s.Adapter != "claude" {
 		errs = append(errs, "unknown adapter "+s.Adapter)
 	}
 	if s.Adapter == "opencode" && s.Task != nil && s.Task.Output != "" && s.Task.Output != "adapter" {

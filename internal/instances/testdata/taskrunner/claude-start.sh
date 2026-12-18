@@ -17,6 +17,7 @@ const fs = require(\"node:fs\");
 const sidFile = process.argv[1];
 const rl = readline.createInterface({input: process.stdin});
 let lastAssistant = \"\";
+let finalResult = \"\";
 function emit(s) { if (s !== \"\") process.stdout.write(s + \"\\n\"); }
 function firstLine(s) { return String(s || \"\").split(/\\r?\\n/, 1)[0]; }
 function clipped(s) {
@@ -55,9 +56,11 @@ rl.on(\"line\", raw => {
       }
     }
   } else if (e.type === \"result\" && typeof e.result === \"string\") {
-    const result = e.result.trim();
-    if (result && result !== lastAssistant) emit(result);
+    finalResult = e.result.trim();
   }
+});
+rl.on(\"close\", () => {
+  if (finalResult && finalResult !== lastAssistant) emit(finalResult);
 });
 " "$TASK_DIR/session.id"
 rc=$(cat "$TASK_DIR/cli.rc" 2>/dev/null); finish "${rc:-1}"

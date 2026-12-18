@@ -35,11 +35,11 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 		command string
 	}{
 		{AgentOpenCode, `opencode run --auto --format json -- "$AGENTHIVE_INSTRUCTIONS"`},
-		{AgentClaude, `claude -p --dangerously-skip-permissions --session-id `},
+		{AgentClaude, `claude -p --dangerously-skip-permissions --output-format stream-json --verbose --session-id '01234567-89ab-4cde-8fab-0123456789ab' -- "$AGENTHIVE_INSTRUCTIONS"`},
 		{AgentCodex, `codex exec --dangerously-bypass-approvals-and-sandbox -- "$AGENTHIVE_INSTRUCTIONS"`},
 	}
 	for _, tc := range cases {
-		script, err := taskRunnerScript(tc.agent, "0123456789abcdef", "/workspace/tasks/0123456789abcdef", TaskRequest{Instructions: "prompt stays in file", TimeoutSeconds: 3600})
+		script, err := taskRunnerScript(tc.agent, "0123456789abcdef", "/workspace/tasks/0123456789abcdef", TaskRequest{Instructions: "prompt stays in file", TimeoutSeconds: 3600, sessionID: "01234567-89ab-4cde-8fab-0123456789ab"})
 		if err != nil {
 			t.Fatalf("%s script: %v", tc.agent, err)
 		}
@@ -66,8 +66,8 @@ func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
 		agent     AgentType
 		continued bool
 		want      []string
-	}{{AgentClaude, false, []string{"claude -p --dangerously-skip-permissions --session-id '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
-		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
+	}{{AgentClaude, false, []string{"claude -p --dangerously-skip-permissions --output-format stream-json --verbose --session-id '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
+		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --output-format stream-json --verbose --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: ([0-9a-f-]+)"}},
 		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentOpenCode, false, []string{"opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"", "| awk -v sidfile=", "events.jsonl"}},
@@ -328,7 +328,7 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 	instructions := "-x test\n--foo test\n---\nname: x\n---\nbody"
 	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
 		id := "0123456789abcdef"
-		script, err := taskRunnerScript(agent, id, filepath.Join(root, "work"), TaskRequest{Instructions: instructions, TimeoutSeconds: 60})
+		script, err := taskRunnerScript(agent, id, filepath.Join(root, "work"), TaskRequest{Instructions: instructions, TimeoutSeconds: 60, sessionID: "01234567-89ab-4cde-8fab-0123456789ab"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -367,11 +367,13 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 			t.Fatal(err)
 		}
 		// argv after the program name: opencode run --auto --format json -- X (6),
-		// claude -p --dangerously-skip-permissions --session-id ID -- X (6),
+		// claude -p --dangerously-skip-permissions --output-format stream-json --verbose --session-id ID -- X (9),
 		// codex exec --dangerously-bypass-approvals-and-sandbox -- X (4).
 		wantCount := "4\n"
-		if agent == AgentOpenCode || agent == AgentClaude {
+		if agent == AgentOpenCode {
 			wantCount = "6\n"
+		} else if agent == AgentClaude {
+			wantCount = "9\n"
 		}
 		if string(count) != wantCount || string(got) != instructions {
 			t.Errorf("%s argv count=%q instruction=%q", agent, count, got)
