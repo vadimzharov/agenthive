@@ -652,6 +652,11 @@ type PersistentVolumeSpec struct {
 	// Size is the PVC size.
 	// +optional
 	Size string `json:"size,omitempty"`
+
+	// GrowExisting, when "true", lets an existing claim grow to Size.
+	// Without it an existing claim keeps its live size.
+	// +optional
+	GrowExisting string `json:"growExisting,omitempty"`
 }
 
 // FileSpec describes a file to mount into the agent container.
