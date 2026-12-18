@@ -491,6 +491,18 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 			}
 		}
 		definition := agentSpecFor(agent)
+		if agent == AgentClaude {
+			commands := strings.ReplaceAll(files["agent-commands.sh"], `"`, "")
+			for _, marker := range []string{
+				"claude -p --dangerously-skip-permissions --output-format stream-json --verbose -- $AGENT_TASK_INSTRUCTIONS",
+				"node -e", "cli_rc=$?", "wait $child || rc=$?", "cat $status_file", "AGENTHIVE-HANDOFF-BEGIN", "exit $rc",
+			} {
+				if !strings.Contains(commands, marker) {
+					t.Errorf("rendered Claude task command missing %q:\n%s", marker, files["agent-commands.sh"])
+				}
+			}
+			continue
+		}
 		cli := append(append([]string(nil), definition.Task.Command...), "--", `"$AGENTHIVE_INSTRUCTIONS"`)
 		args := make([]string, len(cli)-1)
 		for i, arg := range cli[1:] {
@@ -778,6 +790,49 @@ func TestOpenCodeContinuationChain(t *testing.T) {
 	}
 	if !strings.Contains(contScript, "session.id") {
 		t.Error("continuation opencode task should write session.id")
+	}
+}
+
+func TestClaudeProjectorUsesSanitizedStreamSample(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is required to run the Claude projector test")
+	}
+	sessionFile := filepath.Join(t.TempDir(), "session.id")
+	sample, err := os.ReadFile("testdata/claude-stream.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "-e", claudeProjectNode, sessionFile)
+	cmd.Stdin = strings.NewReader(string(sample))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node projector: %v", err)
+	}
+	if got, want := string(out), "> Bash: printf tool-sample\nDone.\n"; got != want {
+		t.Errorf("projected output = %q, want %q", got, want)
+	}
+	if got, err := os.ReadFile(sessionFile); err != nil || string(got) != "session-sample\n" {
+		t.Errorf("session id = %q, err = %v", got, err)
+	}
+}
+
+func TestClaudeProjectorPassesWarningsAndPrintsOnlyToolErrorFirstLine(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is required to run the Claude projector test")
+	}
+	events := `{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":[{"type":"text","text":"permission denied\nprivate detail"}]}]}}
+CLI warning: retrying
+`
+	cmd := exec.Command(node, "-e", claudeProjectNode)
+	cmd.Stdin = strings.NewReader(events)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node projector: %v", err)
+	}
+	if got, want := string(out), "Error: permission denied\nCLI warning: retrying\n"; got != want {
+		t.Errorf("projected output = %q, want %q", got, want)
 	}
 }
 

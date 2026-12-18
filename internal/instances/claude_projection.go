@@ -1,0 +1,70 @@
+package instances
+
+import "github.com/vadimzharov/agenthive/api/v1alpha1"
+
+// claudeProjectNode reads Claude Code's verbose stream-json output and emits
+// the text an agent owner needs while a task is running. Raw tool results and
+// thinking blocks are deliberately omitted.
+const claudeProjectNode = `
+const readline = require("node:readline");
+const fs = require("node:fs");
+const sidFile = process.argv[1];
+const rl = readline.createInterface({input: process.stdin});
+let lastAssistant = "";
+function emit(s) { if (s !== "") process.stdout.write(s + "\n"); }
+function firstLine(s) { return String(s || "").split(/\r?\n/, 1)[0]; }
+function clipped(s) {
+  s = String(s || "").replace(/\s+/g, " ").trim();
+  return s.length > 120 ? s.slice(0, 117) + "..." : s;
+}
+function textOf(value) {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(x => typeof x === "string" ? x : x.text || "").join("\n");
+  return "";
+}
+rl.on("line", raw => {
+  let e;
+  try { e = JSON.parse(raw); } catch { emit(raw); return; }
+  if (!e || typeof e !== "object") { emit(raw); return; }
+  if (sidFile && e.session_id) {
+    try { if (!fs.readFileSync(sidFile, "utf8").trim()) fs.writeFileSync(sidFile, e.session_id + "\n"); }
+    catch { try { fs.writeFileSync(sidFile, e.session_id + "\n"); } catch {} }
+  }
+  if (e.type === "assistant") {
+    for (const block of e.message?.content || []) {
+      if (block.type === "text") {
+        emit(block.text || "");
+        lastAssistant = String(block.text || "").trim();
+      } else if (block.type === "tool_use") {
+        const input = block.input || {};
+        const detail = input.command || input.file_path || input.path || input.description || "";
+        emit("> " + (block.name || "Tool") + (detail ? ": " + clipped(detail) : ""));
+      }
+    }
+  } else if (e.type === "user") {
+    for (const block of e.message?.content || []) {
+      if (block.type === "tool_result" && block.is_error) {
+        const message = firstLine(textOf(block.content));
+        if (message) emit("Error: " + message);
+      }
+    }
+  } else if (e.type === "result" && typeof e.result === "string") {
+    const result = e.result.trim();
+    if (result && result !== lastAssistant) emit(result);
+  }
+});
+`
+
+type claudeAdapter struct{}
+
+func (claudeAdapter) RenderFiles(_ StoredSpec, _ []v1alpha1.AgentFileSpec) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
+func (claudeAdapter) TaskOutputCommand(sessionFile string) string {
+	return "node -e " + shArg(claudeProjectNode) + " " + sessionFile
+}
+
+func (claudeAdapter) TaskArgs() []string {
+	return []string{"--output-format", "stream-json", "--verbose"}
+}

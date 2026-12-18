@@ -560,12 +560,23 @@ agent_terminal() {
 }
 # Task mode: run once with the instructions.
 agent_task() {
+{{- if .Values.agent.task.outputProjector }}
+    status_file="/workspace/.agenthive-claude-task-$$.rc"
+    cli_pid_file="/workspace/.agenthive-claude-task-$$.pid"
+    rm -f "$status_file" "$cli_pid_file"
+    { cli_rc=0; {{ .Values.agent.task.command }} {{ .Values.agent.task.outputArgs }} -- "$AGENT_TASK_INSTRUCTIONS" 2>&1 & cli_pid=$!; printf '%s\n' "$cli_pid" > "$cli_pid_file"; wait "$cli_pid" || cli_rc=$?; printf '%s\n' "$cli_rc" > "$status_file"; } | node -e {{ .Values.agent.task.outputProjector }} &
+{{- else }}
     {{ .Values.agent.task.command }} -- "$AGENT_TASK_INSTRUCTIONS" &
+{{- end }}
     child=$!
-    trap 'kill -TERM "$child" 2>/dev/null || true' TERM INT
-    wait "$child"
-    rc=$?
+    trap 'kill -TERM "$child" 2>/dev/null || true; if [ -f "${cli_pid_file:-}" ]; then kill -TERM "$(cat "$cli_pid_file")" 2>/dev/null || true; fi' TERM INT
+    rc=0
+    wait "$child" || rc=$?
     trap - TERM INT
+{{- if .Values.agent.task.outputProjector }}
+    rc=$(cat "$status_file" 2>/dev/null || printf '%s' "$rc")
+    rm -f "$status_file" "$cli_pid_file"
+{{- end }}
     if [ -f "${AGENTHIVE_HANDOFF_FILE:-}" ]; then
         nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
         size=$(wc -c < "$AGENTHIVE_HANDOFF_FILE" | tr -d ' ')
