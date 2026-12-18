@@ -187,6 +187,8 @@ function InternalTLSTile() {
   const [error, setError] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [rotating, setRotating] = useState(false);
+  const [retireConfirmOpen, setRetireConfirmOpen] = useState(false);
+  const [retiring, setRetiring] = useState(false);
   const loadStatus = async () => {
     const value = await api.getInternalTLSStatus();
     setStatus(value);
@@ -220,6 +222,20 @@ function InternalTLSTile() {
       setRotating(false);
     }
   }
+  async function retireNow() {
+    setRetiring(true);
+    setError("");
+    try {
+      await api.retireInternalTLSCA();
+      setRetireConfirmOpen(false);
+      await loadStatus();
+    } catch (err) {
+      if (err.status === 409) setError(err.message);
+      else setError(err.message);
+    } finally {
+      setRetiring(false);
+    }
+  }
   return (
     <SettingsTile title="Internal TLS" description="Certificate source and trust transition status for AgentHive's in-cluster HTTPS endpoint.">
       {!status && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : !status ? <p className="text-sm text-destructive">{error}</p> : (
@@ -238,6 +254,7 @@ function InternalTLSTile() {
         </dl>
         <div className="mt-4 flex items-center gap-3">
           <Button onClick={() => setConfirmOpen(true)} disabled={!status.rotationAvailable || rotating}>Rotate CA</Button>
+          {status.retireAvailable && <Button variant="secondary" onClick={() => setRetireConfirmOpen(true)} disabled={retiring}>Retire old CA now</Button>}
           {!status.rotationAvailable && unavailableReason && <span className="text-sm text-muted-foreground">{unavailableReason}</span>}
           {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
         </div>
@@ -248,6 +265,13 @@ function InternalTLSTile() {
           <DialogHeader title="Rotate the in-cluster CA?" />
           <DialogBody><p className="text-sm text-muted-foreground">AgentHive creates a new CA and serves a certificate from it once every agent namespace has it. Agents trust both CAs until 24 hours after the switch. A long-running program that loaded the CA file before the rotation fails once the new certificate is served, and needs a restart.</p></DialogBody>
           <DialogFooter><Button variant="secondary" onClick={() => setConfirmOpen(false)}>Cancel</Button><Button onClick={rotate} disabled={rotating}>{rotating ? "Rotating…" : "Rotate CA"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={retireConfirmOpen} onOpenChange={setRetireConfirmOpen}>
+        <DialogContent>
+          <DialogHeader title="Retire the old CA now?" />
+          <DialogBody><p className="text-sm text-muted-foreground">The old CA is removed from every agent's trust bundle immediately. Programs that haven't re-read the CA file since the switch will fail TLS to AgentHive until they reload it.</p></DialogBody>
+          <DialogFooter><Button variant="secondary" onClick={() => setRetireConfirmOpen(false)}>Cancel</Button><Button onClick={retireNow} disabled={retiring}>{retiring ? "Retiring…" : "Retire old CA now"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </SettingsTile>
