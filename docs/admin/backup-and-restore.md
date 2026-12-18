@@ -91,6 +91,27 @@ for a task agent, Start runs its task again from the beginning. Choose
 replacement storage classes during the restore preview when the old classes
 are unavailable.
 
+**Fill Not deployed agents from agent backups.** The control-plane backup
+doesn't include agent volumes, but an
+[agent backup](../use/agent-page.md#restore-from-a-backup) made with
+**Back up…** does. Keep those files outside the cluster too, with their
+passphrases. To bring an agent's volumes back:
+
+1. After the control-plane restore, open the agent's page as its owner or an
+   admin. Its phase is **Not deployed**.
+2. Choose **Start**, then **Fill the volumes from a backup file**.
+3. Choose the agent's backup file and enter its passphrase. The preview shows
+   the volumes and the settings in the file. **Also restore the agent's
+   settings** is off by default: the restored record is usually newer than
+   the agent backup.
+4. Confirm. AgentHive creates the agent, fills its volumes from the file
+   before the agent starts, and then starts it.
+
+If the fill fails, the agent stays **Not deployed** with its settings, and
+you can try again or start it with empty volumes. API clients use
+`POST /api/instances/{id}/restore`; see
+[Not deployed agents](../api/guides/working-with-agents.md#not-deployed-agents).
+
 ## Restore the backup
 
 Restore only into an empty AgentHive install. The Settings page explains why
