@@ -380,8 +380,8 @@ func TestPlanAgentRestore(t *testing.T) {
 	if v := vols["workspace"]; !v.Raised || v.RestoreSize != "8Gi" || !v.Restored {
 		t.Errorf("workspace = %+v", v)
 	}
-	if vols["code-server-data"].Restored {
-		t.Error("code-server data isn't restored yet")
+	if !vols["code-server-data"].Restored {
+		t.Error("code-server-data should be restored")
 	}
 	if err := checkRestorePlan(plan, plan.Checksum); err == nil {
 		t.Error("an unresolved plan must be refused")
@@ -484,8 +484,8 @@ func TestFillVolumesThroughKubernetesAPI(t *testing.T) {
 		t.Fatalf("fillVolumes: %v", err)
 	}
 	pvcs, _ := k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
-	if len(pvcs.Items) != 2 {
-		t.Fatalf("PVCs = %d, want config and workspace", len(pvcs.Items))
+	if len(pvcs.Items) != 3 {
+		t.Fatalf("PVCs = %d, want config, workspace and code-server-data", len(pvcs.Items))
 	}
 	var unpackedRoles []string
 	chmods := 0
@@ -505,7 +505,7 @@ func TestFillVolumesThroughKubernetesAPI(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(unpackedRoles, ",") != "config,workspace" || chmods != 1 {
+	if strings.Join(unpackedRoles, ",") != "config,workspace,code-server-data" || chmods != 1 {
 		t.Errorf("unpacked %v, chmods %d", unpackedRoles, chmods)
 	}
 	pods, _ := k8s.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{})
@@ -537,8 +537,8 @@ func TestFillVolumesDirect(t *testing.T) {
 	if got := untar(t, transfer.volumes["config"].Bytes()); got["settings.json"].content != "{}" {
 		t.Errorf("config = %+v", got)
 	}
-	if _, ok := transfer.volumes["code-server-data"]; ok {
-		t.Error("code-server data was sent")
+	if _, ok := transfer.volumes["code-server-data"]; !ok {
+		t.Error("code-server-data was not sent")
 	}
 	for _, run := range ops.stdinRuns {
 		if run.command[0] == "tar" {
@@ -549,11 +549,11 @@ func TestFillVolumesDirect(t *testing.T) {
 		t.Fatalf("helper pod = %+v", podSeen)
 	}
 	c := podSeen.Spec.Containers[0]
-	if !strings.Contains(strings.Join(c.Command, " "), "/volumes/$role") || c.Command[len(c.Command)-2] != "config" || c.Command[len(c.Command)-1] != "workspace" {
+	if !strings.Contains(strings.Join(c.Command, " "), "/volumes/$role") || c.Command[len(c.Command)-3] != "config" || c.Command[len(c.Command)-2] != "workspace" || c.Command[len(c.Command)-1] != "code-server-data" {
 		t.Errorf("command = %v", c.Command)
 	}
 	for _, m := range c.VolumeMounts {
-		if (m.Name == "config" || m.Name == "workspace") && (m.ReadOnly || m.MountPath != restoreMountRoot+"/"+m.Name) {
+		if (m.Name == "config" || m.Name == "workspace" || m.Name == "code-server-data") && (m.ReadOnly || m.MountPath != restoreMountRoot+"/"+m.Name) {
 			t.Errorf("mount %+v", m)
 		}
 	}
@@ -585,8 +585,8 @@ func TestFillVolumesFallsBackWhenHelperDoesNotConnect(t *testing.T) {
 			tars++
 		}
 	}
-	if tars != 2 {
-		t.Errorf("unpacked through the Kubernetes API %d times, want 2", tars)
+	if tars != 3 {
+		t.Errorf("unpacked through the Kubernetes API %d times, want 3", tars)
 	}
 }
 

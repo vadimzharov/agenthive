@@ -129,6 +129,9 @@ func TestOwnerRoutesHideForeignInstances(t *testing.T) {
 			if ri.path == "/api/instances/{id}/files" {
 				contentType = "application/octet-stream"
 			}
+			if ri.path == "/api/instances/{id}/restore/preview" || ri.path == "/api/instances/{id}/restore" {
+				contentType = "application/octet-stream"
+			}
 			reqB.Header.Set("Content-Type", contentType)
 			s.mux.ServeHTTP(recB, reqB)
 			if recB.Code != http.StatusNotFound {

@@ -81,10 +81,19 @@ type BackupState struct {
 	// API is used.
 	Transfer string `json:"transfer,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// Operation is BackupOpRestore while a backup file is restored over
+	// the agent; empty for a backup.
+	Operation string `json:"operation,omitempty"`
 }
+
+// BackupOpRestore marks a lock held by a restore from a backup file.
+const BackupOpRestore = "restore"
 
 // Message is the agent's status message while it's being backed up.
 func (s *BackupState) Message() string {
+	if s.Operation == BackupOpRestore {
+		return "restoring from a backup file"
+	}
 	switch s.Transfer {
 	case TransferDirect:
 		return "backing up (direct connection)"

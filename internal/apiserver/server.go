@@ -511,6 +511,9 @@ func (s *Server) routes() {
 	// Agent restores (#1077): the passphrase is in the request body only.
 	s.routeSensitive("POST /api/instance-restores/preview", user, s.handlePreviewAgentRestore, true)
 	s.routeSensitive("POST /api/instances/restore", user, s.handleRestoreNewAgent, true)
+	// Agent rollback (#1077 PR B): roll back an existing agent from a backup file.
+	s.routeSensitive("POST /api/instances/{id}/restore/preview", owner, s.handlePreviewRollback, true)
+	s.routeSensitive("POST /api/instances/{id}/restore", owner, s.handleRollback, true)
 	// Control-plane backups (#995): the capability ID is redacted from logs.
 	s.routeSensitive("POST /api/backups", admin, s.handleCreateControlPlaneBackup)
 	s.routeSensitive("GET /api/backups/{id}/download", admin, s.handleDownloadControlPlaneBackup)
