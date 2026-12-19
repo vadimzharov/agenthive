@@ -378,6 +378,15 @@ spec:
                   WorkloadName is the agent StatefulSet's name. Empty means the
                   pre-#38 fixed name. Immutable.
                 type: string
+              workspaceVolume:
+                description: |-
+                  WorkspaceVolume is "persistent" (PVC, default) or "ephemeral"
+                  (emptyDir with sizeLimit). Only valid with mode: task.
+                enum:
+                - ""
+                - persistent
+                - ephemeral
+                type: string
             required:
             - agentType
             - id

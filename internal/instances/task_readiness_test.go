@@ -1035,3 +1035,46 @@ sleep() { :; }
 		t.Fatalf("expected fallback to 300s, got:\n%s", output)
 	}
 }
+
+// TestTaskWorkloadMessageEvicted: the kubelet records an eviction on the pod
+// (status.reason/message), not on the agent container.
+func TestTaskWorkloadMessageEvicted(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	for _, tc := range []struct {
+		name, volume, podMsg, want string
+	}{
+		{"ephemeral workspace over its sizeLimit", "ephemeral", `Usage of EmptyDir volume "workspace" exceeds the limit "10Gi". `, "temporary workspace exceeded its 10Gi limit: the task pod was evicted"},
+		{"ephemeral pod over its ephemeral-storage limit", "ephemeral", "Pod ephemeral local storage usage exceeds the total limit of containers 10Gi. ", "temporary workspace exceeded its 10Gi limit: the task pod was evicted"},
+		{"persistent task evicted for node pressure", "", "The node was low on resource: memory. ", "task pod was evicted: The node was low on resource: memory."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := StoredSpec{
+				Name: "test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+				AgentType: AgentOpenCode, WorkloadName: "test-01", Mode: "task",
+				WorkspaceVolume: tc.volume, StorageWorkspaceSize: "10Gi",
+				CreatedAt: now, UpdatedAt: now,
+			}
+			client := fake.NewSimpleClientset(
+				&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.taskJobName(), Namespace: spec.Namespace, UID: "job-uid"}},
+				&corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: "task-pod", Namespace: spec.Namespace,
+						Labels:          map[string]string{"job-name": spec.taskJobName()},
+						OwnerReferences: []metav1.OwnerReference{{UID: "job-uid"}},
+					},
+					Status: corev1.PodStatus{
+						Phase: corev1.PodFailed, Reason: "Evicted", Message: tc.podMsg,
+						ContainerStatuses: []corev1.ContainerStatus{{
+							Name:  "agent",
+							State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 137, Reason: "Error"}},
+						}},
+					},
+				},
+			)
+			if msg := taskWorkloadMessage(ctx, client, spec); msg != tc.want {
+				t.Errorf("message = %q, want %q", msg, tc.want)
+			}
+		})
+	}
+}

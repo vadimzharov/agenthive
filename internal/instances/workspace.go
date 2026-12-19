@@ -43,6 +43,7 @@ func workspaceIdentityMounts() []corev1.VolumeMount {
 
 var ErrWorkspaceConflict = fmt.Errorf("workspace helper is open; close it first")
 var ErrWorkspaceUnavailable = fmt.Errorf("workspace is only available for a finished task with an existing workspace volume")
+var ErrWorkspaceEphemeral = fmt.Errorf("workspace was not kept: this task used a temporary (ephemeral) workspace that is deleted when the task ends")
 
 // WorkspaceCredentials contains credential names only. Secret data is never
 // returned to API callers.
@@ -107,6 +108,9 @@ func (p *Provisioner) WorkspaceStatus(ctx context.Context, id string) (Workspace
 	}
 	if spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed" {
 		return WorkspaceStatus{}, ErrWorkspaceUnavailable
+	}
+	if spec.WorkspaceVolume == "ephemeral" {
+		return WorkspaceStatus{}, ErrWorkspaceEphemeral
 	}
 	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(*spec, "workspace"), metav1.GetOptions{}); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -267,6 +271,9 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 	if spec.Mode != "task" || (spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed") {
 		return WorkspaceStatus{}, ErrWorkspaceUnavailable
 	}
+	if spec.WorkspaceVolume == "ephemeral" {
+		return WorkspaceStatus{}, ErrWorkspaceEphemeral
+	}
 	if _, err = p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(*spec, "workspace"), metav1.GetOptions{}); err != nil {
 		if apierrors.IsNotFound(err) {
 			return WorkspaceStatus{}, ErrWorkspaceUnavailable
@@ -407,6 +414,9 @@ func (p *Provisioner) WorkspaceShellTarget(ctx context.Context, id string) (Shel
 	}
 	if spec.Mode != "task" || (spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed") {
 		return ShellTarget{}, ErrWorkspaceUnavailable
+	}
+	if spec.WorkspaceVolume == "ephemeral" {
+		return ShellTarget{}, ErrWorkspaceEphemeral
 	}
 	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(*spec, "workspace"), metav1.GetOptions{}); err != nil {
 		if apierrors.IsNotFound(err) {

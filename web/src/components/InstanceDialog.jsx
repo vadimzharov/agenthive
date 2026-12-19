@@ -243,6 +243,7 @@ const EMPTY_FORM = {
   storageConfigSize: "",
   storageDataSize: "",
   storageWorkspaceSize: "",
+  workspaceVolume: "",
   resourceRequestsCpu: "",
   resourceRequestsMemory: "",
   resourceLimitsCpu: "",
@@ -290,7 +291,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [skillsLoaded, setSkillsLoaded] = useState(false);
   const [llmEndpoints, setLlmEndpoints] = useState([]);
   const [runtimeClasses, setRuntimeClasses] = useState([]);
-  const [storageDefaults, setStorageDefaults] = useState({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "" });
+  const [storageDefaults, setStorageDefaults] = useState({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "", temporaryWorkspaceSize: "" });
   const [liveVolumes, setLiveVolumes] = useState(null);
   const [harnessToolImages, setHarnessToolImages] = useState([]);
   // Saved Claude/Codex configs (see SavedConfigsPage.jsx / issue #3) --
@@ -849,6 +850,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
+      workspaceVolume: form.mode === "task" ? form.workspaceVolume : "",
       ...resourcePayload(form),
       volumeRetentionPolicy: form.volumeRetentionPolicy,
       serverPassword: form.serverPassword,
@@ -1529,7 +1531,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         {
                           label: "Advanced",
                           value: [
-                            `${form.storageConfigSize || storageDefaults.storageConfigSize || "…"} / ${form.storageDataSize || storageDefaults.storageDataSize || "…"} / ${form.storageWorkspaceSize || storageDefaults.storageWorkspaceSize || "…"}`,
+                            `${form.storageConfigSize || storageDefaults.storageConfigSize || "…"} / ${form.storageDataSize || storageDefaults.storageDataSize || "…"} / ${form.storageWorkspaceSize || storageDefaults[form.workspaceVolume === "ephemeral" ? "temporaryWorkspaceSize" : "storageWorkspaceSize"] || "…"}`,
+                            form.mode === "task" ? (form.workspaceVolume === "ephemeral" ? "temporary workspace" : "keep workspace") : "",
                             (form.volumeRetentionPolicy || "delete") === "retain" ? "keep volumes on remove" : "delete on remove",
                             form.runtimeClassName !== NONE ? `runtime ${form.runtimeClassName}` : "cluster runtime",
                           ].filter(Boolean).join(", "),
@@ -1951,13 +1954,37 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         onChange={(e) => setForm((f) => ({ ...f, storageDataSize: e.target.value }))}
                       />
                     </Field>
-                    <Field label="Workspace PVC size" hint={editingName ? storageCurrentText(volumeInfo("workspace")) : undefined}>
+                    <Field label={form.mode === "task" && form.workspaceVolume === "ephemeral" ? "Temporary workspace size" : "Workspace PVC size"} hint={editingName ? storageCurrentText(volumeInfo("workspace")) : undefined}>
                       <Input
-                        placeholder={storageDefaults.storageWorkspaceSize || "…"}
+                        placeholder={form.workspaceVolume === "ephemeral" ? (storageDefaults.temporaryWorkspaceSize || "…") : (storageDefaults.storageWorkspaceSize || "…")}
                         value={form.storageWorkspaceSize}
                         onChange={(e) => setForm((f) => ({ ...f, storageWorkspaceSize: e.target.value }))}
                       />
                     </Field>
+                    {form.mode === "task" && (
+                      <div className="mb-3">
+                        <FieldLabel tip="workspaceVolume" locked={!!editingName}>Workspace</FieldLabel>
+                        <ChoiceTiles
+                          className="max-w-[348px]"
+                          options={[
+                            { value: "persistent", label: "Keep workspace", sub: "Kept until the agent is deleted; Re-run and Workspace tab work on it" },
+                            { value: "ephemeral", label: "Temporary workspace", sub: "An emptyDir deleted with the task pod; no PVC; Re-run clones fresh" },
+                          ]}
+                          value={form.workspaceVolume || "persistent"}
+                          onChange={(v) => {
+                            setForm((f) => ({
+                              ...f,
+                              workspaceVolume: v,
+                              volumeRetentionPolicy: v === "ephemeral" ? "" : f.volumeRetentionPolicy,
+                            }));
+                          }}
+                          disabled={!!editingName}
+                        />
+                        {templateMode && !form.workspaceVolume && (
+                          <p className="mt-1 text-xs text-muted-foreground">Not chosen yet: tasks created from this template in the UI keep their workspace, webhook-triggered tasks use a temporary one. Pick one to make it fixed.</p>
+                        )}
+                      </div>
+                    )}
                     {editingName && <p className="text-xs text-muted-foreground">Volumes can grow, not shrink. Growing needs a StorageClass that allows volume expansion.</p>}
                     {storageErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Resources</p>
@@ -1975,18 +2002,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {resourceErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
                     <Field
                       label={<span className="flex items-center gap-1">Volume retention <HintButton tip="retention" /></span>}
-                      hint="Delete removes the namespace and PVCs but leaves PV reclaim policies unchanged, so backing storage may survive or be removed. Retain marks eligible bound config, data, workspace, and editor PVs Retain; BuildKit and registry PVs follow their own reclaim policies. Deletion may be irreversible."
+                      hint={form.workspaceVolume === "ephemeral" ? "Temporary workspace can't be retained — it's deleted with the task pod." : "Delete removes the namespace and PVCs but leaves PV reclaim policies unchanged, so backing storage may survive or be removed. Retain marks eligible bound config, data, workspace, and editor PVs Retain; BuildKit and registry PVs follow their own reclaim policies. Deletion may be irreversible."}
                     >
                       <Select
                         value={form.volumeRetentionPolicy || "delete"}
                         onValueChange={(v) => setForm((f) => ({ ...f, volumeRetentionPolicy: v }))}
+                        disabled={form.workspaceVolume === "ephemeral"}
                       >
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="delete">Delete — delete namespace and PVCs</SelectItem>
-                          <SelectItem value="retain">Retain — keep PVs for recovery</SelectItem>
+                          <SelectItem value="retain" disabled={form.workspaceVolume === "ephemeral"}>Retain — keep PVs for recovery</SelectItem>
                         </SelectContent>
                       </Select>
                     </Field>

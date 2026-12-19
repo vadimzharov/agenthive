@@ -26,6 +26,13 @@ export function templateParametersFromModes(modes = {}, repoRows = [], { credent
 // Build exactly the CRUD API body. Secrets and per-agent overrides never enter a template.
 export function buildTemplatePayload({ name, description = "", shared = false, instance = {}, modes = {}, repoRows = [], credentialNeeds = [], gatewayOpen = false, parameters }) {
   const payloadInstance = clean({ ...instance }, true, shared);
+  // workspaceVolume: "" means not chosen and stays unset, so webhook-
+  // triggered tasks default to a temporary workspace; "persistent" (Keep
+  // chosen) is stored explicitly. Only task templates carry it: the API
+  // rejects the field for persistent agents.
+  if (!payloadInstance.workspaceVolume || payloadInstance.mode !== "task") {
+    delete payloadInstance.workspaceVolume;
+  }
   return {
     name: name.trim(),
     description: description.trim(),

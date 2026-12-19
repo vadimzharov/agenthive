@@ -328,9 +328,10 @@ func (p *Provisioner) SetSavedConfigStore(s *SavedConfigStore) {
 
 func resolveCreateStorageSizes(req CreateRequest, defaults StorageDefaults, cfg ProvisionerConfig) StorageDefaults {
 	return StorageDefaults{
-		StorageConfigSize:    firstNonEmpty(req.StorageConfigSize, defaults.StorageConfigSize, cfg.DefaultStorageConfigSize),
-		StorageDataSize:      firstNonEmpty(req.StorageDataSize, defaults.StorageDataSize, cfg.DefaultStorageDataSize),
-		StorageWorkspaceSize: firstNonEmpty(req.StorageWorkspaceSize, defaults.StorageWorkspaceSize, cfg.DefaultStorageWorkspaceSize),
+		StorageConfigSize:      firstNonEmpty(req.StorageConfigSize, defaults.StorageConfigSize, cfg.DefaultStorageConfigSize),
+		StorageDataSize:        firstNonEmpty(req.StorageDataSize, defaults.StorageDataSize, cfg.DefaultStorageDataSize),
+		StorageWorkspaceSize:   firstNonEmpty(req.StorageWorkspaceSize, defaults.StorageWorkspaceSize, cfg.DefaultStorageWorkspaceSize),
+		TemporaryWorkspaceSize: firstNonEmpty(defaults.TemporaryWorkspaceSize, cfg.DefaultTemporaryWorkspaceSize),
 	}
 }
 
@@ -545,6 +546,15 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
 		return nil, err
 	}
+	if err := ValidateWorkspaceVolume(req.WorkspaceVolume); err != nil {
+		return nil, err
+	}
+	if err := ValidateWorkspaceVolumeTaskMode(req.WorkspaceVolume, req.Mode); err != nil {
+		return nil, err
+	}
+	if err := ValidateWorkspaceVolumeRetain(req.WorkspaceVolume, req.VolumeRetentionPolicy); err != nil {
+		return nil, err
+	}
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return nil, err
 	}
@@ -693,6 +703,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		StorageConfigSize:           storageSizes.StorageConfigSize,
 		StorageDataSize:             storageSizes.StorageDataSize,
 		StorageWorkspaceSize:        storageSizes.StorageWorkspaceSize,
+		WorkspaceVolume:             req.WorkspaceVolume,
 		StorageClassName:            storageClassName,
 		VolumeRetentionPolicy:       normalizeRetention(req.VolumeRetentionPolicy),
 		OpencodeConfigJSON:          req.OpencodeConfigJSON,
@@ -743,6 +754,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 			state = TaskHandoffDisabled
 		}
 		spec.TaskHandoffSummary = &TaskModeHandoffSummary{Run: 1, State: state, Outcome: TaskHandoffUnspecified}
+		// For ephemeral workspace, the size falls back to the temporary
+		// workspace default (not the 40Gi persistent default) when the
+		// per-agent field isn't explicitly set. The per-agent
+		// StorageWorkspaceSize always wins when provided.
+		if spec.WorkspaceVolume == "ephemeral" && req.StorageWorkspaceSize == "" {
+			spec.StorageWorkspaceSize = firstNonEmpty(storageSizes.TemporaryWorkspaceSize, p.cfg.DefaultTemporaryWorkspaceSize)
+		}
 	}
 
 	// Translate flat capability fields into the capabilities map and
@@ -1446,6 +1464,15 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := ValidateWorkspaceVolume(req.WorkspaceVolume); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := ValidateWorkspaceVolumeTaskMode(req.WorkspaceVolume, req.Mode); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := ValidateWorkspaceVolumeRetain(req.WorkspaceVolume, req.VolumeRetentionPolicy); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -2098,6 +2125,10 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
 	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
 	spec.StorageWorkspaceSize = firstNonEmpty(req.StorageWorkspaceSize, spec.StorageWorkspaceSize)
+	// WorkspaceVolume is create-only: reject any attempt to change it.
+	if req.WorkspaceVolume != "" && req.WorkspaceVolume != spec.WorkspaceVolume {
+		return nil, fmt.Errorf("workspaceVolume cannot be changed on an existing instance")
+	}
 	if err := p.preserveLiveVolumeRequests(ctx, &spec); err != nil {
 		return nil, err
 	}
@@ -4194,7 +4225,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},
 			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace")},
 		},
-		"resources": agentValues["resources"],
+		"workspaceVolume": spec.WorkspaceVolume,
+		"resources":       agentValues["resources"],
 		// Agent-type-agnostic, unlike buildOpencodeConfigJSON which only
 		// opencode's branch consumes: the Claude branch reads this block
 		// directly (ANTHROPIC_BASE_URL, and ANTHROPIC_MODEL from the

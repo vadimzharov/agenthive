@@ -62,8 +62,10 @@ adding a quota override never offer `none:` since nobody can sign in as it.
   ![Task handoff size control with the 8 KiB option selected](../images/settings-task-handoff.png)
 - **Storage**: the StorageClass for new agents' volumes.
 - **Default PVC sizes**: the config, data and workspace volume sizes new
-  agents get when the create dialog leaves them empty (10Gi, 40Gi and 40Gi
-  out of the box). Existing agents keep their sizes.
+   agents get when the create dialog leaves them empty (10Gi, 40Gi and 40Gi
+   out of the box). **Temporary workspace size** is the default for task
+   agents that choose a temporary workspace (10Gi out of the box). Existing
+   agents keep their sizes.
 - **Domain**: new agents get their default hostnames on it
   (`hive-<id>-ui.<domain>` and so on).
 - **Routing**: whether agent URLs use Gateway API HTTPRoutes (and which

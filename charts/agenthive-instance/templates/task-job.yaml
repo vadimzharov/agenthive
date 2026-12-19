@@ -129,6 +129,76 @@ spec:
             - name: ssh-staging
               mountPath: /tmp/ssh-staging
         {{- end }}
+        {{- if and .Values.cloneRepo.enabled (eq .Values.workspaceVolume "ephemeral") }}
+        # Ephemeral workspace clone: the same clone logic as clone-job.yaml
+        # runs as an init container of the task pod, since there is no
+        # pre-install hook for ephemeral workspaces (no PVC to clone into).
+        - name: clone-repo
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: ["sh", "-c"]
+          args:
+            - |
+              {{- include "agenthive-instance.cloneScript" . | nindent 14 }}
+          env:
+            - name: REPO_COUNT
+              value: {{ len .Values.cloneRepo.repos | quote }}
+            {{- range $i, $repo := .Values.cloneRepo.repos }}
+            - name: REPO_{{ $i }}_URL
+              value: {{ $repo.url | default "" | quote }}
+            - name: REPO_{{ $i }}_REF
+              value: {{ $repo.ref | default "" | quote }}
+            - name: REPO_{{ $i }}_DIR
+              value: {{ $repo.dir | default "" | quote }}
+            {{- end }}
+            - name: PATH
+              value: "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            - name: LD_LIBRARY_PATH
+              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+            - name: C_INCLUDE_PATH
+              value: /opt/agent-tools/root/usr/include
+            - name: CPLUS_INCLUDE_PATH
+              value: /opt/agent-tools/root/usr/include
+            - name: LIBRARY_PATH
+              value: "/opt/agent-tools/root/usr/lib:/opt/agent-tools/root/lib"
+            - name: GIT_EXEC_PATH
+              value: /opt/agent-tools/root/usr/libexec/git-core
+          securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
+            # The task pod has no pod-level runAsUser (the clone Job does), so
+            # set it here: agent images may default to root, and runAsNonRoot
+            # would refuse to start the container.
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
+            - name: workspace
+              mountPath: /workspace
+            - name: agent-tools
+              mountPath: /opt/agent-tools
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/passwd
+              subPath: passwd
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/group
+              subPath: group
+              readOnly: true
+            {{- if .Values.sshSecretName }}
+            - name: ssh-secret
+              mountPath: /etc/opencode-secrets/ssh
+              readOnly: true
+            {{- end }}
+        {{- end }}
         {{- if .Values.browser.enabled }}
         # Browser native sidecar: initContainer with restartPolicy: Always
         # runs alongside the main container, terminated when the Job ends.
@@ -357,7 +427,21 @@ spec:
               readOnly: true
             {{- end }}
           resources:
+            {{- if eq .Values.workspaceVolume "ephemeral" }}
+            {{- $ws := .Values.persistence.workspace.size }}
+            requests:
+              ephemeral-storage: {{ $ws }}
+              {{- if .Values.resources.requests }}
+              {{- toYaml .Values.resources.requests | nindent 14 }}
+              {{- end }}
+            limits:
+              ephemeral-storage: {{ $ws }}
+              {{- if .Values.resources.limits }}
+              {{- toYaml .Values.resources.limits | nindent 14 }}
+              {{- end }}
+            {{- else }}
             {{- toYaml .Values.resources | nindent 12 }}
+            {{- end }}
       volumes:
         {{- if .Values.agent.cli }}
         # Scratch space for the agent-cli-install init container (#640).
@@ -418,9 +502,20 @@ spec:
         # afterward. Can't use a StatefulSet volumeClaimTemplate the way
         # mode: persistent does without cloneRepo -- a Job's pod has no
         # such mechanism.
+        {{- if eq .Values.workspaceVolume "ephemeral" }}
+        # Ephemeral workspace: emptyDir with a sizeLimit instead of a PVC.
+        # No provisioning wait, no PV left over after task deletion, no
+        # requests.storage quota cost. The sizeLimit ensures the pod is
+        # evicted (not silently filling the node disk) when the workspace
+        # exceeds its limit.
+        - name: workspace
+          emptyDir:
+            sizeLimit: {{ .Values.persistence.workspace.size }}
+        {{- else }}
         - name: workspace
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-workspace
+        {{- end }}
         {{- if .Values.dockerConfigSecretName }}
         - name: docker-config
           secret:

@@ -173,6 +173,12 @@ type StoredSpec struct {
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+	// WorkspaceVolume is "persistent" (the default, a PVC-backed workspace)
+	// or "ephemeral" (an emptyDir with a sizeLimit). Only valid with
+	// mode == "task". Create-only: snapshotted at Create and cannot change
+	// on Update or Re-run. Webhook-triggered tasks default to "ephemeral"
+	// unless the target template sets it explicitly.
+	WorkspaceVolume string `json:"workspaceVolume,omitempty"`
 
 	// StorageClassName is a snapshot of the fleet-wide Settings-panel
 	// default (AgentSettingsStore.GetStorageClassName) taken at Create
@@ -675,6 +681,10 @@ type CreateRequest struct {
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
 
+	// WorkspaceVolume: "persistent" (default, PVC-backed) or "ephemeral"
+	// (emptyDir with sizeLimit). Only valid with mode == "task".
+	WorkspaceVolume string `json:"workspaceVolume,omitempty"`
+
 	// VolumeRetentionPolicy: "" / "delete" (default, volumes deleted with
 	// the instance) or "retain" (PVs survive namespace deletion). See
 	// StoredSpec.VolumeRetentionPolicy.
@@ -864,6 +874,10 @@ type UpdateRequest struct {
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+
+	// WorkspaceVolume: non-empty attempts to change it (always rejected
+	// with 400 since it's create-only).
+	WorkspaceVolume string `json:"workspaceVolume,omitempty"`
 
 	// VolumeRetentionPolicy: nil means "leave as-is"; a non-nil pointer
 	// sets it ("" or "delete" for deletion, "retain" to keep PVs). See

@@ -102,9 +102,42 @@ started in `/`.
 The agent namespace's `requests.storage` quota is at least 100Gi and grows
 when its PVCs need more space: AgentHive sets it to the greater of 100Gi or
 the total requested size of the agent's PVCs plus 20Gi. For task agents, this
-counts the workspace PVC and, when restoring a saved config, its config PVC;
-persistent agents count their config, data, and workspace PVCs. AgentHive
-recomputes the quota when it creates or updates the agent.
+counts the workspace PVC only when the workspace is persistent; a temporary
+(emptyDir) workspace doesn't charge storage quota. When restoring a saved
+config, its config PVC is counted. Persistent agents count their config, data,
+and workspace PVCs. AgentHive recomputes the quota when it creates or updates
+the agent.
+
+### Temporary workspace for tasks {#temporary-workspace-for-tasks}
+
+Task agents can use a **temporary workspace** instead of a persistent volume.
+It stores the workspace in a temporary directory on the node (a Kubernetes
+`emptyDir` with a `sizeLimit`), rather than provisioning a PVC. This is
+faster to start, uses no storage quota, and is deleted when the task ends.
+
+**Size.** The workspace size is set by the **Temporary workspace size** field
+under **Advanced** in the create dialog. When left empty, a temporary workspace uses the fleet's
+**Temporary workspace size** default (set in **Settings → Default PVC
+sizes**), not the 40Gi persistent workspace default. The per-agent
+`storageWorkspaceSize` field sets the size regardless of workspace type.
+
+**Limits and eviction.** The temporary workspace has a hard limit. If the task
+writes more data than the limit, the pod is evicted and the task fails with a
+clear message: "temporary workspace exceeded its 10Gi limit: the task pod was
+evicted". The limit counts the workspace itself plus the agent's `/tmp`,
+the toolbox copy, and any other ephemeral storage the pod uses, so the
+usable workspace space is a bit less than the configured size.
+
+**What you lose.** With a temporary workspace:
+- The **Workspace** tab after the task finishes shows a note that the workspace
+  was deleted.
+- **Volume retention** can't be used (the API rejects the combination).
+- A **re-run** clones fresh rather than reusing the previous workspace.
+- The workspace uses the node's own disk: the pod requests its full size
+  when it's scheduled, so a node without that much free disk can't run it.
+
+**Webhook-triggered tasks** use a temporary workspace by default. A webhook
+target's template can override this by choosing **Keep workspace** (persistent).
 
 PVC names depend on the workload mode and options:
 

@@ -403,6 +403,11 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusConflict, errors.New(reason))
 		return
 	}
+	// Webhook-triggered tasks default to ephemeral workspace unless the
+	// template explicitly set workspaceVolume: "persistent".
+	if createReq.WorkspaceVolume == "" {
+		createReq.WorkspaceVolume = "ephemeral"
+	}
 	agents, err := s.listWebhookAgents(ctx, webhookID)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, errors.New("webhook capacity is unavailable"))

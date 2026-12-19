@@ -140,7 +140,11 @@ func (p *Provisioner) ensureQuota(ctx context.Context, spec StoredSpec) error {
 		}
 	}
 	if spec.Mode == "task" {
-		addPVCSize(spec.StorageWorkspaceSize)
+		// Ephemeral workspace uses an emptyDir, not a PVC — don't count
+		// it against the namespace storage quota.
+		if spec.WorkspaceVolume != "ephemeral" {
+			addPVCSize(spec.StorageWorkspaceSize)
+		}
 	} else {
 		addPVCSize(spec.StorageConfigSize)
 		addPVCSize(spec.StorageDataSize)

@@ -87,3 +87,28 @@ test("template editor and save-as payload store toolbox catalog name rather than
   assert.deepEqual(templateInstanceWithToolboxName(instance, "Minimal"), { capabilities: { toolbox: { delivery: "copy", image: "Minimal" } } });
   assert.deepEqual(instance.capabilities.toolbox, { delivery: "copy" });
 });
+
+test("workspaceVolume: not chosen (empty string) stays unset in a task template", () => {
+  const payload = buildTemplatePayload({ name: "T", instance: { mode: "task", workspaceVolume: "" } });
+  assert.equal(Object.hasOwn(payload.instance, "workspaceVolume"), false);
+});
+
+test("workspaceVolume: dropped from a persistent-agent template", () => {
+  const payload = buildTemplatePayload({ name: "T", instance: { mode: "persistent", workspaceVolume: "persistent" } });
+  assert.equal(Object.hasOwn(payload.instance, "workspaceVolume"), false);
+});
+
+test("workspaceVolume: ephemeral is stored as-is in template", () => {
+  const payload = buildTemplatePayload({ name: "T", instance: { mode: "task", workspaceVolume: "ephemeral" } });
+  assert.equal(payload.instance.workspaceVolume, "ephemeral");
+});
+
+test("workspaceVolume: persistent is stored as-is in template", () => {
+  const payload = buildTemplatePayload({ name: "T", instance: { mode: "task", workspaceVolume: "persistent" } });
+  assert.equal(payload.instance.workspaceVolume, "persistent");
+});
+
+test("workspaceVolume: absent field stays absent in template", () => {
+  const payload = buildTemplatePayload({ name: "T", instance: {} });
+  assert.equal(Object.hasOwn(payload.instance, "workspaceVolume"), false);
+});

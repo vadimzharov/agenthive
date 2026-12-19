@@ -153,6 +153,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const name = instance.spec.name;
   const hasBrowser = instance.spec.capabilities?.browser != null;
   const isTask = instance.spec.mode === "task";
+  const isEphemeralTask = isTask && instance.spec.workspaceVolume === "ephemeral";
   const isFinishedTask = isTask && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
   const isStopped = instance.spec.stopped === true;
   const backingUp = instance.phase === "BackingUp";
@@ -318,6 +319,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {instance.spec.webhookId && <span className="block truncate text-[11px] text-accent">Started by webhook</span>}
           </div>
           <ModeIcon instance={instance} />
+          {isEphemeralTask && <span className="shrink-0 rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300" title="Temporary workspace (an emptyDir, deleted with the task pod)">temporary · {instance.spec.storageWorkspaceSize || "10Gi"}</span>}
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
               {instance.spec.namespace}

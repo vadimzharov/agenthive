@@ -55,13 +55,23 @@ agent is rejected. Admins set the limits in **Settings → Agent quota**.
   later; on older clusters, creating the task fails with a version
   error.
 - **What's kept.** The workspace, with your repositories and the files
-  the agent wrote, is on a persistent volume. It's kept while the task
-  agent exists, so you can [look at it](#finished-task-workspace) after
-  the task finishes, and a re-run starts from it. The agent's config and
-  data are temporary: they're gone once the task's pod is removed, at a
-  time Kubernetes decides. A config restored from a
-  [saved config](credentials.md#saved-configs) is the exception; it's kept
-  like the workspace. [Storage](../reference/storage.md) has the details.
+   the agent wrote, is on a persistent volume by default. It's kept while
+   the task agent exists, so you can [look at it](#finished-task-workspace)
+   after the task finishes, and a re-run starts from it. The agent's config
+   and data are temporary: they're gone once the task's pod is removed, at a
+   time Kubernetes decides. A config restored from a
+   [saved config](credentials.md#saved-configs) is the exception; it's kept
+   like the workspace. [Storage](../reference/storage.md) has the details.
+- **Temporary workspace.** When you choose **Temporary workspace** in the
+   create dialog, the workspace is stored in a temporary directory on the
+   node instead of a persistent volume. It's faster to start (no volume
+   provisioning), uses no storage quota, and is deleted when the task ends.
+   The downside is that you lose the workspace tab after the task finishes,
+   can't use volume retention, and a re-run clones fresh rather than
+   reusing the previous workspace. Webhook-triggered tasks use a temporary
+   workspace by default unless the target template explicitly chooses
+   **Keep workspace**. See [Storage](../reference/storage.md#temporary-workspace-for-tasks)
+   for size limits and eviction behavior.
 
 ### Output tab
 
@@ -112,7 +122,9 @@ to start a temporary shell on the task's workspace volume, and **Close**
 when you're done. The shell starts in `/workspace`. It closes after 30
 minutes idle, and after eight hours at most. The tab lists the attached
 credentials' names by kind (Env, SSH, Registry), never their values. If
-the workspace volume is gone or unavailable, the page says so.
+the workspace volume is gone or unavailable, the page says so. For a task
+that used a temporary workspace, the tab shows a note that the workspace
+was deleted when the task ended.
 
 ### Show finished tasks
 

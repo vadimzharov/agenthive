@@ -300,18 +300,38 @@ func (p *Provisioner) taskPodLog(ctx context.Context, spec StoredSpec) (string, 
 
 // taskWorkloadMessage reads the agent container's exit code from the task pod
 // and returns a workload-named failure message for known readiness-timeout
-// exit codes (42 = buildkitd, 43 = registry). Returns empty string for other
-// exit codes or if the container status is unavailable.
+// exit codes (42 = buildkitd, 43 = registry), pod eviction from ephemeral
+// storage pressure, and OOM kills. Returns empty string for other exit codes
+// or if the container status is unavailable.
 func taskWorkloadMessage(ctx context.Context, client kubernetes.Interface, spec StoredSpec) string {
 	pod, err := findTaskPod(ctx, client, spec)
 	if err != nil {
 		return ""
 	}
+	// Eviction is recorded on the pod, not on its containers: the kubelet
+	// sets status.reason "Evicted" and a message such as `Usage of EmptyDir
+	// volume "workspace" exceeds the limit "10Gi".` (an emptyDir over its
+	// sizeLimit) or `Pod ephemeral local storage usage exceeds the total
+	// limit of containers 10Gi.`.
+	if pod.Status.Reason == "Evicted" {
+		if spec.WorkspaceVolume == "ephemeral" && (strings.Contains(pod.Status.Message, `"workspace"`) || strings.Contains(pod.Status.Message, "ephemeral local storage")) {
+			return fmt.Sprintf("temporary workspace exceeded its %s limit: the task pod was evicted", spec.StorageWorkspaceSize)
+		}
+		if msg := strings.TrimSpace(pod.Status.Message); msg != "" {
+			return "task pod was evicted: " + msg
+		}
+		return "task pod was evicted"
+	}
 	for _, cs := range pod.Status.ContainerStatuses {
 		if cs.Name != "agent" || cs.State.Terminated == nil {
 			continue
 		}
-		exitCode := cs.State.Terminated.ExitCode
+		term := cs.State.Terminated
+		// OOM kill.
+		if term.Reason == "OOMKilled" {
+			return "task agent was OOM-killed"
+		}
+		exitCode := term.ExitCode
 		switch exitCode {
 		case 42:
 			return "timed out waiting for buildkitd after " + taskReadinessTimeout(pod) + "s"

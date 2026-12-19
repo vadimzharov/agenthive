@@ -32,9 +32,10 @@ type ProvisionerConfig struct {
 	// Claude Code aren't the same image, so there's no one sane global
 	// default to hold here anymore.
 
-	DefaultStorageConfigSize    string
-	DefaultStorageDataSize      string
-	DefaultStorageWorkspaceSize string
+	DefaultStorageConfigSize      string
+	DefaultStorageDataSize        string
+	DefaultStorageWorkspaceSize   string
+	DefaultTemporaryWorkspaceSize string
 
 	DefaultResourceRequestsCPU    string
 	DefaultResourceRequestsMemory string
@@ -87,9 +88,10 @@ type GatewayParentRef struct {
 // fallback defaults; effective fleet defaults are persisted in agent-settings.
 func DefaultConfig() ProvisionerConfig {
 	return ProvisionerConfig{
-		DefaultStorageConfigSize:    "10Gi",
-		DefaultStorageDataSize:      "40Gi",
-		DefaultStorageWorkspaceSize: "40Gi",
+		DefaultStorageConfigSize:      "10Gi",
+		DefaultStorageDataSize:        "40Gi",
+		DefaultStorageWorkspaceSize:   "40Gi",
+		DefaultTemporaryWorkspaceSize: "10Gi",
 
 		DefaultResourceRequestsCPU:    "250m",
 		DefaultResourceRequestsMemory: "512Mi",

@@ -172,7 +172,7 @@ func TestStorageDefaultsHandlersAndValidation(t *testing.T) {
 	get := doCatalogRequest(server, http.MethodGet, "/api/storage-defaults", nil)
 	var defaults instances.StorageDefaults
 	decodeCatalogResponse(t, get, &defaults)
-	want := instances.StorageDefaults{StorageConfigSize: "10Gi", StorageDataSize: "40Gi", StorageWorkspaceSize: "40Gi"}
+	want := instances.StorageDefaults{StorageConfigSize: "10Gi", StorageDataSize: "40Gi", StorageWorkspaceSize: "40Gi", TemporaryWorkspaceSize: "10Gi"}
 	if defaults != want {
 		t.Fatalf("defaults = %#v, want %#v", defaults, want)
 	}
