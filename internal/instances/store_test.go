@@ -60,7 +60,7 @@ func fullSpec() StoredSpec {
 		ImageRepository: "repo/img", ImageTag: "v1",
 		ToolsImageRepository: "repo/tools", ToolsImageTag: "v2", ToolsDeliveryMode: "image-volume",
 		ToolboxDisabled:   true,
-		StorageConfigSize: "1Gi", StorageDataSize: "2Gi", StorageWorkspaceSize: "3Gi", StorageClassName: "fast",
+		StorageConfigSize: "1Gi", StorageDataSize: "2Gi", StorageWorkspaceSize: "3Gi", WorkspaceVolume: "ephemeral", StorageClassName: "fast",
 		VolumeRetentionPolicy: "retain",
 		OpencodeConfigJSON:    `{"a":1}`, LLMBaseURL: "http://llm", LLMModels: []string{"m1", "m2"}, LLMSetDefault: true,
 		IngressHost:       "ui.example.com",

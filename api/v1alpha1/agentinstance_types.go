@@ -189,6 +189,11 @@ type AgentInstanceSpec struct {
 	StorageDataSize string `json:"storageDataSize,omitempty"`
 	// +optional
 	StorageWorkspaceSize string `json:"storageWorkspaceSize,omitempty"`
+	// WorkspaceVolume is "persistent" (PVC, default) or "ephemeral"
+	// (emptyDir with sizeLimit). Only valid with mode: task.
+	// +optional
+	// +kubebuilder:validation:Enum="";persistent;ephemeral
+	WorkspaceVolume string `json:"workspaceVolume,omitempty"`
 	// StorageClassName is the StorageClass of every PVC, resolved at
 	// create. Empty means the cluster default. Immutable.
 	// +optional
