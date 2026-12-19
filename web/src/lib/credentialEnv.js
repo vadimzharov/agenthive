@@ -21,11 +21,12 @@ export function parseEnvPaste(text) {
     .split("\n")
     .map((rawLine, idx) => {
       const lineNum = idx + 1;
-      const line = rawLine.trim();
+      const trimmed = rawLine.trim();
       // skip blanks and comments
-      if (line === "" || line.startsWith("#")) return null;
+      if (trimmed === "" || trimmed.startsWith("#")) return null;
       // strip optional "export "
-      const stripped = line.startsWith("export ") ? line.slice(7) : line;
+      let stripped = trimmed;
+      if (stripped.startsWith("export ")) stripped = stripped.slice(7);
       const at = stripped.indexOf("=");
       if (at < 0) throw new Error(`Line ${lineNum}: expected KEY=VALUE`);
       const key = stripped.slice(0, at).trim();
@@ -37,14 +38,14 @@ export function parseEnvPaste(text) {
           value = value.slice(1, -1);
         }
       }
-      return { key, value, unchanged: false, _line: lineNum };
+      return { key, value, unchanged: false };
     })
     .filter(Boolean);
 }
 
 /**
  * Format rows back into KEY=VALUE text.
- * Values that contain leading/trailing spaces, '#', or '=' are quoted
+ * Values that contain leading/trailing spaces, '#', or newlines are quoted
  * (double-quoted) so they round-trip correctly.
  */
 export function formatEnvLines(rows) {
@@ -67,8 +68,6 @@ function needsQuoting(value) {
   if (value !== value.trim()) return true;
   if (value.includes("#")) return true;
   if (value.includes("\n")) return true;
-  // Values containing leading space are handled above; also quote values
-  // that are a lone keyword like "true" / "false" – not needed, skip.
   return false;
 }
 

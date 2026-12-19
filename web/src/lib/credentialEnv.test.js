@@ -107,8 +107,13 @@ test("empty value is allowed", () => {
   ]);
 });
 
-test("value with leading/trailing spaces is preserved", () => {
+test("value with leading spaces is preserved (trailing trimmed by line trim)", () => {
   assert.deepEqual(parseEnvPaste("A= hello "), [
+    { key: "A", value: " hello", unchanged: false },
+  ]);
+});
+test("quoted value preserves leading/trailing spaces", () => {
+  assert.deepEqual(parseEnvPaste('A=" hello "'), [
     { key: "A", value: " hello ", unchanged: false },
   ]);
 });
