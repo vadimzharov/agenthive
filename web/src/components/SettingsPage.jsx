@@ -362,7 +362,7 @@ function StorageClassTile() {
 }
 
 function StorageDefaultsTile() {
-  const [settings, setSettings] = useState({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "" });
+  const [settings, setSettings] = useState({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "", temporaryWorkspaceSize: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -375,7 +375,7 @@ function StorageDefaultsTile() {
     finally { setSaving(false); }
   }
   return <SettingsTile title="Default PVC sizes" description="Defaults for config, data, and workspace volumes on new instances. Existing instances keep their recorded sizes." footer={<><Button onClick={handleSave} disabled={saving || loading}>{saving ? "Saving…" : "Save"}</Button>{saved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}{error && <span className="text-sm text-destructive">{error}</span>}</>}>
-    {loading ? <p className="text-sm text-muted-foreground py-4">Loading…</p> : <div className="grid max-w-lg grid-cols-3 gap-4">{[["storageConfigSize", "Config"], ["storageDataSize", "Data"], ["storageWorkspaceSize", "Workspace"]].map(([key, label]) => <Field key={key} label={`${label} (quantity)`}><Input value={settings[key]} onChange={(event) => { setSaved(false); setSettings((current) => ({ ...current, [key]: event.target.value })); }} /></Field>)}</div>}
+    {loading ? <p className="text-sm text-muted-foreground py-4">Loading…</p> : <div className="grid max-w-lg grid-cols-2 gap-4">{[["storageConfigSize", "Config"], ["storageDataSize", "Data"], ["storageWorkspaceSize", "Workspace"], ["temporaryWorkspaceSize", "Temporary workspace"]].map(([key, label]) => <Field key={key} label={`${label} (quantity)`} hint={key === "temporaryWorkspaceSize" ? "Default size for temporary (emptyDir) workspaces in task agents." : undefined}><Input value={settings[key]} onChange={(event) => { setSaved(false); setSettings((current) => ({ ...current, [key]: event.target.value })); }} /></Field>)}</div>}
   </SettingsTile>;
 }
 
