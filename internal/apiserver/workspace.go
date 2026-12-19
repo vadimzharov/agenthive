@@ -13,7 +13,7 @@ func workspaceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrWorkspaceUnavailable), errors.Is(err, instances.ErrWorkspaceConflict):
+	case errors.Is(err, instances.ErrWorkspaceUnavailable), errors.Is(err, instances.ErrWorkspaceConflict), errors.Is(err, instances.ErrWorkspaceEphemeral):
 		writeError(w, http.StatusConflict, err)
 	case errors.Is(err, instances.ErrPodNotRunning):
 		writeError(w, http.StatusServiceUnavailable, err)
