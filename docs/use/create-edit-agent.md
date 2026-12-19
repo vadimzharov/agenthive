@@ -696,6 +696,14 @@ by AgentHive itself, such as `HOME` and `PATH`, are reserved. Changing these
 variables on a persistent agent shows **Restart pending**; restart the agent
 to apply them.
 
+When **creating** an agent, you can switch from the per-variable **Fields**
+view to **Bulk** mode. Bulk mode shows a text area where you enter one
+`KEY=VALUE` per line. Blank lines and lines starting with `#` (comments)
+are ignored. An optional leading `export ` is stripped. The first `=`
+splits the key from the value; later `=` characters belong to the value.
+Values wrapped in matching single or double quotes have the quotes removed.
+Switching back to Fields parses the text into rows without losing anything.
+
 See the [agent environment reference](../reference/agent-environment.md) for
 the environment variables AgentHive manages, including reserved names.
 
