@@ -78,7 +78,7 @@ For Claude Code, the log shows its response as it arrives, a short line for
 each action it takes, and the first line of any error. It also includes the
 start of the agent's reasoning, clipped to 300 characters per block, and
 shows Claude's short description for a tool call when available. Reasoning
-can repeat values the agent saw, so treat the live log as sensitive. The log
+can repeat values the agent saw, so treat the live log as sensitive. Reasoning lines appear only when the model returns its reasoning as text; some models and settings return only an encrypted signature, and then the log has no reasoning lines. The log
 leaves out tool results and shows the final answer at the end. Other agents
 keep their existing log format. OpenCode task-mode output remains plain text.
 

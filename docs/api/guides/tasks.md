@@ -303,8 +303,8 @@ text as it arrives, one short line per tool call, and the first line of tool
 errors. Each non-empty thinking block appears as `Thinking:` followed by its
 start, clipped to 300 characters after whitespace is collapsed. Tool calls
 use Claude's description when available and otherwise show the clipped
-command (Edit, Read, and Write show their file path). Redacted thinking and
-tool results are omitted, and the final answer appears last. The reasoning
+command (Edit, Read, and Write show their file path). Redacted thinking, thinking blocks
+that carry only a signature, and tool results are omitted, and the final answer appears last. The reasoning
 lines can repeat values the agent saw, so treat task logs and output as
 sensitive. OpenCode persistent-agent tasks keep their existing text
 projection, while Codex and pi keep their CLI output. In task mode, OpenCode
