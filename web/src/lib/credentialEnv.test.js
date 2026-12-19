@@ -212,3 +212,15 @@ test("firstMultiLineKey returns null when no multi-line values", () => {
     null,
   );
 });
+
+test("bulk text round trip keeps values that are themselves quoted", () => {
+  const rows = [
+    { key: "A", value: '"abc"' },
+    { key: "B", value: "'x y'" },
+    { key: "C", value: "  padded  " },
+    { key: "D", value: "a=b=c" },
+    { key: "E", value: "has # hash" },
+  ];
+  const back = parseEnvPaste(formatEnvLines(rows)).map(({ key, value }) => ({ key, value }));
+  assert.deepEqual(back, rows);
+});

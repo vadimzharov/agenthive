@@ -56,7 +56,10 @@ export function formatEnvLines(rows) {
       const value = r.value ?? "";
       // Quote if the value would be ambiguous without quotes
       if (needsQuoting(value)) {
-        return `${key}="${value}"`;
+        // Wrap in the quote character the value doesn't start with, so a
+        // value that itself starts and ends with quotes keeps them.
+        const q = value.startsWith('"') ? "'" : '"';
+        return `${key}=${q}${value}${q}`;
       }
       return `${key}=${value}`;
     })
@@ -68,6 +71,9 @@ function needsQuoting(value) {
   if (value !== value.trim()) return true;
   if (value.includes("#")) return true;
   if (value.includes("\n")) return true;
+  // A value that starts and ends with the same quote would lose those
+  // quotes when parsed back.
+  if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value[0] === value[value.length - 1]) return true;
   return false;
 }
 

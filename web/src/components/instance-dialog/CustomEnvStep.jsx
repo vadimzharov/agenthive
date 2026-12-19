@@ -30,6 +30,22 @@ export function CustomEnvStep({ rows = [], onChange, isCreate }) {
     setMode("bulk");
   }
 
+  // The bulk text is the form's value while Bulk is shown: every edit that
+  // parses replaces the rows, so Next/Create never miss what was typed. A
+  // parse error is kept as an invalid row (see validateCustomEnvRows), which
+  // blocks Create until the text is fixed.
+  function applyBulkText(text) {
+    setBulkText(text);
+    try {
+      const parsed = parseEnvPaste(text);
+      onChange(parsed.map(({ key, value }) => ({ name: key, value })));
+      setBulkError("");
+    } catch (err) {
+      onChange([{ name: "", value: "", bulkError: err.message }]);
+      setBulkError(err.message);
+    }
+  }
+
   function switchToFields() {
     try {
       const parsed = parseEnvPaste(bulkText);
@@ -56,9 +72,9 @@ export function CustomEnvStep({ rows = [], onChange, isCreate }) {
               <button type="button" role="radio" aria-checked={mode === "bulk"} onClick={switchToBulk} className={`px-2 py-0.5 text-xs font-medium cursor-pointer rounded ${mode === "bulk" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>Bulk</button>
             </div>
           )}
-          <Button type="button" variant="secondary" size="sm" onClick={() => onChange([...rows, { name: "", value: "" }])}>
+          {mode !== "bulk" && <Button type="button" variant="secondary" size="sm" onClick={() => onChange([...rows, { name: "", value: "" }])}>
             <Plus className="mr-1 h-3.5 w-3.5" /> Add variable
-          </Button>
+          </Button>}
         </div>
       </div>
       {mode === "bulk" && isCreate ? (
@@ -70,7 +86,7 @@ export function CustomEnvStep({ rows = [], onChange, isCreate }) {
             placeholder={"# One KEY=VALUE per line\nMY_VAR=hello\nexport ANOTHER=world"}
             className="font-mono"
             value={bulkText}
-            onChange={(e) => { setBulkText(e.target.value); setBulkError(""); }}
+            onChange={(e) => applyBulkText(e.target.value)}
           />
           {bulkError && <p role="alert" className="mt-1 text-xs text-destructive">{bulkError}</p>}
           <div className="mt-2 flex items-center gap-2">
