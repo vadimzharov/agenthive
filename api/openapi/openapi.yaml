@@ -10477,7 +10477,7 @@ components:
             Per-capability settings map for display and editing,
             normalized from the spec.
         effectiveMaxChildren:
-          type: integer
+          type: [integer, 'null']
           description: >
             Resolved child limit for agenthive-access: the agent's own
             maxChildren if set, otherwise the fleet defaultMaxChildren
