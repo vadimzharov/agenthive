@@ -1463,6 +1463,15 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := ValidateWorkspaceVolume(req.WorkspaceVolume); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := ValidateWorkspaceVolumeTaskMode(req.WorkspaceVolume, req.Mode); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := ValidateWorkspaceVolumeRetain(req.WorkspaceVolume, req.VolumeRetentionPolicy); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -2115,6 +2124,10 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
 	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
 	spec.StorageWorkspaceSize = firstNonEmpty(req.StorageWorkspaceSize, spec.StorageWorkspaceSize)
+	// WorkspaceVolume is create-only: reject any attempt to change it.
+	if req.WorkspaceVolume != "" && req.WorkspaceVolume != spec.WorkspaceVolume {
+		return nil, fmt.Errorf("workspaceVolume cannot be changed on an existing instance")
+	}
 	if err := p.preserveLiveVolumeRequests(ctx, &spec); err != nil {
 		return nil, err
 	}
