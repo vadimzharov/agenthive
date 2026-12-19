@@ -9297,7 +9297,16 @@ components:
           description: PVC size for data volume (e.g. `5Gi`).
         storageWorkspaceSize:
           type: string
-          description: PVC size for workspace volume (e.g. `20Gi`).
+          description: PVC size for workspace volume (e.g. `20Gi`). For ephemeral workspaces, the emptyDir sizeLimit.
+        workspaceVolume:
+          type: string
+          enum: [persistent, ephemeral]
+          description: >
+            Workspace storage type. `persistent` (default, a PVC) or
+            `ephemeral` (an emptyDir with a sizeLimit). Only valid with
+            `mode: task`. Create-only. Webhook-triggered tasks default to
+            `ephemeral` unless the template sets `persistent` explicitly.
+            Not compatible with `volumeRetentionPolicy: retain`.
         volumeRetentionPolicy:
           type: string
           enum: [delete, retain]
@@ -9549,6 +9558,12 @@ components:
         storageWorkspaceSize:
           type: string
           description: PVC size for workspace volume.
+        workspaceVolume:
+          type: string
+          enum: [persistent, ephemeral]
+          description: >
+            Workspace storage type. Create-only; sending a different value
+            on update is rejected with `400`.
         volumeRetentionPolicy:
           type: [string, 'null']
           enum: [delete, retain, null]
@@ -10574,6 +10589,12 @@ components:
           type: string
         storageWorkspaceSize:
           type: string
+        workspaceVolume:
+          type: string
+          enum: [persistent, ephemeral]
+          description: >
+            Workspace storage type. `persistent` (PVC, default) or
+            `ephemeral` (emptyDir). Empty string means `persistent`.
         storageClassName:
           type: string
           description: >
