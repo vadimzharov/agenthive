@@ -19,7 +19,9 @@ export function specToForm(s, emptyForm, none = "__none__") {
     storageConfigSize: s.storageConfigSize || "",
     storageDataSize: s.storageDataSize || "",
     storageWorkspaceSize: s.storageWorkspaceSize || "",
-    workspaceVolume: s.workspaceVolume === "persistent" ? "" : s.workspaceVolume || "",
+    // "" = not chosen (templates: webhook-triggered tasks then default to
+    // a temporary workspace), "persistent" = Keep chosen explicitly.
+    workspaceVolume: s.workspaceVolume || "",
     resourceRequestsCpu: s.resourceRequestsCpu || "",
     resourceRequestsMemory: s.resourceRequestsMemory || "",
     resourceLimitsCpu: s.resourceLimitsCpu || "",

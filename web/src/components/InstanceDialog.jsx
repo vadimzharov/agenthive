@@ -850,7 +850,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
-      workspaceVolume: form.workspaceVolume,
+      workspaceVolume: form.mode === "task" ? form.workspaceVolume : "",
       ...resourcePayload(form),
       volumeRetentionPolicy: form.volumeRetentionPolicy,
       serverPassword: form.serverPassword,
@@ -1532,7 +1532,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           label: "Advanced",
                           value: [
                             `${form.storageConfigSize || storageDefaults.storageConfigSize || "…"} / ${form.storageDataSize || storageDefaults.storageDataSize || "…"} / ${form.storageWorkspaceSize || storageDefaults[form.workspaceVolume === "ephemeral" ? "temporaryWorkspaceSize" : "storageWorkspaceSize"] || "…"}`,
-                            form.workspaceVolume === "ephemeral" ? "temporary workspace" : "keep workspace",
+                            form.mode === "task" ? (form.workspaceVolume === "ephemeral" ? "temporary workspace" : "keep workspace") : "",
                             (form.volumeRetentionPolicy || "delete") === "retain" ? "keep volumes on remove" : "delete on remove",
                             form.runtimeClassName !== NONE ? `runtime ${form.runtimeClassName}` : "cluster runtime",
                           ].filter(Boolean).join(", "),
@@ -1967,10 +1967,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <ChoiceTiles
                           className="max-w-[348px]"
                           options={[
-                            { value: "", label: "Keep workspace", sub: "Kept until the agent is deleted; Re-run and Workspace tab work on it" },
+                            { value: "persistent", label: "Keep workspace", sub: "Kept until the agent is deleted; Re-run and Workspace tab work on it" },
                             { value: "ephemeral", label: "Temporary workspace", sub: "An emptyDir deleted with the task pod; no PVC; Re-run clones fresh" },
                           ]}
-                          value={form.workspaceVolume}
+                          value={form.workspaceVolume || "persistent"}
                           onChange={(v) => {
                             setForm((f) => ({
                               ...f,
@@ -1980,6 +1980,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           }}
                           disabled={!!editingName}
                         />
+                        {templateMode && !form.workspaceVolume && (
+                          <p className="mt-1 text-xs text-muted-foreground">Not chosen yet: tasks created from this template in the UI keep their workspace, webhook-triggered tasks use a temporary one. Pick one to make it fixed.</p>
+                        )}
                       </div>
                     )}
                     {editingName && <p className="text-xs text-muted-foreground">Volumes can grow, not shrink. Growing needs a StorageClass that allows volume expansion.</p>}

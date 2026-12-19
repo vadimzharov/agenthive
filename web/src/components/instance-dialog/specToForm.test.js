@@ -33,9 +33,9 @@ test("spec prefill preserves edit settings and template prefill resets name and 
   assert.deepEqual(template.nodeSelectorRows, [{ key: "zone", value: "west" }]);
 });
 
-test("specToForm: workspaceVolume empty and persistent map to empty string (Keep workspace)", () => {
+test("specToForm: workspaceVolume keeps unset and persistent apart", () => {
   assert.equal(specToForm({ workspaceVolume: "" }, {}).workspaceVolume, "");
-  assert.equal(specToForm({ workspaceVolume: "persistent" }, {}).workspaceVolume, "");
+  assert.equal(specToForm({ workspaceVolume: "persistent" }, {}).workspaceVolume, "persistent");
   assert.equal(specToForm({}, {}).workspaceVolume, "");
 });
 
