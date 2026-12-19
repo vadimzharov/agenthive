@@ -329,3 +329,15 @@ func TestHandleTaskLogsWithTailLines(t *testing.T) {
 		})
 	}
 }
+
+func TestInstanceScopeAllowsTaskLogsWithTailLines(t *testing.T) {
+	// The tailLines query parameter doesn't change the route pattern, so the
+	// instance-key allowlist already covers both log routes.
+	// This test pins that fact so a future refactor can't accidentally break it.
+	if !instanceAllowedPatterns["GET /api/instances/{id}/tasks/{taskId}/logs"] {
+		t.Error("instance scope should allow GET task logs (needed for tailLines)")
+	}
+	if !instanceAllowedPatterns["GET /api/instances/{id}/logs"] {
+		t.Error("instance scope should allow GET instance logs (needed for tailLines)")
+	}
+}
