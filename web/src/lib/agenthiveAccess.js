@@ -33,3 +33,10 @@ export function accessCapabilityState({ available, unavailableReason, isChild, a
   if (!selected && limit > 0 && active >= limit) return { visible: true, disabled: true, reason: `Child limit reached (${active} of ${limit})` };
   return { visible: true, disabled: false, reason: "" };
 }
+
+// effectiveChildLimit is the child limit the server enforces (#1151): the
+// API's effectiveMaxChildren, else the agent's own maxChildren, else the
+// built-in fleet default of 3 (older servers without the field).
+export function effectiveChildLimit(instance) {
+  return instance?.effectiveMaxChildren ?? instance?.spec?.capabilities?.["agenthive-access"]?.maxChildren ?? 3;
+}
