@@ -296,7 +296,7 @@ jq '{id,continuedFrom,sessionId,workdir}' "$tmp"
 After it finishes, `GET /api/instances/{id}/tasks/{taskId}/output` returns
 plain text capped at the last 64 KiB (`409` while queued/running, `404` if
 missing). `GET .../logs` returns a bounded snapshot, including the current
-tail while running; add `?follow=true` to stream only while `Running`.
+tail while running; add `?follow=true` to stream only while `Running`. A follow stream sends the rest of the log and ends when the task finishes, so a client can treat the end of the stream as the end of the task's output.
 
 For Claude Code tasks on a persistent agent, the live log shows assistant
 text as it arrives, one short line per tool call, and the first line of tool
