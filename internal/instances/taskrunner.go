@@ -83,6 +83,50 @@ done
 
 func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
+// taskFollowScript keeps the log follower tied to both the task and its
+// requesting client. The marker is present in the wrapper and child command
+// lines so cancellation can safely verify each PID before signaling it.
+func taskFollowScript(taskID, marker string) string {
+	return taskFollowScriptAt(taskPrivateDir(taskID), marker)
+}
+
+func taskFollowScriptAt(taskDir, marker string) string {
+	return "d=" + shellQuote(taskDir) + "; marker=" + shellQuote(marker) + "\n" + taskFollowScriptBody
+}
+
+// taskFollowScriptBody streams out.log from the first line. While the task
+// runs it prints only complete lines (wc -l counts newlines), so a line the
+// writer has only half flushed is never printed early and then skipped.
+// Once exit.code exists, checked before reading so every write that came
+// before it is included, it prints the rest, a final partial line too, and
+// exits. The PID file always holds just the wrapper and its current child;
+// every process it starts carries the marker in its command line, which is
+// what taskFollowCleanupScript checks before killing.
+const taskFollowScriptBody = `pidfile="$d/follow.$marker.pid"; log="$d/out.log"
+printf '%s\n' "$$" > "$pidfile"
+trap 'rm -f "$pidfile"' EXIT
+trap 'exit 0' HUP INT TERM
+run() { "$@" & child=$!; printf '%s\n%s\n' "$$" "$child" > "$pidfile"; wait "$child"; }
+next=1
+while :; do
+  if [ -f "$d/exit.code" ]; then
+    run awk -v marker="$marker" -v first="$next" 'NR >= first { print }' "$log"
+    exit 0
+  fi
+  end=$(wc -l < "$log" 2>/dev/null) || end=0
+  end=$((end + 0))
+  if [ "$end" -ge "$next" ]; then
+    run awk -v marker="$marker" -v first="$next" -v last="$end" 'NR >= first && NR <= last { print }' "$log"
+    next=$((end + 1))
+  fi
+  run sh -c 'trap "kill \$c 2>/dev/null; exit 0" HUP INT TERM; sleep 1 & c=$!; wait "$c"' "$marker"
+done
+`
+
+func taskFollowCleanupScript() string {
+	return `file="$1"; marker="$2"; [ -f "$file" ] || exit 0; while read p; do case "$p" in ''|*[!0-9]*) continue;; esac; [ "$p" = "$$" ] && continue; cmd=$(tr '\000' ' ' < "/proc/$p/cmdline" 2>/dev/null); case "$cmd" in *"$marker"*) kill "$p" 2>/dev/null || :;; esac; done < "$file"; rm -f "$file"`
+}
+
 func taskHandoffPath(id string) string { return taskPrivateDir(id) + "/handoff.md" }
 
 func taskExitReason(code int) string {
@@ -568,9 +612,38 @@ func (p *Provisioner) TaskLiveLog(ctx context.Context, target ShellTarget, taskI
 	logPath := taskOutputPath(taskID)
 	args := []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), logPath}
 	if follow {
-		args = []string{"tail", "-n", "+1", "-f", logPath}
+		markerBytes := make([]byte, 8)
+		if _, err := rand.Read(markerBytes); err != nil {
+			return nil, fmt.Errorf("creating task follow marker: %w", err)
+		}
+		marker := hex.EncodeToString(markerBytes)
+		args = []string{"sh", "-c", taskFollowScript(taskID, marker), "follow-" + marker}
+		stream, err := p.execPipedStdout(ctx, target.Namespace, target.PodName, target.ContainerName, args)
+		if err != nil {
+			return nil, err
+		}
+		return &taskFollowReadCloser{ReadCloser: stream, ctx: ctx, cleanup: func() {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			pidfile := taskPrivateDir(taskID) + "/follow." + marker + ".pid"
+			_, _ = p.taskExec().Run(cleanupCtx, target, []string{"sh", "-c", taskFollowCleanupScript(), "cleanup", pidfile, marker}, nil)
+		}}, nil
 	}
 	return p.execPipedStdout(ctx, target.Namespace, target.PodName, target.ContainerName, args)
+}
+
+type taskFollowReadCloser struct {
+	io.ReadCloser
+	ctx     context.Context
+	cleanup func()
+}
+
+func (r *taskFollowReadCloser) Close() error {
+	err := r.ReadCloser.Close()
+	if r.ctx.Err() != nil {
+		r.cleanup()
+	}
+	return err
 }
 
 func (p *Provisioner) runTask(ctx context.Context, instanceID string, target ShellTarget, agent AgentType, req storedTaskRequest, podUID string) (TaskRecord, error) {

@@ -39,6 +39,19 @@ async function requestText(url, options) {
   return res.text();
 }
 
+// Split a text buffer into complete lines (each ending with "\n") and the
+// incomplete remainder.  Handles CRLF by normalizing "\r\n" → "\n" before
+// splitting.  An empty chunk produces no complete lines and an empty
+// remainder.
+export function splitStreamChunks(buffer) {
+  // Normalize CRLF → LF so we don't get stray "\r" at line ends.
+  const normalized = buffer.replace(/\r\n/g, "\n");
+  const parts = normalized.split("\n");
+  // The last element after split is always the remainder (possibly "").
+  const remainder = parts.pop() || "";
+  return { complete: parts, remainder };
+}
+
 function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
     const t = setTimeout(resolve, ms);
@@ -590,11 +603,15 @@ export const api = {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-          if (lines.length > 0) {
-            yield { lines: lines.join("\n") };
+          const { complete, remainder } = splitStreamChunks(buffer);
+          buffer = remainder;
+          if (complete.length > 0) {
+            yield { lines: complete.join("\n") + "\n" };
           }
+        }
+        // Flush any incomplete tail left in the buffer.
+        if (buffer.length > 0) {
+          yield { lines: buffer };
         }
       } finally {
         reader.releaseLock();

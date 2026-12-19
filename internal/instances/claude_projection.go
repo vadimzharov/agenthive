@@ -3,8 +3,8 @@ package instances
 import "github.com/vadimzharov/agenthive/api/v1alpha1"
 
 // claudeProjectNode reads Claude Code's verbose stream-json output and emits
-// the text an agent owner needs while a task is running. Raw tool results and
-// thinking blocks are deliberately omitted.
+// the text an agent owner needs while a task is running. Raw tool results are
+// omitted, and thinking blocks are clipped before being included.
 const claudeProjectNode = `
 const readline = require("node:readline");
 const fs = require("node:fs");
@@ -17,6 +17,11 @@ function firstLine(s) { return String(s || "").split(/\r?\n/, 1)[0]; }
 function clipped(s) {
   s = String(s || "").replace(/\s+/g, " ").trim();
   return s.length > 120 ? s.slice(0, 117) + "..." : s;
+}
+function clippedThinking(s) {
+  s = String(s || "").replace(/\s+/g, " ").trim();
+  const chars = Array.from(s);
+  return chars.length > 300 ? chars.slice(0, 300).join("") + "..." : s;
 }
 function textOf(value) {
   if (typeof value === "string") return value;
@@ -36,10 +41,15 @@ rl.on("line", raw => {
       if (block.type === "text") {
         emit(block.text || "");
         lastAssistant = String(block.text || "").trim();
+      } else if (block.type === "thinking") {
+        const thought = clippedThinking(block.thinking);
+        if (thought) emit("Thinking: " + thought);
       } else if (block.type === "tool_use") {
         const input = block.input || {};
-        const detail = input.command || input.file_path || input.path || input.description || "";
-        emit("> " + (block.name || "Tool") + (detail ? ": " + clipped(detail) : ""));
+        const name = block.name || "Tool";
+        const path = /^(Edit|Read|Write)$/.test(name) ? (input.file_path || input.path) : "";
+        const detail = path ? clipped(path) : (clipped(input.description) || clipped(input.command));
+        emit("> " + name + (detail ? ": " + detail : ""));
       }
     }
   } else if (e.type === "user") {
