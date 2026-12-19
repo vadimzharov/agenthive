@@ -59,14 +59,14 @@ func TestEffectiveMaxChildren(t *testing.T) {
 
 	t.Run("no fleet setting and no per-agent value uses default 3", func(t *testing.T) {
 		spec := StoredSpec{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{}`)}}
-		if got := p.effectiveMaxChildren(ctx, spec); got != 3 {
+		if got := mustEffectiveMaxChildren(t, ctx, p, spec); got != 3 {
 			t.Errorf("expected 3, got %d", got)
 		}
 	})
 
 	t.Run("per-agent maxChildren overrides fleet default", func(t *testing.T) {
 		spec := StoredSpec{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"maxChildren":5}`)}}
-		if got := p.effectiveMaxChildren(ctx, spec); got != 5 {
+		if got := mustEffectiveMaxChildren(t, ctx, p, spec); got != 5 {
 			t.Errorf("expected 5, got %d", got)
 		}
 	})
@@ -76,14 +76,14 @@ func TestEffectiveMaxChildren(t *testing.T) {
 			t.Fatal(err)
 		}
 		spec := StoredSpec{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{}`)}}
-		if got := p.effectiveMaxChildren(ctx, spec); got != 7 {
+		if got := mustEffectiveMaxChildren(t, ctx, p, spec); got != 7 {
 			t.Errorf("expected 7, got %d", got)
 		}
 	})
 
 	t.Run("per-agent value overrides fleet defaultMaxChildren", func(t *testing.T) {
 		spec := StoredSpec{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"maxChildren":2}`)}}
-		if got := p.effectiveMaxChildren(ctx, spec); got != 2 {
+		if got := mustEffectiveMaxChildren(t, ctx, p, spec); got != 2 {
 			t.Errorf("expected 2, got %d", got)
 		}
 	})
@@ -93,7 +93,7 @@ func TestEffectiveMaxChildren(t *testing.T) {
 			t.Fatal(err)
 		}
 		spec := StoredSpec{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{}`)}}
-		if got := p.effectiveMaxChildren(ctx, spec); got != 10 {
+		if got := mustEffectiveMaxChildren(t, ctx, p, spec); got != 10 {
 			t.Errorf("expected 10, got %d", got)
 		}
 	})
@@ -117,4 +117,13 @@ func TestInstanceChildRequestPolicy(t *testing.T) {
 			}
 		})
 	}
+}
+
+func mustEffectiveMaxChildren(t *testing.T, ctx context.Context, p *Provisioner, spec StoredSpec) int {
+	t.Helper()
+	fleet, err := p.fleetDefaultMaxChildren(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return effectiveMaxChildren(spec, fleet)
 }

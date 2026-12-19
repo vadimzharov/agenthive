@@ -28,7 +28,7 @@ import { shouldShowRestartAfterSave } from "../lib/agentPage.js";
 import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
-import { childCounts, isFinishedChild } from "../lib/agenthiveAccess";
+import { childCounts, effectiveChildLimit, isFinishedChild } from "../lib/agenthiveAccess";
 import { uploadFiles } from "../lib/upload";
 import { FilesPage } from "./FilesPage";
 import { TagChips } from "./TagChips";
@@ -469,7 +469,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               {accessKey && <span className="text-muted-foreground">Issued {new Date(accessKey.createdAt).toLocaleString()}{accessKey.lastUsed ? ` · last used ${new Date(accessKey.lastUsed).toLocaleString()}` : ""}</span>}
               {accessKeyError && <span className="text-muted-foreground">Key status unavailable: {accessKeyError}</span>}
               {canEdit && <Button size="sm" variant="secondary" onClick={() => setRotateKeyOpen(true)}>Rotate key</Button>}
-              <span className="text-muted-foreground">Active children: {childCounts(children).active} of {instance.effectiveMaxChildren ?? instance.spec.capabilities["agenthive-access"]?.maxChildren ?? 3}{childCounts(children).active >= (instance.effectiveMaxChildren ?? instance.spec.capabilities["agenthive-access"]?.maxChildren ?? 3) && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</span>
+              <span className="text-muted-foreground">Active children: {childCounts(children).active} of {effectiveChildLimit(instance)}{childCounts(children).active >= effectiveChildLimit(instance) && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</span>
             </div>
             {children.length > 0 && <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{children.map((child) => <li key={child.spec.id}><button className="text-accent hover:underline" onClick={() => onOpenAgent?.(child)}>{child.spec.name}</button>{isFinishedChild(child) && <span className="ml-1 text-xs text-muted-foreground">finished</span>}</li>)}</ul>}
           </section>
