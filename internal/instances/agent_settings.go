@@ -90,17 +90,17 @@ func (s *AgentSettingsStore) SetNetworkPolicySetting(ctx context.Context, settin
 const storageClassNameKey = "global.storageClassName"
 
 const (
-	storageConfigSizeKey    = "global.storageConfigSize"
-	storageDataSizeKey      = "global.storageDataSize"
-	storageWorkspaceSizeKey = "global.storageWorkspaceSize"
+	storageConfigSizeKey             = "global.storageConfigSize"
+	storageDataSizeKey               = "global.storageDataSize"
+	storageWorkspaceSizeKey          = "global.storageWorkspaceSize"
 	storageTemporaryWorkspaceSizeKey = "global.temporaryWorkspaceSize"
 )
 
 // StorageDefaults are the effective fleet defaults for newly created PVCs.
 type StorageDefaults struct {
-	StorageConfigSize    string `json:"storageConfigSize"`
-	StorageDataSize      string `json:"storageDataSize"`
-	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+	StorageConfigSize      string `json:"storageConfigSize"`
+	StorageDataSize        string `json:"storageDataSize"`
+	StorageWorkspaceSize   string `json:"storageWorkspaceSize"`
 	TemporaryWorkspaceSize string `json:"temporaryWorkspaceSize"`
 }
 
@@ -121,7 +121,9 @@ func (s *AgentSettingsStore) GetStorageDefaults(ctx context.Context) (StorageDef
 	if data[storageWorkspaceSizeKey] != "" {
 		out.StorageWorkspaceSize = data[storageWorkspaceSizeKey]
 	}
-	if data[storageTemporaryWorkspaceSizeKey] != "" { out.TemporaryWorkspaceSize = data[storageTemporaryWorkspaceSizeKey] }
+	if data[storageTemporaryWorkspaceSizeKey] != "" {
+		out.TemporaryWorkspaceSize = data[storageTemporaryWorkspaceSizeKey]
+	}
 	return out, nil
 }
 

@@ -240,7 +240,8 @@ func TestQuotaEphemeralWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := quota.Spec.Hard[corev1.ResourceRequestsStorage].String()
+	gotQty := quota.Spec.Hard[corev1.ResourceRequestsStorage]
+	got := gotQty.String()
 	// 0Gi (no workspace PVC) + 20Gi overhead = 20Gi, but minimum is 100Gi.
 	if got != "100Gi" {
 		t.Errorf("ephemeral quota = %s, want 100Gi", got)
@@ -263,7 +264,8 @@ func TestQuotaPersistentWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := quota.Spec.Hard[corev1.ResourceRequestsStorage].String()
+	gotQty := quota.Spec.Hard[corev1.ResourceRequestsStorage]
+	got := gotQty.String()
 	// 90Gi (workspace) + 20Gi overhead = 110Gi, exceeds minimum.
 	if got != "110Gi" {
 		t.Errorf("persistent task quota = %s, want 110Gi", got)

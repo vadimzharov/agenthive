@@ -4225,7 +4225,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace")},
 		},
 		"workspaceVolume": spec.WorkspaceVolume,
-		"resources": agentValues["resources"],
+		"resources":       agentValues["resources"],
 		// Agent-type-agnostic, unlike buildOpencodeConfigJSON which only
 		// opencode's branch consumes: the Claude branch reads this block
 		// directly (ANTHROPIC_BASE_URL, and ANTHROPIC_MODEL from the

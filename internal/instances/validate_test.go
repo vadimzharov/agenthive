@@ -30,7 +30,7 @@ func TestValidateStorageSizeUpdate(t *testing.T) {
 }
 
 func TestResolveCreateStorageSizes(t *testing.T) {
-	defaults := StorageDefaults{"10Gi", "40Gi", "40Gi"}
+	defaults := StorageDefaults{"10Gi", "40Gi", "40Gi", "10Gi"}
 	cfg := DefaultConfig()
 	got := resolveCreateStorageSizes(CreateRequest{}, defaults, cfg)
 	if got != defaults {
