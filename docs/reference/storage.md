@@ -23,13 +23,15 @@ AgentHive stores durable state in Kubernetes resources and PVC-backed files; it 
 | Instance workload state | PVCs, chart resources and Go-managed Kubernetes objects | `hive-<id>` and optional capability/build namespaces | Agent configuration, data, workspace, attached credentials and workload configuration; exact resources depend on instance settings and enabled capabilities. |
 | Ephemeral process state | In-memory caches and sessions | AgentHive process | Lost on process restart; see [In-memory state](#in-memory-state). |
 
-Task-mode agents also keep each task's files on the workspace PVC under
-`/workspace/.agenthive/tasks/<task-id>/`: the prompt (`instructions`), streamed
-output (`out.log`), optional handoff (`handoff.md`) and session identifier
-(`session.id`). The newest 20 task folders are retained; when a new task starts,
-older folders are removed. A task without `exit.code` is protected while its
-folder is younger than that task's timeout. Legacy raw event files in retained folders are left in place until those
-folders are removed.
+Tasks run on a persistent agent keep their files on the agent's workspace volume,
+under `/workspace/.agenthive/tasks/<task-id>/`: the prompt (`instructions`), the
+readable output (`out.log`), the handoff (`handoff.md`), the session ID
+(`session.id`) and the exit code. AgentHive keeps the folders of the newest 20
+tasks, the same number of task records it keeps. When a new task starts, older
+folders are removed, except a folder without an exit code that is younger than
+the new task's timeout (a task that may still be running). The raw CLI event
+stream is not saved. Agents created before v0.9.3 may still have `events.jsonl`
+files in their task folders; they go when their folder is removed.
 
 ## Control-plane namespace
 
