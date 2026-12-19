@@ -1954,7 +1954,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         onChange={(e) => setForm((f) => ({ ...f, storageDataSize: e.target.value }))}
                       />
                     </Field>
-                    <Field label="Workspace PVC size" hint={editingName ? storageCurrentText(volumeInfo("workspace")) : undefined}>
+                    <Field label={form.mode === "task" && form.workspaceVolume === "ephemeral" ? "Temporary workspace size" : "Workspace PVC size"} hint={editingName ? storageCurrentText(volumeInfo("workspace")) : undefined}>
                       <Input
                         placeholder={form.workspaceVolume === "ephemeral" ? (storageDefaults.temporaryWorkspaceSize || "…") : (storageDefaults.storageWorkspaceSize || "…")}
                         value={form.storageWorkspaceSize}
