@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { accessCapabilityState, childCounts, groupInstances } from "./agenthiveAccess.js";
+import { accessCapabilityState, childCounts, effectiveChildLimit, groupInstances } from "./agenthiveAccess.js";
 
 const item = (id, parentId, mode = "persistent", taskStatus = "Running", phase = taskStatus) => ({ spec: { id, parentId, mode }, phase, taskStatus });
 
@@ -22,4 +22,17 @@ test("access card states cover auth none, child and limit", () => {
   assert.equal(accessCapabilityState({ available: false, unavailableReason: "Requires authentication" }).reason, "Requires authentication");
   assert.equal(accessCapabilityState({ isChild: true, selected: false }).visible, false);
   assert.equal(accessCapabilityState({ active: 3, limit: 3 }).disabled, true);
+});
+
+// #1151: the agent page resolves the effective limit from the API field
+// effectiveMaxChildren (set by the server), falling back to the spec's
+// per-agent maxChildren, then to 3. It must never show "unlimited".
+test("effective limit resolution matches server logic", () => {
+  // effectiveMaxChildren from API takes priority
+  assert.equal(effectiveChildLimit({ effectiveMaxChildren: 5 }), 5);
+  // falls back to spec maxChildren when API field absent
+  assert.equal(effectiveChildLimit({ effectiveMaxChildren: undefined, spec: { capabilities: { "agenthive-access": { maxChildren: 7 } } } }), 7);
+  // falls back to default 3 when both absent
+  assert.equal(effectiveChildLimit({ effectiveMaxChildren: undefined, spec: { capabilities: { "agenthive-access": {} } } }), 3);
+  assert.equal(effectiveChildLimit({}), 3);
 });

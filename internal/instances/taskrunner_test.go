@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +28,163 @@ func TestTaskExitReason(t *testing.T) {
 		if got := taskExitReason(code); got != want {
 			t.Errorf("taskExitReason(%d) = %q, want %q", code, got, want)
 		}
+	}
+}
+
+func TestTaskFollowScriptDrainsGrowingLogExactlyOnce(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "out.log")
+	pidPath := filepath.Join(dir, "follow.0123456789abcdef.pid")
+	if err := os.WriteFile(logPath, []byte("first\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	script := taskFollowScriptAt(dir, "0123456789abcdef")
+	cmd := exec.Command("sh", "-c", script, "follow-0123456789abcdef")
+	var output bytes.Buffer
+	cmd.Stdout = &output
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(pidPath); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("follower did not create its pid file")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := os.WriteFile(logPath, []byte("first\nsecond\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if err := os.WriteFile(logPath, []byte("first\nsecond\nthird\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "exit.code"), []byte("0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wrapper failed: %v", err)
+	}
+	if got, want := output.String(), "first\nsecond\nthird\n"; got != want {
+		t.Fatalf("follow output = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
+		t.Fatalf("pid file still exists: %v", err)
+	}
+}
+
+// A line the writer has only half flushed must not be printed early and then
+// skipped; a final line without a newline is still sent once the task ends.
+func TestTaskFollowScriptWaitsForCompleteLines(t *testing.T) {
+	dir := t.TempDir()
+	marker := "00112233445566aa"
+	logPath := filepath.Join(dir, "out.log")
+	if err := os.WriteFile(logPath, []byte("first\nsec"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", taskFollowScriptAt(dir, marker), "follow-"+marker)
+	var output bytes.Buffer
+	cmd.Stdout = &output
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	time.Sleep(1500 * time.Millisecond)
+	if err := os.WriteFile(logPath, []byte("first\nsecond\nthi"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "exit.code"), []byte("0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wrapper failed: %v", err)
+	}
+	if got, want := output.String(), "first\nsecond\nthi\n"; got != want {
+		t.Fatalf("follow output = %q, want %q", got, want)
+	}
+}
+
+func TestTaskFollowCleanupKillsOnlyMarkedProcess(t *testing.T) {
+	dir := t.TempDir()
+	marker := "0123456789abcdef"
+	pidPath := filepath.Join(dir, "follow."+marker+".pid")
+	cmd := exec.Command("sh", "-c", "while :; do sleep 1; done", "follow-"+marker)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	if err := os.WriteFile(pidPath, []byte(fmt.Sprintf("%d\n", cmd.Process.Pid)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	kill := exec.Command("sh", "-c", taskFollowCleanupScript(), "cleanup", pidPath, marker)
+	if out, err := kill.CombinedOutput(); err != nil {
+		t.Fatalf("cleanup failed: %v: %s", err, out)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for cmd.Process.Signal(nil) == nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if cmd.Process.Signal(nil) == nil {
+		t.Fatal("marked follower is still alive")
+	}
+	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
+		t.Fatalf("pid file still exists: %v", err)
+	}
+}
+
+func TestTaskFollowCancellationKillsRecordedChildren(t *testing.T) {
+	dir := t.TempDir()
+	marker := "fedcba9876543210"
+	pidPath := filepath.Join(dir, "follow."+marker+".pid")
+	if err := os.WriteFile(filepath.Join(dir, "out.log"), []byte("waiting\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", taskFollowScriptAt(dir, marker), "follow-"+marker)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	var pids []int
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(pidPath)
+		if err == nil {
+			fields := strings.Fields(string(data))
+			if len(fields) >= 2 {
+				for _, field := range fields {
+					pid, parseErr := strconv.Atoi(field)
+					if parseErr == nil {
+						pids = append(pids, pid)
+					}
+				}
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(pids) < 2 {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("follower did not record its child PIDs: %v", pids)
+	}
+	cleanup := exec.Command("sh", "-c", taskFollowCleanupScript(), "cleanup", pidPath, marker)
+	if out, err := cleanup.CombinedOutput(); err != nil {
+		_ = cmd.Wait()
+		t.Fatalf("cleanup failed: %v: %s", err, out)
+	}
+	_ = cmd.Wait()
+	for _, pid := range pids {
+		proc, err := os.FindProcess(pid)
+		if err == nil && proc.Signal(nil) == nil {
+			t.Errorf("recorded follower process %d is still alive", pid)
+		}
+	}
+	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
+		t.Fatalf("pid file still exists: %v", err)
 	}
 }
 
@@ -811,7 +970,20 @@ func TestClaudeProjectorUsesSanitizedStreamSample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("node projector: %v", err)
 	}
-	if got, want := string(out), "> Bash: printf tool-sample\nDone.\n"; got != want {
+	longThought := "😀 Long reasoning line starts here. This continues across multiple lines and has enough repeated text to exceed the three hundred character limit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. More material after cutoff."
+	longThought = strings.Join(strings.Fields(longThought), " ")
+	runes := []rune(longThought)
+	longThought = string(runes[:300]) + "..."
+	want := strings.Join([]string{
+		"Thinking: Short thought with multiple spaces.",
+		"Thinking: " + longThought,
+		"> Bash: Check which endpoints respond without auth",
+		"> Bash: printf tool-sample",
+		"> Bash: printf whitespace-fallback",
+		"> Read: /tmp/sample.txt",
+		"Done.",
+	}, "\n") + "\n"
+	if got := string(out); got != want {
 		t.Errorf("projected output = %q, want %q", got, want)
 	}
 	if got, err := os.ReadFile(sessionFile); err != nil || string(got) != "session-sample\n" {

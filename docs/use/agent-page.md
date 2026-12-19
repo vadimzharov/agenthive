@@ -335,10 +335,14 @@ For help with a status message or a common failure, see
 
 An agent with **AgentHive access** shows an **AgentHive access** panel on
 its page. The panel shows when its key was issued and last used, the number
-of active children against its limit, and links to its children. **Rotate
-key** replaces the key and restarts the parent workload. For a task-mode
-parent, that restart can run its task again from the beginning. The key
-value is never shown in the UI. A child agent does not get this panel.
+of active children against its limit, and links to its children. The limit
+is the agent's own **maxChildren** if set, otherwise the fleet default
+(**Harness** page, **defaultMaxChildren**, default 3). When the active
+child count reaches the limit, the panel shows a "Limit reached" warning
+and the server will reject further child creation. **Rotate key** replaces
+the key and restarts the parent workload. For a task-mode parent, that
+restart can run its task again from the beginning. The key value is never
+shown in the UI. A child agent does not get this panel.
 
 ![The AgentHive access panel: key issued and last used, Rotate key, two of three children active, and links to them](../images/access-agent-card.png)
 

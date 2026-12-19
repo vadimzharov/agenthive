@@ -3451,7 +3451,8 @@ paths:
       description: >
         Returns a bounded plain-text snapshot of task output. While the
         task is running, reads the current tail. Add `?follow=true` to
-        stream live output (only while running; otherwise 409).
+        stream live output (only while running; otherwise 409). The stream
+        ends after the rest of the log once the task finishes.
         This is a sensitive read. A read-only key cannot call this route.
       tags: [Tasks]
       security:
@@ -10476,6 +10477,14 @@ components:
           description: >
             Per-capability settings map for display and editing,
             normalized from the spec.
+        effectiveMaxChildren:
+          type: [integer, 'null']
+          description: >
+            Resolved child limit for agenthive-access: the agent's own
+            maxChildren if set, otherwise the fleet defaultMaxChildren
+            (default 3). Only present when the capability is enabled.
+            Computed by the same logic as the server's child-limit check
+            so the API and the enforcement cannot drift.
       required:
         - spec
         - phase

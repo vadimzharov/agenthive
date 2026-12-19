@@ -486,6 +486,10 @@ type renderInputs struct {
 	// rendered (issue #793). When false, effective values are empty.
 	allowNodeScheduling     bool
 	agentDefinitionSettings map[string]AgentDefinitionSettings
+	// defaultMaxChildren is the fleet agenthive-access child limit, read
+	// once per list for the API's effectiveMaxChildren field (#1151);
+	// 0 when it couldn't be read (the field is then omitted).
+	defaultMaxChildren int
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
@@ -499,6 +503,9 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	}
 	if inputs.capResources, err = p.agentSettings.GetHarnessCapabilityResources(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving harness capability resources: %w", err)
+	}
+	if n, e := p.fleetDefaultMaxChildren(ctx); e == nil {
+		inputs.defaultMaxChildren = n
 	}
 	if inputs.agentDefinitionSettings, err = p.agentSettings.GetAgentDefinitionSettings(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving agent definition settings: %w", err)

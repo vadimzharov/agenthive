@@ -296,14 +296,20 @@ jq '{id,continuedFrom,sessionId,workdir}' "$tmp"
 After it finishes, `GET /api/instances/{id}/tasks/{taskId}/output` returns
 plain text capped at the last 64 KiB (`409` while queued/running, `404` if
 missing). `GET .../logs` returns a bounded snapshot, including the current
-tail while running; add `?follow=true` to stream only while `Running`.
+tail while running; add `?follow=true` to stream only while `Running`. A follow stream sends the rest of the log and ends when the task finishes, so a client can treat the end of the stream as the end of the task's output.
 
 For Claude Code tasks on a persistent agent, the live log shows assistant
 text as it arrives, one short line per tool call, and the first line of tool
-errors; it omits thinking and tool results and places the final answer last.
-OpenCode persistent-agent tasks keep their existing text projection, while
-Codex and pi keep their CLI output. In task mode, OpenCode output remains
-plain text and other agent types keep their existing CLI output.
+errors. Each non-empty thinking block appears as `Thinking:` followed by its
+start, clipped to 300 characters after whitespace is collapsed. Tool calls
+use Claude's description when available and otherwise show the clipped
+command (Edit, Read, and Write show their file path). Redacted thinking, thinking blocks
+that carry only a signature, and tool results are omitted, and the final answer appears last. The reasoning
+lines can repeat values the agent saw, so treat task logs and output as
+sensitive. OpenCode persistent-agent tasks keep their existing text
+projection, while Codex and pi keep their CLI output. In task mode, OpenCode
+output remains plain text and other agent types keep their existing CLI
+output.
 
 Unknown tasks or instances return `404`; live follow returns `409` unless the
 task is `Running`. Both endpoints are sensitive and require a full-scope key. The durable record

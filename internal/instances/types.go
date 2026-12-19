@@ -1098,6 +1098,13 @@ type Instance struct {
 	// Capabilities is the per-capability settings map for display and editing
 	// (#324). Populated from the spec's Capabilities map after normalization.
 	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
+
+	// EffectiveMaxChildren is the resolved child limit for agenthive-access:
+	// the agent's own maxChildren if set, otherwise the fleet
+	// defaultMaxChildren (default 3). Only present when the capability is
+	// enabled. Computed by the same logic as checkChildLimit so the API,
+	// the UI, and the server enforcement can never drift.
+	EffectiveMaxChildren *int `json:"effectiveMaxChildren,omitempty"`
 }
 
 // InstanceVolume is the observed state of one persistent volume claim.
