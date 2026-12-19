@@ -11,7 +11,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
-import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
+import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows, formatEnvLines, firstMultiLineKey } from "../lib/credentialEnv";
 import { credentialNeedsValueBanner } from "../lib/credentialNeeds";
 import {
   filterCredentialsByAccessAndKind,
@@ -35,6 +35,7 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
   const [activeForm, setActiveForm] = useState(null); // null | "ssh" | "env" | "registry"
   const [sshForm, setSshForm] = useState(EMPTY_SSH_FORM);
   const [envForm, setEnvForm] = useState(EMPTY_ENV_FORM);
+  const [envMode, setEnvMode] = useState("fields"); // "fields" | "bulk"
   const [registryForm, setRegistryForm] = useState(EMPTY_REGISTRY_FORM);
   const [fileForm, setFileForm] = useState(EMPTY_FILE_FORM);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -74,6 +75,7 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
     setShowTyped(false);
     setError("");
     setEnvForm({ name: "", description: "", rows: [] });
+    setEnvMode("fields");
     setActiveForm("env");
   }
 
@@ -90,7 +92,7 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
     if (c.kind === "ssh") {
       setSshForm({ name: c.name, description: c.description || "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" }); setActiveForm("ssh");
     } else if (c.kind === "env") {
-      setEnvForm({ name: c.name, description: c.description || "", rows: (c.envKeys || []).map((key) => ({ key, value: "", unchanged: true })) }); setActiveForm("env");
+      setEnvForm({ name: c.name, description: c.description || "", rows: (c.envKeys || []).map((key) => ({ key, value: "", unchanged: true })) }); setEnvMode("fields"); setActiveForm("env");
     } else if (c.kind === "file") {
       setFileForm({ name: c.name, fileName: c.fileName, contentBase64: "", description: c.description || "", envVar: c.envVar || "" }); setActiveForm("file");
     } else {
@@ -106,12 +108,17 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
 
   async function submitEnv(ev) {
     ev.preventDefault();
-    if (editTarget) {
-      const validation = validateEnvRows(envForm.rows || []); if (validation) { setError(validation); return; }
-      return submitUpdate({ name: envForm.name, kind: "env", description: envForm.description, envValues: serializeEnvRows(envForm.rows || []) });
+    let rows = envForm.rows || [];
+    // In bulk mode, parse the text into rows first
+    if (envMode === "bulk" && !editTarget) {
+      try { rows = parseEnvPaste(envForm.bulkText || ""); } catch (err) { setError(err.message); return; }
     }
-    const validation = validateEnvRows(envForm.rows || []); if (validation) { setError(validation); return; }
-    await submit({ name: envForm.name, kind: "env", description: envForm.description, envValues: Object.fromEntries(envForm.rows.map(({key,value}) => [key,value])) });
+    if (editTarget) {
+      const validation = validateEnvRows(rows); if (validation) { setError(validation); return; }
+      return submitUpdate({ name: envForm.name, kind: "env", description: envForm.description, envValues: serializeEnvRows(rows) });
+    }
+    const validation = validateEnvRows(rows); if (validation) { setError(validation); return; }
+    await submit({ name: envForm.name, kind: "env", description: envForm.description, envValues: Object.fromEntries(rows.map(({key,value}) => [key,value])) });
   }
 
   async function submitFile(ev) {
@@ -435,18 +442,56 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
               </Field>
               <Field label="Description" hint="Optional. Help agents and people recognize when to use this credential."><Input maxLength={500} placeholder="GitHub token for worker agents: push branches, open PRs" value={envForm.description} onChange={(e) => setEnvForm((f) => ({ ...f, description: e.target.value }))} /></Field>
               <Field label="Environment keys and values" hint={editTarget ? "Existing values are hidden. Leave a row unchanged to keep it; removing a row deletes that key." : "Paste KEY=VALUE lines to add rows. Values are hidden after save."}>
-                {(envForm.rows || []).map((row, index) => <div className="flex gap-2 mb-2" key={index}>
-                  <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} className="flex-[2] min-w-0 font-mono" />
-                  <Input aria-label="Environment value" type={showTyped ? "text" : "password"} placeholder={row.unchanged ? "•••••••• (unchanged)" : "Value"} value={row.value} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,value:e.target.value,unchanged:false } : r) }))} className="flex-[3] min-w-0 font-mono" />
-                  <Button type="button" variant="ghost" size="icon" aria-label="Remove row" title="Remove row" onClick={() => setEnvForm((f) => ({ ...f, rows: f.rows.filter((_,i) => i!==index) }))}><Trash2 className="h-4 w-4" /></Button>
-                </div>)}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: [...(f.rows || []), { key:"", value:"", unchanged:false }] }))}>Add row</Button>
-                </div>
-                <div className="flex flex-wrap items-center gap-4">
-                  <span className="text-xs text-muted-foreground">Paste KEY=VALUE lines into a key field to add rows.</span>
-                  <label className="text-xs flex items-center gap-1"><Checkbox checked={showTyped} onCheckedChange={(v)=>setShowTyped(v === true)} /> Show values while typing</label>
-                </div>
+                {!editTarget && (
+                  <div className="mb-2 inline-flex rounded-md border border-border p-0.5" role="radiogroup" aria-label="Input mode">
+                    <button type="button" role="radio" aria-checked={envMode === "fields"} onClick={() => {
+                      if (envMode === "bulk") {
+                        try { setEnvForm((f) => ({ ...f, rows: parseEnvPaste(f.bulkText || "") })); setError(""); } catch (err) { setError(err.message); return; }
+                      }
+                      setEnvMode("fields");
+                    }} className={`px-3 py-1 text-sm font-medium cursor-pointer rounded ${envMode === "fields" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>Fields</button>
+                    <button type="button" role="radio" aria-checked={envMode === "bulk"} onClick={() => {
+                      const mlKey = firstMultiLineKey(envForm.rows || []);
+                      if (mlKey) { setError(`${mlKey} has a multi-line value; use Fields`); return; }
+                      setEnvForm((f) => ({ ...f, bulkText: formatEnvLines(f.rows || []) }));
+                      setEnvMode("bulk");
+                    }} className={`px-3 py-1 text-sm font-medium cursor-pointer rounded ${envMode === "bulk" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>Bulk</button>
+                  </div>
+                )}
+                {envMode === "bulk" && !editTarget ? (
+                  <>
+                    <Textarea
+                      aria-label="Bulk environment variables"
+                      rows={8}
+                      placeholder={"# One KEY=VALUE per line\nTOKEN=abc123\nexport OTHER=hello"}
+                      className="font-mono"
+                      value={envForm.bulkText || ""}
+                      onChange={(e) => { setEnvForm((f) => ({ ...f, bulkText: e.target.value })); setError(""); }}
+                    />
+                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                      <Button type="button" variant="secondary" size="sm" onClick={() => {
+                        try { setEnvForm((f) => ({ ...f, rows: parseEnvPaste(f.bulkText || "") })); setError(""); } catch (err) { setError(err.message); return; }
+                        setEnvMode("fields");
+                      }}>Switch to Fields</Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1">One KEY=VALUE per line. Blank lines and lines starting with # are ignored. Optional leading &quot;export &quot; is stripped. Quotes around values are removed.</p>
+                  </>
+                ) : (
+                  <>
+                    {(envForm.rows || []).map((row, index) => <div className="flex gap-2 mb-2" key={index}>
+                      <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} className="flex-[2] min-w-0 font-mono" />
+                      <Input aria-label="Environment value" type={showTyped ? "text" : "password"} placeholder={row.unchanged ? "•••••••• (unchanged)" : "Value"} value={row.value} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,value:e.target.value,unchanged:false } : r) }))} className="flex-[3] min-w-0 font-mono" />
+                      <Button type="button" variant="ghost" size="icon" aria-label="Remove row" title="Remove row" onClick={() => setEnvForm((f) => ({ ...f, rows: f.rows.filter((_,i) => i!==index) }))}><Trash2 className="h-4 w-4" /></Button>
+                    </div>)}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: [...(f.rows || []), { key:"", value:"", unchanged:false }] }))}>Add row</Button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="text-xs text-muted-foreground">Paste KEY=VALUE lines into a key field to add rows.</span>
+                      <label className="text-xs flex items-center gap-1"><Checkbox checked={showTyped} onCheckedChange={(v)=>setShowTyped(v === true)} /> Show values while typing</label>
+                    </div>
+                  </>
+                )}
               </Field>
               {error && <p className="text-sm text-destructive mb-2">{error}</p>}
             </DialogBody>

@@ -46,6 +46,15 @@ existing values stay hidden and unchanged until you type over them,
 removing a row removes that key, and pasted `KEY=VALUE` lines split at the
 first `=`.
 
+When **creating** an env bundle, you can switch from the per-row **Fields**
+view to **Bulk** mode. Bulk mode shows a text area where you enter one
+`KEY=VALUE` per line. Blank lines and lines starting with `#` (comments)
+are ignored. An optional leading `export ` is stripped. The first `=`
+splits the key from the value; later `=` characters belong to the value.
+Values wrapped in matching single or double quotes have the quotes removed.
+Switching back to Fields parses the text into rows without losing anything.
+Values are hidden after save and cannot be viewed again.
+
 ![The environment bundle editor with monospace key and value fields](../images/new-env-bundle.png)
 
 Environment credentials cannot use names AgentHive sets itself, such as

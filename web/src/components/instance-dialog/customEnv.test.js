@@ -31,3 +31,7 @@ test("custom env diff reports names and statuses without exposing values", () =>
   ]);
   assert.ok(!JSON.stringify(rows).includes("secret"));
 });
+
+test("a bulk-text parse error blocks the step with its line message", () => {
+  assert.equal(validateCustomEnvRows([{ name: "", value: "", bulkError: "Line 3: expected KEY=VALUE" }]), "Line 3: expected KEY=VALUE");
+});

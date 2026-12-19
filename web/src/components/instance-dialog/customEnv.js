@@ -6,6 +6,7 @@ export function validateCustomEnvRows(rows = []) {
   if (rows.length > MAX_CUSTOM_ENV_VARS) return `Use at most ${MAX_CUSTOM_ENV_VARS} environment variables`;
   const seen = new Set();
   for (const [index, row] of rows.entries()) {
+    if (row?.bulkError) return row.bulkError;
     const name = row?.name || "";
     const value = row?.value || "";
     if (!ENV_NAME.test(name)) return `Variable ${index + 1}: name must match [A-Za-z_][A-Za-z0-9_]*`;
