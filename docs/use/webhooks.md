@@ -22,7 +22,12 @@ Webhooks are unavailable when sign-in is turned off (see [Sign-in](../admin/sign
    - **Variables**: small, typed values extracted from the request and inserted into the prompt. Types are **number** (a whole number), **choice** (one of a fixed list), or **pattern** (a regular expression with a restricted character set).
    - **Prompt**: fixed text with `{{variable}}` placeholders. AgentHive appends a safety note reminding the agent that content it reads may be from strangers.
    - **Runs**: target either an existing persistent agent (**Task on a persistent agent**) or a template (**New agent from template**).
-   - **Limits**: maximum starts per hour (default 20, range 1–120).
+    - **Limits**: maximum starts per hour (default 20, range 1–120).
+    - **Workspace**: webhook-triggered tasks use a **temporary workspace** by
+      default (no persistent volume, deleted when the task ends). If the
+      target template was saved with **Keep workspace**, the webhook respects
+      that and uses a persistent volume instead. See
+      [Temporary workspace for tasks](../reference/storage.md#temporary-workspace-for-tasks).
 4. Use the **Try it** panel next to the form: paste a sample request or pick one of the preset samples. The panel shows which filters match, what values the variables resolve to, and the final prompt the agent would receive.
 5. Click **Create**. The URL and generated secret appear once. Copy the
    secret before closing the dialog; AgentHive will not show it again.

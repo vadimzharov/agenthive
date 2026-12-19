@@ -337,7 +337,21 @@ agent's pod is removed.
 |---|---|---|---|
 | **Config** | Agent config files and login state | Persistent | Temporary, unless restored from a saved config (then persistent) |
 | **Data** | Agent data and state, including uploads | Persistent | Temporary |
-| **Workspace** | Cloned repositories and working files | Persistent | Persistent, kept for inspection and re-runs |
+| **Workspace** | Cloned repositories and working files | Persistent | Persistent by default, or temporary (see below) |
+
+**Temporary workspace** (task agents only): in the create dialog, choose
+**Temporary workspace** instead of **Keep workspace** to store the workspace
+in a temporary directory on the node. It's faster to start, uses no storage
+quota, and is deleted when the task ends. You lose the Workspace tab after
+the task finishes, can't use volume retention, and a re-run clones fresh.
+Webhook-triggered tasks use a temporary workspace by default unless the
+target template chooses **Keep workspace**. See
+[Storage](../reference/storage.md#temporary-workspace-for-tasks) for details.
+
+When **Temporary workspace** is chosen, the workspace size field uses the
+**Temporary workspace size** fleet default (set in **Settings → Default PVC
+sizes**) instead of the 40Gi persistent workspace default. **Volume retention**
+is disabled for temporary workspaces.
 
 Sizes are set at creation. In the edit dialog, persistent agent volumes can
 grow but can't shrink. The code-server IDE volume size is set in
