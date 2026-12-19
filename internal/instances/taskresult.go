@@ -300,8 +300,9 @@ func (p *Provisioner) taskPodLog(ctx context.Context, spec StoredSpec) (string, 
 
 // taskWorkloadMessage reads the agent container's exit code from the task pod
 // and returns a workload-named failure message for known readiness-timeout
-// exit codes (42 = buildkitd, 43 = registry). Returns empty string for other
-// exit codes or if the container status is unavailable.
+// exit codes (42 = buildkitd, 43 = registry), pod eviction from ephemeral
+// storage pressure, and OOM kills. Returns empty string for other exit codes
+// or if the container status is unavailable.
 func taskWorkloadMessage(ctx context.Context, client kubernetes.Interface, spec StoredSpec) string {
 	pod, err := findTaskPod(ctx, client, spec)
 	if err != nil {
@@ -311,7 +312,17 @@ func taskWorkloadMessage(ctx context.Context, client kubernetes.Interface, spec 
 		if cs.Name != "agent" || cs.State.Terminated == nil {
 			continue
 		}
-		exitCode := cs.State.Terminated.ExitCode
+		term := cs.State.Terminated
+		// Eviction: the pod was removed because the node ran out of ephemeral
+		// storage (the emptyDir sizeLimit was exceeded).
+		if term.Reason == "Evicted" {
+			return fmt.Sprintf("workspace exceeded its %s limit (temporary workspace)", spec.StorageWorkspaceSize)
+		}
+		// OOM kill.
+		if term.Reason == "OOMKilled" {
+			return "task agent was OOM-killed"
+		}
+		exitCode := term.ExitCode
 		switch exitCode {
 		case 42:
 			return "timed out waiting for buildkitd after " + taskReadinessTimeout(pod) + "s"
