@@ -143,11 +143,11 @@ func TestParseTailLinesParam(t *testing.T) {
 			wantCode:       0,
 		},
 		{
-			name:           "clamped to 10000",
-			query:          "tailLines=50000",
-			wantN:          10000,
-			wantErrWritten: false,
-			wantCode:       0,
+			name:           "above 10000 returns 400",
+			query:          "tailLines=10001",
+			wantN:          0,
+			wantErrWritten: true,
+			wantCode:       http.StatusBadRequest,
 		},
 		{
 			name:           "zero returns 400",

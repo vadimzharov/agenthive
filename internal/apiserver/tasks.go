@@ -210,14 +210,18 @@ func (s *Server) handleTaskLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer stream.Close()
+		if !hasTail {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.Copy(w, stream)
+			return
+		}
 		raw, e := io.ReadAll(stream)
 		if e != nil {
 			writeError(w, http.StatusInternalServerError, e)
 			return
 		}
-		if hasTail {
-			raw = []byte(tailLinesText(string(raw), tailLines))
-		}
+		raw = []byte(tailLinesText(string(raw), tailLines))
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(raw)
@@ -353,6 +357,9 @@ func (s *Server) handleTaskHandoff(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, handoff)
 }
 
+// maxTaskLogTailLines is the largest tailLines a task-log snapshot accepts.
+const maxTaskLogTailLines = 10000
+
 // parseTailLinesParam parses the tailLines query parameter for the task logs
 // route. It returns the validated line count and true if the parameter was
 // present and valid. Returns 0 and false if absent. If present but invalid
@@ -364,12 +371,9 @@ func parseTailLinesParam(w http.ResponseWriter, r *http.Request) (n int, errorWr
 		return 0, false
 	}
 	n, err := strconv.Atoi(val)
-	if err != nil || n < 1 {
-		writeError(w, http.StatusBadRequest, errors.New("tailLines must be a positive integer (1–10000)"))
+	if err != nil || n < 1 || n > maxTaskLogTailLines {
+		writeError(w, http.StatusBadRequest, errors.New("tailLines must be an integer from 1 to 10000"))
 		return 0, true
-	}
-	if n > 10000 {
-		n = 10000
 	}
 	return n, false
 }
