@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +27,80 @@ func TestTaskExitReason(t *testing.T) {
 		if got := taskExitReason(code); got != want {
 			t.Errorf("taskExitReason(%d) = %q, want %q", code, got, want)
 		}
+	}
+}
+
+func TestTaskFollowScriptDrainsGrowingLogExactlyOnce(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "out.log")
+	pidPath := filepath.Join(dir, "follow.0123456789abcdef.pid")
+	if err := os.WriteFile(logPath, []byte("first\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	script := taskFollowScriptAt(dir, "0123456789abcdef")
+	cmd := exec.Command("sh", "-c", script, "follow-0123456789abcdef")
+	var output bytes.Buffer
+	cmd.Stdout = &output
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(pidPath); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("follower did not create its pid file")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := os.WriteFile(logPath, []byte("first\nsecond\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if err := os.WriteFile(logPath, []byte("first\nsecond\nthird\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "exit.code"), []byte("0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wrapper failed: %v", err)
+	}
+	if got, want := output.String(), "first\nsecond\nthird\n"; got != want {
+		t.Fatalf("follow output = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
+		t.Fatalf("pid file still exists: %v", err)
+	}
+}
+
+func TestTaskFollowCleanupKillsOnlyMarkedProcess(t *testing.T) {
+	dir := t.TempDir()
+	marker := "0123456789abcdef"
+	pidPath := filepath.Join(dir, "follow."+marker+".pid")
+	cmd := exec.Command("sh", "-c", "while :; do sleep 1; done", "follow-"+marker)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	if err := os.WriteFile(pidPath, []byte(fmt.Sprintf("%d\n", cmd.Process.Pid)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	kill := exec.Command("sh", "-c", taskFollowCleanupScript(), "cleanup", pidPath, marker)
+	if out, err := kill.CombinedOutput(); err != nil {
+		t.Fatalf("cleanup failed: %v: %s", err, out)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for cmd.Process.Signal(nil) == nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if cmd.Process.Signal(nil) == nil {
+		t.Fatal("marked follower is still alive")
+	}
+	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
+		t.Fatalf("pid file still exists: %v", err)
 	}
 }
 
