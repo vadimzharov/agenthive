@@ -127,7 +127,7 @@ func TestTaskPruneScriptKeepsNewestRunningAndCurrentAndDoesNotFollowSymlinks(t *
 				t.Fatal(err)
 			}
 		}
-		if err := os.Chtimes(dir, now.Add(time.Duration(i)*time.Second), now.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := os.Chtimes(dir, now.Add(-26*time.Second+time.Duration(i)*time.Second), now.Add(-26*time.Second+time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
