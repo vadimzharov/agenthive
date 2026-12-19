@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -98,6 +99,57 @@ func TestTaskFollowCleanupKillsOnlyMarkedProcess(t *testing.T) {
 	}
 	if cmd.Process.Signal(nil) == nil {
 		t.Fatal("marked follower is still alive")
+	}
+	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
+		t.Fatalf("pid file still exists: %v", err)
+	}
+}
+
+func TestTaskFollowCancellationKillsRecordedChildren(t *testing.T) {
+	dir := t.TempDir()
+	marker := "fedcba9876543210"
+	pidPath := filepath.Join(dir, "follow."+marker+".pid")
+	if err := os.WriteFile(filepath.Join(dir, "out.log"), []byte("waiting\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", taskFollowScriptAt(dir, marker), "follow-"+marker)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	var pids []int
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(pidPath)
+		if err == nil {
+			fields := strings.Fields(string(data))
+			if len(fields) >= 3 {
+				for _, field := range fields {
+					pid, parseErr := strconv.Atoi(field)
+					if parseErr == nil {
+						pids = append(pids, pid)
+					}
+				}
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(pids) < 3 {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("follower did not record its child PIDs: %v", pids)
+	}
+	cleanup := exec.Command("sh", "-c", taskFollowCleanupScript(), "cleanup", pidPath, marker)
+	if out, err := cleanup.CombinedOutput(); err != nil {
+		_ = cmd.Wait()
+		t.Fatalf("cleanup failed: %v: %s", err, out)
+	}
+	_ = cmd.Wait()
+	for _, pid := range pids {
+		proc, err := os.FindProcess(pid)
+		if err == nil && proc.Signal(nil) == nil {
+			t.Errorf("recorded follower process %d is still alive", pid)
+		}
 	}
 	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
 		t.Fatalf("pid file still exists: %v", err)

@@ -65,10 +65,11 @@ func taskFollowScriptAt(taskDir, marker string) string {
 	dir := shellQuote(taskDir)
 	markerQ := shellQuote(marker)
 	return "d=" + dir + "; marker=" + markerQ + "; pidfile=\"$d/follow.$marker.pid\"; log=\"$d/out.log\"; " +
-		"printf '%s\\n' \"$$\" > \"$pidfile\"; trap 'rm -f \"$pidfile\"' EXIT; trap 'exit 0' HUP INT TERM; next=1; " +
-		"while :; do end=$(wc -l < \"$log\" 2>/dev/null || echo 0); " +
-		"if [ \"$end\" -ge \"$next\" ]; then tail -n +\"$next\" \"$log\" | head -n $((end-next+1)); next=$((end+1)); fi; " +
-		"[ -f \"$d/exit.code\" ] && [ \"$next\" -gt \"$(wc -l < \"$log\" 2>/dev/null || echo 0)\" ] && exit 0; sleep 1; done"
+		"printf '%s\\n' \"$$\" > \"$pidfile\"; trap 'rm -f \"$pidfile\" \"$d/follow.$marker.count\"' EXIT; trap 'exit 0' HUP INT TERM; next=1; " +
+		"while :; do awk -v marker=\"$marker\" 'END { print NR+0 }' \"$log\" > \"$d/follow.$marker.count\" & child=$!; printf '%s\\n' \"$child\" >> \"$pidfile\"; wait \"$child\"; read end < \"$d/follow.$marker.count\"; " +
+		"if [ \"$end\" -ge \"$next\" ]; then awk -v marker=\"$marker\" -v first=\"$next\" -v last=\"$end\" 'NR >= first && NR <= last { print }' \"$log\" & child=$!; printf '%s\\n' \"$child\" >> \"$pidfile\"; wait \"$child\"; next=$((end+1)); fi; " +
+		"if [ -f \"$d/exit.code\" ]; then awk -v marker=\"$marker\" 'END { print NR+0 }' \"$log\" > \"$d/follow.$marker.count\" & child=$!; printf '%s\\n' \"$child\" >> \"$pidfile\"; wait \"$child\"; read end < \"$d/follow.$marker.count\"; [ \"$next\" -gt \"$end\" ] && exit 0; fi; " +
+		"sh -c 'trap \"kill $child 2>/dev/null; exit 0\" HUP INT TERM; sleep 1 & child=$!; wait \"$child\"' " + markerQ + " & child=$!; printf '%s\\n' \"$child\" >> \"$pidfile\"; wait \"$child\"; done"
 }
 
 func taskFollowCleanupScript() string {
