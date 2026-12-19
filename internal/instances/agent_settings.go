@@ -93,6 +93,7 @@ const (
 	storageConfigSizeKey    = "global.storageConfigSize"
 	storageDataSizeKey      = "global.storageDataSize"
 	storageWorkspaceSizeKey = "global.storageWorkspaceSize"
+	storageTemporaryWorkspaceSizeKey = "global.temporaryWorkspaceSize"
 )
 
 // StorageDefaults are the effective fleet defaults for newly created PVCs.
@@ -100,9 +101,10 @@ type StorageDefaults struct {
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+	TemporaryWorkspaceSize string `json:"temporaryWorkspaceSize"`
 }
 
-var defaultStorageDefaults = StorageDefaults{"10Gi", "40Gi", "40Gi"}
+var defaultStorageDefaults = StorageDefaults{"10Gi", "40Gi", "40Gi", "10Gi"}
 
 func (s *AgentSettingsStore) GetStorageDefaults(ctx context.Context) (StorageDefaults, error) {
 	data, err := s.rawOverrides(ctx)
@@ -119,6 +121,7 @@ func (s *AgentSettingsStore) GetStorageDefaults(ctx context.Context) (StorageDef
 	if data[storageWorkspaceSizeKey] != "" {
 		out.StorageWorkspaceSize = data[storageWorkspaceSizeKey]
 	}
+	if data[storageTemporaryWorkspaceSizeKey] != "" { out.TemporaryWorkspaceSize = data[storageTemporaryWorkspaceSizeKey] }
 	return out, nil
 }
 
@@ -127,6 +130,7 @@ func (s *AgentSettingsStore) SetStorageDefaults(ctx context.Context, value Stora
 		data[storageConfigSizeKey] = value.StorageConfigSize
 		data[storageDataSizeKey] = value.StorageDataSize
 		data[storageWorkspaceSizeKey] = value.StorageWorkspaceSize
+		data[storageTemporaryWorkspaceSizeKey] = value.TemporaryWorkspaceSize
 	})
 }
 
