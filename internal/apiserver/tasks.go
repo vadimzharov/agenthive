@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -137,7 +138,15 @@ func (s *Server) handleTaskLogs(w http.ResponseWriter, r *http.Request) {
 		writeTaskError(w, err)
 		return
 	}
-	if r.URL.Query().Get("follow") == "true" {
+
+	follow := r.URL.Query().Get("follow") == "true"
+	tailLines, hasTail := parseTailLinesParam(w, r)
+	if hasTail {
+		writeError(w, http.StatusBadRequest, errors.New("tailLines cannot be used with follow=true"))
+		return
+	}
+
+	if follow {
 		record, err := s.provisioner.TaskRecord(r.Context(), id, taskID)
 		if err != nil {
 			writeTaskError(w, err)
@@ -164,8 +173,12 @@ func (s *Server) handleTaskLogs(w http.ResponseWriter, r *http.Request) {
 		copyFlushing(w, stream)
 		return
 	}
+
 	out, err := s.provisioner.TaskOutput(r.Context(), id, taskID)
 	if err == nil {
+		if hasTail {
+			out = tailLinesText(out, tailLines)
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, out)
@@ -192,9 +205,17 @@ func (s *Server) handleTaskLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer stream.Close()
+		raw, e := io.ReadAll(stream)
+		if e != nil {
+			writeError(w, http.StatusInternalServerError, e)
+			return
+		}
+		if hasTail {
+			raw = []byte(tailLinesText(string(raw), tailLines))
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.Copy(w, stream)
+		_, _ = w.Write(raw)
 		return
 	}
 	writeTaskError(w, err)
@@ -325,4 +346,59 @@ func (s *Server) handleTaskHandoff(w http.ResponseWriter, r *http.Request) {
 		handoff.State, handoff.Outcome = instances.TaskHandoffMissing, instances.TaskHandoffUnspecified
 	}
 	writeJSON(w, http.StatusOK, handoff)
+}
+
+// parseTailLinesParam parses the tailLines query parameter for the task logs
+// route. It returns the validated line count and true if the parameter was
+// present and valid. Returns 0 and false if absent. If present but invalid
+// (non-integer, 0, or negative), it writes a 400 error and returns 0 and true
+// (so the caller can return immediately).
+func parseTailLinesParam(w http.ResponseWriter, r *http.Request) (n int, present bool) {
+	val := r.URL.Query().Get("tailLines")
+	if val == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(val)
+	if err != nil || n < 1 {
+		writeError(w, http.StatusBadRequest, errors.New("tailLines must be a positive integer (1–10000)"))
+		return 0, true
+	}
+	if n > 10000 {
+		n = 10000
+	}
+	return n, true
+}
+
+// tailLinesText returns the last n lines of text. A trailing partial line
+// (text not ending with \n) counts as a line. If text has fewer than n lines,
+// the entire text is returned.
+func tailLinesText(text string, n int) string {
+	// Split into lines, keeping track of line boundaries.
+	// We want the last n lines, so find the right starting point.
+	lines := 0
+	start := 0
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\n' {
+			lines++
+			start = i + 1
+		}
+	}
+	// If text doesn't end with \n, the last partial segment is a line too.
+	if len(text) > 0 && text[len(text)-1] != '\n' {
+		lines++
+	}
+	if lines <= n {
+		return text
+	}
+	// Walk from start, skipping (lines - n) complete lines.
+	skip := lines - n
+	for i := start; i < len(text) && skip > 0; i++ {
+		if text[i] == '\n' {
+			skip--
+			if skip == 0 {
+				start = i + 1
+			}
+		}
+	}
+	return text[start:]
 }
