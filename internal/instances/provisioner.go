@@ -3088,6 +3088,31 @@ func validateInstanceChildRequest(req CreateRequest) error {
 	return nil
 }
 
+// effectiveMaxChildren returns the resolved child limit for an agent with
+// agenthive-access enabled: the agent's own maxChildren if set, otherwise
+// the fleet defaultMaxChildren (default 3). This is the same value used by
+// checkChildLimit and exposed in the API response.
+func (p *Provisioner) effectiveMaxChildren(ctx context.Context, spec StoredSpec) int {
+	max := 3
+	if p.agentSettings != nil {
+		fleet, err := p.agentSettings.GetExtensionFleetSettings(ctx, "agenthive-access")
+		if err == nil {
+			if configured, err := strconv.Atoi(fleet["defaultMaxChildren"]); err == nil && configured > 0 {
+				max = configured
+			}
+		}
+	}
+	if raw := spec.Capabilities["agenthive-access"]; len(raw) > 0 {
+		var settings struct {
+			MaxChildren int `json:"maxChildren"`
+		}
+		if json.Unmarshal(raw, &settings) == nil && settings.MaxChildren > 0 {
+			max = settings.MaxChildren
+		}
+	}
+	return max
+}
+
 func (p *Provisioner) checkChildLimit(ctx context.Context, parentID string) error {
 	if _, deleting := p.parentDeletes.Load(parentID); deleting {
 		return fmt.Errorf("%w: parent instance is being deleted", ErrDeleting)
@@ -3106,24 +3131,7 @@ func (p *Provisioner) checkChildLimit(ctx context.Context, parentID string) erro
 	if err != nil {
 		return fmt.Errorf("checking parent deletion state: %w", err)
 	}
-	max := 3
-	if p.agentSettings != nil {
-		fleet, err := p.agentSettings.GetExtensionFleetSettings(ctx, "agenthive-access")
-		if err != nil {
-			return fmt.Errorf("reading agenthive-access child limit: %w", err)
-		}
-		if configured, err := strconv.Atoi(fleet["defaultMaxChildren"]); err == nil && configured > 0 {
-			max = configured
-		}
-	}
-	if raw := parent.Capabilities["agenthive-access"]; len(raw) > 0 {
-		var settings struct {
-			MaxChildren int `json:"maxChildren"`
-		}
-		if json.Unmarshal(raw, &settings) == nil && settings.MaxChildren > 0 {
-			max = settings.MaxChildren
-		}
-	}
+	max := p.effectiveMaxChildren(ctx, *parent)
 	specs, err := p.store.List(ctx)
 	if err != nil {
 		return fmt.Errorf("counting child instances: %w", err)
@@ -3672,6 +3680,12 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec)
 	inst.CapabilitiesStatus = spec.CapabilitiesStatus
 	inst.Capabilities = spec.Capabilities
+	// EffectiveMaxChildren: resolve the child limit for agenthive-access
+	// using the same logic as checkChildLimit (#1151).
+	if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
+		effMax := p.effectiveMaxChildren(ctx, spec)
+		inst.EffectiveMaxChildren = &effMax
+	}
 	return inst
 }
 
