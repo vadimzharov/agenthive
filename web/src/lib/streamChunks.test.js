@@ -73,3 +73,32 @@ test("splitStreamChunks: multiple consecutive newlines", () => {
   assert.deepEqual(complete, ["", "", ""]);
   assert.equal(remainder, "");
 });
+
+// streamTaskLogs end to end: chunks that split lines in the middle and at
+// line ends must join (as TasksTab.jsx appends them) into the original text.
+test("streamTaskLogs: appended chunks reproduce the log", async () => {
+  const { api } = await import("./api.js");
+  const parts = ["> Bash: one\n> Ba", "sh: two\n", "Error: Exit code 5", "\n> Bash: three\r", "\npartial tail"];
+  const enc = new TextEncoder();
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    const body = new ReadableStream({
+      start(c) { for (const p of parts) c.enqueue(enc.encode(p)); c.close(); },
+    });
+    return new Response(body, { status: 200 });
+  };
+  const controller = new AbortController();
+  let text = "";
+  try {
+    for await (const chunk of api.streamTaskLogs("i1", "t1", { signal: controller.signal })) {
+      text = chunk.replace ? chunk.lines : text + chunk.lines;
+      if (text.endsWith("partial tail")) { controller.abort(); break; }
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(calls, 1);
+  assert.equal(text, "> Bash: one\n> Bash: two\nError: Exit code 5\n> Bash: three\npartial tail");
+});
