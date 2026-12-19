@@ -11,7 +11,7 @@ AGENTHIVE_INSTRUCTIONS=$(cat "$TASK_DIR/instructions")
 export AGENTHIVE_INSTRUCTIONS
 if [ ! -s "$TASK_DIR/instructions" ]; then echo 'task setup: instructions file is empty'; finish 125; fi
 printf '%s\n' '01234567-89ab-4cde-8fab-0123456789ab' > "$TASK_DIR/session.id"
-{ timeout -k 10s 3600s opencode run --auto --format json -- "$AGENTHIVE_INSTRUCTIONS" 2>&1; echo $? > "$TASK_DIR/cli.rc"; } | tee "$TASK_DIR/events.jsonl" | awk -v sidfile="$TASK_DIR/session.id" '
+{ timeout -k 10s 3600s opencode run --auto --format json -- "$AGENTHIVE_INSTRUCTIONS" 2>&1; echo $? > "$TASK_DIR/cli.rc"; } | awk -v sidfile="$TASK_DIR/session.id" '
 function jstr(line, key,    i, c, n, out, h) {
   i = index(line, "\"" key "\":\"")
   if (i == 0) return ""
