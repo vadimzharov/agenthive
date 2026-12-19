@@ -820,6 +820,7 @@ func TestClaudeProjectorUsesSanitizedStreamSample(t *testing.T) {
 		"Thinking: " + longThought,
 		"> Bash: Check which endpoints respond without auth",
 		"> Bash: printf tool-sample",
+		"> Bash: printf whitespace-fallback",
 		"> Read: /tmp/sample.txt",
 		"Done.",
 	}, "\n") + "\n"

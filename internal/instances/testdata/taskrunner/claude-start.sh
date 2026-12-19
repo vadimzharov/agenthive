@@ -54,8 +54,8 @@ rl.on(\"line\", raw => {
         const input = block.input || {};
         const name = block.name || \"Tool\";
         const path = /^(Edit|Read|Write)$/.test(name) ? (input.file_path || input.path) : \"\";
-        const detail = path || input.description || input.command || \"\";
-        emit(\"> \" + name + (detail ? \": \" + clipped(detail) : \"\"));
+        const detail = path ? clipped(path) : (clipped(input.description) || clipped(input.command));
+        emit(\"> \" + name + (detail ? \": \" + detail : \"\"));
       }
     }
   } else if (e.type === \"user\") {
