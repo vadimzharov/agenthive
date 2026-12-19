@@ -147,6 +147,12 @@ func TestEphemeralWorkspaceCloneInitContainer(t *testing.T) {
 	if !found {
 		t.Fatal("clone-repo init container does not mount /workspace")
 	}
+	// The task pod sets no pod-level runAsUser, so the container must: with
+	// runAsNonRoot and a root-default agent image the kubelet refuses to
+	// start it (found live on k8s-03).
+	if sc := clone.SecurityContext; sc == nil || sc.RunAsUser == nil || *sc.RunAsUser != 1000 || sc.RunAsGroup == nil || *sc.RunAsGroup != 1000 {
+		t.Fatalf("clone-repo init container must run as UID/GID 1000, got %+v", clone.SecurityContext)
+	}
 }
 
 func TestPersistentWorkspacePVCRendered(t *testing.T) {
