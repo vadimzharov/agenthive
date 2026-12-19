@@ -1,13 +1,17 @@
-{{- if eq .Values.mode "task" }}
+{{- if and (eq .Values.mode "task") (ne .Values.workspaceVolume "ephemeral") }}
 # Rendered whenever cloneRepo.enabled (see values.yaml's cloneRepo
 # comment for why this exists as a standalone PVC instead of the normal
 # StatefulSet volumeClaimTemplate in that case: templates/clone-job.yaml,
 # a Helm pre-install hook, needs to mount `workspace` *before* the
 # StatefulSet -- and its own volumeClaimTemplate-provisioned PVC -- exists
-# at all) OR mode == "task": a Job's pod has no volumeClaimTemplates
-# mechanism at all, hook or not, so task-job.yaml always needs a real PVC
-# to mount already existing -- this hook's "-5" weight (below) guarantees
-# that regardless of whether cloneRepo is also enabled for this task.
+# at all) OR mode == "task" with a persistent workspace: a Job's pod has
+# no volumeClaimTemplates mechanism at all, hook or not, so task-job.yaml
+# always needs a real PVC to mount already existing -- this hook's "-5"
+# weight (below) guarantees that regardless of whether cloneRepo is also
+# enabled for this task.
+#
+# NOT rendered for ephemeral workspaces (workspaceVolume: ephemeral):
+# those use an emptyDir with a sizeLimit instead of a PVC.
 #
 # This has to be a pre-install hook ITSELF, not a plain resource: Helm
 # only creates plain (non-hook) resources *after* every pre-install hook

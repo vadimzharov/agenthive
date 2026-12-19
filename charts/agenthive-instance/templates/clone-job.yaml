@@ -1,4 +1,4 @@
-{{- if .Values.cloneRepo.enabled }}
+{{- if and .Values.cloneRepo.enabled (ne .Values.workspaceVolume "ephemeral") }}
 # Pre-install hook: Helm runs this Job and waits for it to reach Completed
 # -- blocking every other resource in this chart from being created --
 # before proceeding with the rest of the install. That's exactly what
