@@ -2222,7 +2222,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                     <FileCredentialAttachments credentials={fileCreds} selectedIds={form.fileCredentialIds} credentialRefs={credentialRefs} onChange={(rows) => setForm((f) => ({ ...f, fileCredentialIds: rows.map((r) => r.id), fileCredentialNames: rows.map((r) => r.name) }))} />
                     {form.fileCredentialIds.some((id) => fileCreds.find((c) => c.id === id)?.envVar === "KUBECONFIG") && Object.hasOwn(capabilities, "k8s-sandbox") && <Callout tone="warn">KUBECONFIG changes kubectl's default away from the k8s-sandbox service account.</Callout>}
-                    <CustomEnvStep rows={form.customEnv || []} onChange={(customEnv) => setForm((f) => ({ ...f, customEnv }))} />
+                    <CustomEnvStep rows={form.customEnv || []} onChange={(customEnv) => setForm((f) => ({ ...f, customEnv }))} isCreate={!editingName} />
                     {editingName && JSON.stringify(form.customEnv || []) !== JSON.stringify((instance.spec.env || []).map(({ name, value }) => ({ name, value }))) && (
                       <Callout tone="info">Saving environment variable changes marks the agent Restart pending. Restart the agent to apply them.</Callout>
                     )}
