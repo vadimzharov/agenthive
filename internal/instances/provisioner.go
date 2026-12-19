@@ -545,6 +545,15 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
 		return nil, err
 	}
+	if err := ValidateWorkspaceVolume(req.WorkspaceVolume); err != nil {
+		return nil, err
+	}
+	if err := ValidateWorkspaceVolumeTaskMode(req.WorkspaceVolume, req.Mode); err != nil {
+		return nil, err
+	}
+	if err := ValidateWorkspaceVolumeRetain(req.WorkspaceVolume, req.VolumeRetentionPolicy); err != nil {
+		return nil, err
+	}
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return nil, err
 	}
@@ -693,6 +702,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		StorageConfigSize:           storageSizes.StorageConfigSize,
 		StorageDataSize:             storageSizes.StorageDataSize,
 		StorageWorkspaceSize:        storageSizes.StorageWorkspaceSize,
+		WorkspaceVolume:             req.WorkspaceVolume,
 		StorageClassName:            storageClassName,
 		VolumeRetentionPolicy:       normalizeRetention(req.VolumeRetentionPolicy),
 		OpencodeConfigJSON:          req.OpencodeConfigJSON,
@@ -743,6 +753,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 			state = TaskHandoffDisabled
 		}
 		spec.TaskHandoffSummary = &TaskModeHandoffSummary{Run: 1, State: state, Outcome: TaskHandoffUnspecified}
+		// For ephemeral workspace, the size falls back to the temporary
+		// workspace default (not the 40Gi persistent default) when the
+		// per-agent field isn't explicitly set. The per-agent
+		// StorageWorkspaceSize always wins when provided.
+		if spec.WorkspaceVolume == "ephemeral" && req.StorageWorkspaceSize == "" {
+			spec.StorageWorkspaceSize = firstNonEmpty(storageSizes.TemporaryWorkspaceSize, p.cfg.DefaultTemporaryWorkspaceSize)
+		}
 	}
 
 	// Translate flat capability fields into the capabilities map and
