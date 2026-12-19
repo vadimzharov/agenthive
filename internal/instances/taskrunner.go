@@ -54,6 +54,21 @@ var taskPrivateDir = func(id string) string { return "/workspace/.agenthive/task
 
 func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
+// taskFollowScript keeps the log follower tied to both the task and its
+// requesting client. The marker is present in the wrapper and child command
+// lines so cancellation can safely verify each PID before signaling it.
+func taskFollowScript(taskID, marker string) string {
+	dir := shellQuote(taskPrivateDir(taskID))
+	markerQ := shellQuote(marker)
+	return "d=" + dir + "; marker=" + markerQ + "; pidfile=\"$d/follow.$marker.pid\"; " +
+		"printf '%s\\n' \"$$\" > \"$pidfile\"; " +
+		"sh -c 'printf \"%s\\n\" \"$$\" >> \"$1/follow.$2.pid\"; exec tail -n +1 -f \"$1/out.log\"' \"follow-$marker\" \"$d\" \"$marker\" & child=$!; " +
+		"printf '%s\\n' \"$child\" >> \"$pidfile\"; " +
+		"while [ ! -f \"$d/exit.code\" ]; do sleep 1; done; " +
+		"while :; do before=$(wc -l < \"$d/out.log\" 2>/dev/null || echo 0); tail -n +1 \"$d/out.log\"; after=$(wc -l < \"$d/out.log\" 2>/dev/null || echo 0); [ \"$after\" -le \"$before\" ] && break; done; " +
+		"kill \"$child\" 2>/dev/null || :; wait \"$child\" 2>/dev/null || :; rm -f \"$pidfile\""
+}
+
 func taskHandoffPath(id string) string { return taskPrivateDir(id) + "/handoff.md" }
 
 func taskExitReason(code int) string {
