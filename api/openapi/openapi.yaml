@@ -10476,6 +10476,14 @@ components:
           description: >
             Per-capability settings map for display and editing,
             normalized from the spec.
+        effectiveMaxChildren:
+          type: integer
+          description: >
+            Resolved child limit for agenthive-access: the agent's own
+            maxChildren if set, otherwise the fleet defaultMaxChildren
+            (default 3). Only present when the capability is enabled.
+            Computed by the same logic as the server's child-limit check
+            so the API and the enforcement cannot drift.
       required:
         - spec
         - phase
