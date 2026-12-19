@@ -9,20 +9,45 @@ export function WorkspacePage({ instance }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [connection, setConnection] = useState("closed");
+  const [isEphemeral, setIsEphemeral] = useState(false);
   const id = instance.spec.id;
   useEffect(() => {
     let alive = true;
-    const refresh = () => api.getWorkspace(id).then((value) => { if (alive) { setStatus(value); setError(""); } }).catch((e) => { if (alive) setError(e.status === 409 ? "The workspace volume is gone or unavailable." : e.message); });
+    const refresh = () => api.getWorkspace(id).then((value) => { if (alive) { setStatus(value); setError(""); } }).catch((e) => {
+      if (!alive) return;
+      if (e.status === 409 && /ephemeral|temporary/i.test(e.message)) {
+        setIsEphemeral(true);
+        setError("");
+      } else {
+        setIsEphemeral(false);
+        setError(e.status === 409 ? "The workspace volume is gone or unavailable." : e.message);
+      }
+    });
     refresh();
     const timer = setInterval(refresh, 5000);
     return () => { alive = false; clearInterval(timer); };
   }, [id]);
   async function act(fn) {
     setBusy(true); setError("");
-    try { setStatus(await fn(id)); } catch (e) { setError(e.message); }
+    try { setStatus(await fn(id)); } catch (e) {
+      if (e.status === 409 && /ephemeral|temporary/i.test(e.message)) {
+        setIsEphemeral(true);
+        setError("");
+      } else {
+        setError(e.message);
+      }
+    }
     finally { setBusy(false); }
   }
   const view = workspaceViewState(status);
+  if (isEphemeral) {
+    return <div className="flex h-full min-h-0 flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <strong>Workspace</strong>
+      </div>
+      <p className="text-sm text-muted-foreground">This task used a temporary workspace; it was deleted when the task ended.</p>
+    </div>;
+  }
   return <div className="flex h-full min-h-0 flex-col gap-3 p-4">
     <div className="flex flex-wrap items-center gap-3">
       <strong>Workspace</strong>
