@@ -11,7 +11,7 @@ AGENTHIVE_INSTRUCTIONS=$(cat "$TASK_DIR/instructions")
 export AGENTHIVE_INSTRUCTIONS
 if [ ! -s "$TASK_DIR/instructions" ]; then echo 'task setup: instructions file is empty'; finish 125; fi
 printf '%s\n' '01234567-89ab-4cde-8fab-0123456789ab' > "$TASK_DIR/session.id"
-{ timeout -k 10s 3600s claude -p --dangerously-skip-permissions --output-format stream-json --verbose --session-id '01234567-89ab-4cde-8fab-0123456789ab' -- "$AGENTHIVE_INSTRUCTIONS" 2>&1; echo $? > "$TASK_DIR/cli.rc"; } | tee "$TASK_DIR/events.jsonl" | node -e "
+{ timeout -k 10s 3600s claude -p --dangerously-skip-permissions --output-format stream-json --verbose --session-id '01234567-89ab-4cde-8fab-0123456789ab' -- "$AGENTHIVE_INSTRUCTIONS" 2>&1; echo $? > "$TASK_DIR/cli.rc"; } | node -e "
 const readline = require(\"node:readline\");
 const fs = require(\"node:fs\");
 const sidFile = process.argv[1];

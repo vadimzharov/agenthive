@@ -205,6 +205,9 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 		if !strings.Contains(script, tc.command) {
 			t.Errorf("%s argv drift: %q", tc.agent, script)
 		}
+		if strings.Contains(script, "events.jsonl") {
+			t.Errorf("%s runner must not retain raw CLI events", tc.agent)
+		}
 		if !strings.Contains(script, "export LANG=C.UTF-8") || !strings.Contains(script, "export LC_ALL=C.UTF-8") {
 			t.Errorf("%s locale environment drift", tc.agent)
 		}
@@ -229,8 +232,8 @@ func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
 		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --output-format stream-json --verbose --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: ([0-9a-f-]+)"}},
 		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
-		{AgentOpenCode, false, []string{"opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"", "| awk -v sidfile=", "events.jsonl"}},
-		{AgentOpenCode, true, []string{"opencode run --auto --format json --session '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id", "events.jsonl"}}} {
+		{AgentOpenCode, false, []string{"opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"", "| awk -v sidfile="}},
+		{AgentOpenCode, true, []string{"opencode run --auto --format json --session '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}}} {
 		req := TaskRequest{Instructions: "kept outside script", TimeoutSeconds: 60, sessionID: id}
 		if tc.continued {
 			req.ContinueTask = "0123456789abcdef"
@@ -266,6 +269,58 @@ func TestTaskRunnerFreshCloneAndSetupFailure(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Errorf("runner script missing %q:\n%s", want, script)
 		}
+	}
+}
+
+func TestTaskPruneScriptKeepsNewestRunningAndCurrentAndDoesNotFollowSymlinks(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	for i := 0; i < 25; i++ {
+		id := fmt.Sprintf("%016x", i+1)
+		dir := filepath.Join(root, id)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if i != 0 { // The oldest folder is the still-running task.
+			if err := os.WriteFile(filepath.Join(dir, "exit.code"), []byte("0"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(dir, now.Add(-26*time.Second+time.Duration(i)*time.Second), now.Add(-26*time.Second+time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := "ffffffffffffffff"
+	if err := os.Mkdir(filepath.Join(root, current), 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "sentinel")
+	if err := os.WriteFile(outside, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(root, "eeeeeeeeeeeeeeee")); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", taskPruneScript, "sh", root, current, fmt.Sprint(maxTaskHistory), "3600")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("prune script: %v: %s", err, output)
+	}
+	for i := 0; i < 25; i++ {
+		id := fmt.Sprintf("%016x", i+1)
+		_, err := os.Stat(filepath.Join(root, id))
+		wantPresent := i == 0 || i >= 6
+		if (err == nil) != wantPresent {
+			t.Errorf("folder %s present=%v, want %v (err=%v)", id, err == nil, wantPresent, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, current)); err != nil {
+		t.Errorf("current folder removed: %v", err)
+	}
+	if got, err := os.ReadFile(outside); err != nil || string(got) != "keep" {
+		t.Errorf("symlink target changed: content=%q err=%v", got, err)
+	}
+	if info, err := os.Lstat(filepath.Join(root, "eeeeeeeeeeeeeeee")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("task-looking symlink changed: info=%v err=%v", info, err)
 	}
 }
 
@@ -860,9 +915,8 @@ func TestOpenCodeJSONProjection(t *testing.T) {
 }
 
 // TestOpenCodeRunnerStreamsAndKeepsExitCode runs the generated runner with
-// a fake opencode: text must reach out.log before the CLI exits, the raw
-// events stay in events.jsonl, and the CLI's exit code (not the
-// projector's) is what the task records.
+// a fake opencode: text must reach out.log before the CLI exits, raw events
+// are discarded, and the CLI's exit code (not the projector's) is recorded.
 func TestOpenCodeRunnerStreamsAndKeepsExitCode(t *testing.T) {
 	if _, err := exec.LookPath("awk"); err != nil {
 		t.Skip("awk not available")
@@ -918,9 +972,8 @@ func TestOpenCodeRunnerStreamsAndKeepsExitCode(t *testing.T) {
 	if strings.TrimSpace(string(code)) != "3" {
 		t.Errorf("exit.code = %q, want the CLI's 3", code)
 	}
-	events, _ := os.ReadFile(filepath.Join(private, "events.jsonl"))
-	if !strings.Contains(string(events), `"sessionID":"ses_live"`) {
-		t.Errorf("events.jsonl = %q, want the raw events", events)
+	if _, err := os.Stat(filepath.Join(private, "events.jsonl")); !os.IsNotExist(err) {
+		t.Errorf("events.jsonl should not be written, stat error = %v", err)
 	}
 	sid, _ := os.ReadFile(filepath.Join(private, "session.id"))
 	if strings.TrimSpace(string(sid)) != "ses_live" {

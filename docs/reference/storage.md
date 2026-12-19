@@ -23,6 +23,16 @@ AgentHive stores durable state in Kubernetes resources and PVC-backed files; it 
 | Instance workload state | PVCs, chart resources and Go-managed Kubernetes objects | `hive-<id>` and optional capability/build namespaces | Agent configuration, data, workspace, attached credentials and workload configuration; exact resources depend on instance settings and enabled capabilities. |
 | Ephemeral process state | In-memory caches and sessions | AgentHive process | Lost on process restart; see [In-memory state](#in-memory-state). |
 
+Tasks run on a persistent agent keep their files on the agent's workspace volume,
+under `/workspace/.agenthive/tasks/<task-id>/`: the prompt (`instructions`), the
+readable output (`out.log`), the handoff (`handoff.md`), the session ID
+(`session.id`) and the exit code. AgentHive keeps the folders of the newest 20
+tasks, the same number of task records it keeps. When a new task starts, older
+folders are removed, except a folder without an exit code that is younger than
+the new task's timeout (a task that may still be running). The raw CLI event
+stream is not saved. Agents created before v0.9.3 may still have `events.jsonl`
+files in their task folders; they go when their folder is removed.
+
 ## Control-plane namespace
 
 The namespace is the Helm release namespace. AgentHive writes the following objects there. Object names below use the release namespace; chart and Go code receive that namespace as configuration, so `agenthive` is a common default rather than a required namespace:

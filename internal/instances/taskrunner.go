@@ -52,6 +52,35 @@ func (p *Provisioner) taskExec() TaskExec {
 
 var taskPrivateDir = func(id string) string { return "/workspace/.agenthive/tasks/" + id }
 
+// taskPruneScript removes old direct child task directories after task creation.
+// Running tasks without exit.code are protected for up to the new task's timeout.
+const taskPruneScript = `root=$1; current=$2; keep=$3; timeout=$4
+now=$(date +%s)
+[ -d "$root" ] || exit 0
+tmp=${TMPDIR:-/tmp}/agenthive-task-prune-$$
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+for dir in "$root"/*; do
+  [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+  name=${dir##*/}
+  case "$name" in
+    *[!0123456789abcdef]*|'') continue ;;
+  esac
+  [ "${#name}" -eq 16 ] || continue
+  mtime=$(stat -c %Y -- "$dir" 2>/dev/null) || continue
+  printf '%s %s\n' "$mtime" "$name" >> "$tmp"
+done
+[ -f "$tmp" ] || exit 0
+count=0
+sort -rn "$tmp" | while read -r mtime name; do
+  count=$((count + 1))
+  [ "$name" = "$current" ] && continue
+  dir=$root/$name
+  if [ ! -f "$dir/exit.code" ] && [ $((now - mtime)) -lt "$timeout" ]; then continue; fi
+  [ "$count" -le "$keep" ] && continue
+  rm -rf -- "$dir"
+done
+`
+
 func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
 // taskFollowScript keeps the log follower tied to both the task and its
@@ -323,13 +352,13 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 		if spec.Task.Output == "adapter" {
 			// Stream opencode's JSON events through the projector so the
 			// live log shows readable text as it arrives (not after the
-			// CLI exits), keep the raw events private, and keep the CLI's
-			// exit code (a pipeline would report the projector's).
+			// CLI exits), and preserve the CLI's exit code (a pipeline
+			// would report the projector's).
 			adapter, ok := adapterFor(spec.Adapter).(taskOutputAdapter)
 			if !ok {
 				return "", fmt.Errorf("agent definition %q requests adapter task output without a task output adapter", agent)
 			}
-			b.WriteString("{ timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + taskCommandShell(cli) + " 2>&1; echo $? > \"$TASK_DIR/cli.rc\"; } | tee \"$TASK_DIR/events.jsonl\" | " + adapter.TaskOutputCommand("\"$TASK_DIR/session.id\"") + "\n")
+			b.WriteString("{ timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + taskCommandShell(cli) + " 2>&1; echo $? > \"$TASK_DIR/cli.rc\"; } | " + adapter.TaskOutputCommand("\"$TASK_DIR/session.id\"") + "\n")
 			b.WriteString("rc=$(cat \"$TASK_DIR/cli.rc\" 2>/dev/null); finish \"${rc:-1}\"\n")
 			return b.String(), nil
 		}
@@ -633,6 +662,9 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 	private := taskPrivateDir(req.ID)
 	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", "mkdir -p -- \"$1\"", "sh", private}, nil); err != nil {
 		return TaskRecord{}, err
+	}
+	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", taskPruneScript, "sh", "/workspace/.agenthive/tasks", req.ID, fmt.Sprint(maxTaskHistory), fmt.Sprint(req.Request.TimeoutSeconds)}, nil); err != nil {
+		log.Printf("prune old task folders for %s: %v", instanceID, err)
 	}
 	runnerRequest := req.Request
 	if p.agentSettings != nil {
