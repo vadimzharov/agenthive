@@ -328,10 +328,10 @@ func (p *Provisioner) SetSavedConfigStore(s *SavedConfigStore) {
 
 func resolveCreateStorageSizes(req CreateRequest, defaults StorageDefaults, cfg ProvisionerConfig) StorageDefaults {
 	return StorageDefaults{
-		StorageConfigSize:        firstNonEmpty(req.StorageConfigSize, defaults.StorageConfigSize, cfg.DefaultStorageConfigSize),
-		StorageDataSize:          firstNonEmpty(req.StorageDataSize, defaults.StorageDataSize, cfg.DefaultStorageDataSize),
-		StorageWorkspaceSize:     firstNonEmpty(req.StorageWorkspaceSize, defaults.StorageWorkspaceSize, cfg.DefaultStorageWorkspaceSize),
-		TemporaryWorkspaceSize:   firstNonEmpty(defaults.TemporaryWorkspaceSize, cfg.DefaultTemporaryWorkspaceSize),
+		StorageConfigSize:      firstNonEmpty(req.StorageConfigSize, defaults.StorageConfigSize, cfg.DefaultStorageConfigSize),
+		StorageDataSize:        firstNonEmpty(req.StorageDataSize, defaults.StorageDataSize, cfg.DefaultStorageDataSize),
+		StorageWorkspaceSize:   firstNonEmpty(req.StorageWorkspaceSize, defaults.StorageWorkspaceSize, cfg.DefaultStorageWorkspaceSize),
+		TemporaryWorkspaceSize: firstNonEmpty(defaults.TemporaryWorkspaceSize, cfg.DefaultTemporaryWorkspaceSize),
 	}
 }
 

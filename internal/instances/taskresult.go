@@ -308,16 +308,25 @@ func taskWorkloadMessage(ctx context.Context, client kubernetes.Interface, spec 
 	if err != nil {
 		return ""
 	}
+	// Eviction is recorded on the pod, not on its containers: the kubelet
+	// sets status.reason "Evicted" and a message such as `Usage of EmptyDir
+	// volume "workspace" exceeds the limit "10Gi".` (an emptyDir over its
+	// sizeLimit) or `Pod ephemeral local storage usage exceeds the total
+	// limit of containers 10Gi.`.
+	if pod.Status.Reason == "Evicted" {
+		if spec.WorkspaceVolume == "ephemeral" && (strings.Contains(pod.Status.Message, `"workspace"`) || strings.Contains(pod.Status.Message, "ephemeral local storage")) {
+			return fmt.Sprintf("temporary workspace exceeded its %s limit: the task pod was evicted", spec.StorageWorkspaceSize)
+		}
+		if msg := strings.TrimSpace(pod.Status.Message); msg != "" {
+			return "task pod was evicted: " + msg
+		}
+		return "task pod was evicted"
+	}
 	for _, cs := range pod.Status.ContainerStatuses {
 		if cs.Name != "agent" || cs.State.Terminated == nil {
 			continue
 		}
 		term := cs.State.Terminated
-		// Eviction: the pod was removed because the node ran out of ephemeral
-		// storage (the emptyDir sizeLimit was exceeded).
-		if term.Reason == "Evicted" {
-			return fmt.Sprintf("workspace exceeded its %s limit (temporary workspace)", spec.StorageWorkspaceSize)
-		}
 		// OOM kill.
 		if term.Reason == "OOMKilled" {
 			return "task agent was OOM-killed"
