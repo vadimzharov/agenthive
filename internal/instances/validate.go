@@ -140,3 +140,31 @@ func validateMemoryRequestLimit(request, limit string) error {
 	}
 	return nil
 }
+
+// ValidateWorkspaceVolume checks that workspaceVolume is one of the allowed
+// values. Empty string ("") is the default (persistent) and accepted.
+func ValidateWorkspaceVolume(workspaceVolume string) error {
+	switch workspaceVolume {
+	case "", "persistent", "ephemeral":
+		return nil
+	}
+	return fmt.Errorf("workspaceVolume must be \"persistent\" or \"ephemeral\", got %q", workspaceVolume)
+}
+
+// ValidateWorkspaceVolumeTaskMode rejects workspaceVolume != "" when mode
+// is not "task".
+func ValidateWorkspaceVolumeTaskMode(workspaceVolume, mode string) error {
+	if workspaceVolume != "" && firstNonEmpty(mode, "persistent") != "task" {
+		return fmt.Errorf("workspaceVolume is only supported for mode \"task\"")
+	}
+	return nil
+}
+
+// ValidateWorkspaceVolumeRetain rejects ephemeral workspace with retain
+// volume policy.
+func ValidateWorkspaceVolumeRetain(workspaceVolume, volumeRetentionPolicy string) error {
+	if workspaceVolume == "ephemeral" && volumeRetentionPolicy == "retain" {
+		return fmt.Errorf("volumeRetentionPolicy \"retain\" is not supported with workspaceVolume \"ephemeral\" — ephemeral workspaces are not retained after the task finishes")
+	}
+	return nil
+}
