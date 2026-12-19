@@ -75,10 +75,12 @@ captured output, without terminal color codes. **View output** in the Agents
 table opens this tab.
 
 For Claude Code, the log shows its response as it arrives, a short line for
-each action it takes, and the first line of any error. It leaves out tool
-results and internal reasoning, then shows the final answer at the end.
-Other agents keep their existing log format. OpenCode task-mode output
-remains plain text.
+each action it takes, and the first line of any error. It also includes the
+start of the agent's reasoning, clipped to 300 characters per block, and
+shows Claude's short description for a tool call when available. Reasoning
+can repeat values the agent saw, so treat the live log as sensitive. The log
+leaves out tool results and shows the final answer at the end. Other agents
+keep their existing log format. OpenCode task-mode output remains plain text.
 
 The log fills the rest of the tab. The task's instructions appear above it,
 collapsed to two lines; **Show more** expands long instructions to a
