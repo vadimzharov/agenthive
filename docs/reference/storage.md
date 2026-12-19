@@ -28,8 +28,8 @@ Task-mode agents also keep each task's files on the workspace PVC under
 output (`out.log`), optional handoff (`handoff.md`) and session identifier
 (`session.id`). The newest 20 task folders are retained; when a new task starts,
 older folders are removed. A task without `exit.code` is protected while its
-folder is younger than that task's timeout. Existing `events.jsonl` files in
-retained folders are left in place until those folders are removed.
+folder is younger than that task's timeout. Legacy raw event files in retained folders are left in place until those
+folders are removed.
 
 ## Control-plane namespace
 
