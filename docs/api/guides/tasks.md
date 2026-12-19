@@ -88,9 +88,10 @@ completion or controller observation. Captured output is limited to the last
 the captured `taskOutput` field, so treat even that response as sensitive.
 `GET /api/instances/{id}/logs` returns a plain-text log snapshot from the task
 pod (and is distinct from the captured `taskOutput` field on the instance);
-`?follow=true` streams Server-Sent Events. Both are sensitive reads. Check
-HTTP status before inspecting a response; a missing/inaccessible instance is
-reported as `404`.
+`?follow=true` streams Server-Sent Events. `?tailLines=N` (default 1000,
+maximum 10000) limits the snapshot to the last N lines. Both are sensitive
+reads. Check HTTP status before inspecting a response; a missing/inaccessible
+instance is reported as `404`.
 
 For Claude Code task-mode agents, the log projects assistant text as it
 arrives, one short line per tool call, and the first line of tool errors. It
@@ -296,7 +297,12 @@ jq '{id,continuedFrom,sessionId,workdir}' "$tmp"
 After it finishes, `GET /api/instances/{id}/tasks/{taskId}/output` returns
 plain text capped at the last 64 KiB (`409` while queued/running, `404` if
 missing). `GET .../logs` returns a bounded snapshot, including the current
-tail while running; add `?follow=true` to stream only while `Running`. A follow stream sends the rest of the log and ends when the task finishes, so a client can treat the end of the stream as the end of the task's output.
+tail while running; add `?follow=true` to stream only while `Running`.
+`?tailLines=N` (1–10000) returns only the last N lines of the snapshot; it
+cannot be combined with `follow=true` (400). Invalid values (non-integer, 0,
+or negative) also return 400. A follow stream sends the rest of the log and
+ends when the task finishes, so a client can treat the end of the stream as
+the end of the task's output.
 
 For Claude Code tasks on a persistent agent, the live log shows assistant
 text as it arrives, one short line per tool call, and the first line of tool

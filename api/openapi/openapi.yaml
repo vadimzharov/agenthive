@@ -3453,6 +3453,9 @@ paths:
         task is running, reads the current tail. Add `?follow=true` to
         stream live output (only while running; otherwise 409). The stream
         ends after the rest of the log once the task finishes.
+        `?tailLines=N` (1–10000) returns only the last N lines of the
+        snapshot; it cannot be combined with `follow=true` (400). Invalid
+        values (non-integer, 0, or negative) return 400.
         This is a sensitive read. A read-only key cannot call this route.
       tags: [Tasks]
       security:
@@ -3476,6 +3479,15 @@ paths:
           schema:
             type: boolean
           description: Stream live output while task is running.
+        - name: tailLines
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+          description: >
+            Return only the last N lines of the snapshot. Cannot be used
+            with follow=true. Invalid values return 400.
       responses:
         "200":
           description: Task log output (plain text or live stream).
@@ -3483,6 +3495,8 @@ paths:
             text/plain:
               schema:
                 type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
