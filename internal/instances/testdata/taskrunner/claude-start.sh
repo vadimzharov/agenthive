@@ -24,6 +24,11 @@ function clipped(s) {
   s = String(s || \"\").replace(/\\s+/g, \" \").trim();
   return s.length > 120 ? s.slice(0, 117) + \"...\" : s;
 }
+function clippedThinking(s) {
+  s = String(s || \"\").replace(/\\s+/g, \" \").trim();
+  const chars = Array.from(s);
+  return chars.length > 300 ? chars.slice(0, 300).join(\"\") + \"...\" : s;
+}
 function textOf(value) {
   if (typeof value === \"string\") return value;
   if (Array.isArray(value)) return value.map(x => typeof x === \"string\" ? x : x.text || \"\").join(\"\\n\");
@@ -42,10 +47,15 @@ rl.on(\"line\", raw => {
       if (block.type === \"text\") {
         emit(block.text || \"\");
         lastAssistant = String(block.text || \"\").trim();
+      } else if (block.type === \"thinking\") {
+        const thought = clippedThinking(block.thinking);
+        if (thought) emit(\"Thinking: \" + thought);
       } else if (block.type === \"tool_use\") {
         const input = block.input || {};
-        const detail = input.command || input.file_path || input.path || input.description || \"\";
-        emit(\"> \" + (block.name || \"Tool\") + (detail ? \": \" + clipped(detail) : \"\"));
+        const name = block.name || \"Tool\";
+        const path = /^(Edit|Read|Write)$/.test(name) ? (input.file_path || input.path) : \"\";
+        const detail = path ? clipped(path) : (clipped(input.description) || clipped(input.command));
+        emit(\"> \" + name + (detail ? \": \" + detail : \"\"));
       }
     }
   } else if (e.type === \"user\") {

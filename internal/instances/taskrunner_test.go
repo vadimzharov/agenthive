@@ -811,7 +811,20 @@ func TestClaudeProjectorUsesSanitizedStreamSample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("node projector: %v", err)
 	}
-	if got, want := string(out), "> Bash: printf tool-sample\nDone.\n"; got != want {
+	longThought := "😀 Long reasoning line starts here. This continues across multiple lines and has enough repeated text to exceed the three hundred character limit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. More material after cutoff."
+	longThought = strings.Join(strings.Fields(longThought), " ")
+	runes := []rune(longThought)
+	longThought = string(runes[:300]) + "..."
+	want := strings.Join([]string{
+		"Thinking: Short thought with multiple spaces.",
+		"Thinking: " + longThought,
+		"> Bash: Check which endpoints respond without auth",
+		"> Bash: printf tool-sample",
+		"> Bash: printf whitespace-fallback",
+		"> Read: /tmp/sample.txt",
+		"Done.",
+	}, "\n") + "\n"
+	if got := string(out); got != want {
 		t.Errorf("projected output = %q, want %q", got, want)
 	}
 	if got, err := os.ReadFile(sessionFile); err != nil || string(got) != "session-sample\n" {
