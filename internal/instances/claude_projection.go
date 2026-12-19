@@ -46,8 +46,10 @@ rl.on("line", raw => {
         if (thought) emit("Thinking: " + thought);
       } else if (block.type === "tool_use") {
         const input = block.input || {};
-        const detail = input.file_path || input.path || input.description || input.command || "";
-        emit("> " + (block.name || "Tool") + (detail ? ": " + clipped(detail) : ""));
+        const name = block.name || "Tool";
+        const path = /^(Edit|Read|Write)$/.test(name) ? (input.file_path || input.path) : "";
+        const detail = path || input.description || input.command || "";
+        emit("> " + name + (detail ? ": " + clipped(detail) : ""));
       }
     }
   } else if (e.type === "user") {
