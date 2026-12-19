@@ -115,8 +115,8 @@ It stores the workspace in a temporary directory on the node (a Kubernetes
 `emptyDir` with a `sizeLimit`), rather than provisioning a PVC. This is
 faster to start, uses no storage quota, and is deleted when the task ends.
 
-**Size.** The workspace size is set by the **Workspace PVC size** field in the
-create dialog. When left empty, a temporary workspace uses the fleet's
+**Size.** The workspace size is set by the **Temporary workspace size** field
+under **Advanced** in the create dialog. When left empty, a temporary workspace uses the fleet's
 **Temporary workspace size** default (set in **Settings → Default PVC
 sizes**), not the 40Gi persistent workspace default. The per-agent
 `storageWorkspaceSize` field sets the size regardless of workspace type.
@@ -133,7 +133,8 @@ usable workspace space is a bit less than the configured size.
   was deleted.
 - **Volume retention** can't be used (the API rejects the combination).
 - A **re-run** clones fresh rather than reusing the previous workspace.
-- Node disk pressure can cause eviction if the workspace fills up.
+- The workspace uses the node's own disk: the pod requests its full size
+  when it's scheduled, so a node without that much free disk can't run it.
 
 **Webhook-triggered tasks** use a temporary workspace by default. A webhook
 target's template can override this by choosing **Keep workspace** (persistent).

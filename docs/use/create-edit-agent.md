@@ -339,7 +339,8 @@ agent's pod is removed.
 | **Data** | Agent data and state, including uploads | Persistent | Temporary |
 | **Workspace** | Cloned repositories and working files | Persistent | Persistent by default, or temporary (see below) |
 
-**Temporary workspace** (task agents only): in the create dialog, choose
+**Temporary workspace** (task agents only): under **Advanced** in the
+create dialog's first step, choose
 **Temporary workspace** instead of **Keep workspace** to store the workspace
 in a temporary directory on the node. It's faster to start, uses no storage
 quota, and is deleted when the task ends. You lose the Workspace tab after
