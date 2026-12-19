@@ -77,6 +77,38 @@ func TestTaskFollowScriptDrainsGrowingLogExactlyOnce(t *testing.T) {
 	}
 }
 
+// A line the writer has only half flushed must not be printed early and then
+// skipped; a final line without a newline is still sent once the task ends.
+func TestTaskFollowScriptWaitsForCompleteLines(t *testing.T) {
+	dir := t.TempDir()
+	marker := "00112233445566aa"
+	logPath := filepath.Join(dir, "out.log")
+	if err := os.WriteFile(logPath, []byte("first\nsec"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", taskFollowScriptAt(dir, marker), "follow-"+marker)
+	var output bytes.Buffer
+	cmd.Stdout = &output
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	time.Sleep(1500 * time.Millisecond)
+	if err := os.WriteFile(logPath, []byte("first\nsecond\nthi"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "exit.code"), []byte("0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wrapper failed: %v", err)
+	}
+	if got, want := output.String(), "first\nsecond\nthi\n"; got != want {
+		t.Fatalf("follow output = %q, want %q", got, want)
+	}
+}
+
 func TestTaskFollowCleanupKillsOnlyMarkedProcess(t *testing.T) {
 	dir := t.TempDir()
 	marker := "0123456789abcdef"
@@ -122,7 +154,7 @@ func TestTaskFollowCancellationKillsRecordedChildren(t *testing.T) {
 		data, err := os.ReadFile(pidPath)
 		if err == nil {
 			fields := strings.Fields(string(data))
-			if len(fields) >= 3 {
+			if len(fields) >= 2 {
 				for _, field := range fields {
 					pid, parseErr := strconv.Atoi(field)
 					if parseErr == nil {
@@ -134,7 +166,7 @@ func TestTaskFollowCancellationKillsRecordedChildren(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(pids) < 3 {
+	if len(pids) < 2 {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		t.Fatalf("follower did not record its child PIDs: %v", pids)

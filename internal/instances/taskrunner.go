@@ -62,15 +62,37 @@ func taskFollowScript(taskID, marker string) string {
 }
 
 func taskFollowScriptAt(taskDir, marker string) string {
-	dir := shellQuote(taskDir)
-	markerQ := shellQuote(marker)
-	return "d=" + dir + "; marker=" + markerQ + "; pidfile=\"$d/follow.$marker.pid\"; log=\"$d/out.log\"; " +
-		"printf '%s\\n' \"$$\" > \"$pidfile\"; trap 'rm -f \"$pidfile\" \"$d/follow.$marker.count\"' EXIT; trap 'exit 0' HUP INT TERM; next=1; " +
-		"while :; do awk -v marker=\"$marker\" 'END { print NR+0 }' \"$log\" > \"$d/follow.$marker.count\" & child=$!; printf '%s\\n' \"$child\" >> \"$pidfile\"; wait \"$child\"; read end < \"$d/follow.$marker.count\"; " +
-		"if [ \"$end\" -ge \"$next\" ]; then awk -v marker=\"$marker\" -v first=\"$next\" -v last=\"$end\" 'NR >= first && NR <= last { print }' \"$log\" & child=$!; printf '%s\\n' \"$child\" >> \"$pidfile\"; wait \"$child\"; next=$((end+1)); fi; " +
-		"if [ -f \"$d/exit.code\" ]; then awk -v marker=\"$marker\" 'END { print NR+0 }' \"$log\" > \"$d/follow.$marker.count\" & child=$!; printf '%s\\n' \"$child\" >> \"$pidfile\"; wait \"$child\"; read end < \"$d/follow.$marker.count\"; [ \"$next\" -gt \"$end\" ] && exit 0; fi; " +
-		"sh -c 'trap \"kill $child 2>/dev/null; exit 0\" HUP INT TERM; sleep 1 & child=$!; wait \"$child\"' " + markerQ + " & child=$!; printf '%s\\n' \"$child\" >> \"$pidfile\"; wait \"$child\"; done"
+	return "d=" + shellQuote(taskDir) + "; marker=" + shellQuote(marker) + "\n" + taskFollowScriptBody
 }
+
+// taskFollowScriptBody streams out.log from the first line. While the task
+// runs it prints only complete lines (wc -l counts newlines), so a line the
+// writer has only half flushed is never printed early and then skipped.
+// Once exit.code exists, checked before reading so every write that came
+// before it is included, it prints the rest, a final partial line too, and
+// exits. The PID file always holds just the wrapper and its current child;
+// every process it starts carries the marker in its command line, which is
+// what taskFollowCleanupScript checks before killing.
+const taskFollowScriptBody = `pidfile="$d/follow.$marker.pid"; log="$d/out.log"
+printf '%s\n' "$$" > "$pidfile"
+trap 'rm -f "$pidfile"' EXIT
+trap 'exit 0' HUP INT TERM
+run() { "$@" & child=$!; printf '%s\n%s\n' "$$" "$child" > "$pidfile"; wait "$child"; }
+next=1
+while :; do
+  if [ -f "$d/exit.code" ]; then
+    run awk -v marker="$marker" -v first="$next" 'NR >= first { print }' "$log"
+    exit 0
+  fi
+  end=$(wc -l < "$log" 2>/dev/null) || end=0
+  end=$((end + 0))
+  if [ "$end" -ge "$next" ]; then
+    run awk -v marker="$marker" -v first="$next" -v last="$end" 'NR >= first && NR <= last { print }' "$log"
+    next=$((end + 1))
+  fi
+  run sh -c 'trap "kill \$c 2>/dev/null; exit 0" HUP INT TERM; sleep 1 & c=$!; wait "$c"' "$marker"
+done
+`
 
 func taskFollowCleanupScript() string {
 	return `file="$1"; marker="$2"; [ -f "$file" ] || exit 0; while read p; do case "$p" in ''|*[!0-9]*) continue;; esac; [ "$p" = "$$" ] && continue; cmd=$(tr '\000' ' ' < "/proc/$p/cmdline" 2>/dev/null); case "$cmd" in *"$marker"*) kill "$p" 2>/dev/null || :;; esac; done < "$file"; rm -f "$file"`
