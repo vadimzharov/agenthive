@@ -17,10 +17,10 @@ import (
 
 func TestTailLinesText(t *testing.T) {
 	tests := []struct {
-		name   string
-		text   string
-		n      int
-		want   string
+		name string
+		text string
+		n    int
+		want string
 	}{
 		{
 			name: "exact number of lines",
@@ -108,74 +108,74 @@ func TestTailLinesText(t *testing.T) {
 
 func TestParseTailLinesParam(t *testing.T) {
 	tests := []struct {
-		name         string
-		query        string
-		wantN        int
+		name           string
+		query          string
+		wantN          int
 		wantErrWritten bool
-		wantCode     int
+		wantCode       int
 	}{
 		{
-			name:         "absent",
-			query:        "",
-			wantN:        0,
+			name:           "absent",
+			query:          "",
+			wantN:          0,
 			wantErrWritten: false,
-			wantCode:     0,
+			wantCode:       0,
 		},
 		{
-			name:         "valid 20",
-			query:        "tailLines=20",
-			wantN:        20,
+			name:           "valid 20",
+			query:          "tailLines=20",
+			wantN:          20,
 			wantErrWritten: false,
-			wantCode:     0,
+			wantCode:       0,
 		},
 		{
-			name:         "valid 1",
-			query:        "tailLines=1",
-			wantN:        1,
+			name:           "valid 1",
+			query:          "tailLines=1",
+			wantN:          1,
 			wantErrWritten: false,
-			wantCode:     0,
+			wantCode:       0,
 		},
 		{
-			name:         "valid 10000",
-			query:        "tailLines=10000",
-			wantN:        10000,
+			name:           "valid 10000",
+			query:          "tailLines=10000",
+			wantN:          10000,
 			wantErrWritten: false,
-			wantCode:     0,
+			wantCode:       0,
 		},
 		{
-			name:         "clamped to 10000",
-			query:        "tailLines=50000",
-			wantN:        10000,
+			name:           "clamped to 10000",
+			query:          "tailLines=50000",
+			wantN:          10000,
 			wantErrWritten: false,
-			wantCode:     0,
+			wantCode:       0,
 		},
 		{
-			name:         "zero returns 400",
-			query:        "tailLines=0",
-			wantN:        0,
+			name:           "zero returns 400",
+			query:          "tailLines=0",
+			wantN:          0,
 			wantErrWritten: true,
-			wantCode:     http.StatusBadRequest,
+			wantCode:       http.StatusBadRequest,
 		},
 		{
-			name:         "negative returns 400",
-			query:        "tailLines=-5",
-			wantN:        0,
+			name:           "negative returns 400",
+			query:          "tailLines=-5",
+			wantN:          0,
 			wantErrWritten: true,
-			wantCode:     http.StatusBadRequest,
+			wantCode:       http.StatusBadRequest,
 		},
 		{
-			name:         "non-integer returns 400",
-			query:        "tailLines=abc",
-			wantN:        0,
+			name:           "non-integer returns 400",
+			query:          "tailLines=abc",
+			wantN:          0,
 			wantErrWritten: true,
-			wantCode:     http.StatusBadRequest,
+			wantCode:       http.StatusBadRequest,
 		},
 		{
-			name:         "float returns 400",
-			query:        "tailLines=3.5",
-			wantN:        0,
+			name:           "float returns 400",
+			query:          "tailLines=3.5",
+			wantN:          0,
 			wantErrWritten: true,
-			wantCode:     http.StatusBadRequest,
+			wantCode:       http.StatusBadRequest,
 		},
 	}
 
