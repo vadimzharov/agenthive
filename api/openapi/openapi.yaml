@@ -3451,7 +3451,8 @@ paths:
       description: >
         Returns a bounded plain-text snapshot of task output. While the
         task is running, reads the current tail. Add `?follow=true` to
-        stream live output (only while running; otherwise 409).
+        stream live output (only while running; otherwise 409). The stream
+        ends after the rest of the log once the task finishes.
         This is a sensitive read. A read-only key cannot call this route.
       tags: [Tasks]
       security:
