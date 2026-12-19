@@ -65,7 +65,7 @@ func taskFollowScriptAt(taskDir, marker string) string {
 	dir := shellQuote(taskDir)
 	markerQ := shellQuote(marker)
 	return "d=" + dir + "; marker=" + markerQ + "; pidfile=\"$d/follow.$marker.pid\"; log=\"$d/out.log\"; " +
-		"printf '%s\\n' \"$$\" > \"$pidfile\"; trap 'rm -f \"$pidfile\"' EXIT HUP INT TERM; next=1; " +
+		"printf '%s\\n' \"$$\" > \"$pidfile\"; trap 'rm -f \"$pidfile\"' EXIT; trap 'exit 0' HUP INT TERM; next=1; " +
 		"while :; do end=$(wc -l < \"$log\" 2>/dev/null || echo 0); " +
 		"if [ \"$end\" -ge \"$next\" ]; then tail -n +\"$next\" \"$log\" | head -n $((end-next+1)); next=$((end+1)); fi; " +
 		"[ -f \"$d/exit.code\" ] && [ \"$next\" -gt \"$(wc -l < \"$log\" 2>/dev/null || echo 0)\" ] && exit 0; sleep 1; done"
