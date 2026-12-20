@@ -82,13 +82,13 @@ spec:
 
       ```sh
       telegram_send() {
-        method=$1; shift
+        method=${1}; shift
         # The URL contains the token. Feed it to curl via stdin, never argv.
         printf 'url = "https://api.telegram.org/bot%s/%s"\n' "$TELEGRAM_BOT_TOKEN" "$method" |
           curl -K - --silent --show-error "$@"
       }
       telegram_result() {
-        response=$1
+        response=${1}
         ok=$(printf '%s' "$response" | sed -n 's/.*"ok":\(true\|false\).*/\1/p')
         description=$(printf '%s' "$response" | sed -n 's/.*"description":"\([^"]*\)".*/\1/p')
         retry_after=$(printf '%s' "$response" | sed -n 's/.*"retry_after":\([0-9][0-9]*\).*/\1/p')
@@ -98,22 +98,22 @@ spec:
         [ "$ok" = true ]
       }
       telegram_message() {
-        response=$(telegram_send sendMessage --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$1") || return
+        response=$(telegram_send sendMessage --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=${1}") || return
         telegram_result "$response"
       }
       telegram_photo() {
         if [ "$#" -gt 1 ]; then
-          response=$(telegram_send sendPhoto --form-string "chat_id=$TELEGRAM_CHAT_ID" --form-string "caption=$2" -F "photo=@$1") || return
+          response=$(telegram_send sendPhoto --form-string "chat_id=$TELEGRAM_CHAT_ID" --form-string "caption=${2}" -F "photo=@${1}") || return
         else
-          response=$(telegram_send sendPhoto --form-string "chat_id=$TELEGRAM_CHAT_ID" -F "photo=@$1") || return
+          response=$(telegram_send sendPhoto --form-string "chat_id=$TELEGRAM_CHAT_ID" -F "photo=@${1}") || return
         fi
         telegram_result "$response"
       }
       telegram_document() {
         if [ "$#" -gt 1 ]; then
-          response=$(telegram_send sendDocument --form-string "chat_id=$TELEGRAM_CHAT_ID" --form-string "caption=$2" -F "document=@$1") || return
+          response=$(telegram_send sendDocument --form-string "chat_id=$TELEGRAM_CHAT_ID" --form-string "caption=${2}" -F "document=@${1}") || return
         else
-          response=$(telegram_send sendDocument --form-string "chat_id=$TELEGRAM_CHAT_ID" -F "document=@$1") || return
+          response=$(telegram_send sendDocument --form-string "chat_id=$TELEGRAM_CHAT_ID" -F "document=@${1}") || return
         fi
         telegram_result "$response"
       }
