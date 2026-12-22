@@ -74,6 +74,7 @@ nav:
       - Egress preset: reference/egress-preset.md
       - Agent environment variables: reference/agent-environment.md
       - Chart values: reference/chart-values.md
+      - CLI: reference/cli.md
       - Troubleshooting: reference/troubleshooting.md
       - Glossary: reference/glossary.md
   - API:
