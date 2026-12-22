@@ -16,7 +16,7 @@ conditional appear only when the feature is enabled.
 | `AGENTHIVE_AGENT_TYPE` | The agent definition ID, including custom definition IDs. | Persistent and task agents. |
 | `AGENTHIVE_UPLOADS_DIR` | Directory where uploaded files are stored for the selected agent type. | Persistent agents. |
 | `AGENTHIVE_URL` | AgentHive URL used by integrations. | When AgentHive access is enabled. |
-| `AGENTHIVE_API_KEY` | API key for the current agent. | When AgentHive access is enabled. |
+| `AGENTHIVE_API_KEY` | API key for the current agent. **Deprecated:** this variable will be removed in the next release. The key is available as a file at `/etc/agenthive/access/api-key`, which `ah` reads automatically. | When AgentHive access is enabled. |
 | `AGENTHIVE_INSTANCE_ID` | Stable ID for the current agent, used with AgentHive access. | When AgentHive access is enabled. |
 | `AGENTHIVE_DOCS_URL` | URL of the documentation site served by this AgentHive instance. | When the AgentHive docs capability is enabled. |
 | `AGENTHIVE_CA_FILE` | Path to AgentHive's CA certificate for HTTPS clients. During a [CA rotation](../reference/security.md#in-cluster-https) the file holds both the old and new CA and is updated in place. A client that reads the file only once at startup will fail when the new serving certificate is switched in; restart it or have it reload the file for each connection. | When the internal CA is enabled. |
@@ -35,7 +35,7 @@ releases.
 
 | Variable | Purpose |
 |---|---|
-| `HOME`, `PATH`, `TZ` | Set the agent's home directory, executable search path and time zone. |
+| `HOME`, `PATH`, `TZ` | Set the agent's home directory, executable search path and time zone. `PATH` includes `/opt/agenthive/cli` so the `ah` CLI is available without a full path. |
 | `AGENT_WORKDIR` | Names the agent's working directory. |
 | `AGENTHIVE_PATH` | Contains the agent's configured `PATH`, which `/etc/profile.d/agenthive-path.sh` restores for login shells. |
 | `AGENTHIVE_BUILDKIT_ENABLED` | Tells task agents whether BuildKit is enabled; used while waiting for task dependencies. |
