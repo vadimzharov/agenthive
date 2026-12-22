@@ -478,6 +478,11 @@ paths:
       x-agenthive-access-level: public
       x-agenthive-read-only-api-key-allowed: false
       summary: Download the ah CLI
+      description: >
+        Serves the `ah` command-line client built with this AgentHive version,
+        for local use with a personal API key. Public: no sign-in needed, the
+        binaries are builds of this repository. Download it with `curl`; check
+        it against `/downloads/ah/SHA256SUMS`.
       tags: [Health]
       security: []
       parameters:
@@ -494,10 +499,14 @@ paths:
       x-agenthive-access-level: public
       x-agenthive-read-only-api-key-allowed: false
       summary: Download CLI checksums
+      description: >
+        SHA-256 checksums of the three `ah` builds, in `sha256sum` format
+        (`<hex>  ah-<os>-<arch>`, one line each). Public.
       tags: [Health]
       security: []
       responses:
         "200": {description: SHA-256 checksums, content: {text/plain: {schema: {type: string}}}}
+        "404": {description: The image has no CLI builds (for example a local run from a checkout)}
 
   /api/auth/login:
     post:

@@ -57,6 +57,8 @@ type Server struct {
 	webDir                   string
 	docsDir                  string
 	cliDir                   string
+	cliSumsMu                sync.Mutex
+	cliSums                  string
 	docsDirWarn              sync.Once
 	mux                      *http.ServeMux
 	webhookMux               *http.ServeMux

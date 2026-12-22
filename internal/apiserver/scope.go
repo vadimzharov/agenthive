@@ -11,7 +11,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 	}
 	for _, pattern := range []string{
 		"GET /healthz", "GET /readyz", "GET /api/version", "GET /api/auth/config", "GET /api/auth/oidc/login", "GET /api/auth/oidc/callback", "GET /api/openapi.json", "GET /api/metrics/status", "GET /api/metrics/summary",
-		"GET /docs", "GET /docs/{path...}", "GET /{path...}", "GET /api/auth/me",
+		"GET /docs", "GET /docs/{path...}", "GET /downloads/ah/{platform}", "GET /downloads/ah/SHA256SUMS", "GET /{path...}", "GET /api/auth/me",
 		"GET /api/instances", "POST /api/instances", "POST /api/instances/check",
 		"GET /api/instances/{id}", "GET /api/instances/{id}/metrics", "GET /api/instances/{id}/network", "DELETE /api/instances/{id}", "POST /api/instances/{id}/rerun",
 		"GET /api/instances/{id}/handoff", "GET /api/instances/{id}/handoffs",
@@ -45,6 +45,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/other/":                                  false,
 	"GET /docs":                                        true,
 	"GET /docs/{path...}":                              true,
+	"GET /downloads/ah/{platform}":                     false,
+	"GET /downloads/ah/SHA256SUMS":                     false,
 	"GET /healthz":                                     false,
 	"GET /readyz":                                      false,
 	"GET /api/version":                                 false,

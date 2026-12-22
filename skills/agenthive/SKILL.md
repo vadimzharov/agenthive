@@ -39,11 +39,20 @@ ah() { m=${1} p=${2}; shift 2
 ```
 
 Replies are large: always pipe through `jq` and keep only the fields you need.
-
-## Install `ah`
-
-Download the binary matching your platform from `$AGENTHIVE_URL/downloads/ah/<os>-<arch>` (for example `linux-amd64` or `darwin-arm64`), make it executable with `chmod +x ah`, and put it on your `PATH`. Run `ah version` to check it matches the server.
 <!-- /shared:helper -->
+
+## Install the `ah` CLI
+
+AgentHive serves an `ah` build that matches it, for `linux-amd64`,
+`darwin-amd64` and `darwin-arm64`. Download it with `curl` (a browser
+download is quarantined on macOS), check it, and put it on your `PATH`:
+
+```sh
+curl -fsSL -o ah "$AGENTHIVE_URL/downloads/ah/darwin-arm64"   # your platform
+curl -fsSL "$AGENTHIVE_URL/downloads/ah/SHA256SUMS"            # compare with: shasum -a 256 ah
+chmod +x ah && mv ah ~/.local/bin/
+ah version
+```
 
 Check the connection:
 
