@@ -41,7 +41,7 @@ func TestKeyNeverLeaked(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{"subject": "user-1", "role": "admin"})
 		case "/api/instances/test-id":
 			json.NewEncoder(w).Encode(map[string]any{
-				"spec": map[string]any{"id": "test-id", "name": "test"},
+				"spec":  map[string]any{"id": "test-id", "name": "test"},
 				"phase": "Running",
 			})
 		case "/api/instances/check":
@@ -118,5 +118,3 @@ func TestKeyNotInErrorOutput(t *testing.T) {
 		t.Fatalf("key leaked in error output: %q", output)
 	}
 }
-
-

@@ -141,7 +141,7 @@ func TestTemplatesEmpty(t *testing.T) {
 func TestGet(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
-			"spec": map[string]any{"id": "abc", "name": "worker", "agentType": "opencode", "mode": "task"},
+			"spec":       map[string]any{"id": "abc", "name": "worker", "agentType": "opencode", "mode": "task"},
 			"phase":      "Succeeded",
 			"taskStatus": "Succeeded",
 			"childCount": 0,
@@ -379,11 +379,11 @@ func TestWaitConcurrency(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 
 		json.NewEncoder(w).Encode(map[string]any{
-			"phase":        "Succeeded",
-			"taskStatus":   "Succeeded",
-			"taskHandoff":  map[string]any{"state": "submitted"},
-			"spec":         map[string]any{"id": r.URL.Query().Get("id")},
-			"taskStartedAt":  time.Now().Add(-time.Minute),
+			"phase":           "Succeeded",
+			"taskStatus":      "Succeeded",
+			"taskHandoff":     map[string]any{"state": "submitted"},
+			"spec":            map[string]any{"id": r.URL.Query().Get("id")},
+			"taskStartedAt":   time.Now().Add(-time.Minute),
 			"taskCompletedAt": time.Now(),
 		})
 	}))
