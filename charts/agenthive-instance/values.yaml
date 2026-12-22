@@ -549,7 +549,7 @@ skills:
 
       | The agent needs to... | Attach |
       |---|---|
-      | run its LLM | `restoreConfigFromId`: a saved config of the same `agentType`, already signed in. **Or** `llmBaseUrl` + `llmModels` (from an LLM endpoint) + an env credential holding the API key. |
+      | run its LLM | `restoreConfigFromId`: a saved config of the same `agentType`, already signed in. **Or** `llmBaseUrl` + `llmModels`: the BaseURL and Models of an entry in `ah attachable llm-endpoints`, plus an env credential holding its API key (`llmGateway` is for templates only). |
       | clone and push over SSH | `sshCredentialId` + `repos: [{"url": "git@...", "ref": "main"}]` |
       | use `gh` / the GitHub API | an env credential whose keys include `GH_TOKEN` |
       | commit as a given identity | an env credential with `GIT_AUTHOR_*` / `GIT_COMMITTER_*` |
@@ -602,7 +602,7 @@ skills:
       ```sh
       jq -n --rawfile prompt prompt.md '{
         name: "worker-issue-12", agentType: "codex", mode: "task",
-        restoreConfigFromId: "<saved config id>",
+        restoreConfigFromId: "<saved config id>",   # or llmBaseUrl: "<BaseURL>", llmModels: ["<model>"]
         sshCredentialId: "<id>", envCredentialIds: ["<GH_TOKEN credential id>"],
         repos: [{url: "git@github.com:org/repo.git", ref: "main"}],
         capabilities: {toolbox: {}, "k8s-sandbox": {}},
