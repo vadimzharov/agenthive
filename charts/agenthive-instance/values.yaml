@@ -664,8 +664,9 @@ skills:
       ## Persistent agents: several rounds on one workspace
 
       For work that comes back (implement, then fix review findings), create the
-      agent with `mode: "persistent"` and no `taskInstructions`, then run tasks on
-      it; it keeps its clone and CLI session between tasks. `ah task` returns 409
+      agent as in step 2 but with `mode: "persistent"` and without `taskInstructions`
+      and `taskHandoff`, then run tasks on it (`instructions` and `handoff` go in
+      each task, not in the agent); it keeps its clone and CLI session between tasks. `ah task` returns 409
       until `ah get $ID` shows phase `Running` (a few minutes after create).
 
       ```sh
