@@ -131,8 +131,8 @@ func TestTemplatesEmpty(t *testing.T) {
 		w.Write([]byte("[]"))
 	})
 	out := captureStdout(func() { cmdTemplates(c, false) })
-	if out != "" {
-		t.Errorf("expected empty output: %q", out)
+	if !strings.Contains(out, "(none)") {
+		t.Errorf("expected (none) for empty templates: %q", out)
 	}
 }
 
@@ -408,6 +408,40 @@ func TestTasksList(t *testing.T) {
 	out := captureStdout(func() { cmdTasks(c, []string{"abc"}, false) })
 	if !strings.Contains(out, "t1") || !strings.Contains(out, "Succeeded") {
 		t.Errorf("output: %s", out)
+	}
+}
+
+func TestTasksEmpty(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/tasks") {
+			w.Write([]byte("[]"))
+			return
+		}
+		// GET /api/instances/abc returns persistent mode
+		json.NewEncoder(w).Encode(map[string]any{
+			"spec": map[string]any{"id": "abc", "mode": "persistent"},
+		})
+	})
+	out := captureStdout(func() { cmdTasks(c, []string{"abc"}, false) })
+	if !strings.Contains(out, "(none)") {
+		t.Errorf("expected (none): %q", out)
+	}
+}
+
+func TestTasksTaskModeAgent(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/tasks") {
+			w.Write([]byte("[]"))
+			return
+		}
+		// GET /api/instances/abc returns task mode
+		json.NewEncoder(w).Encode(map[string]any{
+			"spec": map[string]any{"id": "abc", "mode": "task"},
+		})
+	})
+	out := captureStdout(func() { cmdTasks(c, []string{"abc"}, false) })
+	if !strings.Contains(out, "task-mode agent") || !strings.Contains(out, "ah handoff") {
+		t.Errorf("expected task-mode message: %q", out)
 	}
 }
 

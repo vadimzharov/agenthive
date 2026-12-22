@@ -93,6 +93,27 @@ func cmdAttachable(c *apiClient, args []string, asJSON bool) int {
 	return 0
 }
 
+func kindLabel(kind string) string {
+	switch kind {
+	case "credentials":
+		return "Credentials"
+	case "repositories":
+		return "Repositories"
+	case "saved-configs":
+		return "Saved configs"
+	case "custom-skills":
+		return "Custom skills"
+	case "llm-endpoints":
+		return "LLM endpoints"
+	case "capabilities":
+		return "Capabilities"
+	case "toolbox-images":
+		return "Toolbox images"
+	default:
+		return kind
+	}
+}
+
 func attachablePath(kind string) string {
 	switch kind {
 	case "credentials":
@@ -121,6 +142,7 @@ func printAttachable(kind string, b []byte) {
 		return
 	}
 	if len(items) == 0 {
+		fmt.Printf("%s: (none)\n", kindLabel(kind))
 		return
 	}
 
@@ -280,6 +302,8 @@ func cmdTemplates(c *apiClient, asJSON bool) int {
 		return 0
 	}
 	if len(items) == 0 {
+		fmt.Println("ID  Name  BuiltIn  Description")
+		fmt.Println("(none)")
 		return 0
 	}
 	printTable([]string{"ID", "Name", "BuiltIn", "Description"}, templateRows(items))

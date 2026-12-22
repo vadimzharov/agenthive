@@ -78,7 +78,7 @@ func cmdTasks(c *apiClient, args []string, asJSON bool) int {
 		return 2
 	}
 	if id == "" {
-		return fail(fmt.Errorf("tasks requires an instance ID"), 2)
+		return fail(fmt.Errorf("tasks requires an instance ID; run 'ah tasks -h'"), 2)
 	}
 
 	b, status, err := c.do(http.MethodGet, "/api/instances/"+id+"/tasks", nil)
@@ -98,6 +98,19 @@ func cmdTasks(c *apiClient, args []string, asJSON bool) int {
 		return 0
 	}
 	if len(items) == 0 {
+		// Check if this is a task-mode agent
+		modeB, _, modeErr := c.do(http.MethodGet, "/api/instances/"+id, nil)
+		if modeErr == nil {
+			var m map[string]any
+			if json.Unmarshal(modeB, &m) == nil {
+				if mode, ok := nestedGet(m, "spec.mode").(string); ok && mode == "task" {
+					fmt.Printf("%s is a task-mode agent: it has no task rounds; use 'ah handoff %s'\n", id, id)
+					return 0
+				}
+			}
+		}
+		fmt.Println("ID  Status  Continuable")
+		fmt.Println("(none)")
 		return 0
 	}
 	printTable([]string{"ID", "Status", "Continuable"}, taskRows(items))
