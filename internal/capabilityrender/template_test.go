@@ -54,7 +54,7 @@ spec:
 			if tc.value != "" {
 				settings["volumeSize"] = tc.value
 			}
-			got, err := RenderAgentBlock(&capability, "agent-id", "hive-agent-id", "agent", "opencode", "persistent", "UTC", settings, nil, nil, nil, "agenthive")
+			got, err := RenderAgentBlock(&capability, "agent-id", "hive-agent-id", "agent", "opencode", "persistent", "UTC", settings, nil, nil, nil, "agenthive", "fast")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,6 +68,37 @@ spec:
 			if got := got.VolumeClaims[0].Annotations[GrowExistingAnnotation] == "true"; got != tc.grow {
 				t.Errorf("grow-existing annotation = %v, want %v", got, tc.grow)
 			}
+			if got := got.VolumeClaims[0].Spec.StorageClassName; got == nil || *got != "fast" {
+				t.Errorf("claim storage class = %v, want fast", got)
+			}
 		})
+	}
+}
+
+func TestCapabilityPersistentVolumeOmitsEmptyStorageClass(t *testing.T) {
+	var capability v1alpha1.AgentCapability
+	const definition = `apiVersion: agenthive.io/v1alpha1
+kind: AgentCapability
+metadata:
+  name: test
+spec:
+  agent:
+    volumes:
+      - name: data
+        persistent:
+          size: 1Gi
+`
+	if err := yaml.Unmarshal([]byte(definition), &capability); err != nil {
+		t.Fatal(err)
+	}
+	got, err := RenderAgentBlock(&capability, "id", "hive-id", "agent", "opencode", "persistent", "UTC", nil, nil, nil, nil, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.VolumeClaims) != 1 {
+		t.Fatalf("claims = %d, want 1", len(got.VolumeClaims))
+	}
+	if got.VolumeClaims[0].Spec.StorageClassName != nil {
+		t.Errorf("storageClassName = %q, want omitted", *got.VolumeClaims[0].Spec.StorageClassName)
 	}
 }

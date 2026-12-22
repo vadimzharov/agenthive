@@ -165,6 +165,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 			secretMap,
 			surfaceContexts,
 			capNS,
+			spec.StorageClassName,
 		)
 		if err != nil {
 			errors = append(errors, fmt.Sprintf("capability %s is invalid: render error: %v", id, err))

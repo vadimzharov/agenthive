@@ -2122,7 +2122,8 @@ One admin-set `storageClassName` (`AgentSettingsStore.GetStorageClassName`
 /`SetStorageClassName`, same `agent-settings` ConfigMap, a flat key
 rather than per-agent-type) applies to every PVC
 `charts/agenthive-instance` renders -- config/data/workspace,
-code-server-data, buildkitd-cache, registry-data -- across all agent
+code-server-data, buildkitd-cache, registry-data, and persistent PVCs
+declared by built-in or custom capabilities -- across all agent
 types. One class
 for all of them, not configurable per-volume or per-instance, by
 design, for now. The Settings panel's dropdown

@@ -93,6 +93,7 @@ func RenderAgentBlock(
 	secrets map[string]string,
 	surfaces map[string]SurfaceContext,
 	capabilityNamespace string,
+	storageClassName string,
 ) (*AdditionResult, error) {
 	if cap.Spec.Agent == nil {
 		return nil, nil
@@ -231,7 +232,8 @@ func RenderAgentBlock(
 					},
 				},
 				Spec: corev1.PersistentVolumeClaimSpec{
-					AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+					AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+					StorageClassName: optionalString(storageClassName),
 					Resources: corev1.VolumeResourceRequirements{
 						Requests: corev1.ResourceList{
 							corev1.ResourceStorage: qty,
@@ -325,6 +327,13 @@ func RenderAgentBlock(
 	result.PodSecurity = rendered.PodSecurity
 
 	return result, nil
+}
+
+func optionalString(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
 }
 
 // SurfaceContext holds the context for a surface (host, URL, password).
