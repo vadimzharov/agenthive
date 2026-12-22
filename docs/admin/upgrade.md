@@ -206,6 +206,15 @@ hide it on the **Templates** page.
 The AgentHive role gets access to `agenttemplates/status`. If you manage
 the chart's RBAC yourself, add it, or the templates aren't created.
 
+### AGENTHIVE_API_KEY deprecation
+
+The `AGENTHIVE_API_KEY` environment variable in agent pods is deprecated.
+The key is available as a file at `/etc/agenthive/access/api-key`, which
+the `ah` CLI reads automatically. `AGENTHIVE_API_KEY` will be removed in
+the next release. Agents that read this variable should migrate to reading
+the key file instead. Personal API keys used by local coding agents are
+unaffected — `AGENTHIVE_API_KEY` remains supported for local use.
+
 ### 3. After the upgrade
 
 - **Agent-tools image.** The chart's `instanceDefaults.toolsImage` only seeds
