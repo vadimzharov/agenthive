@@ -3,6 +3,7 @@ import { Plus, Pencil, MoreVertical, KeyRound, Trash2, ExternalLink } from "luci
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
+import { PageHeader } from "./ui/PageHeader";
 import { Badge } from "./ui/badge";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -108,23 +109,8 @@ export function WebhooksPage({ user, onNavigate }) {
   const emptyState = webhooks.length === 0;
 
   return (
-    <div className="max-w-5xl">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h2 className="text-xl font-semibold">Webhooks</h2>
-          <p className="text-muted-foreground text-sm mt-1">
-            Let other systems start work on your agents.{" "}
-            <a href={DOCS.webhooks} target="_blank" rel="noopener" className="text-accent hover:underline">
-              Documentation
-            </a>
-          </p>
-        </div>
-        {!isAdmin && (
-          <Button onClick={() => onNavigate({ type: "webhook-detail", id: "new" })}>
-            <Plus className="h-4 w-4" /> New webhook
-          </Button>
-        )}
-      </div>
+    <div>
+      <PageHeader title="Webhooks" subtitle={<>Let other systems start work on your agents. <a href={DOCS.webhooks} target="_blank" rel="noopener" className="text-accent hover:underline">Documentation</a></>} actions={!isAdmin && <Button onClick={() => onNavigate({ type: "webhook-detail", id: "new" })}><Plus className="h-4 w-4" /> New webhook</Button>} />
 
       {error && (
         <div className="mb-4 p-3 rounded-lg border border-red-900/50 bg-red-950/30 text-red-300 text-sm">{error}</div>
