@@ -6,7 +6,7 @@ LABEL org.opencontainers.image.licenses="MIT"
 
 COPY entrypoint.sh /usr/local/bin/code-server-entrypoint
 
-RUN apk add --no-cache bash ca-certificates libc6-compat libstdc++ nodejs npm tini \
+RUN apk add --no-cache bash ca-certificates git libc6-compat libstdc++ nodejs npm openssh-client tini \
     && apk add --no-cache --virtual .build-deps build-base krb5-dev nodejs-dev python3 \
     && CFLAGS="-fno-lto" CXXFLAGS="-fno-lto" LDFLAGS="-fno-lto" npm_config_nodedir=/usr \
        npm install --global "code-server@${CODE_SERVER_VERSION}" \
