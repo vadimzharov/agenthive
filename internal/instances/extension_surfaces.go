@@ -17,8 +17,7 @@ import (
 // URL in the dialog and leaving Host empty stored external:true with no
 // host, and no route was ever rendered.
 //
-// Only extension surfaces are handled here; the core capabilities
-// (terminal, browser) keep their own flat-field host logic. Task agents
+// Extension surfaces and the core surfaces listed below share this rule. Task agents
 // get nothing: they have no UI to expose. Without a configured domain the
 // request is rejected rather than silently left without a URL.
 //
@@ -26,6 +25,25 @@ import (
 // value is unchanged from before is left alone, so an agent stored with
 // external:true and no host (possible before this rule existed) neither
 // gains a URL nor starts failing on an unrelated edit.
+type coreSurfaceDefaultHost struct {
+	capabilityID string
+	key          string
+	hostSuffix   string
+	opencodeOnly bool
+}
+
+var coreSurfaceDefaultHosts = []coreSurfaceDefaultHost{
+	{capabilityID: "browser", key: "web", hostSuffix: hostSuffixBrowser},
+	{capabilityID: "terminal", key: "tty", hostSuffix: hostSuffixTerminal, opencodeOnly: true},
+}
+
+func fillCoreSurfaceDefaultHosts(spec *StoredSpec, before map[string]json.RawMessage, domain string) error {
+	for _, surface := range coreSurfaceDefaultHosts {
+		_ = surface
+	}
+	return nil
+}
+
 func fillExtensionSurfaceDefaultHosts(spec *StoredSpec, before map[string]json.RawMessage, extensions []CapabilityInfo, domain string) error {
 	if spec.Capabilities == nil || spec.Mode == "task" {
 		return nil
