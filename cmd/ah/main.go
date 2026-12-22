@@ -169,7 +169,8 @@ func run(args []string) int {
 		if id := os.Getenv("AGENTHIVE_INSTANCE_ID"); id != "" {
 			path = "/api/instances/" + id
 		} else {
-			return fail(errors.New("limits require AGENTHIVE_INSTANCE_ID"), 1)
+			fmt.Println("limits are available inside an AgentHive child (AGENTHIVE_INSTANCE_ID is unset)")
+			return 0
 		}
 	case "templates":
 		path = "/api/templates"
