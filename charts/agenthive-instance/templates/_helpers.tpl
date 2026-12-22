@@ -559,51 +559,64 @@ agent_terminal() {
 {{- end }}
 }
 # Task mode: run once with the instructions.
+#
+# The CLI runs in its own session (setsid) from a small script written to
+# $tdir, so its process group holds the CLI and everything it starts. The
+# handoff watcher (#1166, files/task-handoff-watcher.sh) ends that group when
+# a valid handoff exists and the CLI has printed nothing for
+# AGENTHIVE_TASK_IDLE_SECONDS (300), or the Job deadline is under 30s away.
+# The CLI's output goes through tee into $tdir/out.log, which the watcher
+# watches for growth; the container log itself is unchanged.
 agent_task() {
-    out_log="/tmp/.agenthive-task-out.log"
-    ended_by="/tmp/.agenthive-task-ended-by"
-    cli_done="/tmp/.agenthive-task-cli.done"
-    rm -f "$out_log" "$ended_by" "$cli_done"
-    # Deadline: start epoch (written by the task-start init container) + timeout.
+    tdir=/tmp/.agenthive-task
+    rm -rf "$tdir"
+    mkdir -p "$tdir"
     deadline=0
-    if [ -f /tmp/.agenthive-task-start/epoch ] && [ "${TASK_TIMEOUT_SECONDS:-}" != "" ] && [ "${TASK_TIMEOUT_SECONDS:-}" != "0" ]; then
-        start_epoch=$(cat /tmp/.agenthive-task-start/epoch)
-        deadline=$((start_epoch + TASK_TIMEOUT_SECONDS))
+    if [ -s /tmp/.agenthive-task-start/epoch ] && [ "${TASK_TIMEOUT_SECONDS:-0}" -gt 0 ] 2>/dev/null; then
+        deadline=$(( $(cat /tmp/.agenthive-task-start/epoch) + TASK_TIMEOUT_SECONDS ))
     fi
+    cat > "$tdir/cli.sh" <<'AGENTHIVE_TASK_CLI'
+printf '%s\n' "$$" > "$1/pgid"
+rc=0
 {{- if .Values.agent.task.outputProjector }}
-    status_file="/tmp/.agenthive-claude-task-$$.rc"
-    cli_pid_file="/tmp/.agenthive-claude-task-$$.pid"
-    rm -f "$status_file" "$cli_pid_file"
-    # CLI runs in its own session (setsid) so the watcher can SIGTERM the
-    # whole process group. Output is tee'd to out_log for the watcher to
-    # monitor, then piped through the projector for the container log.
-    setsid sh -c 'cli_rc=0; {{ .Values.agent.task.command }} {{ .Values.agent.task.outputArgs }} -- "$AGENT_TASK_INSTRUCTIONS" 2>&1 & cli_pid=$!; printf "%s\n" "$cli_pid" > "'"$cli_pid_file"'"; wait "$cli_pid" || cli_rc=$?; printf "%s\n" "$cli_rc" > "'"$status_file"'"; : > "'"$cli_done"'"; exit "$cli_rc"' 2>&1 | tee -a "$out_log" | node -e {{ .Values.agent.task.outputProjector }} &
+{{ .Values.agent.task.command }} {{ .Values.agent.task.outputArgs }} -- "$AGENT_TASK_INSTRUCTIONS" 2>&1 || rc=$?
 {{- else }}
-    setsid {{ .Values.agent.task.command }} -- "$AGENT_TASK_INSTRUCTIONS" 2>&1 | tee -a "$out_log" &
+{{ .Values.agent.task.command }} -- "$AGENT_TASK_INSTRUCTIONS" || rc=$?
+{{- end }}
+printf '%s\n' "$rc" > "$1/cli.rc"
+: > "$1/cli.done"
+exit "$rc"
+AGENTHIVE_TASK_CLI
+{{- if .Values.agent.task.outputProjector }}
+    setsid sh "$tdir/cli.sh" "$tdir" | tee -a "$tdir/out.log" | node -e {{ .Values.agent.task.outputProjector }} &
+{{- else }}
+    setsid sh "$tdir/cli.sh" "$tdir" 2>&1 | tee -a "$tdir/out.log" &
 {{- end }}
     child=$!
-    trap 'kill -TERM "$child" 2>/dev/null || true; if [ -f "${cli_pid_file:-}" ]; then kill -TERM "$(cat "$cli_pid_file")" 2>/dev/null || true; fi' TERM INT
-    # Start the handoff watcher next to the CLI.
-    sh -c "$(cat /etc/agent-entrypoint/task-handoff-watcher.sh)" watcher "$child" "$AGENTHIVE_HANDOFF_FILE" "$AGENTHIVE_HANDOFF_MAX_BYTES" "$out_log" 300 "$deadline" "$ended_by" 3 10 "$cli_done" &
+    i=0
+    while [ ! -s "$tdir/pgid" ] && [ "$i" -lt 100 ] && kill -0 "$child" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+    pgid=$(cat "$tdir/pgid" 2>/dev/null || :)
+    trap 'if [ -n "$pgid" ]; then kill -TERM -"$pgid" 2>/dev/null || true; fi; kill -TERM "$child" 2>/dev/null || true' TERM INT
+    watcher=""
+    if [ -n "$pgid" ]; then
+        sh /etc/agent-entrypoint/task-handoff-watcher.sh "$pgid" "${AGENTHIVE_HANDOFF_FILE:-}" "${AGENTHIVE_HANDOFF_MAX_BYTES:-8192}" "$tdir/out.log" "${AGENTHIVE_TASK_IDLE_SECONDS:-300}" "$deadline" "$tdir/ended-by" "${AGENTHIVE_TASK_WATCH_POLL_SECONDS:-3}" 10 "$tdir/cli.done" "$child" &
+        watcher=$!
+    fi
     rc=0
-    wait "$child" 2>/dev/null || rc=$?
+    wait "$child" || rc=$?
     trap - TERM INT
-    # If the watcher ended the run (valid handoff + idle), the ended-by
-    # marker is present. Read the CLI's real exit code from the status file.
-{{- if .Values.agent.task.outputProjector }}
-    rc=$(cat "$status_file" 2>/dev/null || printf '%s' "$rc")
-    rm -f "$status_file" "$cli_pid_file"
-{{- end }}
-    if [ -f "$ended_by" ]; then
-        ended_reason=$(cat "$ended_by")
-        if [ "$ended_reason" = "handoff" ]; then
-            nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-            printf 'AGENTHIVE-ENDED-BY handoff %s\n' "$nonce"
-            rc=0
-        fi
+    if [ -n "$watcher" ]; then wait "$watcher" 2>/dev/null || true; fi
+    # The CLI's own exit code, not tee's or the projector's. None: the group
+    # was killed (by the watcher or a TERM).
+    if [ -s "$tdir/cli.rc" ]; then rc=$(cat "$tdir/cli.rc"); elif [ "$rc" -eq 0 ]; then rc=143; fi
+    nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    if [ "$(cat "$tdir/ended-by" 2>/dev/null)" = handoff ]; then
+        # Read by the controller only when the handoff frame with the same
+        # nonce follows on the next line.
+        printf 'AGENTHIVE-ENDED-BY handoff %s\n' "$nonce"
+        rc=0
     fi
     if [ -f "${AGENTHIVE_HANDOFF_FILE:-}" ]; then
-        nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
         size=$(wc -c < "$AGENTHIVE_HANDOFF_FILE" | tr -d ' ')
         printf 'AGENTHIVE-HANDOFF-BEGIN %s\n' "$nonce"
         if [ "$size" -gt "${AGENTHIVE_HANDOFF_MAX_BYTES:-8192}" ]; then
@@ -614,7 +627,7 @@ agent_task() {
             sha256sum "$AGENTHIVE_HANDOFF_FILE" | cut -d ' ' -f 1
         fi
     fi
-    rm -f "$out_log" "$ended_by" "$cli_done"
+    rm -rf "$tdir"
     exit "$rc"
 }
 {{- end }}

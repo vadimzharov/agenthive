@@ -331,10 +331,6 @@ type TaskHandoffSummary struct {
 	State string `json:"state"`
 	// +kubebuilder:validation:Enum=unspecified;completed;partial;blocked;failed
 	Outcome string `json:"outcome"`
-	// TaskEndedBy indicates how the task was ended: "handoff" when the
-	// handoff watcher terminated the agent, or empty for a normal exit.
-	// +optional
-	TaskEndedBy string `json:"taskEndedBy,omitempty"`
 }
 
 // RepoSpec is one repository cloned into the workspace at create.

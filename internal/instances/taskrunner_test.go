@@ -711,7 +711,7 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 			commands := strings.ReplaceAll(files["agent-commands.sh"], `"`, "")
 			for _, marker := range []string{
 				"claude -p --dangerously-skip-permissions --output-format stream-json --verbose -- $AGENT_TASK_INSTRUCTIONS",
-				"node -e", "cli_rc=$?", "wait $child || rc=$?", "cat $status_file", "AGENTHIVE-HANDOFF-BEGIN", "exit $rc",
+				"node -e", "2>&1 || rc=$?", "wait $child || rc=$?", "cat $tdir/cli.rc", "AGENTHIVE-HANDOFF-BEGIN", "exit $rc",
 			} {
 				if !strings.Contains(commands, marker) {
 					t.Errorf("rendered Claude task command missing %q:\n%s", marker, files["agent-commands.sh"])

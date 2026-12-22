@@ -286,7 +286,7 @@ func stripTaskHandoffChartChanges(object map[string]interface{}) {
 	if strings.HasSuffix(name, "-agent-entrypoint") {
 		data, _ := object["data"].(map[string]interface{})
 		for key, value := range data {
-			if script, ok := value.(string); ok && (strings.Contains(script, "AGENTHIVE-HANDOFF-BEGIN") || strings.Contains(script, "AGENTHIVE-ENDED-BY") || strings.Contains(script, "pgid=$1")) {
+			if script, ok := value.(string); ok && (strings.Contains(script, "AGENTHIVE-HANDOFF-BEGIN") || strings.Contains(script, "AGENTHIVE-ENDED-BY") || strings.Contains(script, "Handoff watcher (#1166)")) {
 				delete(data, key)
 			}
 		}

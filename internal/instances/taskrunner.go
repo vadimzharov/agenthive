@@ -360,7 +360,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 			}
 			b.WriteString("# CLI command: " + taskCommandShell(cli) + "\n")
 			b.WriteString("{ setsid sh -c " + shellQuote("printf '%s\\n' \"$$\" > \"$TASK_DIR/cli.pgid\"; timeout -k 10s "+fmt.Sprintf("%ds", req.TimeoutSeconds)+" "+taskCommandShell(cli)+" 2>&1; rc=$?; echo \"$rc\" > \"$TASK_DIR/cli.rc\"; : > \"$TASK_DIR/cli.done\"; exit \"$rc\"") + " ; } | " + adapter.TaskOutputCommand("\"$TASK_DIR/session.id\"") + " & adapter_pid=$!\n")
-			b.WriteString("while [ ! -s \"$TASK_DIR/cli.pgid\" ]; do sleep 0.1; done; cli_pid=$(cat \"$TASK_DIR/cli.pgid\")\n")
+			b.WriteString(taskWaitForCLISession)
 			writeTaskWatcherStart(&b, req.TimeoutSeconds)
 			b.WriteString("wait \"$adapter_pid\"; wait \"$watcher_pid\"; rc=$(cat \"$TASK_DIR/cli.rc\" 2>/dev/null); [ ! -f \"$TASK_DIR/ended-by\" ] || rc=0; finish \"${rc:-1}\"\n")
 			return b.String(), nil
@@ -375,12 +375,19 @@ func writeTaskCLIStart(b *strings.Builder, timeoutSeconds int, command string) {
 	b.WriteString("# CLI command: " + command + "\n")
 	wrapped := "printf '%s\\n' \"$$\" > \"$TASK_DIR/cli.pgid\"; timeout -k 10s " + fmt.Sprintf("%ds", timeoutSeconds) + " " + command + "; rc=$?; : > \"$TASK_DIR/cli.done\"; exit \"$rc\""
 	b.WriteString("setsid sh -c " + shellQuote(wrapped) + " & cli_pid=$!\n")
+	b.WriteString(taskWaitForCLISession)
 	writeTaskWatcherStart(b, timeoutSeconds)
 }
 
+// taskWaitForCLISession reads the session ID the CLI's shell recorded in
+// cli.pgid (its own PID: setsid made it a session and group leader) into
+// cli_sid, for the handoff watcher. It gives up after 10s, or as soon as the
+// CLI has already exited.
+const taskWaitForCLISession = "i=0; while [ ! -s \"$TASK_DIR/cli.pgid\" ] && [ \"$i\" -lt 100 ] && [ ! -f \"$TASK_DIR/cli.done\" ]; do sleep 0.1; i=$((i + 1)); done; cli_sid=$(cat \"$TASK_DIR/cli.pgid\" 2>/dev/null || echo 0)\n"
+
 func writeTaskWatcherStart(b *strings.Builder, timeoutSeconds int) {
 	b.WriteString("deadline=$(($(date +%s) + " + strconv.Itoa(timeoutSeconds) + "))\n")
-	b.WriteString("sh -c " + shellQuote(taskHandoffWatcherScript) + " watcher \"$cli_pid\" \"$AGENTHIVE_HANDOFF_FILE\" \"$AGENTHIVE_HANDOFF_MAX_BYTES\" \"$TASK_DIR/out.log\" 300 \"$deadline\" \"$TASK_DIR/ended-by\" 3 10 \"$TASK_DIR/cli.done\" & watcher_pid=$!\n")
+	b.WriteString("sh -c " + shellQuote(taskHandoffWatcherScript) + " watcher \"$cli_sid\" \"$AGENTHIVE_HANDOFF_FILE\" \"$AGENTHIVE_HANDOFF_MAX_BYTES\" \"$TASK_DIR/out.log\" \"${AGENTHIVE_TASK_IDLE_SECONDS:-300}\" \"$deadline\" \"$TASK_DIR/ended-by\" \"${AGENTHIVE_TASK_WATCH_POLL_SECONDS:-3}\" 10 \"$TASK_DIR/cli.done\" & watcher_pid=$!\n")
 }
 
 func repoDirectory(raw string) string {

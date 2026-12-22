@@ -799,11 +799,6 @@ spec:
                     - invalid
                     - disabled
                     type: string
-                  taskEndedBy:
-                    description: |-
-                      TaskEndedBy indicates how the task was ended: "handoff" when the
-                      handoff watcher terminated the agent, or empty for a normal exit.
-                    type: string
                 required:
                 - outcome
                 - run

@@ -61,22 +61,23 @@ func keepLastN(r io.Reader, n int) ([]byte, error) {
 	return out, nil
 }
 
-// stripTaskEndedByMarker removes the AGENTHIVE-ENDED-BY marker line from
-// task-mode output and returns the reason ("handoff" or "").
+// stripTaskEndedByMarker removes the "AGENTHIVE-ENDED-BY <reason> <nonce>"
+// line agent_task prints when the handoff watcher ended the run (#1166) and
+// returns the reason. It counts only when the next line opens the handoff
+// frame with the same nonce: the agent's own output can't fake that, because
+// it is written after the CLI's process group is gone.
 func stripTaskEndedByMarker(output string) (string, string) {
 	lines := strings.Split(output, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.HasPrefix(lines[i], "AGENTHIVE-ENDED-BY ") {
-			fields := strings.Fields(lines[i])
-			if len(fields) >= 2 {
-				reason := fields[1]
-				output = strings.Join(lines[:i], "\n")
-				if len(lines) > i+1 {
-					output += "\n" + strings.Join(lines[i+1:], "\n")
-				}
-				return output, reason
-			}
+	for i := len(lines) - 2; i >= 0; i-- {
+		fields := strings.Fields(lines[i])
+		if len(fields) != 3 || fields[0] != "AGENTHIVE-ENDED-BY" {
+			continue
 		}
+		next := strings.Fields(lines[i+1])
+		if len(next) < 2 || next[0] != "AGENTHIVE-HANDOFF-BEGIN" || next[1] != fields[2] {
+			continue
+		}
+		return strings.Join(append(append([]string(nil), lines[:i]...), lines[i+1:]...), "\n"), fields[1]
 	}
 	return output, ""
 }
@@ -284,7 +285,7 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 			return false, fmt.Errorf("saving task-mode handoff: %w", err)
 		}
 		if err := p.store.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
-			st.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: jobRun, State: string(handoff.State), Outcome: string(handoff.Outcome), TaskEndedBy: endedBy}
+			st.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: jobRun, State: string(handoff.State), Outcome: string(handoff.Outcome)}
 		}); err != nil {
 			return false, err
 		}
