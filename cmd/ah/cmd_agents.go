@@ -447,14 +447,14 @@ func waitOne(c *apiClient, id, taskID string) waitResult {
 	for {
 		b, status, err := c.do(http.MethodGet, path+"?wait=290", nil)
 		if err != nil {
-			return waitResult{ID: id, Phase: "error", Status: err.Error(), body: b}
+			return waitResult{ID: id, Phase: "error", Handoff: "-", Status: err.Error(), body: b}
 		}
 		if status == http.StatusTooManyRequests {
 			time.Sleep(2 * time.Second)
 			continue
 		}
 		if status != http.StatusOK {
-			return waitResult{ID: id, Phase: "error", Status: fmt.Sprintf("%d %s: %s", status, http.StatusText(status), serverMessage(b)), body: b}
+			return waitResult{ID: id, Phase: "error", Handoff: "-", Status: fmt.Sprintf("%d %s: %s", status, http.StatusText(status), serverMessage(b)), body: b}
 		}
 		var m map[string]any
 		json.Unmarshal(b, &m)

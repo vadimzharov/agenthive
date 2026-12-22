@@ -128,5 +128,5 @@ func filterHandoffMarkers(text string, raw bool) string {
 		out = append(out, "")
 		out = append(out, fmt.Sprintf("# %d handoff marker line(s) hidden; use 'ah handoff' or --raw to see them", dropped))
 	}
-	return strings.Join(out, "\n")
+	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
 }
