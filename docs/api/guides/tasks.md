@@ -453,3 +453,20 @@ curl -sS "$AH/api/instances/$CHILD_ID/tasks/$TASK_ID/handoff" \
 For a task-mode child, wait on the instance and then read its current-run
 handoff from `/api/instances/$CHILD_ID/handoff`. See
 [Working with agents](working-with-agents.md) for the parent and child flow.
+
+### Finishing on handoff
+
+Both task-mode instances and persistent-agent tasks run a watcher alongside
+the agent's CLI. When the agent writes a valid handoff file and then
+produces no output for 300 seconds, the watcher terminates the CLI and all
+processes it started. The same applies when the task's timeout is less than
+30 seconds away. This ensures a task with a valid handoff is never recorded
+as timed out.
+
+The task record includes `endedBy: "handoff"` when the watcher ended the
+run. Persistent-agent tasks show this on the task record
+(`GET /api/instances/{id}/tasks/{taskId}`). Task-mode instances show it on
+the instance object (`taskEndedBy` field). When absent, the task ended
+through a normal CLI exit. The handoff `outcome` (completed, partial,
+blocked, failed) is independent of `endedBy` and indicates what the agent
+reported about its work.

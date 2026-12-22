@@ -222,6 +222,28 @@ func stripTaskHandoffChartChanges(object map[string]interface{}) {
 		spec, _ := object["spec"].(map[string]interface{})
 		template, _ := spec["template"].(map[string]interface{})
 		podSpec, _ := template["spec"].(map[string]interface{})
+		// Strip the task-start init container added by the handoff watcher.
+		initContainers, _ := podSpec["initContainers"].([]interface{})
+		kept := initContainers[:0]
+		for _, item := range initContainers {
+			ic, _ := item.(map[string]interface{})
+			if ic["name"] == "task-start" {
+				continue
+			}
+			kept = append(kept, item)
+		}
+		podSpec["initContainers"] = kept
+		// Strip new volumes added by the handoff watcher.
+		volumes, _ := podSpec["volumes"].([]interface{})
+		keptVol := volumes[:0]
+		for _, item := range volumes {
+			vol, _ := item.(map[string]interface{})
+			if vol["name"] == "task-start" {
+				continue
+			}
+			keptVol = append(keptVol, item)
+		}
+		podSpec["volumes"] = keptVol
 		containers, _ := podSpec["containers"].([]interface{})
 		for _, item := range containers {
 			container, _ := item.(map[string]interface{})
@@ -232,7 +254,7 @@ func stripTaskHandoffChartChanges(object map[string]interface{}) {
 			kept := env[:0]
 			for _, entry := range env {
 				variable, _ := entry.(map[string]interface{})
-				if variable["name"] == "AGENTHIVE_HANDOFF_FILE" || variable["name"] == "AGENTHIVE_HANDOFF_MAX_BYTES" {
+				if variable["name"] == "AGENTHIVE_HANDOFF_FILE" || variable["name"] == "AGENTHIVE_HANDOFF_MAX_BYTES" || variable["name"] == "TASK_TIMEOUT_SECONDS" {
 					continue
 				}
 				if variable["name"] == "AGENT_TASK_INSTRUCTIONS" {
@@ -245,6 +267,17 @@ func stripTaskHandoffChartChanges(object map[string]interface{}) {
 				kept = append(kept, entry)
 			}
 			container["env"] = kept
+			// Strip the task-start volumeMount.
+			volumeMounts, _ := container["volumeMounts"].([]interface{})
+			keptMounts := volumeMounts[:0]
+			for _, entry := range volumeMounts {
+				mount, _ := entry.(map[string]interface{})
+				if mount["name"] == "task-start" {
+					continue
+				}
+				keptMounts = append(keptMounts, entry)
+			}
+			container["volumeMounts"] = keptMounts
 		}
 	}
 	// Task wrapper text is embedded in the agent-entrypoint ConfigMap's command file.
@@ -253,8 +286,8 @@ func stripTaskHandoffChartChanges(object map[string]interface{}) {
 	if strings.HasSuffix(name, "-agent-entrypoint") {
 		data, _ := object["data"].(map[string]interface{})
 		for key, value := range data {
-			if script, ok := value.(string); ok && strings.Contains(script, "AGENTHIVE-HANDOFF-BEGIN") {
-				data[key] = "<task handoff wrapper tested separately>"
+			if script, ok := value.(string); ok && (strings.Contains(script, "AGENTHIVE-HANDOFF-BEGIN") || strings.Contains(script, "AGENTHIVE-ENDED-BY") || strings.Contains(script, "Handoff watcher (#1166)")) {
+				delete(data, key)
 			}
 		}
 	}

@@ -772,6 +772,11 @@ spec:
               taskCompletedAt:
                 format: date-time
                 type: string
+              taskEndedBy:
+                description: |-
+                  TaskEndedBy is "handoff" when the handoff watcher ended a task-mode
+                  agent (valid handoff + idle/near-deadline), or empty for normal exit.
+                type: string
               taskHandoff:
                 description: TaskHandoff is the current task-mode run's compact handoff
                   summary.
@@ -826,6 +831,8 @@ spec:
                       type: string
                     createdAt:
                       format: date-time
+                      type: string
+                    endedBy:
                       type: string
                     exitCode:
                       type: integer

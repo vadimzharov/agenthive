@@ -212,6 +212,17 @@ include a state explanation, while task output and logs remain
 available separately. See the [Tasks API guide](../api/guides/tasks.md) for
 the handoff contract and API options.
 
+**Finishing on handoff.** Both task agents and tasks on persistent agents
+run a watcher alongside the agent's CLI. When the agent writes a valid
+handoff file and then produces no output for 300 seconds, the watcher
+terminates the CLI and all processes it started. The same applies when the
+task's timeout is less than 30 seconds away. This means a task that has
+finished its work and submitted a handoff will not remain Running while a
+background job the agent started keeps the CLI alive. The task is recorded
+as Succeeded with `endedBy: handoff`, distinguishing it from a normal CLI
+exit. The contract text asks agents to stop their background jobs before
+writing the handoff; the watcher is a safety net for when they don't.
+
 ![Persistent task details with its handoff report above the task output](../images/task-handoff.png)
 
 An invalid report includes the reason the agent's file could not be shown.

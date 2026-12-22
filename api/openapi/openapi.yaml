@@ -10412,6 +10412,12 @@ components:
           type: [string, 'null']
           format: date-time
           description: Task-mode only. Task completion time.
+        taskEndedBy:
+          type: string
+          description: >
+            Task-mode only. "handoff" when the handoff watcher ended the
+            agent (valid handoff + idle or near-deadline), or absent for
+            a normal CLI exit.
         skillsOutdated:
           type: array
           items:
@@ -10744,6 +10750,12 @@ components:
           type: [string, 'null']
           format: date-time
           description: Task-mode completion time.
+        taskEndedBy:
+          type: string
+          description: >
+            Task-mode only. "handoff" when the handoff watcher ended the
+            agent (valid handoff + idle or near-deadline), or absent for
+            a normal CLI exit.
         createdAt:
           type: string
           format: date-time
@@ -10909,6 +10921,10 @@ components:
         exitCode:
           type: [integer, 'null']
           description: Process exit code (terminal tasks only).
+        endedBy:
+          type: string
+          enum: [handoff]
+          description: Present as handoff when a valid handoff and idle CLI caused the task to finish.
         podUid:
           type: string
           description: Kubernetes pod UID the task ran on.

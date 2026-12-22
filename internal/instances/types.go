@@ -487,6 +487,9 @@ type StoredSpec struct {
 	TaskOutput      string     `json:"taskOutput,omitempty"`
 	TaskStartedAt   *time.Time `json:"taskStartedAt,omitempty"`
 	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
+	// TaskEndedBy is "handoff" when the handoff watcher ended a task-mode
+	// agent (valid handoff + idle/near-deadline), or empty for normal exit.
+	TaskEndedBy string `json:"taskEndedBy,omitempty"`
 
 	// ReconcileError and Deleting are read from the AgentInstance's
 	// status and metadata (issue #140), for the instance's phase. Never
@@ -585,6 +588,7 @@ type TaskRecord struct {
 	Workdir        string              `json:"workdir,omitempty"`
 	TimeoutSeconds int                 `json:"timeoutSeconds,omitempty"`
 	ExitCode       *int                `json:"exitCode,omitempty"`
+	EndedBy        string              `json:"endedBy,omitempty"`
 	PodUID         string              `json:"podUid,omitempty"`
 	Reason         string              `json:"reason,omitempty"`
 	QueuedCount    int                 `json:"queuedCount,omitempty"`
@@ -1046,6 +1050,7 @@ type Instance struct {
 	TaskOutput      string     `json:"taskOutput,omitempty"`
 	TaskStartedAt   *time.Time `json:"taskStartedAt,omitempty"`
 	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
+	TaskEndedBy     string     `json:"taskEndedBy,omitempty"`
 
 	// SkillsOutdated lists custom skill names whose current library content hash
 	// differs from the hash recorded in AppliedCustomSkills. Empty means all

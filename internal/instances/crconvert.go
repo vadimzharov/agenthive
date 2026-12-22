@@ -166,6 +166,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 	if spec.TaskCompletedAt != nil {
 		cr.Status.TaskCompletedAt = metaTime(*spec.TaskCompletedAt)
 	}
+	cr.Status.TaskEndedBy = spec.TaskEndedBy
 	return cr
 }
 
@@ -303,6 +304,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		t := st.TaskCompletedAt.Time
 		spec.TaskCompletedAt = &t
 	}
+	spec.TaskEndedBy = st.TaskEndedBy
 	return spec
 }
 
@@ -329,7 +331,7 @@ func taskRecordsToCR(records []TaskRecord) []v1alpha1.AgentTaskRecord {
 	}
 	out := make([]v1alpha1.AgentTaskRecord, 0, len(records))
 	for _, r := range records {
-		out = append(out, v1alpha1.AgentTaskRecord{ID: r.ID, Status: r.Status, CreatedAt: metaTimePtr(r.CreatedAt), StartedAt: metaTimePtr(r.StartedAt), CompletedAt: metaTimePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount})
+		out = append(out, v1alpha1.AgentTaskRecord{ID: r.ID, Status: r.Status, CreatedAt: metaTimePtr(r.CreatedAt), StartedAt: metaTimePtr(r.StartedAt), CompletedAt: metaTimePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount})
 	}
 	return out
 }
@@ -340,7 +342,7 @@ func taskRecordsFromCR(records []v1alpha1.AgentTaskRecord) []TaskRecord {
 	}
 	out := make([]TaskRecord, 0, len(records))
 	for _, r := range records {
-		out = append(out, TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount})
+		out = append(out, TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount})
 	}
 	return out
 }
