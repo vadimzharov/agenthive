@@ -2,12 +2,16 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func testClient(t *testing.T, handler http.HandlerFunc) *apiClient {
@@ -349,6 +353,60 @@ func TestTasksList(t *testing.T) {
 	out := captureStdout(func() { cmdTasks(c, []string{"abc"}, false) })
 	if !strings.Contains(out, "t1") || !strings.Contains(out, "Succeeded") {
 		t.Errorf("output: %s", out)
+	}
+}
+
+// ---- WAIT CONCURRENCY ----
+
+func TestWaitConcurrency(t *testing.T) {
+	var mu sync.Mutex
+	var maxConcurrent int32
+	var current int32
+	var totalRequests int32
+
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&current, 1)
+		defer atomic.AddInt32(&current, -1)
+		atomic.AddInt32(&totalRequests, 1)
+
+		mu.Lock()
+		if int(n) > int(maxConcurrent) {
+			maxConcurrent = n
+		}
+		mu.Unlock()
+
+		// Small delay to allow concurrency to build up
+		time.Sleep(50 * time.Millisecond)
+
+		json.NewEncoder(w).Encode(map[string]any{
+			"phase":        "Succeeded",
+			"taskStatus":   "Succeeded",
+			"taskHandoff":  map[string]any{"state": "submitted"},
+			"spec":         map[string]any{"id": r.URL.Query().Get("id")},
+			"taskStartedAt":  time.Now().Add(-time.Minute),
+			"taskCompletedAt": time.Now(),
+		})
+	}))
+	defer s.Close()
+
+	cfg := &config{url: s.URL, key: "test-key"}
+	c, _ := newAPIClient(cfg)
+
+	// 7 IDs to test max 5 concurrent
+	ids := make([]string, 7)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("id-%d", i)
+	}
+
+	captureStdout(func() {
+		cmdWait(c, ids, false)
+	})
+
+	if maxConcurrent > 5 {
+		t.Errorf("max concurrent requests: %d (expected <= 5)", maxConcurrent)
+	}
+	if totalRequests < 7 {
+		t.Errorf("total requests: %d (expected 7)", totalRequests)
 	}
 }
 
