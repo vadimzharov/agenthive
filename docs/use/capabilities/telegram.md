@@ -5,7 +5,9 @@ documents to a configured Telegram chat. It is useful when a task finishes or
 fails, the agent is blocked, or it needs a human decision. Messages leave the
 cluster and are delivered to Telegram's servers.
 
-This is outbound only: the agent cannot read replies from the chat.
+This is outbound only: the agent cannot read replies from the chat. Every
+message and photo or document caption starts with `From: <agent name>` so
+recipients can tell which agent sent it.
 
 ## Prerequisites
 
@@ -70,9 +72,10 @@ The built-in Telegram skill instructs the agent to:
   a decision is needed.
 - Send one short message; do not send progress updates.
 - Never send secrets, credentials, or credential file contents.
-- Keep messages within **4096 characters** (send longer text as a file).
-- Keep captions within **1024 characters**, files within **50 MB**, and
-  photos within **10 MB**.
+- Keep messages within **4096 characters**, including the sender prefix (send
+  longer text as a file).
+- Keep captions within **1024 characters**, including the sender prefix, files
+  within **50 MB**, and photos within **10 MB**.
 - On a 429 (rate-limited) response, wait for Telegram's `retry_after` value
   before retrying.
 
