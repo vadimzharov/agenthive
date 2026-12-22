@@ -15,6 +15,20 @@ export function Badge({ className, children, ...props }) {
   );
 }
 
+export function HeaderPill({ className, children, ...props }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex h-5 items-center gap-1 shrink-0 rounded-full border px-2 leading-none text-xs font-medium",
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </span>
+  );
+}
+
 const PHASE_STYLES = {
   Running: "bg-emerald-950 text-emerald-300",
   Provisioning: "bg-sky-950 text-sky-300",
@@ -40,16 +54,16 @@ const PHASE_STYLES = {
 
 const PHASE_LABELS = { BackingUp: "Backing up", NotDeployed: "Not deployed", OnHold: "On hold" };
 
-export function PhaseBadge({ phase, title }) {
+export function PhaseBadge({ phase, title, className }) {
   return (
-    <span
+    <HeaderPill
       title={title}
       className={cn(
-        "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
-        PHASE_STYLES[phase] || PHASE_STYLES.Unknown
+        PHASE_STYLES[phase] || PHASE_STYLES.Unknown,
+        className
       )}
     >
       {PHASE_LABELS[phase] || phase}
-    </span>
+    </HeaderPill>
   );
 }

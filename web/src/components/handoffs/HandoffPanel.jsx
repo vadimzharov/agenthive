@@ -1,5 +1,6 @@
 import React from "react";
 import { MarkdownContent } from "../ui/MarkdownContent";
+import { HeaderPill } from "../ui/badge";
 import { handoffBadge, handoffStateText, isSafeArtifactURL } from "./handoffHelpers.js";
 
 export { handoffStateText } from "./handoffHelpers.js";
@@ -7,7 +8,7 @@ export { handoffStateText } from "./handoffHelpers.js";
 export function HandoffBadge({ handoff }) {
   if (!handoff) return null;
   const badge = handoffBadge(handoff);
-  return <span className={`inline-flex shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium ${badge.color}`} title={handoffStateText(handoff)}>{badge.label}</span>;
+  return <HeaderPill className={`whitespace-nowrap bg-muted ${badge.color}`} title={handoffStateText(handoff)}>{badge.label}</HeaderPill>;
 }
 
 export function HandoffPanel({ handoff, title = "Handoff" }) {

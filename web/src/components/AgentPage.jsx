@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play, Pencil, RotateCw } from "lucide-react";
 import { Button } from "./ui/button";
-import { PhaseBadge } from "./ui/badge";
+import { PhaseBadge, HeaderPill } from "./ui/badge";
 import { ConnectionsButton } from "./ConnectionsPanel";
 import { cn } from "../lib/utils";
 import { AgentTerminalPage } from "./AgentTerminalPage";
@@ -248,7 +248,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     const publicHref = instance.url;
     headerRight = (
       <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-        <span className="shrink-0 text-[10px]">user: {SURFACE_AUTH[publicSurface].username}</span>
+        <span className="shrink-0">user: {SURFACE_AUTH[publicSurface].username}</span>
         <a
           href={publicHref}
           target="_blank"
@@ -284,7 +284,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
         {instance.browserUrl && (
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-            <span className="shrink-0 text-[10px]">user: {SURFACE_AUTH.browser.username}</span>
+            <span className="shrink-0">user: {SURFACE_AUTH.browser.username}</span>
             <a
               href={instance.browserUrl}
               target="_blank"
@@ -321,22 +321,20 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {instance.spec.webhookId && <span className="block truncate text-[11px] text-accent">Started by webhook</span>}
           </div>
           <ModeIcon instance={instance} />
-          {isEphemeralTask && <span className="shrink-0 rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300" title="Temporary workspace (an emptyDir, deleted with the task pod)">temporary · {instance.spec.storageWorkspaceSize || "10Gi"}</span>}
+          {isEphemeralTask && <HeaderPill className="border-sky-500/40 bg-sky-500/10 text-sky-300" title="Temporary workspace (an emptyDir, deleted with the task pod)">temporary · {instance.spec.storageWorkspaceSize || "10Gi"}</HeaderPill>}
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
               {instance.spec.namespace}
             </span>
           )}
-          <span className="shrink-0">
-            <PhaseBadge phase={restoreOnHold ? "OnHold" : instance.phase} title={[instance.message, conditionStates.restoreOnHold?.message || conditionStates.restoreOnHold?.reason, conditionStates.settingsOutOfDate?.message || conditionStates.settingsOutOfDate?.reason, stepSummary(instance)].filter(Boolean).join("\n")} />
-          </span>
-          {isTask && instance.taskStatus && instance.taskStatus !== "Running" && currentTaskHandoff(instance) && <span className="shrink-0"><HandoffBadge handoff={currentTaskHandoff(instance)} /></span>}
-          {conditionStates.settingsOutOfDate && <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300" title={conditionStates.settingsOutOfDate.message || conditionStates.settingsOutOfDate.reason}>Settings may be out of date</span>}
-          {conditionStates.restoreOnHold && <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300" title={conditionStates.restoreOnHold.message || conditionStates.restoreOnHold.reason}>On hold</span>}
-          <span className={cn("shrink-0 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium", securityTone)} title={podSecurityReasons.length > 0 ? podSecurityReasons.join("; ") : `Pod Security Standard: ${podSecurityLevel}`}>
+          <PhaseBadge phase={restoreOnHold ? "OnHold" : instance.phase} title={[instance.message, conditionStates.restoreOnHold?.message || conditionStates.restoreOnHold?.reason, conditionStates.settingsOutOfDate?.message || conditionStates.settingsOutOfDate?.reason, stepSummary(instance)].filter(Boolean).join("\n")} />
+          {isTask && instance.taskStatus && instance.taskStatus !== "Running" && currentTaskHandoff(instance) && <HandoffBadge handoff={currentTaskHandoff(instance)} />}
+          {conditionStates.settingsOutOfDate && <HeaderPill className="border-amber-500/40 bg-amber-500/10 text-amber-300" title={conditionStates.settingsOutOfDate.message || conditionStates.settingsOutOfDate.reason}>Settings may be out of date</HeaderPill>}
+          {conditionStates.restoreOnHold && <HeaderPill className="border-amber-500/40 bg-amber-500/10 text-amber-300" title={conditionStates.restoreOnHold.message || conditionStates.restoreOnHold.reason}>On hold</HeaderPill>}
+          <HeaderPill className={cn("items-center gap-1", securityTone)} title={podSecurityReasons.length > 0 ? podSecurityReasons.join("; ") : `Pod Security Standard: ${podSecurityLevel}`}>
             <Shield className="h-3 w-3" />
-            {podSecurityLevel}
-          </span>
+            {podSecurityLevel.charAt(0).toUpperCase() + podSecurityLevel.slice(1)}
+          </HeaderPill>
         </div>
 
         <div className="flex items-center rounded-md bg-muted p-0.5 max-[1400px]:col-span-2 max-[1400px]:row-start-2 max-[1400px]:justify-self-center">
