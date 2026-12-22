@@ -90,35 +90,7 @@ curl -sS -o ~/.config/opencode/skills/agenthive/SKILL.md \
   "https://raw.githubusercontent.com/vadimzharov/agenthive/${VERSION}/skills/agenthive/SKILL.md"
 ```
 
-## 3. Download the `ah` CLI (optional)
-
-The `ah` CLI is a convenience client that handles authentication, long-poll
-waits, and table output. Download it from your AgentHive server:
-
-```sh
-curl -fsS https://agenthive.example.com/downloads/ah/linux-amd64 -o ah-linux-amd64
-curl -fsS https://agenthive.example.com/downloads/ah/SHA256SUMS -o SHA256SUMS
-sha256sum -c SHA256SUMS --ignore-missing
-chmod +x ah-linux-amd64
-mv ah-linux-amd64 ~/bin/ah
-```
-
-On macOS, download `darwin-arm64` (Apple Silicon) or `darwin-amd64`
-(Intel). Use `curl`, not a browser, to download the binary.
-
-If your server uses a private CA, add `--cacert /path/to/ca.crt` to each
-`curl` command.
-
-With `ah`, you can check the connection and your quota without `jq`:
-
-```sh
-ah --url https://agenthive.example.com version
-ah --url https://agenthive.example.com me
-```
-
-See the [CLI reference](../reference/cli.md) for all commands.
-
-## 4. Set the connection variables
+## 3. Set the connection variables
 
 In the shell where you start your coding agent, set:
 
@@ -143,6 +115,29 @@ curl -sS ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} \
 curl -sS ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} \
   "$AGENTHIVE_URL/api/quota" -H "Authorization: Bearer $AGENTHIVE_API_KEY"
 ```
+
+## 4. Install the `ah` CLI
+
+The skill drives AgentHive through `ah`, a small command-line client. Your
+AgentHive server serves the build that matches its version, for Linux
+(`linux-amd64`) and macOS (`darwin-arm64` for Apple silicon,
+`darwin-amd64` for Intel). Download it with `curl`: macOS blocks a binary
+downloaded in a browser.
+
+```sh
+curl -fsSL ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} -o ah-darwin-arm64 "$AGENTHIVE_URL/downloads/ah/darwin-arm64"
+curl -fsSL ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} -o SHA256SUMS "$AGENTHIVE_URL/downloads/ah/SHA256SUMS"
+shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
+chmod +x ah-darwin-arm64 && mv ah-darwin-arm64 ~/.local/bin/ah
+ah version && ah me && ah limits
+```
+
+`ah version` shows its own version and the server's; `ah me` and
+`ah limits` check your key and show your agent quota. If your AgentHive
+signs in through an authenticating proxy and the download returns a login
+page, ask your admin to let the download links through (see
+[Sign-in](../admin/sign-in.md#proxy-settings-agenthive-needs)). The
+[CLI reference](../reference/cli.md) lists every command.
 
 ## 5. Example prompts
 

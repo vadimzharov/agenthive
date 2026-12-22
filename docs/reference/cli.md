@@ -2,8 +2,7 @@
 
 `ah` is a convenience client for the AgentHive REST API. It authenticates
 with the same API keys, understands the same scopes, and speaks the same
-routes — it just handles authentication, long-poll waits, and table output
-so you don't have to. **The CLI is not a security boundary:** the key's
+routes; it handles the key, long-poll waits and table output for you. **The CLI is not a security boundary:** the key's
 scope is enforced by the server, not the client.
 
 ## Authentication
@@ -16,9 +15,13 @@ scope is enforced by the server, not the client.
 | API key | `--key-file` flag, then the in-pod key file (`/etc/agenthive/access/api-key`), then `AGENTHIVE_API_KEY` |
 | CA bundle | `--ca-file` flag, then `AGENTHIVE_CA_FILE` |
 
-The URL is required for every command except `install` and `version`
-(which will still try to check the server version if it can reach one).
-The API key is required for all commands except `version` and `install`.
+Every command except `install` needs the URL, and every command except
+`install` and `version` needs a key. `version` asks the server for its
+version whenever a URL is set.
+
+Value flags take the value after a space or an `=` (`--url X`,
+`--url=X`), anywhere on the command line. `ah help` lists the commands and
+`ah <command> -h` a command's flags.
 
 **`--json`** prints raw JSON instead of formatted tables. Use it when
 parsing output in scripts.
@@ -36,37 +39,39 @@ serve the same version as the server. Available platforms:
 On macOS, use `curl` (not a browser) to download:
 
 ```sh
-curl -fsS https://agenthive.example.com/downloads/ah/darwin-arm64 -o ah-darwin-arm64
-curl -fsS https://agenthive.example.com/downloads/ah/SHA256SUMS -o SHA256SUMS
+curl -fsSL -o ah-darwin-arm64 https://agenthive.example.com/downloads/ah/darwin-arm64
+curl -fsSL -o SHA256SUMS https://agenthive.example.com/downloads/ah/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Check the checksum:
-
-```sh
-sha256sum -c SHA256SUMS --ignore-missing
-```
+Other platforms return 404.
 
 In `auth.mode: proxy`, the authenticating proxy must let these routes
-through. For oauth2-proxy: `--skip-auth-route=GET=^/downloads/ah/`.
+through ([Sign-in](../admin/sign-in.md#proxy-settings-agenthive-needs));
+for oauth2-proxy, `--skip-auth-route=GET=^/downloads/ah/`.
 
 ## In agent pods
 
-Agent pods with the AgentHive access capability have `ah` installed at
-`/opt/agenthive/cli/ah` on `PATH`. The key file is at
-`/etc/agenthive/access/api-key`. The `ah-install` init container copies
-the binary from the AgentHive image into that directory.
+Agents with the AgentHive access capability have `ah` at
+`/opt/agenthive/cli/ah`, on `PATH` right after `/opt/agenthive/bin`, and
+their API key in the read-only file `/etc/agenthive/access/api-key`. An
+`ah-install` init container copies the binary from the AgentHive image,
+so it always matches the server. Agents without the capability get
+neither.
 
 ## Commands
 
 ### `ah me`
 
-Show the caller's identity (subject, role, and authentication method).
+Show who the key acts for: the subject, role, the server's sign-in mode
+(`auth`) and how this request was authenticated (`via`).
 
 ```
 ah me
 subject: local:alice
 role: admin
 auth: local
+via: apiKey
 ```
 
 ### `ah limits`
@@ -97,13 +102,18 @@ shows all kinds. With a kind argument, shows only that kind.
 Supported kinds: `credentials`, `repositories`, `saved-configs`,
 `custom-skills`, `llm-endpoints`, `capabilities`, `toolbox-images`.
 
+Credentials show what they provide in **Keys** (env keys, a file
+credential's variable, or a registry host); capabilities show the toolbox
+**Tools** and credential **Keys** they need; toolbox images show which is
+the **Default**.
+
 ```
 ah attachable credentials
 Credentials (3):
-ID    Name              Kind  Keys          Description
-abc   GitHub token      env   GH_TOKEN      Push branches, open PRs
-def   deploy-key        ssh   -             Clone and push
-ghi   registry-login    reg   -             Push to ah-test
+ID            Name            Kind      Keys                     Description
+4tfhm5l4t24v  deploy-key      ssh       -                        Clone and push
+x8fmsd4ctvgr  github-token    env       GH_TOKEN                 Push branches, open PRs
+ftxch98x2wgl  registry-login  registry  registry.example.com
 ```
 
 ### `ah templates`
@@ -112,10 +122,11 @@ List available agent templates.
 
 ```
 ah templates
-ID    Name           BuiltIn  Description
-tpl-abc   Developer      true     General-purpose coding agent
-tpl-def   Orchestrator   true     Creates child agents
+ID                        Name              BuiltIn  Description
+builtin-agenthive-helper  AgentHive helper  true     Answer AgentHive questions using the documentation served by this install.
 ```
+
+`ah templates --json` includes each template's `parameters`.
 
 ### `ah get <id>`
 
@@ -147,35 +158,40 @@ ah create -f agent.json --check   # validate without creating
 **From a template** (`--template`):
 
 ```
-ah create --template tpl-abc --name my-agent --param model=claude-sonnet-4-20250514
+ah create --template <template-id> --name review-worker \
+  --param taskInstructions="Review the latest changes" --param credentials.model=<credential-id>
 ```
 
-With `--param`, keys starting with `credentials.` are treated as credential
-IDs. The command prints the new agent's ID on success.
+`--name` sets the agent's name. Each `--param key=value` sets one of the
+template's parameters; `credentials.<need>=<credential id>` fills one of
+its credential needs. The command prints the new agent's ID.
 
-### `ah wait <id>...`
+### `ah wait <id>|<id>/<task>...`
 
-Wait for one or more agents to finish. Long-polls with `?wait=290` by
-default. Prints a table as each agent completes.
+Wait until every agent has finished, then exit; `<id>/<task>` waits for
+one task round of a persistent agent, so one command can follow both
+kinds. Prints a row as each one finishes. Exits 1 if it couldn't read one
+of them (the row shows `error` and the reason goes to stderr).
 
 ```
-ah wait abc123 def456
-ID       STATUS     HANDOFF  TOOK
-abc123   Succeeded  yes      2m15s
-def456   Failed     no       45s
+ah wait k85zc54fnlx6 9xxpwlmxwgck/551e98223759197e
+ID                             STATUS     HANDOFF  TOOK
+k85zc54fnlx6                   Succeeded  yes      2m15s
+9xxpwlmxwgck/551e98223759197e  Succeeded  yes      3m40s
 ```
 
 Flags:
-- `--task TASKID` — wait for a specific task on a persistent agent
-- `--timeout DURATION` — maximum total wait time (default 1h)
-- `--poll SECONDS` — seconds the server holds each request (1-300, default 290)
+
+- `--task TASKID`: wait for that task on every agent given
+- `--timeout DURATION`: the longest to wait in total (default `1h`)
+- `--poll SECONDS`: how long the server holds each request (1 to 300, default 290)
 
 Behind an ingress or Gateway with a 60-second read timeout, use
 `--poll 55`. If `ah wait` receives a 502 or 504 from a proxy cutting a
 longer poll, it automatically drops to 55-second polls.
 
-Up to 5 agents can be waited on concurrently. At most 5 waits per API key
-are allowed by the server.
+`ah wait` follows up to five at once, the server's limit per key; the rest
+wait their turn.
 
 ### `ah handoff <id>`
 
@@ -242,8 +258,8 @@ abc123
 
 ### `ah version`
 
-Show client and server versions. Does not require authentication for the
-client version; tries the server if `--url` is set.
+Show the client's version and, when a URL is set, the server's (no key
+needed). Warns on stderr when they differ.
 
 ```
 ah version
@@ -264,10 +280,3 @@ Requires no server connection or authentication.
 | 0 | Success |
 | 1 | Server error, network error, or non-success HTTP status |
 | 2 | Usage error: missing arguments, bad flags, missing URL or key |
-
-## Deviations from the approved plan
-
-The issue (#1186) mentions renaming a shell helper `ah()` to `ahapi()` in
-API guides. No `ah()` function exists in the current codebase — the helper
-in `delegating-to-child-agents.md` is named `api_curl()`, which does not
-clash with the `ah` binary. No renaming was needed.

@@ -210,10 +210,10 @@ the chart's RBAC yourself, add it, or the templates aren't created.
 
 The `AGENTHIVE_API_KEY` environment variable in agent pods is deprecated.
 The key is available as a file at `/etc/agenthive/access/api-key`, which
-the `ah` CLI reads automatically. `AGENTHIVE_API_KEY` will be removed in
-the next release. Agents that read this variable should migrate to reading
+the `ah` CLI reads automatically. `AGENTHIVE_API_KEY` is removed in
+the next release (v0.9.6). Agents that read this variable should read
 the key file instead. Personal API keys used by local coding agents are
-unaffected — `AGENTHIVE_API_KEY` remains supported for local use.
+unaffected: `AGENTHIVE_API_KEY` stays supported for local use.
 
 ### 3. After the upgrade
 

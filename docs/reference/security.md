@@ -314,8 +314,8 @@ endpoints return 404.
 
 The `ah` CLI is a convenience client for the AgentHive API. **It is not a
 security boundary:** the key's scope is enforced by the server. The CLI
-never validates permissions itself — it only formats output and handles
-authentication headers.
+never checks permissions itself: it only formats output and sends the
+key.
 
 In agent pods with the AgentHive access capability, the key is stored as a
 read-only file at `/etc/agenthive/access/api-key`. The `ah` CLI reads this
