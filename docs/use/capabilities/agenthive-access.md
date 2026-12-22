@@ -48,6 +48,11 @@ record and manage only its direct children. The key has no expiry. The
 agent reaches AgentHive through the internal HTTPS listener
 (`AGENTHIVE_URL` and `AGENTHIVE_CA_FILE`).
 
+The agent can use the `ah` CLI (installed at `/opt/agenthive/cli/ah`) for
+convenient access: `ah get`, `ah create`, `ah wait`, `ah handoff`,
+`ah logs`, and `ah delete`. The key file is at
+`/etc/agenthive/access/api-key`. See the [CLI reference](../../reference/cli.md).
+
 `GET /api/credentials` lists credentials visible to the key owner's regular
 user view, including when the owner is an admin. For child creation, an
 admin-owned key can attach credentials allowed to its admin owner; use
