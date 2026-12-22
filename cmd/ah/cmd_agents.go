@@ -234,7 +234,7 @@ func doCreate(c *apiClient, body []byte, asJSON bool) int {
 func cmdWait(c *apiClient, args []string, asJSON bool) int {
 	for _, a := range args {
 		if a == "-h" || a == "--help" {
-			fmt.Fprint(os.Stdout, "usage: ah wait <id>... [--task TASKID] [--timeout DURATION]\n\nWait for instances to finish.\n")
+			fmt.Fprint(os.Stdout, "usage: ah wait <id>|<id>/<task>... [--task TASKID] [--poll SECONDS] [--timeout DURATION]\n\nWait until every agent (or task round, <id>/<task>) has finished.\n")
 			return 0
 		}
 	}
@@ -407,6 +407,12 @@ const proxyPoll = 55
 
 func waitOne(c *apiClient, id, taskID string, poll int) waitResult {
 	start := time.Now()
+	label := id // what the row shows: the argument as given
+	// ID/TASK waits on that task round of a persistent agent, so one
+	// `ah wait` can cover task-mode agents and persistent rounds together.
+	if agent, task, ok := strings.Cut(id, "/"); ok && taskID == "" {
+		id, taskID = agent, task
+	}
 	path := "/api/instances/" + id
 	if taskID != "" {
 		path = "/api/instances/" + id + "/tasks/" + taskID
@@ -414,7 +420,7 @@ func waitOne(c *apiClient, id, taskID string, poll int) waitResult {
 	for {
 		b, status, err := c.do(http.MethodGet, fmt.Sprintf("%s?wait=%d", path, poll), nil)
 		if err != nil {
-			return waitResult{ID: id, Phase: "error", Handoff: "-", Status: err.Error(), body: b}
+			return waitResult{ID: label, Phase: "error", Handoff: "-", Status: err.Error(), body: b}
 		}
 		if status == http.StatusTooManyRequests {
 			time.Sleep(2 * time.Second)
@@ -427,7 +433,7 @@ func waitOne(c *apiClient, id, taskID string, poll int) waitResult {
 			continue
 		}
 		if status != http.StatusOK {
-			return waitResult{ID: id, Phase: "error", Handoff: "-", Status: fmt.Sprintf("%d %s: %s", status, http.StatusText(status), serverMessage(b)), body: b}
+			return waitResult{ID: label, Phase: "error", Handoff: "-", Status: fmt.Sprintf("%d %s: %s", status, http.StatusText(status), serverMessage(b)), body: b}
 		}
 		var m map[string]any
 		json.Unmarshal(b, &m)
@@ -449,7 +455,7 @@ func waitOne(c *apiClient, id, taskID string, poll int) waitResult {
 				}
 			}
 			return waitResult{
-				ID:      id,
+				ID:      label,
 				Phase:   phase,
 				Status:  tStatus,
 				Handoff: handoff,

@@ -624,10 +624,11 @@ skills:
       ## 3. Wait for it, without sleeping
 
       ```sh
-      ah wait $ID              # or several: ah wait $ID1 $ID2 $ID3
+      ah wait $ID              # or several: ah wait $ID1 $ID2 $ID3/$TASK3
       ```
 
-      `ah wait` returns when every agent has finished (`--timeout`, default 1h) and
+      `ah wait` returns when every agent (`$ID/$TASK`: a persistent agent's task)
+      has finished (`--timeout`, default 1h) and
       prints ID, STATUS, HANDOFF and TOOK for each; it exits 1 if it couldn't read
       one. Don't loop around it or sleep. If an agent stays `Provisioning`,
       `ah get $ID --json | jq .conditions` gives the reason.
@@ -670,7 +671,7 @@ skills:
       ```sh
       jq -n --rawfile p prompt.md '{instructions: $p, workdir: "/workspace", handoff: {request: "..."}}' > task.json
       TASK=$(ah task $ID -f task.json)
-      ah wait $ID --task $TASK && ah handoff $ID --task $TASK
+      ah wait $ID/$TASK && ah handoff $ID --task $TASK
       ```
 
       To continue the conversation, add `continueTask`: the newest finished task

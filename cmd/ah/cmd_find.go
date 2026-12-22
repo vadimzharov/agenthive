@@ -24,7 +24,10 @@ func cmdMe(c *apiClient, asJSON bool) int {
 	if json.Unmarshal(b, &m) == nil {
 		fmt.Printf("subject: %v\n", first(m, "subject"))
 		fmt.Printf("role: %v\n", first(m, "role"))
-		fmt.Printf("auth: %v\n", first(m, "authMethod"))
+		fmt.Printf("auth: %v\n", first(m, "mode"))
+		if via := first(m, "via"); via != "" {
+			fmt.Printf("via: %v\n", via)
+		}
 	} else {
 		fmt.Println(string(b))
 	}

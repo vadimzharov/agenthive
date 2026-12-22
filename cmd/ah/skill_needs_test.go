@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -97,6 +99,30 @@ func TestLimitsOutsidePodShowsQuota(t *testing.T) {
 	})
 	out := captureStdout(func() { cmdLimits(c, false) })
 	if !strings.Contains(out, "agents: 2") || !strings.Contains(out, "agentLimit: unlimited") {
+		t.Fatalf("output = %q", out)
+	}
+}
+
+// One `ah wait` covers a task-mode agent and a persistent agent's round.
+func TestWaitMixedAgentAndTaskRound(t *testing.T) {
+	var paths []string
+	var mu sync.Mutex
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		if strings.Contains(r.URL.Path, "/tasks/") {
+			json.NewEncoder(w).Encode(map[string]any{"status": "Succeeded", "handoff": map[string]any{"state": "submitted"}})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"phase": "Succeeded", "taskStatus": "Succeeded", "taskHandoff": map[string]any{"state": "submitted"}})
+	})
+	out := captureStdout(func() { cmdWait(c, []string{"a1", "p1/t1"}, false) })
+	sort.Strings(paths)
+	if strings.Join(paths, " ") != "/api/instances/a1 /api/instances/p1/tasks/t1" {
+		t.Fatalf("paths = %v", paths)
+	}
+	if !strings.Contains(out, "a1  ") || !strings.Contains(out, "p1/t1  Succeeded  yes") {
 		t.Fatalf("output = %q", out)
 	}
 }

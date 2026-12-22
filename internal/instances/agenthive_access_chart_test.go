@@ -74,7 +74,7 @@ func TestAgentHiveAccessSkillContinuationsAndExample(t *testing.T) {
 		// persistent children (#900).
 		for _, want := range []string{
 			"restoreConfigFromId", "llmBaseUrl", "taskHandoff: {request:",
-			"ah wait $ID", "ah handoff $ID", `mode: "persistent"`,
+			"ah wait $ID", "ah wait $ID/$TASK", "ah handoff $ID", `mode: "persistent"`,
 			"capabilities` replaces the defaults", "$AGENTHIVE_URL/docs/llms.txt",
 			// Toolbox selection, built-in templates, and Telegram (#927).
 			"ah attachable toolbox-images", "capabilities.toolbox.image",
