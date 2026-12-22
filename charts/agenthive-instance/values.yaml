@@ -1585,6 +1585,10 @@ agenthiveAccess:
   apiURL: ""
   secretName: agenthive-access
   maxChildren: 3
+  cliImage:
+    repository: ""
+    tag: ""
+    pullPolicy: ""
 
 agenthiveDocs:
   enabled: false
