@@ -90,7 +90,35 @@ curl -sS -o ~/.config/opencode/skills/agenthive/SKILL.md \
   "https://raw.githubusercontent.com/vadimzharov/agenthive/${VERSION}/skills/agenthive/SKILL.md"
 ```
 
-## 3. Set the connection variables
+## 3. Download the `ah` CLI (optional)
+
+The `ah` CLI is a convenience client that handles authentication, long-poll
+waits, and table output. Download it from your AgentHive server:
+
+```sh
+curl -sS -O https://agenthive.example.com/downloads/ah/linux-amd64
+curl -sS -O https://agenthive.example.com/downloads/ah/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+chmod +x ah-linux-amd64
+mv ah-linux-amd64 ~/bin/ah
+```
+
+On macOS, download `darwin-arm64` (Apple Silicon) or `darwin-amd64`
+(Intel). Use `curl`, not a browser, to download the binary.
+
+If your server uses a private CA, add `--cacert /path/to/ca.crt` to each
+`curl` command.
+
+With `ah`, you can check the connection and your quota without `jq`:
+
+```sh
+ah --url https://agenthive.example.com version
+ah --url https://agenthive.example.com me
+```
+
+See the [CLI reference](../reference/cli.md) for all commands.
+
+## 4. Set the connection variables
 
 In the shell where you start your coding agent, set:
 
@@ -116,7 +144,7 @@ curl -sS ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} \
   "$AGENTHIVE_URL/api/quota" -H "Authorization: Bearer $AGENTHIVE_API_KEY"
 ```
 
-## 4. Example prompts
+## 5. Example prompts
 
 Start your coding agent in the shell where you set the variables (`claude`,
 `codex` or `opencode`) and ask it in plain words; it loads the skill when the
@@ -142,7 +170,8 @@ already running:
 
 - **Version matching.** The skill on `main` may describe features your
   server does not have yet. Always download the skill from the tag that
-  matches your server's version.
+  matches your server's version. The `ah` binary is built at the same
+  version as the AgentHive server it is downloaded from.
 
 - **Privileges.** A `full`-scope API key has all of its owner's rights,
   including admin rights if the owner is an admin. For shared servers,
