@@ -236,11 +236,19 @@ ah GET "/api/instances/$ID/tasks/$TASK?wait=290" | jq -c '{status, handoff}'
 ah GET "/api/instances/$ID/tasks/$TASK/handoff" | jq -r .body
 ```
 
-To continue the same conversation, add `"continueTask": "<previous task id>"`.
-Without `workdir`, each task runs in its own
-`/workspace/tasks/<task-id>` directory, not in the repository. Set
-`"workdir": "/workspace/<repo>"` to run a task inside the cloned
-repository. Persistent agents count toward your agent limit even
+From a new parent task, list the child's tasks and continue the newest one
+whose `continuable` field is `true`. Pass the same `workdir` again:
+
+```sh
+ah GET "/api/instances/$ID/tasks" | jq -r '[.[] | select(.continuable == true)] | last | .id'
+```
+
+Set `"continueTask"` to that task ID. Without `workdir`, each task runs in
+its own `/workspace/tasks/<task-id>` directory, not in the repository. A
+single cloned repository is at `/workspace`; it is at `/workspace/<repo>`
+only when there are two or more repositories or the create request sets
+`cloneIntoSubdir: true`. Pass the same `workdir` on every continuation.
+Persistent agents count toward your agent limit even
 when idle; one task runs at a time, and up to 10 wait. Persistent agents are never
 cleaned up for you: delete them when you're done, unless the user
 asked you to keep them.
