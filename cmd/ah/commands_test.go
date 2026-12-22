@@ -436,6 +436,62 @@ func TestWaitConcurrency(t *testing.T) {
 	}
 }
 
+func TestWaitOutputHeader(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"phase":       "Succeeded",
+			"taskStatus":  "Succeeded",
+			"taskHandoff": map[string]any{"state": "submitted"},
+		})
+	})
+	out := captureStdout(func() { cmdWait(c, []string{"abc"}, false) })
+	if !strings.Contains(out, "ID") || !strings.Contains(out, "STATUS") || !strings.Contains(out, "HANDOFF") || !strings.Contains(out, "TOOK") {
+		t.Errorf("missing header: %s", out)
+	}
+	if !strings.Contains(out, "abc") {
+		t.Errorf("missing id row: %s", out)
+	}
+}
+
+func TestWaitJSON(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"phase":       "Succeeded",
+			"taskStatus":  "Succeeded",
+			"taskHandoff": map[string]any{"state": "submitted"},
+		})
+	})
+	out := captureStdout(func() { cmdWait(c, []string{"abc"}, true) })
+	if !strings.Contains(out, `"id":"abc"`) {
+		t.Errorf("expected JSON with id: %s", out)
+	}
+	if strings.Contains(out, "ID") && strings.Contains(out, "STATUS") {
+		t.Errorf("should not have table header in JSON: %s", out)
+	}
+}
+
+func TestWaitErrorExit(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"error":"instance not found"}`))
+	})
+	code := cmdWait(c, []string{"nonexistent"}, false)
+	if code != 1 {
+		t.Errorf("expected exit code 1 for error, got %d", code)
+	}
+}
+
+func TestWaitErrorStderr(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"error":"instance not found"}`))
+	})
+	errOut := captureStderr(func() { cmdWait(c, []string{"nonexistent"}, false) })
+	if !strings.Contains(errOut, "nonexistent") || !strings.Contains(errOut, "404") {
+		t.Errorf("expected error on stderr: %s", errOut)
+	}
+}
+
 // ---- Bearer auth ----
 
 func TestBearerAuth(t *testing.T) {

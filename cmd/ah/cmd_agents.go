@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"text/tabwriter"
 	"time"
 )
 
@@ -284,7 +286,7 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 	}
 	ids := fs.Args()
 	if len(ids) == 0 {
-		return fail(fmt.Errorf("wait requires at least one instance ID"), 2)
+		return fail(fmt.Errorf("wait requires at least one instance ID; run 'ah wait -h'"), 2)
 	}
 
 	maxConcurrent := 5
@@ -292,38 +294,125 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 	sem := make(chan struct{}, maxConcurrent)
 	timeoutCh := time.After(*timeout)
 
+	// Print header for table output
+	var tw *tabWriterFlush
+	if !asJSON {
+		tw = newTabWriterFlush(os.Stdout)
+		tw.writeRow([]string{"ID", "STATUS", "HANDOFF", "TOOK"})
+	}
+
 	for _, id := range ids {
 		go func(id string) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			result := waitOne(c, id, *taskID)
 			if asJSON {
-				printJSON(result.body)
+				b, _ := json.Marshal(result)
+				fmt.Fprintln(os.Stdout, string(b))
 			} else {
-				printWaitRow(result)
+				if result.Phase == "error" {
+					fmt.Fprintf(os.Stderr, "error: %s: %s\n", result.ID, result.Status)
+				}
+				tw.writeRow([]string{
+					result.ID,
+					result.Phase,
+					result.Handoff,
+					formatDuration(result.Took),
+				})
 			}
 			done <- result
 		}(id)
 	}
 
+	anyError := false
 	for range ids {
 		select {
 		case r := <-done:
-			_ = r
+			if r.Phase == "error" {
+				anyError = true
+			}
 		case <-timeoutCh:
 			fmt.Fprintln(os.Stderr, "error: wait timeout reached")
 			return 1
 		}
 	}
+
+	if !asJSON {
+		tw.flush()
+	}
+
+	if anyError {
+		return 1
+	}
 	return 0
 }
 
+// tabWriterFlush wraps tabwriter to allow flushing after each row.
+type tabWriterFlush struct {
+	mu  sync.Mutex
+	w   *tabwriter.Writer
+	out io.Writer
+}
+
+func newTabWriterFlush(out io.Writer) *tabWriterFlush {
+	return &tabWriterFlush{
+		w:   tabwriter.NewWriter(out, 0, 4, 2, ' ', 0),
+		out: out,
+	}
+}
+
+func (t *tabWriterFlush) writeRow(cells []string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// Always write exactly 4 cells to keep tabwriter happy
+	for i := 0; i < 4; i++ {
+		if i > 0 {
+			fmt.Fprint(t.w, "\t")
+		}
+		if i < len(cells) {
+			fmt.Fprint(t.w, cells[i])
+		}
+	}
+	fmt.Fprintln(t.w)
+	t.w.Flush()
+}
+
+func (t *tabWriterFlush) flush() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.w.Flush()
+}
+
+func formatDuration(d time.Duration) string {
+	if d < time.Second {
+		return "0s"
+	}
+	hours := int(d.Hours())
+	minutes := int(d.Minutes()) % 60
+	secs := int(d.Seconds()) % 60
+
+	switch {
+	case hours > 0:
+		if minutes == 0 {
+			return fmt.Sprintf("%dh%ds", hours, secs)
+		}
+		return fmt.Sprintf("%dh%dm", hours, minutes)
+	case minutes > 0:
+		if secs == 0 {
+			return fmt.Sprintf("%dm", minutes)
+		}
+		return fmt.Sprintf("%dm%ds", minutes, secs)
+	default:
+		return fmt.Sprintf("%ds", secs)
+	}
+}
+
 type waitResult struct {
-	id      string
-	phase   string
-	status  string
-	handoff string
-	took    time.Duration
+	ID      string        `json:"id"`
+	Phase   string        `json:"phase"`
+	Status  string        `json:"status,omitempty"`
+	Handoff string        `json:"handoff"`
+	Took    time.Duration `json:"took"`
 	body    []byte
 }
 
@@ -336,14 +425,14 @@ func waitOne(c *apiClient, id, taskID string) waitResult {
 	for {
 		b, status, err := c.do(http.MethodGet, path+"?wait=290", nil)
 		if err != nil {
-			return waitResult{id: id, phase: "error", body: b}
+			return waitResult{ID: id, Phase: "error", Status: err.Error(), body: b}
 		}
 		if status == http.StatusTooManyRequests {
 			time.Sleep(2 * time.Second)
 			continue
 		}
 		if status != http.StatusOK {
-			return waitResult{id: id, phase: "error", body: b}
+			return waitResult{ID: id, Phase: "error", Status: fmt.Sprintf("%d %s: %s", status, http.StatusText(status), serverMessage(b)), body: b}
 		}
 		var m map[string]any
 		json.Unmarshal(b, &m)
@@ -360,11 +449,11 @@ func waitOne(c *apiClient, id, taskID string) waitResult {
 				}
 			}
 			return waitResult{
-				id:      id,
-				phase:   phase,
-				status:  tStatus,
-				handoff: handoff,
-				took:    time.Since(start).Round(time.Minute),
+				ID:      id,
+				Phase:   phase,
+				Status:  tStatus,
+				Handoff: handoff,
+				Took:    time.Since(start),
 				body:    b,
 			}
 		}
@@ -377,14 +466,6 @@ func isTerminal(s string) bool {
 		return true
 	}
 	return false
-}
-
-func printWaitRow(r waitResult) {
-	phase := r.phase
-	if r.status != "" && r.status != r.phase {
-		phase = r.phase + "/" + r.status
-	}
-	fmt.Printf("%s\t%s\t%s\t%s\n", r.id, phase, r.handoff, r.took)
 }
 
 func cmdDelete(c *apiClient, args []string, asJSON bool) int {
