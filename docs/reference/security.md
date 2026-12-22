@@ -310,6 +310,23 @@ owner no longer exists, authentication fails with 401.
 **None mode.** API keys are disabled when `auth.mode=none`; key
 endpoints return 404.
 
+### The `ah` CLI {#ah-cli}
+
+The `ah` CLI is a convenience client for the AgentHive API. **It is not a
+security boundary:** the key's scope is enforced by the server. The CLI
+never checks permissions itself: it only formats output and sends the
+key.
+
+In agent pods with the AgentHive access capability, the key is stored as a
+read-only file at `/etc/agenthive/access/api-key`. The `ah` CLI reads this
+file automatically when no `--key-file` is given.
+
+AgentHive serves `ah` builds at `GET /downloads/ah/{platform}` and
+`GET /downloads/ah/SHA256SUMS`. These routes are unauthenticated and serve
+only public builds of the same version as the server. In `auth.mode: proxy`,
+the authenticating proxy must let these routes through (e.g.
+oauth2-proxy `--skip-auth-route=GET=^/downloads/ah/`).
+
 ### Instance keys and child agents {#instance-api-keys}
 
 Agent quotas are enforced server-side on every create path, including API,

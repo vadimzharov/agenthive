@@ -1,0 +1,282 @@
+# The `ah` CLI
+
+`ah` is a convenience client for the AgentHive REST API. It authenticates
+with the same API keys, understands the same scopes, and speaks the same
+routes; it handles the key, long-poll waits and table output for you. **The CLI is not a security boundary:** the key's
+scope is enforced by the server, not the client.
+
+## Authentication
+
+`ah` finds its connection settings in this order:
+
+| Setting | Priority |
+|---|---|
+| URL | `--url` flag, then `AGENTHIVE_URL` |
+| API key | `--key-file` flag, then the in-pod key file (`/etc/agenthive/access/api-key`), then `AGENTHIVE_API_KEY` |
+| CA bundle | `--ca-file` flag, then `AGENTHIVE_CA_FILE` |
+
+Every command except `install` needs the URL, and every command except
+`install` and `version` needs a key. `version` asks the server for its
+version whenever a URL is set.
+
+Value flags take the value after a space or an `=` (`--url X`,
+`--url=X`), anywhere on the command line. `ah help` lists the commands and
+`ah <command> -h` a command's flags.
+
+**`--json`** prints raw JSON instead of formatted tables. Use it when
+parsing output in scripts.
+
+## Downloading
+
+AgentHive serves `ah` builds at `GET /downloads/ah/{platform}` and
+`GET /downloads/ah/SHA256SUMS`. These routes require no authentication and
+serve the same version as the server. Available platforms:
+
+- `linux-amd64`
+- `darwin-amd64`
+- `darwin-arm64`
+
+On macOS, use `curl` (not a browser) to download:
+
+```sh
+curl -fsSL -o ah-darwin-arm64 https://agenthive.example.com/downloads/ah/darwin-arm64
+curl -fsSL -o SHA256SUMS https://agenthive.example.com/downloads/ah/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Other platforms return 404.
+
+In `auth.mode: proxy`, the authenticating proxy must let these routes
+through ([Sign-in](../admin/sign-in.md#proxy-settings-agenthive-needs));
+for oauth2-proxy, `--skip-auth-route=GET=^/downloads/ah/`.
+
+## In agent pods
+
+Agents with the AgentHive access capability have `ah` at
+`/opt/agenthive/cli/ah`, on `PATH` right after `/opt/agenthive/bin`, and
+their API key in the read-only file `/etc/agenthive/access/api-key`. An
+`ah-install` init container copies the binary from the AgentHive image,
+so it always matches the server. Agents without the capability get
+neither.
+
+## Commands
+
+### `ah me`
+
+Show who the key acts for: the subject, role, the server's sign-in mode
+(`auth`) and how this request was authenticated (`via`).
+
+```
+ah me
+subject: local:alice
+role: admin
+auth: local
+via: apiKey
+```
+
+### `ah limits`
+
+Show resource limits. In an agent pod (when `AGENTHIVE_INSTANCE_ID` is set),
+shows the parent's child limit and current children count. With a personal
+key, shows the owner's agent quota.
+
+```
+ah limits
+maxChildren: 3
+children: 1
+```
+
+Outside an agent pod:
+
+```
+ah limits
+agents: 2
+agentLimit: 10
+```
+
+### `ah attachable [kind]`
+
+List attachable resources available to the current key. Without arguments,
+shows all kinds. With a kind argument, shows only that kind.
+
+Supported kinds: `credentials`, `repositories`, `saved-configs`,
+`custom-skills`, `llm-endpoints`, `capabilities`, `toolbox-images`.
+
+Credentials show what they provide in **Keys** (env keys, a file
+credential's variable, or a registry host); capabilities show the toolbox
+**Tools** and credential **Keys** they need; toolbox images show which is
+the **Default**.
+
+```
+ah attachable credentials
+Credentials (3):
+ID            Name            Kind      Keys                     Description
+4tfhm5l4t24v  deploy-key      ssh       -                        Clone and push
+x8fmsd4ctvgr  github-token    env       GH_TOKEN                 Push branches, open PRs
+ftxch98x2wgl  registry-login  registry  registry.example.com
+```
+
+### `ah templates`
+
+List available agent templates.
+
+```
+ah templates
+ID                        Name              BuiltIn  Description
+builtin-agenthive-helper  AgentHive helper  true     Answer AgentHive questions using the documentation served by this install.
+```
+
+`ah templates --json` includes each template's `parameters`.
+
+### `ah get <id>`
+
+Show an agent summary: ID, name, phase, owner, agent type, mode, and
+(task-specific fields when applicable).
+
+```
+ah get abc123
+id: abc123
+name: dev-worker
+phase: Running
+owner: local:alice
+agentType: claude
+mode: persistent
+```
+
+### `ah create`
+
+Create an agent. Two modes:
+
+**From a JSON file** (`-f`):
+
+```
+ah create -f agent.json
+ah create -f -   # read from stdin
+ah create -f agent.json --check   # validate without creating
+```
+
+**From a template** (`--template`):
+
+```
+ah create --template <template-id> --name review-worker \
+  --param taskInstructions="Review the latest changes" --param credentials.model=<credential-id>
+```
+
+`--name` sets the agent's name. Each `--param key=value` sets one of the
+template's parameters; `credentials.<need>=<credential id>` fills one of
+its credential needs. The command prints the new agent's ID.
+
+### `ah wait <id>|<id>/<task>...`
+
+Wait until every agent has finished, then exit; `<id>/<task>` waits for
+one task round of a persistent agent, so one command can follow both
+kinds. Prints a row as each one finishes. Exits 1 if it couldn't read one
+of them (the row shows `error` and the reason goes to stderr).
+
+```
+ah wait k85zc54fnlx6 9xxpwlmxwgck/551e98223759197e
+ID                             STATUS     HANDOFF  TOOK
+k85zc54fnlx6                   Succeeded  yes      2m15s
+9xxpwlmxwgck/551e98223759197e  Succeeded  yes      3m40s
+```
+
+Flags:
+
+- `--task TASKID`: wait for that task on every agent given
+- `--timeout DURATION`: the longest to wait in total (default `1h`)
+- `--poll SECONDS`: how long the server holds each request (1 to 300, default 290)
+
+Behind an ingress or Gateway with a 60-second read timeout, use
+`--poll 55`. If `ah wait` receives a 502 or 504 from a proxy cutting a
+longer poll, it automatically drops to 55-second polls.
+
+`ah wait` follows up to five at once, the server's limit per key; the rest
+wait their turn.
+
+### `ah handoff <id>`
+
+Show the handoff state and body for a task-mode agent, or use `--task` for
+a specific task on a persistent agent.
+
+```
+ah handoff abc123
+state: submitted
+outcome: completed
+
+Tests pass. Branch feature/abc opened.
+```
+
+### `ah logs <id>`
+
+Show instance or task logs. By default, handoff markers are hidden (a note
+is shown instead). Use `--raw` to include them.
+
+```
+ah logs abc123
+ah logs abc123 --task task123
+ah logs abc123 --tail 50
+ah logs abc123 --raw
+```
+
+### `ah task <id>`
+
+Start a task on a persistent agent.
+
+**From a JSON file:**
+
+```
+ah task abc123 -f task.json
+```
+
+**Inline:**
+
+```
+ah task abc123 --instructions "Run the tests" --handoff "Test results and blockers"
+```
+
+Prints the new task ID on success.
+
+### `ah tasks <id>`
+
+List tasks for a persistent agent.
+
+```
+ah tasks abc123
+ID       Status     Continuable
+task123  Succeeded  true
+task456  Running    false
+```
+
+### `ah delete <id>`
+
+Delete an agent. Prints the agent ID on success.
+
+```
+ah delete abc123
+abc123
+```
+
+### `ah version`
+
+Show the client's version and, when a URL is set, the server's (no key
+needed). Warns on stderr when they differ.
+
+```
+ah version
+ah v0.9.5
+server v0.9.5
+```
+
+### `ah install --to <dir>`
+
+Copy the `ah` binary into a directory. Used by the `ah-install` init
+container in agent pods to place the CLI at `/opt/agenthive/cli/ah`.
+Requires no server connection or authentication.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Server error, network error, or non-success HTTP status |
+| 2 | Usage error: missing arguments, bad flags, missing URL or key |

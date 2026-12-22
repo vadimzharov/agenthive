@@ -39,10 +39,13 @@ responses do not return saved SSH, environment, or registry credential values.
 ### Instance-scoped API keys
 
 An **instance key** is issued to an agent with the **AgentHive access**
-capability. The chart supplies it inside that agent as
-`AGENTHIVE_API_KEY`; it is for calls from the agent to its own AgentHive
-control plane. It uses `Authorization: Bearer <key>` over HTTPS, with
-`AGENTHIVE_URL` and `AGENTHIVE_CA_FILE` for the URL and CA certificate.
+capability. The chart supplies it inside that agent as a file at
+`/etc/agenthive/access/api-key`, which the `ah` CLI reads automatically.
+The `AGENTHIVE_API_KEY` environment variable is also set but is deprecated
+and will be removed in the next release. It is for calls from the agent to
+its own AgentHive control plane. It uses `Authorization: Bearer <key>` over
+HTTPS, with `AGENTHIVE_URL` and `AGENTHIVE_CA_FILE` for the URL and CA
+certificate.
 Unlike personal keys, it has the `instance` scope, does not expire, and is
 revoked when the capability is disabled or the agent is removed. Owners can
 rotate it from the agent page. The key's value is never returned by the
