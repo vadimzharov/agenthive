@@ -27,7 +27,8 @@
 #     the PVC): delete the PVC, re-render the agent
 #     (POST /api/instances/{id}/update, it stays stopped), check the new PVC.
 #   - code-server off (the PVC is left over, AgentHive keeps capability PVCs):
-#     delete the PVC. It's created on the right class when code-server is
+#     delete the PVC. If the agent hasn't restarted since code-server was
+#     turned off, its pod still mounts the PVC: restart it first. It's created on the right class when code-server is
 #     turned on again.
 # Agents with an empty storage class, no code-server PVC, or a PVC already on
 # their class are skipped. The script stops at the first failure and says which
@@ -60,6 +61,18 @@ api() {
   fi
 }
 
+# api_get PATH: AgentHive API GET, prints the body.
+api_get() {
+  if [ -n "$AGENTHIVE_API_KEY" ]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$AGENTHIVE_API_KEY" |
+      curl -K - --fail --silent --show-error "$AGENTHIVE_URL$1"
+  else
+    curl --fail --silent --show-error "$AGENTHIVE_URL$1" </dev/null
+  fi
+}
+phase_is() { [ "$(api_get "/api/instances/$1" | jq -r '.phase // ""')" = "$2" ]; }
+
+pvc_uid() { kubectl get pvc "$2" -n "$1" -o jsonpath='{.metadata.uid}' </dev/null 2>/dev/null || :; }
 pvc_class() { kubectl get pvc "$2" -n "$1" -o jsonpath='{.spec.storageClassName}' </dev/null; }
 pvc_exists() { kubectl get pvc "$2" -n "$1" >/dev/null 2>&1 </dev/null; }
 
@@ -79,7 +92,11 @@ wait_until() {
   done
 }
 no_pods_using() { [ -z "$(pods_using "$1" "$2")" ]; }
-pvc_gone() { ! pvc_exists "$1" "$2"; }
+# old_pvc_gone NS PVC UID: the claim with that UID is gone. A render (the
+# stop's own, or a reconcile) can re-create the claim under the same name
+# right away; that new claim already gets the agent's class.
+old_pvc_gone() { [ "$(pvc_uid "$1" "$2")" != "$3" ]; }
+new_pvc_exists() { uid=$(pvc_uid "$1" "$2"); [ -n "$uid" ] && [ "$uid" != "$3" ]; }
 
 agents=$(mktemp)
 trap 'rm -f "$agents"' EXIT
@@ -104,7 +121,7 @@ while IFS="$tab" read -r id name ns class codeserver state; do
   found=$((found + 1))
 
   if [ "$codeserver" = off ]; then
-    plan="code-server is off: delete the leftover PVC"
+    plan="code-server is off: delete the leftover PVC (restart first if a pod still mounts it)"
   elif [ "$state" = stopped ]; then
     plan="agent is stopped: delete the PVC, re-render (stays stopped)"
   else
@@ -116,25 +133,38 @@ while IFS="$tab" read -r id name ns class codeserver state; do
 
   case "$codeserver/$state" in
     off/*)
-      [ -z "$(pods_using "$ns" "$pvc")" ] || fail "$name: a pod still uses $pvc; nothing changed"
+      if [ -n "$(pods_using "$ns" "$pvc")" ]; then
+        # code-server was turned off but the agent hasn't restarted since:
+        # its old pod still mounts the claim.
+        api POST "/api/instances/$id/restart" || fail "$name: restart request failed; nothing changed"
+        wait_until 600 no_pods_using "$ns" "$pvc" || fail "$name: restarted, but a pod still uses $pvc after 10 minutes; PVC unchanged"
+        echo "  $name: restarted (its pod still mounted the IDE volume)"
+      fi
+      old=$(pvc_uid "$ns" "$pvc")
       kubectl delete pvc "$pvc" -n "$ns" --wait=false </dev/null >/dev/null || fail "$name: deleting $pvc failed; nothing changed"
-      wait_until 300 pvc_gone "$ns" "$pvc" || fail "$name: $pvc still exists after 5 minutes (Terminating?); agent untouched"
+      wait_until 300 old_pvc_gone "$ns" "$pvc" "$old" || fail "$name: $pvc still exists after 5 minutes (Terminating?); agent untouched"
       echo "  $name: leftover PVC deleted"
       ;;
     on/running)
+      old=$(pvc_uid "$ns" "$pvc")
       api POST "/api/instances/$id/stop" || fail "$name: stop request failed; agent state unknown, PVC unchanged"
-      wait_until 600 no_pods_using "$ns" "$pvc" || fail "$name: a pod still uses $pvc 10 minutes after stop; agent is stopping or stopped, PVC unchanged"
+      wait_until 600 phase_is "$id" Stopped || fail "$name: not Stopped 10 minutes after the stop request; PVC unchanged"
+      wait_until 600 no_pods_using "$ns" "$pvc" || fail "$name: agent STOPPED but a pod still uses $pvc after 10 minutes; PVC unchanged"
       kubectl delete pvc "$pvc" -n "$ns" --wait=false </dev/null >/dev/null || fail "$name: agent STOPPED, deleting $pvc failed; start it again from the UI"
-      wait_until 300 pvc_gone "$ns" "$pvc" || fail "$name: agent STOPPED, $pvc still Terminating after 5 minutes"
-      api POST "/api/instances/$id/start" || fail "$name: agent STOPPED, PVC deleted, start request failed; start it from the UI"
-      wait_until 600 pvc_exists "$ns" "$pvc" || fail "$name: agent started but $pvc was not re-created within 10 minutes"
+      wait_until 300 old_pvc_gone "$ns" "$pvc" "$old" || fail "$name: agent STOPPED, $pvc still Terminating after 5 minutes"
+      api POST "/api/instances/$id/start" || fail "$name: agent STOPPED, old PVC deleted, start request failed; start it from the UI"
+      wait_until 600 new_pvc_exists "$ns" "$pvc" "$old" || fail "$name: agent started but $pvc was not re-created within 10 minutes"
+      wait_until 600 phase_is "$id" Running || fail "$name: new $pvc exists but the agent is not Running after 10 minutes; check it in the UI"
       ;;
     on/stopped)
       [ -z "$(pods_using "$ns" "$pvc")" ] || fail "$name: agent is stopped but a pod still uses $pvc; nothing changed"
+      old=$(pvc_uid "$ns" "$pvc")
       kubectl delete pvc "$pvc" -n "$ns" --wait=false </dev/null >/dev/null || fail "$name: deleting $pvc failed; nothing changed"
-      wait_until 300 pvc_gone "$ns" "$pvc" || fail "$name: $pvc still Terminating after 5 minutes"
-      api POST "/api/instances/$id/update" || fail "$name: PVC deleted, re-render request failed; agent still stopped, run Update or Start from the UI"
-      wait_until 600 pvc_exists "$ns" "$pvc" || fail "$name: re-render did not re-create $pvc within 10 minutes; agent still stopped"
+      wait_until 300 old_pvc_gone "$ns" "$pvc" "$old" || fail "$name: $pvc still Terminating after 5 minutes"
+      if ! new_pvc_exists "$ns" "$pvc" "$old"; then
+        api POST "/api/instances/$id/update" || fail "$name: PVC deleted, re-render request failed; agent still stopped, run Update or Start from the UI"
+      fi
+      wait_until 600 new_pvc_exists "$ns" "$pvc" "$old" || fail "$name: re-render did not re-create $pvc within 10 minutes; agent still stopped"
       ;;
   esac
   if [ "$codeserver" = on ]; then
