@@ -61,6 +61,26 @@ func keepLastN(r io.Reader, n int) ([]byte, error) {
 	return out, nil
 }
 
+// stripTaskEndedByMarker removes the AGENTHIVE-ENDED-BY marker line from
+// task-mode output and returns the reason ("handoff" or "").
+func stripTaskEndedByMarker(output string) (string, string) {
+	lines := strings.Split(output, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(lines[i], "AGENTHIVE-ENDED-BY ") {
+			fields := strings.Fields(lines[i])
+			if len(fields) >= 2 {
+				reason := fields[1]
+				output = strings.Join(lines[:i], "\n")
+				if len(lines) > i+1 {
+					output += "\n" + strings.Join(lines[i+1:], "\n")
+				}
+				return output, reason
+			}
+		}
+	}
+	return output, ""
+}
+
 func stripTaskHandoffFrame(output string, limit int) (string, TaskHandoff) {
 	missing := TaskHandoff{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified, Artifacts: []string{}}
 	lines := strings.Split(output, "\n")
@@ -219,6 +239,7 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 		log.Printf("controller: task %q: fetching its pod log: %v", spec.Name, err)
 	}
 	limit := taskModeHandoffLimitFromJob(job)
+	output, endedBy := stripTaskEndedByMarker(output)
 	output, handoff := stripTaskHandoffFrame(output, limit)
 	if len(output) > taskOutputCap {
 		output = output[len(output)-taskOutputCap:]
@@ -256,13 +277,14 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 
 	spec.TaskStatus = status
 	spec.TaskOutput = output
+	spec.TaskEndedBy = endedBy
 	if spec.Mode == "task" {
 		handoff = taskModeHandoffResult(taskHandoffEnabled(spec.TaskHandoff), handoff)
 		if err := p.store.SaveTaskModeHandoff(ctx, spec.ID, jobRun, handoff); err != nil {
 			return false, fmt.Errorf("saving task-mode handoff: %w", err)
 		}
 		if err := p.store.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
-			st.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: jobRun, State: string(handoff.State), Outcome: string(handoff.Outcome)}
+			st.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: jobRun, State: string(handoff.State), Outcome: string(handoff.Outcome), TaskEndedBy: endedBy}
 		}); err != nil {
 			return false, err
 		}

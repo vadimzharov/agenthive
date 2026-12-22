@@ -166,6 +166,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 	if spec.TaskCompletedAt != nil {
 		cr.Status.TaskCompletedAt = metaTime(*spec.TaskCompletedAt)
 	}
+	cr.Status.TaskEndedBy = spec.TaskEndedBy
 	return cr
 }
 
@@ -303,6 +304,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		t := st.TaskCompletedAt.Time
 		spec.TaskCompletedAt = &t
 	}
+	spec.TaskEndedBy = st.TaskEndedBy
 	return spec
 }
 

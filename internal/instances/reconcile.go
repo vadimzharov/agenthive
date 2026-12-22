@@ -976,6 +976,7 @@ func (p *Provisioner) applyRerun(ctx context.Context, cr *v1alpha1.AgentInstance
 		s.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: EffectiveTaskRun(spec.TaskRun), State: string(handoffState), Outcome: string(TaskHandoffUnspecified)}
 		s.TaskStartedAt = nil
 		s.TaskCompletedAt = nil
+		s.TaskEndedBy = ""
 		s.WorkloadMessage = ""
 		s.ObservedTaskRun = EffectiveTaskRun(spec.TaskRun)
 	}); err != nil {

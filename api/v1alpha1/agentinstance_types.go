@@ -331,6 +331,10 @@ type TaskHandoffSummary struct {
 	State string `json:"state"`
 	// +kubebuilder:validation:Enum=unspecified;completed;partial;blocked;failed
 	Outcome string `json:"outcome"`
+	// TaskEndedBy indicates how the task was ended: "handoff" when the
+	// handoff watcher terminated the agent, or empty for a normal exit.
+	// +optional
+	TaskEndedBy string `json:"taskEndedBy,omitempty"`
 }
 
 // RepoSpec is one repository cloned into the workspace at create.
@@ -470,6 +474,10 @@ type AgentInstanceStatus struct {
 	TaskStartedAt *metav1.Time `json:"taskStartedAt,omitempty"`
 	// +optional
 	TaskCompletedAt *metav1.Time `json:"taskCompletedAt,omitempty"`
+	// TaskEndedBy is "handoff" when the handoff watcher ended a task-mode
+	// agent (valid handoff + idle/near-deadline), or empty for normal exit.
+	// +optional
+	TaskEndedBy string `json:"taskEndedBy,omitempty"`
 	// ObservedTaskRun is the taskRun the controller last applied. The
 	// controller uses this to detect a rerun and tear down the old Job
 	// before recreating it (issue #194).

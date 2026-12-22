@@ -3668,6 +3668,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.TaskOutput = spec.TaskOutput
 	inst.TaskStartedAt = spec.TaskStartedAt
 	inst.TaskCompletedAt = spec.TaskCompletedAt
+	inst.TaskEndedBy = spec.TaskEndedBy
 	inst.TaskHandoff = spec.TaskHandoffSummary
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
 		inst.RestartState = p.computeRestartStateWithPVCsUsing(ctx, spec, instancePVCs, readClient)

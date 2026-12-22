@@ -10412,6 +10412,12 @@ components:
           type: [string, 'null']
           format: date-time
           description: Task-mode only. Task completion time.
+        taskEndedBy:
+          type: string
+          description: >
+            Task-mode only. "handoff" when the handoff watcher ended the
+            agent (valid handoff + idle or near-deadline), or absent for
+            a normal CLI exit.
         skillsOutdated:
           type: array
           items:
