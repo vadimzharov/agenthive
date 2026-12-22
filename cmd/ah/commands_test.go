@@ -336,6 +336,35 @@ func TestLogsTail(t *testing.T) {
 	cmdLogs(c, []string{"abc", "--tail", "10"}, false)
 }
 
+func TestLogsFiltersHandoffMarkers(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("line1\nline2\nAGENTHIVE-HANDOFF-BEGIN nonce123\nYWJj\nAGENTHIVE-HANDOFF-END nonce123 sha256\n"))
+	})
+	out := captureStdout(func() { cmdLogs(c, []string{"abc"}, false) })
+	if strings.Contains(out, "AGENTHIVE-HANDOFF-BEGIN") {
+		t.Errorf("handoff markers should be filtered: %s", out)
+	}
+	if strings.Contains(out, "YWJj") {
+		t.Errorf("handoff base64 should be filtered: %s", out)
+	}
+	if !strings.Contains(out, "line1") || !strings.Contains(out, "line2") {
+		t.Errorf("normal lines should remain: %s", out)
+	}
+	if !strings.Contains(out, "ah handoff") {
+		t.Errorf("should mention handoff command: %s", out)
+	}
+}
+
+func TestLogsRawKeepsMarkers(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("line1\nAGENTHIVE-HANDOFF-BEGIN n\nYWJj\nAGENTHIVE-HANDOFF-END n sha\n"))
+	})
+	out := captureStdout(func() { cmdLogs(c, []string{"abc", "--raw"}, false) })
+	if !strings.Contains(out, "AGENTHIVE-HANDOFF-BEGIN") {
+		t.Errorf("raw should keep markers: %s", out)
+	}
+}
+
 // ---- TASK ----
 
 func TestTaskStart(t *testing.T) {
