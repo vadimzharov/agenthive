@@ -112,7 +112,12 @@ func TestTelegramSkillHelperUsesCurlConfigAndReportsFailure(t *testing.T) {
 		t.Fatalf("document without caption=%q", caption)
 	}
 	cmd := exec.Command("sh", "-c", helper+"\ntelegram_photo '"+photo+"' 'Picture'")
-	cmd.Env = append(os.Environ(), "TELEGRAM_BOT_TOKEN=TEST_TOKEN", "TELEGRAM_CHAT_ID=42", "PATH="+bin+":"+os.Getenv("PATH"), "CURL_ARGS_FILE="+argsPath, "CURL_REAL="+curlPath)
+	for _, env := range os.Environ() {
+		if !strings.HasPrefix(env, "AGENTHIVE_AGENT_NAME=") {
+			cmd.Env = append(cmd.Env, env)
+		}
+	}
+	cmd.Env = append(cmd.Env, "TELEGRAM_BOT_TOKEN=TEST_TOKEN", "TELEGRAM_CHAT_ID=42", "PATH="+bin+":"+os.Getenv("PATH"), "CURL_ARGS_FILE="+argsPath, "CURL_REAL="+curlPath)
 	if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "ok\nsent" {
 		t.Fatalf("photo without agent name output=%q err=%v", out, err)
 	}
