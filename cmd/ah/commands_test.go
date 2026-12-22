@@ -103,13 +103,7 @@ func TestLimits(t *testing.T) {
 	}
 }
 
-func TestLimitsNoInstance(t *testing.T) {
-	os.Unsetenv("AGENTHIVE_INSTANCE_ID")
-	out := captureStdout(func() { cmdLimits(nil, false) })
-	if !strings.Contains(out, "AGENTHIVE_INSTANCE_ID is unset") {
-		t.Errorf("output: %s", out)
-	}
-}
+// Outside a pod `ah limits` shows the owner quota: TestLimitsOutsidePodShowsQuota.
 
 // ---- TEMPLATES ----
 
