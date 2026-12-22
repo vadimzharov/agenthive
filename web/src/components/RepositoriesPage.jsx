@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { GitBranch, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
+import { PageHeader } from "./ui/PageHeader";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -95,20 +96,10 @@ export function RepositoriesPage({ user, authMode }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6 agents-header">
-        <div>
-          <h2 className="text-lg font-semibold">Repositories</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">
+      <PageHeader title="Repositories" subtitle={<>
             SSH repositories the New Instance dialog can clone into an agent's workspace. Only SSH URLs are
             accepted -- the key that clones them is an SSH credential (Credentials page) attached to each instance.
-          </p>
-        </div>
-        <div className="flex gap-2 shrink-0">
-          <Button onClick={openNew}>
-            <Plus className="h-4 w-4" /> New repository
-          </Button>
-        </div>
-      </div>
+          </>} actions={<Button onClick={openNew}><Plus className="h-4 w-4" /> New repository</Button>} />
 
       <Card className="overflow-hidden">
         <Table>
