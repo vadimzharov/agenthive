@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -347,16 +349,20 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 	return 0
 }
 
-// tabWriterFlush wraps tabwriter to allow flushing after each row.
+// tabWriterFlush wraps tabwriter to allow flushing after each row,
+// with trailing spaces trimmed.
 type tabWriterFlush struct {
 	mu  sync.Mutex
+	buf *bytes.Buffer
 	w   *tabwriter.Writer
 	out io.Writer
 }
 
 func newTabWriterFlush(out io.Writer) *tabWriterFlush {
+	b := &bytes.Buffer{}
 	return &tabWriterFlush{
-		w:   tabwriter.NewWriter(out, 0, 4, 2, ' ', 0),
+		buf: b,
+		w:   tabwriter.NewWriter(b, 0, 4, 2, ' ', 0),
 		out: out,
 	}
 }
@@ -375,12 +381,28 @@ func (t *tabWriterFlush) writeRow(cells []string) {
 	}
 	fmt.Fprintln(t.w)
 	t.w.Flush()
+	// Drain the buffer, trim trailing spaces from each line, write to output
+	data := t.buf.Bytes()
+	t.buf.Reset()
+	s := bufio.NewScanner(bytes.NewReader(data))
+	for s.Scan() {
+		fmt.Fprintln(t.out, strings.TrimRight(s.Text(), " "))
+	}
 }
 
 func (t *tabWriterFlush) flush() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.buf.Len() == 0 {
+		return
+	}
 	t.w.Flush()
+	data := t.buf.Bytes()
+	t.buf.Reset()
+	s := bufio.NewScanner(bytes.NewReader(data))
+	for s.Scan() {
+		fmt.Fprintln(t.out, strings.TrimRight(s.Text(), " "))
+	}
 }
 
 func formatDuration(d time.Duration) string {

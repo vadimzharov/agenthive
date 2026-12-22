@@ -136,6 +136,21 @@ func TestTemplatesEmpty(t *testing.T) {
 	}
 }
 
+func TestNoTrailingSpacesInTables(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode([]map[string]any{
+			{"id": "a", "name": "short", "builtIn": false, "description": "x"},
+			{"id": "b", "name": "a very long name", "builtIn": true, "description": "this is a long description"},
+		})
+	})
+	out := captureStdout(func() { cmdTemplates(c, false) })
+	for i, line := range strings.Split(out, "\n") {
+		if strings.HasSuffix(line, " ") {
+			t.Errorf("line %d has trailing space: %q", i, line)
+		}
+	}
+}
+
 // ---- GET ----
 
 func TestGet(t *testing.T) {

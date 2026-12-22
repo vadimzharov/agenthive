@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -34,21 +36,20 @@ func printKV(b []byte) {
 
 // printTable prints a tabwriter table with headers and rows.
 func printTable(headers []string, rows [][]string) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	for _, h := range headers {
-		fmt.Fprint(w, h+"\t")
-	}
+	var buf bytes.Buffer
+	w := tabwriter.NewWriter(&buf, 0, 4, 2, ' ', 0)
+	fmt.Fprint(w, strings.Join(headers, "\t"))
 	fmt.Fprintln(w)
 	for _, row := range rows {
-		for i, cell := range row {
-			if i > 0 {
-				fmt.Fprint(w, "\t")
-			}
-			fmt.Fprint(w, cell)
-		}
+		fmt.Fprint(w, strings.Join(row, "\t"))
 		fmt.Fprintln(w)
 	}
 	w.Flush()
+	// Trim trailing spaces from each line
+	s := bufio.NewScanner(&buf)
+	for s.Scan() {
+		fmt.Fprintln(os.Stdout, strings.TrimRight(s.Text(), " "))
+	}
 }
 
 func scalar(v any) any {
