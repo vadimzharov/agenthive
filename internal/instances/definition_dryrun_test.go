@@ -85,7 +85,7 @@ func TestBuiltInTemplatesRenderWithUnsetOptionalValues(t *testing.T) {
 		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
 			t.Fatalf("capability seed %s: %v", seed.ID, err)
 		}
-		if _, err := capabilityrender.RenderAgentBlock(&cap, "id", "agent-ns", "name", "opencode", "persistent", "UTC", map[string]interface{}{}, map[string]interface{}{}, nil, nil, ""); err != nil {
+		if _, err := capabilityrender.RenderAgentBlock(&cap, "id", "agent-ns", "name", "opencode", "persistent", "UTC", map[string]interface{}{}, map[string]interface{}{}, nil, nil, "", ""); err != nil {
 			t.Errorf("capability seed %s: %v", seed.ID, err)
 		}
 	}
