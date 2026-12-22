@@ -4323,7 +4323,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// another hand-written block here.
 	skillContent := inputs.builtinSkills
 	bkitSettings, _ := p.agentSettings.GetBuildkitIsolationSettings(ctx)
-	capCtx := capabilityContext{spec: spec, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, buildkitIsolation: bkitSettings, agenthiveURL: "https://agenthive." + p.agentSettings.Namespace() + ".svc"}
+	capCtx := capabilityContext{spec: spec, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, buildkitIsolation: bkitSettings, agenthiveURL: "https://agenthive." + p.agentSettings.Namespace() + ".svc", cliImage: p.cfg.AgentHiveCLIImage}
 	if accessFleet, err := p.agentSettings.GetExtensionFleetSettings(ctx, "agenthive-access"); err == nil {
 		if accessFleet["apiURL"] != "" {
 			capCtx.agenthiveURL = accessFleet["apiURL"]
