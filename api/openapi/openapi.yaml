@@ -472,6 +472,33 @@ paths:
                 dev:
                   $ref: "#/components/examples/VersionDev"
 
+  /downloads/ah/{platform}:
+    get:
+      operationId: downloadAH
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Download the ah CLI
+      tags: [Health]
+      security: []
+      parameters:
+        - name: platform
+          in: path
+          required: true
+          schema: {type: string, enum: [linux-amd64, darwin-amd64, darwin-arm64]}
+      responses:
+        "200": {description: CLI binary, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+        "404": {description: Unknown platform or binary unavailable}
+  /downloads/ah/SHA256SUMS:
+    get:
+      operationId: downloadAHSums
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Download CLI checksums
+      tags: [Health]
+      security: []
+      responses:
+        "200": {description: SHA-256 checksums, content: {text/plain: {schema: {type: string}}}}
+
   /api/auth/login:
     post:
       operationId: login

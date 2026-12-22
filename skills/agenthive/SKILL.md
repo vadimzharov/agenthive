@@ -39,6 +39,10 @@ ah() { m=${1} p=${2}; shift 2
 ```
 
 Replies are large: always pipe through `jq` and keep only the fields you need.
+
+## Install `ah`
+
+Download the binary matching your platform from `$AGENTHIVE_URL/downloads/ah/<os>-<arch>` (for example `linux-amd64` or `darwin-arm64`), make it executable with `chmod +x ah`, and put it on your `PATH`. Run `ah version` to check it matches the server.
 <!-- /shared:helper -->
 
 Check the connection:
