@@ -96,7 +96,7 @@ func TestTelegramSkillHelperUsesCurlConfigAndReportsFailure(t *testing.T) {
 	if out, err := run("telegram_photo '" + photo + "'"); err != nil || strings.TrimSpace(out) != "ok\nsent" {
 		t.Fatalf("photo output=%q err=%v", out, err)
 	}
-	if caption != "From: agent-7\n" {
+	if caption != "From: agent-7" {
 		t.Fatalf("photo caption=%q", caption)
 	}
 	if out, err := run("telegram_document '" + document + "' 'Report'"); err != nil || strings.TrimSpace(out) != "ok\nsent" {
@@ -108,7 +108,7 @@ func TestTelegramSkillHelperUsesCurlConfigAndReportsFailure(t *testing.T) {
 	if out, err := run("telegram_document '" + document + "'"); err != nil || strings.TrimSpace(out) != "ok\nsent" {
 		t.Fatalf("document without caption output=%q err=%v", out, err)
 	}
-	if caption != "From: agent-7\n" {
+	if caption != "From: agent-7" {
 		t.Fatalf("document without caption=%q", caption)
 	}
 	cmd := exec.Command("sh", "-c", helper+"\ntelegram_photo '"+photo+"' 'Picture'")
