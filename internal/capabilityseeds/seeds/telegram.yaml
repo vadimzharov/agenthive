@@ -75,10 +75,12 @@ spec:
       a reply. Never send secrets, credentials, or credential file contents.
 
       The attached env credential must provide `TELEGRAM_BOT_TOKEN` and
-      `TELEGRAM_CHAT_ID`. Use plain text, not a parse mode. Keep messages within
-      4096 characters including the `From: <agent name>` prefix (send longer text
-      as a file), captions within 1024 characters including the prefix, files within 50 MB, and photos within 10 MB. On a 429 response,
-      wait for Telegram's `retry_after` value before retrying.
+      `TELEGRAM_CHAT_ID`. Use plain text, not a parse mode. Every message and
+      caption starts with a `From: <agent name>` line, added by the helpers below.
+      Keep messages within 4096 characters including that line (send longer text
+      as a file), captions within 1024 characters including it, files within
+      50 MB, and photos within 10 MB. On a 429 response, wait for Telegram's
+      `retry_after` value before retrying.
 
       ```sh
       telegram_send() {

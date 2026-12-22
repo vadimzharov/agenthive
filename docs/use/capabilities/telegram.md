@@ -75,8 +75,7 @@ The built-in Telegram skill instructs the agent to:
 - Keep messages within **4096 characters**, including the sender prefix (send
   longer text as a file).
 - Keep captions within **1024 characters**, including the sender prefix, files
-  within **50 MB**, and
-  photos within **10 MB**.
+  within **50 MB**, and photos within **10 MB**.
 - On a 429 (rate-limited) response, wait for Telegram's `retry_after` value
   before retrying.
 
