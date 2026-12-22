@@ -378,7 +378,7 @@ func cmdDelete(c *apiClient, args []string, asJSON bool) int {
 	if err != nil {
 		return fail(err, 1)
 	}
-	if status != http.StatusNoContent && status != http.StatusOK {
+	if status < 200 || status >= 300 {
 		return fail(fmt.Errorf("%d %s: %s", status, http.StatusText(status), serverMessage(b)), 1)
 	}
 	fmt.Printf("%s\n", id)

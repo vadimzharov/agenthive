@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 // apiClient sends authenticated HTTP requests to the AgentHive API.
@@ -30,7 +32,16 @@ func newAPIClient(cfg *config) (*apiClient, error) {
 }
 
 // do sends an HTTP request with Bearer auth and returns the body and status code.
+// Uses a 60s timeout for regular requests, 330s for long-poll (?wait=) requests.
 func (c *apiClient) do(method, path string, body []byte) ([]byte, int, error) {
+	timeout := 60 * time.Second
+	if strings.Contains(path, "wait=") {
+		timeout = 330 * time.Second
+	}
+	return c.doWithTimeout(method, path, body, timeout)
+}
+
+func (c *apiClient) doWithTimeout(method, path string, body []byte, timeout time.Duration) ([]byte, int, error) {
 	var bodyReader io.Reader
 	if body != nil {
 		bodyReader = bytes.NewReader(body)
@@ -43,6 +54,9 @@ func (c *apiClient) do(method, path string, body []byte) ([]byte, int, error) {
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	r = r.WithContext(ctx)
 	resp, err := c.http.Do(r)
 	if err != nil {
 		return nil, 0, err

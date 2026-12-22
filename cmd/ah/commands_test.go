@@ -255,6 +255,32 @@ func TestDelete(t *testing.T) {
 	}
 }
 
+func TestDelete202(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		w.Write([]byte(`{"spec":{"id":"abc"},"phase":"Deleting"}`))
+	})
+	code := cmdDelete(c, []string{"abc"}, false)
+	if code != 0 {
+		t.Errorf("expected exit 0 for 202, got %d", code)
+	}
+	out := captureStdout(func() { cmdDelete(c, []string{"abc"}, false) })
+	if !strings.Contains(out, "abc") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestDelete200(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"spec":{"id":"abc"}}`))
+	})
+	code := cmdDelete(c, []string{"abc"}, false)
+	if code != 0 {
+		t.Errorf("expected exit 0 for 200, got %d", code)
+	}
+}
+
 // ---- HANDOFF ----
 
 func TestHandoff(t *testing.T) {
