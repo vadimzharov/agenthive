@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings redesign mockup (#1195, option A)</title>
+<style>
+:root{--bg:hsl(240 4% 5%);--fg:hsl(240 5% 96%);--card:hsl(240 4% 9%);--border:hsl(240 5% 15%);--muted:hsl(240 4% 12%);--mfg:hsl(240 5% 65%);--accent:hsl(43 96% 56%);--afg:hsl(0 0% 7%);--ok:#34d399;--warn:#fbbf24;color-scheme:dark}
+*{box-sizing:border-box}
+html{scrollbar-gutter:stable}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 Inter,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--accent);text-decoration:none}
+code{font:12px ui-monospace,monospace;background:var(--muted);padding:1px 5px;border-radius:4px}
+.app{display:flex;min-height:100vh}
+.side{width:224px;flex:none;border-right:1px solid var(--border);padding:14px 10px;position:sticky;top:0;height:100vh}
+.brand{font-weight:700;padding:4px 8px 14px;display:flex;gap:8px;align-items:center}
+.brand i{width:18px;height:18px;background:var(--accent);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.nav a{display:block;color:var(--mfg);padding:6px 10px;border-radius:6px;font-size:13px}
+.nav a.on{background:hsl(43 96% 56%/.12);color:var(--accent);font-weight:600}
+.nav .sep{height:1px;background:var(--border);margin:8px 4px}
+main{flex:1;min-width:0;padding:32px}
+h2{font-size:18px;margin:0}
+.sub{color:var(--mfg);font-size:13px;margin:2px 0 0}
+.hdr{margin-bottom:22px}
+/* tabs (option B) */
+.tabs{display:flex;gap:24px;border-bottom:1px solid var(--border);margin-bottom:24px;overflow-x:auto}
+.tabs a{color:var(--mfg);padding-bottom:10px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;font-weight:500}
+.tabs a.on{color:var(--fg);border-color:var(--accent);font-weight:600}
+.tabs a .dot,.snav a .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:6px;vertical-align:middle}
+/* sub-nav (option A) */
+.split{display:flex;gap:32px;align-items:flex-start}
+.snav{width:200px;flex:none;position:sticky;top:24px}
+.snav a{display:flex;justify-content:space-between;align-items:center;color:var(--mfg);padding:7px 12px;border-radius:6px;font-size:13px;border-left:2px solid transparent}
+.snav a.on{color:var(--fg);background:var(--muted);border-left-color:var(--accent);font-weight:600}
+.snav small{color:var(--mfg);font-size:11px;font-weight:400}
+.snav .grp{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mfg);padding:14px 12px 4px;opacity:.7}
+.content{flex:1;min-width:0;max-width:1100px}
+/* toc (option C) */
+.toc{width:210px;flex:none;position:sticky;top:24px;order:2;font-size:13px}
+.toc p{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mfg);margin:0 0 6px}
+.toc a{display:block;color:var(--mfg);padding:4px 10px;border-left:2px solid var(--border)}
+.toc a.on{color:var(--fg);border-left-color:var(--accent)}
+.toc a.child{padding-left:22px;font-size:12px}
+.ghead{display:flex;align-items:baseline;justify-content:space-between;margin:0 0 12px}
+.ghead h3{font-size:15px;margin:0}
+.ghead p{margin:2px 0 0;color:var(--mfg);font-size:12.5px}
+.group{margin-bottom:40px;scroll-margin-top:20px}
+/* card + rows */
+.card{background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:16px}
+.card>.ch{padding:12px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.card>.ch b{font-size:13.5px}
+.card>.ch span{color:var(--mfg);font-size:12px}
+.row{display:grid;grid-template-columns:minmax(220px,320px) 1fr;gap:24px;padding:16px 20px;border-top:1px solid var(--border)}
+.card>.row:first-child,.card>.ch+.row{border-top:0}
+.row .l b{display:block;font-size:13px;font-weight:600}
+.row .l p{margin:3px 0 0;color:var(--mfg);font-size:12px;line-height:1.5}
+.row .c{min-width:0}
+.row.full{grid-template-columns:1fr}
+input,select{background:transparent;border:1px solid var(--border);color:var(--fg);border-radius:6px;height:34px;padding:0 10px;font:inherit;font-size:13px;width:100%}
+select{background:var(--card)}
+input:focus,select:focus{outline:2px solid hsl(43 96% 56%/.4);outline-offset:0}
+.w-sm{max-width:240px}.w-md{max-width:380px}
+.inl{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.inl label{font-size:12px;color:var(--mfg);display:block;margin-bottom:4px}
+.inl>div{flex:1;min-width:120px;max-width:180px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--mfg);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--border)}
+td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td input{height:30px}
+td.num{color:var(--mfg)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border-radius:6px;font-weight:600;font-size:13px;border:1px solid transparent;cursor:pointer;background:var(--accent);color:var(--afg)}
+.btn.sec{background:var(--muted);color:var(--fg);border-color:var(--border)}
+.btn.ghost{background:transparent;color:var(--mfg);padding:0 8px}
+.btn.sm{height:28px;font-size:12px;padding:0 10px}
+.tog{display:flex;align-items:center;gap:10px;font-size:13px}
+.sw{width:34px;height:20px;border-radius:999px;background:var(--border);position:relative;flex:none;cursor:pointer}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--mfg);transition:.15s}
+.sw.on{background:var(--accent)}.sw.on::after{left:17px;background:var(--afg)}
+.badge{font-size:10.5px;padding:2px 7px;border-radius:999px;border:1px solid var(--border);color:var(--mfg);font-weight:600}
+.badge.ro{border-color:hsl(240 5% 25%)}
+.badge.ok{color:var(--ok);border-color:hsl(160 60% 30%)}
+.note{display:flex;justify-content:space-between;align-items:center;gap:12px;background:hsl(43 96% 56%/.06);border:1px solid hsl(43 96% 56%/.25);border-radius:8px;padding:12px 16px;font-size:13px;margin-bottom:16px}
+dl{display:grid;grid-template-columns:170px 1fr;gap:6px 16px;margin:0;font-size:13px}
+dt{color:var(--mfg)} dd{margin:0;word-break:break-all}
+.bar{height:8px;border-radius:4px;background:var(--muted);overflow:hidden;max-width:320px;display:inline-block;width:60%;vertical-align:middle;margin-right:10px}
+.bar i{display:block;height:100%;background:#c084fc}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.box{border:1px solid var(--border);border-radius:8px;padding:16px}
+.box h4{margin:0 0 4px;font-size:13.5px}
+.box p{margin:0 0 12px;color:var(--mfg);font-size:12.5px}
+.mut{color:var(--mfg);font-size:12px}
+.adv{color:var(--mfg);font-size:12.5px;cursor:pointer;padding:12px 20px;border-top:1px solid var(--border)}
+/* per-setting save footer */
+.cfoot{display:flex;align-items:center;gap:10px;padding:10px 20px;border-top:1px solid hsl(43 96% 56%/.35);background:hsl(43 96% 56%/.05);font-size:12.5px}
+.cfoot .grow{flex:1;color:var(--fg)}
+.cfoot .dirtydot{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.cfoot.saved{border-top-color:var(--border);background:var(--muted)}
+.card.dirty{border-color:hsl(43 96% 56%/.45)}
+/* save bar */
+.savebar{position:sticky;bottom:16px;margin-top:8px;display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid hsl(43 96% 56%/.5);box-shadow:0 10px 30px -10px #000;border-radius:8px;padding:10px 16px;font-size:13px}
+.savebar .grow{flex:1}
+.savebar .dirtydot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.hidden{display:none!important}
+/* mockup switcher (not part of the design) */
+.switch{position:fixed;right:16px;top:12px;z-index:50;display:flex;gap:4px;background:#000;border:1px dashed #666;border-radius:8px;padding:4px;font-size:12px}
+.switch a{color:#aaa;padding:4px 10px;border-radius:5px}
+.switch a.on{background:#333;color:#fff}
+.switch span{color:#777;padding:4px 6px}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand"><i></i>AgentHive</div>
+    <nav class="nav">
+      <a>Agents</a><div class="sep"></div>
+      <a>Templates</a><a>Webhooks</a><a>Harness</a><a>Images</a><a>Credentials</a><a>API keys</a><a>Repositories</a><a>Saved configs</a>
+      <a class="on">Settings</a><a>Network</a>
+    </nav>
+  </aside>
+  <main>
+    <div class="hdr"><h2>Settings</h2><p class="sub">Fleet-wide configuration. Changes apply to agents created or updated afterward. <a href="#">Learn more</a></p></div>
+    <div id="root"></div>
+  </main>
+</div>
+
+<template id="g-defaults">
+  <section class="group" id="defaults" data-title="Agent defaults" data-desc="What a new agent gets when the create form leaves a field blank.">
+    <div class="card" data-s="Agent images">
+      <div class="ch"><b>Agent images</b><span>Used when the create form's image fields are blank</span></div>
+      <div class="row full"><div class="c"><table>
+        <thead><tr><th style="width:18%">Agent</th><th>Repository</th><th style="width:22%">Tag</th></tr></thead>
+        <tbody>
+          <tr><td>opencode</td><td><input value="ghcr.io/anomalyco/opencode"></td><td><input value="1.19.6"></td></tr>
+          <tr><td>Claude Code</td><td><input value="node"></td><td><input value="22-alpine"></td></tr>
+          <tr><td>Codex CLI</td><td><input value="node"></td><td><input value="22-alpine"></td></tr>
+          <tr><td>pi</td><td><input value="node"></td><td><input value="24-alpine"></td></tr>
+        </tbody></table></div></div>
+    </div>
+    <div class="card" data-s="Agent resources">
+      <div class="ch"><b>Agent resources</b><span>New agents get these; existing agents follow after their next update</span></div>
+      <div class="row full"><div class="c"><table>
+        <thead><tr><th style="width:18%">Agent</th><th>CPU request</th><th>Memory request</th><th>CPU limit</th><th>Memory limit</th></tr></thead>
+        <tbody>
+          <tr><td>opencode</td><td><input value="50m"></td><td><input value="512Mi"></td><td><input placeholder="not set (definition)"></td><td><input value="2Gi"></td></tr>
+          <tr><td>Claude Code</td><td><input value="50m"></td><td><input value="512Mi"></td><td><input placeholder="not set (definition)"></td><td><input value="2Gi"></td></tr>
+          <tr><td>Codex CLI</td><td><input value="50m"></td><td><input value="512Mi"></td><td><input placeholder="not set (definition)"></td><td><input value="2Gi"></td></tr>
+          <tr><td>pi</td><td><input value="50m"></td><td><input value="512Mi"></td><td><input placeholder="not set (definition)"></td><td><input value="2Gi"></td></tr>
+        </tbody></table></div></div>
+    </div>
+    <div class="card" data-s="LLM gateway endpoints">
+      <div class="ch"><b>LLM gateway endpoints</b><span>Offered as a drop-down in the create form</span></div>
+      <div class="row full"><div class="c"><table>
+        <thead><tr><th style="width:18%">Name</th><th>Base URL</th><th>Models</th><th style="width:40px"></th></tr></thead>
+        <tbody>
+          <tr><td><input value="gateway"></td><td><input value="https://llm.example.com"></td><td><input value="model-a, model-b"></td><td><button class="btn ghost sm">Remove</button></td></tr>
+        </tbody></table>
+        <button class="btn ghost sm" style="margin-top:8px">+ Add endpoint</button></div></div>
+    </div>
+    <div class="card" data-s="Task handoff size">
+      <div class="row"><div class="l"><b>Task handoff size</b><p>Largest Markdown handoff a task agent can return. Applies to tasks started afterward.</p></div>
+        <div class="c"><select class="w-sm"><option>8 KiB</option><option>16 KiB</option></select></div></div>
+    </div>
+  </section>
+</template>
+
+<template id="g-storage">
+  <section class="group" id="storage" data-title="Storage" data-desc="Volumes for new agents. Existing agents keep their StorageClass and sizes.">
+    <div class="card" data-s="StorageClass">
+      <div class="row"><div class="l"><b>StorageClass</b><p>Used for every persistent volume of an agent: config, data, workspace and capability volumes.</p></div>
+        <div class="c"><select class="w-md"><option>fast-ssd (cluster default)</option><option>— cluster default —</option><option>standard</option></select></div></div>
+    </div>
+    <div class="card" data-s="Default volume sizes">
+      <div class="row"><div class="l"><b>Default volume sizes</b><p>Kubernetes quantities, for example <code>10Gi</code>. Temporary workspace is the emptyDir size for task agents.</p></div>
+        <div class="c"><div class="inl">
+          <div><label>Config</label><input value="10Gi"></div><div><label>Data</label><input value="40Gi"></div>
+          <div><label>Workspace</label><input value="40Gi"></div><div><label>Temporary workspace</label><input value="10Gi"></div>
+        </div></div></div>
+    </div>
+  </section>
+</template>
+
+<template id="g-routing">
+  <section class="group" id="routing" data-title="Hostnames and routing" data-desc="How an agent's web UI, terminal and capability URLs are published.">
+    <div class="note"><span>Fleet ingress, agent egress and egress presets have their own page.</span><a class="btn sec sm">Open Network →</a></div>
+    <div class="card" data-s="Domain">
+      <div class="row"><div class="l"><b>Domain</b><p>Suggested hostnames on new agents: <code>&lt;name&gt;.&lt;domain&gt;</code>. Leave blank to type hostnames by hand.</p></div>
+        <div class="c"><input class="w-md" value="agents.example.com"></div></div>
+      <div class="row"><div class="l"><b>Public hostname by default</b><p>New agents get a generated hostname unless the create form turns it off.</p></div>
+        <div class="c"><div class="tog"><span class="sw"></span>Off</div></div></div>
+    </div>
+    <div class="card" data-s="Agent routes">
+      <div class="ch"><b>Agent routes</b><span>Applies to new agents, and to existing agents on their next update</span></div>
+      <div class="row"><div class="l"><b>Route type</b><p>Gateway API HTTPRoute, or a classic Ingress.</p></div>
+        <div class="c"><select class="w-md"><option>HTTPRoute (Gateway API)</option><option>Ingress</option></select></div></div>
+      <div class="row"><div class="l"><b>Gateway parentRefs</b><p>The Gateway every agent's HTTPRoute attaches to.</p></div>
+        <div class="c"><table><thead><tr><th>Gateway</th><th>Namespace</th><th>Section</th><th style="width:40px"></th></tr></thead>
+          <tbody><tr><td><input value="shared-gateway"></td><td><input value="gateway-system"></td><td><input value="https"></td><td><button class="btn ghost sm">Remove</button></td></tr></tbody></table>
+          <button class="btn ghost sm" style="margin-top:6px">+ Add parentRef</button></div></div>
+      <div class="adv">+ Advanced: additional labels and annotations <span class="mut">(none set)</span></div>
+    </div>
+  </section>
+</template>
+
+<template id="g-policy">
+  <section class="group" id="policy" data-title="Agent policies" data-desc="What non-admins may set on their own agents. Admins can always set everything.">
+    <div class="card" data-s="What users may set">
+      <div class="ch"><b>What users may set</b><span>Fields a non-admin can change in the create and edit forms</span></div>
+      <div class="row"><div class="l"><b>Hostname overrides</b><p>Let users type their own hostnames instead of the generated ones.</p></div><div class="c"><div class="tog"><span class="sw on"></span>Allowed</div></div></div>
+      <div class="row"><div class="l"><b>BuildKit</b><p>Let users turn on the in-agent image builder.</p></div><div class="c"><div class="tog"><span class="sw on"></span>Allowed</div></div></div>
+      <div class="row"><div class="l"><b>Kubernetes sandbox</b><p>Let users give an agent its own sandbox namespace.</p></div><div class="c"><div class="tog"><span class="sw on"></span>Allowed</div></div></div>
+      <div class="row"><div class="l"><b>Runtime classes</b><p>Classes users may pick, and the one new agents get when none is picked.</p></div>
+        <div class="c"><div class="inl"><div style="max-width:260px"><label>Allowed (comma-separated)</label><input value="gvisor"></div><div style="max-width:260px"><label>Default</label><select><option>— cluster default —</option><option>gvisor</option></select></div></div></div></div>
+    </div>
+    <div class="card" data-s="Node scheduling">
+      <div class="row"><div class="l"><b>Node selectors and tolerations</b><p>Let agents be placed on selected or tainted nodes. Turning this off removes them from agents on their next update.</p></div><div class="c"><div class="tog"><span class="sw on"></span>Allowed</div></div></div>
+    </div>
+  </section>
+</template>
+
+<template id="g-users">
+  <section class="group" id="users" data-title="Users and access" data-desc="Agent limits per user, who owns what, and API key lifetimes.">
+    <div class="card" data-s="Agent quota and owners">
+      <div class="ch"><b>Agent quota and owners</b><span>Everyone who owns something, and how many agents each may have</span></div>
+      <div class="row"><div class="l"><b>Default limit</b><p>Agents a user may have at once. Admins are never limited; finished task agents don't count. Override it per user in the table.</p></div>
+        <div class="c"><input class="w-sm" type="number" placeholder="Unlimited" value="10"></div></div>
+      <div class="row full"><div class="c"><table>
+        <thead><tr><th>Identity</th><th>Agents</th><th>Agent limit</th><th>Credentials</th><th>Repositories</th><th>Saved configs</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>alice <span class="mut">local:alice</span> <span class="badge">admin</span></td><td>4</td><td class="num">admin · no limit</td><td>9</td><td>2</td><td>0</td><td><button class="btn sec sm">Move to…</button></td></tr>
+          <tr><td>bob <span class="mut">local:bob</span></td><td>8</td><td><input style="max-width:110px" value="12"></td><td>13</td><td>1</td><td>0</td><td><button class="btn sec sm">Move to…</button></td></tr>
+          <tr><td>carol <span class="mut">local:carol</span></td><td>2</td><td><input style="max-width:110px" placeholder="default (10)"></td><td>2</td><td>1</td><td>1</td><td><button class="btn sec sm">Move to…</button></td></tr>
+          <tr><td>dave <span class="mut">oidc:dave</span></td><td>0</td><td><input style="max-width:110px" placeholder="default (10)"></td><td>0</td><td>0</td><td>0</td><td><button class="btn sec sm">Move to…</button></td></tr>
+        </tbody></table>
+        <p class="mut" style="margin:10px 0 0">"Move to…" moves an identity's agents, credentials, repositories and saved configs to another identity right away; it isn't part of Save.</p></div></div>
+    </div>
+    <div class="card" data-s="API key lifetime">
+      <div class="row"><div class="l"><b>API key lifetime</b><p>Default for new keys, and the longest a user may request.</p></div>
+        <div class="c"><div class="inl"><div><label>Default (days)</label><input value="30"></div><div><label>Maximum (days)</label><input value="90"></div></div></div></div>
+    </div>
+  </section>
+</template>
+
+<template id="g-backup">
+  <section class="group" id="backup" data-title="Backup and restore" data-desc="One encrypted file with AgentHive's configuration and the list of agents. Agents' volumes aren't in it.">
+    <div class="two">
+      <div class="box"><h4>Back up</h4><p>Download the configuration of this install. Do it before an upgrade, and keep the file and its passphrase outside the cluster.</p><button class="btn">Back up…</button></div>
+      <div class="box"><h4>Restore</h4><p>Only into a new, empty install. This one already has 24 agents.</p><button class="btn sec" disabled style="opacity:.5">Restore from a backup…</button><p class="mut" style="margin:10px 0 0">To recover from a lost cluster, install AgentHive again and restore there. <a href="#">Recovery guide</a></p></div>
+    </div>
+  </section>
+</template>
+
+<template id="g-status">
+  <section class="group" id="status" data-title="Cluster status" data-desc="Read-only. Set in the agenthive chart; shown here so you can check them.">
+    <div class="card">
+      <div class="ch"><b>Internal TLS</b><span class="badge ok">Ready</span></div>
+      <div class="row full"><div class="c"><dl>
+        <dt>Mode</dt><dd>built-in</dd><dt>Transition</dt><dd>stable</dd><dt>Serving source</dt><dd>builtin (agenthive-internal-tls-active)</dd>
+        <dt>CA fingerprint</dt><dd><code>e3b0c442…b855</code></dd><dt>CA expires</dt><dd>12/2/2036</dd><dt>Automatic rotation</dt><dd>12/2/2035</dd>
+      </dl><div style="margin-top:14px"><button class="btn sec">Rotate CA…</button></div></div></div>
+    </div>
+    <div class="card">
+      <div class="ch"><b>Agent metrics</b><span class="badge ok">Collecting</span></div>
+      <div class="row full"><div class="c"><dl>
+        <dt>Source</dt><dd>metrics-server · every 1m · kept 7d</dd><dt>Last collection</dt><dd>9:41:12 AM · 24 agents, 61 containers · 1.2 s</dd>
+        <dt>Backing filesystem</dt><dd><span class="bar"><i style="width:24%"></i></span>2.3 GiB of 9.7 GiB</dd>
+      </dl></div></div>
+    </div>
+  </section>
+</template>
+
+<div id="savebar-tpl" class="hidden"></div>
+
+<script>
+const GROUPS=[["defaults","Agent defaults"],["storage","Storage"],["routing","Hostnames and routing"],["policy","Agent policies"],["users","Users and access"],["backup","Backup and restore"],["status","Cluster status"]];
+const HEAD={defaults:"Configure",backup:"Operate"};
+const params=new URLSearchParams(location.search);
+let cur=params.get("g")||"defaults";
+// dirty[groupId] = Set of setting names with unsaved edits
+const dirty={};
+const root=document.getElementById("root");
+
+function groupEl(id){
+  const n=document.getElementById("g-"+id).content.firstElementChild.cloneNode(true);
+  const h=document.createElement("div");h.className="ghead";
+  h.innerHTML=`<div><h3>${n.dataset.title}</h3><p>${n.dataset.desc}</p></div>`;
+  n.prepend(h);return n;
+}
+function navHTML(){
+  return GROUPS.map(([id,t])=>`${HEAD[id]?`<div class="grp">${HEAD[id]}</div>`:""}<a href="?g=${id}" class="${id===cur?"on":""}" data-g="${id}"><span>${t}${dirty[id]?.size?'<span class="dot" title="Unsaved changes"></span>':""}</span>${id==="status"?'<small>read-only</small>':""}</a>`).join("");
+}
+function render(){
+  root.innerHTML=`<div class="split"><nav class="snav">${navHTML()}</nav><div class="content" id="c"></div></div>`;
+  const g=groupEl(cur);document.getElementById("c").append(g);
+  g.querySelectorAll("input,select").forEach(i=>{i.dataset.orig=i.value;i.addEventListener("input",()=>markDirty(i))});
+  g.querySelectorAll(".sw").forEach(sw=>{sw.dataset.orig=sw.classList.contains("on")?"1":"";sw.onclick=()=>{setSwitch(sw,!sw.classList.contains("on"));markDirty(sw)}});
+  root.querySelectorAll("[data-g]").forEach(a=>a.onclick=e=>{e.preventDefault();
+    if(a.dataset.g===cur)return;
+    if(dirty[cur]?.size&&!confirm(`Discard unsaved changes in ${[...dirty[cur]].join(", ")}?`))return;
+    dirty[cur]?.clear();cur=a.dataset.g;history.replaceState(null,"","?g="+cur);render();});
+}
+function setSwitch(sw,on){sw.classList.toggle("on",on);const r=!!sw.closest("#routing");sw.nextSibling.textContent=on?(r?"On":"Allowed"):(r?"Off":"Not allowed");}
+function markDirty(el){
+  const card=el.closest(".card[data-s]");if(!card)return;
+  (dirty[cur]??=new Set()).add(card.dataset.s);
+  card.classList.add("dirty");
+  let f=card.querySelector(".cfoot");
+  if(!f){f=document.createElement("div");f.className="cfoot";card.append(f);}
+  f.className="cfoot";
+  f.innerHTML=`<span class="dirtydot"></span><span class="grow">Unsaved changes</span><button class="btn sec sm">Cancel</button><button class="btn sm">Save</button>`;
+  const [cancel,save]=f.querySelectorAll("button");
+  cancel.onclick=()=>{card.querySelectorAll("input,select").forEach(i=>i.value=i.dataset.orig);card.querySelectorAll(".sw").forEach(sw=>setSwitch(sw,!!sw.dataset.orig));done(card,false);};
+  save.onclick=()=>{card.querySelectorAll("input,select").forEach(i=>i.dataset.orig=i.value);card.querySelectorAll(".sw").forEach(sw=>sw.dataset.orig=sw.classList.contains("on")?"1":"");done(card,true);};
+  refreshNav();
+}
+function done(card,saved){
+  dirty[cur]?.delete(card.dataset.s);card.classList.remove("dirty");
+  const f=card.querySelector(".cfoot");
+  if(saved){f.className="cfoot saved";f.innerHTML=`<span class="grow" style="color:var(--mfg)">Saved.</span>`;setTimeout(()=>f.remove(),1500);}else f.remove();
+  refreshNav();
+}
+function refreshNav(){root.querySelector(".snav").innerHTML=navHTML();
+  root.querySelectorAll("[data-g]").forEach(a=>a.onclick=e=>{e.preventDefault();
+    if(a.dataset.g===cur)return;
+    if(dirty[cur]?.size&&!confirm(`Discard unsaved changes in ${[...dirty[cur]].join(", ")}?`))return;
+    dirty[cur]?.clear();cur=a.dataset.g;history.replaceState(null,"","?g="+cur);render();});}
+window.addEventListener("beforeunload",e=>{if(Object.values(dirty).some(s=>s.size)){e.preventDefault();e.returnValue="";}});
+render();
+// ?edit=<setting name> pre-dirties one card (used for screenshots)
+if(params.get("edit")){const c=[...document.querySelectorAll(".card[data-s]")].find(c=>c.dataset.s===params.get("edit"));const i=c?.querySelector("input");if(i){i.value=params.get("val")||i.value+"1";markDirty(i);}}
+</script>
+
+</body>
+</html>
