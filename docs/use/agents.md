@@ -172,6 +172,11 @@ The phase badge says where an agent is:
 | **Not deployed** | Restored from a backup without its agent namespace. Start creates it again with empty volumes; repositories are cloned again. |
 | **On hold** | A restored agent is waiting for an administrator to resolve a restore issue. Only Delete is available. |
 
+For a finished task agent, a handoff badge appears next to the phase badge
+in the Agents table, on the agent page, and in the Output tab's summary bar.
+It shows the outcome when the agent submitted a handoff (e.g. "completed",
+"partial", "failed"), or "no handoff" / "invalid" when it did not.
+
 Under the badge, a line says what's going on:
 
 - While a change is being applied: a progress bar, the step count, the time

@@ -7,7 +7,7 @@ export { handoffStateText } from "./handoffHelpers.js";
 export function HandoffBadge({ handoff }) {
   if (!handoff) return null;
   const badge = handoffBadge(handoff);
-  return <span className={`inline-flex rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium ${badge.color}`} title={handoffStateText(handoff)}>{badge.label}</span>;
+  return <span className={`inline-flex shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium ${badge.color}`} title={handoffStateText(handoff)}>{badge.label}</span>;
 }
 
 export function HandoffPanel({ handoff, title = "Handoff" }) {

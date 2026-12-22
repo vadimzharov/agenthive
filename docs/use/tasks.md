@@ -24,10 +24,13 @@ for availability and other AgentHive-managed variables.
 Task agents show a neutral **Task** badge with a checklist icon to the left
 of the phase badge in the Agents table. Its tooltip shows the phase and,
 for a finished task, when it finished (e.g. "Finished 5m ago"). The table
-also shows a compact timing line under the phase. In the sidebar, task
-agents use a checklist icon, with the tooltip "*name* — one-shot task". In
-the Hive view they show a **TASK** pill below the agent label; finished
-tasks are dimmed slightly, and hovering them restores full opacity.
+also shows a compact timing line under the phase. For a finished task, a
+handoff badge appears next to the phase: it shows the outcome (e.g.
+"completed") when the agent submitted a handoff, or "no handoff" / "invalid"
+when it did not. In the sidebar, task agents use a checklist icon, with the
+tooltip "*name* — one-shot task". In the Hive view they show a **TASK** pill
+below the agent label; finished tasks are dimmed slightly, and hovering them
+restores full opacity.
 
 **Quota.** Task agents count against the owner's per-user agent quota until
 they finish (succeed or fail). If the owner is at the limit, creating a task
@@ -95,9 +98,10 @@ keep their existing log format. OpenCode task-mode output remains plain text.
 The log fills the rest of the tab. The task's instructions appear above it,
 collapsed to two lines; **Show more** expands long instructions to a
 scrollable block of up to about a third of the tab, and the browser
-remembers your choice. A summary above the log shows the task's local start
-and finish times, duration and result; hover a time to see its time zone.
-The elapsed counter pauses while the page is hidden.
+remembers your choice. A summary bar above the log shows the task's local
+start and finish times, duration, result and a handoff badge (outcome,
+"no handoff", or "invalid"). Hover a time to see its time zone. The elapsed
+counter pauses while the page is hidden.
 
 Task agents also show a **Handoff** report when one is available, with the
 reported outcome, any artifact links, and the agent's Markdown summary. Use
