@@ -237,11 +237,11 @@ ah GET "/api/instances/$ID/tasks/$TASK/handoff" | jq -r .body
 ```
 
 To continue the same conversation from a later parent task, list the
-child's tasks and continue the newest one whose `continuable` field is
+child's tasks (newest first) and continue the newest finished one whose `continuable` field is
 `true`. Pass the same `workdir` again:
 
 ```sh
-ah GET "/api/instances/$ID/tasks" | jq -r '[.[] | select(.continuable == true)] | last | .id'
+ah GET "/api/instances/$ID/tasks" | jq -r '[.[] | select(.continuable and (.status == "Succeeded" or .status == "Failed" or .status == "Cancelled"))] | first | .id'
 ```
 
 Set `"continueTask"` to that task ID. Without `workdir`, each task runs
