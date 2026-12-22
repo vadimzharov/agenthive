@@ -237,7 +237,11 @@ A later request can include `continueTask` with the ID of a completed task on
 the same instance. The parent must have a captured CLI session (`sessionId`);
 otherwise the request returns `409`. Unknown or cross-instance task IDs return
 `404`. The continuation inherits the parent's workdir unless you supply
-`workdir`, and records `continuedFrom` for lineage. Older records have no
+`workdir`, and records `continuedFrom` for lineage. Every task in a
+continuation chain shares one CLI session: continuing any task resumes the
+whole conversation, including later rounds, rather than branching from that
+task. Continue the newest continuable task to keep the chain easy to follow.
+Older records have no
 session ID and cannot be continued. Continuation is available only when the
 agent definition has a task session configuration; `GET /api/agent-definitions`
 reports this as `canContinue`. A request to continue on a definition without
