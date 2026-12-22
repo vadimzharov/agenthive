@@ -140,12 +140,7 @@ export function NetworkPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold">Network</h2>
-        <p className="mt-0.5 text-sm text-muted-foreground">
-          Manage ingress, agent egress, and reusable egress presets.
-        </p>
-      </div>
+      <PageHeader title="Network" subtitle="Manage ingress, agent egress, and reusable egress presets." />
 
       {notice && (
         <div
