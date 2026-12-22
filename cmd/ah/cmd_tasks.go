@@ -22,7 +22,7 @@ func cmdTask(c *apiClient, args []string, asJSON bool) int {
 	handoffFlag := fs.String("handoff", "", "handoff request text")
 	id, err := fs.ParseWithID(args)
 	if err != nil {
-		return 2
+		return fail(fmt.Errorf("%v; run 'ah %s -h'", err, fs.Name()), 2)
 	}
 	if id == "" {
 		return fail(fmt.Errorf("task requires an instance ID"), 2)
@@ -75,7 +75,7 @@ func cmdTasks(c *apiClient, args []string, asJSON bool) int {
 	}
 	id, err := fs.ParseWithID(args)
 	if err != nil {
-		return 2
+		return fail(fmt.Errorf("%v; run 'ah %s -h'", err, fs.Name()), 2)
 	}
 	if id == "" {
 		return fail(fmt.Errorf("tasks requires an instance ID; run 'ah tasks -h'"), 2)

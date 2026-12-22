@@ -20,31 +20,9 @@ import (
 func parseWithID(name string, args []string) (*flag.FlagSet, string, error) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-
-	// Find the first non-flag argument (the ID)
-	id := ""
-	idIdx := -1
-	for i, a := range args {
-		if !strings.HasPrefix(a, "-") {
-			id = a
-			idIdx = i
-			break
-		}
-	}
-
-	// Build a new arg list with the ID removed so flags parse cleanly
-	filtered := make([]string, 0, len(args))
-	for i, a := range args {
-		if i == idIdx {
-			continue
-		}
-		filtered = append(filtered, a)
-	}
-
-	if err := fs.Parse(filtered); err != nil {
-		return nil, "", err
-	}
-	return fs, id, nil
+	f := &flagSetWithID{fs}
+	id, err := f.ParseWithID(args)
+	return fs, id, err
 }
 
 // flagSetWithID wraps a *flag.FlagSet and provides ParseWithID.
@@ -59,34 +37,11 @@ func newFlagSetWithID(name string) *flagSetWithID {
 }
 
 func (f *flagSetWithID) ParseWithID(args []string) (string, error) {
-	// Check for -h / --help first
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			f.Usage()
-			os.Exit(0)
-		}
-	}
-	// Find the first non-flag argument (the ID)
-	id := ""
-	idIdx := -1
-	for i, a := range args {
-		if !strings.HasPrefix(a, "-") {
-			id = a
-			idIdx = i
-			break
-		}
-	}
-	filtered := make([]string, 0, len(args))
-	for i, a := range args {
-		if i == idIdx {
-			continue
-		}
-		filtered = append(filtered, a)
-	}
-	if err := f.FlagSet.Parse(filtered); err != nil {
+	positional, err := parseInterspersed(f.FlagSet, args)
+	if err != nil || len(positional) == 0 {
 		return "", err
 	}
-	return id, nil
+	return positional[0], nil
 }
 
 func cmdGet(c *apiClient, args []string, asJSON bool) int {
@@ -96,7 +51,7 @@ func cmdGet(c *apiClient, args []string, asJSON bool) int {
 	}
 	id, err := fs.ParseWithID(args)
 	if err != nil {
-		return 2
+		return fail(fmt.Errorf("%v; run 'ah %s -h'", err, fs.Name()), 2)
 	}
 	if id == "" {
 		return fail(fmt.Errorf("get requires an instance ID; run 'ah get -h'"), 2)
@@ -166,7 +121,7 @@ func cmdCreate(c *apiClient, args []string, asJSON bool) int {
 		return nil
 	})
 	if err := fs.Parse(args); err != nil {
-		return 2
+		return fail(fmt.Errorf("%v; run 'ah %s -h'", err, fs.Name()), 2)
 	}
 
 	var body []byte
@@ -283,10 +238,10 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 	fs.SetOutput(io.Discard)
 	taskID := fs.String("task", "", "task ID (for persistent agents)")
 	timeout := fs.Duration("timeout", 1*time.Hour, "maximum wait time")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	ids, err := parseInterspersed(fs, args)
+	if err != nil {
+		return fail(fmt.Errorf("%v; run 'ah wait -h'", err), 2)
 	}
-	ids := fs.Args()
 	if len(ids) == 0 {
 		return fail(fmt.Errorf("wait requires at least one instance ID; run 'ah wait -h'"), 2)
 	}
@@ -462,8 +417,13 @@ func waitOne(c *apiClient, id, taskID string) waitResult {
 		tStatus := fmt.Sprintf("%v", first(m, "status", "taskStatus"))
 
 		if isTerminal(phase) || isTerminal(tStatus) {
+			if phase == "" || phase == "<nil>" {
+				// A task round's record (GET .../tasks/{taskId}) has
+				// status and handoff, not phase and taskHandoff.
+				phase = tStatus
+			}
 			handoff := "no"
-			if v := first(m, "taskHandoff"); v != nil {
+			if v := first(m, "taskHandoff", "handoff"); v != nil {
 				if hm, ok := v.(map[string]any); ok {
 					if st, _ := hm["state"].(string); st == "submitted" {
 						handoff = "yes"
@@ -497,7 +457,7 @@ func cmdDelete(c *apiClient, args []string, asJSON bool) int {
 	}
 	id, err := fs.ParseWithID(args)
 	if err != nil {
-		return 2
+		return fail(fmt.Errorf("%v; run 'ah %s -h'", err, fs.Name()), 2)
 	}
 	if id == "" {
 		return fail(fmt.Errorf("delete requires an instance ID"), 2)

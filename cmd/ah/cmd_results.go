@@ -16,7 +16,7 @@ func cmdHandoff(c *apiClient, args []string, asJSON bool) int {
 	taskID := fs.String("task", "", "task ID (for persistent agents)")
 	id, err := fs.ParseWithID(args)
 	if err != nil {
-		return 2
+		return fail(fmt.Errorf("%v; run 'ah %s -h'", err, fs.Name()), 2)
 	}
 	if id == "" {
 		return fail(fmt.Errorf("handoff requires an instance ID"), 2)
@@ -70,7 +70,7 @@ func cmdLogs(c *apiClient, args []string, asJSON bool) int {
 	raw := fs.Bool("raw", false, "include handoff markers")
 	id, err := fs.ParseWithID(args)
 	if err != nil {
-		return 2
+		return fail(fmt.Errorf("%v; run 'ah %s -h'", err, fs.Name()), 2)
 	}
 	if id == "" {
 		return fail(fmt.Errorf("logs requires an instance ID"), 2)

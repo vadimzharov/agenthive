@@ -665,3 +665,22 @@ func TestGlobalFlagBeforeCommand(t *testing.T) {
 		t.Errorf("expected JSON output: %s", out)
 	}
 }
+
+// A task round's record has status/handoff, not phase/taskHandoff (#1183 review).
+func TestWaitTaskRoundRecord(t *testing.T) {
+	var gotPath string
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		json.NewEncoder(w).Encode(map[string]any{
+			"status":  "Succeeded",
+			"handoff": map[string]any{"state": "submitted", "outcome": "completed"},
+		})
+	})
+	out := captureStdout(func() { cmdWait(c, []string{"abc", "--task", "t1"}, false) })
+	if gotPath != "/api/instances/abc/tasks/t1" {
+		t.Errorf("path = %q", gotPath)
+	}
+	if !strings.Contains(out, "abc  Succeeded  yes") {
+		t.Errorf("row = %q", out)
+	}
+}
