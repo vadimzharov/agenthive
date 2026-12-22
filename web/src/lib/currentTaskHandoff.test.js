@@ -36,8 +36,7 @@ test("currentTaskHandoff: null when run does not match", () => {
 
 test("currentTaskHandoff: null for disabled handoff", () => {
   const inst = { spec: { mode: "task" }, taskHandoff: { run: 1, state: "disabled" } };
-  const result = currentTaskHandoff(inst);
-  strict.equal(result.state, "disabled");
+  strict.equal(currentTaskHandoff(inst), null);
 });
 
 test("currentTaskHandoff: null for null/undefined instance", () => {

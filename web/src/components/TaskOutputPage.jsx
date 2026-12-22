@@ -431,7 +431,7 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 
 // Summary bar above the task log: start, end, duration, status.
 function TaskSummaryBar({ instance, isRunning }) {
-  const handoff = !isRunning && instance.taskStatus ? currentTaskHandoff(instance) : null;
+	const handoff = !isRunning && instance.taskStatus ? currentTaskHandoff(instance) : null;
 	const startedAt = instance.taskStartedAt ? new Date(instance.taskStartedAt) : null;
 	const completedAt = instance.taskCompletedAt ? new Date(instance.taskCompletedAt) : null;
 	const isFinished = !isRunning && instance.taskStatus;
@@ -472,16 +472,16 @@ function TaskSummaryBar({ instance, isRunning }) {
 			<span key="status">{instance.taskStatus}</span>
 		);
 	}
- if (parts.length === 0) return null;
+	if (parts.length === 0) return null;
 
-  return (
-    <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-      {parts.map((p, i) => (
-        <React.Fragment key={i}>
-          {p}
-        </React.Fragment>
-      ))}
-      {handoff && <HandoffBadge handoff={handoff} />}
-    </div>
-  );
+	return (
+		<div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+			{parts.map((p, i) => (
+				<React.Fragment key={i}>
+					{p}
+				</React.Fragment>
+			))}
+			{handoff && <HandoffBadge handoff={handoff} />}
+		</div>
+	);
 }
