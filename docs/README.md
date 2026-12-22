@@ -66,6 +66,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [AgentDefinition](reference/agent-definition.md) | Fields, defaults, validation rules and template data for agent definitions. |
 | [Egress preset](reference/egress-preset.md) | EgressPreset CRD fields, attach modes, host name rules, and kubectl examples. |
 | [Agent environment variables](reference/agent-environment.md) | Variables AgentHive sets in agent pods and names users cannot override. |
+| [The `ah` CLI](reference/cli.md) | Install and use the AgentHive CLI, with command reference and download details. |
 | [Chart values](reference/chart-values.md) | Admin-set values for the AgentHive Helm chart and their defaults. |
 | [Troubleshooting](reference/troubleshooting.md) | Common agent, sign-in, network, upload and update problems, organized by symptom. |
 | [Glossary](reference/glossary.md) | Plain-language definitions of AgentHive and Kubernetes terms used across the guides. |

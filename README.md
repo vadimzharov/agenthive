@@ -119,6 +119,9 @@ can queue tasks too, alongside your interactive session.
 - **Local coding agent skill**: drive AgentHive from a coding agent on your
   own machine with a personal API key. See the
   [local coding agent guide](https://vadimzharov.github.io/agenthive/use/local-coding-agent/).
+- **`ah` CLI**: a convenience client for the AgentHive API, available in
+  agent pods and downloadable for local use. See the
+  [CLI reference](https://vadimzharov.github.io/agenthive/reference/cli/).
 - **Node scheduling**: let admins allow users to place each agent on a
   dedicated node pool using node labels and tolerations.
 - **Telegram notifications**: let an agent send messages and files to a

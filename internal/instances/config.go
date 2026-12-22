@@ -27,6 +27,9 @@ func (p NetworkPolicyPeer) toPeer() networkingv1.NetworkPolicyPeer {
 // per-instance fields an admin sets per deployment through the UI (see
 // CreateRequest).
 type ProvisionerConfig struct {
+	// AgentHiveCLIImage is the control plane image used to install the ah CLI
+	// into instances with AgentHive access enabled.
+	AgentHiveCLIImage AgentHiveCLIImage
 	// Default image repository/tag are now per-agent-type (see agents.go's
 	// definitions), not a single fleet-wide default -- opencode and
 	// Claude Code aren't the same image, so there's no one sane global
@@ -109,4 +112,11 @@ func DefaultConfig() ProvisionerConfig {
 		QuotaStorageRequests: "100Gi",
 		QuotaMaxPVCs:         "10",
 	}
+}
+
+// AgentHiveCLIImage identifies the AgentHive image containing the ah binary.
+type AgentHiveCLIImage struct {
+	Repository string
+	Tag        string
+	PullPolicy string
 }

@@ -24,7 +24,10 @@ func cmdMe(c *apiClient, asJSON bool) int {
 	if json.Unmarshal(b, &m) == nil {
 		fmt.Printf("subject: %v\n", first(m, "subject"))
 		fmt.Printf("role: %v\n", first(m, "role"))
-		fmt.Printf("auth: %v\n", first(m, "authMethod"))
+		fmt.Printf("auth: %v\n", first(m, "mode"))
+		if via := first(m, "via"); via != "" {
+			fmt.Printf("via: %v\n", via)
+		}
 	} else {
 		fmt.Println(string(b))
 	}
@@ -34,8 +37,7 @@ func cmdMe(c *apiClient, asJSON bool) int {
 func cmdLimits(c *apiClient, asJSON bool) int {
 	id := os.Getenv("AGENTHIVE_INSTANCE_ID")
 	if id == "" {
-		fmt.Println("limits are only available inside an AgentHive child pod (AGENTHIVE_INSTANCE_ID is unset)")
-		return 0
+		return ownerQuota(c, asJSON)
 	}
 	b, status, err := c.do(http.MethodGet, "/api/instances/"+id, nil)
 	if err != nil {
@@ -149,7 +151,7 @@ func printAttachable(kind string, b []byte) {
 	switch kind {
 	case "credentials":
 		fmt.Printf("Credentials (%d):\n", len(items))
-		printTable([]string{"ID", "Name", "Kind"}, attachableCredRows(items))
+		printTable([]string{"ID", "Name", "Kind", "Keys", "Description"}, attachableCredRows(items))
 	case "repositories":
 		fmt.Printf("Repositories (%d):\n", len(items))
 		printTable([]string{"ID", "Name", "URL"}, attachableRepoRows(items))
@@ -171,10 +173,10 @@ func printAttachable(kind string, b []byte) {
 			}
 		}
 		fmt.Printf("Capabilities (%d):\n", len(filtered))
-		printTable([]string{"ID", "Summary"}, attachableCapRows(filtered))
+		printTable([]string{"ID", "Tools", "Keys", "Summary"}, attachableCapRows(filtered))
 	case "toolbox-images":
 		fmt.Printf("Toolbox images (%d):\n", len(items))
-		printTable([]string{"Name", "Tools"}, attachableToolboxRows(items))
+		printTable([]string{"Name", "Default", "Tools"}, attachableToolboxRows(items))
 	default:
 		fmt.Println(string(b))
 	}
@@ -188,6 +190,8 @@ func attachableCredRows(items []any) [][]string {
 			fmt.Sprintf("%v", first(m, "id")),
 			fmt.Sprintf("%v", first(m, "name")),
 			fmt.Sprintf("%v", first(m, "kind")),
+			credentialKeys(m),
+			oneLine(fmt.Sprintf("%v", first(m, "description"))),
 		})
 	}
 	return rows
@@ -258,7 +262,9 @@ func attachableCapRows(items []any) [][]string {
 		m, _ := v.(map[string]any)
 		rows = append(rows, []string{
 			fmt.Sprintf("%v", first(m, "id")),
-			fmt.Sprintf("%v", first(m, "summary")),
+			joinList(first(m, "requires.tools")),
+			joinList(first(m, "requires.envCredentialKeys")),
+			oneLine(fmt.Sprintf("%v", first(m, "summary"))),
 		})
 	}
 	return rows
@@ -278,6 +284,7 @@ func attachableToolboxRows(items []any) [][]string {
 		}
 		rows = append(rows, []string{
 			fmt.Sprintf("%v", first(m, "name")),
+			fmt.Sprintf("%v", first(m, "isDefault") == true),
 			tools,
 		})
 	}
@@ -322,4 +329,71 @@ func templateRows(items []any) [][]string {
 		})
 	}
 	return rows
+}
+
+// credentialKeys is what a credential provides, for choosing one: its env
+// keys, its file credential's env var, or its registry host.
+func credentialKeys(m map[string]any) string {
+	if keys := joinList(first(m, "envKeys")); keys != "" {
+		return keys
+	}
+	if v, ok := first(m, "envVar").(string); ok && v != "" {
+		return v
+	}
+	if v, ok := first(m, "registryServer").(string); ok && v != "" {
+		return v
+	}
+	return "-"
+}
+
+// joinList joins a JSON array of strings with commas ("" for anything else).
+func joinList(v any) string {
+	items, ok := v.([]any)
+	if !ok {
+		return ""
+	}
+	parts := make([]string, 0, len(items))
+	for _, item := range items {
+		parts = append(parts, fmt.Sprintf("%v", item))
+	}
+	return strings.Join(parts, ",")
+}
+
+// oneLine keeps a table cell on one line and short.
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len([]rune(s)) > 100 {
+		s = string([]rune(s)[:99]) + "…"
+	}
+	return s
+}
+
+// ownerQuota prints the owner's agent quota (GET /api/quota): what `ah limits`
+// shows with a personal key, outside an agent pod.
+func ownerQuota(c *apiClient, asJSON bool) int {
+	b, status, err := c.do(http.MethodGet, "/api/quota", nil)
+	if err != nil {
+		return fail(err, 1)
+	}
+	if status != http.StatusOK {
+		return fail(fmt.Errorf("%d %s: %s", status, http.StatusText(status), serverMessage(b)), 1)
+	}
+	if asJSON {
+		printJSON(b)
+		return 0
+	}
+	var q struct {
+		Limit *int `json:"limit"`
+		Used  int  `json:"used"`
+	}
+	if json.Unmarshal(b, &q) != nil {
+		fmt.Println(string(b))
+		return 0
+	}
+	limit := "unlimited"
+	if q.Limit != nil {
+		limit = fmt.Sprintf("%d", *q.Limit)
+	}
+	fmt.Printf("agents: %d\nagentLimit: %s\n", q.Used, limit)
+	return 0
 }

@@ -50,7 +50,9 @@ func (c *apiClient) doWithTimeout(method, path string, body []byte, timeout time
 	if err != nil {
 		return nil, 0, err
 	}
-	r.Header.Set("Authorization", "Bearer "+c.key)
+	if c.key != "" {
+		r.Header.Set("Authorization", "Bearer "+c.key)
+	}
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}

@@ -143,6 +143,10 @@ Whatever proxy you use:
   separate route with `allow_public_unauthenticated_access: true` for these
   paths; for Cloudflare Access, a Bypass policy on a path-scoped
   application.
+- **Let the `ah` downloads through.** People download the `ah` command-line
+  client from `GET /downloads/ah/*` with `curl`, which can't sign in. The
+  files are public builds of the version you run; skip sign-in for `GET`
+  requests matching `^/downloads/ah/`.
 - **Answer API calls with `401`, not a redirect.** When a session expires,
   AgentHive shows **Session expired** with a **Reload** button, which takes
   you to the proxy's login. That only works if the proxy answers
@@ -165,6 +169,7 @@ upstream, or through your ingress's `auth_request`) with:
 - `--skip-auth-route=GET=^/api/instances/[^/]+/(terminal|browser)/t/`: the
   terminal and browser frames;
 - `--skip-auth-route=POST=^/hooks/`: signed webhook deliveries;
+- `--skip-auth-route=GET=^/downloads/ah/`: the `ah` downloads;
 - `--api-route=^/api/`: `401` for API calls instead of a redirect;
 - `--cookie-refresh` shorter than the ID token's lifetime (e.g. `50m` for a
   1-hour token), since AgentHive rejects an expired token;

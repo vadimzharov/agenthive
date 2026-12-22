@@ -136,7 +136,9 @@ putting their values in task instructions.
 ```
 
 The orchestrator waits for workers with `?wait=290`, reads each worker's
-handoff, and deletes the worker after reading the result. While workers are
+handoff, and deletes the worker after reading the result. The `ah` CLI
+makes this simpler: `ah wait` handles the long-poll, `ah handoff` reads
+the result, and `ah delete` cleans up. While workers are
 running, the Agents page shows them under the orchestrator:
 
 ![The orchestrator and its three running workers on the Agents page](../images/orchestrator-example-agents.png)

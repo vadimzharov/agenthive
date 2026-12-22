@@ -64,6 +64,7 @@ type capabilityContext struct {
 	// (isolation mode, userNamespace, runtimeClassName).
 	buildkitIsolation  BuildkitIsolationSettings
 	agenthiveURL       string
+	cliImage           AgentHiveCLIImage
 	defaultMaxChildren int
 }
 
@@ -163,6 +164,9 @@ func (agenthiveAccessCapability) ApplyValues(ctx capabilityContext, values map[s
 		"enabled": true, "maxChildren": settings.MaxChildren,
 		"children":   map[string]interface{}{"source": settings.Children.Source, "templates": settings.Children.Templates},
 		"secretName": "agenthive-access", "apiURL": ctx.agenthiveURL,
+		"cliImage": map[string]interface{}{
+			"repository": ctx.cliImage.Repository, "tag": ctx.cliImage.Tag, "pullPolicy": ctx.cliImage.PullPolicy,
+		},
 	}
 }
 

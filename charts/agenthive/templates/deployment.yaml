@@ -154,6 +154,13 @@ spec:
             # issue #3.
             - name: AGENTHIVE_SAVED_CONFIGS_DIR
               value: /var/lib/agenthive/saved-configs
+            # The instance chart uses this image to install the matching ah CLI.
+            - name: AGENTHIVE_SELF_IMAGE_REPOSITORY
+              value: {{ required "image.repository is required" .Values.image.repository | quote }}
+            - name: AGENTHIVE_SELF_IMAGE_TAG
+              value: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+            - name: AGENTHIVE_SELF_IMAGE_PULL_POLICY
+              value: {{ .Values.image.pullPolicy | quote }}
             # values.yaml's instanceDefaults -- read once at startup by
             # cmd/agenthive.
             {{- with .Values.instanceDefaults.toolsImage }}

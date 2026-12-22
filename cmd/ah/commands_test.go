@@ -58,9 +58,12 @@ func TestMe(t *testing.T) {
 		if r.URL.Path != "/api/auth/me" {
 			t.Errorf("wrong path: %s", r.URL.Path)
 		}
-		json.NewEncoder(w).Encode(map[string]any{"subject": "user-123", "role": "admin"})
+		json.NewEncoder(w).Encode(map[string]any{"subject": "user-123", "role": "admin", "mode": "local", "via": "apiKey"})
 	})
 	out := captureStdout(func() { cmdMe(c, false) })
+	if !strings.Contains(out, "auth: local") || !strings.Contains(out, "via: apiKey") {
+		t.Errorf("output missing auth mode or via: %s", out)
+	}
 	if !strings.Contains(out, "subject: user-123") {
 		t.Errorf("output missing subject: %s", out)
 	}
@@ -103,13 +106,7 @@ func TestLimits(t *testing.T) {
 	}
 }
 
-func TestLimitsNoInstance(t *testing.T) {
-	os.Unsetenv("AGENTHIVE_INSTANCE_ID")
-	out := captureStdout(func() { cmdLimits(nil, false) })
-	if !strings.Contains(out, "AGENTHIVE_INSTANCE_ID is unset") {
-		t.Errorf("output: %s", out)
-	}
-}
+// Outside a pod `ah limits` shows the owner quota: TestLimitsOutsidePodShowsQuota.
 
 // ---- TEMPLATES ----
 

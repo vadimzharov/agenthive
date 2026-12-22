@@ -106,7 +106,7 @@ func printInstance(b []byte) {
 func cmdCreate(c *apiClient, args []string, asJSON bool) int {
 	for _, a := range args {
 		if a == "-h" || a == "--help" {
-			fmt.Fprint(os.Stdout, "usage: ah create -f FILE [--check]\nusage: ah create --template ID --param k=v ...\n\nCreate an instance.\n")
+			fmt.Fprint(os.Stdout, "usage: ah create -f FILE [--check]\nusage: ah create --template ID [--name NAME] --param k=v ...\n\nCreate an instance.\n")
 			return 0
 		}
 	}
@@ -115,6 +115,7 @@ func cmdCreate(c *apiClient, args []string, asJSON bool) int {
 	f := fs.String("f", "", "agent JSON file (- for stdin)")
 	checkOnly := fs.Bool("check", false, "only validate, don't create")
 	templateID := fs.String("template", "", "template ID")
+	name := fs.String("name", "", "agent name (with --template)")
 	paramList := []string{}
 	fs.Func("param", "template parameter (key=value)", func(s string) error {
 		paramList = append(paramList, s)
@@ -128,7 +129,7 @@ func cmdCreate(c *apiClient, args []string, asJSON bool) int {
 	var err error
 
 	if *templateID != "" {
-		body, err = buildTemplateBody(*templateID, paramList)
+		body, err = buildTemplateBody(*templateID, *name, paramList)
 	} else if *f != "" {
 		body, err = readFile(*f)
 	} else {
@@ -144,9 +145,12 @@ func cmdCreate(c *apiClient, args []string, asJSON bool) int {
 	return doCreate(c, body, asJSON)
 }
 
-func buildTemplateBody(templateID string, params []string) ([]byte, error) {
+func buildTemplateBody(templateID, name string, params []string) ([]byte, error) {
 	req := map[string]any{
 		"templateId": templateID,
+	}
+	if name != "" {
+		req["name"] = name
 	}
 	if len(params) > 0 {
 		p := make(map[string]any)
@@ -230,7 +234,7 @@ func doCreate(c *apiClient, body []byte, asJSON bool) int {
 func cmdWait(c *apiClient, args []string, asJSON bool) int {
 	for _, a := range args {
 		if a == "-h" || a == "--help" {
-			fmt.Fprint(os.Stdout, "usage: ah wait <id>... [--task TASKID] [--timeout DURATION]\n\nWait for instances to finish.\n")
+			fmt.Fprint(os.Stdout, "usage: ah wait <id>|<id>/<task>... [--task TASKID] [--poll SECONDS] [--timeout DURATION]\n\nWait until every agent (or task round, <id>/<task>) has finished.\n")
 			return 0
 		}
 	}
@@ -238,9 +242,13 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 	fs.SetOutput(io.Discard)
 	taskID := fs.String("task", "", "task ID (for persistent agents)")
 	timeout := fs.Duration("timeout", 1*time.Hour, "maximum wait time")
+	poll := fs.Int("poll", 290, "seconds the server holds each request (1-300; 55 behind a proxy with a 60s timeout)")
 	ids, err := parseInterspersed(fs, args)
 	if err != nil {
 		return fail(fmt.Errorf("%v; run 'ah wait -h'", err), 2)
+	}
+	if *poll < 1 || *poll > 300 {
+		return fail(fmt.Errorf("--poll must be 1-300 seconds; run 'ah wait -h'"), 2)
 	}
 	if len(ids) == 0 {
 		return fail(fmt.Errorf("wait requires at least one instance ID; run 'ah wait -h'"), 2)
@@ -262,7 +270,7 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 		go func(id string) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			result := waitOne(c, id, *taskID)
+			result := waitOne(c, id, *taskID, *poll)
 			if asJSON {
 				b, _ := json.Marshal(result)
 				fmt.Fprintln(os.Stdout, string(b))
@@ -393,23 +401,39 @@ type waitResult struct {
 	body    []byte
 }
 
-func waitOne(c *apiClient, id, taskID string) waitResult {
+// proxyPoll is the long-poll length used after a proxy cut a longer one
+// (502/504): below the common 60s ingress read timeout.
+const proxyPoll = 55
+
+func waitOne(c *apiClient, id, taskID string, poll int) waitResult {
 	start := time.Now()
+	label := id // what the row shows: the argument as given
+	// ID/TASK waits on that task round of a persistent agent, so one
+	// `ah wait` can cover task-mode agents and persistent rounds together.
+	if agent, task, ok := strings.Cut(id, "/"); ok && taskID == "" {
+		id, taskID = agent, task
+	}
 	path := "/api/instances/" + id
 	if taskID != "" {
 		path = "/api/instances/" + id + "/tasks/" + taskID
 	}
 	for {
-		b, status, err := c.do(http.MethodGet, path+"?wait=290", nil)
+		b, status, err := c.do(http.MethodGet, fmt.Sprintf("%s?wait=%d", path, poll), nil)
 		if err != nil {
-			return waitResult{ID: id, Phase: "error", Handoff: "-", Status: err.Error(), body: b}
+			return waitResult{ID: label, Phase: "error", Handoff: "-", Status: err.Error(), body: b}
 		}
 		if status == http.StatusTooManyRequests {
 			time.Sleep(2 * time.Second)
 			continue
 		}
+		// A proxy in front of AgentHive cut the long poll: retry with
+		// shorter ones instead of failing.
+		if (status == http.StatusBadGateway || status == http.StatusGatewayTimeout) && poll > proxyPoll {
+			poll = proxyPoll
+			continue
+		}
 		if status != http.StatusOK {
-			return waitResult{ID: id, Phase: "error", Handoff: "-", Status: fmt.Sprintf("%d %s: %s", status, http.StatusText(status), serverMessage(b)), body: b}
+			return waitResult{ID: label, Phase: "error", Handoff: "-", Status: fmt.Sprintf("%d %s: %s", status, http.StatusText(status), serverMessage(b)), body: b}
 		}
 		var m map[string]any
 		json.Unmarshal(b, &m)
@@ -431,7 +455,7 @@ func waitOne(c *apiClient, id, taskID string) waitResult {
 				}
 			}
 			return waitResult{
-				ID:      id,
+				ID:      label,
 				Phase:   phase,
 				Status:  tStatus,
 				Handoff: handoff,

@@ -116,7 +116,30 @@ curl -sS ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} \
   "$AGENTHIVE_URL/api/quota" -H "Authorization: Bearer $AGENTHIVE_API_KEY"
 ```
 
-## 4. Example prompts
+## 4. Install the `ah` CLI
+
+The skill drives AgentHive through `ah`, a small command-line client. Your
+AgentHive server serves the build that matches its version, for Linux
+(`linux-amd64`) and macOS (`darwin-arm64` for Apple silicon,
+`darwin-amd64` for Intel). Download it with `curl`: macOS blocks a binary
+downloaded in a browser.
+
+```sh
+curl -fsSL ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} -o ah-darwin-arm64 "$AGENTHIVE_URL/downloads/ah/darwin-arm64"
+curl -fsSL ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} -o SHA256SUMS "$AGENTHIVE_URL/downloads/ah/SHA256SUMS"
+shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
+chmod +x ah-darwin-arm64 && mv ah-darwin-arm64 ~/.local/bin/ah
+ah version && ah me && ah limits
+```
+
+`ah version` shows its own version and the server's; `ah me` and
+`ah limits` check your key and show your agent quota. If your AgentHive
+signs in through an authenticating proxy and the download returns a login
+page, ask your admin to let the download links through (see
+[Sign-in](../admin/sign-in.md#proxy-settings-agenthive-needs)). The
+[CLI reference](../reference/cli.md) lists every command.
+
+## 5. Example prompts
 
 Start your coding agent in the shell where you set the variables (`claude`,
 `codex` or `opencode`) and ask it in plain words; it loads the skill when the
@@ -142,7 +165,8 @@ already running:
 
 - **Version matching.** The skill on `main` may describe features your
   server does not have yet. Always download the skill from the tag that
-  matches your server's version.
+  matches your server's version. The `ah` binary is built at the same
+  version as the AgentHive server it is downloaded from.
 
 - **Privileges.** A `full`-scope API key has all of its owner's rights,
   including admin rights if the owner is an admin. For shared servers,
