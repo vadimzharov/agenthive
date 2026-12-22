@@ -717,6 +717,10 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 					t.Errorf("rendered Claude task command missing %q:\n%s", marker, files["agent-commands.sh"])
 				}
 			}
+			// The outputProjector path wraps the CLI in setsid + tee.
+			if !strings.Contains(commands, "setsid") || !strings.Contains(commands, "tee -a") {
+				t.Errorf("Claude task command missing setsid/tee:\n%s", files["agent-commands.sh"])
+			}
 			continue
 		}
 		cli := append(append([]string(nil), definition.Task.Command...), "--", `"$AGENTHIVE_INSTRUCTIONS"`)
@@ -724,16 +728,17 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 		for i, arg := range cli[1:] {
 			args[i] = strings.ReplaceAll(arg, `"$AGENTHIVE_INSTRUCTIONS"`, `"$AGENT_TASK_INSTRUCTIONS"`)
 		}
-		want := unquote(strings.Join(append([]string{cli[0]}, args...), " ") + " &")
+		want := unquote(strings.Join(append([]string{cli[0]}, args...), " "))
+		commands := files["agent-commands.sh"]
 		found := false
-		for _, line := range strings.Split(files["agent-commands.sh"], "\n") {
+		for _, line := range strings.Split(commands, "\n") {
 			if strings.Contains(unquote(strings.TrimSpace(line)), want) {
 				found = true
 				break
 			}
 		}
 		if !found {
-			t.Errorf("%s agent_task command differs from the task runner's %q:\n%s", agent, want, files["agent-commands.sh"])
+			t.Errorf("%s agent_task command differs from the task runner's %q:\n%s", agent, want, commands)
 		}
 		if strings.Contains(files["agent-commands.sh"], "exec "+cli[0]) {
 			t.Errorf("%s agent_task still execs the CLI", agent)

@@ -96,6 +96,9 @@ spec:
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
           command: ["sh", "-c", "date +%s > /tmp/start/epoch"]
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -103,6 +106,10 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             - name: task-start
               mountPath: /tmp/start
         {{- include "agenthive-instance.passwdInitContainer" (dict "ctx" . "withHome" true) | nindent 8 }}
