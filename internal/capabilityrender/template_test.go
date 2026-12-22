@@ -75,20 +75,6 @@ spec:
 	}
 }
 
-func TestPersistentVolumeOmitsEmptyStorageClass(t *testing.T) {
-	capability := persistentVolumeCapability()
-	got, err := RenderAgentBlock(&capability, "agent-id", "hive-agent-id", "agent", "opencode", "persistent", "UTC", nil, nil, nil, nil, "agenthive", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.VolumeClaims) != 1 {
-		t.Fatalf("claims = %d, want 1", len(got.VolumeClaims))
-	}
-	if got := got.VolumeClaims[0].Spec.StorageClassName; got != nil {
-		t.Errorf("storageClassName = %q, want omitted", *got)
-	}
-}
-
 func TestCapabilityPersistentVolumeOmitsEmptyStorageClass(t *testing.T) {
 	var capability v1alpha1.AgentCapability
 	const definition = `apiVersion: agenthive.io/v1alpha1
