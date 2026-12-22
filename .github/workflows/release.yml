@@ -95,7 +95,15 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
           helm lint charts/agenthive --set auth.mode=none
           helm package charts/agenthive -d dist
-          helm push dist/agenthive-*.tgz "oci://$REGISTRY/$OWNER/charts"
+          # GHCR can answer "not found" when helm tags the chart manifest it
+          # has just accepted (v0.9.5-rc.1: three runs in a row). Pushing the
+          # same package again finds the manifest and only tags it.
+          for i in 1 2 3 4 5; do
+            helm push dist/agenthive-*.tgz "oci://$REGISTRY/$OWNER/charts" && break
+            [ "$i" = 5 ] && exit 1
+            echo "::warning::helm push failed (attempt $i), retrying in $((i * 15))s"
+            sleep $((i * 15))
+          done
 
       - name: Create GitHub Release
         env:
