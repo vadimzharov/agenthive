@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,35 +10,398 @@ import (
 	"testing"
 )
 
-func TestBearerErrorsDoNotExposeKey(t *testing.T) {
+func testClient(t *testing.T, handler http.HandlerFunc) *apiClient {
+	t.Helper()
+	s := httptest.NewServer(handler)
+	t.Cleanup(s.Close)
+	cfg := &config{url: s.URL, key: "test-key"}
+	c, err := newAPIClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func captureStdout(fn func()) string {
+	old := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+	fn()
+	w.Close()
+	os.Stdout = old
+	b, _ := io.ReadAll(r)
+	return string(b)
+}
+
+func captureStderr(fn func()) string {
+	old := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+	fn()
+	w.Close()
+	os.Stderr = old
+	b, _ := io.ReadAll(r)
+	return string(b)
+}
+
+// ---- ME ----
+
+func TestMe(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-key" {
+			t.Error("missing bearer")
+		}
+		if r.URL.Path != "/api/auth/me" {
+			t.Errorf("wrong path: %s", r.URL.Path)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"subject": "user-123", "role": "admin"})
+	})
+	out := captureStdout(func() { cmdMe(c, false) })
+	if !strings.Contains(out, "subject: user-123") {
+		t.Errorf("output missing subject: %s", out)
+	}
+	if !strings.Contains(out, "role: admin") {
+		t.Errorf("output missing role: %s", out)
+	}
+}
+
+func TestMeJSON(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"subject": "user-123", "role": "admin"})
+	})
+	out := captureStdout(func() { cmdMe(c, true) })
+	if !strings.Contains(out, `"subject"`) || !strings.Contains(out, `"role"`) {
+		t.Errorf("json output: %s", out)
+	}
+}
+
+// ---- LIMITS ----
+
+func TestLimits(t *testing.T) {
+	os.Setenv("AGENTHIVE_INSTANCE_ID", "test-id")
+	defer os.Unsetenv("AGENTHIVE_INSTANCE_ID")
+
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/instances/test-id" {
+			t.Errorf("wrong path: %s", r.URL.Path)
+		}
+		json.NewEncoder(w).Encode(map[string]any{
+			"effectiveMaxChildren": 5,
+			"childCount":           2,
+		})
+	})
+	out := captureStdout(func() { cmdLimits(c, false) })
+	if !strings.Contains(out, "maxChildren: 5") {
+		t.Errorf("output: %s", out)
+	}
+	if !strings.Contains(out, "children: 2") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestLimitsNoInstance(t *testing.T) {
+	os.Unsetenv("AGENTHIVE_INSTANCE_ID")
+	out := captureStdout(func() { cmdLimits(nil, false) })
+	if !strings.Contains(out, "AGENTHIVE_INSTANCE_ID is unset") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+// ---- TEMPLATES ----
+
+func TestTemplates(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode([]map[string]any{
+			{"id": "tpl-1", "name": "reviewer", "builtIn": false, "description": "code reviewer"},
+		})
+	})
+	out := captureStdout(func() { cmdTemplates(c, false) })
+	if !strings.Contains(out, "tpl-1") || !strings.Contains(out, "reviewer") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestTemplatesEmpty(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte("[]"))
+	})
+	out := captureStdout(func() { cmdTemplates(c, false) })
+	if out != "" {
+		t.Errorf("expected empty output: %q", out)
+	}
+}
+
+// ---- GET ----
+
+func TestGet(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"spec": map[string]any{"id": "abc", "name": "worker", "agentType": "opencode", "mode": "task"},
+			"phase":      "Succeeded",
+			"taskStatus": "Succeeded",
+			"childCount": 0,
+		})
+	})
+	out := captureStdout(func() { cmdGet(c, []string{"abc"}, false) })
+	if !strings.Contains(out, "id: abc") || !strings.Contains(out, "phase: Succeeded") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+// ---- CREATE ----
+
+func TestCreateFromFile(t *testing.T) {
+	tmp := t.TempDir()
+	f := tmp + "/agent.json"
+	os.WriteFile(f, []byte(`{"name":"test","agentType":"opencode"}`), 0644)
+
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/instances" {
+			t.Errorf("wrong method/path: %s %s", r.Method, r.URL.Path)
+		}
+		io.ReadAll(r.Body)
+		json.NewEncoder(w).Encode(map[string]any{"spec": map[string]any{"id": "new-id"}})
+	})
+	out := captureStdout(func() { cmdCreate(c, []string{"-f", f}, false) })
+	if !strings.Contains(out, "new-id") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestCreateCheck(t *testing.T) {
+	tmp := t.TempDir()
+	f := tmp + "/agent.json"
+	os.WriteFile(f, []byte(`{"name":"test","agentType":"opencode"}`), 0644)
+
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/instances/check" {
+			t.Errorf("wrong path: %s", r.URL.Path)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"warnings": []any{}})
+	})
+	out := captureStdout(func() { cmdCreate(c, []string{"-f", f, "--check"}, false) })
+	if !strings.Contains(out, "Validation passed") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestCreateCheckWarnings(t *testing.T) {
+	tmp := t.TempDir()
+	f := tmp + "/agent.json"
+	os.WriteFile(f, []byte(`{"name":"test","agentType":"opencode"}`), 0644)
+
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"warnings": []any{"deprecated agent type", "missing capability"},
+		})
+	})
+	out := captureStdout(func() { cmdCreate(c, []string{"-f", f, "--check"}, false) })
+	if !strings.Contains(out, "deprecated agent type") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestCreateTemplate(t *testing.T) {
+	var body map[string]any
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		json.NewEncoder(w).Encode(map[string]any{"spec": map[string]any{"id": "tpl-created"}})
+	})
+	out := captureStdout(func() {
+		cmdCreate(c, []string{"--template", "tpl-1", "--param", "taskInstructions=do work"}, false)
+	})
+	if !strings.Contains(out, "tpl-created") {
+		t.Errorf("output: %s", out)
+	}
+	if body["templateId"] != "tpl-1" {
+		t.Errorf("templateId: %v", body["templateId"])
+	}
+}
+
+func TestCreateTemplateWithCredentials(t *testing.T) {
+	var body map[string]any
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		json.NewEncoder(w).Encode(map[string]any{"spec": map[string]any{"id": "tpl-cred"}})
+	})
+	cmdCreate(c, []string{"--template", "tpl-1", "--param", "credentials.model=cred-1"}, false)
+	params, _ := body["parameters"].(map[string]any)
+	creds, _ := params["credentials"].(map[string]any)
+	if creds["model"] != "cred-1" {
+		t.Errorf("credential not set: %v", creds)
+	}
+}
+
+// ---- DELETE ----
+
+func TestDelete(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			t.Error("wrong method")
+		}
+		if r.URL.Query().Get("confirm") != "true" {
+			t.Error("missing confirm")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	out := captureStdout(func() { cmdDelete(c, []string{"abc"}, false) })
+	if !strings.Contains(out, "abc") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+// ---- HANDOFF ----
+
+func TestHandoff(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"state":   "submitted",
+			"outcome": "completed",
+			"body":    "PR merged, tests passing",
+		})
+	})
+	out := captureStdout(func() { cmdHandoff(c, []string{"abc"}, false) })
+	if !strings.Contains(out, "state: submitted") {
+		t.Errorf("output: %s", out)
+	}
+	if !strings.Contains(out, "PR merged") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestHandoffTask(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/instances/abc/tasks/t1/handoff" {
+			t.Errorf("wrong path: %s", r.URL.Path)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"state": "submitted", "body": "done"})
+	})
+	cmdHandoff(c, []string{"abc", "--task", "t1"}, false)
+}
+
+// ---- LOGS ----
+
+func TestLogs(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/instances/abc/logs" {
+			t.Errorf("wrong path: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		w.Write([]byte("line1\nline2\n"))
+	})
+	out := captureStdout(func() { cmdLogs(c, []string{"abc"}, false) })
+	if !strings.Contains(out, "line1") || !strings.Contains(out, "line2") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestLogsTail(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("tailLines") != "10" {
+			t.Errorf("wrong query: %s", r.URL.RawQuery)
+		}
+		w.Write([]byte("last line"))
+	})
+	cmdLogs(c, []string{"abc", "--tail", "10"}, false)
+}
+
+// ---- TASK ----
+
+func TestTaskStart(t *testing.T) {
+	tmp := t.TempDir()
+	f := tmp + "/task.json"
+	os.WriteFile(f, []byte(`{"instructions":"do work"}`), 0644)
+
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/instances/abc/tasks" {
+			t.Errorf("wrong: %s %s", r.Method, r.URL.Path)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"id": "task-1"})
+	})
+	out := captureStdout(func() { cmdTask(c, []string{"abc", "-f", f}, false) })
+	if !strings.Contains(out, "task-1") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestTaskInstructions(t *testing.T) {
+	var body map[string]any
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		json.NewEncoder(w).Encode(map[string]any{"id": "task-2"})
+	})
+	cmdTask(c, []string{"abc", "--instructions", "do work", "--handoff", "report"}, false)
+	if body["instructions"] != "do work" {
+		t.Errorf("instructions: %v", body["instructions"])
+	}
+}
+
+// ---- TASKS ----
+
+func TestTasksList(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode([]map[string]any{
+			{"id": "t1", "status": "Succeeded", "continuable": true},
+			{"id": "t2", "status": "Running", "continuable": false},
+		})
+	})
+	out := captureStdout(func() { cmdTasks(c, []string{"abc"}, false) })
+	if !strings.Contains(out, "t1") || !strings.Contains(out, "Succeeded") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+// ---- Bearer auth ----
+
+func TestBearerAuth(t *testing.T) {
 	const key = "recognizable-secret-key"
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+key {
-			t.Errorf("missing bearer auth")
+			t.Error("missing bearer")
 		}
 		w.WriteHeader(http.StatusConflict)
-		_, _ = w.Write([]byte(`{"error":"child limit reached"}`))
+		w.Write([]byte(`{"error":"child limit reached"}`))
 	}))
 	defer s.Close()
-	c, err := newClient(s.URL, key, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, status, err := c.do(http.MethodGet, "/api/test", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := &config{url: s.URL, key: key}
+	c, _ := newAPIClient(cfg)
+	b, status, _ := c.do(http.MethodGet, "/api/test", nil)
 	if status != 409 || serverMessage(b) != "child limit reached" {
 		t.Fatalf("status=%d message=%q", status, serverMessage(b))
 	}
 	if strings.Contains(serverMessage(b), key) {
-		t.Fatal("key leaked")
+		t.Fatal("key leaked in serverMessage")
 	}
 }
 
-func TestLimitsWithoutInstanceIsInformational(t *testing.T) {
-	old := os.Getenv("AGENTHIVE_INSTANCE_ID")
-	_ = os.Unsetenv("AGENTHIVE_INSTANCE_ID")
-	defer os.Setenv("AGENTHIVE_INSTANCE_ID", old)
-	// Covered at dispatch level without constructing a client in the follow-up command tests.
+// ---- Error format ----
+
+func TestErrorFormat(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		w.Write([]byte(`{"error":"child limit reached (3/3)"}`))
+	})
+	errOut := captureStderr(func() { cmdGet(c, []string{"abc"}, false) })
+	if !strings.Contains(errOut, "error: 409 Conflict: child limit reached (3/3)") {
+		t.Errorf("error: %s", errOut)
+	}
+}
+
+func TestExitCodeError(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"error":"not found"}`))
+	})
+	code := cmdGet(c, []string{"abc"}, false)
+	if code != 1 {
+		t.Errorf("expected exit code 1, got %d", code)
+	}
+}
+
+func TestExitCodeUsage(t *testing.T) {
+	code := cmdGet(nil, []string{}, false)
+	if code != 2 {
+		t.Errorf("expected exit code 2, got %d", code)
+	}
 }
