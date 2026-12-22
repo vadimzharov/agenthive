@@ -104,6 +104,12 @@ func run(args []string) int {
 
 	subArgs := rest[cmdIdx+1:]
 
+	// install copies this binary into a directory (the ah-install init
+	// container in agent pods); it needs no server or key.
+	if cmd == "install" {
+		return install(subArgs, os.Stdout)
+	}
+
 	// version can run without auth
 	if cmd == "version" {
 		return runVersion(gf.asJSON, gf.url, gf.keyFile, gf.caFile)
@@ -175,6 +181,7 @@ func printUsage() {
 	fmt.Println("  tasks <id>                List tasks for a persistent agent")
 	fmt.Println("  delete <id>               Delete an instance")
 	fmt.Println("  version                   Show client and server version")
+	fmt.Println("  install --to <dir>        Copy this binary into <dir> (used by agent pods)")
 	fmt.Println()
 	fmt.Println("Global flags:")
 	fmt.Println("  --url URL                 AgentHive URL (env: AGENTHIVE_URL)")
