@@ -220,6 +220,20 @@ the chart's RBAC yourself, add it, or the templates aren't created.
   is not added again. The two added images are pulled from GHCR. If the
   cluster uses a registry mirror, mirror both images too, or delete their
   entries on the Harness page.
+- **Code-server volume class (v0.9.4).** Before v0.9.4 the code-server IDE
+  volume (`<agent namespace>-code-server-data`) ignored the storage class
+  set on the **Settings** page and was created on the cluster's default
+  class. v0.9.4 gives it the agent's class, but Kubernetes can't change the
+  class of an existing claim, so an affected agent fails its next Update
+  with `spec is immutable` until the claim is re-created. Run
+  [`hack/migrate-1170-code-server-pvc-class.sh`](https://github.com/vadimzharov/agenthive/blob/main/hack/migrate-1170-code-server-pvc-class.sh)
+  once: without arguments it lists the affected agents, and with `--apply`
+  it re-creates their claims. Running agents are stopped and started again,
+  stopped agents stay stopped. **The IDE data on those volumes (settings,
+  extensions, files in the IDE's home) is lost.** It needs `kubectl`, `curl`
+  and `jq`, `AGENTHIVE_URL`, and an administrator's `AGENTHIVE_API_KEY`
+  unless sign-in is off. Installs with no storage class on the **Settings**
+  page, or whose default class is that class, have nothing to change.
 - **Agent-runtime image.** Unlike the toolbox, `instanceDefaults.runtimeImage`
   is read on every start, so a newer chart default takes effect by itself.
   A runtime image saved on the Harness page (Toolbox tab → **Agent
