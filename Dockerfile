@@ -43,10 +43,19 @@ ARG VERSION=dev
 RUN CGO_ENABLED=0 go build \
     -ldflags "-s -w -X github.com/vadimzharov/agenthive/internal/version.Version=${VERSION}" \
     -o /out/agenthive ./cmd/agenthive
+RUN for target in linux/amd64 darwin/amd64 darwin/arm64; do \
+      os=${target%/*}; arch=${target#*/}; \
+      CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+        -ldflags "-s -w -X github.com/vadimzharov/agenthive/internal/version.Version=${VERSION}" \
+        -o /out/ah-${os}-${arch} ./cmd/ah; \
+    done
 
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/agenthive ./agenthive
+COPY --from=build /out/ah-linux-amd64 ./cli/ah-linux-amd64
+COPY --from=build /out/ah-darwin-amd64 ./cli/ah-darwin-amd64
+COPY --from=build /out/ah-darwin-arm64 ./cli/ah-darwin-arm64
 COPY --from=web-build /src/dist ./web/dist
 COPY --from=docs-build /src/docs-site ./docs
 USER nonroot:nonroot

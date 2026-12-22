@@ -259,6 +259,8 @@ var goldenRoutes = []struct {
 	{"GET /docs", public, false},
 	{"GET /docs/{path...}", public, false},
 	{"GET /api/version", public, false},
+	{"GET /downloads/ah/{platform}", public, false},
+	{"GET /downloads/ah/SHA256SUMS", public, false},
 	{"GET /api/openapi.json", public, false},
 	{"GET /api/auth/me", user, false},
 	{"GET /api/auth/config", public, false},

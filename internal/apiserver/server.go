@@ -56,6 +56,9 @@ type Server struct {
 	restores                 *restoreAPIState
 	webDir                   string
 	docsDir                  string
+	cliDir                   string
+	cliSumsMu                sync.Mutex
+	cliSums                  string
 	docsDirWarn              sync.Once
 	mux                      *http.ServeMux
 	webhookMux               *http.ServeMux
@@ -153,6 +156,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		customSkills:             customSkills,
 		webDir:                   webDir,
 		docsDir:                  docsRoot,
+		cliDir:                   cliDirectory(),
 		mux:                      http.NewServeMux(),
 		authMode:                 AuthModeNone,
 		authenticator:            &NoneAuthenticator{},
@@ -401,6 +405,9 @@ func (s *Server) routes() {
 	s.route("GET /api/version", public, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"version": version.Version, "maxUploadBytes": maxUploadBytes})
 	})
+
+	s.route("GET /downloads/ah/{platform}", public, s.handleAHDownload)
+	s.route("GET /downloads/ah/SHA256SUMS", public, s.handleAHSums)
 
 	// Auth identity endpoint (issue #223)
 	s.route("GET /api/auth/me", user, s.handleAuthMe)
