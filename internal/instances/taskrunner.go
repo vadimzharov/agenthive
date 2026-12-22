@@ -358,6 +358,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 			if !ok {
 				return "", fmt.Errorf("agent definition %q requests adapter task output without a task output adapter", agent)
 			}
+			b.WriteString("# CLI command: " + taskCommandShell(cli) + "\n")
 			b.WriteString("{ setsid sh -c " + shellQuote("printf '%s\\n' \"$$\" > \"$TASK_DIR/cli.pgid\"; timeout -k 10s "+fmt.Sprintf("%ds", req.TimeoutSeconds)+" "+taskCommandShell(cli)+" 2>&1; rc=$?; echo \"$rc\" > \"$TASK_DIR/cli.rc\"; : > \"$TASK_DIR/cli.done\"; exit \"$rc\"") + " ; } | " + adapter.TaskOutputCommand("\"$TASK_DIR/session.id\"") + " & adapter_pid=$!\n")
 			b.WriteString("while [ ! -s \"$TASK_DIR/cli.pgid\" ]; do sleep 0.1; done; cli_pid=$(cat \"$TASK_DIR/cli.pgid\")\n")
 			writeTaskWatcherStart(&b, req.TimeoutSeconds)
@@ -371,6 +372,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 }
 
 func writeTaskCLIStart(b *strings.Builder, timeoutSeconds int, command string) {
+	b.WriteString("# CLI command: " + command + "\n")
 	wrapped := "printf '%s\\n' \"$$\" > \"$TASK_DIR/cli.pgid\"; timeout -k 10s " + fmt.Sprintf("%ds", timeoutSeconds) + " " + command + "; rc=$?; : > \"$TASK_DIR/cli.done\"; exit \"$rc\""
 	b.WriteString("setsid sh -c " + shellQuote(wrapped) + " & cli_pid=$!\n")
 	writeTaskWatcherStart(b, timeoutSeconds)

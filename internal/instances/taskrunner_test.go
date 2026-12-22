@@ -1269,6 +1269,9 @@ type continuationTaskExec struct {
 }
 
 func (e *continuationTaskExec) Run(_ context.Context, _ ShellTarget, command []string, stdin io.Reader) (string, error) {
+	if len(command) == 2 && command[0] == "cat" && strings.HasSuffix(command[1], "/ended-by") {
+		return "", nil
+	}
 	script := command[2]
 	if strings.Contains(script, "realpath") {
 		return command[4], nil
