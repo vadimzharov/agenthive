@@ -28,6 +28,8 @@ import { shouldShowRestartAfterSave } from "../lib/agentPage.js";
 import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
+import { HandoffBadge } from "./handoffs/HandoffPanel";
+import { currentTaskHandoff } from "../lib/currentTaskHandoff";
 import { childCounts, effectiveChildLimit, isFinishedChild } from "../lib/agenthiveAccess";
 import { uploadFiles } from "../lib/upload";
 import { FilesPage } from "./FilesPage";
@@ -328,6 +330,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <span className="shrink-0">
             <PhaseBadge phase={restoreOnHold ? "OnHold" : instance.phase} title={[instance.message, conditionStates.restoreOnHold?.message || conditionStates.restoreOnHold?.reason, conditionStates.settingsOutOfDate?.message || conditionStates.settingsOutOfDate?.reason, stepSummary(instance)].filter(Boolean).join("\n")} />
           </span>
+          {isTask && instance.taskStatus && instance.taskStatus !== "Running" && currentTaskHandoff(instance) && <span className="shrink-0"><HandoffBadge handoff={currentTaskHandoff(instance)} /></span>}
           {conditionStates.settingsOutOfDate && <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300" title={conditionStates.settingsOutOfDate.message || conditionStates.settingsOutOfDate.reason}>Settings may be out of date</span>}
           {conditionStates.restoreOnHold && <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300" title={conditionStates.restoreOnHold.message || conditionStates.restoreOnHold.reason}>On hold</span>}
           <span className={cn("shrink-0 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium", securityTone)} title={podSecurityReasons.length > 0 ? podSecurityReasons.join("; ") : `Pod Security Standard: ${podSecurityLevel}`}>

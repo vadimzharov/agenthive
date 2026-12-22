@@ -53,7 +53,7 @@ func TestTelegramSkillHelperUsesCurlConfigAndReportsFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte(args), 0700); err != nil {
 		t.Fatal(err)
 	}
-	message := ""
+	message, caption := "", ""
 	status := http.StatusOK
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/botTEST_TOKEN/") {
@@ -63,6 +63,7 @@ func TestTelegramSkillHelperUsesCurlConfigAndReportsFailure(t *testing.T) {
 			_ = r.ParseMultipartForm(1024 * 1024)
 			_ = r.ParseForm()
 			message = r.FormValue("text")
+			caption = r.FormValue("caption")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -79,7 +80,7 @@ func TestTelegramSkillHelperUsesCurlConfigAndReportsFailure(t *testing.T) {
 	_ = os.WriteFile(document, []byte("report"), 0600)
 	run := func(call string) (string, error) {
 		cmd := exec.Command("sh", "-c", helper+"\n"+call)
-		cmd.Env = append(os.Environ(), "TELEGRAM_BOT_TOKEN=TEST_TOKEN", "TELEGRAM_CHAT_ID=42", "PATH="+bin+":"+os.Getenv("PATH"), "CURL_ARGS_FILE="+argsPath, "CURL_REAL="+curlPath)
+		cmd.Env = append(os.Environ(), "TELEGRAM_BOT_TOKEN=TEST_TOKEN", "TELEGRAM_CHAT_ID=42", "AGENTHIVE_AGENT_NAME=agent-7", "PATH="+bin+":"+os.Getenv("PATH"), "CURL_ARGS_FILE="+argsPath, "CURL_REAL="+curlPath)
 		out, err := cmd.CombinedOutput()
 		if strings.Contains(string(out), "TEST_TOKEN") {
 			t.Fatalf("token appeared in helper output: %s", out)
@@ -89,17 +90,39 @@ func TestTelegramSkillHelperUsesCurlConfigAndReportsFailure(t *testing.T) {
 	if out, err := run("telegram_message 'hello & goodbye'"); err != nil || strings.TrimSpace(out) != "ok\nsent" {
 		t.Fatalf("message output=%q err=%v", out, err)
 	}
-	if message != "hello & goodbye" {
+	if message != "From: agent-7\nhello & goodbye" {
 		t.Fatalf("message body=%q", message)
 	}
 	if out, err := run("telegram_photo '" + photo + "'"); err != nil || strings.TrimSpace(out) != "ok\nsent" {
 		t.Fatalf("photo output=%q err=%v", out, err)
 	}
+	if caption != "From: agent-7" {
+		t.Fatalf("photo caption=%q", caption)
+	}
 	if out, err := run("telegram_document '" + document + "' 'Report'"); err != nil || strings.TrimSpace(out) != "ok\nsent" {
 		t.Fatalf("document output=%q err=%v", out, err)
 	}
+	if caption != "From: agent-7\nReport" {
+		t.Fatalf("document caption=%q", caption)
+	}
 	if out, err := run("telegram_document '" + document + "'"); err != nil || strings.TrimSpace(out) != "ok\nsent" {
 		t.Fatalf("document without caption output=%q err=%v", out, err)
+	}
+	if caption != "From: agent-7" {
+		t.Fatalf("document without caption=%q", caption)
+	}
+	cmd := exec.Command("sh", "-c", helper+"\ntelegram_photo '"+photo+"' 'Picture'")
+	for _, env := range os.Environ() {
+		if !strings.HasPrefix(env, "AGENTHIVE_AGENT_NAME=") {
+			cmd.Env = append(cmd.Env, env)
+		}
+	}
+	cmd.Env = append(cmd.Env, "TELEGRAM_BOT_TOKEN=TEST_TOKEN", "TELEGRAM_CHAT_ID=42", "PATH="+bin+":"+os.Getenv("PATH"), "CURL_ARGS_FILE="+argsPath, "CURL_REAL="+curlPath)
+	if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "ok\nsent" {
+		t.Fatalf("photo without agent name output=%q err=%v", out, err)
+	}
+	if caption != "From: unknown agent\nPicture" {
+		t.Fatalf("photo without agent name caption=%q", caption)
 	}
 	status = http.StatusTooManyRequests
 	if out, err := run("telegram_message 'retry later'"); err == nil || !strings.Contains(out, "retry_after=17") || !strings.Contains(out, "Too Many Requests") {

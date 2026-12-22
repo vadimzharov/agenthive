@@ -61,6 +61,27 @@ func keepLastN(r io.Reader, n int) ([]byte, error) {
 	return out, nil
 }
 
+// stripTaskEndedByMarker removes the "AGENTHIVE-ENDED-BY <reason> <nonce>"
+// line agent_task prints when the handoff watcher ended the run (#1166) and
+// returns the reason. It counts only when the next line opens the handoff
+// frame with the same nonce: the agent's own output can't fake that, because
+// it is written after the CLI's process group is gone.
+func stripTaskEndedByMarker(output string) (string, string) {
+	lines := strings.Split(output, "\n")
+	for i := len(lines) - 2; i >= 0; i-- {
+		fields := strings.Fields(lines[i])
+		if len(fields) != 3 || fields[0] != "AGENTHIVE-ENDED-BY" {
+			continue
+		}
+		next := strings.Fields(lines[i+1])
+		if len(next) < 2 || next[0] != "AGENTHIVE-HANDOFF-BEGIN" || next[1] != fields[2] {
+			continue
+		}
+		return strings.Join(append(append([]string(nil), lines[:i]...), lines[i+1:]...), "\n"), fields[1]
+	}
+	return output, ""
+}
+
 func stripTaskHandoffFrame(output string, limit int) (string, TaskHandoff) {
 	missing := TaskHandoff{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified, Artifacts: []string{}}
 	lines := strings.Split(output, "\n")
@@ -219,6 +240,7 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 		log.Printf("controller: task %q: fetching its pod log: %v", spec.Name, err)
 	}
 	limit := taskModeHandoffLimitFromJob(job)
+	output, endedBy := stripTaskEndedByMarker(output)
 	output, handoff := stripTaskHandoffFrame(output, limit)
 	if len(output) > taskOutputCap {
 		output = output[len(output)-taskOutputCap:]
@@ -256,6 +278,7 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 
 	spec.TaskStatus = status
 	spec.TaskOutput = output
+	spec.TaskEndedBy = endedBy
 	if spec.Mode == "task" {
 		handoff = taskModeHandoffResult(taskHandoffEnabled(spec.TaskHandoff), handoff)
 		if err := p.store.SaveTaskModeHandoff(ctx, spec.ID, jobRun, handoff); err != nil {

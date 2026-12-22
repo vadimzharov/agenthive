@@ -30,7 +30,8 @@ reach it. The address asks for a password; copy it from the Agents table's
 
 - **Agent type**: all types (agent configuration inheritance is available only for Claude Code, Codex, and pi; OpenCode is excluded pending follow-up #1041)
 - **Mode**: persistent only
-- **Toolbox**: no
+- **Toolbox**: no (the IDE gets the agent's toolbox only with **Use the agent's configuration**)
+- **Git and SSH**: the stock IDE image includes `git` and `openssh-client`. Without **Use the agent's configuration**, the IDE has no git identity from the agent: commits from the IDE fail with "Author identity unknown" unless you set `user.name` and `user.email` in the IDE's terminal (`git config --global user.name "…"; git config --global user.email "…"`).
 
 ## Security
 

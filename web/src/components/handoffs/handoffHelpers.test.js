@@ -21,7 +21,7 @@ test("handoff badges distinguish every state and color outcomes", () => {
   assert.deepEqual(handoffBadge({ state: "submitted", outcome: "blocked" }), { label: "blocked", color: "text-amber-700 dark:text-amber-300" });
   assert.deepEqual(handoffBadge({ state: "submitted", outcome: "failed" }), { label: "failed", color: "text-red-700 dark:text-red-300" });
   assert.deepEqual(handoffBadge({ state: "submitted", outcome: "unspecified" }), { label: "submitted", color: "text-muted-foreground" });
-  assert.deepEqual(handoffBadge({ state: "missing", outcome: "unspecified" }), { label: "no handoff", color: "text-muted-foreground" });
+  assert.deepEqual(handoffBadge({ state: "missing", outcome: "unspecified" }), { label: "no handoff", color: "text-amber-700 dark:text-amber-300" });
   assert.deepEqual(handoffBadge({ state: "invalid", outcome: "unspecified" }), { label: "invalid", color: "text-red-700 dark:text-red-300" });
   assert.deepEqual(handoffBadge({ state: "pending", outcome: "unspecified" }), { label: "pending", color: "text-muted-foreground" });
   assert.deepEqual(handoffBadge({ state: "disabled", outcome: "unspecified" }), { label: "disabled", color: "text-muted-foreground" });

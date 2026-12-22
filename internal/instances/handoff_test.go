@@ -49,7 +49,7 @@ func TestTaskHandoffContractAndRequestLimit(t *testing.T) {
 		t.Fatal("invalid UTF-8 request accepted")
 	}
 	contract := TaskHandoffContract("include tests", 8192, "/workspace/.agenthive/tasks/abc123/handoff.md")
-	if !strings.Contains(contract, "AGENTHIVE_HANDOFF_FILE") || !strings.Contains(contract, "8192 bytes") || !strings.HasSuffix(contract, "include tests") {
+	if !strings.Contains(contract, "AGENTHIVE_HANDOFF_FILE") || !strings.Contains(contract, "8192 bytes") || !strings.Contains(contract, "stop every background job and process you started") || !strings.HasSuffix(contract, "include tests") {
 		t.Fatalf("unexpected contract: %q", contract)
 	}
 }
@@ -98,6 +98,9 @@ func TestTaskHandoffContractContainsRunPath(t *testing.T) {
 	}
 	if !strings.Contains(contract, "AGENTHIVE_HANDOFF_FILE") {
 		t.Fatal("contract missing AGENTHIVE_HANDOFF_FILE reference")
+	}
+	if !strings.Contains(contract, "stop every background job and process you started") {
+		t.Fatal("contract does not tell the agent to stop background work")
 	}
 	if !strings.Contains(contract, "different for every task run") {
 		t.Fatal("contract missing path-uniqueness note")

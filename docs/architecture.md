@@ -564,12 +564,22 @@ capability, so child lineage is limited to one level.
 AgentHive writes the generated key once into a Kubernetes Secret in the
 agent namespace and stores only its digest in the control plane. The chart
 exposes the URL, key reference and instance ID through `AGENTHIVE_URL`,
-`AGENTHIVE_API_KEY` and `AGENTHIVE_INSTANCE_ID`. The key has no expiry and
-is revoked when the capability is disabled or the parent is deleted; an
-owner can rotate it, which restarts the workload. The in-cluster API call
-uses HTTPS and the CA path in `AGENTHIVE_CA_FILE`. Under the proxy-only
-control-plane NetworkPolicy, AgentHive access namespaces are admitted on
-the HTTPS port.
+`AGENTHIVE_API_KEY` and `AGENTHIVE_INSTANCE_ID`. The key is also mounted
+as a file at `/etc/agenthive/access/api-key`, which the `ah` CLI reads
+automatically. The key has no expiry and is revoked when the capability is
+disabled or the parent is deleted; an owner can rotate it, which restarts
+the workload. The in-cluster API call uses HTTPS and the CA path in
+`AGENTHIVE_CA_FILE`. Under the proxy-only control-plane NetworkPolicy,
+AgentHive access namespaces are admitted on the HTTPS port.
+
+**The `ah` CLI** is built alongside the AgentHive binary (`cmd/ah/`) and
+shipped in the same image. The Dockerfile builds `ah` for each supported
+platform (`linux-amd64`, `darwin-amd64`, `darwin-arm64`) and places them
+in the CLI directory. In agent pods, the `ah-install` init container
+(`ah install --to /opt/agenthive/cli`) copies the `ah` binary from the
+AgentHive image into `/opt/agenthive/cli/ah`, which is on the agent's
+`PATH`. The server serves the builds publicly at
+`GET /downloads/ah/{platform}` for local coding agents to download.
 
 Every child stores its parent ID in its Kubernetes AgentInstance custom
 resource spec. Children inherit
@@ -2122,7 +2132,8 @@ One admin-set `storageClassName` (`AgentSettingsStore.GetStorageClassName`
 /`SetStorageClassName`, same `agent-settings` ConfigMap, a flat key
 rather than per-agent-type) applies to every PVC
 `charts/agenthive-instance` renders -- config/data/workspace,
-code-server-data, buildkitd-cache, registry-data -- across all agent
+code-server-data, buildkitd-cache, registry-data, and persistent PVCs
+declared by built-in or custom capabilities -- across all agent
 types. One class
 for all of them, not configurable per-volume or per-instance, by
 design, for now. The Settings panel's dropdown

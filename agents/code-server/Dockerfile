@@ -6,7 +6,10 @@ LABEL org.opencontainers.image.licenses="MIT"
 
 COPY entrypoint.sh /usr/local/bin/code-server-entrypoint
 
-RUN apk add --no-cache bash ca-certificates libc6-compat libstdc++ nodejs npm tini \
+# safe.directory: the workspace volume's root belongs to root, so git refuses
+# the agent's repositories as "dubious ownership" for UID 1000. The agent
+# container trusts every directory the same way (agent-entrypoint.sh).
+RUN apk add --no-cache bash ca-certificates git libc6-compat libstdc++ nodejs npm openssh-client tini \
     && apk add --no-cache --virtual .build-deps build-base krb5-dev nodejs-dev python3 \
     && CFLAGS="-fno-lto" CXXFLAGS="-fno-lto" LDFLAGS="-fno-lto" npm_config_nodedir=/usr \
        npm install --global "code-server@${CODE_SERVER_VERSION}" \
@@ -16,6 +19,7 @@ RUN apk add --no-cache bash ca-certificates libc6-compat libstdc++ nodejs npm ti
     && rm -rf prebuilds/linux-* \
     && NPM_ROOT="$(npm root -g)" node -e 'const pty = require(process.env.NPM_ROOT + "/code-server/lib/vscode/node_modules/node-pty"); let output = ""; const child = pty.spawn("/bin/sh", ["-c", "echo pty-ok"], {cwd: process.cwd(), env: process.env}); const timeout = setTimeout(() => { child.kill(); console.error("node-pty self-test timed out"); process.exit(1); }, 10000); child.onData(data => { output += data; if (output.includes("pty-ok")) { clearTimeout(timeout); child.kill(); process.exit(0); } }); child.onExit(({exitCode}) => { if (!output.includes("pty-ok")) { clearTimeout(timeout); console.error("node-pty self-test failed, exit " + exitCode); process.exit(1); } });' \
     && apk del .build-deps \
+    && git config --system --add safe.directory '*' \
     && chmod 755 /usr/local/bin/code-server-entrypoint \
     && addgroup -g 1000 coder \
     && adduser -D -u 1000 -G coder -h /home/coder coder \

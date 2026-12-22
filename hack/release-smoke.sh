@@ -1279,6 +1279,14 @@ run_all_caps_row() {
             continue
         fi
 
+        # Skip capabilities that need an env credential (telegram): this row
+        # attaches none, so AgentHive rejects the create with 400. The
+        # create-telegram row covers telegram with a throwaway credential.
+        if jq -e '(.requires.envCredentialKeys // []) | length > 0' <<<"$line" >/dev/null 2>&1; then
+            skipped+="; skipped $cap_id (needs an env credential)"
+            continue
+        fi
+
         # Skip agenthive-access when auth.mode is none
         if [[ "$cap_id" == "agenthive-access" && "$auth_mode" == "none" ]]; then
             skipped+="; skipped $cap_id (auth.mode=none)"

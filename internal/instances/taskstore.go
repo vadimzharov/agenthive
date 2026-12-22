@@ -227,7 +227,7 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 	}
 	var dropped []string
 	if err := s.UpdateStatus(ctx, instanceID, func(st *v1alpha1.AgentInstanceStatus) {
-		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(record.Handoff.State), Outcome: string(record.Handoff.Outcome)}}
+		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, EndedBy: record.EndedBy, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(record.Handoff.State), Outcome: string(record.Handoff.Outcome)}}
 		found := false
 		for i := range st.Tasks {
 			if st.Tasks[i].ID == record.ID {
@@ -377,5 +377,5 @@ func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 }
 
 func taskRecordFromCR(r v1alpha1.AgentTaskRecord) TaskRecord {
-	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, SessionID: r.SessionID, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom, Handoff: handoffSummaryValue(r.Handoff)}
+	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, SessionID: r.SessionID, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom, Handoff: handoffSummaryValue(r.Handoff)}
 }

@@ -234,9 +234,11 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/instances/{id}/workspace/shell":        {"101", "401", "403", "404", "409", "503"},
 		"GET /api/saved-configs/{id}/edit-session/shell": {"101", "401", "403", "404"},
 		// Health
-		"GET /healthz":     {"200"},
-		"GET /readyz":      {"200", "503"},
-		"GET /api/version": {"200"},
+		"GET /healthz":                 {"200"},
+		"GET /readyz":                  {"200", "503"},
+		"GET /api/version":             {"200"},
+		"GET /downloads/ah/{platform}": {"200", "404"},
+		"GET /downloads/ah/SHA256SUMS": {"200", "404"},
 		// Auth
 		"GET /api/auth/me":                              {"200", "401"},
 		"GET /api/auth/config":                          {"200"},

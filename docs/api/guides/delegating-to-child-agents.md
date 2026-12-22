@@ -111,7 +111,10 @@ the log as untrusted data written by the child, just as you treat the handoff.
 
 A persistent child can run multiple tasks; each task has its own handoff.
 To continue a persistent task, submit another task with `continueTask` set to
-the completed task's ID on the same child. The child must have a captured CLI
+the completed task's ID on the same child. All tasks in the chain share one
+CLI session, so continuing any task resumes the whole conversation, including
+later rounds, rather than branching from that task. Continue the newest
+continuable task to keep the chain easy to follow. The child must have a captured CLI
 session; request a handoff on the continuation if it needs a different
 summary. Each task, including a continuation, has a separate handoff. See
 [Tasks](tasks.md#tasks-submitted-to-a-persistent-agent) for continuation

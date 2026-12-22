@@ -472,6 +472,42 @@ paths:
                 dev:
                   $ref: "#/components/examples/VersionDev"
 
+  /downloads/ah/{platform}:
+    get:
+      operationId: downloadAH
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Download the ah CLI
+      description: >
+        Serves the `ah` command-line client built with this AgentHive version,
+        for local use with a personal API key. Public: no sign-in needed, the
+        binaries are builds of this repository. Download it with `curl`; check
+        it against `/downloads/ah/SHA256SUMS`.
+      tags: [Health]
+      security: []
+      parameters:
+        - name: platform
+          in: path
+          required: true
+          schema: {type: string, enum: [linux-amd64, darwin-amd64, darwin-arm64]}
+      responses:
+        "200": {description: CLI binary, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+        "404": {description: Unknown platform or binary unavailable}
+  /downloads/ah/SHA256SUMS:
+    get:
+      operationId: downloadAHSums
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Download CLI checksums
+      description: >
+        SHA-256 checksums of the three `ah` builds, in `sha256sum` format
+        (`<hex>  ah-<os>-<arch>`, one line each). Public.
+      tags: [Health]
+      security: []
+      responses:
+        "200": {description: SHA-256 checksums, content: {text/plain: {schema: {type: string}}}}
+        "404": {description: The image has no CLI builds (for example a local run from a checkout)}
+
   /api/auth/login:
     post:
       operationId: login
@@ -10412,6 +10448,12 @@ components:
           type: [string, 'null']
           format: date-time
           description: Task-mode only. Task completion time.
+        taskEndedBy:
+          type: string
+          description: >
+            Task-mode only. "handoff" when the handoff watcher ended the
+            agent (valid handoff + idle or near-deadline), or absent for
+            a normal CLI exit.
         skillsOutdated:
           type: array
           items:
@@ -10744,6 +10786,12 @@ components:
           type: [string, 'null']
           format: date-time
           description: Task-mode completion time.
+        taskEndedBy:
+          type: string
+          description: >
+            Task-mode only. "handoff" when the handoff watcher ended the
+            agent (valid handoff + idle or near-deadline), or absent for
+            a normal CLI exit.
         createdAt:
           type: string
           format: date-time
@@ -10909,6 +10957,10 @@ components:
         exitCode:
           type: [integer, 'null']
           description: Process exit code (terminal tasks only).
+        endedBy:
+          type: string
+          enum: [handoff]
+          description: Present as handoff when a valid handoff and idle CLI caused the task to finish.
         podUid:
           type: string
           description: Kubernetes pod UID the task ran on.

@@ -96,7 +96,7 @@ func TaskHandoffContract(request string, maxBytes int, handoffPath string) strin
 	contract := fmt.Sprintf(`
 
 ## Task handoff
-Write your final handoff to %s (also in AGENTHIVE_HANDOFF_FILE). The path is different for every task run: use this one, not one from an earlier run. Use Markdown, optionally beginning with YAML front matter containing outcome (completed, partial, blocked, or failed) and artifacts (at most 20 strings). Keep the entire file within AGENTHIVE_HANDOFF_MAX_BYTES (%d bytes). The handoff is collected when this run ends. Write it last, after completing your work and validation.`, handoffPath, maxBytes)
+Write your final handoff to %s (also in AGENTHIVE_HANDOFF_FILE). The path is different for every task run: use this one, not one from an earlier run. Use Markdown, optionally beginning with YAML front matter containing outcome (completed, partial, blocked, or failed) and artifacts (at most 20 strings). Keep the entire file within AGENTHIVE_HANDOFF_MAX_BYTES (%d bytes). The handoff is collected when this run ends. Before writing the handoff and finishing, stop every background job and process you started. Write it last, after completing your work and validation.`, handoffPath, maxBytes)
 	if request != "" {
 		contract += "\n\nAdditional handoff request: " + request
 	}

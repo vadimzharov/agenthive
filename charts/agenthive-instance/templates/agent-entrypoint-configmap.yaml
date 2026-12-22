@@ -22,6 +22,8 @@ data:
     {{- .Files.Get "files/task-wait.sh" | nindent 4 }}
   agent-supervisor.sh: |
     {{- .Files.Get "files/agent-supervisor.sh" | nindent 4 }}
+  task-handoff-watcher.sh: |
+    {{- .Files.Get "files/task-handoff-watcher.sh" | nindent 4 }}
   agent-files.tsv: |
     {{- range .Values.agent.files }}
     {{- if or (eq .mode "seed") (eq .mode "replace") }}

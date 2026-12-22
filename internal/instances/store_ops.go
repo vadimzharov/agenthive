@@ -206,6 +206,7 @@ func (s *Store) SaveTaskResult(ctx context.Context, spec StoredSpec) error {
 		if spec.TaskCompletedAt != nil {
 			st.TaskCompletedAt = metaTime(*spec.TaskCompletedAt)
 		}
+		st.TaskEndedBy = spec.TaskEndedBy
 		st.UpdatedAt = metaTime(spec.UpdatedAt)
 	}); err != nil {
 		return err

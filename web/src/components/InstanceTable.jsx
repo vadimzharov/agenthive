@@ -9,6 +9,8 @@ import { ModeIcon } from "./ui/mode-icon";
 import { taskCompactLine } from "../lib/taskTimes";
 import { RestartBadge } from "./RestartDialog";
 import { taskChipText } from "../lib/taskHelpers";
+import { HandoffBadge } from "./handoffs/HandoffPanel";
+import { currentTaskHandoff } from "../lib/currentTaskHandoff";
 import { api } from "../lib/api";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { cn, describeUpdate } from "../lib/utils";
@@ -183,6 +185,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           {!restoreOnHold && inst.spec.mode !== "task" && inst.activeTask && (
             <TaskChip activeTask={inst.activeTask} onOpenAgentTab={() => onOpenAgentTab?.(inst, "tasks")} />
           )}
+          {inst.spec.mode === "task" && inst.taskStatus && inst.taskStatus !== "Running" && <HandoffBadge handoff={currentTaskHandoff(inst)} />}
         </div>
         <PhaseDetail inst={inst} onOpenStatus={onOpenStatus} />
         {inst.spec.mode === "task" && <TaskTimeLine inst={inst} />}

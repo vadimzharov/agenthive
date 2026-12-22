@@ -136,7 +136,9 @@ putting their values in task instructions.
 ```
 
 The orchestrator waits for workers with `?wait=290`, reads each worker's
-handoff, and deletes the worker after reading the result. While workers are
+handoff, and deletes the worker after reading the result. The `ah` CLI
+makes this simpler: `ah wait` handles the long-poll, `ah handoff` reads
+the result, and `ah delete` cleans up. While workers are
 running, the Agents page shows them under the orchestrator:
 
 ![The orchestrator and its three running workers on the Agents page](../images/orchestrator-example-agents.png)
@@ -271,3 +273,43 @@ Never merge. At the end, give me the PR link and a short summary.
   worker; up to 10 tasks can wait in the queue.
 - **Deleting the parent deletes its workers.** An agent can only give tasks
   to agents it created.
+
+
+## Example: one ongoing conversation with a worker
+
+Use one persistent child when you want each of your requests to build on the
+same conversation. Create it with the AgentHive access capability and give
+the parent this task:
+
+```text
+Use your AgentHive access skill.
+
+Create one persistent child agent named "builder" (Claude Code, mode
+persistent, no taskInstructions) with the repository git@github.com:ORG/REPO.git,
+cloned into its own folder (cloneIntoSubdir: true, so it lands in
+/workspace/REPO), and the SSH key KEY-NAME. Keep it: don't delete it when
+you finish.
+
+Run all my requests to builder as ONE conversation:
+- The first request is a normal task with workdir /workspace/REPO.
+- Every later request must set "continueTask" to builder's most recent
+  finished task ID (find it with GET /api/instances/<builder id>/tasks;
+  take the newest one with "continuable": true) and the same workdir.
+- Never start a new conversation with builder unless I say "fresh start".
+
+Ask for a handoff on every task and give me its summary.
+
+First request: <...>
+```
+
+Send later requests in either of these ways:
+
+- **Continue the parent's own task** on its Tasks tab with "Next request for
+  builder: ...". The parent still has builder's ID and previous task ID.
+- **Start a new task on the parent** and repeat the rule to continue builder's
+  newest continuable task. The parent can find it in the child's task list.
+
+With one repository, AgentHive clones it directly into `/workspace`. The
+repository is in `/workspace/<repo-name>` only with two or more repositories
+or when the create request sets `cloneIntoSubdir: true`; otherwise the
+example's `/workspace/REPO` workdir would not exist.

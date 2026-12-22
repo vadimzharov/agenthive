@@ -463,6 +463,26 @@ Post-upgrade actions agreed in step 4:
   [docs/concepts/agent-lifecycle.md](docs/concepts/agent-lifecycle.md) for the Update flow.
 - Anything else the **Upgrade notes** listed as a manual step.
 
+### Upgrading to v0.9.4
+
+v0.9.4 puts the code-server IDE volume on the agent's storage class (#1170).
+Before, it was created on the cluster's default class, and Kubernetes can't
+change a claim's class, so affected agents fail their next Update with
+`spec is immutable` until the claim is re-created. After the upgrade, run the
+one-time script from the v0.9.4 checkout, dry run first:
+
+```sh
+export AGENTHIVE_URL=<the AgentHive URL> AGENTHIVE_NAMESPACE=<release namespace>
+# AGENTHIVE_API_KEY: an administrator's API key, unless sign-in is off.
+# Never print it or pass it on a command line.
+hack/migrate-1170-code-server-pvc-class.sh           # lists affected agents
+```
+
+If it lists agents, tell the user which ones and that **their IDE data
+(settings, extensions, files in the IDE's home) is lost**: running agents are
+stopped and started again. Run `--apply` only after the user agrees, then run
+the dry run again and check it prints "No agent needs changes."
+
 ### Capability catalog release
 
 The capability catalog release introduces several changes that take effect

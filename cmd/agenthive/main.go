@@ -219,6 +219,11 @@ func run() error {
 	agentSettings.SetDefaultRuntimeImage(os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_REPOSITORY"), os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_TAG"))
 	agentSettings.SetDefaultAgentResourcesJSON(os.Getenv("AGENTHIVE_DEFAULT_AGENT_RESOURCES"))
 	cfg := instances.DefaultConfig()
+	cfg.AgentHiveCLIImage = instances.AgentHiveCLIImage{
+		Repository: os.Getenv("AGENTHIVE_SELF_IMAGE_REPOSITORY"),
+		Tag:        os.Getenv("AGENTHIVE_SELF_IMAGE_TAG"),
+		PullPolicy: os.Getenv("AGENTHIVE_SELF_IMAGE_PULL_POLICY"),
+	}
 	if raw := os.Getenv("AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &cfg.GatewayParentRefs); err != nil {
 			return fmt.Errorf("parsing AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS (expected a JSON array of {name, namespace, sectionName}): %w", err)

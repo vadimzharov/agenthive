@@ -237,7 +237,11 @@ A later request can include `continueTask` with the ID of a completed task on
 the same instance. The parent must have a captured CLI session (`sessionId`);
 otherwise the request returns `409`. Unknown or cross-instance task IDs return
 `404`. The continuation inherits the parent's workdir unless you supply
-`workdir`, and records `continuedFrom` for lineage. Older records have no
+`workdir`, and records `continuedFrom` for lineage. Every task in a
+continuation chain shares one CLI session: continuing any task resumes the
+whole conversation, including later rounds, rather than branching from that
+task. Continue the newest continuable task to keep the chain easy to follow.
+Older records have no
 session ID and cannot be continued. Continuation is available only when the
 agent definition has a task session configuration; `GET /api/agent-definitions`
 reports this as `canContinue`. A request to continue on a definition without
@@ -453,3 +457,20 @@ curl -sS "$AH/api/instances/$CHILD_ID/tasks/$TASK_ID/handoff" \
 For a task-mode child, wait on the instance and then read its current-run
 handoff from `/api/instances/$CHILD_ID/handoff`. See
 [Working with agents](working-with-agents.md) for the parent and child flow.
+
+### Finishing on handoff
+
+Both task-mode instances and persistent-agent tasks run a watcher alongside
+the agent's CLI. When the agent writes a valid handoff file and then
+produces no output for 300 seconds, the watcher terminates the CLI and all
+processes it started. The same applies when the task's timeout is less than
+30 seconds away. This ensures a task with a valid handoff is never recorded
+as timed out.
+
+The task record includes `endedBy: "handoff"` when the watcher ended the
+run. Persistent-agent tasks show this on the task record
+(`GET /api/instances/{id}/tasks/{taskId}`). Task-mode instances show it on
+the instance object (`taskEndedBy` field). When absent, the task ended
+through a normal CLI exit. The handoff `outcome` (completed, partial,
+blocked, failed) is independent of `endedBy` and indicates what the agent
+reported about its work.

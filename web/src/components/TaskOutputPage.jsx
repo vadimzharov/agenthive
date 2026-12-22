@@ -5,7 +5,8 @@ import { useTicker } from "../lib/useTicker";
 import { taskSummary, formatDuration, formatLocalTime, formatShortTime, formatLocalTimestamp } from "../lib/taskTimes";
 import { instructionsOverflow as computeInstructionsOverflow } from "../lib/instructionsOverflow";
 import { api } from "../lib/api";
-import { HandoffPanel } from "./handoffs/HandoffPanel";
+import { HandoffPanel, HandoffBadge } from "./handoffs/HandoffPanel";
+import { currentTaskHandoff } from "../lib/currentTaskHandoff";
 
 // ansiRe mirrors the server-side regex in internal/instances/ansi.go.
 const ansiRe = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\].*?(\x07|\x1b\\)|\x1b\([a-zA-Z]/g;
@@ -430,6 +431,7 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 
 // Summary bar above the task log: start, end, duration, status.
 function TaskSummaryBar({ instance, isRunning }) {
+	const handoff = !isRunning && instance.taskStatus ? currentTaskHandoff(instance) : null;
 	const startedAt = instance.taskStartedAt ? new Date(instance.taskStartedAt) : null;
 	const completedAt = instance.taskCompletedAt ? new Date(instance.taskCompletedAt) : null;
 	const isFinished = !isRunning && instance.taskStatus;
@@ -479,6 +481,7 @@ function TaskSummaryBar({ instance, isRunning }) {
 					{p}
 				</React.Fragment>
 			))}
+			{handoff && <HandoffBadge handoff={handoff} />}
 		</div>
 	);
 }

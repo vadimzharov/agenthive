@@ -30,7 +30,7 @@ export function handoffBadge(handoff) {
     disabled: "disabled",
   })[state] || "unavailable";
   const color = outcome === "completed" ? "text-emerald-700 dark:text-emerald-300" :
-    outcome === "partial" || outcome === "blocked" ? "text-amber-700 dark:text-amber-300" :
+    outcome === "partial" || outcome === "blocked" || state === "missing" ? "text-amber-700 dark:text-amber-300" :
     outcome === "failed" || state === "invalid" ? "text-red-700 dark:text-red-300" :
     "text-muted-foreground";
   return { label, color };
