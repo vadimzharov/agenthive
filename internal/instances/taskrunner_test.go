@@ -1130,10 +1130,14 @@ func TestTaskCommandUsesDefinitionSessionContract(t *testing.T) {
 
 type handoffCaptureTaskExec struct {
 	response string
+	endedBy  string
 	command  []string
 }
 
 func (e *handoffCaptureTaskExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) == 2 && command[0] == "cat" && strings.HasSuffix(command[1], "/ended-by") {
+		return e.endedBy, nil
+	}
 	e.command = append([]string(nil), command...)
 	response := strings.ReplaceAll(e.response, "%NONCE%", command[len(command)-2])
 	marker := "\x1eHANDOFF:" + command[len(command)-2] + ":%SIZE%\n"
@@ -1142,6 +1146,21 @@ func (e *handoffCaptureTaskExec) Run(_ context.Context, _ ShellTarget, command [
 		response = response[:i] + strings.Replace(marker, "%SIZE%", fmt.Sprint(len(response[bodyStart:])), 1) + response[bodyStart:]
 	}
 	return response, nil
+}
+
+func TestFinishTaskRecordsEndedByHandoff(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	exec := &handoffCaptureTaskExec{response: "session\n\x1eSESSION\nlog\n\x1eMISSING:%NONCE%\n", endedBy: "handoff\n"}
+	p := &Provisioner{store: store, taskExecutor: exec}
+	now := time.Now().UTC()
+	record := TaskRecord{ID: "0123456789abcdef", CreatedAt: &now, Handoff: &TaskHandoffSummary{State: TaskHandoffPending}}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.TaskRecord(ctx, id, record.ID)
+	if err != nil || got.EndedBy != "handoff" {
+		t.Fatalf("endedBy = %q, err=%v", got.EndedBy, err)
+	}
 }
 
 func TestFinishTaskCapturesHandoffStates(t *testing.T) {
@@ -1318,4 +1337,82 @@ func TestContinuationGetsHandoffContractAndOwnCapture(t *testing.T) {
 	if err != nil || handoff.State != TaskHandoffSubmitted || handoff.Body != "continuation result" {
 		t.Fatalf("continuation handoff = %+v, err=%v", handoff, err)
 	}
+}
+
+func TestTaskHandoffWatcher(t *testing.T) {
+	tests := []struct {
+		name       string
+		handoff    string
+		idle       int
+		deadlineIn int
+		cliExits   bool
+		wantMarker bool
+	}{
+		{name: "valid handoff and idle", handoff: "completed", idle: 1, deadlineIn: 30, wantMarker: true},
+		{name: "invalid handoff", handoff: strings.Repeat("x", 20), idle: 0, deadlineIn: 30},
+		{name: "near deadline", handoff: "completed", idle: 300, deadlineIn: 1, wantMarker: true},
+		{name: "cli exits by itself", handoff: "completed", idle: 300, deadlineIn: 30, cliExits: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			handoff := filepath.Join(dir, "handoff.md")
+			output := filepath.Join(dir, "out.log")
+			marker := filepath.Join(dir, "ended-by")
+			if tc.handoff != "" {
+				if err := os.WriteFile(handoff, []byte(tc.handoff), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			deadline := time.Now().Unix() + int64(tc.deadlineIn)
+			doneFile := filepath.Join(dir, "cli.done")
+			cliBody := "trap 'exit 0' TERM INT; sleep 30 & wait"
+			if tc.cliExits {
+				cliBody = " : > '" + doneFile + "'"
+			}
+			cli := exec.Command("setsid", "sh", "-c", cliBody)
+			if err := cli.Start(); err != nil {
+				t.Fatal(err)
+			}
+			pgid := cli.Process.Pid
+			watch := exec.Command("sh", "-c", taskHandoffWatcherScript, "watcher", strconv.Itoa(pgid), handoff, "10", output, strconv.Itoa(tc.idle), strconv.FormatInt(deadline, 10), marker, "0.05", "0.1", doneFile)
+			watchDone := make(chan error, 1)
+			go func() { watchDone <- watch.Run() }()
+			if tc.name == "invalid handoff" {
+				go func() {
+					time.Sleep(300 * time.Millisecond)
+					_ = os.WriteFile(doneFile, []byte("done"), 0600)
+					_ = cli.Process.Kill()
+				}()
+			}
+			select {
+			case err := <-watchDone:
+				if err != nil {
+					t.Fatalf("watcher: %v", err)
+				}
+			case <-time.After(3 * time.Second):
+				_ = watch.Process.Kill()
+				t.Fatal("watcher did not exit")
+			}
+			_ = cli.Wait()
+			_, markerErr := os.Stat(marker)
+			if got := markerErr == nil; got != tc.wantMarker {
+				t.Fatalf("marker exists = %v, want %v", got, tc.wantMarker)
+			}
+			recordedExit := cli.ProcessState.ExitCode()
+			if markerErr == nil {
+				recordedExit = 0
+			}
+			if tc.wantMarker && recordedExit != 0 {
+				t.Fatalf("recorded exit code = %d, want 0", recordedExit)
+			}
+			if tc.wantMarker && killProcessGroupExists(pgid) {
+				t.Fatalf("CLI process group %d is still alive", pgid)
+			}
+		})
+	}
+}
+
+func killProcessGroupExists(pgid int) bool {
+	return exec.Command("sh", "-c", "kill -0 \"-$1\" 2>/dev/null", "sh", strconv.Itoa(pgid)).Run() == nil
 }

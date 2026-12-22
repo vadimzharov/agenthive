@@ -585,6 +585,7 @@ type TaskRecord struct {
 	Workdir        string              `json:"workdir,omitempty"`
 	TimeoutSeconds int                 `json:"timeoutSeconds,omitempty"`
 	ExitCode       *int                `json:"exitCode,omitempty"`
+	EndedBy        string              `json:"endedBy,omitempty"`
 	PodUID         string              `json:"podUid,omitempty"`
 	Reason         string              `json:"reason,omitempty"`
 	QueuedCount    int                 `json:"queuedCount,omitempty"`

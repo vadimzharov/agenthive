@@ -827,6 +827,8 @@ spec:
                     createdAt:
                       format: date-time
                       type: string
+                    endedBy:
+                      type: string
                     exitCode:
                       type: integer
                     handoff:

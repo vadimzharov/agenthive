@@ -10909,6 +10909,10 @@ components:
         exitCode:
           type: [integer, 'null']
           description: Process exit code (terminal tasks only).
+        endedBy:
+          type: string
+          enum: [handoff]
+          description: Present as handoff when a valid handoff and idle CLI caused the task to finish.
         podUid:
           type: string
           description: Kubernetes pod UID the task ran on.
