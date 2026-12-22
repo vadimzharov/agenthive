@@ -48,6 +48,8 @@ import { storageCurrentText, storageShrinkError } from "./instance-dialog/storag
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
 import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 import { AgentPicker } from "./AgentPicker.jsx";
+import { formatBackupBytes, uploadAgentRestore } from "../lib/agentBackup.js";
+import { BackupFileDrop } from "./BackupFileDrop.jsx";
 import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/agentPicker.js";
 import { ParametersStep } from "./templates/ParametersStep";
 import { templateInstanceToForm, toolboxForTemplate, withDefaultCapabilities } from "./templates/templateForm.js";
@@ -273,7 +275,7 @@ const EMPTY_FORM = {
   childEgressPresets: [],
 };
 
-export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate, onNavigate, onCreateFromBackup }) {
+export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate, onNavigate }) {
   const editingId = instance && !templateMode ? instance.spec.id : null;
   const editingName = instance && !templateMode ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
@@ -340,6 +342,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [templateGatewayOpen, setTemplateGatewayOpen] = useState(false);
   const [gatedFields, setGatedFields] = useState([]);
   const [createView, setCreateView] = useState("blank");
+  // Backup view state (item 4 of #1194: "From backup file" as a third view)
+  const [backupFile, setBackupFile] = useState(null);
+  const [backupPassphrase, setBackupPassphrase] = useState("");
+  const [backupName, setBackupName] = useState("");
+  const [backupPlan, setBackupPlan] = useState(null);
+  const [backupPlanSignature, setBackupPlanSignature] = useState("");
+  const [backupPreviewing, setBackupPreviewing] = useState(false);
+  const backupPreviewRequest = useRef(0);
+  const [backupCredentials, setBackupCredentials] = useState([]);
+  const [backupChoices, setBackupChoices] = useState({});
+  const [backupProgress, setBackupProgress] = useState(null);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [availableTemplates, setAvailableTemplates] = useState([]);
   const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [templateValues, setTemplateValues] = useState({});
@@ -424,6 +438,46 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setShowTemplateRequiredErrors(false);
     setCustomisingTemplate("");
   }, [open, initialTemplate]);
+  // Backup view: load credentials when the dialog opens
+  useEffect(() => {
+    if (!open) return;
+    setBackupCredentials([]);
+    api.listCredentials({ attachable: true }).then(setBackupCredentials).catch(() => setBackupCredentials([]));
+  }, [open]);
+  // Backup view: preview the backup file
+  const backupPreviewOptions = useMemo(() => ({ name: backupName, credentials: backupChoices }), [backupName, backupChoices]);
+  useEffect(() => {
+    if (createView !== "backup" || !backupFile || !backupPassphrase) { setBackupPreviewing(false); return undefined; }
+    setBackupPreviewing(true);
+    const request = ++backupPreviewRequest.current;
+    const signature = JSON.stringify([backupName, backupPassphrase, backupChoices]);
+    const timer = setTimeout(async () => {
+      setError("");
+      try {
+        const MiB = 1024 * 1024;
+        const result = await uploadAgentRestore("/api/instance-restores/preview", backupFile.slice(0, MiB, backupFile.type), { name: backupName, credentials: backupChoices, passphrase: backupPassphrase });
+        if (request !== backupPreviewRequest.current) return;
+        setBackupPlan(result);
+        setBackupPlanSignature(signature);
+        if (!backupName) setBackupName(result.name);
+      } catch (err) {
+        if (request === backupPreviewRequest.current) setError(err.message);
+      } finally {
+        if (request === backupPreviewRequest.current) setBackupPreviewing(false);
+      }
+    }, 500);
+    return () => { clearTimeout(timer); backupPreviewRequest.current += 1; };
+  }, [createView, backupFile, backupPassphrase, backupName, backupChoices]);
+  // Reset backup state when switching away from backup view
+  useEffect(() => {
+    if (createView !== "backup") {
+      setBackupFile(null); setBackupPassphrase(""); setBackupName(""); setBackupPlan(null);
+      setBackupPlanSignature(""); setBackupChoices({}); setBackupProgress(null); setError("");
+    }
+  }, [createView]);
+  // Backup resolved: can create when preview is done, name is available, no unresolved credentials, no duplicate
+  const backupCurrentSignature = JSON.stringify([backupName, backupPassphrase, backupChoices]);
+  const backupResolved = !!backupPlan && backupPlanSignature === backupCurrentSignature && !backupPreviewing && backupPlan.nameAvailable && !backupPlan.unresolved;
   // Runtime class: filter to allowed values for non-admins.
   const allowedRuntimeClasses = useMemo(() => {
     if (isAdmin || !gatingSettings) return runtimeClasses;
@@ -989,6 +1043,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       return;
     }
 
+    if (createView === "backup") {
+      const MiB = 1024 * 1024;
+      if (!backupFile || !backupResolved) return;
+      setBackupBusy(true); setBackupProgress(0); setError("");
+      try {
+        const restored = await uploadAgentRestore("/api/instances/restore", backupFile, { name: backupName, credentials: backupChoices, passphrase: backupPassphrase, planChecksum: backupPlan.checksum }, setBackupProgress);
+        onOpenChange(false);
+        onNavigate?.({ type: "agent", id: restored.spec.id });
+      } catch (err) { setError(err.status === 400 && /entry/i.test(err.message) ? `${err.message} The new agent was deleted.` : err.message); }
+      finally { setBackupBusy(false); }
+      return;
+    }
+
     if (blocked) {
       if (firstStep !== null) setActiveStep(firstStep);
       return;
@@ -1407,17 +1474,33 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           to fit 88vh, and a footer that always stays visible. */}
       <DialogContent
         size="xl"
-        className="max-w-[1120px] rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden"
+        className="max-w-[1120px] rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden sm:h-[min(805px,88vh)]"
         onEscapeKeyDown={(event) => {
           if (eventTargetIsAgentPickerPopup(event.target)) event.preventDefault();
         }}
       >
         {createView === "template" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From template</button><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={onCreateFromBackup}>From backup file</button></div><span className="ml-auto"/></div>
+          <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From template</button><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("backup")}>From backup file</button></div><span className="ml-auto"/></div>
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""} credentials={creds} gateways={llmEndpoints} showRequiredErrors={showTemplateRequiredErrors}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} toolboxImages={harnessToolImages} selectedId={selectedTemplate?.id} onSelect={(template) => { setTemplateValues(initialTemplateParameters(template)); setShowTemplateRequiredErrors(false); setSelectedTemplate(template); }}/></>}
           {error && !error.startsWith("An agent named") && <p role="alert" className="mt-3 text-sm text-destructive">{error}{/credential.*need a value after a restore/i.test(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</p>}
           </div><div className="flex justify-end gap-2 border-t border-border px-5 py-3"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={customiseCurrentTemplate}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
+        </form> : createView === "backup" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("template")}>From template</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From backup file</button></div><span className="ml-auto"/></div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">
+            <p className="mb-4 text-sm text-muted-foreground">The new agent gets the settings and files from the backup, with a new address, passwords and AgentHive key.</p>
+            <label className="mb-3 block text-sm font-medium">Name<Input className="mt-1" value={backupName} onChange={(event) => setBackupName(event.target.value)} placeholder="Name from the backup" /></label>
+            <BackupFileDrop file={backupFile} onFile={(f) => { setBackupFile(f); setBackupPlan(null); setBackupPlanSignature(""); setBackupChoices({}); setBackupName(""); setError(""); }} />
+            <label className="mt-3 block text-sm font-medium">Passphrase<Input className="mt-1" type="password" autoComplete="off" value={backupPassphrase} onChange={(event) => setBackupPassphrase(event.value)}/></label>
+            <div className="flex gap-2">{backupPreviewing && <span className="text-sm text-muted-foreground">Reading backup preview…</span>}</div>
+            {backupPlan && <section aria-busy={backupPreviewing} className={`space-y-3 rounded-md border border-border p-3 text-sm transition-opacity ${backupPreviewing || backupPlanSignature !== backupCurrentSignature ? "opacity-50" : "opacity-100"}`}><p><b>{backupPlan.agent?.name || backupPlan.name}</b> · {backupPlan.agent?.agentType || "Agent"} · {backupPlan.agent?.mode || "persistent"}</p><p className="text-muted-foreground">Volumes are filled before the agent starts.</p>
+              <ul className="space-y-1">{backupPlan.volumes?.map((volume) => <li key={volume.role}>{volume.role}: {formatBackupBytes(volume.usedBytes)} · {volume.restoreSize}{volume.raised ? " (size increased)" : ""}</li>)}</ul>
+              {backupPlan.credentials?.map((credential) => <div key={credential.id} className="block">{credential.name || credential.kind}{credential.available ? <span className="ml-2 text-muted-foreground">Attached</span> : <select aria-label={`Replacement for ${credential.name || credential.kind}`} className="ml-2 rounded border border-border bg-background p-1" value={backupChoices[credential.id] ?? ""} onChange={(event) => setBackupChoices((current) => ({ ...current, [credential.id]: event.target.value }))}><option value="">Leave out</option>{backupCredentials.filter((item) => item.kind === credential.kind).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}</div>)}
+              {backupPlan.leftOutCapabilities?.length > 0 && <p>Capabilities left out: {backupPlan.leftOutCapabilities.join(", ")}</p>}{backupPlan.warnings?.map((warning) => <p key={warning} className="text-amber-300">{warning}</p>)}</section>}
+            {backupProgress !== null && (backupProgress >= 1 ? <p className="text-sm text-muted-foreground">Uploaded. Filling the volumes; this can take a few minutes.</p> : <progress className="w-full" max="1" value={backupProgress} aria-label="Upload progress" />)}
+            {error && <p role="alert" className="text-sm text-destructive">{error}{/upload|ingress|connection/i.test(error) && <> <a className="underline" href="/docs/admin/install/#file-uploads" target="_blank" rel="noreferrer">Check the install guide's ingress upload settings.</a></>}</p>}
+          </div>
+          <div className="flex justify-end gap-2 border-t border-border px-5 py-3"><span className="mr-auto text-xs text-muted-foreground">{backupFile ? `Uploads ${formatBackupBytes(backupFile.size)}. Keep this tab open until it's done.` : "Only the start of the file is read for preview."}</span><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button><Button type="submit" disabled={backupBusy || !backupResolved}>{backupBusy ? "Creating…" : "Create from backup"}</Button></div>
         </form> : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
           <DialogStepper
             activeStep={STEPS[activeStep].stepperId}
@@ -1434,7 +1517,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             visitedSteps={[...visitedSteps]}
             templateMode={!!templateMode}
             templateTitle={templateMode?.template ? "Edit template" : "New template"}
-            templateControls={!editingName && !templateMode ? <div className="inline-flex rounded-md border border-border p-0.5"><button type="button" onClick={() => setCreateView("blank")} className={`rounded px-2 py-1 text-xs ${createView === "blank" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>Blank</button><button type="button" onClick={() => setCreateView("template")} className={`rounded px-2 py-1 text-xs ${createView === "template" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>From template</button><button type="button" onClick={onCreateFromBackup} className="rounded px-2 py-1 text-xs text-muted-foreground">From backup file</button></div> : null}
+            templateControls={!editingName && !templateMode ? <div className="inline-flex rounded-md border border-border p-0.5"><button type="button" onClick={() => setCreateView("blank")} className={`rounded px-2 py-1 text-xs ${createView === "blank" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>Blank</button><button type="button" onClick={() => setCreateView("template")} className={`rounded px-2 py-1 text-xs ${createView === "template" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>From template</button><button type="button" onClick={() => setCreateView("backup")} className={`rounded px-2 py-1 text-xs ${createView === "backup" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>From backup file</button></div> : null}
           >
             <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
               <div className="flex min-h-0 flex-col sm:h-[600px] sm:shrink lg:flex-row">

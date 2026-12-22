@@ -11,7 +11,6 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { Checkbox } from "./ui/checkbox";
 import { UpdateDialog } from "./UpdateDialog";
 import { StopStartDialog } from "./StopStartDialog";
-import { NewAgentBackupDialog } from "./NewAgentBackupDialog.jsx";
 import { api } from "../lib/api";
 import { quotaLabel } from "../lib/agentQuota.js";
 import { updateAllDialogView } from "./updateAllDialog.js";
@@ -51,7 +50,6 @@ export function AgentsPage({
   onDismissAgentNotFound,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
-  const [newBackupOpen, setNewBackupOpen] = useState(false);
   const [quota, setQuota] = useState(null);
   useEffect(() => {
     let live = true;
@@ -431,8 +429,6 @@ export function AgentsPage({
         </Card>
       )}
 
-      <NewAgentBackupDialog open={newBackupOpen} onOpenChange={setNewBackupOpen} instances={instances} onCreated={(restored) => { onRefresh(); onOpenAgent(restored); }} />
-
       <InstanceDialog
         onCreate={handleCreate}
         open={instanceDialogOpen}
@@ -442,7 +438,6 @@ export function AgentsPage({
         onApplyingInBackground={() => onRefresh()}
         user={user}
         onNavigate={onNavigate}
-        onCreateFromBackup={() => { setInstanceDialogOpen(false); setNewBackupOpen(true); }}
       />
 
       <DeleteInstanceDialog instance={deleteTarget} open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)} onDeleted={onRefresh} />
