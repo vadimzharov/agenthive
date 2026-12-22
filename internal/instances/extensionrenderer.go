@@ -121,8 +121,8 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 
 		inheritAgentContainer := id == "code-server" && instanceSettings["inheritAgentConfig"] == true
 		if instanceSettings["inheritAgentConfig"] == true {
-			if spec.AgentType != AgentClaude && spec.AgentType != AgentCodex && string(spec.AgentType) != "pi" {
-				errors = append(errors, "agent configuration inheritance is supported only for Claude Code, Codex and pi")
+			if spec.AgentType != AgentClaude && spec.AgentType != AgentCodex && string(spec.AgentType) != "pi" && string(spec.AgentType) != "opencode" {
+				errors = append(errors, "agent configuration inheritance is supported only for Claude Code, Codex, pi and opencode")
 				continue
 			}
 			builtIn := capabilityseeds.BuiltInSpec("code-server")
