@@ -39,12 +39,38 @@ var coreSurfaceDefaultHosts = []coreSurfaceDefaultHost{
 
 func fillCoreSurfaceDefaultHosts(spec *StoredSpec, before map[string]json.RawMessage, domain string) error {
 	for _, surface := range coreSurfaceDefaultHosts {
-		_ = surface
+		if surface.opencodeOnly && isTerminalAgent(spec.AgentType) || spec.Mode == "task" {
+			continue
+		}
+		raw := spec.Capabilities[surface.capabilityID]
+		var obj map[string]json.RawMessage
+		if len(raw) == 0 || json.Unmarshal(raw, &obj) != nil {
+			continue
+		}
+		value, ok := obj[surface.key]
+		var state map[string]interface{}
+		if !ok || json.Unmarshal(value, &state) != nil {
+			continue
+		}
+		external, _ := state["external"].(bool)
+		host, _ := state["host"].(string)
+		if !external || host != "" || surfaceUnchanged(before, surface.capabilityID, surface.key, value) {
+			continue
+		}
+		if domain == "" {
+			return fmt.Errorf("capabilities.%s.%s.external needs a host, or a domain configured in Settings to generate one", surface.capabilityID, surface.key)
+		}
+		state["host"] = spec.defaultHost(surface.hostSuffix, domain)
+		obj[surface.key], _ = json.Marshal(state)
+		spec.Capabilities[surface.capabilityID], _ = json.Marshal(obj)
 	}
 	return nil
 }
 
 func fillExtensionSurfaceDefaultHosts(spec *StoredSpec, before map[string]json.RawMessage, extensions []CapabilityInfo, domain string) error {
+	if err := fillCoreSurfaceDefaultHosts(spec, before, domain); err != nil {
+		return err
+	}
 	if spec.Capabilities == nil || spec.Mode == "task" {
 		return nil
 	}
