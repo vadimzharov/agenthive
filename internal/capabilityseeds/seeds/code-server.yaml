@@ -39,7 +39,7 @@ spec:
   fleetSettings:
     - key: image
       type: image
-      default: '{"repository":"ghcr.io/vadimzharov/agenthive-code-server","tag":"v0.1.1"}'
+      default: '{"repository":"ghcr.io/vadimzharov/agenthive-code-server","tag":"v0.1.2"}'
     - key: resources
       type: resources
       default: '{"requests":{"cpu":"100m","memory":"256Mi"},"limits":{"memory":"1Gi"}}'
