@@ -489,3 +489,45 @@ func TestExitCodeUsage(t *testing.T) {
 		t.Errorf("expected exit code 2, got %d", code)
 	}
 }
+
+// ---- Global flags after command ----
+
+func TestGlobalFlagAfterCommand(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"spec":  map[string]any{"id": "abc", "name": "test"},
+			"phase": "Running",
+		})
+	}))
+	defer s.Close()
+	os.Setenv("AGENTHIVE_URL", s.URL)
+	os.Setenv("AGENTHIVE_API_KEY", "test-key")
+	defer func() {
+		os.Unsetenv("AGENTHIVE_URL")
+		os.Unsetenv("AGENTHIVE_API_KEY")
+	}()
+	out := captureStdout(func() { run([]string{"get", "abc", "--json"}) })
+	if !strings.Contains(out, `"id"`) || !strings.Contains(out, `"spec"`) {
+		t.Errorf("expected JSON output: %s", out)
+	}
+}
+
+func TestGlobalFlagBeforeCommand(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"spec":  map[string]any{"id": "abc", "name": "test"},
+			"phase": "Running",
+		})
+	}))
+	defer s.Close()
+	os.Setenv("AGENTHIVE_URL", s.URL)
+	os.Setenv("AGENTHIVE_API_KEY", "test-key")
+	defer func() {
+		os.Unsetenv("AGENTHIVE_URL")
+		os.Unsetenv("AGENTHIVE_API_KEY")
+	}()
+	out := captureStdout(func() { run([]string{"--json", "get", "abc"}) })
+	if !strings.Contains(out, `"id"`) || !strings.Contains(out, `"spec"`) {
+		t.Errorf("expected JSON output: %s", out)
+	}
+}

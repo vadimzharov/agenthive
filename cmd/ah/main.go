@@ -3,12 +3,75 @@ package main
 import (
 	"flag"
 	"fmt"
-	"io"
 	"os"
 )
 
 func main() {
 	os.Exit(run(os.Args[1:]))
+}
+
+// globalFlagNames defines the known global flag names.
+var globalFlagNames = map[string]bool{
+	"url":      true,
+	"key-file": true,
+	"ca-file":  true,
+	"json":     true,
+}
+
+// globalFlagSet holds the parsed global flags so callers can access them.
+type globalFlagSet struct {
+	url      string
+	keyFile  string
+	caFile   string
+	asJSON   bool
+}
+
+// extractGlobalFlags pulls global flags from anywhere in the arg list and returns
+// the remaining args and the parsed global flag values.
+func extractGlobalFlags(args []string) ([]string, globalFlagSet, error) {
+	fs := flag.NewFlagSet("ah", flag.ContinueOnError)
+	url := fs.String("url", "", "")
+	kf := fs.String("key-file", "", "")
+	js := fs.Bool("json", false, "")
+	ca := fs.String("ca-file", "", "")
+
+	// Collect global flags and remaining args
+	var globalArgs []string
+	var rest []string
+	for _, a := range args {
+		if len(a) >= 2 && a[:2] == "--" {
+			name := a[2:]
+			if idx := findEquals(name); idx >= 0 {
+				name = name[:idx]
+			}
+			if globalFlagNames[name] {
+				globalArgs = append(globalArgs, a)
+			} else {
+				rest = append(rest, a)
+			}
+		} else {
+			rest = append(rest, a)
+		}
+	}
+
+	if err := fs.Parse(globalArgs); err != nil {
+		return nil, globalFlagSet{}, err
+	}
+	return rest, globalFlagSet{
+		url:     *url,
+		keyFile: *kf,
+		caFile:  *ca,
+		asJSON:  *js,
+	}, nil
+}
+
+func findEquals(s string) int {
+	for i, c := range s {
+		if c == '=' {
+			return i
+		}
+	}
+	return -1
 }
 
 func run(args []string) int {
@@ -17,30 +80,41 @@ func run(args []string) int {
 		return 0
 	}
 
-	global := flag.NewFlagSet("ah", flag.ContinueOnError)
-	global.SetOutput(io.Discard)
-	url := global.String("url", "", "AgentHive URL")
-	kf := global.String("key-file", "", "API key file")
-	js := global.Bool("json", false, "print full JSON")
-	ca := global.String("ca-file", "", "CA bundle file")
-	if err := global.Parse(args); err != nil {
+	// Extract global flags from anywhere in the arg list
+	rest, gf, err := extractGlobalFlags(args)
+	if err != nil {
 		return 2
 	}
-	args = global.Args()
-	if len(args) == 0 {
+
+	// Find the command (first non-flag arg)
+	cmd := ""
+	cmdIdx := -1
+	for i, a := range rest {
+		if !isFlag(a) {
+			cmd = a
+			cmdIdx = i
+			break
+		}
+	}
+
+	if cmd == "" {
 		printUsage()
 		return 2
 	}
 
-	cmd := args[0]
-	args = args[1:]
+	subArgs := rest[cmdIdx+1:]
 
 	// version can run without auth
 	if cmd == "version" {
-		return runVersion(*js, *url, *kf, *ca)
+		return runVersion(gf.asJSON, gf.url, gf.keyFile, gf.caFile)
 	}
 
-	cfg, err := resolveConfig(*url, *kf, *ca)
+	if cmd == "help" {
+		printUsage()
+		return 0
+	}
+
+	cfg, err := resolveConfig(gf.url, gf.keyFile, gf.caFile)
 	if err != nil {
 		return fail(err, 2)
 	}
@@ -51,32 +125,36 @@ func run(args []string) int {
 
 	switch cmd {
 	case "me":
-		return cmdMe(c, *js)
+		return cmdMe(c, gf.asJSON)
 	case "limits":
-		return cmdLimits(c, *js)
+		return cmdLimits(c, gf.asJSON)
 	case "attachable":
-		return cmdAttachable(c, args, *js)
+		return cmdAttachable(c, subArgs, gf.asJSON)
 	case "templates":
-		return cmdTemplates(c, *js)
+		return cmdTemplates(c, gf.asJSON)
 	case "get":
-		return cmdGet(c, args, *js)
+		return cmdGet(c, subArgs, gf.asJSON)
 	case "create":
-		return cmdCreate(c, args, *js)
+		return cmdCreate(c, subArgs, gf.asJSON)
 	case "wait":
-		return cmdWait(c, args, *js)
+		return cmdWait(c, subArgs, gf.asJSON)
 	case "handoff":
-		return cmdHandoff(c, args, *js)
+		return cmdHandoff(c, subArgs, gf.asJSON)
 	case "logs":
-		return cmdLogs(c, args, *js)
+		return cmdLogs(c, subArgs, gf.asJSON)
 	case "task":
-		return cmdTask(c, args, *js)
+		return cmdTask(c, subArgs, gf.asJSON)
 	case "tasks":
-		return cmdTasks(c, args, *js)
+		return cmdTasks(c, subArgs, gf.asJSON)
 	case "delete":
-		return cmdDelete(c, args, *js)
+		return cmdDelete(c, subArgs, gf.asJSON)
 	default:
-		return fail(fmt.Errorf("unknown command: %s", cmd), 2)
+		return fail(fmt.Errorf("unknown command: %s; run 'ah %s -h'", cmd, cmd), 2)
 	}
+}
+
+func isFlag(s string) bool {
+	return len(s) >= 2 && s[0] == '-'
 }
 
 func printUsage() {

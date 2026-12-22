@@ -55,6 +55,13 @@ func newFlagSetWithID(name string) *flagSetWithID {
 }
 
 func (f *flagSetWithID) ParseWithID(args []string) (string, error) {
+	// Check for -h / --help first
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			f.Usage()
+			os.Exit(0)
+		}
+	}
 	// Find the first non-flag argument (the ID)
 	id := ""
 	idIdx := -1
@@ -80,12 +87,15 @@ func (f *flagSetWithID) ParseWithID(args []string) (string, error) {
 
 func cmdGet(c *apiClient, args []string, asJSON bool) int {
 	fs := newFlagSetWithID("get")
+	fs.Usage = func() {
+		fmt.Fprint(os.Stdout, "usage: ah get <id>\n\nShow instance summary.\n")
+	}
 	id, err := fs.ParseWithID(args)
 	if err != nil {
 		return 2
 	}
 	if id == "" {
-		return fail(fmt.Errorf("get requires an instance ID"), 2)
+		return fail(fmt.Errorf("get requires an instance ID; run 'ah get -h'"), 2)
 	}
 	b, status, err := c.do(http.MethodGet, "/api/instances/"+id, nil)
 	if err != nil {
@@ -135,6 +145,12 @@ func printInstance(b []byte) {
 }
 
 func cmdCreate(c *apiClient, args []string, asJSON bool) int {
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			fmt.Fprint(os.Stdout, "usage: ah create -f FILE [--check]\nusage: ah create --template ID --param k=v ...\n\nCreate an instance.\n")
+			return 0
+		}
+	}
 	fs := flag.NewFlagSet("create", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	f := fs.String("f", "", "agent JSON file (- for stdin)")
@@ -253,6 +269,12 @@ func doCreate(c *apiClient, body []byte, asJSON bool) int {
 }
 
 func cmdWait(c *apiClient, args []string, asJSON bool) int {
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			fmt.Fprint(os.Stdout, "usage: ah wait <id>... [--task TASKID] [--timeout DURATION]\n\nWait for instances to finish.\n")
+			return 0
+		}
+	}
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	taskID := fs.String("task", "", "task ID (for persistent agents)")
@@ -367,6 +389,9 @@ func printWaitRow(r waitResult) {
 
 func cmdDelete(c *apiClient, args []string, asJSON bool) int {
 	fs := newFlagSetWithID("delete")
+	fs.Usage = func() {
+		fmt.Fprint(os.Stdout, "usage: ah delete <id>\n\nDelete an instance.\n")
+	}
 	id, err := fs.ParseWithID(args)
 	if err != nil {
 		return 2

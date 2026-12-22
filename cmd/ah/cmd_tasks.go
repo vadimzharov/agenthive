@@ -10,6 +10,12 @@ import (
 )
 
 func cmdTask(c *apiClient, args []string, asJSON bool) int {
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			fmt.Fprint(os.Stdout, "usage: ah task <id> -f FILE\nusage: ah task <id> --instructions I [--handoff H]\n\nStart a task on a persistent agent.\n")
+			return 0
+		}
+	}
 	fs := newFlagSetWithID("task")
 	f := fs.String("f", "", "task JSON file (- for stdin)")
 	instructions := fs.String("instructions", "", "task instructions (inline)")
@@ -64,6 +70,9 @@ func cmdTask(c *apiClient, args []string, asJSON bool) int {
 
 func cmdTasks(c *apiClient, args []string, asJSON bool) int {
 	fs := newFlagSetWithID("tasks")
+	fs.Usage = func() {
+		fmt.Fprint(os.Stdout, "usage: ah tasks <id>\n\nList tasks for a persistent agent.\n")
+	}
 	id, err := fs.ParseWithID(args)
 	if err != nil {
 		return 2
