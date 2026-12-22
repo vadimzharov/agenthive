@@ -14,8 +14,7 @@ printf '%s\n' '01234567-89ab-4cde-8fab-0123456789ab' > "$TASK_DIR/session.id"
 # CLI command: codex exec --dangerously-bypass-approvals-and-sandbox -- "$AGENTHIVE_INSTRUCTIONS"
 setsid sh -c 'printf '"'"'%s\n'"'"' "$$" > "$TASK_DIR/cli.pgid"; timeout -k 10s 3600s codex exec --dangerously-bypass-approvals-and-sandbox -- "$AGENTHIVE_INSTRUCTIONS"; rc=$?; : > "$TASK_DIR/cli.done"; exit "$rc"' & cli_pid=$!
 deadline=$(($(date +%s) + 3600))
-sh -c '
-pgid=$1 handoff=$2 max_bytes=$3 output=$4 idle=$5 deadline=$6 marker=$7 poll=$8 grace=$9 done_file=${10}
+sh -c 'pgid=$1 handoff=$2 max_bytes=$3 output=$4 idle=$5 deadline=$6 marker=$7 poll=$8 grace=$9 done_file=${10}
 last_size=0
 [ -f "$output" ] && last_size=$(wc -c < "$output" | tr -d '"'"' '"'"')
 last_change=$(date +%s)

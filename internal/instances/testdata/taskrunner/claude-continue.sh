@@ -76,8 +76,7 @@ rl.on(\"close\", () => {
 " "$TASK_DIR/session.id" & adapter_pid=$!
 while [ ! -s "$TASK_DIR/cli.pgid" ]; do sleep 0.1; done; cli_pid=$(cat "$TASK_DIR/cli.pgid")
 deadline=$(($(date +%s) + 3600))
-sh -c '
-pgid=$1 handoff=$2 max_bytes=$3 output=$4 idle=$5 deadline=$6 marker=$7 poll=$8 grace=$9 done_file=${10}
+sh -c 'pgid=$1 handoff=$2 max_bytes=$3 output=$4 idle=$5 deadline=$6 marker=$7 poll=$8 grace=$9 done_file=${10}
 last_size=0
 [ -f "$output" ] && last_size=$(wc -c < "$output" | tr -d '"'"' '"'"')
 last_change=$(date +%s)
