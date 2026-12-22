@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { KeyRound, Plus, Container, Trash2, Users, Pencil } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
+import { PageHeader } from "./ui/PageHeader";
 import { Input, Textarea } from "./ui/input";
 import { Field } from "./ui/label";
 import { Button } from "./ui/button";
@@ -200,17 +201,12 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6 agents-header">
-        <div>
-          <h2 className="text-lg font-semibold">Credentials</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">
+      <PageHeader title="Credentials" subtitle={<>
             Saved once, attached to any number of instances from the instance form's SSH/env fields.
             Values are never shown again after creation -- only the name and (for env bundles) which keys
             it sets.{" "}
             <a href={DOCS.credentials} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
-          </p>
-        </div>
-        <div className="flex gap-2 shrink-0">
+          </>} actions={<div className="flex flex-wrap gap-2">
           <Button onClick={openSSH}>
             <KeyRound className="h-4 w-4" /> New SSH key
           </Button>
@@ -222,10 +218,7 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
             <Container className="h-4 w-4" /> New registry credential
           </Button>
         </div>
-      </div>
-      {needsValueCount > 0 && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{credentialNeedsValueBanner(needsValueCount)} They were restored from a backup without secret values. Agents that are running keep working with their copies, but they can’t be edited, updated or started until you enter the values.</p>}
-      {error && <p role="status" className="text-sm text-destructive mb-3">{error}</p>}
-      {notice && <p role="status" className="text-sm text-emerald-600 mb-3">{notice}</p>}
+      } />
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-3">
         <div className="flex items-center gap-2">
