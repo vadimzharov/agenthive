@@ -96,8 +96,8 @@ The `ah` CLI is a convenience client that handles authentication, long-poll
 waits, and table output. Download it from your AgentHive server:
 
 ```sh
-curl -sS -O https://agenthive.example.com/downloads/ah/linux-amd64
-curl -sS -O https://agenthive.example.com/downloads/ah/SHA256SUMS
+curl -fsS https://agenthive.example.com/downloads/ah/linux-amd64 -o ah-linux-amd64
+curl -fsS https://agenthive.example.com/downloads/ah/SHA256SUMS -o SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 chmod +x ah-linux-amd64
 mv ah-linux-amd64 ~/bin/ah

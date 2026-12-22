@@ -36,8 +36,8 @@ serve the same version as the server. Available platforms:
 On macOS, use `curl` (not a browser) to download:
 
 ```sh
-curl -sS -O https://agenthive.example.com/downloads/ah/darwin-arm64
-curl -sS -O https://agenthive.example.com/downloads/ah/SHA256SUMS
+curl -fsS https://agenthive.example.com/downloads/ah/darwin-arm64 -o ah-darwin-arm64
+curl -fsS https://agenthive.example.com/downloads/ah/SHA256SUMS -o SHA256SUMS
 ```
 
 Check the checksum:
