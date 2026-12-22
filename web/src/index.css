@@ -8,6 +8,7 @@
    else routed through these tokens so a future palette tweak is a
    one-place change, not a grep-and-replace across every component. */
 :root {
+  color-scheme: dark;
   --background: 240 4% 5%;
   --foreground: 240 5% 96%;
   --card: 240 4% 9%;
@@ -25,6 +26,29 @@
    doesn't push right-aligned toolbars sideways (issue #266). */
 html {
   scrollbar-gutter: stable;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border)) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.55);
 }
 
 body {
