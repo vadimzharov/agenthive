@@ -32,7 +32,7 @@ an HTTP error it prints the error body, writes `curl: (22) ... error: <code>`
 to stderr and returns non-zero:
 
 ```sh
-ah() { m=$1 p=$2; shift 2
+ah() { m=${1} p=${2}; shift 2
   curl -sS --fail-with-body ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} \
     -H "Authorization: Bearer $AGENTHIVE_API_KEY" -H 'Content-Type: application/json' \
     -X "$m" "$AGENTHIVE_URL$p" "$@"; }
