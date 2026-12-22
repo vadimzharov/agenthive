@@ -20,10 +20,10 @@ var globalFlagNames = map[string]bool{
 
 // globalFlagSet holds the parsed global flags so callers can access them.
 type globalFlagSet struct {
-	url      string
-	keyFile  string
-	caFile   string
-	asJSON   bool
+	url     string
+	keyFile string
+	caFile  string
+	asJSON  bool
 }
 
 // extractGlobalFlags pulls global flags from anywhere in the arg list and returns
