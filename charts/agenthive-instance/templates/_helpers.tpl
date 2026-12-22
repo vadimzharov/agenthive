@@ -186,7 +186,10 @@ cliBin is the bin/ of the agent CLI installed from npm (#640), if any.
 {{- $tb := $.Values.toolbox.enabled -}}
 {{- $bin := include "agenthive-instance.toolsBin" $ -}}
 {{- $root := include "agenthive-instance.toolsRoot" $ -}}
-{{- $path := list "/opt/agenthive/bin" (printf "%s/bin" $rt) -}}
+{{- $path := list "/opt/agenthive/bin" -}}
+{{- /* The ah CLI (#1185), right after the AgentHive wrappers. */ -}}
+{{- if include "agenthive-instance.ahEnabled" $ }}{{ $path = append $path "/opt/agenthive/cli" }}{{ end -}}
+{{- $path = append $path (printf "%s/bin" $rt) -}}
 {{- /* The agent CLI installed from npm (#640), ahead of the toolbox. */ -}}
 {{- if .cliBin }}{{ $path = append $path .cliBin }}{{ end -}}
 {{- range .extraPath }}{{ $path = append $path . }}{{ end -}}
@@ -691,3 +694,75 @@ version (files/agent-cli-install.sh). Rendered only for npm definitions
     {{- toYaml .Values.resources | nindent 4 }}
 {{- end }}
 {{- end -}}
+
+{{/*
+ah CLI and the instance API key file (#1185): only for agents with the
+AgentHive access capability. The ah-install init container runs the
+linux/amd64 `ah` build shipped in the AgentHive image itself (distroless,
+no cp: `ah install` copies itself), so the CLI always matches the server
+that rendered the pod. The key Secret is mounted as a file so agents don't
+need it in the environment (AGENTHIVE_API_KEY stays one release, #1187).
+*/}}
+{{- define "agenthive-instance.ahEnabled" -}}
+{{- $access := .Values.agenthiveAccess | default dict -}}
+{{- if and $access.enabled ($access.cliImage | default dict).repository -}}true{{- end -}}
+{{- end -}}
+
+{{- define "agenthive-instance.ahInstallInitContainer" -}}
+{{- if include "agenthive-instance.ahEnabled" . }}
+{{- $img := .Values.agenthiveAccess.cliImage }}
+- name: ah-install
+  image: {{ printf "%s:%s" $img.repository ($img.tag | default "latest") | quote }}
+  {{- with $img.pullPolicy }}
+  imagePullPolicy: {{ . }}
+  {{- end }}
+  command: ["/app/cli/ah-linux-amd64", "install", "--to", "/opt/agenthive/cli"]
+  securityContext:
+    readOnlyRootFilesystem: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 64Mi
+  volumeMounts:
+    - name: agenthive-cli
+      mountPath: /opt/agenthive/cli
+{{- end }}
+{{- end }}
+
+{{- define "agenthive-instance.ahMounts" -}}
+{{- if include "agenthive-instance.ahEnabled" . }}
+- name: agenthive-cli
+  mountPath: /opt/agenthive/cli
+  readOnly: true
+{{- end }}
+{{- if (.Values.agenthiveAccess | default dict).enabled }}
+- name: agenthive-access-key
+  mountPath: /etc/agenthive/access
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "agenthive-instance.ahVolumes" -}}
+{{- if include "agenthive-instance.ahEnabled" . }}
+- name: agenthive-cli
+  emptyDir:
+    sizeLimit: 64Mi
+{{- end }}
+{{- if (.Values.agenthiveAccess | default dict).enabled }}
+- name: agenthive-access-key
+  secret:
+    secretName: {{ .Values.agenthiveAccess.secretName | quote }}
+    defaultMode: 0440
+    items:
+      - key: api-key
+        path: api-key
+{{- end }}
+{{- end }}

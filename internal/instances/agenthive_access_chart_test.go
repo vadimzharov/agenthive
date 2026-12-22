@@ -74,12 +74,15 @@ func TestAgentHiveAccessSkillContinuationsAndExample(t *testing.T) {
 		// persistent children (#900).
 		for _, want := range []string{
 			"restoreConfigFromId", "llmBaseUrl", "taskHandoff: {request:",
-			"?wait=290", "/api/instances/$ID/handoff", `mode: "persistent"`,
+			"ah wait $ID", "ah wait $ID/$TASK", "ah handoff $ID", `mode: "persistent"`,
 			"capabilities` replaces the defaults", "$AGENTHIVE_URL/docs/llms.txt",
 			// Toolbox selection, built-in templates, and Telegram (#927).
-			"harness-tool-images", "capabilities.toolbox.image",
-			"builtIn: true", "llmGateway", `"credentials":{"model"`,
+			"ah attachable toolbox-images", "capabilities.toolbox.image",
+			"BuiltIn", "llmGateway", "--param credentials.model=",
 			"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
+			// Built around the ah CLI, with the key as a file (#1185).
+			"ah limits", "ah task $ID -f task.json", "continueTask",
+			"/etc/agenthive/access/api-key",
 		} {
 			if !strings.Contains(manifest, want) {
 				t.Fatalf("AgentHive access skill is missing %q", want)

@@ -22,10 +22,19 @@ func TestAgentHiveAccessDepthAndValues(t *testing.T) {
 	}
 	spec.ParentID = ""
 	values := map[string]interface{}{}
-	capability.ApplyValues(capabilityContext{spec: spec, agenthiveURL: "https://agenthive.agenthive.svc"}, values)
+	capability.ApplyValues(capabilityContext{spec: spec, agenthiveURL: "https://agenthive.agenthive.svc", cliImage: AgentHiveCLIImage{Repository: "example.com/agenthive", Tag: "sha-test", PullPolicy: "IfNotPresent"}}, values)
 	got := values["agenthiveAccess"].(map[string]interface{})
 	if got["maxChildren"] != 4 || got["secretName"] != "agenthive-access" {
 		t.Fatalf("unexpected chart values: %#v", got)
+	}
+	cliImage, ok := got["cliImage"].(map[string]interface{})
+	if !ok || cliImage["repository"] != "example.com/agenthive" || cliImage["tag"] != "sha-test" || cliImage["pullPolicy"] != "IfNotPresent" {
+		t.Fatalf("unexpected CLI image values: %#v", got["cliImage"])
+	}
+	disabledValues := map[string]interface{}{}
+	capability.ApplyValues(capabilityContext{spec: StoredSpec{}, cliImage: AgentHiveCLIImage{Repository: "example.com/agenthive"}}, disabledValues)
+	if _, exists := disabledValues["agenthiveAccess"]; exists {
+		t.Fatalf("disabled capability rendered chart values: %#v", disabledValues)
 	}
 }
 

@@ -121,6 +121,7 @@ spec:
         {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 6 }}
         {{- end }}
         {{- include "agenthive-instance.cliInstallInitContainer" . | nindent 8 }}
+        {{- include "agenthive-instance.ahInstallInitContainer" . | nindent 8 }}
         {{- if .Values.sshSecretName }}
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
@@ -378,6 +379,7 @@ spec:
               mountPath: /tmp
             {{- end }}
             {{- include "agenthive-instance.caMount" . | nindent 12 }}
+            {{- include "agenthive-instance.ahMounts" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: task-start
@@ -489,6 +491,7 @@ spec:
             optional: true
             defaultMode: 0440
         {{- include "agenthive-instance.caVolume" . | nindent 8 }}
+        {{- include "agenthive-instance.ahVolumes" . | nindent 8 }}
         {{- include "agenthive-instance.toolchainVolumes" . | nindent 8 }}
         {{- include "agenthive-instance.buildkitVolumes" . | nindent 8 }}
         - name: agent-entrypoint
