@@ -32,6 +32,15 @@ files, `Kubernetes` for one that debugs a cluster. Without a name, the child
 gets the default image. A template can fix the toolbox for the children
 created from it. See [Toolbox](toolbox.md) for what each image contains.
 
+## Persistent children and follow-up requests
+
+A persistent child keeps its clone and conversation between tasks. Set
+`continueTask` to resume its conversation; all tasks in the chain share one
+session, so continuing an older task does not create a branch. Continue the
+newest task that can be continued. Persistent children count toward **Max
+concurrent children** and stay running only when your prompt tells the parent
+to keep them. See [Example: one ongoing conversation with a worker](../orchestrator-example.md#example-one-ongoing-conversation-with-a-worker).
+
 ## How it works
 
 The agent receives an instance-scoped API key that can read its own agent
@@ -94,6 +103,7 @@ under **Capabilities → AgentHive access → Fleet settings**:
 
 ## See also
 
+- [Example: one ongoing conversation with a worker](../orchestrator-example.md#example-one-ongoing-conversation-with-a-worker)
 - [Example: an orchestrator agent that delegates issues](../orchestrator-example.md)
 - [The security model](../../concepts/security-model.md#agents-that-create-agents):
   orchestrator agents
