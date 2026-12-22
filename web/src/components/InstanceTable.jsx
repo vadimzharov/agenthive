@@ -185,7 +185,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           {!restoreOnHold && inst.spec.mode !== "task" && inst.activeTask && (
             <TaskChip activeTask={inst.activeTask} onOpenAgentTab={() => onOpenAgentTab?.(inst, "tasks")} />
           )}
-          {inst.spec.mode === "task" && inst.taskStatus && <HandoffBadge handoff={currentTaskHandoff(inst)} />}
+          {inst.spec.mode === "task" && inst.taskStatus && inst.taskStatus !== "Running" && <HandoffBadge handoff={currentTaskHandoff(inst)} />}
         </div>
         <PhaseDetail inst={inst} onOpenStatus={onOpenStatus} />
         {inst.spec.mode === "task" && <TaskTimeLine inst={inst} />}
