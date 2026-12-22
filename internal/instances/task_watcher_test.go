@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -233,7 +234,7 @@ func TestAgentTaskEndsOnIdleHandoff(t *testing.T) {
 	}
 	fn := commands[start : start+end+3]
 
-	run := func(t *testing.T, fakeCLI string) (string, int, string) {
+	run := func(t *testing.T, fakeCLI string, extraEnv ...string) (string, int, string) {
 		dir := t.TempDir()
 		bin := filepath.Join(dir, "bin")
 		if err := os.MkdirAll(bin, 0o755); err != nil {
@@ -263,6 +264,16 @@ func TestAgentTaskEndsOnIdleHandoff(t *testing.T) {
 			"AGENTHIVE_TASK_WATCH_POLL_SECONDS=1",
 			"FAKE_DIR="+dir,
 		)
+		for _, e := range extraEnv {
+			e = strings.ReplaceAll(e, "@DIR@", dir)
+			if strings.HasPrefix(e, "EPOCH_NOW=") {
+				if err := os.WriteFile(filepath.Join(dir, "epoch"), []byte(fmt.Sprintf("%d\n", time.Now().Unix())), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			cmd.Env = append(cmd.Env, e)
+		}
 		done := make(chan struct{})
 		var out []byte
 		var err error
@@ -331,6 +342,22 @@ sleep 300
 		}
 		if err := exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run(); err == nil {
 			t.Fatalf("background job in its own session (%s) still running", strings.TrimSpace(string(pid)))
+		}
+	})
+
+	t.Run("valid handoff near the deadline ends the run before the idle window", func(t *testing.T) {
+		start := time.Now()
+		out, code, _ := run(t, `printf -- '---\noutcome: completed\n---\nDone.\n' > "$AGENTHIVE_HANDOFF_FILE"
+while :; do echo still printing; sleep 1; done
+`, "AGENTHIVE_TASK_IDLE_SECONDS=300", "TASK_TIMEOUT_SECONDS=35", "EPOCH_NOW=1")
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0\n%s", code, out)
+		}
+		if _, endedBy := stripTaskEndedByMarker(out); endedBy != "handoff" {
+			t.Fatalf("endedBy = %q, want handoff\n%s", endedBy, out)
+		}
+		if took := time.Since(start); took > 30*time.Second {
+			t.Fatalf("took %s, want under 30s (35s timeout minus the 30s margin)", took)
 		}
 	})
 
