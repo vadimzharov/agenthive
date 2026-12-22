@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/version"
 )
@@ -132,35 +133,60 @@ func taskRows(items []any) [][]string {
 
 // runVersion handles the version command.
 func runVersion(asJSON bool, urlFlag, keyFileFlag, caFlag string) int {
-	_ = os.Stdin
+	// GET /api/version needs no key, so a missing key doesn't hide the
+	// server's version.
+	server, serverErr := serverVersion(urlFlag, keyFileFlag, caFlag)
 	if asJSON {
-		fmt.Printf("{\"clientVersion\":\"%s\"}\n", version.Version)
+		out := map[string]string{"clientVersion": version.Version}
+		if serverErr == nil {
+			out["serverVersion"] = server
+		}
+		b, _ := json.Marshal(out)
+		fmt.Println(string(b))
 	} else {
 		fmt.Printf("ah %s\n", version.Version)
+		if serverErr == nil {
+			fmt.Printf("server %s\n", server)
+		}
 	}
+	if serverErr != nil {
+		fmt.Fprintf(os.Stderr, "server version unknown: %v\n", serverErr)
+	} else if server != version.Version {
+		fmt.Fprintf(os.Stderr, "warning: client version %s differs from server version %s\n", version.Version, server)
+	}
+	return 0
+}
+
+func serverVersion(urlFlag, keyFileFlag, caFlag string) (string, error) {
 	cfg, err := resolveConfig(urlFlag, keyFileFlag, caFlag)
 	if err != nil {
-		return 0
+		url := urlFlag
+		if url == "" {
+			url = os.Getenv("AGENTHIVE_URL")
+		}
+		if url == "" {
+			return "", err
+		}
+		ca := caFlag
+		if ca == "" {
+			ca = os.Getenv("AGENTHIVE_CA_FILE")
+		}
+		cfg = &config{url: strings.TrimRight(url, "/"), ca: ca}
 	}
 	c, err := newAPIClient(cfg)
 	if err != nil {
-		return 0
+		return "", err
 	}
 	b, status, err := c.do(http.MethodGet, "/api/version", nil)
-	if err != nil || status != http.StatusOK {
-		return 0
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", fmt.Errorf("%d %s", status, http.StatusText(status))
 	}
 	var m map[string]any
-	if json.Unmarshal(b, &m) == nil {
-		sv := fmt.Sprintf("%v", first(m, "version"))
-		if asJSON {
-			fmt.Printf("{\"clientVersion\":\"%s\",\"serverVersion\":\"%s\"}\n", version.Version, sv)
-		} else {
-			fmt.Printf("server %s\n", sv)
-			if sv != version.Version {
-				fmt.Fprintf(os.Stderr, "warning: client version %s differs from server version %s\n", version.Version, sv)
-			}
-		}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return "", err
 	}
-	return 0
+	return fmt.Sprintf("%v", first(m, "version")), nil
 }

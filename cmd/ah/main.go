@@ -3,7 +3,9 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 )
 
 func main() {
@@ -30,27 +32,42 @@ type globalFlagSet struct {
 // the remaining args and the parsed global flag values.
 func extractGlobalFlags(args []string) ([]string, globalFlagSet, error) {
 	fs := flag.NewFlagSet("ah", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 	url := fs.String("url", "", "")
 	kf := fs.String("key-file", "", "")
 	js := fs.Bool("json", false, "")
 	ca := fs.String("ca-file", "", "")
 
-	// Collect global flags and remaining args
+	// Collect global flags (--url X, --url=X, -url X; --json) wherever they
+	// are, and leave everything else for the command.
 	var globalArgs []string
 	var rest []string
-	for _, a := range args {
-		if len(a) >= 2 && a[:2] == "--" {
-			name := a[2:]
-			if idx := findEquals(name); idx >= 0 {
-				name = name[:idx]
-			}
-			if globalFlagNames[name] {
-				globalArgs = append(globalArgs, a)
-			} else {
-				rest = append(rest, a)
-			}
-		} else {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
+		name := strings.TrimLeft(a, "-")
+		if !strings.HasPrefix(a, "-") || name == "" {
 			rest = append(rest, a)
+			continue
+		}
+		hasValue := false
+		if idx := findEquals(name); idx >= 0 {
+			name, hasValue = name[:idx], true
+		}
+		if !globalFlagNames[name] {
+			rest = append(rest, a)
+			continue
+		}
+		globalArgs = append(globalArgs, a)
+		if name != "json" && !hasValue {
+			if i+1 >= len(args) {
+				return nil, globalFlagSet{}, fmt.Errorf("flag needs an argument: --%s", name)
+			}
+			i++
+			globalArgs = append(globalArgs, args[i])
 		}
 	}
 
@@ -83,7 +100,7 @@ func run(args []string) int {
 	// Extract global flags from anywhere in the arg list
 	rest, gf, err := extractGlobalFlags(args)
 	if err != nil {
-		return 2
+		return fail(fmt.Errorf("%v; run 'ah help'", err), 2)
 	}
 
 	// Find the command (first non-flag arg)
