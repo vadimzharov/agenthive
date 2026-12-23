@@ -4816,6 +4816,11 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 			_ = p.teardownCapabilityRBAC(ctx, capNS)
 			p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
 			deletePolicy := p.sandboxDeletePolicy(ctx, cap)
+			if deletePolicy == "retain" {
+				if err := ReconcileSandboxPermissionObjects(ctx, p.k8s, capNS, spec.Namespace, p.definitionNS, "", nil); err != nil {
+					return nil, fmt.Errorf("k8s-sandbox permission cleanup: %w", err)
+				}
+			}
 			if delErr := p.teardownCapabilityNamespace(ctx, capNS, deletePolicy); delErr != nil {
 				return nil, fmt.Errorf("k8s-sandbox: %w", delErr)
 			}
@@ -4854,6 +4859,11 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 
 		capNS := capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
 		deletePolicy := p.capabilityDeletePolicy(ctx, id, cap, "delete")
+		if id == "k8s-sandbox" && deletePolicy == "retain" {
+			if err := ReconcileSandboxPermissionObjects(ctx, p.k8s, capNS, spec.Namespace, p.definitionNS, "", nil); err != nil {
+				return nil, fmt.Errorf("k8s-sandbox permission cleanup: %w", err)
+			}
+		}
 
 		// Unconditional, as above: the chart may have been removed from the
 		// definition after the release was installed.
@@ -5103,6 +5113,11 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 			deletePolicy = p.sandboxDeletePolicy(ctx, nil)
 		}
 		// Unconditional: the definition may be gone or no longer have a chart.
+		if capID == "k8s-sandbox" && deletePolicy == "retain" {
+			if err := ReconcileSandboxPermissionObjects(ctx, p.k8s, ns.Name, "", p.definitionNS, "", nil); err != nil {
+				return nil, fmt.Errorf("k8s-sandbox permission cleanup: %w", err)
+			}
+		}
 		if err := p.uninstallCapabilityChart(ctx, ns.Name); err != nil {
 			return nil, fmt.Errorf("capability %s: uninstalling chart: %w", capID, err)
 		}
