@@ -90,6 +90,9 @@ Other scripted UI shots include `harness`, `harness-toolbox`,
 `agents-task-starting`. Additional scripted shots include
 `harness-image-override`, `new-env-bundle`, and `api-keys`.
 
+`images-build-page` uses a fixed successful build fixture through Playwright;
+it exercises the rendered build details without pushing an image.
+
 ## Not scripted
 
 - `session-expired.png`: that view only appears in `auth.mode=proxy`.

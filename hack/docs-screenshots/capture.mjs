@@ -166,23 +166,28 @@ def("images", "admin", "images-build-target", async (p) => {
     await api(p, "PUT", "/api/settings/image-build-target", before);
   }
 });
-def("images", "admin", "images-build-page", async (p) => {
-  const before = await api(p, "GET", "/api/settings/image-build-target");
-  const credential = (await api(p, "GET", "/api/credentials")).find((item) => item.name === "demo-registry-demo");
-  if (!credential) throw new Error("demo registry credential is missing");
-  try {
-    await api(p, "PUT", "/api/settings/image-build-target", {
-      registry: "registry.example.com/team", credential: credential.id,
-    });
-    await api(p, "POST", "/api/images/recipes/full-agent-tools/build", { tag: "example" });
-    await nav(p, "Images");
-    await p.getByRole("tab", { name: "Builds" }).click();
-    await p.getByRole("button", { name: "full-agent-tools", exact: true }).waitFor({ state: "visible", timeout: 15000 });
-    await p.getByRole("button", { name: "full-agent-tools", exact: true }).click(); await sleep(2500);
-    await shoot(p, img("images-build-page"));
-  } finally {
-    await api(p, "PUT", "/api/settings/image-build-target", before);
-  }
+def("images", null, "images-build-page", async (p) => {
+  const fixture = {
+    id: "docs-fixture-build", recipe: "full-agent-tools", tag: "example", status: "Succeeded",
+    startedBy: "admin", startedAt: "2026-01-12T10:00:00Z", finishedAt: "2026-01-12T10:00:32Z",
+    jobName: "docs-fixture-build",
+    reference: `registry.example.com/team/full-agent-tools:example@sha256:${"a".repeat(64)}`,
+  };
+  await p.route("**/api/images/builds**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === "/api/images/builds") return route.fulfill({ json: [fixture] });
+    if (path === `/api/images/builds/${fixture.id}`) return route.fulfill({ json: fixture });
+    if (path === `/api/images/builds/${fixture.id}/logs`) {
+      return route.fulfill({ contentType: "text/plain", body: "#1 [internal] load build definition\n#1 DONE\n#2 exporting layers\n#2 pushing layers\n#2 DONE\n" });
+    }
+    return route.continue();
+  });
+  await nav(p, "Images");
+  await p.getByRole("tab", { name: "Builds" }).click();
+  await p.getByRole("button", { name: "full-agent-tools", exact: true }).waitFor({ state: "visible", timeout: 10000 });
+  await p.getByRole("button", { name: "full-agent-tools", exact: true }).click(); await sleep(1200);
+  await shoot(p, img("images-build-page"));
 });
 
 // ---------------------------------------------------------------- local
