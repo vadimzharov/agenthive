@@ -4,15 +4,9 @@ import { Input } from "./ui/input";
 import { api } from "../lib/api.js";
 import { formatBackupBytes, uploadAgentRestore } from "../lib/agentBackup.js";
 import { BackupFileDrop } from "./BackupFileDrop.jsx";
+import { backupCanCreate } from "../lib/backupForm.js";
 
 const MiB = 1024 * 1024;
-
-// Returns true when the backup form is ready to submit: preview done,
-// signature current, name available, no unresolved credentials, no
-// duplicate name among the given instances.
-export function backupCanCreate(plan, planSignature, currentSignature, previewing, duplicate) {
-  return !!(plan && planSignature === currentSignature && !previewing && plan.nameAvailable && !plan.unresolved && !duplicate);
-}
 
 export function BackupCreateForm({ instances = [], credentials: initialCredentials, onSubmit, error, onClearError }) {
   const [file, setFile] = useState(null);

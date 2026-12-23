@@ -23,10 +23,10 @@ for the picker, open fields, and **Customise…** option.
 
 ## Create from a backup file
 
-On the Agents page, choose **From a backup file** to create an agent from an
-encrypted agent backup. Select the file and enter the passphrase used when it
-was made. **Read backup preview** reads only the start of the file and shows
-the agent name, volumes, credentials and capabilities that can be restored.
+Open **New instance** on the Agents page and switch to **From backup file**.
+Select the backup file and enter the passphrase used when it was made. Only the
+start of the file is read for the preview, which shows the agent name, volumes,
+credentials and capabilities that can be restored.
 
 Choose a new name. For any credential that cannot be attached automatically,
 select an available replacement or **Leave out**. AgentHive also lists
