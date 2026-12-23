@@ -10444,6 +10444,33 @@ components:
           type: [string, 'null']
           format: date-time
           description: Task-mode only. Agent container startedAt.
+        taskPod:
+          type: [object, 'null']
+          description: >-
+            Task-mode only. Init-container progress for the current task pod;
+            omitted after the agent container starts or the pod disappears.
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+              description: Task pod creation time.
+            initContainersDone:
+              type: integer
+              description: Number of completed init containers, including started native sidecars.
+            initContainersTotal:
+              type: integer
+              description: Number of init containers in the task pod spec.
+            currentInitContainer:
+              type: string
+              description: First init container that has not completed.
+            currentInitStartedAt:
+              type: string
+              format: date-time
+              description: Start time of the current init container when it is running.
+            currentInitReason:
+              type: string
+              description: Waiting reason when the current init container has not started.
+          required: [createdAt, initContainersDone, initContainersTotal]
         taskCompletedAt:
           type: [string, 'null']
           format: date-time

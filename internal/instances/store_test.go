@@ -43,6 +43,7 @@ func fullSpec() StoredSpec {
 	created := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	updated := created.Add(time.Hour)
 	done := updated.Add(time.Minute)
+	initStarted := updated.Add(-time.Minute)
 	spec := StoredSpec{
 		EgressPresets:      []string{"internet-only"},
 		Tags:               []string{"experimental", "team:payments"},
@@ -77,6 +78,7 @@ func fullSpec() StoredSpec {
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},
 		CreatedAt: created, UpdatedAt: updated,
 		Mode: "task", TaskInstructions: "do it", TaskRun: 1, TaskStatus: "Succeeded", TaskStartedAt: &done, TaskCompletedAt: &done,
+		TaskPod:     &TaskPodStatus{CreatedAt: updated, InitContainersDone: 2, InitContainersTotal: 4, CurrentInitContainer: "agent-tools-copy", CurrentInitStartedAt: &initStarted},
 		TaskHandoff: &TaskHandoffRequest{Request: "include test results"}, TaskHandoffSummary: &TaskModeHandoffSummary{Run: 1, State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted},
 		TaskRecords: []TaskRecord{{ID: "task-123", Status: "Failed", CreatedAt: &created, CompletedAt: &done, RequestedBy: "local:testuser", Preview: "do a thing", Workdir: "/workspace/tasks/task-123", TimeoutSeconds: 3600, PodUID: "pod-uid", Reason: "example failure"}},
 		Owner:       "local:testuser",

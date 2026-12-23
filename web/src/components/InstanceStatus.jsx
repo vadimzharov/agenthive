@@ -7,6 +7,7 @@ import { Checkbox } from "./ui/checkbox";
 import { api } from "../lib/api";
 import { instanceConditions } from "../lib/instanceActions.js";
 import { cn, formatRelativeTime } from "../lib/utils";
+import { taskPodCompactLine } from "../lib/taskTimes.js";
 import { createFailureBanner, createFailureDetail, hintFor, retryFailureText } from "./statusErrors";
 import { BackupProgressCard } from "./BackupProgressCard";
 
@@ -140,7 +141,9 @@ export const REASON_TONE = {
 
 export { hintFor };
 
-export function StepList({ steps, compact = false }) {
+export function StepList({ steps, compact = false, taskPod = null }) {
+  useTicker(Boolean(taskPod), 60_000);
+  const startup = taskPodCompactLine(taskPod);
   if (!steps?.length) return null;
   return (
     <ol className={cn("space-y-1", compact ? "text-xs" : "text-sm")}>
@@ -150,6 +153,9 @@ export function StepList({ steps, compact = false }) {
           <span className="min-w-0 flex-1">
             {s.name}
             {s.state === "Skipped" && <span className="ml-1.5 text-xs">(not needed)</span>}
+            {s.name === "Pod starting" && startup?.warning && (
+              <span className="mt-1 block text-xs font-medium text-amber-300">Slow init: {startup.warning}</span>
+            )}
             {s.items?.length > 0 && <StepItems items={s.items} compact={compact} />}
             {s.error && (
               s.items?.some((i) => i.state === "Failed") ? (
@@ -177,7 +183,7 @@ function StepItems({ items, compact }) {
           <span className="mt-0.5 shrink-0">{ITEM_ICON[it.state] || ITEM_ICON.Pending}</span>
           <div className="min-w-0">
             <span className="break-all font-mono">{it.name}</span>
-            {it.state === "Pending" && <span className="ml-1.5">(not reached)</span>}
+            {it.state === "Pending" && <span className="ml-1.5">{it.error ? "(waiting)" : "(not reached)"}</span>}
             {it.state === "Skipped" && <span className="ml-1.5 text-muted-foreground">(already cloned)</span>}
             {it.error && !compact && (
               <>
@@ -375,7 +381,7 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
             {stepsTitle}
           </SectionTitle>
           {instance.steps?.length ? (
-            <StepList steps={instance.steps} />
+            <StepList steps={instance.steps} taskPod={instance.taskPod} />
           ) : (
             <p className="text-sm text-muted-foreground">No change applied since AgentHive started tracking steps.</p>
           )}

@@ -804,6 +804,29 @@ spec:
                 - run
                 - state
                 type: object
+              taskPod:
+                description: TaskPod reports task-pod init progress until the agent
+                  container starts.
+                properties:
+                  createdAt:
+                    format: date-time
+                    type: string
+                  currentInitContainer:
+                    type: string
+                  currentInitReason:
+                    type: string
+                  currentInitStartedAt:
+                    format: date-time
+                    type: string
+                  initContainersDone:
+                    type: integer
+                  initContainersTotal:
+                    type: integer
+                required:
+                - createdAt
+                - initContainersDone
+                - initContainersTotal
+                type: object
               taskStartedAt:
                 format: date-time
                 type: string

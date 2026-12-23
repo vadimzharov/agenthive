@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -107,9 +108,9 @@ func TestObserveCapturesTaskResult(t *testing.T) {
 	p, client := newReconcileTestProvisioner(t)
 	ctx := context.Background()
 	spec := StoredSpec{Name: "job", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "task", TaskStatus: "Running", WorkloadName: "claude-01"}
-	observeTestInstance(t, p, client, spec, []v1alpha1.Step{{Name: stepTaskRunning, State: v1alpha1.StepRunning}})
+	observeTestInstance(t, p, client, spec, []v1alpha1.Step{{Name: stepPodStarting, State: v1alpha1.StepDone}, {Name: stepTaskRunning, State: v1alpha1.StepRunning}})
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.taskJobName(), Namespace: spec.Namespace}, Status: batchv1.JobStatus{Succeeded: 1}}
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "task-pod", Namespace: spec.Namespace, Labels: map[string]string{"job-name": spec.taskJobName()}}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "task-pod", Namespace: spec.Namespace, Labels: map[string]string{"job-name": spec.taskJobName()}}, Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "agent", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{StartedAt: metav1.Now()}}}}}}
 	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +136,48 @@ func TestObserveCapturesTaskResult(t *testing.T) {
 	j, _ := client.BatchV1().Jobs(spec.Namespace).Get(ctx, job.Name, metav1.GetOptions{})
 	if j.Labels[instanceIDLabel] != spec.ID {
 		t.Fatalf("Job labels = %v", j.Labels)
+	}
+}
+
+func TestUpdateTaskStartupStepStates(t *testing.T) {
+	runningPod := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodPending}}
+	failedPod := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: "InitFailed"}}
+	items := []v1alpha1.StepItem{{Name: "agent-tools-copy", State: v1alpha1.StepRunning}}
+	tests := []struct {
+		name        string
+		pod         *corev1.Pod
+		items       []v1alpha1.StepItem
+		started     bool
+		wantPod     v1alpha1.StepState
+		wantTask    v1alpha1.StepState
+		wantError   string
+		wantItemLen int
+		workload    Phase
+		workloadMsg string
+	}{
+		{name: "job active while init is running", pod: runningPod, items: items, wantPod: v1alpha1.StepRunning, wantTask: v1alpha1.StepPending, wantItemLen: 1},
+		{name: "agent started", pod: runningPod, items: items, started: true, wantPod: v1alpha1.StepDone, wantTask: v1alpha1.StepDone, wantItemLen: 1},
+		{name: "init failed", pod: failedPod, items: []v1alpha1.StepItem{{Name: "agent-tools-copy", State: v1alpha1.StepFailed, Error: "CopyFailed"}}, wantPod: v1alpha1.StepFailed, wantTask: v1alpha1.StepSkipped, wantError: "CopyFailed", wantItemLen: 1},
+		{name: "pod absent", wantPod: v1alpha1.StepRunning, wantTask: v1alpha1.StepPending},
+		{name: "job failed without a pod", workload: PhaseFailed, workloadMsg: "Job exceeded its active deadline", wantPod: v1alpha1.StepFailed, wantTask: v1alpha1.StepSkipped, wantError: "Job exceeded its active deadline"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			steps := []v1alpha1.Step{{Name: stepPodStarting, State: v1alpha1.StepRunning}, {Name: stepTaskRunning, State: v1alpha1.StepPending}}
+			updateTaskStartupStepStates(steps, tt.items, tt.pod, tt.started, tt.workload, tt.workloadMsg)
+			if steps[0].State != tt.wantPod || steps[1].State != tt.wantTask || steps[0].Error != tt.wantError || len(steps[0].Items) != tt.wantItemLen {
+				t.Fatalf("steps = %+v, want pod=%s task=%s error=%q items=%d", steps, tt.wantPod, tt.wantTask, tt.wantError, tt.wantItemLen)
+			}
+		})
+	}
+
+	if names := updateStepNames("persistent"); names[len(names)-1] != stepPodReady {
+		t.Fatalf("persistent final step = %q, want %q", names[len(names)-1], stepPodReady)
+	}
+	for _, name := range updateStepNames("persistent") {
+		if name == stepPodStarting || name == stepTaskRunning {
+			t.Fatalf("persistent steps unexpectedly include task step %q", name)
+		}
 	}
 }
 
@@ -202,5 +245,80 @@ func TestWorkloadToInstance(t *testing.T) {
 	unlabelled := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "x"}}
 	if got := p.instanceFor(unlabelled); got != nil {
 		t.Fatalf("unlabelled object mapped to %+v", got)
+	}
+}
+
+func TestObserveTaskPodProgressWritesChangesAndClears(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "job", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "task", TaskStatus: "Running", WorkloadName: "claude-01"}
+	observeTestInstance(t, p, client, spec, nil)
+	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.taskJobName(), Namespace: spec.Namespace}, Status: batchv1.JobStatus{Active: 1}}
+	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := metav1.NewTime(metav1.Now().Add(-time.Minute))
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "task-pod", Namespace: spec.Namespace, CreationTimestamp: metav1.Now(), Labels: map[string]string{"job-name": spec.taskJobName()}},
+		Spec:       corev1.PodSpec{InitContainers: []corev1.Container{{Name: "agent-tools-copy"}}},
+		Status:     corev1.PodStatus{InitContainerStatuses: []corev1.ContainerStatus{{Name: "agent-tools-copy", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: startedAt}}}}},
+	}
+	if _, err := client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.observe(ctx, spec.ID); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil || cr.Status.TaskPod == nil || cr.Status.TaskPod.CurrentInitContainer != "agent-tools-copy" {
+		t.Fatalf("first observation taskPod = %+v, err %v", cr.Status.TaskPod, err)
+	}
+	dyn := p.store.dyn.(*dynamicfake.FakeDynamicClient)
+	countTaskPodStatusWrites := func() int {
+		n := 0
+		for _, action := range dyn.Actions() {
+			if action.GetVerb() == "update" && action.GetSubresource() == "status" {
+				n++
+			}
+		}
+		return n
+	}
+	firstWrites := countTaskPodStatusWrites()
+	if firstWrites == 0 {
+		t.Fatal("first task pod progress observation did not write status")
+	}
+	dyn.ClearActions()
+	if err := p.observe(ctx, spec.ID); err != nil {
+		t.Fatal(err)
+	}
+	if writes := countTaskPodStatusWrites(); writes != 1 {
+		t.Fatalf("unchanged progress status writes = %d, want only the regular observer write", writes)
+	}
+
+	pod, err = client.CoreV1().Pods(spec.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "agent", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}}}}
+	if _, err := client.CoreV1().Pods(spec.Namespace).UpdateStatus(ctx, pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.observe(ctx, spec.ID); err != nil {
+		t.Fatal(err)
+	}
+	cr, err = p.store.GetCR(ctx, spec.ID)
+	if err != nil || cr.Status.TaskPod != nil || cr.Status.TaskStartedAt == nil {
+		t.Fatalf("after agent start taskPod = %+v, taskStartedAt = %v, err %v", cr.Status.TaskPod, cr.Status.TaskStartedAt, err)
+	}
+}
+
+func TestObserveResultRequeuesTaskUntilAgentStarts(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	spec := StoredSpec{Name: "job", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "task", TaskStatus: "Running", WorkloadName: "claude-01"}
+	observeTestInstance(t, p, client, spec, nil)
+	res, err := p.observeResult(context.Background(), spec.ID)
+	if err != nil || res.RequeueAfter != unhealthyRecheck {
+		t.Fatalf("task without pod requeue = %v, %v; want %v", res.RequeueAfter, err, unhealthyRecheck)
 	}
 }

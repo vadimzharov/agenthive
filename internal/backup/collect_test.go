@@ -51,7 +51,7 @@ func TestAgentInstanceStatusRegistryIsExhaustive(t *testing.T) {
 		keep[field] = true
 	}
 	observedAgain := map[string]bool{}
-	for _, field := range []string{"activeTask", "capabilities", "conditions", "hostConflicts", "message", "observedGeneration", "observedRequest", "phase", "provisioning", "reconcileError", "replacedStuckPods", "steps", "stepsRequest", "workloadMessage", "workloadPhase"} {
+	for _, field := range []string{"activeTask", "capabilities", "conditions", "hostConflicts", "message", "observedGeneration", "observedRequest", "phase", "provisioning", "reconcileError", "replacedStuckPods", "steps", "stepsRequest", "taskPod", "workloadMessage", "workloadPhase"} {
 		observedAgain[field] = true
 	}
 	for field := range properties {

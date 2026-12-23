@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export function useTicker(active) {
+export function useTicker(active, intervalMs = 1000) {
   const [, setNow] = useState(0);
 
   useEffect(() => {
@@ -9,7 +9,7 @@ export function useTicker(active) {
     let timer;
     const syncTimer = () => {
       if (document.visibilityState === "visible") {
-        if (!timer) timer = setInterval(() => setNow(Date.now()), 1000);
+        if (!timer) timer = setInterval(() => setNow(Date.now()), intervalMs);
       } else if (timer) {
         clearInterval(timer);
         timer = undefined;
@@ -22,5 +22,5 @@ export function useTicker(active) {
       document.removeEventListener("visibilitychange", syncTimer);
       if (timer) clearInterval(timer);
     };
-  }, [active]);
+  }, [active, intervalMs]);
 }

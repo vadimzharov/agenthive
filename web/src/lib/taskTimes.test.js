@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatLocalTime, formatLocalTimestamp, formatShortTime, formatDuration, taskSummary, taskCompactLine } from "./taskTimes.js";
+import { formatLocalTime, formatLocalTimestamp, formatShortTime, formatDuration, taskSummary, taskCompactLine, taskPodCompactLine } from "./taskTimes.js";
 
 const d = new Date("2026-11-27T14:02:11Z");
 const end = new Date("2026-11-27T14:37:40Z");
@@ -94,6 +94,42 @@ test("taskCompactLine: missing start", () => {
 
 test("taskCompactLine: both missing", () => {
   assert.equal(taskCompactLine(null, null, "Running"), "");
+});
+
+test("taskPodCompactLine shows startup age and init tooltip", () => {
+  const now = Date.parse("2026-11-27T14:10:00Z");
+  const result = taskPodCompactLine({
+    createdAt: new Date(now - 125000).toISOString(),
+    initContainersDone: 2,
+    initContainersTotal: 6,
+    currentInitContainer: "agent-tools-copy",
+    currentInitStartedAt: new Date(now - 4 * 60 * 1000).toISOString(),
+  }, now);
+  assert.equal(result.line, "starting · init 2/6 · 2m 5s");
+  assert.equal(result.title, "agent-tools-copy");
+  assert.equal(result.slow, false);
+  assert.equal(result.warning, "");
+});
+
+test("taskPodCompactLine warns only after five minutes and includes waiting reason", () => {
+  const now = Date.parse("2026-11-27T14:10:00Z");
+  const pod = {
+    createdAt: new Date(now - 8 * 60 * 1000).toISOString(),
+    initContainersDone: 1,
+    initContainersTotal: 6,
+    currentInitContainer: "agent-tools-copy",
+    currentInitStartedAt: new Date(now - 5 * 60 * 1000).toISOString(),
+  };
+  assert.equal(taskPodCompactLine(pod, now).slow, false);
+  pod.currentInitStartedAt = new Date(now - 5 * 60 * 1000 - 1).toISOString();
+  const slow = taskPodCompactLine(pod, now);
+  assert.equal(slow.slow, true);
+  assert.equal(slow.warning, "agent-tools-copy running for 5m");
+  pod.currentInitStartedAt = undefined;
+  pod.currentInitReason = "ImagePullBackOff";
+  const waiting = taskPodCompactLine(pod, now);
+  assert.equal(waiting.slow, false);
+  assert.equal(waiting.title, "agent-tools-copy: ImagePullBackOff");
 });
 
 test("formatLocalTimestamp", () => {

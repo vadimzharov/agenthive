@@ -405,15 +405,17 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		return applyResult{requeueAfter: namespaceGoneRequeue}, nil
 	}
 
-	last := stepPodReady
+	lastSteps := []string{stepPodReady}
 	if spec.Mode == "task" {
-		last = stepTaskRunning
+		lastSteps = []string{stepPodStarting, stepTaskRunning}
 	}
 	restoreStep := stepRestore
 	if spec.BackupFill != "" {
 		restoreStep = stepRestoreBackup
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepAgentHiveKey, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, restoreStep, stepRelease, last)
+	stepNames := []string{stepNamespace, stepAgentHiveKey, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, restoreStep, stepRelease}
+	stepNames = append(stepNames, lastSteps...)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNames...)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -584,7 +586,11 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}
 	// The last step (pod ready / task running) is the workload's: observe
 	// moves it on as the controller sees the StatefulSet or Job change.
-	steps.find(last).State = v1alpha1.StepRunning
+	if spec.Mode == "task" {
+		steps.find(stepPodStarting).State = v1alpha1.StepRunning
+	} else {
+		steps.find(stepPodReady).State = v1alpha1.StepRunning
+	}
 	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires), buildkitIsolation: appliedIsolation}, nil
 }
 
@@ -723,10 +729,6 @@ func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) stri
 // revoked only after the release no longer renders it.
 func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstance, spec StoredSpec) (applyResult, error) {
 	recorded := cr.Status.SandboxNamespace != ""
-	last := stepPodReady
-	if spec.Mode == "task" {
-		last = stepTaskRunning
-	}
 	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, updateStepNames(spec.Mode)...)
 	if err := steps.run(ctx, stepAgentHiveKey, func() error {
 		if p.instanceKeys == nil {
@@ -939,7 +941,11 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	} else {
 		steps.skip(stepBuildOff)
 	}
-	steps.find(last).State = v1alpha1.StepRunning
+	if spec.Mode == "task" {
+		steps.find(stepPodStarting).State = v1alpha1.StepRunning
+	} else {
+		steps.find(stepPodReady).State = v1alpha1.StepRunning
+	}
 	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires), buildkitIsolation: appliedIsolation}, nil
 }
 
