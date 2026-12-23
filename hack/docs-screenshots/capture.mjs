@@ -78,12 +78,14 @@ const createScreenshotWebhooks = async (p) => {
 const removeScreenshotWebhooks = async (p, ids) => {
   for (const id of ids) await api(p, "DELETE", `/api/webhooks/${id}`);
 };
-def("tags", null, "network-ingress", async (p) => {
-  // Restricted with no peers shows the no-peers warning and, in auth.mode=none,
-  // the notice that the restriction is ignored. The setting is put back after.
+def("local", "admin", "network-ingress", async (p) => {
+  // A namespace selector shows the configured ingress peer without warnings.
   await p.goto("/");
   const before = await api(p, "GET", "/api/settings/network-policy");
-  await api(p, "PUT", "/api/settings/network-policy", { mode: "restricted", ingressFrom: [] });
+  await api(p, "PUT", "/api/settings/network-policy", {
+    mode: "restricted",
+    ingressFrom: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "ingress" } } }],
+  });
   try {
     await p.goto("/network");
     const t = p.locator("h3").filter({ hasText: /^Ingress\b/ }).locator("xpath=ancestor::div[contains(@class,'overflow-hidden')][1]");
@@ -199,10 +201,10 @@ const SIDEBAR = 224;
 const top = () => ({ x: SIDEBAR, y: 0, width: VIEWPORT.width - SIDEBAR, height: 140 });
 
 def("local", "anon", "login", async (p) => { await home(p); await shoot(p, img("login"), { clip: { x: (VIEWPORT.width - 600) / 2, y: 120, width: 600, height: 400 } }); });
-def("local", "alice", "agents", async (p) => { await home(p); await shoot(p, img("agents")); });
+def("tags", null, "agents", async (p) => { await home(p); await shoot(p, img("agents")); });
 def("local", "alice", "alice-agents", async (p) => { await home(p); await shoot(p, img("alice-agents")); });
 const tableView = async (p) => { await p.getByRole("button", { name: "Table", exact: true }).click(); await sleep(1000); };
-def("local", "alice", "agents-task-starting", async (p) => {
+def("tags", null, "agents-task-starting", async (p) => {
   await home(p); await tableView(p);
   const row = p.locator("main table tbody tr").filter({ hasText: "starting-task-1209" });
   await row.waitFor({ state: "visible", timeout: 10000 });

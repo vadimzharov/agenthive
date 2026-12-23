@@ -80,7 +80,8 @@ The Settings group shots are `settings-defaults`, `settings-storage`,
 `settings-routing`, `settings-policy`, `settings-users`, `settings-backup`,
 and `settings-status`. `settings-routing` includes Internal TLS. The
 Network page's Ingress card is `network-ingress`; its capture temporarily
-sets restricted mode with no peers, then restores the saved setting.
+sets restricted mode with an ingress namespace selector, then restores the
+saved setting.
 
 Other scripted UI shots include `harness`, `harness-toolbox`,
 `harness-toolbox-pull-credential`, `images-recipes`, `images-recipe-editor`,
@@ -92,6 +93,14 @@ Other scripted UI shots include `harness`, `harness-toolbox`,
 
 `images-build-page` uses a fixed successful build fixture through Playwright;
 it exercises the rendered build details without pushing an image.
+
+For `agents-task-starting`, run `seed.sh tags`, then create one task agent
+before capture with a toolbox tag that does not exist:
+
+```sh
+$S/seed.sh call - POST /api/instances '{"name":"starting-task-1209","agentType":"opencode","mode":"task","taskInstructions":"Wait for setup to finish and report ready.","capabilities":{"toolbox":{}},"toolsImageRepository":"ghcr.io/vadimzharov/agent-tools","toolsImageTag":"missing-docs-shot-tag"}'
+node $S/capture.mjs tags agents-task-starting
+```
 
 ## Not scripted
 
