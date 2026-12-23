@@ -6,7 +6,7 @@ import { PhaseBadge } from "./ui/badge";
 import { stepSummary, stepProgress, statusReason, REASON_TONE, formatElapsed } from "./InstanceStatus";
 import { useTicker } from "../lib/useTicker";
 import { ModeIcon } from "./ui/mode-icon";
-import { taskCompactLine } from "../lib/taskTimes";
+import { taskCompactLine, taskPodCompactLine } from "../lib/taskTimes";
 import { RestartBadge } from "./RestartDialog";
 import { taskChipText } from "../lib/taskHelpers";
 import { HandoffBadge } from "./handoffs/HandoffPanel";
@@ -255,7 +255,17 @@ function TaskTimeLine({ inst }) {
   const startedAt = inst.taskStartedAt ? new Date(inst.taskStartedAt) : null;
   const completedAt = inst.taskCompletedAt ? new Date(inst.taskCompletedAt) : null;
   const isRunning = inst.taskStatus === "Running" || !inst.taskStatus;
-  useTicker(isRunning && !!startedAt);
+  useTicker(isRunning && (!!startedAt || !!inst.taskPod), inst.taskPod ? 60_000 : 1000);
+  if (inst.taskPod) {
+    const startup = taskPodCompactLine(inst.taskPod);
+    if (startup) {
+      return (
+        <div className={`mt-1 truncate text-xs tabular-nums whitespace-nowrap ${startup.slow ? "text-destructive font-medium" : "text-muted-foreground"}`} title={startup.title || undefined}>
+          {startup.line}{startup.warning ? ` · ${startup.warning}` : ""}
+        </div>
+      );
+    }
+  }
   const line = taskCompactLine(startedAt, completedAt, inst.phase);
 
   if (!line) return null;

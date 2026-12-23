@@ -76,3 +76,24 @@ export function taskCompactLine(startedAt, completedAt, taskStatus) {
   }
   return "";
 }
+
+// Build the compact line and hover details while a task pod is in init.
+// Slow init is strictly more than five minutes from the container start.
+export function taskPodCompactLine(taskPod, now = Date.now()) {
+  if (!taskPod?.createdAt) return null;
+  const createdAt = new Date(taskPod.createdAt).getTime();
+  if (Number.isNaN(createdAt)) return null;
+  const line = `starting · init ${taskPod.initContainersDone}/${taskPod.initContainersTotal} · ${formatDuration(now - createdAt)}`;
+  const currentInitStartedAt = taskPod.currentInitStartedAt ? new Date(taskPod.currentInitStartedAt).getTime() : NaN;
+  const initElapsed = Number.isNaN(currentInitStartedAt) ? null : now - currentInitStartedAt;
+  const slow = initElapsed != null && initElapsed > 5 * 60 * 1000;
+  const currentInit = taskPod.currentInitContainer || "";
+  const reason = taskPod.currentInitReason || "";
+  const title = [currentInit, reason].filter(Boolean).join(": ");
+  return {
+    line,
+    title,
+    slow,
+    warning: slow ? `${currentInit || "Current init container"} running for ${formatDuration(initElapsed)}` : "",
+  };
+}
