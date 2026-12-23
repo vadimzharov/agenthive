@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, Pencil } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
+import { PageHeader } from "./ui/PageHeader";
 import { Input, Textarea } from "./ui/input";
 import { Field } from "./ui/label";
 import { Button } from "./ui/button";
@@ -84,20 +85,11 @@ export function HarnessPage({ instances = [], onNavigate }) {
 
   return (
     <div>
-      <div className="mb-5">
-        <h2 className="text-lg font-semibold">Harness</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          Every image AgentHive deploys alongside the agent itself, fleet-wide capability settings, and the skills
-          that teach the agent to use them.{" "}
-          <a href={DOCS.harnessPage} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
-        </p>
-        {harnessOutdatedCount > 0 && (
-          <p className="text-xs text-amber-300 mt-1">
-            {harnessOutdatedCount} agent{harnessOutdatedCount !== 1 ? "s use" : " uses"} older settings —{" "}
-            <a href="#agents" className="underline hover:text-amber-200">update on Agents page</a>
-          </p>
-        )}
-      </div>
+      <PageHeader title="Harness" subtitle={<>
+        Every image AgentHive deploys alongside the agent itself, fleet-wide capability settings, and the skills that teach the agent to use them.{" "}
+        <a href={DOCS.harnessPage} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
+        {harnessOutdatedCount > 0 && <span className="block text-xs text-amber-300 mt-1">{harnessOutdatedCount} agent{harnessOutdatedCount !== 1 ? "s use" : " uses"} older settings — <a href="#agents" className="underline hover:text-amber-200">update on Agents page</a></span>}
+      </>} />
 
       <div className="flex gap-6 border-b border-border mb-6">
         {TABS.map((t) => (

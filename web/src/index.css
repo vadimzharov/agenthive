@@ -8,6 +8,7 @@
    else routed through these tokens so a future palette tweak is a
    one-place change, not a grep-and-replace across every component. */
 :root {
+  color-scheme: dark;
   --background: 240 4% 5%;
   --foreground: 240 5% 96%;
   --card: 240 4% 9%;
@@ -27,13 +28,48 @@ html {
   scrollbar-gutter: stable;
 }
 
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border)) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.55);
+}
+
+/* xterm owns a nested scroll viewport for terminal scrollback. */
+.xterm .xterm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border)) transparent;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar {
+  width: 8px;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 999px;
+}
+
 body {
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-/* Firefox/Chrome scrollbar polish inside dialogs */
-.scrollbar-thin::-webkit-scrollbar { width: 8px; }
-.scrollbar-thin::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 999px; }
 
 /* Hive view motion (issue #9) -- each cluster drifts on its own
    (HiveMap.jsx's `.hive-float`), and every hex shows a styled tooltip

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Image as ImageIcon } from "lucide-react";
 import { api } from "../../lib/api";
 import { Card } from "../ui/card";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/PageHeader";
+import { Table, Thead, Th, Tbody, Tr, Td } from "../ui/table";
 import { BuildTargetTab } from "./BuildTargetTab";
 import { NewRecipeDialog } from "./NewRecipeDialog";
 import { RecipeEditor } from "./RecipeEditor";
@@ -129,17 +130,8 @@ export function ImagesPage({ onNavigate, buildId }) {
     </>;
   }
   return (
-    <div className="max-w-6xl mx-auto space-y-4">
-      <header>
-        <div className="flex items-center gap-2">
-          <ImageIcon className="h-5 w-5 text-accent" />
-          <h2 className="text-lg font-semibold">Images</h2>
-        </div>
-        <p className="text-sm text-muted-foreground mt-1">
-          Build your own images in the cluster, for example a toolbox with extra tools, and push
-          them to your registry.
-        </p>
-      </header>
+    <div className="space-y-4">
+      <PageHeader title="Images" subtitle="Build your own images in the cluster, for example a toolbox with extra tools, and push them to your registry." />
       <Tabs
         tab={tab}
         setTab={(next) => {
@@ -205,19 +197,10 @@ export function ImagesPage({ onNavigate, buildId }) {
             <Button onClick={() => setNewOpen(true)}>New recipe</Button>
           </div>
           <Card className="overflow-hidden">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/40 text-left">
-                <tr>
-                  <th className="p-3">Recipe</th>
-                  <th className="p-3">Origin</th>
-                  <th className="p-3">Pushes to</th>
-                  <th className="p-3"></th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table><Thead><Tr><Th>Recipe</Th><Th>Origin</Th><Th>Pushes to</Th><Th /></Tr></Thead><Tbody>
                 {recipes.map((r) => (
-                  <tr key={r.name} className="border-t border-border">
-                    <td className="p-3">
+                  <Tr key={r.name}>
+                    <Td>
                       <button
                         className="font-medium hover:text-accent"
                         onClick={() => setSelected(r)}
@@ -225,24 +208,23 @@ export function ImagesPage({ onNavigate, buildId }) {
                         {r.name}
                       </button>
                       <div className="text-xs text-muted-foreground">{r.description}</div>
-                    </td>
-                    <td className="p-3 text-muted-foreground">
+                    </Td>
+                    <Td className="text-muted-foreground">
                       {r.builtIn ? (r.edited ? "Edited built-in" : "Built-in") : "Custom"}
-                    </td>
-                    <td className="p-3 font-mono text-xs">
+                    </Td>
+                    <Td className="font-mono text-xs">
                       {target.registry
                         ? `${target.registry.replace(/\/$/, "")}/${r.repository}`
                         : "Build target not set"}
-                    </td>
-                    <td className="p-3 text-right">
+                    </Td>
+                    <Td className="text-right">
                       <Button variant="secondary" size="sm" disabled={!target.registry} onClick={() => setBuilding(r)}>
                         Build
                       </Button>
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
+              </Tbody></Table>
             {!recipes.length && (
               <p className="p-4 text-sm text-muted-foreground">No recipes found.</p>
             )}

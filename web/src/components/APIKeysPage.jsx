@@ -5,6 +5,7 @@ import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { Button } from "./ui/button";
+import { PageHeader } from "./ui/PageHeader";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -112,13 +113,7 @@ export function APIKeysPage({ user, authMode }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-4 mb-6 agents-header">
-        <div>
-          <h2 className="text-lg font-semibold">API keys</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">Create and revoke bearer keys for programmatic access. Key values are shown only once.</p>
-        </div>
-        <Button onClick={openCreate} className="shrink-0"><Plus className="h-4 w-4" /> Create key</Button>
-      </div>
+      <PageHeader title="API keys" subtitle="Create and revoke bearer keys for programmatic access. Key values are shown only once." actions={<Button onClick={openCreate} className="shrink-0"><Plus className="h-4 w-4" /> Create key</Button>} />
       {error && <p className="text-sm text-destructive mb-4">{error}</p>}
       <Card className="overflow-hidden">
         <Table>

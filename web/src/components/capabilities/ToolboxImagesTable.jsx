@@ -1,110 +1,118 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { Card } from "../ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "../ui/table";
 import { Input, Textarea } from "../ui/input";
 import { Button } from "../ui/button";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
+import { ConfirmDialog } from "../ui/confirm-dialog";
 import { countAgentsWithToolboxImage } from "./toolboxUsage.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
-import { KeyRound } from "lucide-react";
-import { parseToolList } from "./toolList.js";
+import { addToolboxImage, deleteToolboxImage, normalizeToolboxImage, replaceToolboxImage, setDefaultToolboxImage, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
+
+const EMPTY_IMAGE = { name: "", repository: "", tag: "", description: "", pullCredential: "", tools: [], isDefault: false };
+
+function ImageDialog({ image, onClose, onSave, onNavigate }) {
+  const [form, setForm] = useState(() => image ? { ...image, toolsText: (image.tools || []).join(", ") } : { ...EMPTY_IMAGE, toolsText: "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const update = (field, value) => setForm((current) => ({ ...current, [field]: value }));
+  async function save(event) {
+    event.preventDefault();
+    const { toolsText, ...fields } = form;
+    const value = normalizeToolboxImage({ ...fields, tools: toolsText });
+    const validation = validateToolboxImages([{ ...value, isDefault: true }]);
+    setError(validation);
+    if (validation) return;
+    setSaving(true);
+    try { await onSave(value); onClose(); } catch (err) { setError(err.message); } finally { setSaving(false); }
+  }
+  return <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <DialogContent size="lg"><form onSubmit={save}>
+      <DialogHeader title={image ? "Edit toolbox image" : "Add toolbox image"} description="Configure the image and the tools it provides." />
+      <DialogBody className="grid gap-4 pt-3">
+        <label className="grid gap-1 text-sm font-medium">Name<Input className="font-sans" value={form.name} onChange={(e) => update("name", e.target.value)} autoFocus /></label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1 text-sm font-medium">Repository<Input className="font-mono" value={form.repository} onChange={(e) => update("repository", e.target.value)} placeholder="registry.example.com/agent-tools" /></label>
+          <label className="grid gap-1 text-sm font-medium">Tag<Input className="font-mono" value={form.tag} onChange={(e) => update("tag", e.target.value)} placeholder="v0.1.2" /></label>
+        </div>
+        <PullCredentialSelect value={form.pullCredential || ""} onChange={(value) => update("pullCredential", value)} onCreateClick={onNavigate} />
+        <label className="grid gap-1 text-sm font-medium">Description<Textarea className="font-sans" rows={3} value={form.description || ""} onChange={(e) => update("description", e.target.value)} /></label>
+        <label className="grid gap-1 text-sm font-medium">Tools provided<Textarea className="font-sans" rows={2} value={form.toolsText} onChange={(e) => update("toolsText", e.target.value)} placeholder="Not declared (for example: git, jq, curl)" /><span className="text-xs font-normal text-muted-foreground">Comma-separated tool names.</span></label>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      </DialogBody>
+      <DialogFooter><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</Button></DialogFooter>
+    </form></DialogContent>
+  </Dialog>;
+}
+
+function imagePayload(images) {
+  return images.map((image) => toolboxImagePayload(image));
+}
 
 export function ToolboxImagesTable({ instances = [], onNavigate }) {
   const [images, setImages] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [justSaved, setJustSaved] = useState(false);
-  const [toolText, setToolText] = useState({});
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
 
   useEffect(() => {
     api.getHarnessToolImages().then(setImages).catch((err) => setError(err.message)).finally(() => setLoading(false));
   }, []);
 
-  function update(i, field, value) {
-    setJustSaved(false);
-    setImages((rows) => rows.map((r, idx) => idx === i ? { ...r, [field]: value } : r));
-  }
-
-  function addRow() {
-    setJustSaved(false);
-    setImages((rows) => [...rows, { name: "", repository: "", tag: "", description: "", isDefault: rows.length === 0 }]);
-  }
-
-  function toolValue(img, i) {
-    return Object.hasOwn(toolText, i) ? toolText[i] : (img.tools || []).join(", ");
-  }
-
-  function commitToolText(i) {
-    setImages((rows) => rows.map((row, idx) => idx === i ? { ...row, tools: parseToolList(toolText[i] ?? (row.tools || []).join(", ")) } : row));
-    setToolText((values) => { const next = { ...values }; delete next[i]; return next; });
-  }
-
-  function removeRow(i) {
-    setJustSaved(false);
-    setImages((rows) => {
-      const removedWasDefault = rows[i].isDefault;
-      const next = rows.filter((_, idx) => idx !== i);
-      if (removedWasDefault && next.length > 0 && !next.some((r) => r.isDefault)) next[0] = { ...next[0], isDefault: true };
-      return next;
-    });
-  }
-
-  function setDefault(i) {
-    setJustSaved(false);
-    setImages((rows) => rows.map((r, idx) => ({ ...r, isDefault: idx === i })));
-  }
-
-  async function handleSave() {
+  async function saveList(next) {
+    const validation = validateToolboxImages(next);
+    if (validation) throw new Error(validation);
     setError("");
-    setSaving(true);
-    try {
-      const saved = await api.setHarnessToolImages(images.map((img, i) => ({ name: img.name.trim(), repository: img.repository.trim(), tag: img.tag.trim(), description: img.description?.trim() || "", pullCredential: img.pullCredential || "", isDefault: !!img.isDefault, tools: Object.hasOwn(toolText, i) ? parseToolList(toolText[i]) : (img.tools || []) })));
-      setImages(saved);
-      setToolText({});
-      setJustSaved(true);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
+    const saved = await api.setHarnessToolImages(imagePayload(next));
+    setImages(saved || next);
   }
 
-  return (
-    <div>
-      <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
-        Named agent-tools images, selectable on the New Instance dialog's Capabilities step (Toolbox → Configure).
-      </p>
-      {loading ? <p className="text-sm text-muted-foreground py-4">Loading…</p> : (
-        <Card className="overflow-hidden">
-          <Table>
-            <Thead><Tr><Th>Name</Th><Th>Repository</Th><Th>Tag</Th><Th>Description (shown to owners)</Th><Th>Tools provided</Th><Th>Used by</Th><Th>Default</Th><Th></Th></Tr></Thead>
-            <Tbody>
-              {images.length === 0 ? <Tr><Td colSpan={8} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((img, i) => (
-                <Tr key={i}>
-                  <Td><span className="flex items-center gap-1">{img.pullCredential && <KeyRound aria-label="Pull credential configured" className="h-3.5 w-3.5 text-muted-foreground" />}<Input value={img.name} onChange={(event) => update(i, "name", event.target.value)} placeholder="Default" /></span></Td>
-                  <Td><Input value={img.repository} onChange={(event) => update(i, "repository", event.target.value)} placeholder="registry.example.com/agent-tools" /></Td>
-                  <Td><Input value={img.tag} onChange={(event) => update(i, "tag", event.target.value)} placeholder="v0.1.2" /><PullCredentialSelect value={img.pullCredential || ""} onChange={(value) => update(i, "pullCredential", value)} onCreateClick={onNavigate} /></Td>
-                 <Td><Textarea rows={2} className="min-w-[200px] resize-y" value={img.description ?? img.comment ?? ""} onChange={(event) => update(i, "description", event.target.value)} placeholder="What&apos;s different about this one" /></Td>
-                    <Td><Textarea rows={2} className="min-w-[200px] resize-y" aria-label={`Tools provided by ${img.name || "toolbox image"}`} value={toolValue(img, i)} onChange={(event) => { setJustSaved(false); setToolText((values) => ({ ...values, [i]: event.target.value })); }} onBlur={() => commitToolText(i)} placeholder="Not declared" /></Td>
-                    <Td className="text-center">{countAgentsWithToolboxImage(img, instances) || "—"}</Td>
-                    <Td className="text-center"><input type="radio" name="default-harness-tool-image" checked={!!img.isDefault} onChange={() => setDefault(i)} title="Use as the default agent tools image" /></Td>
-                  <Td className="text-right"><Button variant="ghost" size="icon" onClick={() => removeRow(i)} title="Remove image"><Trash2 className="h-3.5 w-3.5" /></Button></Td>
-                </Tr>
-              ))}
-            </Tbody>
-          </Table>
-          <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 p-4">
-            <Button variant="secondary" onClick={addRow}><Plus className="h-4 w-4" /> Add image</Button>
-            <div className="flex items-center gap-2">
-              {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
-              {error && <span className="text-sm text-destructive">{error}</span>}
-              <Button onClick={handleSave} disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
-            </div>
-          </div>
-        </Card>
-      )}
-    </div>
-  );
+  async function saveImage(image) {
+    const next = editing?.index == null ? addToolboxImage(images, image) : replaceToolboxImage(images, editing.index, image);
+    await saveList(next);
+  }
+
+  async function setDefault(index) {
+    try { await saveList(setDefaultToolboxImage(images, index)); } catch (err) { setError(err.message); }
+  }
+
+  async function confirmDelete() {
+    await saveList(deleteToolboxImage(images, deleting));
+    setDeleting(null);
+  }
+
+  return <div>
+    <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Named agent-tools images, selectable on the New Instance dialog's Capabilities step (Toolbox → Configure).</p>
+    {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
+    {loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : <Card className="overflow-hidden">
+      <Table className="table-fixed">
+        <colgroup><col className="w-[13%]"/><col className="w-[33%]"/><col className="w-[18%]"/><col className="w-[13%]"/><col className="w-[9%]"/><col className="w-[6%]"/><col className="w-[8%]"/></colgroup>
+        <Thead><Tr><Th>Name</Th><Th>Image</Th><Th>Description</Th><Th>Tools</Th><Th>Used by</Th><Th>Default</Th><Th /></Tr></Thead>
+        <Tbody>
+          {images.length === 0 ? <Tr><Td colSpan={7} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((image, index) => {
+            const reference = `${image.repository}:${image.tag}`;
+            const tools = image.tools || [];
+            return <Tr key={`${image.name}-${index}`}>
+              <Td className="align-top"><span className="flex min-w-0 items-center gap-1.5"><span className="truncate" title={image.name}>{image.name}</span>{image.pullCredential && <KeyRound aria-label="Pull credential configured" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}</span></Td>
+              <Td className="align-top"><span className="flex min-w-0 font-mono text-xs" title={reference}><span className="truncate">{image.repository}</span><span className="shrink-0">:{image.tag}</span></span></Td>
+              <Td className="align-top"><span className="block truncate text-sm" title={image.description || ""}>{image.description || "—"}</span></Td>
+              <Td className="align-top"><span className="block truncate text-sm" title={tools.join(", ")}>{tools.length ? tools.slice(0, 3).join(", ") + (tools.length > 3 ? ` +${tools.length - 3}` : "") : "—"}</span></Td>
+              <Td className="align-top text-center">{countAgentsWithToolboxImage(image, instances) || "—"}</Td>
+              <Td className="align-top text-center"><input type="radio" name="default-harness-tool-image" checked={!!image.isDefault} onChange={() => setDefault(index)} title="Use as the default agent tools image" /></Td>
+              <Td className="align-top text-right whitespace-nowrap">
+                <Button variant="ghost" size="icon" onClick={() => setEditing({ index, image })} title={`Edit ${image.name}`}><Pencil className="h-3.5 w-3.5" /></Button>
+                <Button variant="ghost" size="icon" onClick={() => setDeleting(index)} title={`Delete ${image.name}`}><Trash2 className="h-3.5 w-3.5" /></Button>
+              </Td>
+            </Tr>;
+          })}
+        </Tbody>
+      </Table>
+      <div className="border-t border-border bg-muted/40 p-3"><Button variant="secondary" onClick={() => setEditing({ index: null, image: null })}><Plus className="h-4 w-4" /> Add image</Button></div>
+    </Card>}
+    {editing && <ImageDialog image={editing.image} onClose={() => setEditing(null)} onSave={saveImage} onNavigate={onNavigate} />}
+    <ConfirmDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)} title="Delete toolbox image" description="Agents using this image keep their current image. New agents will use the remaining default image." confirmLabel="Delete image" onConfirm={confirmDelete} />
+  </div>;
 }

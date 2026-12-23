@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { SettingsTile } from "./ui/settings-tile";
+import { PageHeader } from "./ui/PageHeader";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Field } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
@@ -22,10 +23,7 @@ import { BackupRestoreTile } from "./BackupRestore";
 export function SettingsPage({ authMode }) {
   return (
     <div>
-      <div className="mb-6">
-        <h2 className="text-lg font-semibold">Settings</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">Fleet-wide configuration, grouped by concern. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></p>
-      </div>
+      <PageHeader title="Settings" subtitle={<>Fleet-wide configuration, grouped by concern. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></>} />
 
       <div className="space-y-6">
         <BackupRestoreTile isAdmin />
