@@ -15,7 +15,7 @@ import { SandboxPermissionsGroup } from "./settings/SandboxPermissionsGroup";
 // the sub-navigation (/settings/<group>). Each card saves on its own. While a
 // card has unsaved edits, switching group, leaving the page or closing the
 // tab asks first.
-export function SettingsPage({ authMode, group = "defaults", onGroupChange, onNavigate, setLeaveGuard }) {
+export function SettingsPage({ authMode, isAdmin = false, group = "defaults", onGroupChange, onNavigate, setLeaveGuard }) {
   const current = settingsGroup(group).id;
   const registry = useMemo(() => createDirtyRegistry(), []);
   const [dirtyGroups, setDirtyGroups] = useState(() => new Set());
@@ -51,7 +51,7 @@ export function SettingsPage({ authMode, group = "defaults", onGroupChange, onNa
       {current === "routing" && <RoutingGroup onOpenNetwork={onNavigate ? () => onNavigate({ type: "network" }) : undefined} />}
       {current === "policy" && <PolicyGroup authMode={authMode} />}
       {current === "users" && <UsersGroup authMode={authMode} />}
-      {current === "sandbox-permissions" && <SandboxPermissionsGroup />}
+      {current === "sandbox-permissions" && <SandboxPermissionsGroup isAdmin={isAdmin} />}
       {current === "backup" && <BackupRestoreTile isAdmin />}
       {current === "status" && <StatusGroup />}
     </SettingsGroupContext.Provider>
