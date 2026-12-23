@@ -1,123 +1,34 @@
 # Work with an agent
 
-Click an agent under **Agents** in the sidebar, or its name in the
-[Agents table](agents.md), to open its page.
+An agent's page is where you talk to it. Its terminal is right there, and it
+works like the one on your own computer: type to the agent, paste a screenshot,
+drop in files, copy what it prints. Close the page and the agent keeps working.
 
-![Embedded terminal](../images/terminal.png)
+To open it, click the agent under **Agents** in the sidebar, or its name in the
+[Agents table](agents.md).
 
-Persistent agents open on **TTY**. Task agents open on **Output**; see
-[Tasks](tasks.md#output-tab) for their tabs.
-Task agents created from a webhook show **Started by webhook** below the name.
-Restored agents waiting for attention show **On hold** with the reason in its
-tooltip; only **Delete** is available until the restore issue is resolved.
+![An agent's page with opencode running in the TTY tab](../images/terminal.png)
 
-On a task agent's **Output** tab, the **Handoff** report appears above the
-run output when available. It includes the outcome, artifact links, and a
-Markdown summary. Use the run selector to review a previous run. A report can
-also explain that the agent did not write one or that the file was invalid.
-The output remains available separately.
+The tabs across the top show different views of the same agent:
 
-![Task agent Output tab with a submitted handoff, artifact link and Markdown summary](../images/task-handoff.png)
-
-When an agent has user tags, a **Tags** line below the header shows them as
-chips. Choose a chip to add it to the tag filter on the Agents page. To
-change tags, choose **Edit** and use the **Tags** field in the shared edit
-dialog; the chips themselves are not an editor. See
-[Tags](create-edit-agent.md#tags) and [tag filters](agents.md#tags-and-filters).
-
-![The Tags line under the agent page header, with the chips experimental and team:payments](../images/agent-page-tags.png)
-
-**Edit** in the page header opens the same edit dialog as the Agents
-table. It's visible on every tab and uses the same permission rules: you
-can edit an agent if you own it, you're an admin, or authentication is
-disabled. A restored agent whose settings may be out of date shows that label
-with the reason in its tooltip. A **Not deployed** agent has a **Start agent**
-action; its volumes are empty and its repositories are cloned again. For a
-task agent, confirming Start runs the task again from the beginning. After
-saving a change that needs a restart, the page opens the restart confirmation
-directly instead of just closing the dialog. See
-[Restart pending](agents.md#restart-pending).
-
-**Connections** in the page header opens the same connections panel as the
-Agents table, with **Open**, **Copy URL** and **Copy password** for each
-available connection. It's visible on every tab. See
-[Connections panel](agents.md#connections-panel).
-
-Choose **More actions** (⋯) in the page header to use the actions available
-from the Agents table without leaving the agent page. The menu includes
-**Start agent** or **Stop agent**, **Run task…**, **Restart agent**,
-**Back up…**, **Restore from backup…**, **Save config**, **Save as
-template…**, **Change owner** (for admins), and **Delete**. Actions that do
-not apply to an agent type are omitted. For example, **Run task…** is for
-persistent agents, and **Restart agent** is available when the agent has a web
-process. **Back up…** and **Restore from backup…** are available for a running
-or stopped persistent agent you can edit. The agent is stopped while its
-encrypted backup downloads in your browser; it starts again when the download
-finishes. Choose and save a passphrase somewhere safe: AgentHive does not keep
-it, and the backup cannot be opened without it. **Run task…** and **Save
-config** are disabled while the agent is stopped; **Delete** is disabled when
-deletion protection is on. Deleting from this menu returns you to the Agents
-page after the delete request is accepted.
-
-Agents with bundled Docker build also have **Reset build cache**. Confirming
-stops the build service and empties its disposable cache; builds already
-running fail, while the agent pod and terminal session stay up. If the
-**Status** tab reports `buildkitd: … CrashLoopBackOff`, it suggests this
-action. See [Storage](../reference/storage.md#buildkit-cache) for what happens
-to retained storage.
-
-Agent backups include the volumes selected for backup. If the agent has
-code-server, its IDE home can contain git logins, tokens and SSH keys; protect
-the encrypted backup file and its passphrase.
-
-![The More actions menu open in the agent page header](../images/agent-page-menu.png)
-
-**Restart agent** in the page header (opencode agents only) restarts only
-the opencode process without replacing the pod. Your terminal tab and
-session are preserved. The agent's web UI reconnects briefly. If a task
-is running, it is cancelled; queued tasks stay queued. This is useful for
-applying changes to `opencode.json` without losing your terminal session.
-If the agent was created before this feature was added, the button falls
-back to a full pod restart — update the agent once to enable quick restarts.
-
-## Restore from a backup
-
-**Restore from backup…** in the **More actions** menu rolls an agent back to
-a previous point from a backup file. Choose the file and its passphrase, then
-review what changes: which volumes are replaced, whether the agent's settings
-are restored from the backup, and which credentials need a replacement. The
-agent restarts once after the upload is done. Its current volumes are deleted
-only after it runs again.
-
-The dialog is not available while the agent is backing up, already restoring,
-or in the **Not deployed** phase. For a **Not deployed** agent, use **Start**
-and choose **Fill the volumes from a backup file** instead.
-
-| Tab | What it is |
+| Tab | What it's for |
 |---|---|
-| **TTY** | The agent's own terminal, with no extra login. |
-| **Bash** | A shell in the agent's container. |
-| **Browser** | The browser the agent drives, when the Browser capability is on. |
-| **Status** | What's going on with the agent, from Kubernetes. |
-| **Tasks** | Persistent agents: tasks queued on this agent. See [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents). |
-| **Files** | Upload files to a persistent agent's uploads folder, workspace, config, or temporary folder. |
-| **Metrics** | CPU and memory history when an administrator enables metrics. |
-| **Network** | Where the agent can connect, and whether its egress policies are applied. See [Network](#network). |
+| [**TTY**](#tty) | Talk to the agent in its own terminal. |
+| [**Bash**](#bash) | Run commands yourself, in a shell next to the agent. |
+| [**Files**](#files) | Upload files to the agent's workspace, config or other folders. |
+| [**Browser**](#browser) | Watch and use the browser the agent drives, when the Browser capability is on. |
+| **Tasks** | Queue work for the agent and read the results. See [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents). |
+| [**Status**](#status) | See what's going on with the agent, and why if something is wrong. |
+| [**Metrics**](#metrics) | See CPU and memory history, when an admin has turned metrics on. |
+| [**Network**](#network) | See where the agent can connect. |
 
-TTY, Bash, Files and Browser load when the agent's own pod is ready. A
-capability can be degraded while the agent pod remains ready; in that case
-these tabs stay usable and the **Status** tab continues to show the capability
-problem and its reason.
+**Task agents** open on an **Output** tab instead, with the task's log and
+result. They have no **Files** or **Tasks** tab. See
+[Output tab](tasks.md#output-tab).
 
-## Metrics
-
-The **Metrics** tab appears when an administrator enables metrics. Choose 1 hour, 6 hours, 24 hours or 7 days. CPU and memory are shown separately for each component and container, with that container's requests and limits. Kubernetes sandbox workloads appear together in one **Sandbox** block: usage is summed across its pods, the header shows the namespace and current pod count, and the limit line uses the sandbox ResourceQuota. If the quota has no limits, requests are used; without a quota there is no limit line. The charts show the latest value (or the last value when collection is unavailable), the peak in the selected range, and request and limit lines. Peaks at 90% or more of a limit are highlighted as a warning. Hovering a chart shows the time and values; a crosshair follows the same time across all charts.
-
-![Metrics for a persistent agent with a Kubernetes sandbox: a Sandbox block with two pods and its quota limits, and the agent pod's charts with a hatched gap where the agent was stopped](../images/agent-metrics.png)
-
-A stopped agent has a labelled hatched gap rather than a line dropping to zero. Task agents keep history across runs and show a labelled band for each run. A finished task opens on seven days. Short-lived clone jobs may not be sampled. Before the first hour of data, the tab opens on one hour; there is no history from before metrics were enabled.
-
-History is kept for seven days. Deleting an agent deletes its metrics during cleanup; renaming an agent keeps them. For longer history or alerting, use Prometheus.
+TTY, Bash, Files and Browser load once the agent's pod is ready. They keep
+working if one of its capabilities has a problem; the **Status** tab shows
+what's wrong.
 
 ## TTY
 
@@ -149,6 +60,20 @@ Update and restart. If such an agent has a repository, opencode opens a new
 project for that directory, and sessions from before the update stay in the
 `/` project: pick `/` in opencode's project switcher to find them. Agents
 without a repository keep listing their earlier sessions.
+
+### Scrolling and copying in the TTY
+
+| To | Do |
+|---|---|
+| Scroll back through output | Mouse wheel or touchpad. The terminal keeps the last 20,000 lines. Scroll back down to the bottom, or press `q`, to return to the live view. Full-screen views (opencode, some Codex screens) handle the wheel themselves. |
+| Copy | Drag across the text. It's copied when you release the mouse, even if you release it outside the terminal. |
+| Copy the whole history | **Copy pane history** in the TTY hint bar copies the tmux scrollback. Histories above 8 MiB keep the newest text. If clipboard access fails, the history downloads as a `.txt` file. |
+| Select exactly what's on screen | **Shift**+drag (**Option**+drag on macOS), then Ctrl+C or Ctrl+Shift+C. |
+| Paste | Ctrl+V or Ctrl+Shift+V. |
+| Open a URL | Click the link; it opens in a new browser tab. URLs that wrap onto the next line open in full. Only `http:` and `https:` links open; other schemes and URLs with credentials are ignored. OSC 8 hyperlinks (link text that differs from the URL) open the same way. Agents created before v0.6.7 need **Update** and a restart first. A `localhost` URL opens on your own machine, not in the agent's pod. |
+
+On the agent's own public URL (**Open in new tab**), a plain drag doesn't
+reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
 
 ### Terminal tabs
 
@@ -201,19 +126,6 @@ session. Closing a tab (**×**) kills its tmux session and whatever runs in
 it. Pressing `Ctrl+b` then `d` (detach) inside a TTY tab ends the terminal
 display in that browser; reload the tab to reattach.
 
-## Bash
-
-**Bash** is a shell in the agent container, started in `/workspace`. It
-runs as the agent's user (UID 1000), the same user the agent process runs
-as. It shows an identity banner at startup and uses Bash when it's
-installed (for example, with the toolbox), otherwise `sh`.
-
-It's a plain terminal: select text to copy it, and scroll with the wheel as
-usual. You can upload files here the same way as on the TTY tab. Click an
-`http:` or `https:` URL to open it in a new browser tab; other schemes are
-rejected. Switching tabs closes the inactive terminal session, the same as
-on the TTY tab.
-
 ## Uploading files
 
 On a persistent agent, drop files onto the TTY or Bash terminal, or paste
@@ -234,6 +146,7 @@ Uploaded files go to a fixed folder, the same for every agent of a type:
 |---|---|
 | Claude Code | `/home/claude/.cache/agenthive-uploads` |
 | Codex CLI | `/home/codex/.cache/agenthive-uploads` |
+| pi | `/home/pi/.cache/agenthive-uploads` |
 | opencode | `/home/opencode/.local/share/opencode/agenthive-uploads` |
 
 Inside the agent, `$AGENTHIVE_UPLOADS_DIR` always points to it, and the
@@ -245,6 +158,19 @@ admin changed the limit. Clear files you no longer need with
 `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*` in the Bash tab.
 
 Use the **Files** tab to put files anywhere other than the uploads folder.
+
+## Bash
+
+**Bash** is a shell in the agent container, started in `/workspace`. It
+runs as the agent's user (UID 1000), the same user the agent process runs
+as. It shows an identity banner at startup and uses Bash when it's
+installed (for example, with the toolbox), otherwise `sh`.
+
+It's a plain terminal: select text to copy it, and scroll with the wheel as
+usual. You can upload files here the same way as on the TTY tab. Click an
+`http:` or `https:` URL to open it in a new browser tab; other schemes are
+rejected. Switching tabs closes the inactive terminal session, the same as
+on the TTY tab.
 
 ## Files
 
@@ -334,22 +260,15 @@ your credentials and environment variables are never shown.
 For help with a status message or a common failure, see
 [Troubleshooting](../reference/troubleshooting.md).
 
-## AgentHive access
+## Metrics
 
-An agent with **AgentHive access** shows an **AgentHive access** panel on
-its page. The panel shows when its key was issued and last used, the number
-of active children against its limit, and links to its children. The limit
-is the agent's own **maxChildren** if set, otherwise the fleet default
-(**Harness** page, **defaultMaxChildren**, default 3). When the active
-child count reaches the limit, the panel shows a "Limit reached" warning
-and the server will reject further child creation. **Rotate key** replaces
-the key and restarts the parent workload. For a task-mode parent, that
-restart can run its task again from the beginning. The key value is never
-shown in the UI. A child agent does not get this panel.
+The **Metrics** tab appears when an administrator enables metrics. Choose 1 hour, 6 hours, 24 hours or 7 days. CPU and memory are shown separately for each component and container, with that container's requests and limits. Kubernetes sandbox workloads appear together in one **Sandbox** block: usage is summed across its pods, the header shows the namespace and current pod count, and the limit line uses the sandbox ResourceQuota. If the quota has no limits, requests are used; without a quota there is no limit line. The charts show the latest value (or the last value when collection is unavailable), the peak in the selected range, and request and limit lines. Peaks at 90% or more of a limit are highlighted as a warning. Hovering a chart shows the time and values; a crosshair follows the same time across all charts.
 
-![The AgentHive access panel: key issued and last used, Rotate key, two of three children active, and links to them](../images/access-agent-card.png)
+![Metrics for a persistent agent with a Kubernetes sandbox: a Sandbox block with two pods and its quota limits, and the agent pod's charts with a hatched gap where the agent was stopped](../images/agent-metrics.png)
 
-![Rotate AgentHive access key? confirmation](../images/access-rotate-confirm.png)
+A stopped agent has a labelled hatched gap rather than a line dropping to zero. Task agents keep history across runs and show a labelled band for each run. A finished task opens on seven days. Short-lived clone jobs may not be sampled. Before the first hour of data, the tab opens on one hour; there is no history from before metrics were enabled.
+
+History is kept for seven days. Deleting an agent deletes its metrics during cleanup; renaming an agent keeps them. For longer history or alerting, use Prometheus.
 
 ## Network
 
@@ -374,6 +293,110 @@ If applying the policies failed, the tab shows the error and "retrying":
 AgentHive retries every minute. **Edit presets** opens the edit dialog on
 its Network step. Changes apply without a restart.
 
+## The page header
+
+The header is the same on every tab. Its buttons do what the matching actions
+in the [Agents table](agents.md#row-actions) do, without leaving the page.
+
+- **Edit** opens the [edit dialog](create-edit-agent.md#edit-mode). You can
+  edit an agent if you own it, if you're an admin, or if sign-in is turned off.
+  If a change needs a restart, you're asked to confirm it after you save.
+- **Connections** lists the agent's web addresses, with **Open**, **Copy URL**
+  and **Copy password** for each. See
+  [Connections panel](agents.md#connections-panel).
+- **Restart agent** (opencode only) restarts opencode without replacing the
+  pod, for example to apply a change to `opencode.json`. Your terminal tabs
+  stay, and the web UI reconnects. A running task is cancelled; queued tasks
+  stay queued. An agent created before this feature existed restarts its whole
+  pod instead, until you update it once.
+- **More actions** (⋯) has everything else.
+
+![The More actions menu open in the agent page header](../images/agent-page-menu.png)
+
+The **More actions** menu shows only what applies to this agent:
+
+| Action | Good to know |
+|---|---|
+| **Start agent**, **Stop agent** | See [Stopping and starting agents](agents.md#stopping-and-starting-agents). |
+| **Run task…** | Persistent agents only. Not available while the agent is stopped. |
+| **Restart agent** | Shown when the agent has a web process. |
+| **Back up…** | See [Back up an agent](#back-up-an-agent). |
+| **Restore from backup…** | See [Restore from a backup](#restore-from-a-backup). |
+| **Save config** | Saves the agent's setup for new agents. See [Saved configs](credentials.md#saved-configs). Not available while the agent is stopped. |
+| **Save as template…** | See [Templates](templates.md#save-an-agent-as-a-template). |
+| **Reset build cache** | Agents with Docker build only. Stops the build service and empties its cache. Builds that are running fail, but the agent and its terminal stay up. The **Status** tab suggests this when `buildkitd` keeps crashing. See [Storage](../reference/storage.md#buildkit-cache). |
+| **Change owner** | Admins only. |
+| **Delete** | Not available while deletion protection is on. |
+
+**Tags** appear below the header when the agent has any. Click one to filter
+the Agents page by it; change them with **Edit**. See
+[Tags](create-edit-agent.md#tags).
+
+![The Tags line under the agent page header, with the chips experimental and team:payments](../images/agent-page-tags.png)
+
+**Other labels** you may see:
+
+- **Started by webhook**: a [webhook](webhooks.md) created this task agent.
+- **On hold**: a restored agent needs attention first. Its tooltip gives the
+  reason. You can only delete the agent until that's resolved.
+- **Settings may be out of date**: a restored agent's settings may not match
+  what it was running. Its tooltip gives the reason.
+- **Not deployed**: a restored agent that isn't running yet, with empty
+  volumes. **Start agent** deploys it and clones its repositories again; for a
+  task agent, that runs the task again from the beginning. See
+  [Not deployed agents](agents.md#not-deployed-agents).
+
+### Open in new tab
+
+**Open in new tab** opens the agent's own public URL for that view (its
+hostname from the create dialog), when it has one. Sign in with the
+username shown beside the link in the Agents table, and the password from
+the matching **Copy … password** button there. See
+[External URLs](external-urls.md).
+
+## Back up an agent {#back-up-an-agent}
+
+**Back up…** in the **More actions** menu downloads an encrypted copy of a
+persistent agent, running or stopped, that you can edit. The agent is stopped
+while the file downloads in your browser, and starts again when it's done.
+
+You choose a passphrase. **Save it somewhere safe:** AgentHive doesn't keep it,
+and the backup can't be opened without it.
+
+The backup includes the volumes you select. If the agent has the code-server
+IDE, its files can contain git logins, tokens and SSH keys, so protect both the
+backup file and its passphrase.
+
+## Restore from a backup
+
+**Restore from backup…** in the **More actions** menu rolls an agent back to
+a previous point from a backup file. Choose the file and its passphrase, then
+review what changes: which volumes are replaced, whether the agent's settings
+are restored from the backup, and which credentials need a replacement. The
+agent restarts once after the upload is done. Its current volumes are deleted
+only after it runs again.
+
+The dialog is not available while the agent is backing up, already restoring,
+or in the **Not deployed** phase. For a **Not deployed** agent, use **Start**
+and choose **Fill the volumes from a backup file** instead.
+
+## AgentHive access
+
+An agent with **AgentHive access** shows an **AgentHive access** panel on
+its page. The panel shows when its key was issued and last used, the number
+of active children against its limit, and links to its children. The limit
+is the agent's own **maxChildren** if set, otherwise the fleet default
+(**Harness** page, **defaultMaxChildren**, default 3). When the active
+child count reaches the limit, the panel shows a "Limit reached" warning
+and the server will reject further child creation. **Rotate key** replaces
+the key and restarts the parent workload. For a task-mode parent, that
+restart can run its task again from the beginning. The key value is never
+shown in the UI. A child agent does not get this panel.
+
+![The AgentHive access panel: key issued and last used, Rotate key, two of three children active, and links to them](../images/access-agent-card.png)
+
+![Rotate AgentHive access key? confirmation](../images/access-rotate-confirm.png)
+
 ## Pod Security badge and warnings
 
 Kubernetes Pod Security levels limit what the containers in a namespace
@@ -397,25 +420,3 @@ create and edit dialog shows the same red warning in its Docker build
 section when saving would apply the privileged mode.
 
 ![Agent page privileged buildkit warning](../images/agent-page-privileged-warning.png)
-
-## Open in new tab
-
-**Open in new tab** opens the agent's own public URL for that view (its
-hostname from the create dialog), when it has one. Sign in with the
-username shown beside the link in the Agents table, and the password from
-the matching **Copy … password** button there. See
-[External URLs](external-urls.md).
-
-## Scrolling and copying in the TTY
-
-| To | Do |
-|---|---|
-| Scroll back through output | Mouse wheel or touchpad. The terminal keeps the last 20,000 lines. Scroll back down to the bottom, or press `q`, to return to the live view. Full-screen views (opencode, some Codex screens) handle the wheel themselves. |
-| Copy | Drag across the text. It's copied when you release the mouse, even if you release it outside the terminal. |
-| Copy the whole history | **Copy pane history** in the TTY hint bar copies the tmux scrollback. Histories above 8 MiB keep the newest text. If clipboard access fails, the history downloads as a `.txt` file. |
-| Select exactly what's on screen | **Shift**+drag (**Option**+drag on macOS), then Ctrl+C or Ctrl+Shift+C. |
-| Paste | Ctrl+V or Ctrl+Shift+V. |
-| Open a URL | Click the link; it opens in a new browser tab. URLs that wrap onto the next line open in full. Only `http:` and `https:` links open; other schemes and URLs with credentials are ignored. OSC 8 hyperlinks (link text that differs from the URL) open the same way. Agents created before v0.6.7 need **Update** and a restart first. A `localhost` URL opens on your own machine, not in the agent's pod. |
-
-On the agent's own public URL (**Open in new tab**), a plain drag doesn't
-reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
