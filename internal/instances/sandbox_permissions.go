@@ -64,8 +64,23 @@ func sandboxSelfBinding(namespace, serviceAccount string) *rbacv1.RoleBinding {
 
 // ReconcileSandboxPermissionObjects applies the exact desired set Roles and
 // bindings and prunes only objects carrying AgentHive's permission-set labels.
-func ReconcileSandboxPermissionObjects(ctx context.Context, client kubernetes.Interface, namespace, agentNamespace string, sets []SandboxPermissionSet) error {
+func ReconcileSandboxPermissionObjects(ctx context.Context, client kubernetes.Interface, namespace, agentNamespace, selfNamespace, selfAccount string, sets []SandboxPermissionSet) error {
 	wanted := map[string]bool{}
+	selfName := "agenthive-sandbox-rbac"
+	if len(sets) > 0 {
+		self := sandboxSelfBinding(selfNamespace, selfAccount)
+		self.Namespace = namespace
+		old, err := client.RbacV1().RoleBindings(namespace).Get(ctx, selfName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			_, err = client.RbacV1().RoleBindings(namespace).Create(ctx, self, metav1.CreateOptions{})
+		} else if err == nil {
+			self.ResourceVersion = old.ResourceVersion
+			_, err = client.RbacV1().RoleBindings(namespace).Update(ctx, self, metav1.UpdateOptions{})
+		}
+		if err != nil {
+			return err
+		}
+	}
 	for _, set := range sets {
 		if _, err := sandboxpermissions.Validate(sandboxpermissions.Set{Name: set.Name, Description: "configured sandbox permission set", Rules: set.Rules}, nil); err != nil {
 			return fmt.Errorf("invalid permission set %q: %w", set.Name, err)
@@ -115,6 +130,11 @@ func ReconcileSandboxPermissionObjects(ctx context.Context, client kubernetes.In
 			if err := client.RbacV1().RoleBindings(namespace).Delete(ctx, binding.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 				return err
 			}
+		}
+	}
+	if len(sets) == 0 {
+		if err := client.RbacV1().RoleBindings(namespace).Delete(ctx, selfName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return err
 		}
 	}
 	return nil

@@ -33,7 +33,7 @@ func TestReconcileSandboxPermissionObjectsAttachDetach(t *testing.T) {
 	ctx := context.Background()
 	client := kfake.NewSimpleClientset()
 	set := SandboxPermissionSet{Name: "routes", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"gateway.networking.k8s.io"}, Resources: []string{"httproutes"}, Verbs: []string{"get"}}}}
-	if err := ReconcileSandboxPermissionObjects(ctx, client, "sandbox", "agent-ns", []SandboxPermissionSet{set}); err != nil {
+	if err := ReconcileSandboxPermissionObjects(ctx, client, "sandbox", "agent-ns", "agenthive", "controller", []SandboxPermissionSet{set}); err != nil {
 		t.Fatal(err)
 	}
 	name := SandboxPermissionRoleName("routes")
@@ -41,7 +41,10 @@ func TestReconcileSandboxPermissionObjectsAttachDetach(t *testing.T) {
 	if err != nil || len(role.Rules) != 1 {
 		t.Fatalf("role=%#v err=%v", role, err)
 	}
-	if err := ReconcileSandboxPermissionObjects(ctx, client, "sandbox", "agent-ns", nil); err != nil {
+	if _, err := client.RbacV1().RoleBindings("sandbox").Get(ctx, "agenthive-sandbox-rbac", metav1.GetOptions{}); err != nil {
+		t.Fatal("self binding was not created")
+	}
+	if err := ReconcileSandboxPermissionObjects(ctx, client, "sandbox", "agent-ns", "agenthive", "controller", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.RbacV1().Roles("sandbox").Get(ctx, name, metav1.GetOptions{}); err == nil {
