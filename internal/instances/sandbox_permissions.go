@@ -180,3 +180,40 @@ func (p *Provisioner) reconcileSandboxPermissions(ctx context.Context, spec Stor
 	}
 	return ReconcileSandboxPermissionObjects(ctx, p.k8s, spec.sandboxNamespace(), spec.Namespace, p.definitionNS, account, desired)
 }
+
+// ReconcileSandboxPermissionSet applies a changed set to attached agents
+// without rendering Helm releases or restarting their workloads.
+func (p *Provisioner) ReconcileSandboxPermissionSet(ctx context.Context, name string) ([]string, error) {
+	specs, err := p.store.ListSpecs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	affected := []string{}
+	for _, spec := range specs {
+		if !spec.K8sSandboxEnabled {
+			continue
+		}
+		var attached struct {
+			PermissionSets []string `json:"permissionSets"`
+		}
+		if raw := spec.Capabilities["k8s-sandbox"]; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &attached); err != nil {
+				return affected, err
+			}
+		}
+		found := false
+		for _, attachedName := range attached.PermissionSets {
+			if attachedName == name {
+				found = true
+				break
+			}
+		}
+		if found {
+			if err := p.reconcileSandboxPermissions(ctx, spec); err != nil {
+				return affected, fmt.Errorf("agent %s: %w", spec.Name, err)
+			}
+			affected = append(affected, spec.Name)
+		}
+	}
+	return affected, nil
+}

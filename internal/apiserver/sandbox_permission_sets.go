@@ -105,7 +105,12 @@ func (s *Server) handleSandboxPermissionSets(w http.ResponseWriter, r *http.Requ
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"set": set, "warnings": warnings})
+		affected, err := s.provisioner.ReconcileSandboxPermissionSet(r.Context(), set.Name)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"set": set, "warnings": warnings, "affectedAgents": affected})
 	case http.MethodDelete:
 		name := r.PathValue("name")
 		sets, err := store.List(r.Context())
