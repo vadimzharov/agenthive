@@ -266,3 +266,32 @@ body {
 .sidebar-drawer-open:not(.sidebar-drawer-closed) .sidebar-drawer-panel {
   transform: translateX(0);
 }
+
+/* Agent page header (#1194): the tabs drop to a second row when the page
+   area, not the viewport, is too narrow for three columns. The sidebar takes
+   part of the viewport, so a viewport breakpoint clipped the header's badges
+   (the left column is overflow-hidden) at common laptop widths. */
+.agent-page {
+  container: agent-page / inline-size;
+}
+@container agent-page (max-width: 1360px) {
+  .agent-page .agent-header {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  }
+  .agent-page .agent-header > .agent-tabs {
+    grid-column: span 2 / span 2;
+    grid-row-start: 2;
+    justify-self: center;
+  }
+  .agent-page .agent-connections-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+  }
+}
