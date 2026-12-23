@@ -301,4 +301,6 @@ namespaces relies on `NetworkPolicy` enforcement, which is CNI-dependent.
 
 ## IDE configuration sharing
 
-The code-server sidecar normally receives only the shared workspace and its own data volume. For Claude Code, Codex and pi, an owner can opt in to **Use the agent’s configuration**. AgentHive then copies the rendered agent environment and read-only tool mounts, plus the home, config and data mounts, into code-server. The setting defaults off. This exception gives IDE users access to the agent's credentials and capabilities, so access to the IDE password must be restricted.
+The code-server sidecar normally receives only the shared workspace and its own data volume. For Claude Code, Codex, pi and OpenCode, an owner can opt in to **Use the agent’s configuration**. AgentHive then copies the rendered agent environment and read-only tool mounts, plus the home, config and data mounts, into code-server. The setting defaults off. This exception gives IDE users access to the agent's credentials and capabilities, so access to the IDE password must be restricted.
+
+For OpenCode, the IDE stages the standalone binary from the resolved agent image so the client matches the running server. The IDE command attaches to the pod's existing `opencode web` server; it does not start a second server against the shared data. If the image has no compatible standalone binary, staging records a reason and leaves the agent running; the IDE command reports that it cannot attach.
