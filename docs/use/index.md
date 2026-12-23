@@ -52,7 +52,7 @@ of environment variables) holding it:
 - **Claude Code**: `ANTHROPIC_API_KEY`.
 - **Codex CLI** and **opencode**: `LLM_API_KEY`.
 
-An admin can save the gateway itself under **Settings → LLM gateway
+An admin can save the gateway itself under **Settings → Agent defaults → LLM gateway
 endpoints**, so the create dialog fills in its URL and models. The same
 kind of credential also works for a provider API key used directly
 (`ANTHROPIC_API_KEY` for Claude Code, `CODEX_API_KEY` for Codex).

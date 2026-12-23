@@ -17,8 +17,7 @@ import (
 // URL in the dialog and leaving Host empty stored external:true with no
 // host, and no route was ever rendered.
 //
-// Only extension surfaces are handled here; the core capabilities
-// (terminal, browser) keep their own flat-field host logic. Task agents
+// Extension surfaces and the core surfaces listed below share this rule. Task agents
 // get nothing: they have no UI to expose. Without a configured domain the
 // request is rejected rather than silently left without a URL.
 //
@@ -26,7 +25,52 @@ import (
 // value is unchanged from before is left alone, so an agent stored with
 // external:true and no host (possible before this rule existed) neither
 // gains a URL nor starts failing on an unrelated edit.
+type coreSurfaceDefaultHost struct {
+	capabilityID string
+	key          string
+	hostSuffix   string
+	opencodeOnly bool
+}
+
+var coreSurfaceDefaultHosts = []coreSurfaceDefaultHost{
+	{capabilityID: "browser", key: "web", hostSuffix: hostSuffixBrowser},
+	{capabilityID: "terminal", key: "tty", hostSuffix: hostSuffixTerminal, opencodeOnly: true},
+}
+
+func fillCoreSurfaceDefaultHosts(spec *StoredSpec, before map[string]json.RawMessage, domain string) error {
+	for _, surface := range coreSurfaceDefaultHosts {
+		if surface.opencodeOnly && isTerminalAgent(spec.AgentType) || spec.Mode == "task" {
+			continue
+		}
+		raw := spec.Capabilities[surface.capabilityID]
+		var obj map[string]json.RawMessage
+		if len(raw) == 0 || json.Unmarshal(raw, &obj) != nil {
+			continue
+		}
+		value, ok := obj[surface.key]
+		var state map[string]interface{}
+		if !ok || json.Unmarshal(value, &state) != nil {
+			continue
+		}
+		external, _ := state["external"].(bool)
+		host, _ := state["host"].(string)
+		if !external || host != "" || surfaceUnchanged(before, surface.capabilityID, surface.key, value) {
+			continue
+		}
+		if domain == "" {
+			return fmt.Errorf("capabilities.%s.%s.external needs a host, or a domain configured in Settings to generate one", surface.capabilityID, surface.key)
+		}
+		state["host"] = spec.defaultHost(surface.hostSuffix, domain)
+		obj[surface.key], _ = json.Marshal(state)
+		spec.Capabilities[surface.capabilityID], _ = json.Marshal(obj)
+	}
+	return nil
+}
+
 func fillExtensionSurfaceDefaultHosts(spec *StoredSpec, before map[string]json.RawMessage, extensions []CapabilityInfo, domain string) error {
+	if err := fillCoreSurfaceDefaultHosts(spec, before, domain); err != nil {
+		return err
+	}
 	if spec.Capabilities == nil || spec.Mode == "task" {
 		return nil
 	}

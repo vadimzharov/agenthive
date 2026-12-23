@@ -138,7 +138,8 @@ curl -X PUT "$AGENTHIVE_URL/api/settings/agent-quota" \\
 ```
 
 `GET /api/owners` includes `agentsUsed` and `agentLimit` for each owner;
-`agentLimit: null` means unlimited.
+`agentLimit: null` means unlimited. Admins have `role: "admin"` and are
+never limited; the field is left out for everyone else.
 
 ## Agent definitions
 

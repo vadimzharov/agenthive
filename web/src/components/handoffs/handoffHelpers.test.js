@@ -16,15 +16,15 @@ test("invalid handoffs include the server's reason", () => {
 });
 
 test("handoff badges distinguish every state and color outcomes", () => {
-  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "completed" }), { label: "completed", color: "text-emerald-700 dark:text-emerald-300" });
-  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "partial" }), { label: "partial", color: "text-amber-700 dark:text-amber-300" });
-  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "blocked" }), { label: "blocked", color: "text-amber-700 dark:text-amber-300" });
-  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "failed" }), { label: "failed", color: "text-red-700 dark:text-red-300" });
-  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "unspecified" }), { label: "submitted", color: "text-muted-foreground" });
-  assert.deepEqual(handoffBadge({ state: "missing", outcome: "unspecified" }), { label: "no handoff", color: "text-amber-700 dark:text-amber-300" });
-  assert.deepEqual(handoffBadge({ state: "invalid", outcome: "unspecified" }), { label: "invalid", color: "text-red-700 dark:text-red-300" });
-  assert.deepEqual(handoffBadge({ state: "pending", outcome: "unspecified" }), { label: "pending", color: "text-muted-foreground" });
-  assert.deepEqual(handoffBadge({ state: "disabled", outcome: "unspecified" }), { label: "disabled", color: "text-muted-foreground" });
+  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "completed" }), { label: "completed", color: "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" });
+  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "partial" }), { label: "partial", color: "border-amber-500/40 text-amber-700 dark:text-amber-300" });
+  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "blocked" }), { label: "blocked", color: "border-amber-500/40 text-amber-700 dark:text-amber-300" });
+  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "failed" }), { label: "failed", color: "border-red-500/40 text-red-700 dark:text-red-300" });
+  assert.deepEqual(handoffBadge({ state: "submitted", outcome: "unspecified" }), { label: "submitted", color: "border-border text-muted-foreground" });
+  assert.deepEqual(handoffBadge({ state: "missing", outcome: "unspecified" }), { label: "no handoff", color: "border-amber-500/40 text-amber-700 dark:text-amber-300" });
+  assert.deepEqual(handoffBadge({ state: "invalid", outcome: "unspecified" }), { label: "invalid", color: "border-red-500/40 text-red-700 dark:text-red-300" });
+  assert.deepEqual(handoffBadge({ state: "pending", outcome: "unspecified" }), { label: "pending", color: "border-border text-muted-foreground" });
+  assert.deepEqual(handoffBadge({ state: "disabled", outcome: "unspecified" }), { label: "disabled", color: "border-border text-muted-foreground" });
 });
 
 test("only HTTP and HTTPS artifact URLs can become links", () => {

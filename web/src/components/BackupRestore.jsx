@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowDownToLine, ArrowLeft, ArrowUpToLine, Check, Copy, Dice5, Download, FileText, Info, Loader2, Lock, RefreshCw, X } from "lucide-react";
-import { SettingsTile } from "./ui/settings-tile";
+import { SettingCard, CardBody } from "./settings/SettingCard";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -80,52 +80,12 @@ function BackupRestoreAdminTile() {
 
   return (
     <>
-      <SettingsTile title="Backup and restore" description={<>One encrypted file with AgentHive's configuration: settings, users, credentials, definitions, templates, webhooks and the list of agents. Agents' volumes aren't in it: back those up per agent. <a href={DOCS.settingsPage + "#backup-and-restore"} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></>}>
-        {loading ? <p className="text-sm text-muted-foreground">Loading…</p> : error ? <p className="text-sm text-destructive">{error}</p> :
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* Backup half */}
-            <div className="rounded-lg border border-border p-4">
-              <h4 className="flex items-center gap-2 text-sm font-semibold mb-1.5">
-                <ArrowDownToLine className="h-3.5 w-3.5" /> Back up
-              </h4>
-              <p className="text-xs text-muted-foreground mb-3">Download the configuration of this install. Do it before an upgrade, and keep the file and its passphrase outside the cluster.</p>
-              <Button size="sm" onClick={() => setBackupDialogOpen(true)}>
-                <Download className="h-3.5 w-3.5" /> Back up…
-              </Button>
-            </div>
-            {/* Restore half */}
-            <div className="rounded-lg border border-border p-4">
-              <h4 className="flex items-center gap-2 text-sm font-semibold mb-1.5">
-                <ArrowUpToLine className="h-3.5 w-3.5" /> Restore
-              </h4>
-              {installEmpty ? (
-                <>
-                  <p className="text-xs text-muted-foreground mb-3">This install is empty, so a backup can be restored into it. Agents whose namespaces still exist are connected again without a restart.</p>
-                  <Button size="sm" onClick={() => setRestoreDialogOpen(true)}>
-                    <ArrowUpToLine className="h-3.5 w-3.5" /> Restore from a backup…
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <p className="text-xs text-muted-foreground mb-2">Only into a new, empty install. This one already has:</p>
-                  <ul className="text-xs text-muted-foreground mb-3 space-y-0.5 list-disc pl-4">
-                    {found.slice(0, 8).map((f, i) => <li key={i}>{f}</li>)}
-                    {found.length > 8 && <li>…and {found.length - 8} more</li>}
-                  </ul>
-                  <Button size="sm" disabled>
-                    <ArrowUpToLine className="h-3.5 w-3.5" /> Restore from a backup…
-                  </Button>
-                  <p className="text-xs text-muted-foreground mt-2">To recover from a lost cluster or control plane, install AgentHive again and restore there. <a href={DOCS.settingsPage + "#recovery"} target="_blank" rel="noopener" className="text-accent hover:underline">Recovery guide</a></p>
-                </>
-              )}
-            </div>
-          </div>
-        }
-        {/* Pending upload */}
-        {pendingUpload && !restoreReport && (
-          <PendingUpload upload={pendingUpload} onDiscard={handleDiscardUpload} onContinue={() => setRestoreDialogOpen(true)} />
-        )}
-        {discardError && <p className="mt-2 text-sm text-destructive">{discardError}</p>}
+      <SettingCard id="backup" title={<><ArrowDownToLine className="h-3.5 w-3.5" /> Back up</>} help="Download the configuration of this install. Do it before an upgrade, and keep the file and its passphrase outside the cluster.">
+        <CardBody>
+          {loading ? <p className="text-sm text-muted-foreground">Loading…</p> : error ? <p className="text-sm text-destructive">{error}</p> :
+            <Button size="sm" onClick={() => setBackupDialogOpen(true)}>
+              <Download className="h-3.5 w-3.5" /> Back up…
+            </Button>}
         {/* Backup done summary */}
         {backupDone && (
           <div className="mt-4 space-y-2">
@@ -148,9 +108,36 @@ function BackupRestoreAdminTile() {
             )}
           </div>
         )}
+        </CardBody>
+      </SettingCard>
+      <SettingCard id="restore" title={<><ArrowUpToLine className="h-3.5 w-3.5" /> Restore</>} help={installEmpty ? "This install is empty, so a backup can be restored into it. Agents whose namespaces still exist are connected again without a restart." : "Only into a new, empty install."}>
+        <CardBody>
+          {loading ? <p className="text-sm text-muted-foreground">Loading…</p> : error ? <p className="text-sm text-destructive">{error}</p> : installEmpty ? (
+            <Button size="sm" onClick={() => setRestoreDialogOpen(true)}>
+              <ArrowUpToLine className="h-3.5 w-3.5" /> Restore from a backup…
+            </Button>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground mb-2">This one already has:</p>
+              <ul className="text-xs text-muted-foreground mb-3 space-y-0.5 list-disc pl-4">
+                {found.slice(0, 8).map((f, i) => <li key={i}>{f}</li>)}
+                {found.length > 8 && <li>…and {found.length - 8} more</li>}
+              </ul>
+              <Button size="sm" disabled>
+                <ArrowUpToLine className="h-3.5 w-3.5" /> Restore from a backup…
+              </Button>
+              <p className="text-xs text-muted-foreground mt-2">To recover from a lost cluster or control plane, install AgentHive again and restore there. <a href={DOCS.settingsPage + "#recovery"} target="_blank" rel="noopener" className="text-accent hover:underline">Recovery guide</a></p>
+            </>
+          )}
+        {/* Pending upload */}
+        {pendingUpload && !restoreReport && (
+          <PendingUpload upload={pendingUpload} onDiscard={handleDiscardUpload} onContinue={() => setRestoreDialogOpen(true)} />
+        )}
+        {discardError && <p className="mt-2 text-sm text-destructive">{discardError}</p>}
         {/* Restore report */}
         {restoreReport && <RestoreReport report={restoreReport} onDismiss={() => { api.deleteRestoreCurrent().then(() => setRestoreReport(null)); }} />}
-      </SettingsTile>
+        </CardBody>
+      </SettingCard>
       <BackupDialog open={backupDialogOpen} onOpenChange={setBackupDialogOpen} options={options} onDone={handleBackupDone} />
       <RestoreDialog open={restoreDialogOpen} onOpenChange={setRestoreDialogOpen} onDone={handleRestoreDone} pendingUpload={pendingUpload} />
     </>
@@ -796,7 +783,7 @@ export function RestoreBanner() {
       <span className="flex-1">
         {isRunning
           ? <><b>AgentHive is being restored from a backup.</b> Changes are paused until it's done. Agents keep running.</>
-          : <><b>The restore is incomplete.</b> Changes stay paused until an admin finishes it. Agents keep running. <a href="/settings" className="underline">Open Settings</a></>}
+          : <><b>The restore is incomplete.</b> Changes stay paused until an admin finishes it. Agents keep running. <a href="/settings/backup" className="underline">Open Settings</a></>}
       </span>
       {isRunning && <span className="font-mono text-[11px]">{status.phase || "writing"} · {written} of {total}</span>}
     </div>

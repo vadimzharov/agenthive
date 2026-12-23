@@ -23,10 +23,10 @@ for the picker, open fields, and **Customise…** option.
 
 ## Create from a backup file
 
-On the Agents page, choose **From a backup file** to create an agent from an
-encrypted agent backup. Select the file and enter the passphrase used when it
-was made. **Read backup preview** reads only the start of the file and shows
-the agent name, volumes, credentials and capabilities that can be restored.
+Open **New instance** on the Agents page and switch to **From backup file**.
+Select the backup file and enter the passphrase used when it was made. Only the
+start of the file is read for the preview, which shows the agent name, volumes,
+credentials and capabilities that can be restored.
 
 Choose a new name. For any credential that cannot be attached automatically,
 select an available replacement or **Leave out**. AgentHive also lists
@@ -168,7 +168,7 @@ role, cluster features and fleet settings.
 ### LLM gateway {#llm-gateway}
 
 Set a Base URL and model list to use an OpenAI- or Anthropic-compatible
-gateway. Pick a saved endpoint from **Settings → LLM gateway endpoints**
+gateway. Pick a saved endpoint from **Settings → Agent defaults → LLM gateway endpoints**
 (which fills these fields), or type a custom URL. The values are copied
 into the agent; later edits to the saved endpoint don't change existing
 agents. Choose **None** to use the agent's own provider configuration.
@@ -350,7 +350,7 @@ target template chooses **Keep workspace**. See
 [Storage](../reference/storage.md#temporary-workspace-for-tasks) for details.
 
 When **Temporary workspace** is chosen, the workspace size field uses the
-**Temporary workspace size** fleet default (set in **Settings → Default PVC
+**Temporary workspace** fleet default (set in **Settings → Storage → Default volume
 sizes**) instead of the 40Gi persistent workspace default. **Volume retention**
 is disabled for temporary workspaces.
 
@@ -385,7 +385,7 @@ this container and share the limit.
 Leave a field empty to follow the fleet default and then the definition's
 resource value. The placeholder shows the effective value and whether it comes
 from fleet settings or the definition. Admins can change fleet values for each
-built-in or custom definition in **Settings → Agent resources**. Existing
+built-in or custom definition in **Settings → Agent defaults → Agent resources**. Existing
 agents keep their saved resource values until those fields are cleared. The
 memory request can't be higher than the memory limit; when set, the CPU request
 can't be higher than the CPU limit. A namespace
@@ -439,7 +439,7 @@ For each of them you can:
 
 1. type a **custom hostname**;
 2. tick **Generate default hostname** for `hive-<id>-<suffix>.<domain>`,
-   with the domain from **Settings → Domain**: `hive-<id>-ui` for opencode's
+   with the domain from **Settings → Hostnames and routing → Domain**: `hive-<id>-ui` for opencode's
    web UI, `hive-<id>-tty` for a terminal, `hive-<id>-browser` and
    `hive-<id>-code`. The dialog shows `<id>` in place of the ID, which is
    assigned when you click **Create**;

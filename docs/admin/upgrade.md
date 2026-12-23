@@ -190,8 +190,8 @@ helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
 ```
 
 AgentHive keeps the cert-manager Kubernetes Secret after switching back; an administrator
-may remove it after the transition is complete. Check the **Internal TLS**
-Settings tile to follow readiness and transition status.
+may remove it after the transition is complete. Check **Settings → Cluster status →
+Internal TLS** to follow readiness and transition status.
 
 ### Built-in templates
 
@@ -206,14 +206,17 @@ hide it on the **Templates** page.
 The AgentHive role gets access to `agenttemplates/status`. If you manage
 the chart's RBAC yourself, add it, or the templates aren't created.
 
-### AGENTHIVE_API_KEY deprecation
+### AGENTHIVE_API_KEY removed in v0.9.6
 
-The `AGENTHIVE_API_KEY` environment variable in agent pods is deprecated.
-The key is available as a file at `/etc/agenthive/access/api-key`, which
-the `ah` CLI reads automatically. `AGENTHIVE_API_KEY` is removed in
-the next release (v0.9.6). Agents that read this variable should read
-the key file instead. Personal API keys used by local coding agents are
-unaffected: `AGENTHIVE_API_KEY` stays supported for local use.
+Agent pods no longer receive `AGENTHIVE_API_KEY`. Prompts and scripts in an
+agent pod that used the variable should use `ah` or read the instance key
+from `/etc/agenthive/access/api-key`. Local use of `AGENTHIVE_API_KEY` is
+unchanged.
+
+Existing agents keep the variable until they are re-rendered: choose
+**Update** (or edit and save the agent), then **Restart**. A Restart alone
+doesn't re-render the agent (see
+[Upgrading AgentHive](../concepts/agent-lifecycle.md#4-upgrading-agenthive)).
 
 ### 3. After the upgrade
 

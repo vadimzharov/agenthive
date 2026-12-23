@@ -285,6 +285,33 @@ func TestListOwnersCountsAndSignIn(t *testing.T) {
 	}
 }
 
+func TestListOwnersMarksAdmins(t *testing.T) {
+	f := newRekeyFixture(t)
+	f.authMode = AuthModeProxy
+	f.proxyAuth = &JWTAuthenticator{}
+	f.configuredAdminUsers = []string{"bob"}
+	f.addInstance(t, "bob-agent", "bbgntt245678", "header:bob")
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/owners", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var owners []OwnerSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &owners); err != nil {
+		t.Fatal(err)
+	}
+	roles := map[string]string{}
+	for _, o := range owners {
+		roles[o.Subject] = o.Role
+	}
+	if got, ok := roles["header:bob"]; !ok || got != "admin" {
+		t.Fatalf("header:bob role = %q (listed %v), want admin; owners %+v", got, ok, owners)
+	}
+	if got := roles["local:alice"]; got != "" {
+		t.Fatalf("local:alice role = %q, want empty", got)
+	}
+}
+
 func TestListOwnersReportsAuthNoneOwnerAsAdminAndUnlimited(t *testing.T) {
 	f := newRekeyFixture(t)
 	f.authMode = AuthModeNone

@@ -30,7 +30,7 @@ Other agents and namespaces can't reach them, on an enforcing CNI.
 
 ## Keep users' agents apart
 
-The **Network policy** tile on **Settings** controls which sources can
+The **Ingress** card on the **Network** page controls which sources can
 reach agent UI ports. The saved setting applies across agent, sandbox and
 capability namespaces when you save it; it does not require an AgentHive
 restart.

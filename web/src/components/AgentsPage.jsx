@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Plus, RotateCw, X, ArrowDownCircle, AlertTriangle } from "lucide-react";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
+import { PageHeader } from "./ui/PageHeader";
 import { InstanceTable } from "./InstanceTable";
 import { HiveMap } from "./HiveMap";
 import { InstanceDialog } from "./InstanceDialog";
@@ -11,7 +12,6 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { Checkbox } from "./ui/checkbox";
 import { UpdateDialog } from "./UpdateDialog";
 import { StopStartDialog } from "./StopStartDialog";
-import { NewAgentBackupDialog } from "./NewAgentBackupDialog.jsx";
 import { api } from "../lib/api";
 import { quotaLabel } from "../lib/agentQuota.js";
 import { updateAllDialogView } from "./updateAllDialog.js";
@@ -51,7 +51,6 @@ export function AgentsPage({
   onDismissAgentNotFound,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
-  const [newBackupOpen, setNewBackupOpen] = useState(false);
   const [quota, setQuota] = useState(null);
   useEffect(() => {
     let live = true;
@@ -254,14 +253,9 @@ export function AgentsPage({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6 agents-header">
-        <div>
-          <h2 className="text-lg font-semibold">Agents</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Each agent runs in its own isolated environment.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
+      <PageHeader title="Agents" subtitle="Each agent runs in its own isolated environment." actions={
+        <>
+
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap" title={finishedTaskCount === 0 ? "No finished tasks" : "Hide completed (Succeeded or Failed) task instances"}>
             <input
               type="checkbox"
@@ -308,9 +302,9 @@ export function AgentsPage({
             </button>
           </div>
           <Button onClick={openCreate}><Plus className="h-4 w-4" /> New instance</Button>
-        </div>
-        {quotaLabel(quota) && <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">{quotaLabel(quota)}</p>}
-      </div>
+        </>
+      } />
+      {quotaLabel(quota) && <p className="-mt-4 mb-4 text-xs text-muted-foreground" aria-live="polite">{quotaLabel(quota)}</p>}
 
       {createError && (
         <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -431,8 +425,6 @@ export function AgentsPage({
         </Card>
       )}
 
-      <NewAgentBackupDialog open={newBackupOpen} onOpenChange={setNewBackupOpen} instances={instances} onCreated={(restored) => { onRefresh(); onOpenAgent(restored); }} />
-
       <InstanceDialog
         onCreate={handleCreate}
         open={instanceDialogOpen}
@@ -442,7 +434,7 @@ export function AgentsPage({
         onApplyingInBackground={() => onRefresh()}
         user={user}
         onNavigate={onNavigate}
-        onCreateFromBackup={() => { setInstanceDialogOpen(false); setNewBackupOpen(true); }}
+        instances={instances}
       />
 
       <DeleteInstanceDialog instance={deleteTarget} open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)} onDeleted={onRefresh} />

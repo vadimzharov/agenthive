@@ -38,7 +38,7 @@ pin can be cleared with **Use built-in version**.
 Edited and version-pin status refreshes when a definition is saved or reset.
 Changes made directly to the AgentDefinition resource are reflected after its
 controller reconciles. Fleet resource defaults are managed separately on
-**Settings → Agent resources** and do not mark a definition as edited.
+**Settings → Agent defaults → Agent resources** and do not mark a definition as edited.
 
 For npm-based definitions, this view also shows an active agent image
 override and provides **Remove** to clear it. An override uses a
@@ -188,9 +188,13 @@ these marks the affected agents Update available."
 
 ![Toolbox tab with the Developer, Minimal and Kubernetes images and the tools each provides](../images/harness-toolbox.png)
 
-The **Toolbox** tab shows the agent-tools images table: Name, Repository,
-Tag, Description (shown to owners), **Tools provided**, Used by (number of
-agents, or "—" when none), Default (radio button), and a delete button. The
+The **Toolbox** tab shows one read-only row per agent-tools image: Name,
+Image (repository and tag), Description (shown to owners), **Tools provided**,
+Used by (number of agents, or "—" when none), Default, and actions. The image
+reference and long descriptions or tool lists are truncated in the row; hover
+over them to see the full value. A key icon marks an image with a pull credential.
+Choose **Edit** to change an image or **Add image** to create one. Both open a
+dialog with the image fields, and **Save** applies the change immediately. The
 shipped entries are **Developer**, **Minimal**, and **Kubernetes**. A new
 install starts with all three and **Developer** as the default. An existing
 install gets **Minimal** and **Kubernetes** added once; its current default
@@ -200,10 +204,10 @@ not add it again on a later start.
 **Tools provided** is a comma or newline separated list of command names.
 AgentHive uses it to check whether a toolbox can support an agent's selected
 capabilities. Leave the list empty to skip these checks for that entry, as
-with older custom entries that don't declare their commands. An **Add image**
-button adds a new row, and **Save** persists the table. The default row is
-what new agents get; the New Instance dialog can pick another on the Toolbox
-row's **Configure**. Your own toolbox image only needs the
+with older custom entries that don't declare their commands. Changes to the
+default save immediately. Deleting an image asks for confirmation and saves
+the remaining list at once. The default row is what new agents get; the New
+Instance dialog can pick another on the Toolbox row's **Configure**. Your own toolbox image only needs the
 `/opt/agent-tools` layout (see the [Images page](images.md) for how to build
 one). A toolbox catalog entry for a private registry image needs a pull
 credential. Use a pull-only registry account: AgentHive copies that

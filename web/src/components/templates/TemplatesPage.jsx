@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Copy, MoreHorizontal, Pencil, Plus, Trash2, Users, RotateCcw, Eye, EyeOff } from "lucide-react";
 import { api } from "../../lib/api";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/PageHeader";
 import { Card } from "../ui/card";
 import { Table, Thead, Tbody, Tr, Th, Td } from "../ui/table";
 import { InstanceDialog } from "../InstanceDialog";
@@ -84,7 +85,7 @@ export function TemplatesPage({ user, onCreate }) {
     catch (err) { throw err; }
   }
   return <div className="space-y-5">
-    <div className="flex items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">Templates</h2><p className="mt-1 text-sm text-muted-foreground">Saved agent setups. Agents created from a template don't change when the template does.</p></div><Button onClick={() => setEditing({})}><Plus className="h-4 w-4"/> New template</Button></div>
+    <PageHeader title="Templates" subtitle="Saved agent setups. Agents created from a template don't change when the template does." actions={<Button onClick={() => setEditing({})}><Plus className="h-4 w-4"/> New template</Button>} />
     {error && <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-end gap-3 border-b border-border p-3">

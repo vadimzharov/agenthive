@@ -399,7 +399,7 @@ export default function App() {
       />
     );
   } else if (activeView.type === "settings") {
-    page = <SettingsPage authMode={authMode} />;
+    page = <SettingsPage authMode={authMode} group={activeView.group} onGroupChange={(group) => navigate({ type: "settings", group })} onNavigate={navigate} setLeaveGuard={setLeaveGuard} />;
   } else if (activeView.type === "network") {
     page = <NetworkPage />;
   } else if (activeView.type === "credentials") {

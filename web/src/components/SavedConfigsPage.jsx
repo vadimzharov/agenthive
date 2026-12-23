@@ -3,6 +3,7 @@ import { Archive, FolderOpen, Trash2 } from "lucide-react";
 import { Card } from "./ui/card";
 import { DOCS } from "../lib/docsLinks";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
+import { PageHeader } from "./ui/PageHeader";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
@@ -63,16 +64,7 @@ export function SavedConfigsPage({ onAccessFiles, user, authMode }) {
 
   return (
     <div>
-      <div className="mb-6">
-        <h2 className="text-lg font-semibold">Saved configs</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          Config backups saved from running instances (see their "Save config" button) and restorable into a
-          brand-new instance from the create-instance dialog. For Claude/Codex: login + session history. For
-          opencode: config files only (agents, commands, plugins, themes) -- login and session history are not
-          included.{" "}
-          <a href={DOCS.savedConfigs} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
-        </p>
-      </div>
+      <PageHeader title="Saved configs" subtitle={<>Config backups saved from running instances (see their “Save config” button) and restorable into a brand-new instance from the create-instance dialog. For Claude/Codex: login + session history. For opencode: config files only (agents, commands, plugins, themes) -- login and session history are not included. <a href={DOCS.savedConfigs} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></>} />
 
       <Card className="overflow-hidden">
         <Table>

@@ -28,14 +28,18 @@ type OwnerSummary struct {
 	// auth.mode=proxy, or a local user that was removed. Their objects
 	// are stranded until moved with POST /api/owners/rekey. True means
 	// "may": in proxy mode only the IdP knows whether a subject exists.
-	CanSignIn    bool `json:"canSignIn"`
-	Instances    int  `json:"instances"`
-	AgentsUsed   int  `json:"agentsUsed"`
-	AgentLimit   *int `json:"agentLimit"`
-	Credentials  int  `json:"credentials"`
-	Repositories int  `json:"repositories"`
-	SavedConfigs int  `json:"savedConfigs"`
-	Webhooks     int  `json:"webhooks"`
+	CanSignIn bool `json:"canSignIn"`
+	// Role is "admin" when this subject is an admin under the current
+	// auth.mode (admins are never limited by the agent quota), and empty
+	// otherwise, also with auth.mode=none, where quotas are off.
+	Role         string `json:"role,omitempty"`
+	Instances    int    `json:"instances"`
+	AgentsUsed   int    `json:"agentsUsed"`
+	AgentLimit   *int   `json:"agentLimit"`
+	Credentials  int    `json:"credentials"`
+	Repositories int    `json:"repositories"`
+	SavedConfigs int    `json:"savedConfigs"`
+	Webhooks     int    `json:"webhooks"`
 }
 
 // canSignIn reports whether a subject could belong to someone signing in
@@ -152,6 +156,9 @@ func (s *Server) handleListOwners(w http.ResponseWriter, r *http.Request) {
 	out := make([]OwnerSummary, 0, len(byOwner))
 	for _, o := range byOwner {
 		role, _ := resolveOwnerRole(s.authMode, o.Subject, "", "", false, s.ownerRoleResolver(), s.configuredAdminUsers)
+		if s.authMode != AuthModeNone && role == "admin" {
+			o.Role = "admin"
+		}
 		if s.authMode != AuthModeNone && role != "admin" {
 			if s.agentSettings == nil {
 				o.AgentLimit = nil

@@ -117,7 +117,7 @@ faster to start, uses no storage quota, and is deleted when the task ends.
 
 **Size.** The workspace size is set by the **Temporary workspace size** field
 under **Advanced** in the create dialog. When left empty, a temporary workspace uses the fleet's
-**Temporary workspace size** default (set in **Settings → Default PVC
+**Temporary workspace** default (set in **Settings → Storage → Default volume
 sizes**), not the 40Gi persistent workspace default. The per-agent
 `storageWorkspaceSize` field sets the size regardless of workspace type.
 
