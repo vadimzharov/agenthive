@@ -619,11 +619,6 @@ def("skill-edited", "alice", "skills-outdated-dialog", async (p) => {
 // deletion-protected), and a second terminal tab named "review".
 // The innermost element of `main` matching `sel` that contains every given text.
 const innermost = (p, sel, ...texts) => texts.reduce((l, t) => l.filter({ hasText: t }), p.locator(`main ${sel}`)).last();
-def("access", "alice", "access-capability-picker", async (p) => {
-  await openNew(p, "planner"); await step(p, "Capabilities"); await D(p).getByRole("button", { name: "Add capability" }).click(); await sleep(800);
-  await topDialog(p).getByText("AgentHive access", { exact: true }).first().scrollIntoViewIfNeeded(); await sleep(300);
-  await shoot(p, img("access-capability-picker"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
-});
 def("access", "alice", "access-capability-settings", async (p) => {
   await openNew(p, "planner"); await step(p, "Capabilities"); await addCapability(p, "AgentHive access");
   await D(p).getByText("Max concurrent children").first().evaluate((e) => e.scrollIntoView({ block: "center" })); await sleep(300);

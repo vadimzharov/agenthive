@@ -31,6 +31,9 @@ Ingresses, NetworkPolicies, and more within the sandbox namespace.
 The `agenthive-sandbox` ClusterRole excludes `bind` and `escalate` on
 ClusterRoles, so the agent can't escalate its own privileges.
 
+A problem with something the agent deployed here, such as a crashing pod, doesn't
+change the agent's own status.
+
 ## Prerequisites
 
 - **Agent type**: all types

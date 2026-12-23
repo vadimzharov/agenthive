@@ -1056,7 +1056,7 @@ paths needed by these workloads are mounted storage, including `/tmp`
 (provided by an `emptyDir` volume). The browser sidecar and registry already
 use a read-only root filesystem regardless of this option. Code-server and
 BuildKit are not changed by the option. The setting is off by default; see
-[Create and edit an agent](../use/create-edit-agent.md#read-only-root-filesystem).
+[All agent options](agent-options.md#read-only-root-filesystem).
 
 **Why:**
 

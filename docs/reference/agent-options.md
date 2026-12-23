@@ -1,63 +1,17 @@
-# Create and edit an agent
+# All agent options
 
-To create an agent, open **Agents**, click **New instance**, and choose which
-agent to run, which repositories it works on, and which tools and credentials
-it gets. Most settings have a sensible default: the only thing you must fill in
-is a name, and for a task, its instructions.
+Every setting in the dialog that creates and edits an agent, in the order you
+see it. Use this page to look something up. To create an agent step by step, see
+[Create an agent](../use/create-agent.md). For what you can change later, see
+[Edit an agent](../use/edit-agent.md).
 
-This page follows the dialog step by step and explains every option, so you
-can read the part you need and skip the rest. [Edit mode](#edit-mode) covers
-changing an agent later.
-
-**First time?** [Your first agent](../get-started/first-agent.md) is a shorter
-walkthrough with one complete example.
-
-## Before you start
-
-If the agent will work on your code, add the repository and an SSH key for it
-first. [Before you create an agent](index.md#before-you-create-an-agent) shows
-what to set up, once, for all your agents.
-
-There are two shortcuts that skip most of the dialog:
-
-- **From template**: start from a saved setup and fill in only what it leaves
-  open. See [Create an agent from a template](templates.md#create-an-agent-from-a-template).
-- **From backup file**: bring back an agent from a backup. See
-  [Create from a backup file](#create-from-a-backup-file).
-
-## The create dialog
-
-![New instance — Agent step](../images/new-instance.png)
-
-**New instance** on the Agents page opens a six-step dialog (seven when
-[Agent egress](../admin/network.md#agent-egress-presets) is **Restricted**). The header
-shows the dialog title, the agent name field, and type and mode pills. The
-tabs across the top move between the steps. A dot on a tab marks a blocking
-error (red), a warning (amber) or, in edit mode, a pending change (blue).
-The footer has a status line and **Cancel**, **Back**, **Next** and
-**Create**. **Create** works from every step: with the defaults, every step
-after Agent is optional. The [Hive preview](#hive-preview) on the right
-shows the agent as you build it.
-
-| Step | What you set |
-|---|---|
-| [1. Agent](#step-1-agent) | Name, agent type, mode, LLM gateway, a saved config to start from, and under **Advanced**: tags, runtime class, read-only root filesystem, node scheduling, agent image, storage, resources, volume retention, hostname, and opencode.json. |
-| [2. Repositories](#step-2-repositories) | Repositories to clone, their branch and where they go. |
-| [3. Capabilities](#step-3-capabilities) | The toolbox and capabilities such as Browser, Docker build and Container registry. |
-| [4. Skills](#step-4-skills) | Built-in skills that come with capabilities, plus custom skills you add. |
-| [5. Credentials](#step-5-credentials) | SSH deploy keys, environment credentials, plain environment variables and files. |
-| [Network](#network-step) | Only when Agent egress is **Restricted**: the egress presets this agent uses, and the build egress with Docker build. |
-| [6. Review](#step-6-review) | A summary, the Pod Security level, and in edit mode the pending changes. |
-
-In a multi-user install, an admin may have locked some fields for
-non-admin users; see
+Some settings may be locked for non-admin users; see
 [Field gating](../admin/users-and-access.md#field-gating-for-non-admin-users).
 
-## Step 1: Agent
+## Agent
 
-The Agent step has the agent type and mode tiles, the LLM gateway
-selector, **Start from a saved config**, and a collapsed **Advanced**
-section. Its footer reads "Ready: every remaining step is optional."
+The name, agent type, mode, LLM gateway and saved config are always visible. The
+rest is under **Advanced**.
 
 ![Advanced expanded: Runtime class, Agent image, Storage](../images/new-instance-advanced.png)
 
@@ -71,27 +25,7 @@ Each agent gets its own Kubernetes namespace, `hive-<id>`, where the ID is
 a random 12-character string chosen by AgentHive. The agent's name is never
 used as a Kubernetes object name.
 
-### Tags {#tags}
-
-In **Advanced**, use **Tags** to group agents for filtering in the Agents
-table and Hive view. Enter plain tags such as `experimental` or key/value
-tags such as `team:payments`. Separate tags with commas or new lines. Tags
-are saved in lowercase. Each key and value can contain 1–63 lowercase
-letters, digits, `.`, `_` or `-`, and must start and end with a letter or
-digit. An agent can have at most 20 tags, and only one tag per key; for
-example, `team:payments` and `team:search` cannot both be on the same agent.
-Repeated copies of the same tag are collapsed.
-
-The keys `type`, `mode`, `owner`, `cap`, `parent` and `toolbox` are reserved
-for AgentHive's system tags. A reserved key produces `tag key "<key>" is
-reserved`; invalid syntax produces an error explaining the allowed format,
-and too many tags produces `tags must contain at most 20 entries`.
-
-Saving a change to tags alone updates the agent's metadata. It does not
-restart the agent or create a new Helm revision. See [how tags appear and
-filter agents](agents.md#tags-and-filters).
-
-### Agent type
+### Agent type {#agent-type}
 
 The picker shows tiles for the built-in agent definitions (opencode, Claude
 Code, Codex CLI, pi). Each tile displays its icon, display name, summary
@@ -133,19 +67,19 @@ disabled. If the definition was deleted, the raw agent type name is shown.
 The built-in definitions above describe their own interface and saved config
 format. For custom definitions, those behaviors come from the definition's
 commands, paths and `saveConfig` settings; see the
-[AgentDefinition field reference](../reference/agent-definition.md).
+[AgentDefinition field reference](agent-definition.md).
 
 ### Mode {#mode}
 
 - **Persistent**: a Kubernetes StatefulSet that runs until you stop or delete it, with
   persistent config, data and workspace volumes. You work with it in its
-  terminal, and can queue [tasks](tasks.md#tasks-on-persistent-agents) on
+  terminal, and can queue [tasks](../use/tasks.md#tasks-on-persistent-agents) on
   it.
 - **Task**: a one-shot Kubernetes Job that runs your **Task instructions** to
   completion, for example `Run the test suite and summarize failures.` It
   runs non-interactively, gets no public hostnames, and can't be edited
   after creation, only re-run. See
-  [How a task agent differs](tasks.md#how-a-task-agent-differs).
+  [How a task agent differs](../use/tasks.md#how-a-task-agent-differs).
 
 Which capabilities are available can depend on the mode, the toolbox, your
 role, cluster features and fleet settings.
@@ -180,10 +114,21 @@ the choice is set at creation and can't be changed later here. The box is
 hidden when **LLM gateway** is **None**. If you set a `model` in
 `opencode.json`, that value takes precedence.
 
-### Restore from saved config
+#### Gateway credential names {#llm-gateway-credential-names}
+
+With the built-in gateway wiring, attach an environment credential named
+`LLM_API_KEY` for **opencode**, **Codex CLI** and **pi**, or `ANTHROPIC_API_KEY`
+for **Claude Code**. The value is whatever that gateway expects (often a
+virtual key), not necessarily a provider API key. Codex's generated system
+config references `LLM_API_KEY`; its user config can override the system
+defaults. For Codex with an OpenAI key directly, use `CODEX_API_KEY`
+instead. Custom opencode providers and other auth schemes may need their
+own configuration, which these gateway fields don't provide.
+
+### Start from a saved config {#restore-from-saved-config}
 
 **Start from a saved config** starts the new agent from a compatible
-[saved config](credentials.md#saved-configs), as declared by the selected
+[saved config](../use/credentials.md#saved-configs), as declared by the selected
 agent definition. Admins see the owner beside configs that belong to other
 users. The snapshot is copied once, into the new agent's config volume; it
 doesn't stay linked to the saved config. Task re-runs reuse that volume
@@ -219,6 +164,26 @@ opencode details:
   current state; it doesn't update an existing snapshot).
 - Workspace-level `.opencode` directories aren't part of saved configs.
 
+### Tags {#tags}
+
+In **Advanced**, use **Tags** to group agents for filtering in the Agents
+table and Hive view. Enter plain tags such as `experimental` or key/value
+tags such as `team:payments`. Separate tags with commas or new lines. Tags
+are saved in lowercase. Each key and value can contain 1–63 lowercase
+letters, digits, `.`, `_` or `-`, and must start and end with a letter or
+digit. An agent can have at most 20 tags, and only one tag per key; for
+example, `team:payments` and `team:search` cannot both be on the same agent.
+Repeated copies of the same tag are collapsed.
+
+The keys `type`, `mode`, `owner`, `cap`, `parent` and `toolbox` are reserved
+for AgentHive's system tags. A reserved key produces `tag key "<key>" is
+reserved`; invalid syntax produces an error explaining the allowed format,
+and too many tags produces `tags must contain at most 20 entries`.
+
+Saving a change to tags alone updates the agent's metadata. It does not
+restart the agent or create a new Helm revision. See [how tags appear and
+filter agents](../use/agents.md#tags-and-filters).
+
 ### Runtime class {#runtime-class}
 
 Optional, under **Advanced**. A runtime class picks the container runtime
@@ -244,8 +209,8 @@ and offers exactly those in the dropdown. If none are configured, the
 dropdown shows only the cluster default, and there's nothing else to
 pick.
 
-You can change the runtime class after creation; the agent shows
-**Restart pending**, and the change applies when it restarts. An edit
+You can change the runtime class after creation. A running agent then shows
+**Restart pending**, and the change applies when you restart it. An edit
 can't clear an existing class back to the cluster default. Non-admin users
 may be limited to a list an admin allows; see
 [field gating](../admin/users-and-access.md#field-gating-for-non-admin-users).
@@ -308,7 +273,7 @@ You can change the image after creation. Non-admin users may have to use
 the default; see
 [field gating](../admin/users-and-access.md#field-gating-for-non-admin-users).
 The toolbox image isn't set here but on the
-[Toolbox](#agent-tools-toolbox) row of the Capabilities step.
+[Toolbox](../use/capabilities/toolbox.md) row of the Capabilities step.
 
 ### Storage {#storage}
 
@@ -332,7 +297,7 @@ quota, and is deleted when the task ends. You lose the Workspace tab after
 the task finishes, can't use volume retention, and a re-run clones fresh.
 Webhook-triggered tasks use a temporary workspace by default unless the
 target template chooses **Keep workspace**. See
-[Storage](../reference/storage.md#temporary-workspace-for-tasks) for details.
+[Storage](storage.md#temporary-workspace-for-tasks) for details.
 
 When **Temporary workspace** is chosen, the workspace size field uses the
 **Temporary workspace** fleet default (set in **Settings → Storage → Default volume
@@ -345,7 +310,7 @@ grow but can't shrink. The code-server IDE volume size is set in
 Growing needs a StorageClass (the kind of disk the cluster provides) that
 allows volume expansion; AgentHive checks this before
 saving. See
-[Storage](../reference/storage.md)
+[Storage](storage.md)
 for the full volume inventory.
 
 **Resize volumes:** in **Edit → Agent → Advanced → Storage**, increase one
@@ -364,7 +329,7 @@ Under **Advanced → Resources**, set a CPU request, memory request, CPU limit
 and memory limit for the agent's main container. A request tells Kubernetes what amount
 to plan for when choosing a node for the agent. The memory limit caps how much
 memory the agent can use; exceeding it can cause the container to be stopped.
-All [terminal tabs](agent-page.md#terminal-tabs) on the agent page run in
+All [terminal tabs](../use/agent-page.md#terminal-tabs) on the agent page run in
 this container and share the limit.
 
 Leave a field empty to follow the fleet default and then the definition's
@@ -412,55 +377,34 @@ for recovering and deleting them.
 
 ![Generate default hostname ticked in the Exposure part of Advanced](../images/create-hostname.png)
 
-A persistent agent's main UI can have its own public hostname: opencode's
-web UI, or a terminal agent's terminal (Claude Code, Codex or pi). opencode's web UI hostname is
-under **Advanced → Exposure**; for terminal agents it's the TTY
-option in the Terminal capability's **Configure**. Browser, code-server and opencode's
-optional terminal set theirs in the capability's **Configure** on the
-Capabilities step: tick its option (e.g. **Web UI** on the Browser), then
-type a **Host** or leave it empty for the default.
+A hostname gives one part of a persistent agent its own web address. You don't
+need one to use the agent in AgentHive. By default a new agent has none, and task
+agents never get one.
 
-For each of them you can:
+- **opencode's web UI**: under **Advanced → Exposure**.
+- **The terminal, browser, code-server and web share**: in the capability's
+  **Configure**.
 
-1. type a **custom hostname**;
-2. tick **Generate default hostname** for `hive-<id>-<suffix>.<domain>`,
-   with the domain from **Settings → Hostnames and routing → Domain**: `hive-<id>-ui` for opencode's
-   web UI, `hive-<id>-tty` for a terminal, `hive-<id>-browser` and
-   `hive-<id>-code`. The dialog shows `<id>` in place of the ID, which is
-   assigned when you click **Create**;
-3. leave it empty, for **no hostname**. The dashboard's embedded terminal,
-   Bash and Browser tabs still work; opencode's web UI itself isn't
-   embedded.
+If an admin turned on **Give new agents a public hostname by default**, a field
+you don't touch gets the generated address. After you type one, **Use default**
+goes back to it.
 
-By default a new agent gets **no** public hostname. If an admin turned on
-**Give new agents a public hostname by default** in Settings, an untouched
-field gets the default instead, and **Use default** goes back to it after
-you type. Without a domain in Settings, there's no default. Task agents
-never get a hostname.
+[External URLs](../use/external-urls.md) explains the choices, the generated names, and
+what happens when two agents want the same hostname.
 
-**Hostname conflicts:** if a hostname you type collides with an existing
-Ingress or HTTPRoute on the cluster (including one from another AgentHive
-agent), the dialog shows an amber warning listing the conflict. It doesn't
-block you ("Save anyway" or "Create anyway"), but traffic to that hostname
-may reach the wrong agent. The same check catches two parts of one agent
-with the same hostname. After deployment, conflicting agents show
-**Degraded** with the conflict on the Status tab.
-
-[External URLs](external-urls.md) explains the hostname model in full.
-
-### Passwords
+### Passwords {#passwords}
 
 The server password protects opencode's web UI and its optional terminal;
 for terminal agents it protects their terminal. If you leave it
 blank, AgentHive generates one. Browser and code-server have their own
 passwords. These passwords are separate from your
-[credentials](credentials.md), and can be changed after creation.
+[credentials](../use/credentials.md), and can be changed after creation.
 
 The Agents table's **Copy … password** buttons fetch them on demand for
 anything with a public URL; the dashboard's embedded tabs need no
 password. Passwords are a convenience, not internet-grade authentication:
 put a real authenticating proxy in front of anything on a public URL. See
-[External URLs](external-urls.md#sign-in-to-an-external-url) and the
+[External URLs](../use/external-urls.md#sign-in-to-an-external-url) and the
 [security model](../concepts/security-model.md).
 
 ### opencode.json (opencode only) {#opencode-json}
@@ -479,17 +423,15 @@ If you create a file that OpenCode cannot use, for example a model
 `limit` without `output`, the agent may fail to start and its log names
 the bad key.
 
-## Step 2: Repositories {#step-2-repositories}
+## Repositories {#repositories}
 
 ![Add repositories picker](../images/new-instance-repo-picker.png)
 
 Add the git repositories to clone when the agent is created. **Add
-repositories** opens a picker with your saved
-[repositories](credentials.md#repositories), with search and
+repository** opens a picker with your saved
+[repositories](../use/credentials.md#repositories), with search and
 All/Mine/Shared chips, and **Add by SSH URL** for a repository used by this
 agent only (it isn't saved to the Repositories page).
-
-![One repository added](../images/new-instance-repositories.png)
 
 - Only **SSH URLs** are accepted (`git@host:org/repo.git` or
   `ssh://[user@]host[:port]/path`). HTTPS, HTTP, `git://` and `file://` are
@@ -502,149 +444,18 @@ agent only (it isn't saved to the Repositories page).
   made safe as a path.
 - The agent needs an SSH deploy key with read access to the repository
   (write access if it should push). An amber callout reminds you, with a
-  "Pick one in Credentials →" link to [Step 5](#step-5-credentials).
+  "Pick one in Credentials →" link to [Credentials](#credentials).
 
 Repositories **can't be added after creation**: the clone runs once, when
 the agent is installed.
 
-## Step 3: Capabilities {#step-3-capabilities}
+## Capabilities {#capabilities}
 
-![Add a capability picker](../images/new-instance-capability-picker.png)
+Each capability has its own page with its settings, requirements and security
+notes. See [Capabilities](../use/capabilities/index.md) for the list and for how to add
+and configure them.
 
-**Add a capability** opens a picker with search, category chips (All /
-Build & ship / Dev tools / Kubernetes / Orchestration), and rows with Core/Extension and
-Builtin chips and an **Add** button.
-
-![Added · 3 capabilities](../images/new-instance-capabilities.png)
-
-Each added capability has **View**, **Configure** and **Remove** buttons,
-image information, and chips such as **NEEDS TOOLBOX** and **+ SKILL**. The
-toolbox is on by default. opencode's optional Terminal is pre-added for
-persistent agents; definitions with a built-in terminal (Claude Code, Codex
-and pi) show a "built in" chip and can't be removed, and its **Configure** sets
-the terminal's external URL. Newly added capabilities initialize their
-settings from their definition. For example, code-server's IDE URL starts
-selected when Settings has a default domain; you can clear it before saving.
-Its **IDE volume size** setting is empty by default (5 Gi for a new agent; an
-existing volume keeps its size) and can be set larger in **Configure**. AgentHive checks that an edit will not shrink the existing volume
-and that its storage class allows expansion before saving.
-Existing capabilities keep their saved values when you edit an agent or
-customize a template.
-On a persistent agent you can add, configure and remove capabilities later
-with **Edit**.
-
-| Capability | Modes | Requires toolbox | Can edit later? |
-|---|---|---|---|
-| **Toolbox** | persistent, task | — | Yes |
-| **Terminal** | opencode: persistent; Claude/Codex: built in, persistent only | No | opencode: yes; Claude/Codex: built in |
-| **Browser** | persistent, task | Yes | Yes |
-| **Browser (headless)** | persistent, task | Yes | Yes |
-| **code-server IDE** | persistent only | No | Yes |
-| **Web share** | persistent only | No | Yes |
-| **Docker build (BuildKit)** | persistent, task | Yes | Yes |
-| **Container registry** | persistent, task | Yes | Yes |
-| **Kubernetes sandbox** | persistent, task | Yes | Yes |
-| **Kubernetes awareness** | persistent, task | No | Yes |
-| **AgentHive access** | persistent, task | Yes | Yes |
-
-See the [Capabilities](capabilities/index.md) section for what each one does, how
-to configure it, its prerequisites, and security implications.
-
-![The capability picker with AgentHive access under Orchestration](../images/access-capability-picker.png)
-
-![AgentHive access added, with its Max concurrent children setting](../images/access-capability-settings.png)
-
-The Hive preview shows a hex for each capability (TOOLS, WEB, REG, …) and
-the Pod Security level the agent's namespace will get. Each capability hex
-uses its Hive label from Settings; Web share uses **SHARE** by default.
-
-### Agent tools (toolbox) {#agent-tools-toolbox}
-
-![Toolbox removed — capabilities in red, Create disabled](../images/toolbox-off.png)
-
-Every agent runs from the **agent runtime**, the small image that starts
-the pod, its terminal and the agent CLI. The **Toolbox** capability adds
-the agent-tools image on top: `git`, `ssh`, compilers, package managers,
-`kubectl`, `helm`, `buildctl`, `crane` and the rest. It's on by default.
-Its **Configure** picks the toolbox image (from the images an admin set up
-on the [Harness page](../admin/harness-page.md#toolbox)) and how it's
-delivered:
-
-- **Copy**: the toolbox is copied into the agent's pod when it starts.
-  Works on any cluster.
-- **Image volume**: mounts the toolbox image directly as a volume. Needs
-  cluster support for image volumes.
-
-The image picker shows each entry's description and, when declared, its
-**Includes** command list. If an added capability needs a command the chosen
-image does not provide, the capability is disabled with a reason such as
-"Needs buildctl; the Minimal toolbox image does not include them." Choose an
-image that includes the command, or remove that capability.
-
-Remove it for an agent that should only chat and edit files in
-`/workspace`. Without the toolbox, AgentHive rejects repository clones,
-attached SSH credentials, and capabilities that need toolbox binaries:
-those capabilities (Browser, Container registry, …) turn red with "Needs
-the toolbox, which is removed", the Capabilities tab gets a red dot, the
-Hive preview shows red hexes, and **Create** is disabled with "Fix
-Capabilities to create." code-server, Kubernetes awareness and opencode's
-terminal work either way. Removing the toolbox limits the tools; it doesn't
-sandbox the agent. See [The harness](../concepts/harness.md) for the full
-security model.
-
-You can turn the toolbox on or off later with **Edit**. The agent shows
-**Restart pending**, and the change applies when you restart it.
-
-### Terminal behavior {#terminal-behavior}
-
-- **opencode**: the Terminal capability is optional and
-  pre-added for persistent agents, and can be removed. Task agents have no
-  terminal.
-- **Claude Code, Codex CLI and pi**: the terminal is built in as their main UI in
-  persistent mode. Task agents run non-interactively with no terminal,
-  though the page may list a TTY tab while the task runs. The Terminal
-  catalog entry isn't offered for these agent types.
-
-The **Bash** tab is separate from the Terminal capability and works for
-every agent; see [Work with an agent](agent-page.md#bash).
-
-### Browser choice {#browser-choice}
-
-![Capabilities step with the Browser added (Web UI off); Browser (headless) is in the Add capability picker](../images/create-browser-choice.png)
-
-For persistent agents:
-
-The agent controls either browser from code, through the Chrome DevTools
-Protocol (CDP).
-
-- **Browser** runs a full Chromium desktop, shown on the agent page's
-  Browser tab and optionally on its own public hostname (its **Web UI**
-  option).
-- **Browser (headless)** is for the agent only, with no desktop: the Browser tab is
-  hidden and there's no public URL. It comes with a `browser-headless`
-  skill (with `cdpshot.mjs`) for agents that only need to drive a browser
-  from code.
-
-Adding one removes the other. In task mode both are for the agent only; see
-[How a task agent differs](tasks.md#how-a-task-agent-differs).
-
-### Build and sandbox notes {#build-and-sandbox-notes}
-
-Docker build and K8s Sandbox use separate namespaces; their Pod Security
-levels, quotas, and network policies depend on their configuration. Workloads
-you deploy in the K8s Sandbox do not affect the agent's status.
-BuildKit isolation is set fleet-wide as rootless, Kata or privileged (see
-[Docker build isolation](../admin/harness-page.md#buildkit-isolation)); the
-build namespace's security context varies accordingly. K8s Sandbox defaults
-to the `restricted` Pod Security level but can be configured as
-`baseline`. See
-[The harness](../concepts/harness.md) and the
-[security model](../concepts/security-model.md) for the full threat model, including
-namespace isolation, known gaps, and the RBAC impact.
-
-## Step 4: Skills {#step-4-skills}
-
-![Skills step with two skills from the library added](../images/new-instance-skills.png)
+## Skills {#skills}
 
 Skills are instructions the agent reads at startup. There are two kinds:
 
@@ -662,11 +473,9 @@ Skills are instructions the agent reads at startup. There are two kinds:
 Skill instructions can influence what the agent does with the permissions
 it has: review custom skills before attaching them.
 
-## Step 5: Credentials {#step-5-credentials}
+## Credentials {#credentials}
 
-![Credentials step — SSH deploy key and env secrets](../images/new-instance-credentials.png)
-
-Attach [credentials](credentials.md) from your library:
+Attach [credentials](../use/credentials.md) from your library:
 
 | Kind | Purpose | Where |
 |---|---|---|
@@ -684,7 +493,7 @@ agent, credentials already attached to that agent also remain in the pickers,
 so an administrator can remove and re-add one before saving. Other users'
 personal credentials are not offered.
 
-### Environment variables
+### Environment variables {#environment-variables}
 
 ![Two environment variables in the Credentials step](../images/new-instance-env-vars.png)
 
@@ -704,10 +513,10 @@ splits the key from the value; later `=` characters belong to the value.
 Values wrapped in matching single or double quotes have the quotes removed.
 Switching back to Fields parses the text into rows without losing anything.
 
-See the [agent environment reference](../reference/agent-environment.md) for
+See the [agent environment reference](agent-environment.md) for
 the environment variables AgentHive manages, including reserved names.
 
-### Files
+### Files {#files}
 
 ![A file credential attached in the Credentials step](../images/new-instance-files.png)
 
@@ -724,18 +533,7 @@ example, `KUBECONFIG`).
 that file instead of the sandbox service account. Remove `KUBECONFIG` when
 you want those tools to use the sandbox account.
 
-### LLM gateway credential names
-
-With the built-in gateway wiring, attach an environment credential named
-`LLM_API_KEY` for **opencode**, **Codex CLI** and **pi**, or `ANTHROPIC_API_KEY`
-for **Claude Code**. The value is whatever that gateway expects (often a
-virtual key), not necessarily a provider API key. Codex's generated system
-config references `LLM_API_KEY`; its user config can override the system
-defaults. For Codex with an OpenAI key directly, use `CODEX_API_KEY`
-instead. Custom opencode providers and other auth schemes may need their
-own configuration, which these gateway fields don't provide.
-
-## Network step {#network-step}
+## Network {#network}
 
 ![The Network step under Restricted egress: egress presets with rule summaries, the Always allowed box, and Build egress with Internet only preselected](../images/new-instance-network.png)
 
@@ -756,168 +554,16 @@ choose.
   `RUN` steps and base-image downloads in the build namespace may reach,
   starting from the fleet default (normally **Internet only**). Owners can
   change it only if the admin allows it; see
-  [Docker build](capabilities/docker-build.md#build-egress).
+  [Docker build](../use/capabilities/docker-build.md#build-egress).
 - With **AgentHive access**, **Egress presets children may use** limits
   the presets of the agents this one creates; see
-  [AgentHive access](capabilities/agenthive-access.md#egress-presets-for-children).
+  [AgentHive access](../use/capabilities/agenthive-access.md#egress-presets-for-children).
 
 Preset changes on an existing agent apply live: saving a network-only
 change doesn't restart the agent.
 
-## Step 6: Review
-
-![Review step — one row per area](../images/new-instance-review.png)
-
-The last step shows one row per area, with **Edit →** to jump back to it,
-and the Pod Security level the agent's namespace will get and why. In edit
-mode it also lists the **Pending changes**.
-
-### When Create is disabled {#disabled-create-and-save}
-
-**Create** (and **Save** in edit mode) is disabled while any step has a
-blocking (red) error; amber warnings still let you create. The footer names
-the first step to fix, and clicking the step name jumps to it; the button's
-tooltip says the same. An invalid name blocks. A name that's already taken
-is reported under the name when you click **Create**, and blocks until you
-change it. A missing name doesn't disable the button: clicking **Create**
-tells you "Name is required". The name is checked when you leave the field.
-
-**If you've reached your agent quota,** creating another agent fails. When a
-quota applies, the footer shows how many agents you have, as **N / M agents**.
-If you're at the limit, the dialog stays open with everything you filled in and
-shows the error. Delete an agent you no longer need, or ask an admin for a
-higher [quota](../admin/settings.md#agent-quota).
-
-### Hive preview
-
-The **Hive preview** on the right of every step draws the agent the way the
-[Hive view](agents.md#hive-view) will: a central amber hex for the agent
-(name, type, status), surrounded by smaller hexes for each capability and
-custom skill. Hexes use the capability's label (e.g. "TOOLS", "WEB", "REG")
-or the skill's label. Both views use the Capabilities tab's order, followed
-by attached custom skills that have **Show on the Hive view** enabled. The
-first ring has six positions, clockwise from the top right, followed by a
-second ring of twelve. In edit mode, added hexes use their catalog position;
-removed hexes stay in their saved position and show a **−** badge. The **+N**
-hex lists any items beyond the 18 positions. The counts below the hexes still
-include every attached capability and custom skill, including skills hidden
-from the map. Below the hexes are a legend, the Pod Security level the
-namespace will get (e.g. BASELINE), and the number of attached credentials.
-
-## After creating
-
-**Create** checks the request first (name taken, an invalid repository,
-missing credentials, ...) and shows any problem in the dialog. Then the
-dialog closes and the new agent appears right away as **Provisioning**. If
-the agent has repositories, its status message follows the clone: "waiting
-for volumes", "pulling images", then "cloning repositories" with how long
-the clone has been running. A persistent agent moves to **Running** when it's ready; a task
-agent goes through **Running** to **Succeeded** or **Failed**. See
-[Phase badge](agents.md#phase-badge) for every phase.
-
-If creating it fails in the cluster, it stays in the list as **Failed**
-with the reason, and a banner shows the error; AgentHive keeps retrying.
-Its [Status tab](agent-page.md#status) shows which step failed and why. If
-a repository couldn't be cloned, it shows git's own error for that
-repository, with a hint for common causes (an SSH key the host doesn't
-accept, a repository that doesn't exist or isn't readable, a host that
-can't be reached, a missing branch). Use **Edit & retry** there to fix the
-cause, or **Delete**.
-
-Next: [work with the agent](agent-page.md) from its page, or manage it from
-the [Agents table](agents.md#row-actions).
-
-## Create from a backup file
-
-Open **New instance** on the Agents page and switch to **From backup file**.
-Select the backup file and enter the passphrase used when it was made. Only the
-start of the file is read for the preview, which shows the agent name, volumes,
-credentials and capabilities that can be restored.
-
-Choose a new name. For any credential that cannot be attached automatically,
-select an available replacement or **Leave out**. AgentHive also lists
-capabilities that are not available on this install. **Create from backup**
-uploads the complete file and creates the agent with its restored volumes
-before it starts. Keep the page open until the upload finishes. If the upload
-is cut off, ask an administrator to check the [file upload and ingress
-limits](../admin/install.md#file-uploads), then try again.
-
-This flow creates the agent directly from the backup. It does not open the
-full **New instance** settings dialog; you can edit the agent after it is
-created.
-
-## Edit mode
-
-![Edit agent — name locked, Pending changes, Save](../images/edit-review-diff.png)
-
-**Edit** on a persistent agent opens the same dialog, filled in with its
-current configuration. Task agents can't be edited; re-run them or create a
-replacement.
-
-- **Name, agent type, mode, repositories, a restored config and StorageClass**
-  are locked, "set at creation". Storage sizes can grow but not shrink; see
-  [Resize volumes](#storage).
-- Runtime class and volume retention can be changed; a runtime-class
-  change rolls the pod. Capability settings can generally be changed too. Turning code-server on or off updates the pod and may restart it; its data stays on the existing persistent volume.
-- Tabs with changes show a blue dot. The Hive preview shows a **PENDING
-  CHANGES** chip, a **+** on new hexes, and a legend for added and removed.
-  Under Review, **Pending changes** lists what changed (e.g. "Browser
-  Added").
-- You can save from any step.
-
-**Save** keeps the dialog open on **Applying…** and lists the steps as
-AgentHive applies the change; when it's done, the dialog closes. If
-applying fails, the dialog stays open with your changes and the error
-(*Saved, but applying it failed…*): the change is saved, the agent shows
-**Degraded**, and AgentHive keeps retrying, so fix it there and save again.
-**Close, keep applying in background** closes the dialog without waiting.
-
-Many changes only take effect when the pod restarts. A running agent then
-shows **Restart pending**, and you choose when to restart it; see
-[Restart pending](agents.md#restart-pending).
-
-### Missing credentials and skills
-
-![Edit dialog with a missing credential](../images/edit-missing-reference.png)
-
-A credential or custom skill that's attached to an agent can't normally be
-deleted from the UI, but it can disappear if it was deleted outside
-AgentHive. A credential can also become unavailable to you when an admin
-stops sharing it. The running agent keeps working because its pod has its
-own copy.
-
-When an admin edits another user's agent, the owner's personal credentials
-remain available there and aren't marked as no longer shared.
-
-When you open **Edit** on such an agent, each missing item is a red row,
-with **Remove**, where you'd normally see it:
-
-- an environment credential under **Credentials → Environment secrets**:
-  a deleted credential says **Deleted. Remove it to save.**; one no longer
-  shared with you says **No longer shared with you. It stays attached; remove
-  it to detach.** The row shows its ID if its name is unavailable;
-- a file credential under **Credentials → Files** shows the same deleted or
-  no-longer-shared message;
-- a registry credential under **Capabilities → Docker build → Configure**;
-- a custom skill under **Skills**: "This skill no longer exists in the
-  library.";
-- a missing SSH key as a red line under the **SSH deploy key** list: pick
-  another key or none. An SSH key that's only no longer shared with you
-  stays attached, with the same "No longer shared with you" note, and
-  doesn't block saving.
-
-The step's tab gets a red dot and the footer says which step to fix. A
-deleted credential blocks **Save** until you remove it. A credential that's
-only no longer shared stays attached and doesn't block saving; remove it to
-detach it. Missing custom skills and deleted SSH keys still need to be removed or
-replaced before saving. See [Credentials](credentials.md#credentials-in-multi-user-mode).
-
 ## See also
 
-- [Agents and the Hive view](agents.md): phases, restarts and updates
-- [Tasks](tasks.md): task agents and tasks on persistent agents
-- [External URLs](external-urls.md): hostnames, domain settings and passwords
-- [The harness](../concepts/harness.md): what an agent's environment is
-  made of, and its security boundaries
-- [Storage](../reference/storage.md): volume inventory, retention and lifecycle
+- [Storage](storage.md): every volume, and what happens to it
+- [The harness](../concepts/harness.md): what an agent's environment is made of
 - [API reference](../api/index.md): the REST API behind every option

@@ -129,7 +129,7 @@ Those credentials stay in that agent's pickers so they can be re-added before
 saving, but they aren't offered when creating another agent. Other users'
 personal credentials don't appear in the admin's pickers.
 See
-[Missing credentials and skills](create-edit-agent.md#missing-credentials-and-skills).
+[Missing credentials and skills](edit-agent.md#missing-credentials-and-skills).
 
 ![Edit dialog — a credential that's no longer shared with you](../images/alice-edit-unshared-credential.png)
 
@@ -142,7 +142,7 @@ In `auth.mode=none` there's no Owner column and no Share button.
 Your list of git repositories (SSH URL, display name, default branch),
 which the create dialog's **Repositories** step offers. To clone a private
 repository, the agent also needs an SSH deploy key that the git host
-accepts; see [Step 2: Repositories](create-edit-agent.md#step-2-repositories).
+accepts; see [Step 2: Repositories](create-agent.md#step-2-repositories).
 
 The **Used by** column lists the agents that were created with each
 repository (matched by URL). Deleting a repository is always allowed and
@@ -169,7 +169,7 @@ session history.
 
 To use one, choose **Start from a saved config** on the first step of the
 create dialog; it's restored into the new agent once, at creation. See
-[Restore from a saved config](create-edit-agent.md#restore-from-saved-config).
+[Restore from a saved config](../reference/agent-options.md#restore-from-saved-config).
 
 **Access files** opens a terminal on a temporary copy of the saved files,
 so you can inspect or edit them. Then **Save changes**, **Save as** a new

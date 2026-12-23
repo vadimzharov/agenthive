@@ -13,7 +13,7 @@ back to for the result. There are two ways to run one:
 Create one with **New instance** and **Task** as the mode, and write the
 **Task instructions**, for example `Run the test suite and summarize
 failures.` The rest of the dialog works as for a persistent agent; see
-[Create and edit an agent](create-edit-agent.md).
+[Create an agent](create-agent.md).
 
 Task agents receive the environment variables configured for the agent,
 including custom variables and attached environment credentials.

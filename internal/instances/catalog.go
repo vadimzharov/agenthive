@@ -156,7 +156,7 @@ func AllCatalogCapabilities() []CatalogCapability {
 			hiveLabel:   defaultToolboxLabel,
 			summary:     "The full agent-tools toolbox (binaries, compilers, utilities) copied or mounted into the agent container",
 			description: toolboxDescription,
-			docs:        "/docs/use/create-edit-agent/#agent-tools-toolbox",
+			docs:        "/docs/use/capabilities/toolbox/",
 		},
 		{
 			cap:         opencodeTerminalCapability{},
@@ -167,7 +167,7 @@ func AllCatalogCapabilities() []CatalogCapability {
 			hiveLabel:   defaultTerminalLabel,
 			summary:     "A ttyd+tmux terminal for interactive access to the agent's shell",
 			description: terminalDescription,
-			docs:        "/docs/use/create-edit-agent/#terminal-behavior",
+			docs:        "/docs/use/capabilities/terminal/",
 		},
 		{
 			cap:         browserCapability{},
@@ -178,7 +178,7 @@ func AllCatalogCapabilities() []CatalogCapability {
 			hiveLabel:   defaultBrowserLabel,
 			summary:     "A Chromium browser the agent drives over CDP for web debugging and screenshots",
 			description: browserDescription,
-			docs:        "/docs/use/create-edit-agent/#browser-choice",
+			docs:        "/docs/use/capabilities/browser/",
 		},
 		{
 			cap:         browserHeadlessCapability{},
@@ -189,7 +189,7 @@ func AllCatalogCapabilities() []CatalogCapability {
 			hiveLabel:   defaultBrowserLabel + "-H",
 			summary:     "A headless Chromium browser the agent drives over CDP (CDP only, no noVNC web UI)",
 			description: browserDescription,
-			docs:        "/docs/use/create-edit-agent/#browser-choice",
+			docs:        "/docs/use/capabilities/browser-headless/",
 		},
 		{
 			cap:         buildkitCapability{},
@@ -200,7 +200,7 @@ func AllCatalogCapabilities() []CatalogCapability {
 			hiveLabel:   defaultBuildkitLabel,
 			summary:     "A buildkitd daemon for building and pushing container images",
 			description: buildkitDescription,
-			docs:        "/docs/use/create-edit-agent/#build-and-sandbox-notes",
+			docs:        "/docs/use/capabilities/docker-build/",
 		},
 		{
 			cap:         k8sSandboxCapability{},
@@ -211,7 +211,7 @@ func AllCatalogCapabilities() []CatalogCapability {
 			hiveLabel:   defaultK8sSandboxLabel,
 			summary:     "A separate namespace with admin RBAC for deploying workloads",
 			description: k8sSandboxDescription,
-			docs:        "/docs/use/create-edit-agent/#build-and-sandbox-notes",
+			docs:        "/docs/use/capabilities/k8s-sandbox/",
 		},
 		{
 			cap: agenthiveAccessCapability{}, catalogID: "agenthive-access", tier: "core",

@@ -48,7 +48,7 @@ the script will skip all `Authorization` headers automatically.
 OpenCode saved configs contain provider configuration files only; they do not
 contain OpenCode login/session credentials. The script configures the supported
 AgentHive LLM gateway provider and attaches its key through the credential ID;
-see [OpenCode credentials](../../use/create-edit-agent.md#llm-gateway-credential-names).
+see [OpenCode credentials](../../reference/agent-options.md#llm-gateway-credential-names).
 
 ```sh
 export AH='https://<agenthive-host>'

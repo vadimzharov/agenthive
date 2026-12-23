@@ -217,7 +217,7 @@ clipboard are separate, so text goes through noVNC's clipboard panel:
 The browser also has its own public URL if you gave it one, with its own
 **Copy browser password** button (username `admin`). The **Browser
 (headless)** capability has no desktop, so the tab is hidden. See
-[Browser choice](create-edit-agent.md#browser-choice).
+[Browser choice](capabilities/browser.md).
 
 ## Status
 
@@ -298,7 +298,7 @@ its Network step. Changes apply without a restart.
 The header is the same on every tab. Its buttons do what the matching actions
 in the [Agents table](agents.md#row-actions) do, without leaving the page.
 
-- **Edit** opens the [edit dialog](create-edit-agent.md#edit-mode). You can
+- **Edit** opens the [edit dialog](edit-agent.md#edit-mode). You can
   edit an agent if you own it, if you're an admin, or if sign-in is turned off.
   If a change needs a restart, you're asked to confirm it after you save.
 - **Connections** lists the agent's web addresses, with **Open**, **Copy URL**
@@ -330,7 +330,7 @@ The **More actions** menu shows only what applies to this agent:
 
 **Tags** appear below the header when the agent has any. Click one to filter
 the Agents page by it; change them with **Edit**. See
-[Tags](create-edit-agent.md#tags).
+[Tags](../reference/agent-options.md#tags).
 
 ![The Tags line under the agent page header, with the chips experimental and team:payments](../images/agent-page-tags.png)
 
@@ -379,6 +379,25 @@ only after it runs again.
 The dialog is not available while the agent is backing up, already restoring,
 or in the **Not deployed** phase. For a **Not deployed** agent, use **Start**
 and choose **Fill the volumes from a backup file** instead.
+
+## Create an agent from a backup file {#create-from-a-backup-file}
+
+Open **New instance** on the Agents page and switch to **From backup file**.
+Select the backup file and enter the passphrase used when it was made. Only the
+start of the file is read for the preview, which shows the agent name, volumes,
+credentials and capabilities that can be restored.
+
+Choose a new name. For any credential that cannot be attached automatically,
+select an available replacement or **Leave out**. AgentHive also lists
+capabilities that are not available on this install. **Create from backup**
+uploads the complete file and creates the agent with its restored volumes
+before it starts. Keep the page open until the upload finishes. If the upload
+is cut off, ask an administrator to check the [file upload and ingress
+limits](../admin/install.md#file-uploads), then try again.
+
+This flow creates the agent directly from the backup. It does not open the
+full **New instance** settings dialog; you can edit the agent after it is
+created.
 
 ## AgentHive access
 

@@ -11,6 +11,8 @@ Add **AgentHive access** on the **Capabilities** step. Open **Configure**
 to set the **Max concurrent children** (capped by the fleet's maximum
 children limit).
 
+![AgentHive access added, with its Max concurrent children setting](../../images/access-capability-settings.png)
+
 The **Children can be created** setting lets you allow any setup or restrict
 the agent to selected Agent Templates. In **Only from these templates**, add
 the templates the agent may use. Built-in templates can be added here just

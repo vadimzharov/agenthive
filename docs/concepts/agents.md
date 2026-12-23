@@ -23,8 +23,8 @@ more agent types by creating definitions; see
 The gateway key names above apply to AgentHive's built-in gateway wiring.
 For pi, AgentHive generates `models.json`; its selected gateway model becomes
 the default at creation. Later gateway changes do not update pi's default,
-which you can change with `/model`. See [agent types](../use/create-edit-agent.md#agent-type),
-[LLM gateway](../use/create-edit-agent.md#llm-gateway), and [saved
+which you can change with `/model`. See [agent types](../reference/agent-options.md#agent-type),
+[LLM gateway](../reference/agent-options.md#llm-gateway), and [saved
 configs](../use/credentials.md#saved-configs) for setup details.
 Custom definition behavior, including its command, gateway environment and
 saved config compatibility, comes from its fields; see the
@@ -70,5 +70,5 @@ same type. Claude Code, Codex and pi snapshots include login and session history
 opencode snapshots include config files such as agents, commands, plugins and
 themes, but no login or session history. The snapshot is copied into the new
 agent's config storage and does not remain linked to the snapshot.
-See [Restore from a saved config](../use/create-edit-agent.md#restore-from-saved-config)
+See [Restore from a saved config](../reference/agent-options.md#restore-from-saved-config)
 for the details and limits for each type.

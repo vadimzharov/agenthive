@@ -333,12 +333,12 @@ Don't commit straight to `main` for issue work. Per issue:
      `administration-api.md`, `conventions.md`, `getting-started.md`,
      `scripting-example.md`);
    - a UI page or flow: the page under `docs/use/` or `docs/admin/` that
-     covers it (`create-edit-agent.md`, `agents.md`, `agent-page.md`,
+     covers it (`create-agent.md`, `edit-agent.md`, `agents.md`, `agent-page.md`,
      `tasks.md`, `credentials.md`, `harness-page.md`, `settings.md`,
      `users-and-access.md`),
      screenshots in `docs/images/`;
    - a capability, the harness, storage or external URLs:
-     `docs/use/create-edit-agent.md`, `docs/concepts/harness.md`, `docs/reference/storage.md`,
+     `docs/use/create-agent.md`, `docs/reference/agent-options.md`, `docs/concepts/harness.md`, `docs/reference/storage.md`,
      `docs/use/external-urls.md`, `docs/concepts/agent-lifecycle.md`;
    - a chart value or install/upgrade step: `docs/admin/install.md`,
      `docs/admin/sign-in.md`, `docs/admin/network.md`,

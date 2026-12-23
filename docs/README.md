@@ -41,7 +41,9 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Images](admin/images.md) | Build custom images, manage recipes and builds, and add toolbox images to the catalog. |
 | [Create your own agent](admin/create-your-own-agent.md) | Define, validate and use a custom coding agent. |
 | [Settings](admin/settings.md) | The fleet-wide Settings page. |
-| [Create and edit an agent](use/create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |
+| [Create an agent](use/create-agent.md) | Step-by-step guide to the create dialog, and what to do when creating fails. |
+| [Edit an agent](use/edit-agent.md) | What you can change later, when it applies, and missing credentials. |
+| [All agent options](reference/agent-options.md) | Every setting in the create and edit dialog. |
 | [API reference](api/index.md) | Interactive route reference; API client guides are under `api/guides/`. |
 | [Webhook definitions](api/guides/webhooks.md) | Manage webhook definitions, write-only secrets, filters, variables, and dry-run tests through the API. |
 | [Security model](concepts/security-model.md) | What keeps an agent contained and what it can still do, in plain language. |

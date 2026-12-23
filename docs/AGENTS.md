@@ -18,7 +18,7 @@ The site's navigation (`nav` in `mkdocs.yml`) and the folders match.
 |---|---|---|
 | `index.md` (Home) | someone deciding whether to use AgentHive | what it is, what it's for, why it's safe |
 | `get-started/` (Get started) | someone trying AgentHive for the first time | one path from install to a first agent and a first task; every command run for real; link to `use/` and `admin/` instead of repeating them |
-| `use/` (Use AgentHive) | a user in the web UI | plain-language task pages: create and edit an agent, agents and the Hive view, the agent page, tasks, credentials, external URLs |
+| `use/` (Use AgentHive) | a user in the web UI | plain-language task pages: create an agent, edit an agent, agents and the Hive view, the agent page, tasks, credentials, external URLs |
 | `examples/` (Examples) | someone who wants a complete setup to copy, or is still deciding | end-to-end examples with the prompts to use; run an example for real before you add it; link to `use/` for how each feature works |
 | `admin/` (Administration and installation) | whoever installs and runs AgentHive | install, sign-in, network isolation, upgrade, users and access, the Harness page, Settings |
 | `concepts/` | anyone who wants to understand how it works | security model, the harness, agent lifecycle |
@@ -36,8 +36,8 @@ API users. Write for them first.
 - **Internals** (Kubernetes Secret names, Pod Security Admission levels,
   RBAC, labels) go in `reference/`. A `use/` page can link there.
 - **One fact, one place.** Link instead of repeating. The create-dialog
-  steps live only in `use/create-edit-agent.md`; other pages link to the
-  step they need.
+  steps live only in `use/create-agent.md`, and the details of each setting
+  only in `reference/agent-options.md`; other pages link to them.
 
 If you can't tell where something belongs, ask the maintainer instead of
 guessing, and say which pages you considered.

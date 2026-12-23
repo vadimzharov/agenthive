@@ -13,7 +13,7 @@ See [the harness](../../concepts/harness.md) for the model behind it.
 
 ## Adding a capability
 
-On the **Capabilities** step of the create or edit dialog, click **Add a
+On the **Capabilities** step of the create or edit dialog, click **Add
 capability** to open the picker. Search by name or filter by category.
 Each row shows its tier (Core or Extension), source (Built-in), and an
 **Add** button. After adding, open **Configure** on the capability's row
@@ -25,6 +25,12 @@ dialog won't let you create or save. Some capabilities also require
 specific environment credential keys. The capability's row names the keys
 it needs; without them the row turns red and the dialog shows which keys
 are missing.
+
+![The capability picker, with search and categories](../../images/new-instance-capability-picker.png)
+
+On a persistent agent you can add, configure and remove capabilities later with
+**Edit**. Capabilities the agent already has keep their saved settings when you
+edit the agent or customize a template.
 
 ## Built-in capabilities
 
@@ -59,8 +65,8 @@ how to change them.
 
 ## See also
 
-- [Create and edit an agent](../create-edit-agent.md#step-3-capabilities): the
-  Capabilities step of the create and edit dialog
+- [Create an agent](../create-agent.md#step-3-capabilities): which capabilities
+  to pick for a new agent
 - [The harness](../../concepts/harness.md): how each agent's environment is
   assembled from a minimal base with capabilities added on demand
 - [The Harness page](../../admin/harness-page.md): managing the capability

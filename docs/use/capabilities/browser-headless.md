@@ -6,7 +6,9 @@ Protocol (CDP) on `localhost:9222`. There is no noVNC desktop, no
 **Browser** tab, and no external URL.
 
 This is for agents that only need to drive a browser from code — for
-example, taking screenshots, running browser tests, or scraping web pages.
+example, taking screenshots, running browser tests, or scraping web pages. It
+comes with a `browser-headless` skill and a helper script, `cdpshot.mjs`, that
+show the agent how.
 
 ## How to enable and configure
 

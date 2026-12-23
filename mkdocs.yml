@@ -26,7 +26,8 @@ nav:
       - Overview: use/index.md
       - Set up and create:
           - Credentials, repositories and saved configs: use/credentials.md
-          - Create and edit an agent: use/create-edit-agent.md
+          - Create an agent: use/create-agent.md
+          - Edit an agent: use/edit-agent.md
           - Templates: use/templates.md
       - Work with agents:
           - Agents and the Hive view: use/agents.md
@@ -75,6 +76,7 @@ nav:
       - Agent lifecycle: concepts/agent-lifecycle.md
       - Design: concepts/design.md
   - Reference:
+      - All agent options: reference/agent-options.md
       - Security reference: reference/security.md
       - Storage: reference/storage.md
       - AgentDefinition: reference/agent-definition.md

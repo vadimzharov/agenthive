@@ -84,7 +84,7 @@ everyone; sharing a credential lets others use its value in their agents.
 Click **New instance** on the **Agents** page. The dialog walks you through
 the agent type and mode, repositories, capabilities, skills and
 credentials, and shows a review before it creates anything.
-[Create and edit an agent](create-edit-agent.md) explains every option.
+[Create an agent](create-agent.md) goes through it step by step.
 
 Choose the mode first:
 

@@ -14,6 +14,9 @@ terminal's external URL.
 **opencode**: the Terminal capability is pre-added for persistent agents.
 You can remove it if you only want the web UI. Task agents have no terminal.
 
+Task agents of every type run without a terminal, though their page may show a
+**TTY** tab while the task runs.
+
 **Claude Code, Codex, pi**: the terminal is built in and can't be removed.
 Open **Configure** on the Terminal row to set an external URL (hostname
 and password).
@@ -38,6 +41,6 @@ page doesn't require a password.
 
 ## See also
 
-- [Create and edit an agent](../create-edit-agent.md#terminal-behavior):
-  terminal behavior per agent type
+- [Work with an agent](../agent-page.md#tty): using the terminal, and the
+  separate **Bash** tab that every agent has
 - [External URLs](../external-urls.md): setting up the terminal's hostname

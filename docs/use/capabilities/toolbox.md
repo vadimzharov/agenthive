@@ -23,8 +23,16 @@ binaries.
 ## How to enable and configure
 
 The Toolbox row appears by default on the **Capabilities** step. To remove
-it, click **Remove** on the Toolbox row. To add it back, use **Add a
-capability** and select **Toolbox**.
+it, click **Remove** on the Toolbox row. To add it back, use **Add
+capability** and select **Toolbox**. On an existing agent, the change applies
+when you restart it.
+
+Without the Toolbox, capabilities that need it turn red with "Needs the toolbox,
+which is removed", and you can't create the agent until you remove them or add
+the Toolbox back. code-server, Kubernetes awareness and opencode's terminal work
+either way.
+
+![Toolbox removed: capabilities in red, Create disabled](../../images/toolbox-off.png)
 
 **Configure** on the Toolbox row lets you pick:
 
