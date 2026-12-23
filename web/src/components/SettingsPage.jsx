@@ -20,7 +20,7 @@ import { BackupRestoreTile } from "./BackupRestore";
 // page -- AgentImagesTile is the first; a future one (e.g. quotas,
 // notifications) is just another tile added to the list, not a rework of
 // this page.
-export function SettingsPage({ authMode }) {
+export function SettingsPage({ authMode, group = "defaults", onGroupChange }) {
   return (
     <div>
       <PageHeader title="Settings" subtitle={<>Fleet-wide configuration, grouped by concern. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></>} />
