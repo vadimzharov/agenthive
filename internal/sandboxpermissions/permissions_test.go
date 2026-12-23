@@ -49,8 +49,10 @@ func TestValidateRulesAndDiscoveryWarning(t *testing.T) {
 	if _, err = Validate(valid, d); err == nil {
 		t.Fatal("expected invalid rule")
 	}
-	if _, err = Validate(Set{Name: "safe", Description: "safe", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"*"}, Resources: []string{"*"}, Verbs: []string{"*"}}}}, nil); err != nil {
-		t.Fatal(err)
+	for _, rule := range []rbacv1.PolicyRule{{APIGroups: []string{"*"}, Resources: []string{"pods"}, Verbs: []string{"get"}}, {APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}}, {APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"roles"}, Verbs: []string{"get"}}, {APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"escalate"}}} {
+		if _, err := Validate(Set{Name: "safe", Description: "safe", Rules: []rbacv1.PolicyRule{rule}}, nil); err == nil {
+			t.Errorf("accepted unsafe rule: %#v", rule)
+		}
 	}
 }
 
@@ -59,5 +61,13 @@ func TestStoreEmptyCollection(t *testing.T) {
 	got, err := (Store{Client: client, Namespace: "agenthive"}).List(context.Background())
 	if err != nil || len(got) != 0 {
 		t.Fatalf("got=%v err=%v", got, err)
+	}
+}
+
+func TestStoreRejectsDuplicateNames(t *testing.T) {
+	s := Store{Client: kfake.NewSimpleClientset(), Namespace: "agenthive"}
+	set := Set{Name: "x"}
+	if err := s.Put(context.Background(), []Set{set, set}); err == nil {
+		t.Fatal("accepted duplicate names")
 	}
 }

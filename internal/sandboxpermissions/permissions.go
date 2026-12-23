@@ -12,10 +12,12 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/util/retry"
 )
 
 const ConfigMapName = "agenthive-sandbox-permission-sets"
@@ -70,8 +72,26 @@ func Validate(s Set, d discovery.DiscoveryInterface) ([]string, error) {
 		if len(r.APIGroups) == 0 || len(r.Resources) == 0 || len(r.Verbs) == 0 {
 			return nil, fmt.Errorf("rule %d requires apiGroups, resources, and verbs", i+1)
 		}
-		if len(r.NonResourceURLs) > 0 || len(r.ResourceNames) > 0 && len(r.Resources) == 0 {
+		if len(r.NonResourceURLs) > 0 {
 			return nil, fmt.Errorf("rule %d must contain namespaced resource rules only", i+1)
+		}
+		if contains(r.APIGroups, "*") || contains(r.Resources, "*") || contains(r.Verbs, "*") {
+			return nil, fmt.Errorf("rule %d cannot contain wildcard permissions", i+1)
+		}
+		if contains(r.APIGroups, "rbac.authorization.k8s.io") {
+			return nil, fmt.Errorf("rule %d cannot grant RBAC API access", i+1)
+		}
+		for _, v := range r.Verbs {
+			if v == "escalate" || v == "bind" || v == "impersonate" {
+				return nil, fmt.Errorf("rule %d cannot grant verb %q", i+1, v)
+			}
+		}
+		for _, values := range [][]string{r.APIGroups, r.Resources, r.Verbs} {
+			for _, value := range values {
+				if strings.TrimSpace(value) == "" {
+					return nil, fmt.Errorf("rule %d contains an empty value", i+1)
+				}
+			}
 		}
 		for _, resource := range r.Resources {
 			for _, group := range r.APIGroups {
@@ -103,7 +123,7 @@ type Store struct {
 func (s Store) List(ctx context.Context) ([]Set, error) {
 	cm, err := s.Client.CoreV1().ConfigMaps(s.Namespace).Get(ctx, ConfigMapName, metav1.GetOptions{})
 	if err != nil {
-		if strings.Contains(err.Error(), "not found") {
+		if apierrors.IsNotFound(err) {
 			return []Set{}, nil
 		}
 		return nil, err
@@ -120,6 +140,13 @@ func (s Store) List(ctx context.Context) ([]Set, error) {
 
 // Put replaces the collection using resourceVersion optimistic concurrency.
 func (s Store) Put(ctx context.Context, sets []Set) error {
+	seen := map[string]bool{}
+	for _, set := range sets {
+		if seen[set.Name] {
+			return fmt.Errorf("duplicate permission set name %q", set.Name)
+		}
+		seen[set.Name] = true
+	}
 	data, err := json.Marshal(sets)
 	if err != nil {
 		return err
@@ -127,7 +154,7 @@ func (s Store) Put(ctx context.Context, sets []Set) error {
 	cms := s.Client.CoreV1().ConfigMaps(s.Namespace)
 	cm, err := cms.Get(ctx, ConfigMapName, metav1.GetOptions{})
 	if err != nil {
-		if strings.Contains(err.Error(), "not found") {
+		if apierrors.IsNotFound(err) {
 			_, err = cms.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ConfigMapName, Namespace: s.Namespace}, Data: map[string]string{dataKey: string(data)}}, metav1.CreateOptions{})
 			return err
 		}
@@ -136,4 +163,28 @@ func (s Store) Put(ctx context.Context, sets []Set) error {
 	cm.Data = map[string]string{dataKey: string(data)}
 	_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
 	return err
+}
+
+// Update applies a read-modify-write transaction and retries resourceVersion conflicts.
+func (s Store) Update(ctx context.Context, mutate func([]Set) ([]Set, error)) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		current, err := s.List(ctx)
+		if err != nil {
+			return err
+		}
+		next, err := mutate(current)
+		if err != nil {
+			return err
+		}
+		return s.Put(ctx, next)
+	})
+}
+
+func contains(values []string, value string) bool {
+	for _, item := range values {
+		if item == value {
+			return true
+		}
+	}
+	return false
 }
