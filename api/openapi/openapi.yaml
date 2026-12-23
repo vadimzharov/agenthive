@@ -12219,6 +12219,13 @@ components:
           type: integer
           format: int64
           description: Quota-counted agents; finished task-mode agents and deleting agents are excluded.
+        role:
+          type: string
+          enum: [admin]
+          description: >
+            `admin` when this subject is an admin under the current
+            `auth.mode`; admins are never limited by the agent quota.
+            Omitted for everyone else, and always with `auth.mode: none`.
         agentLimit:
           type: [integer, 'null']
           minimum: 0
