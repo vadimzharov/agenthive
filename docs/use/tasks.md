@@ -34,7 +34,7 @@ restores full opacity.
 
 **Quota.** Task agents count against the owner's per-user agent quota until
 they finish (succeed or fail). If the owner is at the limit, creating a task
-agent is rejected. Admins set the limits in **Settings → Agent quota**.
+agent is rejected. Admins set the limits in **Settings → Users and access**.
 
 ### How a task agent differs
 

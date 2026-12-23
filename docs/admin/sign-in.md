@@ -371,7 +371,7 @@ without one, the chart rejects the configuration.
 To move a user's things to their new identity:
 
 1. Have the user sign in once under the new mode.
-2. In **Settings → Owners**, find their old identity (marked *Can't sign in
+2. In **Settings → Users and access**, find their old identity (marked *Can't sign in
    with the current auth mode*), click **Move to…**, pick their new
    identity, **Preview**, then **Move**.
 3. If the new identity already owns something with the same name, nothing
@@ -389,7 +389,7 @@ the same issuer preserves identity and API keys. See
 To move gradually while keeping local sign-in available, configure OIDC and
 set `auth.local.enabled: true` in the same upgrade. Keep the local users
 Secret and OIDC admin mapping available during the transition. Have each user
-sign in with OIDC, then in **Settings → Owners** move that user's agents and
+sign in with OIDC, then in **Settings → Users and access** move that user's agents and
 other owned resources from `local:<user>` to their OIDC identity. Once all
 users and administrators have moved and can sign in through OIDC, set
 `auth.local.enabled: false` in a later upgrade. Existing local sessions and
@@ -413,6 +413,6 @@ passwords accordingly.
    is left in place; switching modes does not remove it.
 5. Have each user sign in once, then move their resources from the old
    `local:<user>` identity to the new `jwt:<issuer>#<sub>` identity in
-   **Settings → Owners**, as described above.
+   **Settings → Users and access**, as described above.
 6. Have users create new API keys. Keys from local mode are deactivated
    when the auth mode changes.
