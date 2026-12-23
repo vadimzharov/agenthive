@@ -62,17 +62,20 @@ func TestFillExtensionSurfaceDefaultHosts(t *testing.T) {
 	}
 }
 
-func TestFillExtensionSurfaceDefaultHostsSkipsCoreAndUnknown(t *testing.T) {
+func TestFillExtensionSurfaceDefaultHostsCoreAndUnknown(t *testing.T) {
+	// The core browser surface is filled by the core rule (#1193) with its
+	// own suffix, never through an extension entry that happens to share
+	// its ID.
 	spec := StoredSpec{Namespace: "hive-abc", Capabilities: map[string]json.RawMessage{
 		"browser": json.RawMessage(`{"web":{"external":true}}`),
 		"unknown": json.RawMessage(`{"x":{"external":true}}`),
 	}}
-	infos := append(webShareInfo(), CapabilityInfo{ID: "browser", Settings: []SettingSchema{{Key: "web", Type: "surface", HostSuffix: "browser"}}})
+	infos := append(webShareInfo(), CapabilityInfo{ID: "browser", Settings: []SettingSchema{{Key: "web", Type: "surface", HostSuffix: "not-used"}}})
 	if err := fillExtensionSurfaceDefaultHosts(&spec, nil, infos, "example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if string(spec.Capabilities["browser"]) != `{"web":{"external":true}}` {
-		t.Fatalf("core browser surface changed: %s", spec.Capabilities["browser"])
+	if host, _ := surfaceOf(t, spec, "browser", "web")["host"].(string); host != "hive-abc-browser.example.com" {
+		t.Fatalf("core browser host = %q", host)
 	}
 	if string(spec.Capabilities["unknown"]) != `{"x":{"external":true}}` {
 		t.Fatalf("unknown capability changed: %s", spec.Capabilities["unknown"])
@@ -119,5 +122,82 @@ func TestExtensionSurfaceHostFields(t *testing.T) {
 	stored := map[string]json.RawMessage{"web-share": json.RawMessage(`{"share":{"external":true,"host":"files.example.org"}}`)}
 	if got := extensionSurfaceHostFields(requested, stored); len(got) != 0 {
 		t.Fatalf("unchanged host gated: %v", got)
+	}
+}
+
+// TestFillCoreSurfaceDefaultHosts covers #1193: the browser's Web UI and
+// opencode's separate terminal follow the extension-surface rule.
+func TestFillCoreSurfaceDefaultHosts(t *testing.T) {
+	cases := []struct {
+		name      string
+		agentType AgentType
+		mode      string
+		capID     string
+		key       string
+		surface   string
+		stored    string
+		domain    string
+		wantHost  string
+		wantErr   string
+	}{
+		{name: "browser external without host", capID: "browser", key: "web", surface: `{"external":true}`, domain: "example.com", wantHost: "hive-abc-browser.example.com"},
+		{name: "browser empty host string", capID: "browser", key: "web", surface: `{"external":true,"host":""}`, domain: "example.com", wantHost: "hive-abc-browser.example.com"},
+		{name: "browser already on, Web UI ticked now", capID: "browser", key: "web", surface: `{"external":true}`, stored: `{"web":{"external":false}}`, domain: "example.com", wantHost: "hive-abc-browser.example.com"},
+		{name: "browser typed host kept", capID: "browser", key: "web", surface: `{"external":true,"host":"b.example.org"}`, domain: "example.com", wantHost: "b.example.org"},
+		{name: "browser not external", capID: "browser", key: "web", surface: `{"external":false}`, domain: "example.com"},
+		{name: "browser no domain rejected", capID: "browser", key: "web", surface: `{"external":true}`, wantErr: "capabilities.browser.web.external needs a host"},
+		{name: "browser unchanged legacy value left alone", capID: "browser", key: "web", surface: `{"external":true}`, stored: `{"web":{"external":true}}`},
+		{name: "browser on a task agent", mode: "task", capID: "browser", key: "web", surface: `{"external":true}`, domain: "example.com"},
+		{name: "opencode terminal", agentType: AgentOpenCode, capID: "terminal", key: "tty", surface: `{"external":true}`, domain: "example.com", wantHost: "hive-abc-tty.example.com"},
+		{name: "opencode terminal no domain", agentType: AgentOpenCode, capID: "terminal", key: "tty", surface: `{"external":true}`, wantErr: "capabilities.terminal.tty.external needs a host"},
+		{name: "claude terminal untouched", agentType: AgentClaude, capID: "terminal", key: "tty", surface: `{"external":true}`, domain: "example.com"},
+		{name: "codex terminal untouched", agentType: AgentCodex, capID: "terminal", key: "tty", surface: `{"external":true}`, domain: "example.com"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			agentType := tc.agentType
+			if agentType == "" {
+				agentType = AgentOpenCode
+			}
+			spec := StoredSpec{Namespace: "hive-abc", AgentType: agentType, Mode: tc.mode, Capabilities: map[string]json.RawMessage{
+				tc.capID: json.RawMessage(`{"` + tc.key + `":` + tc.surface + `}`),
+			}}
+			var before map[string]json.RawMessage
+			if tc.stored != "" {
+				before = map[string]json.RawMessage{tc.capID: json.RawMessage(tc.stored)}
+			}
+			err := fillCoreSurfaceDefaultHosts(&spec, before, tc.domain)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			host, _ := surfaceOf(t, spec, tc.capID, tc.key)["host"].(string)
+			if host != tc.wantHost {
+				t.Fatalf("host = %q, want %q", host, tc.wantHost)
+			}
+		})
+	}
+}
+
+// The filled host reaches the flat fields the routes are rendered from.
+func TestCoreSurfaceDefaultHostReachesFlatFields(t *testing.T) {
+	spec := StoredSpec{Namespace: "hive-abc", AgentType: AgentOpenCode, Capabilities: map[string]json.RawMessage{
+		"browser":  json.RawMessage(`{"web":{"external":true}}`),
+		"terminal": json.RawMessage(`{"tty":{"external":true}}`),
+	}}
+	if err := fillExtensionSurfaceDefaultHosts(&spec, nil, nil, "example.com"); err != nil {
+		t.Fatal(err)
+	}
+	normalizeCapabilities(&spec)
+	if spec.BrowserHost != "hive-abc-browser.example.com" {
+		t.Fatalf("BrowserHost = %q", spec.BrowserHost)
+	}
+	if spec.OpencodeTerminalHost != "hive-abc-tty.example.com" {
+		t.Fatalf("OpencodeTerminalHost = %q", spec.OpencodeTerminalHost)
 	}
 }
