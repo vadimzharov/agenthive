@@ -31,6 +31,7 @@ import { taskChipText } from "../lib/taskHelpers";
 import { HandoffBadge } from "./handoffs/HandoffPanel";
 import { currentTaskHandoff } from "../lib/currentTaskHandoff";
 import { childCounts, effectiveChildLimit, isFinishedChild } from "../lib/agenthiveAccess";
+import { podSecurityLabel } from "../lib/podSecurityLabel.js";
 import { uploadFiles } from "../lib/upload";
 import { FilesPage } from "./FilesPage";
 import { TagChips } from "./TagChips";
@@ -333,7 +334,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           {conditionStates.restoreOnHold && <HeaderPill className="border-amber-500/40 bg-amber-500/10 text-amber-300" title={conditionStates.restoreOnHold.message || conditionStates.restoreOnHold.reason}>On hold</HeaderPill>}
           <HeaderPill className={cn("items-center gap-1", securityTone)} title={podSecurityReasons.length > 0 ? podSecurityReasons.join("; ") : `Pod Security Standard: ${podSecurityLevel}`}>
             <Shield className="h-3 w-3" />
-            {podSecurityLevel.charAt(0).toUpperCase() + podSecurityLevel.slice(1)}
+            {podSecurityLabel(podSecurityLevel)}
           </HeaderPill>
         </div>
 

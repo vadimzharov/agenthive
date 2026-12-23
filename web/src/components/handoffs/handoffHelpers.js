@@ -29,10 +29,10 @@ export function handoffBadge(handoff) {
     pending: "pending",
     disabled: "disabled",
   })[state] || "unavailable";
-  const color = outcome === "completed" ? "text-emerald-700 dark:text-emerald-300" :
-    outcome === "partial" || outcome === "blocked" || state === "missing" ? "text-amber-700 dark:text-amber-300" :
-    outcome === "failed" || state === "invalid" ? "text-red-700 dark:text-red-300" :
-    "text-muted-foreground";
+  const color = outcome === "completed" ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" :
+    outcome === "partial" || outcome === "blocked" || state === "missing" ? "border-amber-500/40 text-amber-700 dark:text-amber-300" :
+    outcome === "failed" || state === "invalid" ? "border-red-500/40 text-red-700 dark:text-red-300" :
+    "border-border text-muted-foreground";
   return { label, color };
 }
 
