@@ -7176,6 +7176,70 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "500": { $ref: "#/components/responses/InternalError" }
 
+  /api/settings/sandbox-permission-sets:
+    get:
+      operationId: listSandboxPermissionSets
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List sandbox permission sets
+      tags: [Settings]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Permission sets and their namespaced RBAC rules.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/SandboxPermissionSet"}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      operationId: createSandboxPermissionSet
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create a sandbox permission set
+      tags: [Settings]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SandboxPermissionSet"}
+      responses:
+        "200": {description: Created permission set and discovery warnings.}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "409": {description: A set with this name already exists.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/settings/sandbox-permission-sets/{name}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string, maxLength: 40}}
+    put:
+      operationId: updateSandboxPermissionSet
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update a sandbox permission set
+      tags: [Settings]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SandboxPermissionSet"}
+      responses:
+        "200": {description: Updated permission set and discovery warnings.}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      operationId: deleteSandboxPermissionSet
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete a sandbox permission set
+      tags: [Settings]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "204": {description: Deleted permission set.}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /api/settings/agent-quota:
     get:
       operationId: getAgentQuotaSettings
@@ -12159,6 +12223,23 @@ components:
             users Secret; proxy mode has no user directory check.
       required:
         - owner
+
+    SandboxPermissionSet:
+      type: object
+      required: [name, description, rules]
+      properties:
+        name: {type: string, maxLength: 40, pattern: '^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'}
+        description: {type: string}
+        rules:
+          type: array
+          items:
+            type: object
+            required: [apiGroups, resources, verbs]
+            properties:
+              apiGroups: {type: array, items: {type: string}}
+              resources: {type: array, items: {type: string}}
+              verbs: {type: array, items: {type: string}}
+              resourceNames: {type: array, items: {type: string}}
 
     AgentQuotaSettings:
       type: object
