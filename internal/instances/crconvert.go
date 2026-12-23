@@ -151,6 +151,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			CreatedAt:           metaTime(spec.CreatedAt),
 			UpdatedAt:           metaTime(spec.UpdatedAt),
 			TaskStatus:          spec.TaskStatus,
+			TaskPod:             taskPodStatusToCR(spec.TaskPod),
 			TaskHandoff:         taskModeHandoffSummaryToCR(spec.TaskHandoffSummary),
 		},
 	}
@@ -168,6 +169,22 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 	}
 	cr.Status.TaskEndedBy = spec.TaskEndedBy
 	return cr
+}
+
+func taskPodStatusToCR(status *TaskPodStatus) *v1alpha1.TaskPodStatus {
+	if status == nil {
+		return nil
+	}
+	out := &v1alpha1.TaskPodStatus{
+		CreatedAt: metav1.NewTime(status.CreatedAt), InitContainersDone: status.InitContainersDone,
+		InitContainersTotal: status.InitContainersTotal, CurrentInitContainer: status.CurrentInitContainer,
+		CurrentInitReason: status.CurrentInitReason,
+	}
+	if status.CurrentInitStartedAt != nil {
+		t := metav1.NewTime(*status.CurrentInitStartedAt)
+		out.CurrentInitStartedAt = &t
+	}
+	return out
 }
 
 func storedSpecCapabilitiesToCR(m map[string]json.RawMessage) map[string]apiextensionsv1.JSON {
