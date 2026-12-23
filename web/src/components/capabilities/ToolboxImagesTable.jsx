@@ -39,7 +39,7 @@ function ImageDialog({ image, onClose, onSave, onNavigate }) {
         </div>
         <PullCredentialSelect value={form.pullCredential || ""} onChange={(value) => update("pullCredential", value)} onCreateClick={onNavigate} />
         <label className="grid gap-1 text-sm font-medium">Description<Textarea className="font-sans" rows={3} value={form.description || ""} onChange={(e) => update("description", e.target.value)} /></label>
-        <label className="grid gap-1 text-sm font-medium">Tools provided<Textarea className="font-sans" rows={2} value={form.toolsText} onChange={(e) => update("toolsText", e.target.value)} placeholder="git, jq, curl" /><span className="text-xs font-normal text-muted-foreground">Comma-separated tool names.</span></label>
+        <label className="grid gap-1 text-sm font-medium">Tools provided<Textarea className="font-sans" rows={2} value={form.toolsText} onChange={(e) => update("toolsText", e.target.value)} placeholder="Not declared (for example: git, jq, curl)" /><span className="text-xs font-normal text-muted-foreground">Comma-separated tool names.</span></label>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </DialogBody>
       <DialogFooter><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</Button></DialogFooter>
@@ -89,7 +89,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
     {loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : <Card className="overflow-hidden">
       <Table className="table-fixed">
-        <colgroup><col className="w-[14%]"/><col className="w-[28%]"/><col className="w-[21%]"/><col className="w-[14%]"/><col className="w-[9%]"/><col className="w-[6%]"/><col className="w-[8%]"/></colgroup>
+        <colgroup><col className="w-[13%]"/><col className="w-[33%]"/><col className="w-[18%]"/><col className="w-[13%]"/><col className="w-[9%]"/><col className="w-[6%]"/><col className="w-[8%]"/></colgroup>
         <Thead><Tr><Th>Name</Th><Th>Image</Th><Th>Description</Th><Th>Tools</Th><Th>Used by</Th><Th>Default</Th><Th /></Tr></Thead>
         <Tbody>
           {images.length === 0 ? <Tr><Td colSpan={7} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((image, index) => {
@@ -97,7 +97,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
             const tools = image.tools || [];
             return <Tr key={`${image.name}-${index}`}>
               <Td className="align-top"><span className="flex min-w-0 items-center gap-1.5"><span className="truncate" title={image.name}>{image.name}</span>{image.pullCredential && <KeyRound aria-label="Pull credential configured" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}</span></Td>
-              <Td className="align-top"><span className="block truncate font-mono text-xs" title={reference}>{reference}</span></Td>
+              <Td className="align-top"><span className="flex min-w-0 font-mono text-xs" title={reference}><span className="truncate">{image.repository}</span><span className="shrink-0">:{image.tag}</span></span></Td>
               <Td className="align-top"><span className="block truncate text-sm" title={image.description || ""}>{image.description || "—"}</span></Td>
               <Td className="align-top"><span className="block truncate text-sm" title={tools.join(", ")}>{tools.length ? tools.slice(0, 3).join(", ") + (tools.length > 3 ? ` +${tools.length - 3}` : "") : "—"}</span></Td>
               <Td className="align-top text-center">{countAgentsWithToolboxImage(image, instances) || "—"}</Td>
