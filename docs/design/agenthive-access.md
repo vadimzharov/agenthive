@@ -167,7 +167,7 @@ What it adds to the agent pod:
 | Secret `agenthive-access` in `hive-<id>` | `apiKey: ahk_…` (written once by AgentHive, never read back) |
 | env `AGENTHIVE_URL` | `https://agenthive.<agenthive-ns>.svc`, AgentHive's in-cluster TLS listener (#465), or the `apiURL` fleet setting (must be `https://`). Never `http://` (decision 16). |
 | env `AGENTHIVE_CA_FILE` | the CA certificate of that listener. Every agent already gets it from #465 (`/etc/agenthive/ca/ca.crt`); the capability adds nothing here |
-| env `AGENTHIVE_API_KEY` | `secretKeyRef` to the Secret above |
+| file `/etc/agenthive/access/api-key` | Secret volume mounted read-only |
 | env `AGENTHIVE_INSTANCE_ID` | the agent's own ID, so the skill can say "your children are `?parent=$AGENTHIVE_INSTANCE_ID`" |
 | skill `agenthive-access` | [below](#the-built-in-skill); text editable on the Harness page like other core skills |
 | namespace label `agenthive.io/agenthive-access: "true"` | selects the namespace for AgentHive's own NetworkPolicy ([Network path](#network-path)) |
@@ -371,8 +371,8 @@ parent), can open its terminal, edit it, protect it or delete it.
 
 Generic, short, and safe to read for any agent type. Outline:
 
-- **What you have:** `AGENTHIVE_URL`, `AGENTHIVE_API_KEY`
-  (`Authorization: Bearer $AGENTHIVE_API_KEY`), your own ID
+- **What you have:** `AGENTHIVE_URL`, your own ID, and the instance key
+  in `/etc/agenthive/access/api-key` (read automatically by `ah`)
   `AGENTHIVE_INSTANCE_ID`, and your scope: only agents you create; up to
   N at a time; finished task agents are deleted after 24h; your children
   are deleted with you.

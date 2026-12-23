@@ -475,11 +475,6 @@ initContainers:
 {{- if (.Values.agenthiveAccess | default dict).enabled }}
 - name: AGENTHIVE_URL
   value: {{ .Values.agenthiveAccess.apiURL | quote }}
-- name: AGENTHIVE_API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.agenthiveAccess.secretName | quote }}
-      key: api-key
 - name: AGENTHIVE_INSTANCE_ID
   value: {{ .Values.instanceId | quote }}
 {{- end }}
@@ -701,7 +696,7 @@ AgentHive access capability. The ah-install init container runs the
 linux/amd64 `ah` build shipped in the AgentHive image itself (distroless,
 no cp: `ah install` copies itself), so the CLI always matches the server
 that rendered the pod. The key Secret is mounted as a file so agents don't
-need it in the environment (AGENTHIVE_API_KEY stays one release, #1187).
+need it in the environment; `ah` reads the mounted key file.
 */}}
 {{- define "agenthive-instance.ahEnabled" -}}
 {{- $access := .Values.agenthiveAccess | default dict -}}

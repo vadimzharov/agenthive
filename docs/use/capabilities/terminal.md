@@ -19,9 +19,10 @@ Open **Configure** on the Terminal row to set an external URL (hostname
 and password).
 
 **External URL**: in **Configure**, tick **Terminal** and either type a
-custom hostname or tick **Generate default hostname** for
-`hive-<id>-tty.<domain>`. Leave it empty for no external URL. The
-dashboard's embedded terminal works without one.
+**Host** or leave **Host** empty for the default `hive-<id>-tty.<domain>`
+(it needs a domain in **Settings → Domain**; without one, type a host).
+Leave **Terminal** unticked for no external URL. The dashboard's embedded
+terminal works without one.
 
 ## Prerequisites
 

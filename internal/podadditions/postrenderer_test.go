@@ -1137,3 +1137,47 @@ func TestReplaceCodeServerWorkspaceArgOnlyReplacesDefault(t *testing.T) {
 		})
 	}
 }
+
+// TestInheritedIDEGetsAPIKeyFileNotEnv: with AgentHive access, the inherited
+// code-server IDE gets the agent's read-only key file mount and, like the
+// agent since #1187, no AGENTHIVE_API_KEY variable.
+func TestInheritedIDEGetsAPIKeyFileNotEnv(t *testing.T) {
+	input := renderChart(t, "claude", "persistent", map[string]interface{}{"agenthiveAccess": map[string]interface{}{
+		"enabled": true, "apiURL": "https://agenthive.example.svc", "secretName": "agenthive-access", "maxChildren": 1,
+	}})
+	ide := corev1.Container{Name: "code-server", Image: "example/ide", SecurityContext: restrictedSecurityContext()}
+	add := Addition{Name: "code-server", PodAdditions: PodAdditions{InheritAgentContainer: true, Sidecars: []corev1.Container{ide}}}
+	output, err := NewPostRenderer("hive-test", "restricted", []Addition{add}).Run(bytes.NewBuffer(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := false
+	for _, object := range parseObjects(t, output.Bytes()) {
+		if object.GetKind() != "StatefulSet" || object.GetLabels()[roleLabel] != agentRole {
+			continue
+		}
+		var workload appsv1.StatefulSet
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object.Object, &workload); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range workload.Spec.Template.Spec.Containers {
+			if c.Name != "agent" && c.Name != "code-server" {
+				continue
+			}
+			if hasEnv(c.Env, "AGENTHIVE_API_KEY") {
+				t.Errorf("%s has AGENTHIVE_API_KEY", c.Name)
+			}
+			mounted := false
+			for _, m := range c.VolumeMounts {
+				mounted = mounted || (m.Name == "agenthive-access-key" && m.MountPath == "/etc/agenthive/access" && m.ReadOnly)
+			}
+			if !mounted {
+				t.Errorf("%s lacks the read-only key file mount", c.Name)
+			}
+			checked = checked || c.Name == "code-server"
+		}
+	}
+	if !checked {
+		t.Fatal("inherited code-server container not found")
+	}
+}

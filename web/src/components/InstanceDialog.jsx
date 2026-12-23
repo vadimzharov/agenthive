@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Info, TriangleAlert, ArrowDownCircle, Lock, ArrowLeft, ArrowRight, X, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogBody } from "./ui/dialog";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Field, Hint } from "./ui/label";
 import { TagsField } from "./instance-dialog/TagsField";
 import { tagsChanged } from "./instance-dialog/tags.js";
@@ -48,6 +49,7 @@ import { storageCurrentText, storageShrinkError } from "./instance-dialog/storag
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
 import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 import { AgentPicker } from "./AgentPicker.jsx";
+import { BackupCreateForm } from "./BackupCreateForm.jsx";
 import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/agentPicker.js";
 import { ParametersStep } from "./templates/ParametersStep";
 import { templateInstanceToForm, toolboxForTemplate, withDefaultCapabilities } from "./templates/templateForm.js";
@@ -83,6 +85,22 @@ const MINIMAL_RUNTIME_WARNING =
 // while it's off. Mirrors the backend's validateToolbox rules
 // (internal/instances/toolbox.go, Capability.RequiresToolbox).
 // A one-line notice in a step (mockup .callout: warn / err / info).
+const CREATE_VIEWS = [["blank", "Blank"], ["template", "From template"], ["backup", "From backup file"]];
+
+// One view switcher for the New instance dialog, in the same place in all
+// three views (#1194).
+function CreateViewSwitcher({ view, onChange }) {
+  return <div className="inline-flex rounded-md border border-border p-0.5" role="group" aria-label="Start from">
+    {CREATE_VIEWS.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => onChange(id)} className={`rounded px-2 py-1 text-xs ${view === id ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>{label}</button>)}
+  </div>;
+}
+
+// Header row of the template and backup views; same title element and row
+// height as DialogStepper's, so nothing moves when the view changes.
+function CreateViewHeader({ view, onChange }) {
+  return <div className="px-5 pt-4 pr-12"><div className="flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-2"><DialogPrimitive.Title className="m-0 shrink-0 text-[17px] font-semibold text-foreground">New instance</DialogPrimitive.Title><CreateViewSwitcher view={view} onChange={onChange} /></div></div>;
+}
+
 function Callout({ tone = "warn", children }) {
   const tones = {
     warn: "border-amber-500/50 bg-amber-500/[0.08] text-amber-300",
@@ -273,7 +291,7 @@ const EMPTY_FORM = {
   childEgressPresets: [],
 };
 
-export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate, onNavigate, onCreateFromBackup }) {
+export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate, onNavigate, instances }) {
   const editingId = instance && !templateMode ? instance.spec.id : null;
   const editingName = instance && !templateMode ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
@@ -340,6 +358,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [templateGatewayOpen, setTemplateGatewayOpen] = useState(false);
   const [gatedFields, setGatedFields] = useState([]);
   const [createView, setCreateView] = useState("blank");
+  const [backupCredentials, setBackupCredentials] = useState([]);
   const [availableTemplates, setAvailableTemplates] = useState([]);
   const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [templateValues, setTemplateValues] = useState({});
@@ -424,6 +443,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setShowTemplateRequiredErrors(false);
     setCustomisingTemplate("");
   }, [open, initialTemplate]);
+  // Backup view: load credentials when the dialog opens
+  useEffect(() => {
+    if (!open) return;
+    setBackupCredentials([]);
+    api.listCredentials({ attachable: true }).then(setBackupCredentials).catch(() => setBackupCredentials([]));
+  }, [open]);
   // Runtime class: filter to allowed values for non-admins.
   const allowedRuntimeClasses = useMemo(() => {
     if (isAdmin || !gatingSettings) return runtimeClasses;
@@ -1407,18 +1432,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           to fit 88vh, and a footer that always stays visible. */}
       <DialogContent
         size="xl"
-        className="max-w-[1120px] rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden"
+        className="max-w-[1120px] rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden sm:h-[min(805px,88vh)]"
         onEscapeKeyDown={(event) => {
           if (eventTargetIsAgentPickerPopup(event.target)) event.preventDefault();
         }}
       >
-        {createView === "template" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From template</button><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={onCreateFromBackup}>From backup file</button></div><span className="ml-auto"/></div>
+        {/* Kept mounted so typed backup values survive switching views; reset on close. */}
+        {!editingName && !templateMode && <div className={createView === "backup" ? "flex min-h-0 flex-1 flex-col" : "hidden"}><CreateViewHeader view={createView} onChange={setCreateView} /><BackupCreateForm instances={instances || []} credentials={backupCredentials} onSubmit={(restored) => { onOpenChange(false); onNavigate?.({ type: "agent", id: restored.spec.id }); }} error={error} onClearError={() => setError("")} /></div>}
+        {createView === "backup" ? null : createView === "template" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <CreateViewHeader view={createView} onChange={setCreateView} />
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""} credentials={creds} gateways={llmEndpoints} showRequiredErrors={showTemplateRequiredErrors}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} toolboxImages={harnessToolImages} selectedId={selectedTemplate?.id} onSelect={(template) => { setTemplateValues(initialTemplateParameters(template)); setShowTemplateRequiredErrors(false); setSelectedTemplate(template); }}/></>}
           {error && !error.startsWith("An agent named") && <p role="alert" className="mt-3 text-sm text-destructive">{error}{/credential.*need a value after a restore/i.test(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</p>}
           </div><div className="flex justify-end gap-2 border-t border-border px-5 py-3"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={customiseCurrentTemplate}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
-        </form> : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
+        </form>
+        : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
           <DialogStepper
             activeStep={STEPS[activeStep].stepperId}
             onStepChange={handleStepChange}
@@ -1434,7 +1462,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             visitedSteps={[...visitedSteps]}
             templateMode={!!templateMode}
             templateTitle={templateMode?.template ? "Edit template" : "New template"}
-            templateControls={!editingName && !templateMode ? <div className="inline-flex rounded-md border border-border p-0.5"><button type="button" onClick={() => setCreateView("blank")} className={`rounded px-2 py-1 text-xs ${createView === "blank" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>Blank</button><button type="button" onClick={() => setCreateView("template")} className={`rounded px-2 py-1 text-xs ${createView === "template" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>From template</button><button type="button" onClick={onCreateFromBackup} className="rounded px-2 py-1 text-xs text-muted-foreground">From backup file</button></div> : null}
+            templateControls={!editingName && !templateMode ? <CreateViewSwitcher view={createView} onChange={setCreateView} /> : null}
           >
             <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
               <div className="flex min-h-0 flex-col sm:h-[600px] sm:shrink lg:flex-row">

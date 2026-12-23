@@ -107,8 +107,13 @@ func TestAHDeliveryAndKeyFileOnAccessAgents(t *testing.T) {
 						t.Errorf("%s = %q, want /opt/agenthive/bin:/opt/agenthive/cli first", name, env[name].Value)
 					}
 				}
-				if k := env["AGENTHIVE_API_KEY"]; k.ValueFrom == nil || k.ValueFrom.SecretKeyRef == nil {
-					t.Error("AGENTHIVE_API_KEY must stay for this release (#1187 removes it)")
+				if _, ok := env["AGENTHIVE_API_KEY"]; ok {
+					t.Error("AGENTHIVE_API_KEY must not be set in agent pods (#1187): the key is the file")
+				}
+				for _, name := range []string{"AGENTHIVE_URL", "AGENTHIVE_INSTANCE_ID"} {
+					if env[name].Value == "" {
+						t.Errorf("%s missing", name)
+					}
 				}
 			})
 		}
@@ -154,5 +159,20 @@ func TestAHInstallNeedsCLIImage(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the key file is mounted whenever AgentHive access is on, even without the CLI image")
+	}
+	// Without the CLI image (e.g. a server started with go run), the agent
+	// still gets the key as a file and never as an environment variable.
+	agent := containerByName(pod, "agent")
+	mounted := false
+	for _, m := range agent.VolumeMounts {
+		mounted = mounted || (m.Name == "agenthive-access-key" && m.MountPath == "/etc/agenthive/access" && m.ReadOnly)
+	}
+	if !mounted {
+		t.Fatal("agent container lacks the read-only key file mount without the CLI image")
+	}
+	for _, e := range agent.Env {
+		if e.Name == "AGENTHIVE_API_KEY" {
+			t.Fatal("AGENTHIVE_API_KEY set without the CLI image")
+		}
 	}
 }

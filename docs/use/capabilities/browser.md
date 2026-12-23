@@ -16,10 +16,11 @@ for the trade-offs.
 Add **Browser** on the **Capabilities** step. Open **Configure** to set
 its external URL:
 
-- Tick **Web UI** and either type a hostname or tick **Generate default
-  hostname** for `hive-<id>-browser.<domain>`.
-- Leave it empty for no external URL. The agent's **Browser** tab still
-  works.
+- Tick **Web UI** and either type a **Host** or leave **Host** empty for
+  the default `hive-<id>-browser.<domain>`. The default needs a domain in
+  **Settings → Domain**; without one, type a host.
+- Leave **Web UI** unticked for no external URL. The agent's **Browser** tab
+  still works.
 
 The Browser and Browser (headless) capabilities are mutually exclusive:
 adding one removes the other.

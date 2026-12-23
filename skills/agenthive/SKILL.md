@@ -1,6 +1,6 @@
 ---
 name: agenthive
-description: Drive an AgentHive server from a local coding agent with a personal API key.
+description: Drive an AgentHive server from a local coding agent or an agent pod.
 ---
 
 # AgentHive (local)
@@ -11,6 +11,10 @@ normal agents with no parent and no automatic cleanup. The owner's agent quota
 limits how many agents can exist at once.
 
 ## Connection settings
+
+Inside an agent pod with AgentHive access, use `ah`; it reads the instance
+key from `/etc/agenthive/access/api-key`. The environment variable below is
+for local clients.
 
 - `AGENTHIVE_URL`: the server's base URL (e.g. `https://agenthive.example.com`)
 - `AGENTHIVE_API_KEY`: your personal API key (read with `read -s` so it stays
