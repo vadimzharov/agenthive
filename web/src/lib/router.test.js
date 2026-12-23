@@ -62,7 +62,15 @@ test("parseLocation: URL-encoded agent ID", () => {
 });
 
 test("parseLocation: /settings → settings view", () => {
-  assert.deepEqual(parseLocation("/settings"), { type: "settings" });
+  assert.deepEqual(parseLocation("/settings"), { type: "settings", group: "defaults" });
+});
+
+test("settings group paths parse and build for every group", () => {
+  for (const group of ["defaults", "storage", "routing", "policy", "users", "backup", "status"]) {
+    const view = { type: "settings", group };
+    assert.deepEqual(parseLocation(pathForView(view)), view);
+  }
+  assert.deepEqual(parseLocation("/settings/unknown"), { type: "settings", group: "defaults" });
 });
 
 test("parseLocation and pathForView: /network", () => {
@@ -182,7 +190,7 @@ test("round-trip: parse → pathForView → parse for all view types", () => {
     { type: "agent", id: "abc123", tab: "browser" },
     { type: "agent", id: "abc123", tab: "status" },
     { type: "agent", id: "abc123", tab: "output" },
-    { type: "settings" },
+    { type: "settings", group: "defaults" },
     { type: "credentials" },
     { type: "api-keys" },
     { type: "repositories" },

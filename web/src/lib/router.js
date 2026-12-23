@@ -46,7 +46,13 @@ export function parseLocation(location) {
 
   // /settings
   if (segments.length === 1 && segments[0] === "settings") {
-    return { type: "settings" };
+    return { type: "settings", group: "defaults" };
+  }
+
+  // /settings/<group>
+  if (segments.length === 2 && segments[0] === "settings") {
+    const groups = ["defaults", "storage", "routing", "policy", "users", "backup", "status"];
+    return { type: "settings", group: groups.includes(segments[1]) ? segments[1] : "defaults" };
   }
 
   // /credentials
@@ -123,7 +129,7 @@ export function pathForView(view) {
     case "network":
       return "/network";
     case "settings":
-      return "/settings";
+      return view.group && view.group !== "defaults" ? `/settings/${view.group}` : "/settings";
     case "credentials":
       return "/credentials";
     case "templates":
