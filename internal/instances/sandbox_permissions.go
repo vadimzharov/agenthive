@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"os"
 	"strings"
 
+	"github.com/vadimzharov/agenthive/internal/sandboxpermissions"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,6 +31,20 @@ func SandboxPermissionRoleName(setName string) string {
 	return fmt.Sprintf("agenthive-set-%s-%x", clean, sum[:4])
 }
 
+// AgentHiveServiceAccount resolves the running pod identity from its pod
+// environment and API object, avoiding a chart-specific hardcoded account name.
+func AgentHiveServiceAccount(ctx context.Context, client kubernetes.Interface, namespace string) (string, string, error) {
+	podName := os.Getenv("HOSTNAME")
+	if podName == "" {
+		return "", "", fmt.Errorf("HOSTNAME is unavailable")
+	}
+	pod, err := client.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+	if err != nil {
+		return "", "", err
+	}
+	return pod.Spec.ServiceAccountName, namespace, nil
+}
+
 func sandboxPermissionRole(namespace, setName string, rules []rbacv1.PolicyRule) *rbacv1.Role {
 	return &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: SandboxPermissionRoleName(setName), Labels: map[string]string{"app.kubernetes.io/managed-by": sandboxPermissionManagedBy, "agenthive.io/permission-set": setName}}, Rules: rules}
 }
@@ -42,11 +58,18 @@ func sandboxPermissionBinding(namespace, agentNamespace, setName string) *rbacv1
 	}
 }
 
+func sandboxSelfBinding(namespace, serviceAccount string) *rbacv1.RoleBinding {
+	return &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "agenthive-sandbox-rbac"}, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "agenthive-sandbox-rbac"}, Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: serviceAccount, Namespace: namespace}}}
+}
+
 // ReconcileSandboxPermissionObjects applies the exact desired set Roles and
 // bindings and prunes only objects carrying AgentHive's permission-set labels.
 func ReconcileSandboxPermissionObjects(ctx context.Context, client kubernetes.Interface, namespace, agentNamespace string, sets []SandboxPermissionSet) error {
 	wanted := map[string]bool{}
 	for _, set := range sets {
+		if _, err := sandboxpermissions.Validate(sandboxpermissions.Set{Name: set.Name, Description: "configured sandbox permission set", Rules: set.Rules}, nil); err != nil {
+			return fmt.Errorf("invalid permission set %q: %w", set.Name, err)
+		}
 		name := SandboxPermissionRoleName(set.Name)
 		wanted[name] = true
 		role := sandboxPermissionRole(namespace, set.Name, set.Rules)

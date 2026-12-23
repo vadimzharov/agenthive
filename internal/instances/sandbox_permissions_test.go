@@ -14,6 +14,7 @@ func TestSandboxPermissionObjects(t *testing.T) {
 	rules := []rbacv1.PolicyRule{{APIGroups: []string{"gateway.networking.k8s.io"}, Resources: []string{"httproutes"}, Verbs: []string{"get", "create"}}}
 	role := sandboxPermissionRole("sandbox", "gateway-routes", rules)
 	binding := sandboxPermissionBinding("sandbox", "agent-abc", "gateway-routes")
+	self := sandboxSelfBinding("sandbox", "agenthive-controller")
 	if !strings.HasPrefix(role.Name, "agenthive-set-gateway-routes-") || role.Namespace != "sandbox" || len(role.Rules) != 1 {
 		t.Fatalf("unexpected permission Role: %#v", role)
 	}
@@ -22,6 +23,9 @@ func TestSandboxPermissionObjects(t *testing.T) {
 	}
 	if SandboxPermissionRoleName("x") == SandboxPermissionRoleName("y") {
 		t.Fatal("different set names collided")
+	}
+	if self.Name != "agenthive-sandbox-rbac" || self.RoleRef.Kind != "ClusterRole" || self.Subjects[0].Name != "agenthive-controller" {
+		t.Fatalf("unexpected self binding: %#v", self)
 	}
 }
 
