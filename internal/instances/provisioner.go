@@ -4908,6 +4908,9 @@ func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spe
 		if err := p.ensureCapabilityRBAC(ctx, spec, cap, capNS); err != nil {
 			return fmt.Errorf("k8s-sandbox: %w", err)
 		}
+		if err := p.reconcileSandboxPermissions(ctx, spec); err != nil {
+			return fmt.Errorf("k8s-sandbox permissions: %w", err)
+		}
 	}
 
 	if p.extensionRenderer == nil || spec.Capabilities == nil {

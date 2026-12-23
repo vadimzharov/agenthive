@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -138,4 +139,44 @@ func ReconcileSandboxPermissionObjects(ctx context.Context, client kubernetes.In
 		}
 	}
 	return nil
+}
+
+func (p *Provisioner) reconcileSandboxPermissions(ctx context.Context, spec StoredSpec) error {
+	var attached struct {
+		PermissionSets []string `json:"permissionSets"`
+	}
+	if raw := spec.Capabilities["k8s-sandbox"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &attached); err != nil {
+			return err
+		}
+	}
+	store := sandboxpermissions.Store{Client: p.k8s, Namespace: p.definitionNS}
+	configured, err := store.List(ctx)
+	if err != nil {
+		return err
+	}
+	byName := map[string]sandboxpermissions.Set{}
+	for _, set := range configured {
+		byName[set.Name] = set
+	}
+	desired := make([]SandboxPermissionSet, 0, len(attached.PermissionSets))
+	for _, name := range attached.PermissionSets {
+		set, ok := byName[name]
+		if !ok {
+			return fmt.Errorf("permission set %q no longer exists", name)
+		}
+		desired = append(desired, SandboxPermissionSet{Name: set.Name, Rules: set.Rules})
+	}
+	account := ""
+	if len(desired) > 0 {
+		var ns string
+		account, ns, err = AgentHiveServiceAccount(ctx, p.k8s, p.definitionNS)
+		if err != nil {
+			return err
+		}
+		if ns != p.definitionNS {
+			return fmt.Errorf("AgentHive service account namespace mismatch")
+		}
+	}
+	return ReconcileSandboxPermissionObjects(ctx, p.k8s, spec.sandboxNamespace(), spec.Namespace, p.definitionNS, account, desired)
 }
