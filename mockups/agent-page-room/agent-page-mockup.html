@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent page mockup: more room for the terminal</title>
+<!-- ?v=before | cleanup | children | focus. All names and data are made up. -->
+<style>
+:root{--bg:hsl(240 4% 5%);--fg:hsl(240 5% 96%);--card:hsl(240 4% 9%);--bd:hsl(240 5% 15%);--mu:hsl(240 4% 12%);--mf:hsl(240 5% 65%);--ac:hsl(43 96% 56%)}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;background:var(--bg);color:var(--fg);font:14px Inter,ui-sans-serif,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:5px;padding:5px 8px}button:hover{background:var(--mu)}
+button:focus-visible{outline:2px solid var(--ac)}
+svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px}
+.mono,.term{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+aside{width:192px;flex:none;border-right:1px solid var(--bd);background:var(--card);display:flex;flex-direction:column}
+aside h1{font-size:14px;margin:0;padding:17px 16px;border-bottom:1px solid var(--bd)}aside h1 b{color:var(--ac)}
+aside div{padding:7px 12px 7px 34px;margin:0 8px;font-size:12px;color:var(--mf);border-radius:5px}aside .on{background:hsl(43 96% 56%/.12);color:var(--ac)}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{border-bottom:1px solid var(--bd);padding:10px 24px;flex:none}
+.l1{display:flex;align-items:center;gap:10px;white-space:nowrap;min-height:30px}.sp{flex:1}
+.ns{font-size:12px;color:var(--mf)}
+.pill{font-size:12px;border:1px solid;border-radius:99px;padding:2px 9px;display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
+.g{color:#6ee7b7;border-color:#10b98166;background:#10b9811a}.a{color:#fcd34d;border-color:#f59e0b66;background:#f59e0b1a}.n{color:var(--fg);border-color:var(--bd);background:var(--mu)}
+button.pill:hover{filter:brightness(1.25)}
+.tabs{display:flex;width:max-content;margin:10px auto 0;background:var(--mu);border-radius:6px;padding:2px;font-size:12.5px;color:var(--mf)}.tabs span{padding:5px 11px;border-radius:4px}.tabs .on{background:var(--bg);color:var(--fg)}
+.banner{background:#f59e0b1a;color:#fbbf24;font-size:12px;padding:5px 24px;border-bottom:1px solid var(--bd)}
+.acc{margin:12px 12px 0 24px;border:1px solid var(--bd);border-radius:8px;padding:12px;font-size:13.5px;color:var(--mf)}.acc b{color:var(--fg);font-weight:500}.acc a,.pop a{color:var(--ac);text-decoration:none;margin-right:14px}
+.sec{border:1px solid var(--bd)}
+.hint{font-size:11.5px;color:var(--mf);padding:4px 24px;border-bottom:1px solid var(--bd)}.hint u{color:var(--ac)}
+.sess{border-bottom:1px solid var(--bd);padding:8px 16px;color:var(--mf);font-size:12px}
+.row{display:flex;gap:8px;align-items:center}.s{border:1px solid var(--bd);color:var(--fg);padding:3px 11px;border-radius:4px;font-size:13px}.s.on{border-color:var(--fg);background:var(--mu)}
+.slim{padding:4px 16px}.slim .s{padding:1px 10px}.slim button{padding:3px 7px;font-size:12px;color:var(--mf)}
+.term{flex:1;min-height:0;background:#2a2a2a;color:#ddd;font-size:12px;line-height:14.6px;padding:4px 8px 0;display:flex;flex-direction:column;overflow:hidden}
+.out{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;white-space:pre}.out div{flex:none;min-height:14.6px}.out i{color:#93c5fd;font-style:normal}
+.in{border:solid #888;border-width:1px 0;padding:6px 0;margin-top:8px}.tm{background:#6aa52e;color:#000;margin:3px -8px 0;padding:0 8px 3px;display:flex;justify-content:space-between}
+.pop{position:absolute;z-index:5;background:var(--card);border:1px solid var(--bd);border-radius:8px;box-shadow:0 8px 30px #000a;padding:8px;width:270px;font-size:13px}
+.pop p{margin:2px 6px 6px;color:var(--mf);font-size:12px}.pop div{display:flex;justify-content:space-between;padding:5px 6px;color:var(--mf);font-size:12px}.pop hr{border:0;border-top:1px solid var(--bd);margin:5px 0}
+.fp{position:fixed;top:10px;right:16px;z-index:9;display:flex;align-items:center;gap:8px;background:hsl(240 4% 9%/.92);border:1px solid var(--bd);border-radius:99px;padding:3px 5px 3px 12px;font-size:12px;box-shadow:0 4px 16px #0008}
+.dot{width:8px;height:8px;border-radius:9px;background:#fbbf24}[hidden]{display:none!important}
+</style></head><body><script>
+const v=new URLSearchParams(location.search).get("v")||"cleanup";
+const I={exp:'<svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',shr:'<svg viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',sh:'<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/></svg>',plug:'<svg viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></svg>',pen:'<svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg>'};
+const lines=["● Plan for the parser refactor","","  - <i>lexer.go</i> keeps its API; only the token buffer changes.","  - <i>parser.go</i> is split into expressions and statements.","  - The old entry point stays as a wrapper for one release.","","● Bash(go test ./...)","  ⎿ ok   example.com/demo/lexer    0.412s","     ok   example.com/demo/parser   1.038s","     ok   example.com/demo/cli      0.227s","","● Delegated the follow-up work","","  - <i>worker-docs</i>: update the grammar reference.","  - <i>worker-tests</i>: add fuzz cases for nested blocks.","  - <i>worker-lint</i>: remove the unused helpers.","","● Read(internal/parser/statements.go)","  ⎿ Read 214 lines","","● The statement parser handled an empty block as an error.","  It now returns an empty node, which matches the grammar.","","● Update(internal/parser/statements.go)","  ⎿ Added 6 lines, removed 2 lines","","● Bash(go vet ./...)","  ⎿ (no output)","","● What I checked:","","  - All packages build and their tests pass.","  - The sample files give the same tree as before.","  - Error messages keep their line and column numbers.","","  Two workers are still running. <i>worker-docs</i> has finished","  and its handoff lists the three pages it changed.","","  I'll review the test cases when <i>worker-tests</i> reports back.","","* Worked for 48s · 1 shell still running"];
+const kids=[["worker-docs","finished"],["worker-tests","running"],["worker-lint","running"]];
+const old=v==="before";
+document.body.innerHTML=`
+<aside class="chrome"><h1><b><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z"/></svg></b> AgentHive</h1><br>${["api-dev","docs-helper","demo-orchestrator","worker-docs","worker-lint","worker-tests"].map(n=>`<div class="mono ${n==="demo-orchestrator"?"on":""}">${n}</div>`).join("")}</aside>
+<main><header class="chrome"><div class="l1"><button>← Agents</button><b style="font-weight:500">demo-orchestrator</b>
+${old?'<span class="mono ns">hive-a1b2c3d4e5f6</span>':''}<span class="pill g">Running</span><span class="pill g">${I.sh}Restricted</span>
+${old?'':`<span class="pill a" title="You're viewing alice's agent">${I.sh}alice's agent</span><button id="kb" class="pill n" aria-expanded="false">Children 2/10 <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>`}
+<span class="sp"></span>${old?'':`<button id="fo" title="Focus mode: hide everything but the terminal" aria-label="Focus mode">${I.exp}</button>`}<button aria-label="Connections">${I.plug}</button><button>${I.pen} Edit</button><button aria-label="More actions"><svg viewBox="0 0 24 24"><path d="M12 5v.01M12 12v.01M12 19v.01" stroke-width="3"/></svg></button></div>
+<div class="tabs">${["TTY","Bash","Files","Browser","Tasks","Status","Metrics","Network"].map((t,i)=>`<span class="${i?"":"on"}">${t}</span>`).join("")}</div></header>
+${old?`<div class="banner">${I.sh} You're viewing <b>alice</b>'s agent</div><div class="acc"><div class="row" style="gap:12px"><b>AgentHive access</b>Issued 1/5/2026, 10:00:00 AM · last used 1/6/2026, 9:30:00 AM<span class="s">Rotate key</span>Active children: 2 of 10</div><div style="margin-top:10px">${kids.map(k=>`<a href="#">${k[0]}</a>`).join("")}</div></div>
+<div class="hint">Scroll: mouse wheel · Copy: drag (copied on release), or Shift+drag for a raw selection · Paste: Ctrl+V · Upload: drop files · <u>Copy pane history</u></div>
+<div class="sess"><div class="row"><span class="s on">agent</span><span class="s">+</span></div><div style="margin-top:5px">Tabs share the same workspace and container memory.</div></div>`
+:`<div class="sess slim chrome row"><span class="s on">agent</span><span class="s" title="New terminal tab. Tabs share the same workspace and container memory.">+</span><span class="sp"></span><button>Copy pane history</button><button aria-label="Terminal help" title="Scroll: mouse wheel · Copy: drag · Paste: Ctrl+V · Upload: drop files or paste images · Links: click to open">?</button></div>`}
+<div class="term"><div class="out">${lines.map(l=>`<div>${l}</div>`).join("")}</div><div class="in">> _</div><div class="tm"><span>[agent] 0:claude*</span><span>"demo" 10:00</span></div></div></main>
+<div class="pop" id="pop" hidden><p>Active children: 2 of 10</p>${kids.map(k=>`<div><a href="#">${k[0]}</a>${k[1]}</div>`).join("")}<hr><div><a href="#">Access key and rotation → Status</a></div></div>
+<div class="fp" id="fp" hidden><span class="dot" title="You're viewing alice's agent"></span><span class="mono">demo-orchestrator</span><button id="ex" title="Exit focus mode">${I.shr} Exit</button></div>`;
+const $=i=>document.getElementById(i);
+function focus(on){document.querySelectorAll(".chrome").forEach(e=>e.hidden=on);$("fp").hidden=!on;$("pop").hidden=true}
+function kidsToggle(){const p=$("pop"),r=$("kb").getBoundingClientRect();p.hidden=!p.hidden;p.style.left=r.left+"px";p.style.top=r.bottom+6+"px";$("kb").setAttribute("aria-expanded",!p.hidden)}
+if(!old){$("fo").onclick=()=>focus(true);$("ex").onclick=()=>focus(false);$("kb").onclick=kidsToggle;if(v==="focus")focus(true);if(v==="children")kidsToggle()}
+const t=document.querySelector(".term").getBoundingClientRect();document.title+=` [terminal ${Math.round(t.height)}/${innerHeight}px]`;
+</script></body></html>
