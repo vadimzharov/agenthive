@@ -6,6 +6,15 @@ When enabled, an in-process collector discovers metrics-server and lists cluster
 
 ## Agent definition catalog
 
+### Sandbox permission sets
+
+Administrators store named sandbox permission sets as JSON in an AgentHive
+namespace ConfigMap. When an agent attaches a set, apply creates the
+`agenthive-sandbox-rbac` RoleBinding in that sandbox first, then reconciles a
+namespace-scoped Role and RoleBinding for each selected set. Apply removes
+managed set objects when sets are detached; editing a set fans out reconciliation
+to each attached agent without a Helm upgrade or pod restart.
+
 Built-in agent definitions are stored as validated Kubernetes custom
 resources. The signed-in `GET /api/agent-definitions` catalog exposes only
 valid entries and safe metadata; it never returns templates, setup scripts,
