@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addToolboxImage, deleteToolboxImage, replaceToolboxImage, setDefaultToolboxImage, validateToolboxImages } from "./toolboxCatalog.js";
+import { addToolboxImage, deleteToolboxImage, replaceToolboxImage, setDefaultToolboxImage, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
 
 const first = { name: "Default", repository: "repo/default", tag: "v1", isDefault: true, tools: ["git"] };
 const second = { name: "Extra", repository: "repo/extra", tag: "v2", isDefault: false };
@@ -20,4 +20,10 @@ test("validation matches required catalog constraints", () => {
   assert.match(validateToolboxImages([first, { ...second, isDefault: true }]), /exactly one/);
   assert.match(validateToolboxImages([{ ...first, tools: ["two words"] }]), /tools must be/);
   assert.equal(validateToolboxImages([]), "");
+});
+
+test("payload keeps only the API fields", () => {
+  const payload = toolboxImagePayload({ ...first, toolsText: "git, jq", comment: "old", usedBy: 3, sourceBuild: "b1" });
+  assert.deepEqual(Object.keys(payload).sort(), ["description", "isDefault", "name", "pullCredential", "repository", "sourceBuild", "tag", "tools"]);
+  assert.equal(Object.hasOwn(toolboxImagePayload(first), "sourceBuild"), false);
 });

@@ -53,3 +53,21 @@ export function deleteToolboxImage(images, index) {
   if (wasDefault && next.length) next[0] = { ...next[0], isDefault: true };
   return next;
 }
+
+// toolboxImagePayload keeps only the fields PUT /api/settings/harness-tool-images
+// accepts: the server rejects unknown fields (DisallowUnknownFields), and the
+// edit form carries UI-only state such as toolsText.
+export function toolboxImagePayload(image) {
+  const normalized = normalizeToolboxImage(image);
+  const payload = {
+    name: normalized.name,
+    repository: normalized.repository,
+    tag: normalized.tag,
+    description: normalized.description,
+    pullCredential: normalized.pullCredential,
+    isDefault: normalized.isDefault,
+    tools: normalized.tools,
+  };
+  if (normalized.sourceBuild) payload.sourceBuild = normalized.sourceBuild;
+  return payload;
+}

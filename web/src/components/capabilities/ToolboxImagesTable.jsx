@@ -9,7 +9,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from ".
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { countAgentsWithToolboxImage } from "./toolboxUsage.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
-import { addToolboxImage, deleteToolboxImage, normalizeToolboxImage, replaceToolboxImage, setDefaultToolboxImage, validateToolboxImages } from "./toolboxCatalog.js";
+import { addToolboxImage, deleteToolboxImage, normalizeToolboxImage, replaceToolboxImage, setDefaultToolboxImage, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
 
 const EMPTY_IMAGE = { name: "", repository: "", tag: "", description: "", pullCredential: "", tools: [], isDefault: false };
 
@@ -20,7 +20,8 @@ function ImageDialog({ image, onClose, onSave, onNavigate }) {
   const update = (field, value) => setForm((current) => ({ ...current, [field]: value }));
   async function save(event) {
     event.preventDefault();
-    const value = normalizeToolboxImage({ ...form, tools: form.toolsText });
+    const { toolsText, ...fields } = form;
+    const value = normalizeToolboxImage({ ...fields, tools: toolsText });
     const validation = validateToolboxImages([{ ...value, isDefault: true }]);
     setError(validation);
     if (validation) return;
@@ -47,7 +48,7 @@ function ImageDialog({ image, onClose, onSave, onNavigate }) {
 }
 
 function imagePayload(images) {
-  return images.map((image) => normalizeToolboxImage(image));
+  return images.map((image) => toolboxImagePayload(image));
 }
 
 export function ToolboxImagesTable({ instances = [], onNavigate }) {
