@@ -9,7 +9,7 @@ An agent is an isolated coding-agent environment that you create and manage in A
 The agent runtime is the small image that starts the coding agent and prepares its environment. It works with the toolbox image to provide the tools the agent needs. See [Create and edit an agent](../use/create-edit-agent.md#agent-tools-toolbox).
 
 ### API key {#api-key}
-An API key lets an API client authenticate as a user without using the web sign-in flow. Treat it like a password and revoke it if it is exposed. See [Users and access](../admin/users-and-access.md#api-keys).
+An API key lets an API client authenticate as a user without using the web sign-in flow. Treat it like a password and revoke it if it is exposed. See [API keys](../use/api-keys.md).
 
 ### Capability {#capability}
 A capability adds an optional tool or service to an agent, such as a browser or Docker build support. Available capabilities depend on the Harness configuration and your access. See [Create and edit an agent](../use/create-edit-agent.md#step-3-capabilities).

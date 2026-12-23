@@ -35,6 +35,7 @@ nav:
       - Tasks and automation:
           - Tasks: use/tasks.md
           - Webhooks: use/webhooks.md
+          - API keys: use/api-keys.md
           - Use from a local coding agent: use/local-coding-agent.md
       - Capabilities:
           - Overview: use/capabilities/index.md

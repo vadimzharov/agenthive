@@ -40,7 +40,7 @@ AgentHive access capability:
 ## 1. Create an API key
 
 Go to the **API keys** page on your AgentHive server and create a key with
-**full** scope and an expiry date. See [API keys](../admin/users-and-access.md#api-keys).
+**full** scope and an expiry date. See [API keys](api-keys.md).
 
 **Copy the key value now.** It is shown once and never returned by the API again.
 Store it outside any repository — in a password manager or a file with

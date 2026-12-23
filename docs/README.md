@@ -35,6 +35,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Delegating to child agents](api/guides/delegating-to-child-agents.md) | API workflow for child task handoffs, bounded waits, and reruns. |
 | [Credentials, repositories and saved configs](use/credentials.md) | The library pages users attach to agents. |
 | [Webhooks](use/webhooks.md) | Create and manage webhooks that let other systems start agent work. |
+| [API keys](use/api-keys.md) | Create, use, replace and revoke personal API keys. |
 | [Users and access](admin/users-and-access.md) | Roles, owners, field gating, API keys. |
 | [The Harness page](admin/harness-page.md) | Agent definitions, capability catalog, toolbox images, custom skills. |
 | [Images](admin/images.md) | Build custom images, manage recipes and builds, and add toolbox images to the catalog. |

@@ -134,7 +134,7 @@ SPLIT_REDIRECTS = {
         "skills": "admin/harness-page/#skills",
         "credentials": "use/credentials/#credentials",
         "credentials-in-multi-user-mode": "use/credentials/#credentials-in-multi-user-mode",
-        "api-keys": "admin/users-and-access/#api-keys",
+        "api-keys": "use/api-keys/",
         "repositories": "use/credentials/#repositories",
         "repositories-in-multi-user-mode": "use/credentials/#repositories-in-multi-user-mode",
         "saved-configs": "use/credentials/#saved-configs",

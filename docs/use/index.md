@@ -112,6 +112,8 @@ To start quickly, choose **From template** instead of **Blank** and pick one of 
   persistent agent.
 - [Webhooks](webhooks.md): let GitHub, GitLab, an alert or a script start
   the work.
+- [API keys](api-keys.md): let a script, the command line or a coding agent
+  on your computer use AgentHive as you.
 - [Use from a local coding agent](local-coding-agent.md): drive AgentHive
   from a coding agent on your own machine, with a personal API key.
 
