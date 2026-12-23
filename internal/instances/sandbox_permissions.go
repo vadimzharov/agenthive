@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/sandboxpermissions"
@@ -216,4 +217,30 @@ func (p *Provisioner) ReconcileSandboxPermissionSet(ctx context.Context, name st
 		}
 	}
 	return affected, nil
+}
+
+func (p *Provisioner) SandboxPermissionSetUsers(ctx context.Context, name string) ([]string, error) {
+	specs, err := p.store.ListSpecs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	users := []string{}
+	for _, spec := range specs {
+		var v struct {
+			PermissionSets []string `json:"permissionSets"`
+		}
+		if raw := spec.Capabilities["k8s-sandbox"]; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return nil, err
+			}
+		}
+		for _, n := range v.PermissionSets {
+			if n == name {
+				users = append(users, spec.Name)
+				break
+			}
+		}
+	}
+	sort.Strings(users)
+	return users, nil
 }

@@ -7238,6 +7238,7 @@ paths:
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       responses:
         "204": {description: Deleted permission set.}
+        "409": {description: Permission set is still attached to one or more agents.}
         "404": {$ref: "#/components/responses/NotFound"}
 
   /api/settings/agent-quota:

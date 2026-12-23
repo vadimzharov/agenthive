@@ -113,6 +113,15 @@ func (s *Server) handleSandboxPermissionSets(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusOK, map[string]any{"set": set, "warnings": warnings, "affectedAgents": affected})
 	case http.MethodDelete:
 		name := r.PathValue("name")
+		users, err := s.provisioner.SandboxPermissionSetUsers(r.Context(), name)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if len(users) > 0 {
+			writeError(w, http.StatusConflict, fmt.Errorf("permission set is attached to agents: %s", strings.Join(users, ", ")))
+			return
+		}
 		sets, err := store.List(r.Context())
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)
