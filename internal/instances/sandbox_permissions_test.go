@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -52,5 +53,26 @@ func TestReconcileSandboxPermissionObjectsAttachDetach(t *testing.T) {
 	}
 	if _, err := client.RbacV1().RoleBindings("sandbox").Get(ctx, name, metav1.GetOptions{}); err == nil {
 		t.Fatal("detached binding remains")
+	}
+}
+
+func TestReconcileSandboxPermissionObjectsUpdatesExactRulesAndPreservesUnmanaged(t *testing.T) {
+	ctx := context.Background()
+	unmanaged := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: "manual", Namespace: "sandbox"}}
+	client := kfake.NewSimpleClientset(unmanaged)
+	set := SandboxPermissionSet{Name: "routes", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"gateway.networking.k8s.io"}, Resources: []string{"httproutes"}, Verbs: []string{"get"}}}}
+	if err := ReconcileSandboxPermissionObjects(ctx, client, "sandbox", "agent", "agenthive", "controller", []SandboxPermissionSet{set}); err != nil {
+		t.Fatal(err)
+	}
+	set.Rules[0].Verbs = []string{"get", "create"}
+	if err := ReconcileSandboxPermissionObjects(ctx, client, "sandbox", "agent", "agenthive", "controller", []SandboxPermissionSet{set}); err != nil {
+		t.Fatal(err)
+	}
+	role, err := client.RbacV1().Roles("sandbox").Get(ctx, SandboxPermissionRoleName("routes"), metav1.GetOptions{})
+	if err != nil || !reflect.DeepEqual(role.Rules, set.Rules) {
+		t.Fatalf("role rules=%#v err=%v", role, err)
+	}
+	if _, err := client.RbacV1().Roles("sandbox").Get(ctx, "manual", metav1.GetOptions{}); err != nil {
+		t.Fatal("unmanaged role was pruned")
 	}
 }
