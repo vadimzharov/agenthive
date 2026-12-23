@@ -91,3 +91,28 @@ func TestReconcileNoSetsWithoutSelfBindingDoesNotList(t *testing.T) {
 		t.Fatal("no-sets path listed RBAC resources without self-binding")
 	}
 }
+
+func TestReconcileCreatesSelfBindingBeforeRoleAndRejectsUnsafeStoredRule(t *testing.T) {
+	ctx := context.Background()
+	client := kfake.NewSimpleClientset()
+	order := []string{}
+	client.PrependReactor("create", "rolebindings", func(a ktesting.Action) (bool, runtime.Object, error) {
+		order = append(order, "binding")
+		return false, nil, nil
+	})
+	client.PrependReactor("create", "roles", func(a ktesting.Action) (bool, runtime.Object, error) {
+		order = append(order, "role")
+		return false, nil, nil
+	})
+	set := SandboxPermissionSet{Name: "routes", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"gateway.networking.k8s.io"}, Resources: []string{"httproutes"}, Verbs: []string{"get"}}}}
+	if err := ReconcileSandboxPermissionObjects(ctx, client, "sandbox", "agent", "agenthive", "controller", []SandboxPermissionSet{set}); err != nil {
+		t.Fatal(err)
+	}
+	if len(order) < 3 || order[0] != "binding" || order[1] != "role" || order[2] != "binding" {
+		t.Fatalf("creation order=%v", order)
+	}
+	unsafe := SandboxPermissionSet{Name: "unsafe", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"*"}, Resources: []string{"*"}, Verbs: []string{"*"}}}}
+	if err := ReconcileSandboxPermissionObjects(ctx, kfake.NewSimpleClientset(), "sandbox", "agent", "agenthive", "controller", []SandboxPermissionSet{unsafe}); err == nil {
+		t.Fatal("unsafe ConfigMap rule was accepted")
+	}
+}
