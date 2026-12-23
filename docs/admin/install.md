@@ -39,7 +39,7 @@ installs the chart.
 For multi-user installations, you can set the initial agent network policy
 with `networkPolicy.mode` and `networkPolicy.ingressFrom`. A NetworkPolicy-
 enforcing CNI is required; after initialization, admins change the live
-setting in **Settings → Network policy**. See [Network isolation](network.md).
+setting in the **Ingress** card on the **Network** page. See [Network isolation](network.md).
 
 ## Install
 
@@ -79,12 +79,12 @@ accept `labels` and `annotations`.
 
 `instanceDefaults.gatewayParentRefs` sets the Gateway that agents' own
 HTTPRoutes attach to, for their [external URLs](../use/external-urls.md).
-Leave it empty and agents use Ingress. **Settings → Routing** in the UI
+Leave it empty and agents use Ingress. **Settings → Hostnames and routing → Agent routes** in the UI
 overrides it.
 
 `instanceDefaults.agentResources` can seed resource defaults by agent
 definition ID on first initialization. After initialization, values saved in
-**Settings → Agent resources** are authoritative and chart upgrades do not
+**Settings → Agent defaults → Agent resources** are authoritative and chart upgrades do not
 replace them.
 
 ### Optional dedicated webhook hostname
@@ -308,4 +308,4 @@ metrics:
 
 `metrics.enabled` defaults to `false`; when enabled, `source` must be `metrics-server` and `interval` must be at least `1m`. The storage class defaults to the cluster default. The dedicated metrics volume defaults to 10Gi, the documented minimum. At about 500 agents, four containers per agent, one sample per minute and seven days retained, expected data is about 1.9 GB; allow room for filesystem overhead and growth.
 
-Enabling metrics adds `get` and `list` access to `pods` in the `metrics.k8s.io` API group to AgentHive's ClusterRole, creates a dedicated PVC, and mounts it in the AgentHive pod. Without metrics-server, the feature stays enabled but collection reports unavailable and retries. The [Metrics tab](../use/agent-page.md#metrics) and [Agent metrics settings tile](settings.md#agent-metrics) explain the status.
+Enabling metrics adds `get` and `list` access to `pods` in the `metrics.k8s.io` API group to AgentHive's ClusterRole, creates a dedicated PVC, and mounts it in the AgentHive pod. Without metrics-server, the feature stays enabled but collection reports unavailable and retries. The [Metrics tab](../use/agent-page.md#metrics) and [Agent metrics card in Settings](settings.md#agent-metrics) explain the status.

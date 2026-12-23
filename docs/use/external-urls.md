@@ -41,7 +41,7 @@ Then choose one of:
 
 1. **Type a hostname** of your own. It's used as-is.
 2. **Tick Generate default hostname** to get `hive-<id>-<suffix>.<domain>`.
-   The domain is the one an admin set in **Settings → Domain**; without
+   The domain is the one an admin set in **Settings → Hostnames and routing → Domain**; without
    one, this option isn't there. The `<id>` is assigned when the agent is
    created.
 3. **Leave it empty** for no address.
@@ -57,7 +57,7 @@ values; this default applies when adding the capability.
 For code-server and the web share, the option is a checkbox with a **Host**
 field: tick it and leave **Host** empty to get the default address
 `hive-<id>-<suffix>.<domain>`, or type your own. Without a domain in
-**Settings → Domain**, leaving **Host** empty returns an error; type a
+**Settings → Hostnames and routing → Domain**, leaving **Host** empty returns an error; type a
 host instead.
 Agents created before this behavior keep their existing address settings
 until you edit that external URL. When you change an external URL, leaving
@@ -81,7 +81,7 @@ cluster, whether other users' agents can reach an agent depends on
 
 ## Settings for admins
 
-**Settings → Domain** sets the domain for generated addresses
+**Settings → Hostnames and routing → Domain** sets the domain for generated addresses
 (`hive-<id>-<suffix>.<domain>`). Leave it empty and users can only type
 addresses by hand.
 
@@ -98,7 +98,7 @@ new capability on an existing agent can give that capability a generated
 address.
 
 Whether addresses use Ingress or Gateway API HTTPRoutes is set in
-**Settings → Routing**.
+**Settings → Hostnames and routing → Agent routes**.
 
 ## Share pages and files {#share-pages-and-files}
 

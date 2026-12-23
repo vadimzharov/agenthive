@@ -190,8 +190,8 @@ helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
 ```
 
 AgentHive keeps the cert-manager Kubernetes Secret after switching back; an administrator
-may remove it after the transition is complete. Check the **Internal TLS**
-Settings tile to follow readiness and transition status.
+may remove it after the transition is complete. Check **Settings → Cluster status →
+Internal TLS** to follow readiness and transition status.
 
 ### Built-in templates
 

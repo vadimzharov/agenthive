@@ -38,7 +38,7 @@ pin can be cleared with **Use built-in version**.
 Edited and version-pin status refreshes when a definition is saved or reset.
 Changes made directly to the AgentDefinition resource are reflected after its
 controller reconciles. Fleet resource defaults are managed separately on
-**Settings → Agent resources** and do not mark a definition as edited.
+**Settings → Agent defaults → Agent resources** and do not mark a definition as edited.
 
 For npm-based definitions, this view also shows an active agent image
 override and provides **Remove** to clear it. An override uses a

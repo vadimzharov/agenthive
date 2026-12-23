@@ -24,7 +24,7 @@ account; read its credentials from the `agenthive-initial-admin` Secret
 enabled alongside OIDC, the same form appears below the identity-provider
 button. Users can choose either sign-in method; their local and OIDC
 identities remain separate until an admin moves their resources in
-**Settings → Owners**.
+**Settings → Users and access**.
 
 After logging in, the sidebar shows your username and a **Logout** button.
 
@@ -71,7 +71,7 @@ for the full access model.
 
 **Per-user agent quota.** Each user has a limit on how many agents they can
 have at once (persistent agents and running task agents). The default and
-per-user overrides are configured in **Settings → Agent quota**. When a user
+per-user overrides are configured in **Settings → Users and access**. When a user
 reaches the limit, creating another agent is rejected with a quota error. See
 [Settings](settings.md#agent-quota) for details.
 
@@ -129,8 +129,8 @@ filter, no banner, and no Change owner button.
 ## Field gating for non-admin users
 
 In `auth.mode=local`, `auth.mode=oidc` and `auth.mode=proxy`, non-admin users
-can't set certain instance fields by default. An admin controls what's allowed in Settings →
-**User field gating**. The gated fields and what a non-admin sees:
+can't set certain instance fields by default. An admin controls what's allowed in **Settings → Agent policies →
+What users may set**. The gated fields and what a non-admin sees:
 
 - **Hostname overrides:** read-only, "Set by an admin". The user gets the
   ID-derived default hostname.

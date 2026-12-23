@@ -938,15 +938,15 @@ the bundle for five minutes, it switches the serving certificate. It keeps
 both CA certificates published for 24 hours before removing the old one.
 The transition state is saved across AgentHive restarts. A CA rotation from
 the same cert-manager source follows the same process. Administrators can
-see readiness, phase, fingerprints and timestamps in the **Internal TLS**
-Settings tile; this status does not return certificate or key data. The
+see readiness, phase, fingerprints and timestamps under **Settings →
+Cluster status → Internal TLS**; this status does not return certificate or key data. The
 AgentHive controller has read-only access to cert-manager `Certificate`
 resources. See [Internal TLS upgrades](../admin/upgrade.md#internal-tls-certificate-source)
 for switching sources and returning to the built-in certificate.
 
 The built-in CA is valid for 10 years. AgentHive starts automatic rotation
 one year before it expires. Administrators can also start a rotation from
-**Settings → Internal TLS → Rotate CA**, or with
+**Settings → Cluster status → Internal TLS → Rotate CA…**, or with
 `POST /api/settings/internal-tls/rotate`. Both paths publish the old and new
 CAs for five minutes before switching the serving certificate, then retain
 both CAs for 24 hours before retiring the old CA. Agents that read
