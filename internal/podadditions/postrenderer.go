@@ -57,6 +57,10 @@ type PodAdditions struct {
 	// to create this volume themselves (#326, correction 1).
 	AgentServiceAccountToken bool
 	InheritAgentContainer    bool
+	// StageOpencodeForIDE, with InheritAgentContainer, stages the
+	// opencode agent's binary and an attaching wrapper for the inherited
+	// code-server IDE (#1041). Set only by AgentHive's renderer.
+	StageOpencodeForIDE bool
 	// ManagedSecrets names Secrets AgentHive itself writes for this
 	// extension outside the Helm release (its generated-secrets Secret).
 	// The extension's containers may reference them like their own. Set
@@ -329,6 +333,14 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			}
 			if add.AgentServiceAccountToken && !seen[saTokenVolumeName+"\x00"+saTokenMountPath] {
 				ide.VolumeMounts = append(ide.VolumeMounts, corev1.VolumeMount{Name: saTokenVolumeName, MountPath: saTokenMountPath, ReadOnly: true})
+			}
+			if add.StageOpencodeForIDE {
+				if previous, ok := volumeOwners[opencodeIDEVolume]; ok {
+					return nil, fmt.Errorf("extension %q and %s both define volume %s", owner, ownerName(previous), opencodeIDEVolume)
+				}
+				volumeOwners[opencodeIDEVolume] = owner
+				ownVolumes[opencodeIDEVolume] = struct{}{}
+				add.InitContainers = append(append([]corev1.Container(nil), add.InitContainers...), stageOpencodeForIDE(podSpec, agent, ide))
 			}
 		}
 		// Sidecars and init containers may only mount workspace or their own volumes.
