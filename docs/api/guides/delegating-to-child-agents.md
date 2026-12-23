@@ -138,7 +138,9 @@ return `429` until one finishes.
 ## Shell example
 
 Set `AH` and `CHILD_ID` from your own responses. In local, OIDC or proxy auth
-mode, set `AGENTHIVE_API_KEY` securely; omit it in `auth.mode=none`. The example
+mode, set `AGENTHIVE_API_KEY` securely; omit it in `auth.mode=none`. Inside an
+agent with AgentHive access the variable isn't set: read the key from the
+file, `AGENTHIVE_API_KEY=$(cat /etc/agenthive/access/api-key)`, or use `ah`. The example
 submits a task, polls with `wait=55`, prints only compact task state, fetches
 the handoff once after a terminal state, and reads output only when
 the handoff does not provide a usable result.
