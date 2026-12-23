@@ -183,7 +183,7 @@ function StepItems({ items, compact }) {
           <span className="mt-0.5 shrink-0">{ITEM_ICON[it.state] || ITEM_ICON.Pending}</span>
           <div className="min-w-0">
             <span className="break-all font-mono">{it.name}</span>
-            {it.state === "Pending" && <span className="ml-1.5">(not reached)</span>}
+            {it.state === "Pending" && <span className="ml-1.5">{it.error ? "(waiting)" : "(not reached)"}</span>}
             {it.state === "Skipped" && <span className="ml-1.5 text-muted-foreground">(already cloned)</span>}
             {it.error && !compact && (
               <>
