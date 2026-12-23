@@ -177,6 +177,11 @@ in the Agents table, on the agent page, and in the Output tab's summary bar.
 It shows the outcome when the agent submitted a handoff (e.g. "completed",
 "partial", "failed"), or "no handoff" / "invalid" when it did not.
 
+While a task agent is starting, its table line shows the startup progress
+and pod age. If a startup container has been running for more than five
+minutes, the line names it and shows a warning. See [Tasks](tasks.md) for
+what this looks like.
+
 Under the badge, a line says what's going on:
 
 - While a change is being applied: a progress bar, the step count, the time

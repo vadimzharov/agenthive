@@ -32,6 +32,14 @@ tooltip "*name* — one-shot task". In the Hive view they show a **TASK** pill
 below the agent label; finished tasks are dimmed slightly, and hovering them
 restores full opacity.
 
+While the task pod is starting, the timing line shows `starting · init N/M ·
+age`, where `N` is the number of completed init containers (startup
+containers that run before the agent) and `M` is the total. Hover the line
+to see the current container, or why it is waiting to start. If a running
+init container takes more than five minutes, the line turns red and names
+it with its elapsed time. Once the agent starts, the normal task timing line
+appears.
+
 **Quota.** Task agents count against the owner's per-user agent quota until
 they finish (succeed or fail). If the owner is at the limit, creating a task
 agent is rejected. Admins set the limits in **Settings → Users and access**.
