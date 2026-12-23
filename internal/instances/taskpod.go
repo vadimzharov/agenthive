@@ -33,6 +33,7 @@ func taskPodProgress(pod *corev1.Pod) (*TaskPodStatus, []v1alpha1.StepItem) {
 	for _, container := range pod.Spec.InitContainers {
 		item := v1alpha1.StepItem{Name: container.Name, State: v1alpha1.StepPending}
 		s, ok := byName[container.Name]
+		isSidecar := container.RestartPolicy != nil && *container.RestartPolicy == corev1.ContainerRestartPolicyAlways
 		if ok {
 			switch {
 			case s.State.Terminated != nil:
@@ -42,15 +43,25 @@ func taskPodProgress(pod *corev1.Pod) (*TaskPodStatus, []v1alpha1.StepItem) {
 				} else {
 					item.State, item.Error = v1alpha1.StepFailed, s.State.Terminated.Reason
 				}
+			case isSidecar && (s.Started != nil && *s.Started || s.State.Running != nil && s.Ready):
+				item.State = v1alpha1.StepDone
+				status.InitContainersDone++
 			case s.State.Running != nil:
 				item.State = v1alpha1.StepRunning
-				if status.CurrentInitContainer == "" {
-					status.CurrentInitContainer = container.Name
-					t := s.State.Running.StartedAt.Time
-					status.CurrentInitStartedAt = &t
-				}
 			case s.State.Waiting != nil:
 				item.Error = s.State.Waiting.Reason
+				if s.LastTerminationState.Terminated != nil && s.LastTerminationState.Terminated.Reason != "" {
+					item.Error = s.LastTerminationState.Terminated.Reason
+				}
+			}
+		}
+		if status.CurrentInitContainer == "" && item.State != v1alpha1.StepDone && item.State != v1alpha1.StepFailed {
+			status.CurrentInitContainer = container.Name
+			if ok && s.State.Running != nil {
+				t := s.State.Running.StartedAt.Time
+				status.CurrentInitStartedAt = &t
+			} else if ok && s.State.Waiting != nil {
+				status.CurrentInitReason = s.State.Waiting.Reason
 			}
 		}
 		items = append(items, item)
