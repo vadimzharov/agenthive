@@ -151,6 +151,39 @@ def("images", "admin", "images-recipe-editor", async (p) => {
     await shoot(p, img("images-recipe-editor"));
   } finally { await restoreTarget(); }
 });
+def("images", "admin", "images-build-target", async (p) => {
+  const before = await api(p, "GET", "/api/settings/image-build-target");
+  const credential = (await api(p, "GET", "/api/credentials")).find((item) => item.name === "demo-registry-demo");
+  if (!credential) throw new Error("demo registry credential is missing");
+  try {
+    await api(p, "PUT", "/api/settings/image-build-target", {
+      registry: "registry.example.com/team", credential: credential.id,
+    });
+    await nav(p, "Images");
+    await p.getByRole("tab", { name: "Build target" }).click(); await sleep(1000);
+    await shoot(p, img("images-build-target"));
+  } finally {
+    await api(p, "PUT", "/api/settings/image-build-target", before);
+  }
+});
+def("images", "admin", "images-build-page", async (p) => {
+  const before = await api(p, "GET", "/api/settings/image-build-target");
+  const credential = (await api(p, "GET", "/api/credentials")).find((item) => item.name === "demo-registry-demo");
+  if (!credential) throw new Error("demo registry credential is missing");
+  try {
+    await api(p, "PUT", "/api/settings/image-build-target", {
+      registry: "registry.example.com/team", credential: credential.id,
+    });
+    await api(p, "POST", "/api/images/recipes/full-agent-tools/build", { tag: "example" });
+    await nav(p, "Images");
+    await p.getByRole("tab", { name: "Builds" }).click();
+    await p.getByRole("button", { name: "full-agent-tools", exact: true }).waitFor({ state: "visible", timeout: 15000 });
+    await p.getByRole("button", { name: "full-agent-tools", exact: true }).click(); await sleep(2500);
+    await shoot(p, img("images-build-page"));
+  } finally {
+    await api(p, "PUT", "/api/settings/image-build-target", before);
+  }
+});
 
 // ---------------------------------------------------------------- local
 const home = async (p) => { await p.goto("/"); await sleep(2500); };
@@ -164,6 +197,12 @@ def("local", "anon", "login", async (p) => { await home(p); await shoot(p, img("
 def("local", "alice", "agents", async (p) => { await home(p); await shoot(p, img("agents")); });
 def("local", "alice", "alice-agents", async (p) => { await home(p); await shoot(p, img("alice-agents")); });
 const tableView = async (p) => { await p.getByRole("button", { name: "Table", exact: true }).click(); await sleep(1000); };
+def("local", "alice", "agents-task-starting", async (p) => {
+  await home(p); await tableView(p);
+  const row = p.locator("main table tbody tr").filter({ hasText: "starting-task-1209" });
+  await row.waitFor({ state: "visible", timeout: 10000 });
+  await shoot(p, img("agents-task-starting"));
+});
 def("local", "alice", "hive", async (p) => { await home(p); await hiveView(p); await shoot(p, img("hive")); await tableView(p); });
 def("local", "admin", "admin-table", async (p) => { await home(p); await shoot(p, img("admin-table")); });
 def("local", "admin", "admin-filter-mine-empty", async (p) => { await home(p); await ownerFilter(p, "Mine"); await shoot(p, img("admin-filter-mine-empty")); await p.getByLabel("Filter by owner").selectOption({ index: 0 }); await sleep(800); });
@@ -255,8 +294,15 @@ const topDialog = (p) => p.locator("[role=dialog]").last();
 const topButton = (p, name) => topDialog(p).getByRole("button", { name, exact: true }).first();
 
 def("local", "alice", "new-instance", async (p) => {
-  await openNew(p); await gateway(p).selectOption("team-gateway"); await sleep(400);
+  await openNew(p);
+  const gateways = gateway(p);
+  if (await gateways.locator('option[value="team-gateway"]').count()) await gateways.selectOption("team-gateway");
+  await sleep(400);
   await inDialog(p, "new-instance"); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-backup", async (p) => {
+  await openNew(p); await D(p).getByRole("button", { name: "From backup file" }).click(); await sleep(800);
+  await shoot(p, img("new-instance-backup"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
 });
 def("local", "alice", "new-instance-advanced", async (p) => {
   await openNew(p); await advanced(p); await scrollTo(p, "RUNTIME"); await inDialog(p, "new-instance-advanced"); await closeDialogs(p);
@@ -471,6 +517,21 @@ def("local", "admin", "harness-namespace-defaults", async (p) => {
   await shoot(p, img("harness-namespace-defaults"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
 });
 def("local", "admin", "harness-toolbox", async (p) => { await harness(p, "Toolbox"); await shoot(p, img("harness-toolbox")); });
+def("local", "admin", "harness-toolbox-pull-credential", async (p) => {
+  const credential = (await api(p, "GET", "/api/credentials")).find((item) => item.name === "demo-registry-demo");
+  if (!credential) throw new Error("demo registry credential is missing");
+  await harness(p, "Toolbox");
+  await p.getByRole("button", { name: "Add image" }).click(); await sleep(500);
+  const d = topDialog(p);
+  const fields = d.locator("input");
+  await fields.nth(0).fill("demo-tools");
+  await fields.nth(1).fill("registry.example.com/team/agent-tools");
+  await fields.nth(2).fill("example");
+  await d.getByRole("combobox").click();
+  await p.getByRole("option", { name: /demo-registry-demo/ }).click(); await sleep(500);
+  await shoot(p, img("harness-toolbox-pull-credential"), { locator: d, pad: 0 });
+  await closeDialogs(p);
+});
 
 // Webhooks are available in local mode. Fixtures are created with a fake
 // write-only secret, then removed even if either screenshot fails.
@@ -602,7 +663,7 @@ def("templates", "alice", "templates-picker", async (p) => {
   await home(p);
   await p.getByRole("button", { name: "New instance" }).click(); await sleep(800);
   // Switch to "From template" view
-  await D(p).getByText("From template").first().click(); await sleep(800);
+  await D(p).getByRole("button", { name: "From template" }).click(); await sleep(800);
   await shoot(p, img("templates-picker"), { locator: D(p), pad: 0 });
   await closeDialogs(p);
 });

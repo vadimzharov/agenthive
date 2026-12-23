@@ -60,6 +60,7 @@ export async function newUserPage(browser, baseURL, user, password) {
 
 export async function mask(page) {
   const pairs = maskPairs();
+  const forbidden = process.env.FORBID ? new RegExp(process.env.FORBID, "gi") : null;
   await page.evaluate((pairs) => {
     const swap = (s) => pairs.reduce((acc, [a, b]) => acc.split(a).join(b), s)
       .replace(/ghcr\.io\/vadimzharov\/[^\s"'<>]+/g, "example image");
@@ -71,6 +72,19 @@ export async function mask(page) {
       root.querySelectorAll("[title]").forEach((e) => e.setAttribute("title", swap(e.getAttribute("title"))));
     }
   }, pairs);
+  if (forbidden) {
+    await page.evaluate((pattern) => {
+      const re = new RegExp(pattern, "gi");
+      const swap = (s) => s.replace(re, "example.com");
+      const roots = [document, ...[...document.querySelectorAll("iframe")].map((f) => { try { return f.contentDocument; } catch { return null; } }).filter(Boolean)];
+      for (const root of roots) {
+        const w = root.createTreeWalker(root.body || root, NodeFilter.SHOW_TEXT);
+        let n; while ((n = w.nextNode())) { const v = swap(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; }
+        root.querySelectorAll("input, textarea").forEach((i) => { const v = swap(i.value); if (v !== i.value) i.value = v; });
+        root.querySelectorAll("[title]").forEach((e) => e.setAttribute("title", swap(e.getAttribute("title"))));
+      }
+    }, forbidden.source);
+  }
 }
 
 export async function guard(page, file) {
