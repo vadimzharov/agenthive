@@ -38,6 +38,22 @@ REDIRECTS = {
 # the page and section the content moved to; any other fragment (or none)
 # goes to the default target. Every mapped section must exist.
 SPLIT_REDIRECTS = {
+    "use/orchestrator-example/": {
+        "": "examples/orchestrator/",
+        "the-example-repository": "examples/orchestrator/#the-example-repository",
+        "before-you-start": "examples/orchestrator/#before-you-start",
+        "create-the-orchestrator": "examples/orchestrator/#create-the-orchestrator",
+        "give-it-the-job": "examples/orchestrator/#give-it-the-job",
+        "what-the-orchestrator-does": "examples/orchestrator/#what-the-orchestrator-does",
+        "the-result": "examples/orchestrator/#the-result",
+        "how-long-it-takes": "examples/orchestrator/#how-long-it-takes",
+        "things-to-know": "examples/orchestrator/#things-to-know",
+        "example-permanent-workers": "examples/permanent-workers/",
+        "create-the-permanent-workers": "examples/permanent-workers/#create-the-permanent-workers",
+        "give-them-work": "examples/permanent-workers/#give-them-work",
+        "things-to-know-about-permanent-workers": "examples/permanent-workers/#things-to-know-about-permanent-workers",
+        "example-one-ongoing-conversation-with-a-worker": "examples/permanent-workers/#one-ongoing-conversation",
+    },
     "installation/": {
         "": "admin/install/",
         "before-you-start": "admin/install/#before-you-start",

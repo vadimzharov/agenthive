@@ -1,51 +1,29 @@
 # Create and edit an agent
 
-When **Kubernetes sandbox** is enabled, the sandbox section also lists
-administrator-defined permission sets. Select only the sets the agent needs;
-their RBAC rules are shown read-only. These permissions apply in the sandbox
-namespace and take effect without restarting the agent.
+To create an agent, open **Agents**, click **New instance**, and choose which
+agent to run, which repositories it works on, and which tools and credentials
+it gets. Most settings have a sensible default: the only thing you must fill in
+is a name, and for a task, its instructions.
 
-When a quota applies, the create dialog shows **N / M agents** beside the
-Create button. If the limit is reached, the dialog stays open with your form
-values and the server's quota error message. See the [administration API
-guide](../api/guides/working-with-agents.md#check-and-create-an-instance) for
-the API response details.
+This page follows the dialog step by step and explains every option, so you
+can read the part you need and skip the rest. [Edit mode](#edit-mode) covers
+changing an agent later.
 
-This page walks through the create dialog step by step, explains each
-option, and covers what's different when you edit an agent.
+**First time?** [Your first agent](../get-started/first-agent.md) is a shorter
+walkthrough with one complete example.
 
 ## Before you start
 
-You need a running AgentHive installation (see
-[Install AgentHive](../admin/install.md)), and usually your repositories and an
-SSH deploy key for them:
-[Use AgentHive](index.md#before-you-create-an-agent) lists what to set up
-first.
+If the agent will work on your code, add the repository and an SSH key for it
+first. [Before you create an agent](index.md#before-you-create-an-agent) shows
+what to set up, once, for all your agents.
 
-To reuse a saved setup, switch **New instance** from **Blank** to **From
-template**. See [Create an agent from a template](templates.md#create-an-agent-from-a-template)
-for the picker, open fields, and **Customise…** option.
+There are two shortcuts that skip most of the dialog:
 
-## Create from a backup file
-
-Open **New instance** on the Agents page and switch to **From backup file**.
-Select the backup file and enter the passphrase used when it was made. Only the
-start of the file is read for the preview, which shows the agent name, volumes,
-credentials and capabilities that can be restored.
-
-![New instance with the From backup file view selected](../images/new-instance-backup.png)
-
-Choose a new name. For any credential that cannot be attached automatically,
-select an available replacement or **Leave out**. AgentHive also lists
-capabilities that are not available on this install. **Create from backup**
-uploads the complete file and creates the agent with its restored volumes
-before it starts. Keep the page open until the upload finishes. If the upload
-is cut off, ask an administrator to check the [file upload and ingress
-limits](../admin/install.md#file-uploads), then try again.
-
-This flow creates the agent directly from the backup. It does not open the
-full **New instance** settings dialog; you can edit the agent after it is
-created.
+- **From template**: start from a saved setup and fill in only what it leaves
+  open. See [Create an agent from a template](templates.md#create-an-agent-from-a-template).
+- **From backup file**: bring back an agent from a backup. See
+  [Create from a backup file](#create-from-a-backup-file).
 
 ## The create dialog
 
@@ -804,6 +782,12 @@ is reported under the name when you click **Create**, and blocks until you
 change it. A missing name doesn't disable the button: clicking **Create**
 tells you "Name is required". The name is checked when you leave the field.
 
+**If you've reached your agent quota,** creating another agent fails. When a
+quota applies, the footer shows how many agents you have, as **N / M agents**.
+If you're at the limit, the dialog stays open with everything you filled in and
+shows the error. Delete an agent you no longer need, or ask an admin for a
+higher [quota](../admin/settings.md#agent-quota).
+
 ### Hive preview
 
 The **Hive preview** on the right of every step draws the agent the way the
@@ -842,6 +826,25 @@ cause, or **Delete**.
 
 Next: [work with the agent](agent-page.md) from its page, or manage it from
 the [Agents table](agents.md#row-actions).
+
+## Create from a backup file
+
+Open **New instance** on the Agents page and switch to **From backup file**.
+Select the backup file and enter the passphrase used when it was made. Only the
+start of the file is read for the preview, which shows the agent name, volumes,
+credentials and capabilities that can be restored.
+
+Choose a new name. For any credential that cannot be attached automatically,
+select an available replacement or **Leave out**. AgentHive also lists
+capabilities that are not available on this install. **Create from backup**
+uploads the complete file and creates the agent with its restored volumes
+before it starts. Keep the page open until the upload finishes. If the upload
+is cut off, ask an administrator to check the [file upload and ingress
+limits](../admin/install.md#file-uploads), then try again.
+
+This flow creates the agent directly from the backup. It does not open the
+full **New instance** settings dialog; you can edit the agent after it is
+created.
 
 ## Edit mode
 

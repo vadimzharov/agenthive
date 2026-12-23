@@ -103,14 +103,26 @@ To start quickly, choose **From template** instead of **Blank** and pick one of 
   each phase means, stopping and starting, and updates.
 - [Work with an agent](agent-page.md): an agent's page, with its terminal,
   shell, browser and Status tab.
-- [Tasks](tasks.md): one-shot task agents, and tasks you queue on a
-  persistent agent.
-- [Credentials, repositories and saved configs](credentials.md): the
-  things you attach to agents.
 - [External URLs](external-urls.md): reach an agent's terminal, web UI,
   IDE or browser from outside the dashboard.
+
+## Automate the work
+
+- [Tasks](tasks.md): one-shot task agents, and tasks you queue on a
+  persistent agent.
+- [Webhooks](webhooks.md): let GitHub, GitLab, an alert or a script start
+  the work.
+- [Use from a local coding agent](local-coding-agent.md): drive AgentHive
+  from a coding agent on your own machine, with a personal API key.
+
+## Learn more
+
+- [Credentials, repositories and saved configs](credentials.md): the
+  things you attach to agents.
 - [Capabilities](capabilities/index.md): what each capability does, how to
   configure it, and its prerequisites.
+- [Examples](../examples/index.md): complete setups to copy, such as one
+  agent that delegates issues to others.
 
 ## Find your way around
 
@@ -128,8 +140,3 @@ Admins also see the **Harness**, **Images**, and **Settings** pages; see
 and [Settings](../admin/settings.md).
 
 Unfamiliar term? See the [Glossary](../reference/glossary.md).
-
-## Use AgentHive from a local coding agent
-
-You can also drive AgentHive from a coding agent on your own machine using a
-personal API key. See the [local coding agent guide](local-coding-agent.md).

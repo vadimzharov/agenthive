@@ -2,6 +2,7 @@
 
 The published site (`mkdocs.yml`) is organized by what the reader is doing,
 and the folders follow its navigation: `get-started/` (a first-time walkthrough), `use/` (working with agents),
+`examples/` (complete setups to copy),
 `admin/` (running AgentHive), `concepts/` (how it works), `reference/`
 (detailed reference) and `api/` (the REST API and its guides). If you move
 or rename a published page, add its old URL to `REDIRECTS` in
@@ -27,7 +28,9 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |
 | [Tasks](use/tasks.md) | Task agents and tasks queued on persistent agents. |
-| [Example: an orchestrator agent that delegates issues](use/orchestrator-example.md) | A persistent orchestrator assigns repository issues to worker agents and reviews their pull requests. |
+| [Examples](examples/index.md) | Overview of the complete setups to copy. |
+| [Permanent workers](examples/permanent-workers.md) | Child agents that stay running: a developer and reviewer pair, and one ongoing conversation. |
+| [An orchestrator that delegates issues](examples/orchestrator.md) | A persistent orchestrator assigns repository issues to worker agents and reviews their pull requests. |
 | [Templates](use/templates.md) | Save and manage reusable agent setups. |
 | [Delegating to child agents](api/guides/delegating-to-child-agents.md) | API workflow for child task handoffs, bounded waits, and reruns. |
 | [Credentials, repositories and saved configs](use/credentials.md) | The library pages users attach to agents. |

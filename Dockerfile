@@ -19,6 +19,7 @@ COPY docs/requirements.lock ./requirements.lock
 COPY docs/index.md ./docs/
 COPY docs/get-started/ ./docs/get-started/
 COPY docs/use/ ./docs/use/
+COPY docs/examples/ ./docs/examples/
 COPY docs/admin/ ./docs/admin/
 COPY docs/concepts/ ./docs/concepts/
 COPY docs/reference/ ./docs/reference/

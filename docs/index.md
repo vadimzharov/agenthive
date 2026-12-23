@@ -1,88 +1,103 @@
 # AgentHive
 
-AgentHive runs coding agents on your own Kubernetes cluster, each one in its
-own sandbox, and lets you manage them from one web UI. It includes built-in
-definitions for Claude Code, Codex CLI and opencode; administrators can add
-other agent CLIs without changing AgentHive code.
+**Run Claude Code, Codex CLI, pi, opencode or any other coding agent on your
+own Kubernetes cluster, each in its own sandbox, all from one web UI.**
 
-You create an agent in a few clicks: pick the agent, the repositories it
-works on, the credentials it may use and the tools it gets. AgentHive builds
-it an isolated environment and gives you its terminal, an IDE and a browser
-right in the dashboard. You can keep an agent running and come back to it,
-or hand it a task and read the result when it's done.
+It feels like running agents in your laptop's terminal, except that they keep
+working when you close the lid, can't touch anything you didn't give them, and
+have a real cluster to build, deploy and show their work on.
 
-![AgentHive agents table](images/agents.png)
+**New here?** [Install it in 5 minutes](get-started/install.md), then
+[create your first agent](get-started/first-agent.md) and
+[hand it a task](get-started/first-task.md).
 
-## What it's for
+![You use AgentHive from your browser. On your Kubernetes cluster it runs each agent in its own sandbox. Other people can open an app that an agent deployed.](images/how-it-works.svg)
 
-**Run several agents in parallel without them stepping on each other.**
-One Claude Code agent fixes a bug in the API repo while a Codex agent writes
-tests for the frontend. Each has its own workspace, its own credentials and
-its own namespace, and you switch between their terminals from one page,
-on any computer with a browser.
+## What you can do with it {#what-its-for}
 
-**Let one agent plan the work and others do it.** Use Claude Code to plan
-and review, and hand the work itself to Codex or opencode agents running
-cheaper models, each in its own secure environment: a child agent gets
-only the tools, capabilities and credentials its job needs, which can be
-far less than the planning agent has. With the **AgentHive access** capability, an agent can
-create task or persistent child agents, give them instructions, follow their
-progress, read their results and clean them up. Children belong to the same owner,
-get only what the parent attaches, can't create children of their own, and
-are deleted with their parent. This is how AgentHive itself is
-built: a Claude Code agent picks up a GitHub issue and starts an opencode
-agent to write a plan, then reviews the plan in the issue thread until it's
-right. Next it starts another agent to implement the plan, test it on a
-test cluster and open a pull request, and reviews that until it's ready to
-merge. The orchestrating agent can manage only the agents it created, they
-can't start agents of their own, and deleting it deletes them too.
-API clients can follow the [child delegation guide](api/guides/delegating-to-child-agents.md)
-for task handoffs, bounded waits, and run retention.
+### Work with agents as if they were local
 
-**Hand off work and come back for the result.** Start a task with
-instructions like "update the dependencies, run the tests and summarize what
-broke". The agent runs to completion on the cluster, not on your laptop, and
-keeps its output. Run it again later with the same or updated instructions.
+Open an agent and you're in its real terminal interface, with the commands and
+shortcuts you already know. Paste a screenshot or drop files onto the terminal,
+and the agent can read them. Close the tab and the session keeps running; pick
+it up later from any computer with a browser. You can also open a shell, a
+code editor, or a Chromium desktop that you and the agent share.
 
-**Let an agent build, deploy and test, safely.** Give an agent a BuildKit
-daemon, a private registry and a sandbox namespace. It can build an image,
-push it, deploy it into its sandbox and check that it works, without any
-access to the rest of the cluster.
+See [Work with an agent](use/agent-page.md).
 
-**Give a team agents, with guardrails.** Each user signs in and gets their
-own agents. Admins choose the toolbox images and decide which capabilities
-users may turn on, can share credentials such as an LLM gateway key with
-everyone, and can keep users' agents isolated from each other on the
-network.
+![opencode running in the terminal on an agent's page](images/terminal.png)
+
+### Go from an idea to a running app
+
+Give an agent the [Kubernetes sandbox](use/capabilities/k8s-sandbox.md), a
+namespace of its own, and it can deploy what it writes, test the running copy
+and put it on a URL for other people to open. It can also
+[build container images](use/capabilities/docker-build.md),
+[click through the app in a browser](use/capabilities/browser.md), or
+[share a page or a file](use/capabilities/web-share.md) with nothing to deploy.
+
+See [all capabilities](use/capabilities/index.md).
+
+### Hand off work and come back for the result
+
+Start a task with instructions like "update the dependencies, run the tests and
+summarize what broke". The agent runs to completion on the cluster and keeps
+its output. Run it again later with the same or updated instructions, or start
+it from a [webhook](use/webhooks.md).
+
+See [Tasks](use/tasks.md).
+
+### Let one agent manage others
+
+Run several agents in parallel, each with its own workspace and credentials.
+Or let one agent do the coordinating: with
+[AgentHive access](use/capabilities/agenthive-access.md), a Claude Code agent
+can plan and review while the Codex or opencode agents it starts do the work.
+Each gets only the access its job needs, and the planning agent can manage only
+the agents it created.
+
+This is how AgentHive itself is built. The
+[orchestrator example](examples/orchestrator.md) shows a complete run.
+
+### Give a team agents, with guardrails
+
+Each user signs in and gets their own agents. Admins choose which tools and
+capabilities users may turn on, set quotas, share credentials such as an LLM
+gateway key, and can isolate users' agents from each other on the network.
+
+See [Users and access](admin/users-and-access.md).
 
 ## Why it's safe to run
 
-Every agent starts from a minimal base with no access to the Kubernetes API
-and no secrets, and gets only the tools, capabilities, repositories and
-credentials you give it. Its namespace has Pod Security at `restricted`, a
-default-deny NetworkPolicy, and a resource quota. For a stronger boundary
-than a container, an agent can run under **gVisor** or **Kata
-Containers** when your cluster has a RuntimeClass for them: its pod then
-runs on a sandboxed kernel or in a lightweight VM. The Docker build
-capability can run its BuildKit daemon in a Kata VM too. See
-the [security model](concepts/security-model.md) for the full picture,
-including what an agent can still do.
+A coding agent can do anything its environment lets it do, so AgentHive puts
+the security boundary in the environment, not the model.
 
-## Where to go next
+- **Agents start with almost nothing**: no secrets and no access to the
+  Kubernetes API. You add the tools, capabilities, repositories and credentials
+  each one needs.
+- **Kubernetes enforces the boundary**: each agent has its own namespace with a
+  resource quota, runs as a non-root user, and accepts no inbound traffic by
+  default, except what AgentHive allows.
+- **You can make it stricter**: limit outbound traffic, which is open by
+  default, or run agents under gVisor or Kata Containers for a stronger
+  boundary than a container.
 
-- **Trying it for the first time?** [Get started](get-started/install.md):
-  install it in five minutes, create your first agent, and hand it a task.
-- **Setting up for real work?** Read [Use AgentHive](use/index.md): what to
-  set up before your first agent, and where everything is in the UI.
-- **Installing it?** Start with [Install AgentHive](admin/install.md), and
-  read the [security model](concepts/security-model.md) before exposing it
-  to anyone else.
-- **Curious how it works?** [Design](concepts/design.md) gives the overview;
-  [the harness](concepts/harness.md) and [Agent lifecycle](concepts/agent-lifecycle.md)
-  explain the environment and how changes reach it.
-- **Scripting it?** The [API section](api/index.md) has guides and an
-  interactive reference. You can also drive AgentHive from a coding agent on
-  your own machine: see the [local coding agent guide](use/local-coding-agent.md).
+The network rules need a cluster network plugin that enforces them. Read the
+[security model](concepts/security-model.md) before you give other people
+access; it also covers what an agent can still do.
+
+## Find your way around {#where-to-go-next}
+
+| I want to… | Go to |
+|---|---|
+| Try AgentHive for the first time | [Get started](get-started/install.md) |
+| Use agents every day | [Use AgentHive](use/index.md) |
+| Copy a complete setup | [Examples](examples/index.md) |
+| Install it for other people, or upgrade it | [Install AgentHive](admin/install.md) and [Upgrade](admin/upgrade.md) |
+| Understand how it works | [Design](concepts/design.md) and [the harness](concepts/harness.md) |
+| Script it | [API](api/index.md) and [the `ah` CLI](reference/cli.md) |
+| Drive it from the coding agent on my laptop | [Use from a local coding agent](use/local-coding-agent.md) |
+| Fix a problem | [Troubleshooting](reference/troubleshooting.md) |
 
 This site documents the version of AgentHive that serves it.
 

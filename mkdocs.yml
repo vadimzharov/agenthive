@@ -24,16 +24,18 @@ nav:
       - Your first task: get-started/first-task.md
   - Use AgentHive:
       - Overview: use/index.md
-      - Create and edit an agent: use/create-edit-agent.md
-      - Agents and the Hive view: use/agents.md
-      - Work with an agent: use/agent-page.md
-      - Tasks: use/tasks.md
-      - "Example: an orchestrator agent that delegates issues": use/orchestrator-example.md
-      - Templates: use/templates.md
-      - Credentials, repositories and saved configs: use/credentials.md
-      - Webhooks: use/webhooks.md
-      - Use from a local coding agent: use/local-coding-agent.md
-      - External URLs: use/external-urls.md
+      - Set up and create:
+          - Credentials, repositories and saved configs: use/credentials.md
+          - Create and edit an agent: use/create-edit-agent.md
+          - Templates: use/templates.md
+      - Work with agents:
+          - Agents and the Hive view: use/agents.md
+          - Work with an agent: use/agent-page.md
+          - External URLs: use/external-urls.md
+      - Tasks and automation:
+          - Tasks: use/tasks.md
+          - Webhooks: use/webhooks.md
+          - Use from a local coding agent: use/local-coding-agent.md
       - Capabilities:
           - Overview: use/capabilities/index.md
           - Toolbox: use/capabilities/toolbox.md
@@ -49,6 +51,10 @@ nav:
           - AgentHive access: use/capabilities/agenthive-access.md
           - AgentHive docs: use/capabilities/agenthive-docs.md
           - Telegram: use/capabilities/telegram.md
+  - Examples:
+      - Overview: examples/index.md
+      - An orchestrator that delegates issues: examples/orchestrator.md
+      - Permanent workers: examples/permanent-workers.md
   - Administration and installation:
       - Install AgentHive: admin/install.md
       - Sign-in setup: admin/sign-in.md

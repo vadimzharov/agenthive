@@ -65,7 +65,7 @@ Codex, pi or opencode you'd run locally, with the same commands and shortcuts.
 - **See what the agent sees.** Add a Chromium desktop that you and the agent
   share, or a code-server IDE on the same files.
 
-![Embedded Claude Code terminal](docs/images/terminal.png)
+![opencode running in the terminal on an agent's page](docs/images/terminal.png)
 
 [Work with an agent](https://vadimzharov.github.io/agenthive/use/agent-page/) shows everything on the agent's page.
 
@@ -168,7 +168,7 @@ including what an agent can still do.
 You describe an agent, AgentHive builds its sandbox, and you work with it from
 the dashboard.
 
-![You use AgentHive from your browser. On your Kubernetes cluster it runs each agent in its own sandbox. Other people can open an app that an agent deployed.](.github/assets/how-it-works.svg)
+![You use AgentHive from your browser. On your Kubernetes cluster it runs each agent in its own sandbox. Other people can open an app that an agent deployed.](docs/images/how-it-works.svg)
 
 AgentHive is a single Go binary, installed with one Helm chart and no
 database. Each agent is a Kubernetes custom resource that a built-in controller
