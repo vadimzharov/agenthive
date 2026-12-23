@@ -595,7 +595,8 @@ func TestCodeServerInheritanceRequiresEmbeddedSpecAndSupportedAgent(t *testing.T
 		{name: "claude allowed", agent: AgentClaude},
 		{name: "codex allowed", agent: AgentCodex},
 		{name: "pi allowed", agent: AgentType("pi")},
-		{name: "opencode denied", agent: AgentOpenCode, wantError: true},
+		{name: "opencode allowed", agent: AgentOpenCode},
+		{name: "unsupported agent denied", agent: AgentType("other"), wantError: true},
 		{name: "edited definition denied", agent: AgentClaude, edit: true, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -621,6 +622,10 @@ func TestCodeServerInheritanceRequiresEmbeddedSpecAndSupportedAgent(t *testing.T
 			}
 			if len(adds) != 1 || !adds[0].InheritAgentContainer {
 				t.Fatalf("addition did not authorize inheritance: %#v", adds)
+			}
+			// Only opencode stages its binary and wrapper for the IDE (#1041).
+			if got, want := adds[0].StageOpencodeForIDE, tc.agent == AgentOpenCode; got != want {
+				t.Errorf("StageOpencodeForIDE = %v, want %v", got, want)
 			}
 		})
 	}

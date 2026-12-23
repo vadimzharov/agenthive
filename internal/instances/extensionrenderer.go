@@ -219,6 +219,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 				Objects:                  objects,
 				AgentServiceAccountToken: cap.Spec.Agent.ServiceAccountToken,
 				InheritAgentContainer:    inheritAgentContainer,
+				StageOpencodeForIDE:      inheritAgentContainer && string(spec.AgentType) == "opencode",
 				ManagedSecrets:           managedSecretsFor(id, spec.Namespace),
 			},
 		}
