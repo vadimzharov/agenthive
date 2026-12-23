@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -202,5 +203,80 @@ func TestWorkloadToInstance(t *testing.T) {
 	unlabelled := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "x"}}
 	if got := p.instanceFor(unlabelled); got != nil {
 		t.Fatalf("unlabelled object mapped to %+v", got)
+	}
+}
+
+func TestObserveTaskPodProgressWritesChangesAndClears(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "job", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "task", TaskStatus: "Running", WorkloadName: "claude-01"}
+	observeTestInstance(t, p, client, spec, nil)
+	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.taskJobName(), Namespace: spec.Namespace}, Status: batchv1.JobStatus{Active: 1}}
+	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := metav1.NewTime(metav1.Now().Add(-time.Minute))
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "task-pod", Namespace: spec.Namespace, CreationTimestamp: metav1.Now(), Labels: map[string]string{"job-name": spec.taskJobName()}},
+		Spec:       corev1.PodSpec{InitContainers: []corev1.Container{{Name: "agent-tools-copy"}}},
+		Status:     corev1.PodStatus{InitContainerStatuses: []corev1.ContainerStatus{{Name: "agent-tools-copy", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: startedAt}}}}},
+	}
+	if _, err := client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.observe(ctx, spec.ID); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil || cr.Status.TaskPod == nil || cr.Status.TaskPod.CurrentInitContainer != "agent-tools-copy" {
+		t.Fatalf("first observation taskPod = %+v, err %v", cr.Status.TaskPod, err)
+	}
+	dyn := p.store.dyn.(*dynamicfake.FakeDynamicClient)
+	countTaskPodStatusWrites := func() int {
+		n := 0
+		for _, action := range dyn.Actions() {
+			if action.GetVerb() == "update" && action.GetSubresource() == "status" {
+				n++
+			}
+		}
+		return n
+	}
+	firstWrites := countTaskPodStatusWrites()
+	if firstWrites == 0 {
+		t.Fatal("first task pod progress observation did not write status")
+	}
+	dyn.ClearActions()
+	if err := p.observe(ctx, spec.ID); err != nil {
+		t.Fatal(err)
+	}
+	if writes := countTaskPodStatusWrites(); writes != 1 {
+		t.Fatalf("unchanged progress status writes = %d, want only the regular observer write", writes)
+	}
+
+	pod, err = client.CoreV1().Pods(spec.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "agent", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}}}}
+	if _, err := client.CoreV1().Pods(spec.Namespace).UpdateStatus(ctx, pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.observe(ctx, spec.ID); err != nil {
+		t.Fatal(err)
+	}
+	cr, err = p.store.GetCR(ctx, spec.ID)
+	if err != nil || cr.Status.TaskPod != nil || cr.Status.TaskStartedAt == nil {
+		t.Fatalf("after agent start taskPod = %+v, taskStartedAt = %v, err %v", cr.Status.TaskPod, cr.Status.TaskStartedAt, err)
+	}
+}
+
+func TestObserveResultRequeuesTaskUntilAgentStarts(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	spec := StoredSpec{Name: "job", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "task", TaskStatus: "Running", WorkloadName: "claude-01"}
+	observeTestInstance(t, p, client, spec, nil)
+	res, err := p.observeResult(context.Background(), spec.ID)
+	if err != nil || res.RequeueAfter != unhealthyRecheck {
+		t.Fatalf("task without pod requeue = %v, %v; want %v", res.RequeueAfter, err, unhealthyRecheck)
 	}
 }
