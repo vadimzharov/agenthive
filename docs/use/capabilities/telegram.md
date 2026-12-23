@@ -9,60 +9,129 @@ This is outbound only: the agent cannot read replies from the chat. Every
 message and photo or document caption starts with `From: <agent name>` so
 recipients can tell which agent sent it.
 
-## Prerequisites
+Setting it up takes about five minutes. You do steps 1 to 4 once, and only step 5
+for each agent:
 
-- **Agent type**: all types
-- **Mode**: persistent and task
-- **Toolbox**: yes (the Telegram skill uses `curl`)
+1. [Create a bot](#1-create-a-bot) and copy its token.
+2. [Send the bot a message](#2-send-the-bot-a-message). This is the step people
+   forget.
+3. [Find your chat ID](#3-find-your-chat-id).
+4. [Save both in AgentHive](#4-save-both-in-agenthive).
+5. [Give Telegram to an agent](#5-give-telegram-to-an-agent) and test it.
 
-## Set up a Telegram bot
+## Set up a Telegram bot {#set-up-a-telegram-bot}
 
-1. Open a chat with [@BotFather](https://t.me/BotFather) on Telegram and send
-   `/newbot`. Follow the prompts to choose a name and username for your bot.
-   BotFather will give you a **bot token** (e.g. `123456789:ABCdef...`).
+### 1. Create a bot
 
-2. Open your new bot in Telegram and press **Start**, then send it any message.
-   (A bot cannot write the first message, so you must start the conversation.)
+A bot is a Telegram account that a program controls. Your agents send their
+messages through it. You create one by chatting with Telegram's own bot,
+BotFather:
 
-3. Find your **chat ID**. Call the Telegram API from a browser or terminal:
+1. In Telegram, open [@BotFather](https://t.me/BotFather). Check the name and the
+   verified badge, because there are imitations.
+2. Send `/newbot`.
+3. Send a **name**, which is what you'll see in your chat list, for example
+   `My AgentHive`.
+4. Send a **username**. It must be unique and end in `bot`, for example
+   `example_agenthive_bot`.
 
-   ```
-   https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates
-   ```
+BotFather replies with a **token** that looks like `123456789:ABCdef...`. Copy
+it. Anyone who has the token can send messages as your bot, so treat it like a
+password.
 
-   Look for `"chat":{"id":12345678}` in the response. That number is your
-   chat ID. **Warning:** this URL contains your bot token and will stay in
-   your browser history.
+You can use one bot for all your agents. Each message starts with the name of the
+agent that sent it.
 
-   If the result is empty, send the bot another message and reload the page.
+### 2. Send the bot a message
 
-   A group chat works too. Add your bot to the group, send
-   `/start@your_bot_username` there (by default, a bot in a group sees only
-   commands), and reload the page. Group chat IDs are negative: keep the minus
-   sign.
+**A bot can't write to you first.** Until you start the conversation, it can't
+send you anything and you can't find your chat ID.
 
-## Create the environment credential
+- **For messages to you:** open your new bot from the link in BotFather's reply,
+  press **Start**, and send it any message, such as `hi`.
+- **For messages to a group:** add the bot to the group, then send
+  `/start@example_agenthive_bot` there, with your bot's username. An ordinary
+  message isn't enough, because by default a bot in a group sees only commands.
 
-On the **Credentials** page, choose **New env bundle** and add these two
-keys:
+### 3. Find your chat ID
+
+The chat ID tells the bot where to send messages. Run this in a terminal (bash or
+zsh) on your computer, and paste the token when it asks. Nothing appears while
+you paste, and the token stays out of your shell history:
+
+```sh
+printf 'Bot token: '; read -rs TOKEN; echo
+printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$TOKEN" |
+  curl -sS -K - | grep -o '"chat":{"id":-*[0-9]*' | sort -u
+```
+
+It prints a line like `"chat":{"id":12345678`. The number is your chat ID.
+
+- **Group chat IDs are negative.** Keep the minus sign.
+- **It printed nothing?** Send the bot another message and run the second command
+  again. If there's still nothing, see [Troubleshooting](#troubleshooting).
+
+Now check that the bot can reach you. In the same terminal, put your chat ID in
+place of `12345678`:
+
+```sh
+printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TOKEN" |
+  curl -sS -K - -d chat_id=12345678 -d text='Hello from my bot'
+```
+
+The message should arrive in Telegram. When you're done, run `unset TOKEN`.
+
+### 4. Save both in AgentHive
+
+On the **Credentials** page, choose **New env bundle**. Name it, for example
+`telegram`, and add these two keys, spelled exactly like this:
 
 | Key | Value |
 |---|---|
-| `TELEGRAM_BOT_TOKEN` | The bot token from BotFather |
-| `TELEGRAM_CHAT_ID` | The chat ID from `getUpdates` |
+| `TELEGRAM_BOT_TOKEN` | The token from BotFather |
+| `TELEGRAM_CHAT_ID` | The chat ID, with the minus sign if it has one |
 
-## Attach the capability
+### 5. Give Telegram to an agent {#5-give-telegram-to-an-agent}
 
-On the **Capabilities** step of the create or edit dialog, add **Telegram**.
-Then attach the environment credential you just created on the **Credentials**
-step. The agent must have both the Telegram capability and the credential
-attached; creating or saving without the required keys is refused with an
-error that names the missing keys.
+In the create or edit dialog, do both:
+
+1. On the **Capabilities** step, add **Telegram**.
+2. On the **Credentials** step, click **Add env secret** and pick the credential
+   from step 4.
+
+If you forget the credential, the Telegram row turns red and names the missing
+keys, and you can't create or save the agent.
 
 ![Capabilities step with Telegram added and the two missing credential keys named on its row](../../images/telegram-capability.png)
 
-Detaching the credential from an agent that still has Telegram is refused
-too. Remove the capability in the same edit, or before it.
+If you added it to a running agent, restart the agent when it shows **Restart
+pending**. Then ask it:
+
+```text
+Send me a test message on Telegram.
+```
+
+After that, tell the agent when you want to hear from it, for example "message me
+on Telegram when the tests pass or if you need a decision".
+
+To remove Telegram later, remove the capability before the credential, or both in
+the same edit.
+
+## Troubleshooting {#troubleshooting}
+
+The agent sees Telegram's error when a message fails. Ask it what the error was.
+
+| What you see | Why, and what to do |
+|---|---|
+| No chat ID in step 3 | The bot has no recent messages. Send it a new one. In a group, send the `/start@...` command. If another program already uses this bot, it may collect the messages first, so create a separate bot. |
+| `Unauthorized` | The token is wrong or was revoked. Copy it again from BotFather. |
+| `chat not found` | The chat ID is wrong, often because of a missing minus sign, or you haven't messaged the bot yet. |
+| `bot can't initiate conversation with a user` | Open the bot and press **Start**. |
+| `bot was blocked by the user` | Unblock the bot in Telegram. |
+| `group chat was upgraded to a supergroup chat` | The group has a new chat ID. Find it again with step 3 and save it in the credential. |
+
+After you change the credential, run **Update** on each agent that uses it, and
+restart the agent when it shows **Restart pending**.
 
 ## What the skill tells the agent
 
@@ -83,6 +152,12 @@ The skill provides shell helpers (`telegram_message`, `telegram_photo`,
 `telegram_document`) that feed the bot token to `curl` through standard
 input, so it doesn't appear in a process list, and that don't print it. The
 agent itself can read the token, like any environment credential you attach.
+
+## Prerequisites
+
+- **Agent type**: all types
+- **Mode**: persistent and task
+- **Toolbox**: yes (the Telegram skill uses `curl`)
 
 ## Revoking a leaked token
 
