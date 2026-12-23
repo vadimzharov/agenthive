@@ -82,7 +82,12 @@ and `settings-status`. `settings-routing` includes Internal TLS. The
 Network page's Ingress card is `network-ingress`; its capture temporarily
 sets restricted mode with no peers, then restores the saved setting.
 
-Other scripted UI shots include `images-recipes`, `images-recipe-editor`,
+Other scripted UI shots include `harness`, `harness-toolbox`,
+`harness-toolbox-pull-credential`, `images-recipes`, `images-recipe-editor`,
+`images-build-target`, `images-build-page`, `webhooks-list`, `new-instance`,
+`new-instance-backup`, `templates-picker`, `agent-page-tags`,
+`agent-page-psa-badge`, `agent-page-privileged-warning`, `agents`, and
+`agents-task-starting`. Additional scripted shots include
 `harness-image-override`, `new-env-bundle`, and `api-keys`.
 
 ## Not scripted

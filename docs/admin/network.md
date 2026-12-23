@@ -35,6 +35,8 @@ reach agent UI ports. The saved setting applies across agent, sandbox and
 capability namespaces when you save it; it does not require an AgentHive
 restart.
 
+![The Network page's Ingress card](../images/network-ingress.png)
+
 Choose one of three modes:
 
 - **Open:** any pod in the cluster can reach the agent UI ports. The agent's
