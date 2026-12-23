@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { ArrowRightLeft, Trash2 } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "../ui/table";
 import { Field } from "../ui/label";
 import { Input } from "../ui/input";
@@ -79,8 +79,8 @@ function QuotaOwnersCard({ authMode }) {
     <CardBody className="border-t border-border">
       {st.rows.length === 0 ? <p className="text-sm text-muted-foreground">Nothing is owned yet.</p> : <Table>
         <Thead><Tr>
-          <Th>Identity</Th><Th className="text-right">Agents</Th>{quotasOn && <Th>Agent limit</Th>}
-          {COUNT_COLUMNS.map(([, label]) => <Th key={label} className="text-right">{label}</Th>)}<Th />
+          <Th className="min-w-[12rem]">Identity</Th><Th className="w-14 text-right">Agents</Th>{quotasOn && <Th className="w-[13rem]">Agent limit</Th>}
+          {COUNT_COLUMNS.map(([, label]) => <Th key={label} className="w-16 text-right">{label}</Th>)}<Th className="w-20" />
         </Tr></Thead>
         <Tbody>{st.rows.map((r) => <Tr key={r.subject}>
           <Td>
@@ -93,14 +93,14 @@ function QuotaOwnersCard({ authMode }) {
           {quotasOn && <Td>{r.admin ? <span className="text-sm text-muted-foreground">admin · no limit</span> : r.unowned ? <span className="text-sm text-muted-foreground">—</span> : <LimitCell subject={r.subject} limit={r.limit} defaultLimit={st.defaultLimit} onChange={(limit) => setLimit(r.subject, limit)} />}</Td>}
           {COUNT_COLUMNS.map(([key]) => <Td key={key} className="text-right tabular-nums">{r.owner?.[key] || 0}</Td>)}
           <Td className="text-right whitespace-nowrap">
-            {r.owner && <Button variant="secondary" size="sm" onClick={() => setFrom(r.owner)}>Move to…</Button>}
+            {r.owner && <Button variant="ghost" size="icon" title="Move to…: move everything this identity owns to another one" aria-label={`Move to… (${r.subject})`} onClick={() => setFrom(r.owner)}><ArrowRightLeft className="h-3.5 w-3.5" /></Button>}
             {r.orphan && <Button variant="ghost" size="icon" title="Remove limit" aria-label={`Remove limit for ${r.subject}`} onClick={() => form.update((cur) => ({ ...cur, rows: removeOverride(cur.rows, r.subject) }))}><Trash2 className="h-3.5 w-3.5" /></Button>}
           </Td>
         </Tr>)}</Tbody>
       </Table>}
       {quotasOn && <AddLimit owners={owners} rows={st.rows} defaultLimit={st.defaultLimit} onAdd={setLimit} />}
       {problem && form.dirty && <p role="alert" className="mt-3 text-sm text-destructive">{problem}</p>}
-      <p className="mt-3 text-xs text-muted-foreground"><b>Move to…</b> moves an identity's agents, credentials, repositories and saved configs to another identity right away; it isn't part of Save. Use it after switching <code>auth.mode</code>, which gives every user a new identity.</p>
+      <p className="mt-3 text-xs text-muted-foreground"><ArrowRightLeft className="inline h-3 w-3" /> <b>Move to…</b> moves an identity's agents, credentials, repositories and saved configs to another identity right away; it isn't part of Save. Use it after switching <code>auth.mode</code>, which gives every user a new identity.</p>
     </CardBody>
     {from && <MoveOwnerDialog from={from} targets={targets.filter((t) => t.subject !== from.subject)} onClose={(moved) => { setFrom(null); if (moved) refreshOwners(); }} />}
   </SettingCard>;
@@ -111,14 +111,14 @@ function LimitCell({ subject, limit, defaultLimit, onChange }) {
   const defaultText = String(defaultLimit ?? "").trim() === "" ? "no limit" : defaultLimit;
   return <div className="flex items-center gap-2">
     <Select value={limit.mode} onValueChange={(mode) => onChange({ mode, value: mode === LIMIT_NUMBER ? limit.value : "" })}>
-      <SelectTrigger className="h-8 w-[9.5rem]" aria-label={`Agent limit for ${subject}`}><SelectValue /></SelectTrigger>
+      <SelectTrigger className="h-8 w-[8.5rem]" aria-label={`Agent limit for ${subject}`}><SelectValue /></SelectTrigger>
       <SelectContent>
         <SelectItem value={LIMIT_DEFAULT}>Default ({defaultText})</SelectItem>
         <SelectItem value={LIMIT_NONE}>No limit</SelectItem>
         <SelectItem value={LIMIT_NUMBER}>Number</SelectItem>
       </SelectContent>
     </Select>
-    {limit.mode === LIMIT_NUMBER && <Input type="number" min="0" max="10000" className="h-8 w-20" aria-label={`Agent limit number for ${subject}`} value={limit.value} onChange={(e) => onChange({ mode: LIMIT_NUMBER, value: e.target.value })} />}
+    {limit.mode === LIMIT_NUMBER && <Input type="number" min="0" max="10000" className="h-8 w-16" aria-label={`Agent limit number for ${subject}`} value={limit.value} onChange={(e) => onChange({ mode: LIMIT_NUMBER, value: e.target.value })} />}
   </div>;
 }
 
@@ -130,14 +130,16 @@ function AddLimit({ owners, rows, defaultLimit, onAdd }) {
   const s = subject.trim();
   const listed = rows.find((r) => r.subject === s);
   const blocked = !s || listed?.readOnly || (limit.mode === LIMIT_NUMBER && limit.value.trim() === "");
-  return <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-border pt-4">
-    <Field label="Add limit for…" hint="The identity's subject, for example local:alice. Users who haven't signed in or created anything yet aren't listed.">
-      <Input list="quota-owner-suggestions" className="w-72" value={subject} placeholder="local:alice" onChange={(e) => setSubject(e.target.value)} />
+  return <div className="mt-4 border-t border-border pt-4">
+    <label htmlFor="quota-add-subject" className="text-sm font-medium text-foreground">Add limit for…</label>
+    <p className="mt-0.5 text-xs text-muted-foreground">The identity's subject, for example <code>local:alice</code>. Someone who hasn't signed in or created anything yet isn't in the table.</p>
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <Input id="quota-add-subject" list="quota-owner-suggestions" className="h-8 w-72" value={subject} placeholder="local:alice" onChange={(e) => setSubject(e.target.value)} />
       <datalist id="quota-owner-suggestions">{quotaOwnerSuggestions(owners).map((o) => <option key={o.subject} value={o.subject}>{o.name || o.subject}</option>)}</datalist>
-    </Field>
-    <LimitCell subject={s || "new identity"} limit={limit} defaultLimit={defaultLimit} onChange={setLimit} />
-    <Button variant="secondary" size="sm" disabled={blocked} onClick={() => { onAdd(s, limit); setSubject(""); setLimit({ mode: LIMIT_NUMBER, value: "" }); }}>{listed ? "Set limit" : "Add"}</Button>
-    {listed?.readOnly && <span className="text-xs text-muted-foreground">{listed.admin ? "Admins are never limited." : "No one signs in as this identity."}</span>}
+      <LimitCell subject={s || "new identity"} limit={limit} defaultLimit={defaultLimit} onChange={setLimit} />
+      <Button variant="secondary" size="sm" disabled={blocked} onClick={() => { onAdd(s, limit); setSubject(""); setLimit({ mode: LIMIT_NUMBER, value: "" }); }}>{listed ? "Set limit" : "Add"}</Button>
+      {listed?.readOnly && <span className="text-xs text-muted-foreground">{listed.admin ? "Admins are never limited." : "No one signs in as this identity."}</span>}
+    </div>
   </div>;
 }
 

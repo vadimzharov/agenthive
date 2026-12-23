@@ -21,12 +21,14 @@ export function limitState(overrides, subject) {
 // settings' overrides. Admins and the "none:" pseudo-owner (agents left
 // from auth.mode: none) are read-only: admins are never limited and
 // nobody signs in as "none:". An override already stored for either is
-// kept as it is. "none:" with no agents is hidden, as before.
+// kept as it is. "none:" is hidden when it owns nothing at all.
+const ownsSomething = (o) => !!(o.instances || o.agentsUsed || o.credentials || o.repositories || o.savedConfigs);
+
 export function quotaRows(owners, overrides) {
   const rows = [];
   const seen = new Set();
   for (const o of owners || []) {
-    if (o.subject === "none:" && !o.agentsUsed && !has(overrides, o.subject)) continue;
+    if (o.subject === "none:" && !ownsSomething(o) && !has(overrides, o.subject)) continue;
     seen.add(o.subject);
     const unowned = o.subject === "none:";
     rows.push({

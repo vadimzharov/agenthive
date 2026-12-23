@@ -34,8 +34,9 @@ test("admins are read-only and keep a stored override", () => {
   assert.deepEqual(quotaPayload("", rows).overrides, { "local:alice": 2 });
 });
 
-test("none: is hidden without agents, shown read-only with them", () => {
+test("none: is hidden when it owns nothing, shown read-only otherwise", () => {
   assert.equal(quotaRows(owners, {}).some((r) => r.subject === "none:"), false);
+  assert.equal(quotaRows([{ subject: "none:", agentsUsed: 0, credentials: 2 }], {})[0].readOnly, true, "owns credentials only");
   const rows = quotaRows([{ subject: "none:", agentsUsed: 3 }], {});
   assert.equal(rows[0].unowned, true);
   assert.equal(rows[0].readOnly, true);
