@@ -86,7 +86,8 @@ def("tags", null, "network-ingress", async (p) => {
   await api(p, "PUT", "/api/settings/network-policy", { mode: "restricted", ingressFrom: [] });
   try {
     await p.goto("/network");
-    const t = tile(p, "Ingress"); await t.scrollIntoViewIfNeeded(); await sleep(800);
+    const t = p.locator("h3").filter({ hasText: /^Ingress\b/ }).locator("xpath=ancestor::div[contains(@class,'overflow-hidden')][1]");
+    await t.scrollIntoViewIfNeeded(); await sleep(800);
     await shoot(p, img("network-ingress"), { locator: t });
   } finally {
     await api(p, "PUT", "/api/settings/network-policy", { mode: before.mode, ingressFrom: before.ingressFrom || [] });
