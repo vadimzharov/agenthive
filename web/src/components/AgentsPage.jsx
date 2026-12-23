@@ -438,6 +438,7 @@ export function AgentsPage({
         onApplyingInBackground={() => onRefresh()}
         user={user}
         onNavigate={onNavigate}
+        instances={instances}
       />
 
       <DeleteInstanceDialog instance={deleteTarget} open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)} onDeleted={onRefresh} />
