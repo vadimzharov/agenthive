@@ -168,22 +168,7 @@ including what an agent can still do.
 You describe an agent, AgentHive builds its sandbox, and you work with it from
 the dashboard.
 
-```mermaid
-flowchart LR
-    you([You]) -->|web UI or REST API| ah[AgentHive]
-    ah -->|builds and manages| sb1
-    ah -->|builds and manages| sb2
-    subgraph sb1 ["Sandbox: my-claude"]
-        direction TB
-        a1["Claude Code<br/>+ toolbox<br/>+ capabilities"]
-        g1["quota · network policy<br/>attached secrets · volumes"]
-    end
-    subgraph sb2 ["Sandbox: nightly-task"]
-        direction TB
-        a2["Codex CLI<br/>runs a task, keeps the output"]
-        g2["quota · network policy<br/>attached secrets · volumes"]
-    end
-```
+![You use AgentHive from your browser. On your Kubernetes cluster it runs each agent in its own sandbox. Other people can open an app that an agent deployed.](.github/assets/how-it-works.svg)
 
 AgentHive is a single Go binary, installed with one Helm chart and no
 database. Each agent is a Kubernetes custom resource that a built-in controller

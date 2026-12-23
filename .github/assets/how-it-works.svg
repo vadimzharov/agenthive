@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 640" role="img" aria-labelledby="t d">
+<title id="t">How AgentHive works</title>
+<desc id="d">You use AgentHive from a browser. On your Kubernetes cluster, AgentHive creates and manages a separate sandbox for each agent. An app that an agent deploys can be opened by other people.</desc>
+<!-- Colors match docs/stylesheets/agenthive.css. -->
+<style>text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}.m{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#fbbd23"/></marker></defs>
+<rect x="1" y="1" width="1238" height="638" rx="18" fill="#0c0c0d" stroke="#34343a" stroke-width="1.5" />
+<rect x="256" y="28" width="744" height="584" rx="18" fill="#111113" stroke="#4a4a52" stroke-width="1.5" stroke-dasharray="7 6"/>
+<text x="280" y="62" font-size="18" fill="#a1a1aa" font-weight="600" text-anchor="start">Your Kubernetes cluster</text>
+<rect x="32" y="246" width="168" height="118" rx="10" fill="#161618" stroke="#34343a" stroke-width="1.5" />
+<path d="M32 272H200" stroke="#34343a" stroke-width="1.5"/>
+<circle cx="48" cy="259" r="4" fill="#52525b"/>
+<circle cx="61" cy="259" r="4" fill="#52525b"/>
+<circle cx="74" cy="259" r="4" fill="#52525b"/>
+<text x="48" y="298" font-size="15" fill="#fbbd23" font-weight="400" text-anchor="start" class="m">&gt; add dark mode</text>
+<text x="48" y="322" font-size="14" fill="#a1a1aa" font-weight="400" text-anchor="start" class="m">Editing app.css</text>
+<rect x="48" y="336" width="9" height="15" rx="1" fill="#f4f4f5" />
+<text x="116" y="396" font-size="20" fill="#f4f4f5" font-weight="700" text-anchor="middle">You</text>
+<text x="116" y="420" font-size="16" fill="#a1a1aa" font-weight="400" text-anchor="middle">in your browser</text>
+<path d="M212 305H288" fill="none" stroke="#fbbd23" stroke-width="2.5" stroke-linecap="round" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="300" y="205" width="172" height="200" rx="16" fill="#2a2212" stroke="#fbbd23" stroke-width="2" />
+<svg x="336" y="214" width="100" height="100" viewBox="0 0 100 100" color="#fbbd23"><polygon points="50,16 79.45,33 79.45,67 50,84 20.55,67 20.55,33" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M44,36 Q30,28 22,38M56,36 Q70,28 78,38" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round"/><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" opacity=".35"><polygon points="36,51 43.79,55.5 43.79,64.5 36,69 28.21,64.5 28.21,55.5"/><polygon points="64,51 71.79,55.5 71.79,64.5 64,69 56.21,64.5 56.21,55.5"/></g><polygon points="50,31 57.79,35.5 57.79,44.5 50,49 42.21,44.5 42.21,35.5" fill="currentColor"/></svg>
+<text x="386" y="334" font-size="21" fill="#f4f4f5" font-weight="700" text-anchor="middle">AgentHive</text>
+<text x="386" y="360" font-size="16" fill="#a1a1aa" font-weight="400" text-anchor="middle">creates, connects</text>
+<text x="386" y="381" font-size="16" fill="#a1a1aa" font-weight="400" text-anchor="middle">and cleans up</text>
+<path d="M474 270C515 270 500 148 540 148" fill="none" stroke="#fbbd23" stroke-width="2.5" stroke-linecap="round" marker-end="url(#a)"/>
+<path d="M474 305H540" fill="none" stroke="#fbbd23" stroke-width="2.5" stroke-linecap="round" marker-end="url(#a)"/>
+<path d="M474 340C515 340 500 462 540 462" fill="none" stroke="#fbbd23" stroke-width="2.5" stroke-linecap="round" marker-end="url(#a)"/>
+<rect x="552" y="77" width="424" height="142" rx="14" fill="#161618" stroke="#34343a" stroke-width="1.5" />
+<text x="572" y="110" font-size="18" fill="#f4f4f5" font-weight="600" text-anchor="start" class="m">api-fix</text>
+<text x="572" y="135" font-size="16" fill="#a1a1aa" font-weight="400" text-anchor="start">Claude Code, interactive</text>
+<rect x="875.8" y="92" width="84.19999999999999" height="26" rx="13" fill="#06301f" />
+<text x="917.9" y="110.5" font-size="15" fill="#6ee7b7" font-weight="500" text-anchor="middle">Running</text>
+<rect x="572" y="166" width="91" height="30" rx="15" fill="#1d1d20" stroke="#34343a" stroke-width="1" />
+<text x="617.4" y="186.5" font-size="15" fill="#d4d4d8" font-weight="400" text-anchor="middle">Git repo</text>
+<rect x="671" y="166" width="82" height="30" rx="15" fill="#1d1d20" stroke="#34343a" stroke-width="1" />
+<text x="712.1" y="186.5" font-size="15" fill="#d4d4d8" font-weight="400" text-anchor="middle">SSH key</text>
+<rect x="761" y="166" width="82" height="30" rx="15" fill="#1d1d20" stroke="#34343a" stroke-width="1" />
+<text x="802.1" y="186.5" font-size="15" fill="#d4d4d8" font-weight="400" text-anchor="middle">Toolbox</text>
+<rect x="851" y="166" width="48" height="30" rx="15" fill="#1d1d20" stroke="#34343a" stroke-width="1" />
+<text x="874.9" y="186.5" font-size="15" fill="#d4d4d8" font-weight="400" text-anchor="middle">IDE</text>
+<rect x="552" y="234" width="424" height="142" rx="14" fill="#161618" stroke="#34343a" stroke-width="1.5" />
+<text x="572" y="267" font-size="18" fill="#f4f4f5" font-weight="600" text-anchor="start" class="m">portfolio</text>
+<text x="572" y="292" font-size="16" fill="#a1a1aa" font-weight="400" text-anchor="start">Codex CLI, interactive</text>
+<rect x="875.8" y="249" width="84.19999999999999" height="26" rx="13" fill="#06301f" />
+<text x="917.9" y="267.5" font-size="15" fill="#6ee7b7" font-weight="500" text-anchor="middle">Running</text>
+<rect x="572" y="323" width="91" height="30" rx="15" fill="#1d1d20" stroke="#34343a" stroke-width="1" />
+<text x="617.4" y="343.5" font-size="15" fill="#d4d4d8" font-weight="400" text-anchor="middle">Git repo</text>
+<rect x="671" y="323" width="82" height="30" rx="15" fill="#1d1d20" stroke="#34343a" stroke-width="1" />
+<text x="712.1" y="343.5" font-size="15" fill="#d4d4d8" font-weight="400" text-anchor="middle">Toolbox</text>
+<rect x="772" y="304" width="188" height="58" rx="10" fill="#2a2212" stroke="#fbbd23" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="866" y="328" font-size="15" fill="#a1a1aa" font-weight="400" text-anchor="middle">Kubernetes sandbox</text>
+<text x="866" y="350" font-size="16" fill="#fbbd23" font-weight="600" text-anchor="middle" class="m">website</text>
+<rect x="552" y="391" width="424" height="142" rx="14" fill="#161618" stroke="#34343a" stroke-width="1.5" />
+<text x="572" y="424" font-size="18" fill="#f4f4f5" font-weight="600" text-anchor="start" class="m">nightly-tests</text>
+<text x="572" y="449" font-size="16" fill="#a1a1aa" font-weight="400" text-anchor="start">opencode, one-shot task</text>
+<rect x="901.6" y="406" width="58.4" height="26" rx="13" fill="#3a2e0e" />
+<text x="930.8" y="424.5" font-size="15" fill="#fccc55" font-weight="500" text-anchor="middle">Task</text>
+<rect x="572" y="480" width="91" height="30" rx="15" fill="#1d1d20" stroke="#34343a" stroke-width="1" />
+<text x="617.4" y="500.5" font-size="15" fill="#d4d4d8" font-weight="400" text-anchor="middle">Git repo</text>
+<rect x="671" y="480" width="82" height="30" rx="15" fill="#1d1d20" stroke="#34343a" stroke-width="1" />
+<text x="712.1" y="500.5" font-size="15" fill="#d4d4d8" font-weight="400" text-anchor="middle">Toolbox</text>
+<rect x="761" y="480" width="125" height="30" rx="15" fill="#1d1d20" stroke="#34343a" stroke-width="1" />
+<text x="823.6" y="500.5" font-size="15" fill="#d4d4d8" font-weight="400" text-anchor="middle">Saved output</text>
+<text x="764" y="566" font-size="16" fill="#a1a1aa" font-weight="400" text-anchor="middle">Each agent gets its own namespace, limits and network rules,</text>
+<text x="764" y="589" font-size="16" fill="#a1a1aa" font-weight="400" text-anchor="middle">and only the tools and credentials you give it.</text>
+<path d="M1036 333H964" fill="none" stroke="#fbbd23" stroke-width="2.5" stroke-linecap="round" marker-end="url(#a)"/>
+<rect x="1042" y="274" width="166" height="118" rx="10" fill="#161618" stroke="#34343a" stroke-width="1.5" />
+<path d="M1042 300H1208" stroke="#34343a" stroke-width="1.5"/>
+<circle cx="1058" cy="287" r="4" fill="#52525b"/>
+<circle cx="1071" cy="287" r="4" fill="#52525b"/>
+<circle cx="1084" cy="287" r="4" fill="#52525b"/>
+<rect x="1056" y="312" width="138" height="34" rx="5" fill="#3a2e0e" />
+<circle cx="1074" cy="324" r="5" fill="#fbbd23"/><path d="M1060 346L1090 328L1112 346L1140 322L1190 346z" fill="#fbbd23" opacity=".55"/>
+<rect x="1056" y="356" width="84" height="7" rx="3" fill="#52525b" />
+<rect x="1056" y="370" width="112" height="7" rx="3" fill="#34343a" />
+<text x="1125" y="424" font-size="20" fill="#f4f4f5" font-weight="700" text-anchor="middle">Other people</text>
+<text x="1125" y="448" font-size="16" fill="#a1a1aa" font-weight="400" text-anchor="middle">open the app it built</text>
+</svg>
