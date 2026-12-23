@@ -804,11 +804,9 @@ spec:
                 - run
                 - state
                 type: object
-              taskStartedAt:
-                format: date-time
-                type: string
               taskPod:
-                description: TaskPodStatus is the current task pod's init progress.
+                description: TaskPod reports task-pod init progress until the agent
+                  container starts.
                 properties:
                   createdAt:
                     format: date-time
@@ -829,6 +827,9 @@ spec:
                 - initContainersDone
                 - initContainersTotal
                 type: object
+              taskStartedAt:
+                format: date-time
+                type: string
               taskStatus:
                 description: |-
                   TaskStatus is a task-mode instance's result: Running, Succeeded or
