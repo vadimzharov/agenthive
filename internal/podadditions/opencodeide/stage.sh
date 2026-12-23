@@ -8,9 +8,9 @@
 #
 # The binary is copied together with its ELF interpreter and the shared
 # libraries ldd reports, and the wrapper starts it through that
-# interpreter. The official opencode image is Alpine (musl), the code-server
-# image is Debian (glibc): run directly, the musl binary wouldn't start
-# there.
+# interpreter, so it runs in the IDE container whatever libc that has:
+# AgentHive's code-server image and the official opencode image are both
+# Alpine (musl) today, but an admin can pick either image.
 S=${OPENCODE_IDE_DIR:-/opt/agenthive/opencode}
 
 reason() {
