@@ -300,6 +300,18 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		t := st.TaskStartedAt.Time
 		spec.TaskStartedAt = &t
 	}
+	if st.TaskPod != nil {
+		podStatus := &TaskPodStatus{
+			CreatedAt: st.TaskPod.CreatedAt.Time, InitContainersDone: st.TaskPod.InitContainersDone,
+			InitContainersTotal: st.TaskPod.InitContainersTotal, CurrentInitContainer: st.TaskPod.CurrentInitContainer,
+			CurrentInitReason: st.TaskPod.CurrentInitReason,
+		}
+		if st.TaskPod.CurrentInitStartedAt != nil {
+			t := st.TaskPod.CurrentInitStartedAt.Time
+			podStatus.CurrentInitStartedAt = &t
+		}
+		spec.TaskPod = podStatus
+	}
 	if st.TaskCompletedAt != nil {
 		t := st.TaskCompletedAt.Time
 		spec.TaskCompletedAt = &t

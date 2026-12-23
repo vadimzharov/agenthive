@@ -486,7 +486,7 @@ type StoredSpec struct {
 	TaskStatus      string         `json:"taskStatus,omitempty"`
 	TaskOutput      string         `json:"taskOutput,omitempty"`
 	TaskStartedAt   *time.Time     `json:"taskStartedAt,omitempty"`
-	TaskPod         *TaskPodStatus `json:"taskPod,omitempty"`
+	TaskPod         *TaskPodStatus `json:"-"` // surfaced at Instance.taskPod, never part of spec
 	TaskCompletedAt *time.Time     `json:"taskCompletedAt,omitempty"`
 	// TaskEndedBy is "handoff" when the handoff watcher ended a task-mode
 	// agent (valid handoff + idle/near-deadline), or empty for normal exit.
@@ -1047,11 +1047,12 @@ type Instance struct {
 	// inside Spec) purely so the frontend can read them the same way it
 	// already reads Phase/Message/URL, without reaching into Spec for
 	// task-specific fields and everything else from the top level.
-	TaskStatus      string     `json:"taskStatus,omitempty"`
-	TaskOutput      string     `json:"taskOutput,omitempty"`
-	TaskStartedAt   *time.Time `json:"taskStartedAt,omitempty"`
-	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
-	TaskEndedBy     string     `json:"taskEndedBy,omitempty"`
+	TaskStatus      string         `json:"taskStatus,omitempty"`
+	TaskOutput      string         `json:"taskOutput,omitempty"`
+	TaskStartedAt   *time.Time     `json:"taskStartedAt,omitempty"`
+	TaskPod         *TaskPodStatus `json:"taskPod,omitempty"`
+	TaskCompletedAt *time.Time     `json:"taskCompletedAt,omitempty"`
+	TaskEndedBy     string         `json:"taskEndedBy,omitempty"`
 
 	// SkillsOutdated lists custom skill names whose current library content hash
 	// differs from the hash recorded in AppliedCustomSkills. Empty means all
