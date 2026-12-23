@@ -181,7 +181,7 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 		for i := range s.Steps {
 			st := &s.Steps[i]
 			if spec.Mode == "task" && (st.Name == stepPodStarting || st.Name == stepTaskRunning) {
-				updateTaskStartupStepStates(s.Steps, podProgressItems, taskPod, spec.TaskStartedAt != nil || (taskPod != nil && agentContainerStarted(taskPod)))
+				updateTaskStartupStepStates(s.Steps, podProgressItems, taskPod, spec.TaskStartedAt != nil || (taskPod != nil && agentContainerStarted(taskPod)), workload, workloadMsg)
 				break
 			}
 			if (st.Name != stepPodReady && st.Name != stepTaskRunning) || st.State != v1alpha1.StepRunning {
@@ -199,7 +199,7 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 	})
 }
 
-func updateTaskStartupStepStates(steps []v1alpha1.Step, items []v1alpha1.StepItem, pod *corev1.Pod, agentStarted bool) {
+func updateTaskStartupStepStates(steps []v1alpha1.Step, items []v1alpha1.StepItem, pod *corev1.Pod, agentStarted bool, workload Phase, workloadMsg string) {
 	var podStep, taskStep *v1alpha1.Step
 	for i := range steps {
 		switch steps[i].Name {
@@ -225,12 +225,16 @@ func updateTaskStartupStepStates(steps []v1alpha1.Step, items []v1alpha1.StepIte
 		}
 		return
 	}
-	if pod == nil || pod.Status.Phase != corev1.PodFailed {
+	if workload != PhaseFailed && (pod == nil || pod.Status.Phase != corev1.PodFailed) {
 		return
 	}
-	reason := pod.Status.Message
-	if reason == "" {
-		reason = pod.Status.Reason
+	reason := workloadMsg
+	if pod != nil && pod.Status.Phase == corev1.PodFailed {
+		if pod.Status.Message != "" {
+			reason = pod.Status.Message
+		} else if pod.Status.Reason != "" {
+			reason = pod.Status.Reason
+		}
 	}
 	for _, item := range items {
 		if item.State == v1alpha1.StepFailed && item.Error != "" {

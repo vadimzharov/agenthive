@@ -152,16 +152,19 @@ func TestUpdateTaskStartupStepStates(t *testing.T) {
 		wantTask    v1alpha1.StepState
 		wantError   string
 		wantItemLen int
+		workload    Phase
+		workloadMsg string
 	}{
 		{name: "job active while init is running", pod: runningPod, items: items, wantPod: v1alpha1.StepRunning, wantTask: v1alpha1.StepPending, wantItemLen: 1},
 		{name: "agent started", pod: runningPod, items: items, started: true, wantPod: v1alpha1.StepDone, wantTask: v1alpha1.StepDone, wantItemLen: 1},
 		{name: "init failed", pod: failedPod, items: []v1alpha1.StepItem{{Name: "agent-tools-copy", State: v1alpha1.StepFailed, Error: "CopyFailed"}}, wantPod: v1alpha1.StepFailed, wantTask: v1alpha1.StepSkipped, wantError: "CopyFailed", wantItemLen: 1},
 		{name: "pod absent", wantPod: v1alpha1.StepRunning, wantTask: v1alpha1.StepPending},
+		{name: "job failed without a pod", workload: PhaseFailed, workloadMsg: "Job exceeded its active deadline", wantPod: v1alpha1.StepFailed, wantTask: v1alpha1.StepSkipped, wantError: "Job exceeded its active deadline"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			steps := []v1alpha1.Step{{Name: stepPodStarting, State: v1alpha1.StepRunning}, {Name: stepTaskRunning, State: v1alpha1.StepPending}}
-			updateTaskStartupStepStates(steps, tt.items, tt.pod, tt.started)
+			updateTaskStartupStepStates(steps, tt.items, tt.pod, tt.started, tt.workload, tt.workloadMsg)
 			if steps[0].State != tt.wantPod || steps[1].State != tt.wantTask || steps[0].Error != tt.wantError || len(steps[0].Items) != tt.wantItemLen {
 				t.Fatalf("steps = %+v, want pod=%s task=%s error=%q items=%d", steps, tt.wantPod, tt.wantTask, tt.wantError, tt.wantItemLen)
 			}
