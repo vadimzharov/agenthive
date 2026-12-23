@@ -302,7 +302,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   }
 
   return (
-    <div className="flex h-screen flex-col">
+    <div className="agent-page flex h-screen flex-col">
       {/* Three columns (issue #196): the tabs sit in the auto-width middle
           column, centered, and the two equal minmax(0,1fr) side columns
           absorb whatever the left block (phase badge) and right block
@@ -311,7 +311,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           than overflow: an overflowing header widens the page, and the
           scrollbars that brings shift the centered tabs too. The
           namespace gives way before the name. */}
-      <header className="agent-header grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-border px-6 py-3 shrink-0 max-[1400px]:grid-cols-[minmax(0,1fr)_minmax(0,auto)]">
+      <header className="agent-header grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-border px-6 py-3 shrink-0">
         <div className="-m-1 flex min-w-0 items-center gap-3 overflow-hidden p-1">
           <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0">
             <ArrowLeft className="h-3.5 w-3.5" /> Agents
@@ -338,7 +338,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </HeaderPill>
         </div>
 
-        <div className="flex items-center rounded-md bg-muted p-0.5 max-[1400px]:col-span-2 max-[1400px]:row-start-2 max-[1400px]:justify-self-center">
+        <div className="agent-tabs flex items-center rounded-md bg-muted p-0.5">
           {tabs.map(({ id, label, pod }) => {
             const isPodTab = pod || (backingUp && id === "terminal");
             const disabled = (isPodTab && isFinishedTask) || (isPodTab && !actions.podTabsEnabled);
@@ -370,7 +370,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
           <div className="flex items-center gap-3">
-            <ConnectionsButton inst={instance} labelClassName="max-[1400px]:sr-only" />
+            <ConnectionsButton inst={instance} labelClassName="agent-connections-label" />
             {(isStopped || instance.phase === "NotDeployed") && canEdit && !restoreOnHold && !backingUp && (
               <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
                 <Play className="h-3.5 w-3.5" /> {instance.phase === "NotDeployed" && isTask ? "Run task again" : "Start agent"}
