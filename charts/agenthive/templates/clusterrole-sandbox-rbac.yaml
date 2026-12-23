@@ -11,7 +11,7 @@ rules:
   # bound locally in each sandbox before any custom Role is written.
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["roles"]
-    verbs: ["get", "create", "update", "delete", "escalate"]
+    verbs: ["get", "list", "create", "update", "delete", "escalate", "bind"]
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["rolebindings"]
-    verbs: ["get", "create", "update", "delete"]
+    verbs: ["get", "list", "create", "update", "delete"]

@@ -69,6 +69,13 @@ func sandboxSelfBinding(namespace, serviceAccount string) *rbacv1.RoleBinding {
 func ReconcileSandboxPermissionObjects(ctx context.Context, client kubernetes.Interface, namespace, agentNamespace, selfNamespace, selfAccount string, sets []SandboxPermissionSet) error {
 	wanted := map[string]bool{}
 	selfName := "agenthive-sandbox-rbac"
+	if len(sets) == 0 {
+		if _, err := client.RbacV1().RoleBindings(namespace).Get(ctx, selfName, metav1.GetOptions{}); apierrors.IsNotFound(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
 	if len(sets) > 0 {
 		self := sandboxSelfBinding(selfNamespace, selfAccount)
 		self.Namespace = namespace

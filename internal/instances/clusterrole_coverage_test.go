@@ -38,6 +38,35 @@ var kindToResource = map[string]struct {
 	"HTTPRoute":             {"gateway.networking.k8s.io", "httproutes"},
 }
 
+func TestSandboxRBACClusterRoleRules(t *testing.T) {
+	data, err := os.ReadFile("../../charts/agenthive/templates/clusterrole-sandbox-rbac.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var role rbacv1.ClusterRole
+	if err := yaml.UnmarshalStrict(data, &role); err != nil {
+		t.Fatal(err)
+	}
+	if role.Name != "agenthive-sandbox-rbac" {
+		t.Fatalf("name=%q", role.Name)
+	}
+	want := map[string][]string{"roles": {"get", "list", "create", "update", "delete", "escalate", "bind"}, "rolebindings": {"get", "list", "create", "update", "delete"}}
+	for resource, verbs := range want {
+		found := false
+		for _, rule := range role.Rules {
+			if slices.Equal(rule.APIGroups, []string{"rbac.authorization.k8s.io"}) && slices.Equal(rule.Resources, []string{resource}) {
+				found = true
+				if !slices.Equal(rule.Verbs, verbs) {
+					t.Errorf("%s verbs=%v want %v", resource, rule.Verbs, verbs)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("missing %s rule", resource)
+		}
+	}
+}
+
 // requiredVerbs are the verbs every Helm-managed kind must have in the
 // ClusterRole so Helm's upgrade path works (get, create, patch for the
 // 3-way merge, delete for dropped resources).

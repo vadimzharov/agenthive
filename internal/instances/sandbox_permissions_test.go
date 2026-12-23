@@ -8,7 +8,9 @@ import (
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	kfake "k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 )
 
 func TestSandboxPermissionObjects(t *testing.T) {
@@ -74,5 +76,18 @@ func TestReconcileSandboxPermissionObjectsUpdatesExactRulesAndPreservesUnmanaged
 	}
 	if _, err := client.RbacV1().Roles("sandbox").Get(ctx, "manual", metav1.GetOptions{}); err != nil {
 		t.Fatal("unmanaged role was pruned")
+	}
+}
+
+func TestReconcileNoSetsWithoutSelfBindingDoesNotList(t *testing.T) {
+	client := kfake.NewSimpleClientset()
+	listed := false
+	client.PrependReactor("list", "roles", func(ktesting.Action) (bool, runtime.Object, error) { listed = true; return false, nil, nil })
+	client.PrependReactor("list", "rolebindings", func(ktesting.Action) (bool, runtime.Object, error) { listed = true; return false, nil, nil })
+	if err := ReconcileSandboxPermissionObjects(context.Background(), client, "sandbox", "agent", "agenthive", "controller", nil); err != nil {
+		t.Fatal(err)
+	}
+	if listed {
+		t.Fatal("no-sets path listed RBAC resources without self-binding")
 	}
 }
