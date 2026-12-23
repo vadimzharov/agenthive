@@ -213,6 +213,11 @@ agent pod that used the variable should use `ah` or read the instance key
 from `/etc/agenthive/access/api-key`. Local use of `AGENTHIVE_API_KEY` is
 unchanged.
 
+Existing agents keep the variable until they are re-rendered: choose
+**Update** (or edit and save the agent), then **Restart**. A Restart alone
+doesn't re-render the agent (see
+[Upgrading AgentHive](../concepts/agent-lifecycle.md#4-upgrading-agenthive)).
+
 ### 3. After the upgrade
 
 - **Agent-tools image.** The chart's `instanceDefaults.toolsImage` only seeds
