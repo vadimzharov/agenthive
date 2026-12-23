@@ -8,7 +8,7 @@
 // "unshared" (after `seed.sh unshare`), "deleted" (after `seed.sh
 // delete-old-key`), "skill-edited" (after `seed.sh edit-skill`) and
 // "access" (after `seed.sh access`). "tags" runs in auth.mode=none after
-// `seed.sh tags` and also shoots the Network policy and Internal TLS tiles.
+// `seed.sh tags` and also shoots the Network page's Ingress card.
 // With shot names, only those shots of the phase run.
 import { startBrowser, newUserPage, shoot, openAgent, dialog, step, sleep, VIEWPORT } from "./lib.mjs";
 
@@ -38,7 +38,11 @@ def("local", "admin", "harness-agents", async (p) => {
 
 // ---------------------------------------------------------------- tags (auth.mode=none, after `seed.sh tags`)
 const tile = (p, title) => p.locator("h3", { hasText: new RegExp(`^${title}$`) }).locator("xpath=ancestor::div[contains(@class,'overflow-hidden')][1]");
-const settingsPage = async (p) => { await p.goto("/"); await p.locator("aside, nav").getByText("Settings", { exact: true }).first().click(); await sleep(2500); };
+const settingsGroup = async (p, group) => {
+  await p.goto(`/settings/${group}`);
+  await p.locator("[data-setting-card]").first().waitFor({ state: "visible" });
+  await sleep(1000);
+};
 const api = async (p, method, path, body) => p.evaluate(async ([m, u, b]) => {
   const r = await fetch(u, { method: m, headers: { "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
   const text = await r.text();
@@ -74,35 +78,18 @@ const createScreenshotWebhooks = async (p) => {
 const removeScreenshotWebhooks = async (p, ids) => {
   for (const id of ids) await api(p, "DELETE", `/api/webhooks/${id}`);
 };
-def("tags", null, "settings-network-policy", async (p) => {
+def("tags", null, "network-ingress", async (p) => {
   // Restricted with no peers shows the no-peers warning and, in auth.mode=none,
   // the notice that the restriction is ignored. The setting is put back after.
   await p.goto("/");
   const before = await api(p, "GET", "/api/settings/network-policy");
   await api(p, "PUT", "/api/settings/network-policy", { mode: "restricted", ingressFrom: [] });
   try {
-    await settingsPage(p);
-    const t = tile(p, "Network policy"); await t.scrollIntoViewIfNeeded(); await sleep(800);
-    await shoot(p, img("settings-network-policy"), { locator: t });
+    await p.goto("/network");
+    const t = tile(p, "Ingress"); await t.scrollIntoViewIfNeeded(); await sleep(800);
+    await shoot(p, img("network-ingress"), { locator: t });
   } finally {
     await api(p, "PUT", "/api/settings/network-policy", { mode: before.mode, ingressFrom: before.ingressFrom || [] });
-  }
-});
-def("tags", null, "settings-internal-tls", async (p) => {
-  await settingsPage(p);
-  const t = tile(p, "Internal TLS"); await t.scrollIntoViewIfNeeded(); await sleep(800);
-  await shoot(p, img("settings-internal-tls"), { locator: t });
-});
-def("tags", null, "settings-node-scheduling", async (p) => {
-  await p.goto("/");
-  const before = await api(p, "GET", "/api/settings/node-scheduling");
-  await api(p, "PUT", "/api/settings/node-scheduling", { allowNodeScheduling: true });
-  try {
-    await settingsPage(p);
-    const t = tile(p, "Node scheduling"); await t.scrollIntoViewIfNeeded(); await sleep(800);
-    await shoot(p, img("settings-node-scheduling"), { locator: t });
-  } finally {
-    await api(p, "PUT", "/api/settings/node-scheduling", { allowNodeScheduling: before.allowNodeScheduling === true });
   }
 });
 def("local", "admin", "agents-tag-filter", async (p) => {
@@ -216,12 +203,12 @@ def("local", "admin", "admin-credentials", async (p) => { await nav(p, "Credenti
 def("local", "alice", "repositories", async (p) => { await nav(p, "Repositories"); await shoot(p, img("repositories")); });
 def("local", "alice", "alice-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("alice-saved-configs")); });
 def("local", "admin", "admin-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("admin-saved-configs")); });
-def("local", "admin", "settings", async (p) => { await nav(p, "Settings"); await shoot(p, img("settings")); });
-def("local", "admin", "settings-agent-resources", async (p) => {
-  await settingsPage(p);
-  const t = tile(p, "Agent resources"); await t.scrollIntoViewIfNeeded(); await sleep(800);
-  await shoot(p, img("settings-agent-resources"), { locator: t });
-});
+for (const group of ["defaults", "storage", "routing", "policy", "users", "backup", "status"]) {
+  def("local", "admin", `settings-${group}`, async (p) => {
+    await settingsGroup(p, group);
+    await shoot(p, img(`settings-${group}`));
+  });
+}
 def("local", "admin", "harness", async (p) => { await nav(p, "Harness"); await shoot(p, img("harness")); });
 def("local", "admin", "09-banner-bob", async (p) => { await openAgent(p, "bob-reviewer"); await shoot(p, img("09-banner-bob"), { clip: top() }); });
 def("local", "admin", "08-banner-unowned", async (p) => { await openAgent(p, "shared-builder"); await shoot(p, img("08-banner-unowned"), { clip: top() }); });

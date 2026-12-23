@@ -39,13 +39,13 @@ S=hack/docs-screenshots
 $S/seed.sh none                  # 1. unowned agent, privileged BuildKit banner
 node $S/capture.mjs none         # 2. 10-none-mode is retaken at the end, see 9
 $S/seed.sh tags                  #    three tagged agents; the tags phase also shoots the
-node $S/capture.mjs tags         #    Network policy (puts the setting back) and Internal TLS tiles
+node $S/capture.mjs tags         #    Network page Ingress card (puts the setting back)
 
 helm upgrade agenthive ... -n $AH_NAMESPACE --reuse-values --set auth.mode=local
 export ADMIN_PASSWORD=$($KUBECTL -n $AH_NAMESPACE get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)
 $S/seed.sh local                 # 3. users alice and bob, credentials, repositories, skills, agents
-node $S/capture.mjs local        # 4. pages, the create dialog, the agent page, Harness
-node $S/capture.mjs local new-env-bundle settings-agent-resources api-keys harness-agents harness-image-override agents-tag-filter
+node $S/capture.mjs local        # 4. pages, all seven Settings groups, the create dialog, agent page, Harness
+node $S/capture.mjs local new-env-bundle settings-defaults api-keys harness-agents harness-image-override agents-tag-filter
 node $S/capture.mjs webhooks     # Webhooks list and editor with demo-only data
 node $S/capture.mjs images       # Images recipes and editor (auth.mode=local)
 
@@ -76,9 +76,14 @@ web-app's remote browser between tries).
 Look at every PNG before committing: the guard only knows the strings you
 gave it.
 
-The v0.8.5 UI shots are scripted above: `images-recipes`,
-`images-recipe-editor`, `harness-image-override`, `new-env-bundle`,
-`settings-agent-resources`, and `api-keys`.
+The Settings group shots are `settings-defaults`, `settings-storage`,
+`settings-routing`, `settings-policy`, `settings-users`, `settings-backup`,
+and `settings-status`. `settings-routing` includes Internal TLS. The
+Network page's Ingress card is `network-ingress`; its capture temporarily
+sets restricted mode with no peers, then restores the saved setting.
+
+Other scripted UI shots include `images-recipes`, `images-recipe-editor`,
+`harness-image-override`, `new-env-bundle`, and `api-keys`.
 
 ## Not scripted
 
