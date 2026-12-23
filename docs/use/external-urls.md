@@ -54,8 +54,8 @@ per-capability default is separate from the agent hostname
 starts unchecked. Existing agents and saved templates keep their current
 values; this default applies when adding the capability.
 
-For code-server and the web share, the option is a checkbox with a **Host**
-field: tick it and leave **Host** empty to get the default address
+For code-server, the web share, the browser's **Web UI** and opencode's
+separate terminal, the option is a checkbox with a **Host** field: tick it and leave **Host** empty to get the default address
 `hive-<id>-<suffix>.<domain>`, or type your own. Without a domain in
 **Settings → Domain**, leaving **Host** empty returns an error; type a
 host instead.
