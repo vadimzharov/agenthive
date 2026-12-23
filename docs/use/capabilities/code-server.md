@@ -37,13 +37,27 @@ reach it. The address asks for a password; copy it from the Agents table's
 
 code-server runs as a non-root user (ID 1000) with all capabilities dropped. It shares the agent's workspace persistent volume, so it can see and modify the same files the agent works on. Its terminal uses the `/bin/bash` shell when available.
 
-In **Configure**, owners may enable **Use the agent’s configuration**. This is off by default and applies to Claude Code, Codex, pi and OpenCode. For OpenCode, the IDE stages a compatible standalone binary from the agent image and wraps it so the default command attaches to the agent's existing server. With no usable binary, the IDE terminal reports that integration is unavailable; the agent continues to run normally. When enabled, the IDE inherits the agent's environment and credentials, config and home volumes, and read-only tool mounts. IDE users can act with those credentials; protect the IDE password and only enable this for trusted users. The IDE password takes precedence over an agent variable named `PASSWORD`.
+In **Configure**, owners may enable **Use the agent’s configuration**. This is off by default and applies to Claude Code, Codex, pi and OpenCode. For OpenCode, see [OpenCode in the IDE](#opencode-in-the-ide). When enabled, the IDE inherits the agent's environment and credentials, config and home volumes, and read-only tool mounts. IDE users can act with those credentials; protect the IDE password and only enable this for trusted users. The IDE password takes precedence over an agent variable named `PASSWORD`.
 
 Inherited mode uses the separate **Inherited resources** fleet setting (3Gi memory limit by default); otherwise the existing resource setting applies. The code-server data volume is mounted at `/home/coder` when inheritance is off, and at `$HOME/.local/share/code-server` when inheritance is on. The **IDE volume size** setting is empty by default: a new volume gets 5 Gi and an existing volume keeps its current size. An existing volume grows only when the setting is set to a larger size, and keeps its current size when it is the same or smaller; an operator-expanded volume is retained. Shrinking through Edit is rejected. Growth requires a storage class that allows expansion, which AgentHive checks before saving. When an existing agent first starts with code-server image v0.1.1 or later, the image moves the settings and extensions it saved under the former mount (`User`, `extensions` and code-server's other user-data entries at the volume root) to `/home/coder/.local/share/code-server`, so the IDE keeps them. Nothing that already exists there is overwritten. This needs the code-server image from AgentHive: on upgrade, a saved fleet image that is an earlier default (`codercom/code-server:4.140.0` or `agenthive-code-server:v0.1.0`) is dropped so the current default applies; another custom image stays as saved. Open VSX egress is permitted for extension installation.
 
 **IDE data is part of the agent backup.** Git logins, tokens, SSH keys and other files saved in the IDE home are included in agent backup files. Protect the backup file and passphrase accordingly; see [Agent backups](../../reference/security.md#agent-backups).
 
 ## Fleet settings
+
+### OpenCode in the IDE
+
+With **Use the agent's configuration** on an OpenCode agent, `opencode` in the IDE's terminal is the agent image's own binary, the same version as the agent's server. An init container copies it, with the libraries it needs, when the pod starts. A small `opencode` wrapper comes first on the IDE's `PATH`. It connects to the agent's running server (`opencode web`) with the agent's server password, so the IDE and the agent's web UI share sessions, and the IDE never starts a second server on the agent's data:
+
+- `opencode` with no arguments attaches to the agent's server (`opencode attach http://127.0.0.1:4096`);
+- `opencode attach` without a URL gets the same address, and its options such as `--session <id>` or `--continue` work;
+- `opencode run "<prompt>"` runs through the agent's server (`--attach` is added);
+- `opencode serve`, `web`, `acp` and `pr`, and a new TUI with arguments (a directory, `--model` and so on) are refused with a message, because each starts its own server;
+- read-only and management commands pass through: `--version`, `--help`, `models`, `stats`, `session`, `export`, `import`, `providers`/`auth`, `mcp`, `agent`, `plugin`, `debug`, `db`, `generate`, `github`, `console`, `upgrade`, `uninstall`.
+
+After a restart of the agent's opencode server, an attached terminal loses its connection: run `opencode` again. The official OpenCode VS Code extension isn't supported: it starts its own server (`opencode --port <n>`), which the wrapper refuses. Use the IDE's terminal.
+
+If the agent image has no usable opencode binary (for example a custom image with npm's Node launcher instead of the standalone binary), the agent starts as usual and `opencode` in the IDE prints "opencode isn't available in the IDE: the agent image … has no compatible opencode binary (…)" with the reason.
 
 Admins can configure the code-server image, standard resources, and inherited-mode resources on the Harness page under **Capabilities → code-server IDE → Fleet settings**.
 
