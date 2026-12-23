@@ -68,6 +68,10 @@ export const api = {
   setAgentQuotaSettings: (body) => request("/api/settings/agent-quota", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }),
+  getSandboxPermissionSets: () => request("/api/settings/sandbox-permission-sets"),
+  createSandboxPermissionSet: (body) => request("/api/settings/sandbox-permission-sets", { method: "POST", body: JSON.stringify(body) }),
+  updateSandboxPermissionSet: (name, body) => request(`/api/settings/sandbox-permission-sets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteSandboxPermissionSet: (name) => request(`/api/settings/sandbox-permission-sets/${encodeURIComponent(name)}`, { method: "DELETE" }),
   listTemplates: (owner) => request(`/api/templates${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`),
   // Image recipes and builds (issue #843).
   listImageRecipes: () => request("/api/images/recipes"),

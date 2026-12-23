@@ -1,0 +1,30 @@
+import React, { useEffect, useState } from "react";
+import { api } from "../../lib/api";
+
+const emptyRule = () => ({ apiGroups: "", resources: "", verbs: "", resourceNames: "" });
+const split = (s) => s.split(",").map((v) => v.trim()).filter(Boolean);
+
+export function SandboxPermissionsGroup() {
+  const [sets, setSets] = useState([]); const [name, setName] = useState(""); const [description, setDescription] = useState(""); const [rule, setRule] = useState(emptyRule()); const [editing, setEditing] = useState(false); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  const load = async () => { try { setSets(await api.getSandboxPermissionSets()); } catch (e) { setError(e.message); } };
+  useEffect(() => { load(); }, []);
+  const reset = () => { setName(""); setDescription(""); setRule(emptyRule()); setEditing(false); };
+  const save = async (event) => {
+    event.preventDefault(); setBusy(true); setError("");
+    const body = { name, description, rules: [{ apiGroups: split(rule.apiGroups), resources: split(rule.resources), verbs: split(rule.verbs), ...(rule.resourceNames ? { resourceNames: split(rule.resourceNames) } : {}) }] };
+    try { const result = editing ? await api.updateSandboxPermissionSet(name, body) : await api.createSandboxPermissionSet(body); await load(); reset(); if (editing) window.alert(`Saved. Takes effect immediately for ${(result.affectedAgents || []).length} agents.`); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
+  const edit = (set) => { setName(set.name); setDescription(set.description); const r = set.rules[0] || {}; setRule({ apiGroups: (r.apiGroups || []).join(", "), resources: (r.resources || []).join(", "), verbs: (r.verbs || []).join(", "), resourceNames: (r.resourceNames || []).join(", ") }); setEditing(true); };
+  const remove = async (set) => { setError(""); try { await api.deleteSandboxPermissionSet(set.name); await load(); } catch (e) { setError(e.message); } };
+  return <div className="space-y-5">
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    <div className="space-y-3">{sets.map((set) => <article key={set.name} className="rounded-lg border border-border p-4"><h3 className="font-medium">{set.name}</h3><p className="text-sm text-muted-foreground">{set.description}</p><pre className="mt-2 whitespace-pre-wrap text-xs">{JSON.stringify(set.rules, null, 2)}</pre><div className="mt-3 flex gap-2"><button type="button" onClick={() => edit(set)} className="text-sm underline">Edit</button><button type="button" onClick={() => remove(set)} className="text-sm text-destructive underline">Delete</button></div></article>)}</div>
+    <form onSubmit={save} className="space-y-3 rounded-lg border border-border p-4"><h3 className="font-medium">{editing ? "Edit permission set" : "Create permission set"}</h3>
+      <label className="block text-sm">Name<input required disabled={editing} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 block w-full rounded border border-border bg-background px-2 py-1" /></label>
+      <label className="block text-sm">Description<input required value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 block w-full rounded border border-border bg-background px-2 py-1" /></label>
+      {[["apiGroups", "API groups"], ["resources", "Resources"], ["verbs", "Verbs"], ["resourceNames", "Resource names (optional)"]].map(([key, label]) => <label key={key} className="block text-sm">{label}<input required={key !== "resourceNames"} value={rule[key]} onChange={(e) => setRule({ ...rule, [key]: e.target.value })} placeholder="comma-separated" className="mt-1 block w-full rounded border border-border bg-background px-2 py-1" /></label>)}
+      <p className="text-xs text-muted-foreground">Changes take effect immediately for attached agents. Only namespaced Role permissions are granted.</p><button disabled={busy} className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground">{busy ? "Saving…" : "Save"}</button>{editing && <button type="button" onClick={reset} className="ml-2 text-sm underline">Cancel</button>}
+    </form>
+  </div>;
+}
