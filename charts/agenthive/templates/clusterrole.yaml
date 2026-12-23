@@ -221,3 +221,7 @@ rules:
     resources: ["clusterroles"]
     resourceNames: ["agenthive-sandbox"]
     verbs: ["bind"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames: ["agenthive-sandbox-rbac"]
+    verbs: ["bind"]

@@ -1,0 +1,17 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agenthive-sandbox-rbac
+  labels:
+    app.kubernetes.io/name: agenthive
+    app.kubernetes.io/managed-by: Helm
+rules:
+  # AgentHive creates permission Roles only inside managed sandbox namespaces.
+  # Kubernetes still enforces escalation checks; this named ClusterRole is
+  # bound locally in each sandbox before any custom Role is written.
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles"]
+    verbs: ["get", "create", "update", "delete", "escalate"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["get", "create", "update", "delete"]
