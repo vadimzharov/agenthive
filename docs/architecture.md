@@ -562,11 +562,9 @@ filtered to the routes available to the key. A child cannot enable the
 capability, so child lineage is limited to one level.
 
 AgentHive writes the generated key once into a Kubernetes Secret in the
-agent namespace and stores only its digest in the control plane. The chart
-exposes the URL, key reference and instance ID through `AGENTHIVE_URL`,
-`AGENTHIVE_API_KEY` and `AGENTHIVE_INSTANCE_ID`. The key is also mounted
-as a file at `/etc/agenthive/access/api-key`, which the `ah` CLI reads
-automatically. The key has no expiry and is revoked when the capability is
+agent namespace and stores only its digest in the control plane. The chart exposes the URL and instance ID through `AGENTHIVE_URL` and
+`AGENTHIVE_INSTANCE_ID`. The key is mounted as a file at
+`/etc/agenthive/access/api-key`, which the `ah` CLI reads automatically. The key has no expiry and is revoked when the capability is
 disabled or the parent is deleted; an owner can rotate it, which restarts
 the workload. The in-cluster API call uses HTTPS and the CA path in
 `AGENTHIVE_CA_FILE`. Under the proxy-only control-plane NetworkPolicy,

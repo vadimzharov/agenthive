@@ -83,6 +83,12 @@ Then, against whatever cluster your kubeconfig currently points at:
 AGENTHIVE_AUTH_MODE=none go run ./cmd/agenthive
 ```
 
+When testing agents with AgentHive access, also set
+`AGENTHIVE_SELF_IMAGE_REPOSITORY` and `AGENTHIVE_SELF_IMAGE_TAG` to a
+published AgentHive image. The server uses that image to install the `ah`
+CLI in created agents; without these settings, they still get the key file
+but no `ah` command.
+
 This binds `:8080`, reads `web/dist` from the repo for the UI (`WEB_DIR` env
 var if you want to point elsewhere), and uses an `AGENTHIVE_NAMESPACE` of
 `agenthive` for its own store (create that namespace first, or

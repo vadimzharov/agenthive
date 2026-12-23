@@ -27,19 +27,20 @@ func TestAgentHiveAccessChartEnv(t *testing.T) {
 	if statefulSet.Name == "" {
 		t.Fatal("StatefulSet not rendered")
 	}
-	var foundURL, foundKey, foundID bool
+	var foundURL, foundID bool
 	for _, env := range statefulSet.Spec.Template.Spec.Containers[0].Env {
 		switch env.Name {
 		case "AGENTHIVE_URL":
 			foundURL = env.Value == "https://agenthive.agenthive.svc"
 		case "AGENTHIVE_API_KEY":
-			foundKey = env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil && env.ValueFrom.SecretKeyRef.Name == "agenthive-access" && env.ValueFrom.SecretKeyRef.Key == "api-key"
+			// #1187: the key is only a file (/etc/agenthive/access/api-key).
+			t.Fatal("AGENTHIVE_API_KEY must not be set in agent pods")
 		case "AGENTHIVE_INSTANCE_ID":
 			foundID = env.Value == "bcdfghjklmnp"
 		}
 	}
-	if !foundURL || !foundKey || !foundID {
-		t.Fatalf("access env missing or wrong: URL=%v key=%v ID=%v", foundURL, foundKey, foundID)
+	if !foundURL || !foundID {
+		t.Fatalf("access env missing or wrong: URL=%v ID=%v", foundURL, foundID)
 	}
 
 	values["agenthiveAccess"] = map[string]interface{}{"enabled": false}
