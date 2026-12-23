@@ -1,11 +1,24 @@
 package instances
 
 import (
+	"reflect"
 	"time"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 )
+
+func equalTaskPodStatus(a *v1alpha1.TaskPodStatus, b *TaskPodStatus) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	var started *time.Time
+	if a.CurrentInitStartedAt != nil {
+		t := a.CurrentInitStartedAt.Time
+		started = &t
+	}
+	return a.CreatedAt.Time.Equal(b.CreatedAt) && a.InitContainersDone == b.InitContainersDone && a.InitContainersTotal == b.InitContainersTotal && a.CurrentInitContainer == b.CurrentInitContainer && a.CurrentInitReason == b.CurrentInitReason && reflect.DeepEqual(started, b.CurrentInitStartedAt)
+}
 
 // TaskPodStatus describes init progress while a task's agent container has
 // not started. It is persisted by the observer in a later status update.

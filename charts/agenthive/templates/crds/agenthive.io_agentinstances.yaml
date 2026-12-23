@@ -807,6 +807,28 @@ spec:
               taskStartedAt:
                 format: date-time
                 type: string
+              taskPod:
+                description: TaskPodStatus is the current task pod's init progress.
+                properties:
+                  createdAt:
+                    format: date-time
+                    type: string
+                  currentInitContainer:
+                    type: string
+                  currentInitReason:
+                    type: string
+                  currentInitStartedAt:
+                    format: date-time
+                    type: string
+                  initContainersDone:
+                    type: integer
+                  initContainersTotal:
+                    type: integer
+                required:
+                - createdAt
+                - initContainersDone
+                - initContainersTotal
+                type: object
               taskStatus:
                 description: |-
                   TaskStatus is a task-mode instance's result: Running, Succeeded or

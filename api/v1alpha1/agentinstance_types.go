@@ -346,6 +346,9 @@ type RepoSpec struct {
 // AgentInstanceStatus is the observed state, written by AgentHive (the
 // store until #140, the controller after it), never by users.
 type AgentInstanceStatus struct {
+	// TaskPod reports task-pod init progress until the agent container starts.
+	// +optional
+	TaskPod *TaskPodStatus `json:"taskPod,omitempty"`
 	// TaskHandoff is the current task-mode run's compact handoff summary.
 	// +optional
 	TaskHandoff *TaskHandoffSummary `json:"taskHandoff,omitempty"`
@@ -488,6 +491,16 @@ type AgentInstanceStatus struct {
 	// +optional
 	// +listType=atomic
 	HostConflicts []HostConflictEntry `json:"hostConflicts,omitempty"`
+}
+
+// TaskPodStatus is the current task pod's init progress.
+type TaskPodStatus struct {
+	CreatedAt            metav1.Time  `json:"createdAt"`
+	InitContainersDone   int          `json:"initContainersDone"`
+	InitContainersTotal  int          `json:"initContainersTotal"`
+	CurrentInitContainer string       `json:"currentInitContainer,omitempty"`
+	CurrentInitStartedAt *metav1.Time `json:"currentInitStartedAt,omitempty"`
+	CurrentInitReason    string       `json:"currentInitReason,omitempty"`
 }
 
 // AgentTaskRecord is bounded metadata for a task run. Prompts and logs are

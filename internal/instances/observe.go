@@ -61,6 +61,9 @@ func (p *Provisioner) observeResult(ctx context.Context, id string) (reconcile.R
 	// observeWorkload may have just updated it.
 	cr, err := p.store.GetCR(ctx, id)
 	if err == nil {
+		if cr.Spec.Mode == "task" && cr.Status.TaskStatus == "Running" && cr.Status.TaskStartedAt == nil {
+			return reconcile.Result{RequeueAfter: unhealthyRecheck}, nil
+		}
 		if rc := hostConflictRequeueAfter(PhaseRunning, hasHostConflict(cr.Status.Conditions)); rc > 0 {
 			return reconcile.Result{RequeueAfter: rc}, nil
 		}
@@ -81,6 +84,27 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 		return "", nil // being torn down; the finalizer reports on that
 	}
 	spec := crToSpec(cr)
+	var podProgress *TaskPodStatus
+	if spec.Mode == "task" && spec.TaskStatus == "Running" && spec.TaskStartedAt == nil {
+		if pod, podErr := findTaskPod(ctx, p.k8s, spec); podErr == nil {
+			podProgress, _ = taskPodProgress(pod)
+		}
+	}
+	if !equalTaskPodStatus(cr.Status.TaskPod, podProgress) {
+		if err := p.store.UpdateStatus(ctx, id, func(s *v1alpha1.AgentInstanceStatus) {
+			if podProgress == nil {
+				s.TaskPod = nil
+				return
+			}
+			s.TaskPod = &v1alpha1.TaskPodStatus{CreatedAt: metav1.NewTime(podProgress.CreatedAt), InitContainersDone: podProgress.InitContainersDone, InitContainersTotal: podProgress.InitContainersTotal, CurrentInitContainer: podProgress.CurrentInitContainer, CurrentInitReason: podProgress.CurrentInitReason}
+			if podProgress.CurrentInitStartedAt != nil {
+				t := metav1.NewTime(*podProgress.CurrentInitStartedAt)
+				s.TaskPod.CurrentInitStartedAt = &t
+			}
+		}); err != nil {
+			return "", err
+		}
+	}
 	if !spec.Provisioning {
 		p.labelWorkload(ctx, spec)
 		if spec.Mode == "task" && spec.TaskStatus == "Running" {
