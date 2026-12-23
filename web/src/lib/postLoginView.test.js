@@ -40,7 +40,7 @@ test("postLoginView: empty saved path → agents", () => {
 test("postLoginView: saved settings page → settings", () => {
   assert.deepEqual(
     postLoginView("/settings", null),
-    { type: "settings" }
+    { type: "settings", group: "defaults" }
   );
 });
 

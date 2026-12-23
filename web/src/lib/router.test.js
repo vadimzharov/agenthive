@@ -140,8 +140,10 @@ test("pathForView: special chars in agent ID are encoded", () => {
   assert.equal(pathForView({ type: "agent", id: "my/agent", tab: "terminal" }), "/agents/my%2Fagent/terminal");
 });
 
-test("pathForView: settings → /settings", () => {
-  assert.equal(pathForView({ type: "settings" }), "/settings");
+test("pathForView: settings → /settings/<group>, Agent defaults without a group", () => {
+  assert.equal(pathForView({ type: "settings" }), "/settings/defaults");
+  assert.equal(pathForView({ type: "settings", group: "users" }), "/settings/users");
+  assert.deepEqual(parseLocation("/settings/"), { type: "settings", group: "defaults" });
 });
 
 test("pathForView: credentials → /credentials", () => {

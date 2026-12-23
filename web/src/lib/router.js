@@ -129,7 +129,7 @@ export function pathForView(view) {
     case "network":
       return "/network";
     case "settings":
-      return view.group && view.group !== "defaults" ? `/settings/${view.group}` : "/settings";
+      return `/settings/${view.group || "defaults"}`;
     case "credentials":
       return "/credentials";
     case "templates":
