@@ -18,6 +18,7 @@ import { UpdateDialog } from "./UpdateDialog";
 import { RerunDialog } from "./RerunDialog";
 import { StopStartDialog } from "./StopStartDialog";
 import { RestartDialog } from "./RestartDialog";
+import { AgentSandboxPermissionSummary } from "./AgentSandboxPermissionSummary";
 import { ProcessRestartDialog } from "./ProcessRestartDialog";
 import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
@@ -435,6 +436,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </span>
         </div>
       )}
+      <AgentSandboxPermissionSummary capabilities={instance.spec.capabilities} />
       {instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged" && (
         <div className="flex items-center gap-2 bg-red-500/10 px-6 py-1.5 text-xs text-red-300 shrink-0 border-b border-border">
           <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
