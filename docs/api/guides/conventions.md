@@ -41,8 +41,9 @@ responses do not return saved SSH, environment, or registry credential values.
 An **instance key** is issued to an agent with the **AgentHive access**
 capability. The chart supplies it inside that agent as a file at
 `/etc/agenthive/access/api-key`, which the `ah` CLI reads automatically.
-The `AGENTHIVE_API_KEY` environment variable is also set but is deprecated
-and will be removed in the next release. It is for calls from the agent to
+Inside an agent pod, `ah` reads the instance key from
+`/etc/agenthive/access/api-key`. `AGENTHIVE_API_KEY` remains available for
+local clients. It is for calls from the agent to
 its own AgentHive control plane. It uses `Authorization: Bearer <key>` over
 HTTPS, with `AGENTHIVE_URL` and `AGENTHIVE_CA_FILE` for the URL and CA
 certificate.
