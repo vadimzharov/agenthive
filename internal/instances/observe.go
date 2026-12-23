@@ -7,6 +7,7 @@ import (
 	"log"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -85,9 +86,12 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 	}
 	spec := crToSpec(cr)
 	var podProgress *TaskPodStatus
-	if spec.Mode == "task" && spec.TaskStatus == "Running" && spec.TaskStartedAt == nil {
+	var podProgressItems []v1alpha1.StepItem
+	var taskPod *corev1.Pod
+	if spec.Mode == "task" && spec.TaskStatus == "Running" {
 		if pod, podErr := findTaskPod(ctx, p.k8s, spec); podErr == nil {
-			podProgress, _ = taskPodProgress(pod)
+			taskPod = pod
+			podProgress, podProgressItems = taskPodProgress(pod)
 		}
 	}
 	if !equalTaskPodStatus(cr.Status.TaskPod, podProgress) {
@@ -176,6 +180,10 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 
 		for i := range s.Steps {
 			st := &s.Steps[i]
+			if spec.Mode == "task" && (st.Name == stepPodStarting || st.Name == stepTaskRunning) {
+				updateTaskStartupStepStates(s.Steps, podProgressItems, taskPod, spec.TaskStartedAt != nil || (taskPod != nil && agentContainerStarted(taskPod)))
+				break
+			}
 			if (st.Name != stepPodReady && st.Name != stepTaskRunning) || st.State != v1alpha1.StepRunning {
 				continue
 			}
@@ -189,6 +197,50 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 			}
 		}
 	})
+}
+
+func updateTaskStartupStepStates(steps []v1alpha1.Step, items []v1alpha1.StepItem, pod *corev1.Pod, agentStarted bool) {
+	var podStep, taskStep *v1alpha1.Step
+	for i := range steps {
+		switch steps[i].Name {
+		case stepPodStarting:
+			podStep = &steps[i]
+		case stepTaskRunning:
+			taskStep = &steps[i]
+		}
+	}
+	if podStep == nil || taskStep == nil {
+		return
+	}
+	if pod != nil && podStep.State == v1alpha1.StepRunning {
+		podStep.Items = append([]v1alpha1.StepItem(nil), items...)
+	}
+	if agentStarted {
+		now := metav1.Now()
+		if podStep.State != v1alpha1.StepDone {
+			podStep.State, podStep.FinishedAt = v1alpha1.StepDone, &now
+		}
+		if taskStep.State != v1alpha1.StepDone {
+			taskStep.State, taskStep.FinishedAt = v1alpha1.StepDone, &now
+		}
+		return
+	}
+	if pod == nil || pod.Status.Phase != corev1.PodFailed {
+		return
+	}
+	reason := pod.Status.Message
+	if reason == "" {
+		reason = pod.Status.Reason
+	}
+	for _, item := range items {
+		if item.State == v1alpha1.StepFailed && item.Error != "" {
+			reason = item.Error
+			break
+		}
+	}
+	now := metav1.Now()
+	podStep.State, podStep.FinishedAt, podStep.Error = v1alpha1.StepFailed, &now, reason
+	taskStep.State, taskStep.FinishedAt = v1alpha1.StepSkipped, &now
 }
 
 // labelWorkload adds the instance-ID label to an instance's StatefulSet,

@@ -31,6 +31,7 @@ const (
 	stepSandboxOff           = "Remove sandbox access"
 	stepBuildOff             = "Remove build namespace"
 	stepPodReady             = "Workloads ready"
+	stepPodStarting          = "Pod starting"
 	stepTaskRunning          = "Task running"
 )
 
@@ -49,7 +50,7 @@ type stepRecorder struct {
 func updateStepNames(mode string) []string {
 	last := stepPodReady
 	if mode == "task" {
-		last = stepTaskRunning
+		return []string{stepAgentHiveKey, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepMigrateVolumes, stepRelease, stepResizeVolumes, stepStuckPods, stepSandboxOff, stepBuildOff, stepPodStarting, stepTaskRunning}
 	}
 	return []string{stepAgentHiveKey, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepMigrateVolumes, stepRelease, stepResizeVolumes, stepStuckPods, stepSandboxOff, stepBuildOff, last}
 }
