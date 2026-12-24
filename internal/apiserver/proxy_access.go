@@ -51,7 +51,13 @@ func (w *proxyAccessWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // monitor starts only after the response writer actually hijacks the socket.
 func (s *Server) serveSurfaceProxy(w http.ResponseWriter, r *http.Request, claims ProxyTokenClaims, proxy http.Handler) {
 	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1)}
-	tracked.onHijack = func() { go s.monitorProxyAccess(r.Context(), claims, tracked.conn) }
+	tracked.onHijack = func() {
+		s.proxyAccessMonitorWG.Add(1)
+		go func() {
+			defer s.proxyAccessMonitorWG.Done()
+			s.monitorProxyAccess(r.Context(), claims, tracked.conn)
+		}()
+	}
 	proxy.ServeHTTP(tracked, r)
 }
 

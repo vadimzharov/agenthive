@@ -105,6 +105,7 @@ type Server struct {
 	proxyTokenKey            []byte
 	proxyAccessCheckInterval time.Duration
 	proxyAccessCheckTimeout  time.Duration
+	proxyAccessMonitorWG     sync.WaitGroup
 	openAPISpecJSON          string
 	internalTLSStatus        func(context.Context) map[string]interface{}
 	internalTLSRotate        func(context.Context) (map[string]interface{}, string, error)
