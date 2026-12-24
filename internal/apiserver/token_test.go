@@ -26,6 +26,34 @@ func TestTokenRoundTrip(t *testing.T) {
 	}
 }
 
+func TestProxyTokenPartBinding(t *testing.T) {
+	key := []byte("test-key-must-be-32-bytes-long!!")
+	terminal := mintProxyToken(key, "inst-abc123", "none:", "", ProxyTokenLifetime, "terminal")
+	claims, err := ValidateProxyToken(key, terminal)
+	if err != nil || claims.Part != "terminal" {
+		t.Fatalf("terminal token part = %q, err %v", claims.Part, err)
+	}
+	for _, path := range []string{"/api/instances/x/terminal/t/" + terminal, "/api/instances/x/browser/t/" + terminal} {
+		want := "terminal"
+		if strings.Contains(path, "/browser/") {
+			want = "browser"
+		}
+		if got := proxyTokenPart(path); got != want {
+			t.Errorf("proxyTokenPart(%q) = %q, want %q", path, got, want)
+		}
+	}
+	if got := proxyTokenPart("/api/instances/x/terminal/"); got != "" {
+		t.Errorf("non-token path part = %q, want empty", got)
+	}
+	if claims.Part == "" {
+		t.Fatal("part-bound token has no part")
+	}
+	missing, err := ValidateProxyToken(key, MintProxyToken(key, "inst-abc123", "none:"))
+	if err != nil || missing.Part != "" {
+		t.Fatalf("legacy token part = %q, err %v", missing.Part, err)
+	}
+}
+
 func TestCombinedAuthTokenLifetimeUsesSubject(t *testing.T) {
 	key := []byte("test-key-must-be-32-bytes-long!!")
 	for _, tc := range []struct {

@@ -100,7 +100,7 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 	}
 
 	id := identityFromContext(r.Context())
-	token := mintTokenForIdentity(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()), s.localAuth != nil)
+	token := mintTokenForSurface(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()), s.localAuth != nil, "terminal")
 	// Redirect to the ID form even when the caller used the deprecated
 	// name form (/api/instances/<name>/...): the tokenized handler
 	// resolves instances by ID only, so keeping the name in the path
@@ -122,7 +122,7 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 	// Token already validated in the middleware; re-extract claims for
 	// the instance-ID binding check.
 	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
-	if err != nil {
+	if err != nil || claims.Part != "terminal" {
 		// Should not reach here (middleware already rejected), but
 		// defend against direct calls.
 		http.Error(w, ProxyTokenInvalidBody, http.StatusUnauthorized)

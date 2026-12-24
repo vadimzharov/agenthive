@@ -26,6 +26,7 @@ type ProxyTokenClaims struct {
 	Subject    string `json:"s"`           // caller subject (e.g. "none:")
 	Expiry     int64  `json:"e"`           // Unix timestamp
 	Role       string `json:"r,omitempty"` // caller role (proxy mode only)
+	Part       string `json:"p,omitempty"` // terminal or browser surface
 }
 
 // MintProxyToken creates a signed token for the given instance ID and subject.
@@ -37,11 +38,16 @@ func MintProxyToken(key []byte, instanceID, subject string) string {
 // MintProxyTokenWithRole creates a signed token with an explicit role and lifetime.
 // Used by proxy mode to freeze the caller's role in the token.
 func MintProxyTokenWithRole(key []byte, instanceID, subject, role string, lifetime time.Duration) string {
+	return mintProxyToken(key, instanceID, subject, role, lifetime, "")
+}
+
+func mintProxyToken(key []byte, instanceID, subject, role string, lifetime time.Duration, part string) string {
 	claims := ProxyTokenClaims{
 		InstanceID: instanceID,
 		Subject:    subject,
 		Expiry:     time.Now().Add(lifetime).Unix(),
 		Role:       role,
+		Part:       part,
 	}
 	payload, _ := json.Marshal(claims)
 	payloadB64 := base64.RawURLEncoding.EncodeToString(payload)
@@ -58,13 +64,17 @@ func mintTokenForMode(key []byte, authMode string, instanceID, subject, role str
 }
 
 func mintTokenForIdentity(key []byte, authMode string, instanceID, subject, role string, localAccountsEnabled bool) string {
+	return mintTokenForSurface(key, authMode, instanceID, subject, role, localAccountsEnabled, "")
+}
+
+func mintTokenForSurface(key []byte, authMode string, instanceID, subject, role string, localAccountsEnabled bool, part string) string {
 	if authMode == "oidc" && localAccountsEnabled && strings.HasPrefix(subject, "local:") {
-		return MintProxyToken(key, instanceID, subject)
+		return mintProxyToken(key, instanceID, subject, "", ProxyTokenLifetime, part)
 	}
 	if authMode == "proxy" || authMode == "oidc" {
-		return MintProxyTokenWithRole(key, instanceID, subject, role, ProxyTokenLifetimeProxyMode)
+		return mintProxyToken(key, instanceID, subject, role, ProxyTokenLifetimeProxyMode, part)
 	}
-	return MintProxyToken(key, instanceID, subject)
+	return mintProxyToken(key, instanceID, subject, "", ProxyTokenLifetime, part)
 }
 
 // ValidateProxyToken verifies the token signature and returns the claims.
@@ -142,6 +152,15 @@ func ExtractTokenFromPath(path string) (token, subpath string, ok bool) {
 		return token, subpath, true
 	}
 	return "", "", false
+}
+
+func proxyTokenPart(path string) string {
+	for _, part := range []string{"terminal", "browser"} {
+		if strings.Contains(path, "/"+part+"/t/") {
+			return part
+		}
+	}
+	return ""
 }
 
 // ProxyTokenRedirectPath builds the 302 redirect URL from a bare path like
