@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"golang.org/x/crypto/bcrypt"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -189,7 +190,16 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("checking existing agents for surface auth defaults: %w", err)
 	}
-	if err := agentSettings.EnsureSurfaceAuthDefault(context.Background(), len(storedAgents) > 0); err != nil {
+	hasStoredSettings, err := agentSettings.HasStoredSettings(context.Background())
+	if err != nil {
+		return fmt.Errorf("checking existing settings for surface auth defaults: %w", err)
+	}
+	definitions, err := dyn.Resource(v1alpha1.GroupVersion.WithResource("agentdefinitions")).Namespace(storeNamespace).List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("checking existing agent definitions for surface auth defaults: %w", err)
+	}
+	hasExistingInstallData := len(storedAgents) > 0 || hasStoredSettings || len(definitions.Items) > 0
+	if err := agentSettings.EnsureSurfaceAuthDefault(context.Background(), hasExistingInstallData); err != nil {
 		return fmt.Errorf("initializing surface auth default: %w", err)
 	}
 	imageRecipes := imagebuilds.NewStore(clientset, storeNamespace)

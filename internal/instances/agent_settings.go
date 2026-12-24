@@ -875,6 +875,16 @@ func (s *AgentSettingsStore) EnsureSurfaceAuthDefault(ctx context.Context, hasAg
 	})
 }
 
+// HasStoredSettings reports whether this install already had any persisted
+// fleet settings before startup initializes new defaults.
+func (s *AgentSettingsStore) HasStoredSettings(ctx context.Context) (bool, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return false, err
+	}
+	return len(data) > 0, nil
+}
+
 func (s *AgentSettingsStore) GetSurfaceAuthDefault(ctx context.Context) (string, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {

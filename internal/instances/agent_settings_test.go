@@ -65,6 +65,36 @@ func TestSurfaceAuthDefaultInitializedOnce(t *testing.T) {
 	}
 }
 
+func TestSurfaceAuthDefaultForFreshAndSettingsOnlyInstall(t *testing.T) {
+	ctx := context.Background()
+	fresh := NewAgentSettingsStore(fake.NewSimpleClientset(), "fresh")
+	hasSettings, err := fresh.HasStoredSettings(ctx)
+	if err != nil || hasSettings {
+		t.Fatalf("fresh settings detection = %v, %v", hasSettings, err)
+	}
+	if err := fresh.EnsureSurfaceAuthDefault(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := fresh.GetSurfaceAuthDefault(ctx); err != nil || got != "agenthive" {
+		t.Fatalf("fresh install default = %q, %v", got, err)
+	}
+
+	upgraded := NewAgentSettingsStore(fake.NewSimpleClientset(), "upgraded")
+	if err := upgraded.SetDomain(ctx, "saved.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	hasSettings, err = upgraded.HasStoredSettings(ctx)
+	if err != nil || !hasSettings {
+		t.Fatalf("settings-only install detection = %v, %v", hasSettings, err)
+	}
+	if err := upgraded.EnsureSurfaceAuthDefault(ctx, hasSettings); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := upgraded.GetSurfaceAuthDefault(ctx); err != nil || got != "password" {
+		t.Fatalf("settings-only upgrade default = %q, %v", got, err)
+	}
+}
+
 func TestRemoveCapabilityFleetSettingsPreservesOtherKeys(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
