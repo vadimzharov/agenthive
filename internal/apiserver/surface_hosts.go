@@ -21,6 +21,38 @@ type surfaceHostCacheEntry struct {
 	Claims int
 }
 
+func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Instance) {
+	if inst == nil {
+		return
+	}
+	for _, part := range instances.AgentHiveProtectedSurfaces(inst.Spec) {
+		if !part.External || part.Host == "" {
+			continue
+		}
+		reason := ""
+		switch {
+		case s.authMode == AuthModeNone:
+			reason = "AgentHive sign-in is unavailable because authentication is disabled."
+		case s.publicURL == "":
+			reason = "AgentHive sign-in is unavailable because the public URL is not configured."
+		case normalizeSurfaceHost(part.Host) == normalizeSurfaceHost(s.publicURLHost):
+			reason = "This host is AgentHive's own URL."
+		case normalizeSurfaceHost(part.Host) == normalizeSurfaceHost(s.webhookPublicHost):
+			reason = "This host is reserved for webhooks."
+		default:
+			target, ok, err := s.surfaceTargetForHost(ctx, part.Host)
+			if err != nil {
+				reason = "AgentHive could not verify this host."
+			} else if !ok || target.Spec.ID != inst.Spec.ID || string(target.Part) != surfacePartName(part) {
+				reason = "This host is used by more than one agent or part."
+			}
+		}
+		if reason != "" {
+			inst.SurfaceAuthIssues = append(inst.SurfaceAuthIssues, instances.SurfaceAuthIssue{Capability: part.Capability, Key: part.Key, Reason: reason})
+		}
+	}
+}
+
 const surfaceHostCacheTTL = 5 * time.Second
 
 // surfaceTargetForHost resolves only the agent host from an HTTP Host header.

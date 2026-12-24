@@ -135,6 +135,9 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		role = "user"
 	}
 	list = s.filterInstances(list, id, role)
+	for _, inst := range list {
+		s.addSurfaceAuthIssues(r.Context(), inst)
+	}
 	s.addCredentialRefs(r.Context(), list)
 	childCounts := map[string]int{}
 	for _, inst := range list {
@@ -246,6 +249,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.addSurfaceAuthIssues(r.Context(), inst)
 	if seconds > 0 && inst.Spec.Mode == "task" && inst.TaskStatus != "Succeeded" && inst.TaskStatus != "Failed" && inst.TaskStatus != "Cancelled" {
 		release, ok := s.waitIdentity(r)
 		if !ok {
