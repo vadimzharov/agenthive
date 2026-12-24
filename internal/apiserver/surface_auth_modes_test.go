@@ -77,6 +77,15 @@ func TestSurfaceSignInHTTPFlowAuthModes(t *testing.T) {
 				t.Fatal("surface listener did not set state cookie")
 			}
 			query := url.Values{"host": {host}, "path": {"/terminal"}, "state": {state.Value}}
+			if mode == "oidc-local" {
+				unauthenticated := httptest.NewRequest(http.MethodGet, "/api/surface-auth/start?"+query.Encode(), nil)
+				unauthenticatedRec := httptest.NewRecorder()
+				server.Handler().ServeHTTP(unauthenticatedRec, unauthenticated)
+				loginURL, err := url.Parse(unauthenticatedRec.Header().Get("Location"))
+				if unauthenticatedRec.Code != http.StatusFound || err != nil || loginURL.Path != "/login" {
+					t.Fatalf("unauthenticated combined-mode start = %d location path %q; want local login", unauthenticatedRec.Code, loginURL.Path)
+				}
+			}
 			start := httptest.NewRequest(http.MethodGet, "/api/surface-auth/start?"+query.Encode(), nil)
 			start.AddCookie(mainCookie)
 			startRec := httptest.NewRecorder()

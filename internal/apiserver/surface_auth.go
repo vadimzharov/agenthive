@@ -134,7 +134,7 @@ func (s *Server) handleSurfaceAuthStart(w http.ResponseWriter, r *http.Request) 
 	id, authenticated := s.mainSessionIdentity(r)
 	if !authenticated {
 		ret := "/api/surface-auth/start?" + r.URL.RawQuery
-		if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
+		if s.authMode == AuthModeOIDC && s.oidcAuth != nil && s.localAuth == nil {
 			http.Redirect(w, r, "/api/auth/oidc/login?return="+url.QueryEscape(ret), http.StatusFound)
 			return
 		}
