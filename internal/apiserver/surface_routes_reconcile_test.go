@@ -2,18 +2,24 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	clienttesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	controllerfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -31,6 +37,9 @@ func TestSurfaceRouteReconciliationSwitchesRouteAndDeletesTLSSecret(t *testing.T
 	}
 	server.SetAuthMode(AuthModeLocal)
 	server.SetSurfacePublicURL("https://hive.example.com")
+	if err := provisioner.SetRoutingSettings(context.Background(), instances.RoutingSettings{Type: instances.RouteTypeIngress}); err != nil {
+		t.Fatal(err)
+	}
 	scheme := runtime.NewScheme()
 	if err := v1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -75,6 +84,86 @@ func TestSurfaceRouteReconciliationSwitchesRouteAndDeletesTLSSecret(t *testing.T
 	}
 	if _, err := dyn.Resource(routeGVR).Namespace(apiKeyE2ENamespace).Get(context.Background(), "surface-agent-one-id-terminal", metav1.GetOptions{}); err == nil {
 		t.Fatal("HTTPRoute remains with auth mode none")
+	}
+}
+
+func TestSurfaceRouteApplyHookIsScopedToAgent(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	instanceGVR := schema.GroupVersionResource{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}
+	routeGVR := schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{instanceGVR: "AgentInstanceList", routeGVR: "HTTPRouteList"})
+	settings := instances.NewAgentSettingsStore(k8s, apiKeyE2ENamespace)
+	store := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
+	provisioner := instances.NewProvisioner(k8s, dyn, nil, nil, store, nil, settings, nil, instances.DefaultConfig(), nil)
+	server, err := New(provisioner, nil, settings, imagebuilds.NewStore(k8s, apiKeyE2ENamespace), nil, "/dev/null", []byte("surface-route-reconcile-test-key-long"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.SetAuthMode(AuthModeLocal)
+	server.SetSurfacePublicURL("https://hive.example.com")
+	if err := provisioner.SetRoutingSettings(context.Background(), instances.RoutingSettings{Type: instances.RouteTypeIngress}); err != nil {
+		t.Fatal(err)
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	owners := []client.Object{}
+	applySpecs := map[string]instances.StoredSpec{}
+	if _, ok, err := server.surfaceTargetForHost(context.Background(), "a.example.com"); err != nil || ok {
+		t.Fatalf("initial host cache lookup = ok %v, err %v", ok, err)
+	}
+	for _, item := range []struct {
+		id, host  string
+		protected bool
+	}{{"agent-a-id", "a.example.com", true}, {"agent-b-id", "b.example.com", true}, {"agent-c-id", "c.example.com", false}} {
+		capabilities := map[string]interface{}{}
+		if item.protected {
+			capabilities["terminal"] = map[string]interface{}{"tty": map[string]interface{}{"external": true, "host": item.host, "auth": "agenthive"}}
+		}
+		obj := &unstructured.Unstructured{Object: map[string]interface{}{
+			"apiVersion": v1alpha1.GroupVersion.String(), "kind": "AgentInstance",
+			"metadata": map[string]interface{}{"name": item.id, "namespace": apiKeyE2ENamespace},
+			"spec":     map[string]interface{}{"id": item.id, "name": item.id, "owner": "local:alice", "namespace": "hive-" + item.id, "agentType": "opencode", "capabilities": capabilities},
+		}}
+		if _, err := dyn.Resource(instanceGVR).Namespace(apiKeyE2ENamespace).Create(context.Background(), obj, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		owners = append(owners, &v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: item.id, Namespace: apiKeyE2ENamespace, UID: types.UID(item.id + "-uid")}})
+		stored := instances.StoredSpec{ID: item.id, Name: item.id, Namespace: "hive-" + item.id, AgentType: instances.AgentOpenCode}
+		if item.protected {
+			raw, _ := json.Marshal(map[string]interface{}{"tty": map[string]interface{}{"external": true, "host": item.host, "auth": "agenthive"}})
+			stored.Capabilities = map[string]json.RawMessage{"terminal": raw}
+		}
+		applySpecs[item.id] = stored
+	}
+	server.SetTemplateClient(controllerfake.NewClientBuilder().WithScheme(scheme).WithObjects(owners...).Build(), apiKeyE2ENamespace)
+	listed, listErr := provisioner.ListStoredSpecs(context.Background())
+	if listErr != nil || len(listed) != 3 {
+		t.Fatalf("listed specs count=%d err=%v", len(listed), listErr)
+	}
+	if target, ok, err := server.freshSurfaceTargetForHost(context.Background(), "a.example.com"); err != nil || !ok || target.Spec.ID != "agent-a-id" {
+		t.Fatalf("fresh target for A = %#v, %v, %v", target, ok, err)
+	}
+	k8s.PrependReactor("create", "ingresses", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if create, ok := action.(clienttesting.CreateAction); ok {
+			if ing, ok := create.GetObject().(*networkingv1.Ingress); ok && ing.Name == surfaceRouteName("agent-a-id", "terminal") {
+				return true, nil, errors.New("API rejected agent A route")
+			}
+		}
+		return false, nil, nil
+	})
+	if err := server.reconcileSurfaceRoutesForApply(context.Background(), applySpecs["agent-a-id"]); err == nil {
+		t.Fatal("agent A route creation failure did not fail its apply")
+	}
+	if err := server.reconcileSurfaceRoutesForApply(context.Background(), applySpecs["agent-b-id"]); err != nil {
+		t.Fatalf("agent B protected route was blocked by agent A: %v", err)
+	}
+	if err := server.reconcileSurfaceRoutesForApply(context.Background(), applySpecs["agent-c-id"]); err != nil {
+		t.Fatalf("agent C without a protected route was blocked by agent A: %v", err)
+	}
+	if _, err := k8s.NetworkingV1().Ingresses(apiKeyE2ENamespace).Get(context.Background(), surfaceRouteName("agent-b-id", "terminal"), metav1.GetOptions{}); err != nil {
+		t.Fatalf("agent B protected route was not created: %v", err)
 	}
 }
 

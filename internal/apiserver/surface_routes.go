@@ -46,6 +46,12 @@ func (s *Server) RunSurfaceRouteReconciler(ctx context.Context) {
 }
 
 func (s *Server) reconcileSurfaceRoutes(ctx context.Context) error {
+	s.surfaceRouteReconcileMu.Lock()
+	defer s.surfaceRouteReconcileMu.Unlock()
+	return s.reconcileSurfaceRoutesLocked(ctx)
+}
+
+func (s *Server) reconcileSurfaceRoutesLocked(ctx context.Context) error {
 	desired := map[string]desiredSurfaceRoute{}
 	ready := map[string]bool{}
 	var reconcileErrors []error
@@ -97,6 +103,127 @@ func (s *Server) reconcileSurfaceRoutes(ctx context.Context) error {
 	return errors.Join(reconcileErrors...)
 }
 
+type surfaceRouteCreateError struct{ err error }
+
+func (e *surfaceRouteCreateError) Error() string { return e.err.Error() }
+func (e *surfaceRouteCreateError) Unwrap() error { return e.err }
+
+func isSurfaceRouteCreateError(err error) bool {
+	var createErr *surfaceRouteCreateError
+	return errors.As(err, &createErr)
+}
+
+func (s *Server) invalidateSurfaceHostCache() {
+	s.surfaceHostCacheMu.Lock()
+	s.surfaceHostCache = nil
+	s.surfaceHostCacheAt = time.Time{}
+	s.surfaceHostCacheMu.Unlock()
+}
+
+func (s *Server) freshSurfaceTargetForHost(ctx context.Context, host string) (surfaceHostTarget, bool, error) {
+	normalized := normalizeSurfaceHost(host)
+	if normalized == "" || s.authMode == AuthModeNone || s.publicURLHost == "" || normalized == normalizeSurfaceHost(s.webhookPublicHost) || normalized == normalizeSurfaceHost(s.publicURLHost) {
+		return surfaceHostTarget{}, false, nil
+	}
+	specs, err := s.provisioner.ListStoredSpecs(ctx)
+	if err != nil {
+		return surfaceHostTarget{}, false, err
+	}
+	entry := buildSurfaceHostCache(specs)[normalized]
+	if entry.Claims != 1 {
+		return surfaceHostTarget{}, false, nil
+	}
+	return entry.Target, true, nil
+}
+
+func (s *Server) reconcileSurfaceRoutesForApply(ctx context.Context, spec instances.StoredSpec) error {
+	s.surfaceRouteReconcileMu.Lock()
+	defer s.surfaceRouteReconcileMu.Unlock()
+	s.invalidateSurfaceHostCache()
+
+	parts := instances.AgentHiveProtectedSurfaces(spec)
+	if len(parts) == 0 {
+		hasExisting, err := s.hasSurfaceRouteForInstance(ctx, spec.ID)
+		if err != nil || !hasExisting {
+			if err != nil {
+				log.Printf("surface route pre/post-render check for instance %s: %v", spec.ID, err)
+			}
+			return nil
+		}
+	}
+	settings, err := s.provisioner.RoutingSettings(ctx)
+	if err != nil {
+		log.Printf("surface route settings for instance %s: %v", spec.ID, err)
+		return nil
+	}
+	ready := map[string]bool{}
+	keep := map[string]bool{}
+	if s.authMode != AuthModeNone && s.publicURL != "" {
+		for _, part := range parts {
+			if !part.External || part.Host == "" {
+				continue
+			}
+			partName := surfacePartName(part)
+			if partName == "" {
+				continue
+			}
+			target, ok, targetErr := s.freshSurfaceTargetForHost(ctx, part.Host)
+			if targetErr != nil {
+				log.Printf("fresh surface host lookup for instance %s: %v", spec.ID, targetErr)
+				continue
+			}
+			if !ok || target.Spec.ID != spec.ID || string(target.Part) != partName {
+				continue
+			}
+			name := surfaceRouteName(spec.ID, partName)
+			keep[name] = true
+			if routeErr := s.ensureSurfaceRoute(ctx, name, desiredSurfaceRoute{spec: spec, part: target}, settings); routeErr != nil {
+				if isSurfaceRouteCreateError(routeErr) {
+					return routeErr
+				}
+				log.Printf("surface route update for instance %s: %v", spec.ID, routeErr)
+				continue
+			}
+			ready[name] = true
+		}
+	}
+	if err := s.pruneSurfaceRoutesForApply(ctx, spec, keep, ready, settings.Type); err != nil {
+		log.Printf("surface route cleanup for instance %s: %v", spec.ID, err)
+	}
+	return nil
+}
+
+func surfacePartName(part instances.SurfaceAuthPart) string {
+	if part.Capability == "terminal" && part.Key == "tty" {
+		return "terminal"
+	}
+	if part.Capability == "browser" && part.Key == "web" {
+		return "browser"
+	}
+	return ""
+}
+
+func (s *Server) hasSurfaceRouteForInstance(ctx context.Context, instanceID string) (bool, error) {
+	for _, part := range []string{"terminal", "browser"} {
+		name := surfaceRouteName(instanceID, part)
+		if _, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Get(ctx, name, metav1.GetOptions{}); err == nil {
+			return true, nil
+		} else if !apierrors.IsNotFound(err) {
+			return false, err
+		}
+		resource, err := s.dynamicRoutes()
+		if err != nil {
+			return false, err
+		}
+		if _, err := resource.Get(ctx, name, metav1.GetOptions{}); err == nil {
+			return true, nil
+		} else if !apierrors.IsNotFound(err) {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
 func surfaceRouteName(id, part string) string { return "surface-" + strings.Trim(id, "-") + "-" + part }
 
 func (s *Server) ensureSurfaceRoute(ctx context.Context, name string, route desiredSurfaceRoute, settings instances.RoutingSettings) error {
@@ -138,22 +265,34 @@ var httpRouteGVR = schema.GroupVersionResource{Group: "gateway.networking.k8s.io
 
 func (s *Server) ensureSurfaceIngress(ctx context.Context, name, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) error {
 	obj := buildSurfaceIngress(name, s.definitionNS, host, settings, labels, annotations, owner)
-	current, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Get(ctx, name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		_, err = s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Create(ctx, obj, metav1.CreateOptions{})
-		return err
+	resource := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS)
+	for attempt := 0; attempt < 3; attempt++ {
+		current, err := resource.Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			if _, err := resource.Create(ctx, obj, metav1.CreateOptions{}); err != nil {
+				if apierrors.IsAlreadyExists(err) {
+					continue
+				}
+				return &surfaceRouteCreateError{err: err}
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if reflect.DeepEqual(current.Spec, obj.Spec) && managedMetadataMatches(current.Labels, labels) && managedMetadataMatches(current.Annotations, annotations) && reflect.DeepEqual(current.OwnerReferences, obj.OwnerReferences) {
+			return nil
+		}
+		obj.Labels = mergeManagedMetadata(current.Labels, labels)
+		obj.Annotations = mergeManagedMetadata(current.Annotations, annotations)
+		obj.ResourceVersion = current.ResourceVersion
+		if _, err := resource.Update(ctx, obj, metav1.UpdateOptions{}); apierrors.IsConflict(err) {
+			continue
+		} else {
+			return err
+		}
 	}
-	if err != nil {
-		return err
-	}
-	if reflect.DeepEqual(current.Spec, obj.Spec) && managedMetadataMatches(current.Labels, labels) && managedMetadataMatches(current.Annotations, annotations) && reflect.DeepEqual(current.OwnerReferences, obj.OwnerReferences) {
-		return nil
-	}
-	obj.Labels = mergeManagedMetadata(current.Labels, labels)
-	obj.Annotations = mergeManagedMetadata(current.Annotations, annotations)
-	obj.ResourceVersion = current.ResourceVersion
-	_, err = s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Update(ctx, obj, metav1.UpdateOptions{})
-	return err
+	return fmt.Errorf("reconciling Ingress %q exceeded retry limit", name)
 }
 
 func buildSurfaceIngress(name, namespace, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) *networkingv1.Ingress {
@@ -182,22 +321,33 @@ func (s *Server) ensureSurfaceHTTPRoute(ctx context.Context, name, host string, 
 	if err != nil {
 		return err
 	}
-	current, err := resource.Get(ctx, name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		_, err = resource.Create(ctx, obj, metav1.CreateOptions{})
-		return err
+	for attempt := 0; attempt < 3; attempt++ {
+		current, err := resource.Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			if _, err := resource.Create(ctx, obj, metav1.CreateOptions{}); err != nil {
+				if apierrors.IsAlreadyExists(err) {
+					continue
+				}
+				return &surfaceRouteCreateError{err: err}
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if surfaceHTTPRouteSpecMatches(current.Object["spec"], obj.Object["spec"], s.definitionNS) && managedMetadataMatches(current.GetLabels(), labels) && managedMetadataMatches(current.GetAnnotations(), annotations) && reflect.DeepEqual(current.GetOwnerReferences(), obj.GetOwnerReferences()) {
+			return nil
+		}
+		obj.SetLabels(mergeManagedMetadata(current.GetLabels(), labels))
+		obj.SetAnnotations(mergeManagedMetadata(current.GetAnnotations(), annotations))
+		obj.SetResourceVersion(current.GetResourceVersion())
+		if _, err := resource.Update(ctx, obj, metav1.UpdateOptions{}); apierrors.IsConflict(err) {
+			continue
+		} else {
+			return err
+		}
 	}
-	if err != nil {
-		return err
-	}
-	if surfaceHTTPRouteSpecMatches(current.Object["spec"], obj.Object["spec"], s.definitionNS) && managedMetadataMatches(current.GetLabels(), labels) && managedMetadataMatches(current.GetAnnotations(), annotations) && reflect.DeepEqual(current.GetOwnerReferences(), obj.GetOwnerReferences()) {
-		return nil
-	}
-	obj.SetLabels(mergeManagedMetadata(current.GetLabels(), labels))
-	obj.SetAnnotations(mergeManagedMetadata(current.GetAnnotations(), annotations))
-	obj.SetResourceVersion(current.GetResourceVersion())
-	_, err = resource.Update(ctx, obj, metav1.UpdateOptions{})
-	return err
+	return fmt.Errorf("reconciling HTTPRoute %q exceeded retry limit", name)
 }
 
 func managedMetadataMatches(current, desired map[string]string) bool {
@@ -387,6 +537,76 @@ func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desi
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (s *Server) pruneSurfaceRoutesForApply(ctx context.Context, spec instances.StoredSpec, keep, ready map[string]bool, routeType instances.RouteType) error {
+	var errs []error
+	for _, partName := range []string{"terminal", "browser"} {
+		name := surfaceRouteName(spec.ID, partName)
+		keepRoute := keep[name]
+		if keepRoute && !ready[name] {
+			continue
+		}
+		if !keepRoute {
+			if ingress, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Get(ctx, name, metav1.GetOptions{}); err == nil && len(ingress.Spec.Rules) > 0 {
+				waiting, waitErr := s.surfaceRouteWaitingForAgentRoute(ctx, spec.ID, ingress.Spec.Rules[0].Host, routeType)
+				if waitErr != nil {
+					errs = append(errs, waitErr)
+				}
+				if waiting {
+					continue
+				}
+			} else if err != nil && !apierrors.IsNotFound(err) {
+				errs = append(errs, fmt.Errorf("reading surface Ingress %q: %w", name, err))
+			}
+			if resource, err := s.dynamicRoutes(); err != nil {
+				errs = append(errs, err)
+			} else if route, err := resource.Get(ctx, name, metav1.GetOptions{}); err == nil {
+				hosts, _, _ := unstructured.NestedStringSlice(route.Object, "spec", "hostnames")
+				if len(hosts) > 0 {
+					waiting, waitErr := s.surfaceRouteWaitingForAgentRoute(ctx, spec.ID, hosts[0], routeType)
+					if waitErr != nil {
+						errs = append(errs, waitErr)
+					}
+					if waiting {
+						continue
+					}
+				}
+			} else if !apierrors.IsNotFound(err) {
+				errs = append(errs, fmt.Errorf("reading surface HTTPRoute %q: %w", name, err))
+			}
+		}
+		if routeType == instances.RouteTypeIngress {
+			if resource, err := s.dynamicRoutes(); err != nil {
+				errs = append(errs, err)
+			} else if err := resource.Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				errs = append(errs, fmt.Errorf("deleting surface HTTPRoute %q: %w", name, err))
+			}
+		} else if err := s.deleteSurfaceIngress(ctx, name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Server) deleteSurfaceIngress(ctx context.Context, name string) error {
+	resource := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS)
+	ingress, err := resource.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := resource.Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting surface Ingress %q: %w", name, err)
+	}
+	for _, tls := range ingress.Spec.TLS {
+		if err := s.provisioner.KubernetesClient().CoreV1().Secrets(s.definitionNS).Delete(ctx, tls.SecretName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("deleting surface Ingress certificate Secret %q: %w", tls.SecretName, err)
+		}
+	}
+	return nil
 }
 
 func (s *Server) surfaceRouteWaitingForAgentRoute(ctx context.Context, instanceID, host string, routeType instances.RouteType) (bool, error) {

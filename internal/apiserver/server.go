@@ -70,6 +70,7 @@ type Server struct {
 	surfaceHostCacheMu       sync.Mutex
 	surfaceHostCacheAt       time.Time
 	surfaceHostCache         map[string]surfaceHostCacheEntry
+	surfaceRouteReconcileMu  sync.Mutex
 	surfaceCodesMu           sync.Mutex
 	surfaceCodes             map[string]surfaceCodeClaims
 	// capabilityClient is the controller-runtime client used to list
@@ -180,11 +181,11 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		browserAuth:              map[string]browserAuthEntry{},
 	}
 	p.SetInstanceChangeNotifier(s.instanceWaitHub.notify)
-	p.SetBeforeRenderHook(func(ctx context.Context, _ instances.StoredSpec) error {
-		return s.reconcileSurfaceRoutes(ctx)
+	p.SetBeforeRenderHook(func(ctx context.Context, spec instances.StoredSpec) error {
+		return s.reconcileSurfaceRoutesForApply(ctx, spec)
 	})
-	p.SetAfterRenderHook(func(ctx context.Context, _ instances.StoredSpec) error {
-		return s.reconcileSurfaceRoutes(ctx)
+	p.SetAfterRenderHook(func(ctx context.Context, spec instances.StoredSpec) error {
+		return s.reconcileSurfaceRoutesForApply(ctx, spec)
 	})
 	s.routes()
 	s.maintainRestoreUploads()
