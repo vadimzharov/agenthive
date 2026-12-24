@@ -2354,6 +2354,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	before := *existing
 	before.Capabilities = storedCapabilities
+	if err := p.validateSurfaceAuthAvailability(ctx, spec, &before); err != nil {
+		return nil, err
+	}
 	if err := p.validateChangedCapabilityRequirements(ctx, &before, &spec, extensions); err != nil {
 		return nil, err
 	}
@@ -3315,6 +3318,13 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
 		proposed := *existing
+		if req.IngressHost != nil && isTerminalAgent(proposed.AgentType) {
+			proposed.Capabilities = maps.Clone(existing.Capabilities)
+			if proposed.Capabilities == nil {
+				proposed.Capabilities = make(map[string]json.RawMessage)
+			}
+			proposed.Capabilities["terminal"] = marshalSurfaceCapability("tty", *req.IngressHost, proposed.Capabilities["terminal"])
+		}
 		proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
 		proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
 		if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
@@ -3322,6 +3332,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 			proposed.EnvCredentialNames = req.EnvCredentialNames
 		}
 		if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
+			return err
+		}
+		if err := p.validateSurfaceAuthAvailability(ctx, proposed, existing); err != nil {
 			return err
 		}
 		return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, p.loadExtensionEntries(ctx))

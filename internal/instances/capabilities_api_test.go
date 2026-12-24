@@ -128,6 +128,18 @@ func TestSurfaceAuthRejectsUnavailableAndClaimedHosts(t *testing.T) {
 	}
 }
 
+func TestSurfaceAuthRejectsFlatHostUpdateToAgentHiveHost(t *testing.T) {
+	existing := &StoredSpec{AgentType: AgentCodex, Mode: "persistent", Capabilities: map[string]json.RawMessage{
+		"terminal": json.RawMessage(`{"tty":{"external":true,"host":"old.example","auth":"agenthive"}}`),
+	}}
+	p := &Provisioner{cfg: ProvisionerConfig{AuthMode: "local", SurfacePublicHost: "hive.example"}}
+	newHost := "hive.example"
+	err := p.validateUpdateCapabilities(context.Background(), existing, UpdateRequest{IngressHost: &newHost})
+	if err == nil || !strings.Contains(err.Error(), "reserved for AgentHive") {
+		t.Fatalf("flat host update error = %v, want reserved-host validation", err)
+	}
+}
+
 func TestClaudeTerminalCapabilityDefaultHost(t *testing.T) {
 	req := CreateRequest{Capabilities: map[string]json.RawMessage{"terminal": json.RawMessage(`{"tty":{"external":true}}`)}}
 	var ingress *string
