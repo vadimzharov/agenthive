@@ -187,6 +187,20 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 			t.Errorf("opencode %q: refusal message missing: %q", tc.args, out)
 		}
 	}
+	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "opencode v2.6.7"; else echo "args: $*"; fi`+"\n")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "args: --server http://127.0.0.1:4096\n"},
+		{[]string{"run", "fix the tests"}, "args: run --server http://127.0.0.1:4096 fix the tests\n"},
+		{[]string{"run", "--server", "http://other:1", "hi"}, "args: run --server http://other:1 hi\n"},
+	} {
+		out, code := runSh(t, opencodeIDEWrapperScript, env, tc.args...)
+		if code != 0 || out != tc.want {
+			t.Errorf("v2 opencode %q: exit %d, output %q; want %q", tc.args, code, out, tc.want)
+		}
+	}
 }
 
 func TestOpencodeIDEWrapperWithoutUsableBinary(t *testing.T) {
