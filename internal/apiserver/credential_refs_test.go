@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -106,7 +107,7 @@ func TestCredentialRefsDoNotRepairInvisibleName(t *testing.T) {
 func TestAdminCredentialRefsIncludeAgentOwnerCredentialsOnly(t *testing.T) {
 	metadata := map[string]credentials.CredentialMetadata{
 		"ssh-id":      {ID: "ssh-id", Name: "alice-ssh", Kind: "ssh", Owner: "local:alice"},
-		"env-id":      {ID: "env-id", Name: "alice-env", Kind: "env", Owner: "local:alice"},
+		"env-id":      {ID: "env-id", Name: "alice-env", Kind: "env", Owner: "local:alice", EnvKeys: []string{"ALICE_TOKEN"}},
 		"file-id":     {ID: "file-id", Name: "alice-file", Kind: "file", Owner: "local:alice"},
 		"registry-id": {ID: "registry-id", Name: "alice-registry", Kind: "registry", Owner: "local:alice"},
 		"other-id":    {ID: "other-id", Name: "other-private", Kind: "env", Owner: "local:bob"},
@@ -136,15 +137,41 @@ func TestAdminCredentialRefsIncludeAgentOwnerCredentialsOnly(t *testing.T) {
 		if ref.Kind == "ssh" || ref.Kind == "file" || ref.Kind == "registry" {
 			key = ref.Kind
 		}
-		if expected := want[key]; ref != expected {
+		expected := want[key]
+		if ref.ID != expected.ID || ref.Name != expected.Name || ref.Kind != expected.Kind || ref.State != expected.State {
 			t.Errorf("ref %#v, want %#v", ref, expected)
+		}
+		if key == "env-id" && !reflect.DeepEqual(ref.EnvKeys, []string{"ALICE_TOKEN"}) {
+			t.Errorf("admin viewing owner's env keys = %#v", ref.EnvKeys)
+		}
+		if key == "other-id" && len(ref.EnvKeys) != 0 {
+			t.Errorf("third-party unshared env keys = %#v, want none", ref.EnvKeys)
 		}
 	}
 	userRefs := credentialRefsForSpec(spec, metadata, "local:alice", false)
 	for _, ref := range userRefs {
 		if ref.ID == "env-id" && (ref.State != "available" || ref.Name != "alice-env") {
 			t.Errorf("owner's personal credential ref = %#v", ref)
+		} else if ref.ID == "env-id" && !reflect.DeepEqual(ref.EnvKeys, []string{"ALICE_TOKEN"}) {
+			t.Errorf("owner's personal env keys = %#v", ref.EnvKeys)
 		}
+	}
+}
+
+func TestCredentialRefsExposeEnvKeysOnlyWhenAvailable(t *testing.T) {
+	metadata := map[string]credentials.CredentialMetadata{
+		"owned":   {ID: "owned", Name: "owned", Kind: "env", Owner: "local:alice", EnvKeys: []string{"OWNER_KEY"}},
+		"foreign": {ID: "foreign", Name: "foreign", Kind: "env", Owner: "local:bob", EnvKeys: []string{"PRIVATE_KEY"}},
+	}
+	spec := instances.StoredSpec{Owner: "local:alice", EnvCredentialIDs: []string{"owned", "foreign", "deleted"}}
+	refs := credentialRefsForSpec(spec, metadata, "local:alice", false)
+	want := []instances.CredentialReference{
+		{ID: "owned", Name: "owned", Kind: "env", State: "available", EnvKeys: []string{"OWNER_KEY"}},
+		{ID: "foreign", Name: "foreign", Kind: "env", State: "notShared"},
+		{ID: "deleted", Name: "deleted", Kind: "env", State: "deleted"},
+	}
+	if !reflect.DeepEqual(refs, want) {
+		t.Fatalf("credential refs = %#v, want %#v", refs, want)
 	}
 }
 

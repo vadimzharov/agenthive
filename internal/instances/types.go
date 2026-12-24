@@ -1141,10 +1141,11 @@ type InstanceVolume struct {
 // to an instance. It contains metadata only; credential material is never
 // included in an instance response.
 type CredentialReference struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Kind  string `json:"kind"`
-	State string `json:"state"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	State   string   `json:"state"`
+	EnvKeys []string `json:"envKeys,omitempty"`
 }
 
 // ---- Field gating (issue #228) ----
