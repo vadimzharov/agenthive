@@ -98,7 +98,7 @@ func (s *Server) mainSessionIdentity(r *http.Request) (Identity, bool) {
 		if s.localAuth != nil {
 			id, err = s.localAuth.Auth(r)
 		}
-		if err != nil && s.oidcAuth != nil {
+		if (s.localAuth == nil || err != nil) && s.oidcAuth != nil {
 			id, err = s.oidcAuth.Auth(r)
 		}
 	case AuthModeProxy:
