@@ -124,6 +124,34 @@ func TestFullDialogTagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
 	if after.Labels["tag.agenthive.io/team"] != "payments" {
 		t.Fatalf("tag labels = %#v", after.Labels)
 	}
+	beforeMove, err := store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Update(role.With(ctx, "admin"), spec.ID, UpdateRequest{ToolsImageRepository: "example.com/agent-tools-next", ToolsImageTag: "v2"}, false); err != nil {
+		t.Fatalf("toolbox-only update: %v", err)
+	}
+	afterMove, err := store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changed []string
+	a, b := reflect.ValueOf(*beforeMove), reflect.ValueOf(*afterMove)
+	for i := 0; i < a.NumField(); i++ {
+		name := a.Type().Field(i).Name
+		if name == "ToolsImageRepository" || name == "ToolsImageTag" || name == "RequestID" || name == "ObservedRequest" {
+			continue
+		}
+		if !reflect.DeepEqual(a.Field(i).Interface(), b.Field(i).Interface()) {
+			changed = append(changed, name)
+		}
+	}
+	if len(changed) != 0 {
+		t.Fatalf("toolbox-only update changed unrelated spec fields: %v", changed)
+	}
+	if afterMove.ToolsImageRepository != "example.com/agent-tools-next" || afterMove.ToolsImageTag != "v2" {
+		t.Fatalf("toolbox image = %s:%s", afterMove.ToolsImageRepository, afterMove.ToolsImageTag)
+	}
 }
 
 func TestTagAndProtectionMetadataUpdateDoesNotWriteRequest(t *testing.T) {
