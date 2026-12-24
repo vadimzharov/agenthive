@@ -33,17 +33,9 @@ func TestProxyTokenPartBinding(t *testing.T) {
 	if err != nil || claims.Part != "terminal" {
 		t.Fatalf("terminal token part = %q, err %v", claims.Part, err)
 	}
-	for _, path := range []string{"/api/instances/x/terminal/t/" + terminal, "/api/instances/x/browser/t/" + terminal} {
-		want := "terminal"
-		if strings.Contains(path, "/browser/") {
-			want = "browser"
-		}
-		if got := proxyTokenPart(path); got != want {
-			t.Errorf("proxyTokenPart(%q) = %q, want %q", path, got, want)
-		}
-	}
-	if got := proxyTokenPart("/api/instances/x/terminal/"); got != "" {
-		t.Errorf("non-token path part = %q, want empty", got)
+	part, _, _, ok := extractProxyTokenPath("/api/instances/x/browser/t/" + terminal + "/app/terminal/t/other")
+	if !ok || part != "browser" {
+		t.Fatalf("browser path with terminal-looking remainder returned part %q, ok %v", part, ok)
 	}
 	if claims.Part == "" {
 		t.Fatal("part-bound token has no part")
@@ -61,7 +53,7 @@ func TestCombinedAuthTokenLifetimeUsesSubject(t *testing.T) {
 		local   bool
 		want    time.Duration
 	}{{"local:alice", true, ProxyTokenLifetime}, {"local:alice", false, ProxyTokenLifetimeProxyMode}, {"jwt:issuer#alice", true, ProxyTokenLifetimeProxyMode}} {
-		token := mintTokenForIdentity(key, "oidc", "instance", tc.subject, "user", tc.local)
+		token := mintTokenForSurface(key, "oidc", "instance", tc.subject, "user", tc.local, "")
 		claims, err := ValidateProxyToken(key, token)
 		if err != nil {
 			t.Fatal(err)
@@ -178,30 +170,36 @@ func TestTokenInvalidFormat(t *testing.T) {
 	}
 }
 
-func TestExtractTokenFromPath(t *testing.T) {
+func TestExtractProxyTokenPath(t *testing.T) {
 	tests := []struct {
+		wantPart  string
 		path      string
 		wantToken string
 		wantSub   string
 		wantOK    bool
 	}{
-		{"/api/instances/foo/terminal/t/abc123/", "abc123", "/", true},
-		{"/api/instances/foo/terminal/t/abc123/app/tokens", "abc123", "/app/tokens", true},
-		{"/api/instances/foo/browser/t/xyz789/", "xyz789", "/", true},
-		{"/api/instances/foo/browser/t/xyz789/app/ui.js", "xyz789", "/app/ui.js", true},
-		{"/api/instances/foo/terminal/", "", "", false},
-		{"/api/instances/foo/browser/", "", "", false},
+		{"terminal", "/api/instances/foo/terminal/t/abc123/", "abc123", "/", true},
+		{"terminal", "/api/instances/foo/terminal/t/abc123/app/tokens", "abc123", "/app/tokens", true},
+		{"browser", "/api/instances/foo/browser/t/xyz789/", "xyz789", "/", true},
+		{"browser", "/api/instances/foo/browser/t/xyz789/app/ui.js", "xyz789", "/app/ui.js", true},
+		{"browser", "/api/instances/foo/browser/t/xyz789/app/terminal/t/abc", "xyz789", "/app/terminal/t/abc", true},
+		{"", "/api/instances/foo/terminal/", "", "", false},
+		{"", "/api/instances/foo/browser/", "", "", false},
+		{"", "/api/instances/foo/x/terminal/t/abc/", "", "", false},
 	}
 	for _, tt := range tests {
-		token, sub, ok := ExtractTokenFromPath(tt.path)
+		part, token, sub, ok := extractProxyTokenPath(tt.path)
 		if ok != tt.wantOK {
-			t.Errorf("ExtractTokenFromPath(%q): ok = %v, want %v", tt.path, ok, tt.wantOK)
+			t.Errorf("extractProxyTokenPath(%q): ok = %v, want %v", tt.path, ok, tt.wantOK)
 		}
 		if token != tt.wantToken {
-			t.Errorf("ExtractTokenFromPath(%q): token = %q, want %q", tt.path, token, tt.wantToken)
+			t.Errorf("extractProxyTokenPath(%q): token = %q, want %q", tt.path, token, tt.wantToken)
+		}
+		if part != tt.wantPart {
+			t.Errorf("extractProxyTokenPath(%q): part = %q, want %q", tt.path, part, tt.wantPart)
 		}
 		if sub != tt.wantSub {
-			t.Errorf("ExtractTokenFromPath(%q): sub = %q, want %q", tt.path, sub, tt.wantSub)
+			t.Errorf("extractProxyTokenPath(%q): sub = %q, want %q", tt.path, sub, tt.wantSub)
 		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gorilla/websocket"
+	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
 )
 
 // --- stripCallerCredentials unit tests ---
@@ -46,7 +47,7 @@ func TestStripCallerHeaders(t *testing.T) {
 	h.Set("User-Agent", "test")
 	h.Set("X-Forwarded-For", "1.2.3.4")
 
-	stripCallerCredentials(h)
+	surfaceproxy.StripCallerCredentials(h)
 
 	// All credential headers must be gone
 	mustGone(t, h,
@@ -76,7 +77,7 @@ func TestStripCallerHeadersCaseInsensitive(t *testing.T) {
 	h.Set("cookie", "probe=1")
 	h.Set("x-forwarded-user", "probe")
 	h.Set("cf-access-jwt-assertion", "probe")
-	stripCallerCredentials(h)
+	surfaceproxy.StripCallerCredentials(h)
 	mustGone(t, h, "Cookie", "X-Forwarded-User", "Cf-Access-Jwt-Assertion")
 }
 
@@ -406,7 +407,7 @@ func TestTerminalProxyPathRewrite(t *testing.T) {
 func TestStripCallerHeadersDoesNotAffectEmptyHeader(t *testing.T) {
 	h := make(http.Header)
 	// Should not panic
-	stripCallerCredentials(h)
+	surfaceproxy.StripCallerCredentials(h)
 }
 
 func TestTerminalProxyStripsAcceptEncoding(t *testing.T) {

@@ -56,17 +56,6 @@ func mintProxyToken(key []byte, instanceID, subject, role string, lifetime time.
 	return payloadB64 + "." + macB64
 }
 
-// mintTokenForMode creates a token with the correct lifetime and role
-// for the given auth mode. In proxy and OIDC modes the role is frozen in
-// the token and the lifetime is shorter (1h vs 12h).
-func mintTokenForMode(key []byte, authMode string, instanceID, subject, role string) string {
-	return mintTokenForIdentity(key, authMode, instanceID, subject, role, false)
-}
-
-func mintTokenForIdentity(key []byte, authMode string, instanceID, subject, role string, localAccountsEnabled bool) string {
-	return mintTokenForSurface(key, authMode, instanceID, subject, role, localAccountsEnabled, "")
-}
-
 func mintTokenForSurface(key []byte, authMode string, instanceID, subject, role string, localAccountsEnabled bool, part string) string {
 	if authMode == "oidc" && localAccountsEnabled && strings.HasPrefix(subject, "local:") {
 		return mintProxyToken(key, instanceID, subject, "", ProxyTokenLifetime, part)
@@ -126,41 +115,22 @@ func hmacSHA256(key, msg []byte) []byte {
 	return mac.Sum(nil)
 }
 
-// ExtractTokenFromPath finds the token in a path like
+// extractProxyTokenPath finds the part and token in a path like
 // /api/instances/{name}/terminal/t/<token>/… or
 // /api/instances/{name}/browser/t/<token>/….
-// Returns the token and the remaining subpath after stripping it.
-func ExtractTokenFromPath(path string) (token, subpath string, ok bool) {
-	for _, kind := range []string{"/terminal/t/", "/browser/t/"} {
-		idx := strings.Index(path, kind)
-		if idx < 0 {
-			continue
-		}
-		start := idx + len(kind)
-		rest := path[start:]
-		slashIdx := strings.Index(rest, "/")
-		if slashIdx < 0 {
-			token = rest
-			subpath = "/"
-			return token, subpath, true
-		}
-		token = rest[:slashIdx]
-		subpath = rest[slashIdx:]
-		if subpath == "" {
-			subpath = "/"
-		}
-		return token, subpath, true
+// Returns the part, token and remaining subpath after stripping it.
+func extractProxyTokenPath(path string) (part, token, subpath string, ok bool) {
+	segments := strings.Split(path, "/")
+	if len(segments) < 7 || segments[1] != "api" || segments[2] != "instances" ||
+		segments[3] == "" || (segments[4] != "terminal" && segments[4] != "browser") ||
+		segments[5] != "t" || segments[6] == "" {
+		return "", "", "", false
 	}
-	return "", "", false
-}
-
-func proxyTokenPart(path string) string {
-	for _, part := range []string{"terminal", "browser"} {
-		if strings.Contains(path, "/"+part+"/t/") {
-			return part
-		}
+	part, token = segments[4], segments[6]
+	if len(segments) == 7 {
+		return part, token, "/", true
 	}
-	return ""
+	return part, token, "/" + strings.Join(segments[7:], "/"), true
 }
 
 // ProxyTokenRedirectPath builds the 302 redirect URL from a bare path like

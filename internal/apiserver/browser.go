@@ -103,7 +103,7 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check for tokenized path.
-	if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok {
+	if _, tokenStr, _, ok := extractProxyTokenPath(r.URL.Path); ok {
 		s.handleTokenizedBrowser(w, r, idParam, tokenStr)
 		return
 	}

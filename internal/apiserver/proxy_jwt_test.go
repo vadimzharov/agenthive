@@ -247,7 +247,7 @@ func TestMintTokenForModeProxy(t *testing.T) {
 	key := make([]byte, 32)
 	rand.Read(key)
 
-	token := mintTokenForMode(key, "proxy", "inst", "jwt:iss#sub", "admin")
+	token := mintTokenForSurface(key, "proxy", "inst", "jwt:iss#sub", "admin", false, "")
 	claims, err := ValidateProxyToken(key, token)
 	if err != nil {
 		t.Fatalf("ValidateProxyToken: %v", err)
@@ -266,7 +266,7 @@ func TestMintTokenForModeNone(t *testing.T) {
 	key := make([]byte, 32)
 	rand.Read(key)
 
-	token := mintTokenForMode(key, "none", "inst", "none:", "admin")
+	token := mintTokenForSurface(key, "none", "inst", "none:", "admin", false, "")
 	claims, err := ValidateProxyToken(key, token)
 	if err != nil {
 		t.Fatalf("ValidateProxyToken: %v", err)

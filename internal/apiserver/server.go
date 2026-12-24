@@ -1438,7 +1438,7 @@ func loggedPath(path string) string {
 	if strings.HasPrefix(path, "/internal/transfers/") {
 		return "/internal/transfers/<id>"
 	}
-	if token, _, ok := ExtractTokenFromPath(path); ok && token != "" {
+	if _, token, _, ok := extractProxyTokenPath(path); ok && token != "" {
 		return strings.Replace(path, "/t/"+token, "/t/<token>", 1)
 	}
 	return path

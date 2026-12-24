@@ -20,18 +20,6 @@ func SetStripExtraHeaders(headers []string) {
 	surfaceproxy.SetExtraCredentialHeaders(headers)
 }
 
-// stripCallerCredentials removes caller-sent credential, identity, and
-// session headers from h so they never leak to an upstream agent pod.
-// Call this after the reverse proxy's baseDirector has cloned the
-// request headers, and before injecting upstream auth.
-//
-// X-Forwarded-For is intentionally NOT stripped (standard proxy
-// behavior, carries client IP). Forwarded, X-Forwarded-Host and
-// X-Forwarded-Proto are not credentials and are also left alone.
-func stripCallerCredentials(h http.Header) {
-	surfaceproxy.StripCallerCredentials(h)
-}
-
 // Embedded injected scripts for sandboxed proxy iframes.
 
 //go:embed ttyd_hook.html

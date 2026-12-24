@@ -54,7 +54,7 @@ func TestProxyRedirectUsesInstanceID(t *testing.T) {
 				if !strings.HasPrefix(loc, want) || !strings.HasSuffix(loc, "/") {
 					t.Fatalf("Location = %q, want %s<token>/", loc, want)
 				}
-				tok, _, ok := ExtractTokenFromPath(loc)
+				_, tok, _, ok := extractProxyTokenPath(loc)
 				if !ok {
 					t.Fatalf("no token in %q", loc)
 				}
