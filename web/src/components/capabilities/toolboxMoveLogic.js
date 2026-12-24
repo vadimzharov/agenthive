@@ -1,8 +1,8 @@
-export function toolboxMoveSummary(results) {
+export function toolboxMoveSummary(results, notMoved = 0) {
   const moved = (results || []).filter((result) => result.updated).length;
   const skipped = (results || []).filter((result) => result.skipped).length;
   const failed = (results || []).filter((result) => !result.updated && !result.skipped).length;
-  return `${moved} moved, ${skipped} skipped, ${failed} failed`;
+  return `${moved} moved, ${skipped} skipped, ${failed} failed${notMoved ? `, ${agentCountLabel(notMoved)} not moved` : ""}`;
 }
 
 export function toolboxMoveTargetState(images, sourceReference, preferredTarget = "") {
@@ -29,7 +29,7 @@ export function toolboxAgentSkipReason(agent) {
   if (agent?.spec?.mode === "task") return "Task mode";
   if (agent?.spec?.provisioning) return "Provisioning";
   if (agent?.spec?.deleting) return "Deleting";
-  if (agent?.spec?.restored === "not-deployed") return "Restored but not deployed";
+  if (agent?.spec?.restored === "not-deployed" || agent?.phase === "NotDeployed") return "Restored but not deployed";
   return "";
 }
 

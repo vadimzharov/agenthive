@@ -8,6 +8,10 @@ test("move summary counts updated, skipped and failed agents", () => {
   ]), "2 moved, 1 skipped, 1 failed");
 });
 
+test("move summary reports agents left after stopping", () => {
+  assert.equal(toolboxMoveSummary([{ updated: true }], 2), "1 moved, 0 skipped, 0 failed, 2 agents not moved");
+});
+
 test("empty move summary is explicit", () => {
   assert.equal(toolboxMoveSummary([]), "0 moved, 0 skipped, 0 failed");
 });
@@ -42,5 +46,6 @@ test("move result explains stopped agents and restart failures", () => {
 test("task and restored-but-not-deployed agents are not selectable", () => {
   assert.equal(toolboxAgentSelectable({ spec: { mode: "task" } }), false);
   assert.equal(toolboxAgentSkipReason({ spec: { restored: "not-deployed" } }), "Restored but not deployed");
+  assert.equal(toolboxAgentSkipReason({ phase: "NotDeployed", spec: {} }), "Restored but not deployed");
   assert.equal(toolboxAgentSelectable({ spec: { mode: "persistent" } }), true);
 });

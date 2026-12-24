@@ -12,6 +12,7 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
   const [restart, setRestart] = useState(false);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState([]);
+  const [notMoved, setNotMoved] = useState(0);
   const [current, setCurrent] = useState("");
   const cancelAfterCurrent = useRef(false);
   const byID = useMemo(() => new Map(agents.map((agent) => [agent.spec.id, agent])), [agents]);
@@ -19,7 +20,10 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
   async function move() {
     setBusy(true);
     setResults([]);
-    for (const id of selected) {
+    setNotMoved(0);
+    const ids = [...selected];
+    let processed = 0;
+    for (const id of ids) {
       const agent = byID.get(id);
       setCurrent(agent?.spec?.name || id);
       try {
@@ -29,8 +33,10 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
       } catch (error) {
         setResults((previous) => [...previous, { id, name: agent?.spec?.name || id, error: error.message }]);
       }
+      processed++;
       if (cancelAfterCurrent.current) break;
     }
+    setNotMoved(ids.length - processed);
     setCurrent("");
     setBusy(false);
     onMoved();
@@ -48,7 +54,7 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
     <DialogContent size="lg">
       <DialogHeader title="Move agents to another toolbox image" description={[prompt, "Moving an agent also applies waiting chart and Harness settings changes. Restarting ends its live terminal session."].filter(Boolean).join(" ")} />
       <DialogBody className="space-y-4">
-        {results.length > 0 && <p className="text-sm font-semibold">{toolboxMoveSummary(results)}</p>}
+        {results.length > 0 && <p className="text-sm font-semibold">{toolboxMoveSummary(results, notMoved)}</p>}
         {results.length === 0 ? <div className="max-h-64 space-y-2 overflow-auto">
           {agents.map((agent) => {
             const id = agent.spec.id;
