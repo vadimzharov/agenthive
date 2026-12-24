@@ -82,6 +82,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Development](development.md) | Running from source, repo layout, frontend stack. |
 | [Known gaps](roadmap.md) | Accepted limitations and the natural next steps. |
 | [Design: Ask helper](design/ask-helper.md) | Agreed (#1015): ask a shared helper agent about what's on screen, from any page. |
+| [Design: sign-in for external URLs](design/external-url-sign-in.md) | Agreed (#1217, #736): AgentHive sign-in on an agent's external URL, and extension pages inside AgentHive. |
 | [Design: webhooks](design/webhooks.md) | Agreed (#678): start agent work from GitHub, GitLab, Alertmanager or any other system. |
 | [Design: backup and restore](design/backup-restore.md) | Agreed (#985): an encrypted backup of AgentHive's configuration, and restoring it without restarting running agents. |
 | [Design: CRDs and a reconcile loop](design/operator.md) | Proposal (#135): move instance state to CRDs with a controller, keep Helm and no external DB. |
