@@ -572,6 +572,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         instance={stopStartTarget}
         action={stopStartAction}
         onNavigate={onNavigate}
+        onBackUp={() => setUpgradeBackupOpen(true)}
         onFillFromBackup={() => { setStopStartTarget(null); setRollbackMode("fill"); setRollbackOpen(true); }}
         onDone={() => { setStopStartTarget(null); onRefresh?.(); }}
       />

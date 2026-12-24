@@ -4,8 +4,9 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { api } from "../lib/api";
 import { isMissingRestoredCredentialValueError } from "../lib/credentialNeeds";
+import { OpencodeUpgradeWarning } from "./OpencodeUpgradeWarning";
 
-export function StopStartDialog({ open, onOpenChange, instance, action, onDone, onNavigate, onFillFromBackup }) {
+export function StopStartDialog({ open, onOpenChange, instance, action, onDone, onNavigate, onFillFromBackup, onBackUp }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
@@ -150,6 +151,9 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone, 
             <p className="text-sm">
               This scales the agent and the workloads that Stop scaled down back up. Its workspace and config are as they were; tasks cancelled by the stop are not resumed.
             </p>
+          )}
+          {!isStop && instance?.agentImageChange?.warning?.code === "opencode-v1-to-v2" && (
+            <div className="mt-3"><OpencodeUpgradeWarning change={instance.agentImageChange} onBackUp={onBackUp} /></div>
           )}
           {error && <p className="mt-2 text-sm text-destructive">{error}{!isStop && isMissingRestoredCredentialValueError(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</p>}
         </DialogBody>

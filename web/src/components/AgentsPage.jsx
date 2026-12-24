@@ -527,6 +527,7 @@ export function AgentsPage({
         instance={stopStartTarget}
         action={stopStartAction}
         onNavigate={onNavigate}
+        onBackUp={() => setUpgradeBackupTarget(stopStartTarget)}
         onDone={() => { setStopStartTarget(null); onRefresh(); }}
       />
     </div>
