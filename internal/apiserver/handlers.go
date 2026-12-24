@@ -2162,8 +2162,9 @@ func (s *Server) handleSetNPMRegistry(w http.ResponseWriter, r *http.Request) {
 }
 
 type domainSettings struct {
-	Domain          string `json:"domain"`
-	ExposeByDefault bool   `json:"exposeByDefault"`
+	Domain             string `json:"domain"`
+	ExposeByDefault    bool   `json:"exposeByDefault"`
+	SurfaceAuthDefault string `json:"surfaceAuthDefault"`
 }
 
 func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request) {
@@ -2177,7 +2178,12 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, domainSettings{Domain: domain, ExposeByDefault: exposeByDefault})
+	surfaceAuthDefault, err := s.agentSettings.GetSurfaceAuthDefault(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, domainSettings{Domain: domain, ExposeByDefault: exposeByDefault, SurfaceAuthDefault: surfaceAuthDefault})
 }
 
 // handleSetDomainSettings saves the fleet-wide default domain and
@@ -2186,8 +2192,9 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 // exposed surface may use the current domain to generate its hostname.
 func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Domain          string `json:"domain"`
-		ExposeByDefault *bool  `json:"exposeByDefault"`
+		Domain             string  `json:"domain"`
+		ExposeByDefault    *bool   `json:"exposeByDefault"`
+		SurfaceAuthDefault *string `json:"surfaceAuthDefault"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -2200,6 +2207,12 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 	if req.ExposeByDefault != nil {
 		if err := s.agentSettings.SetDomainExposeByDefault(r.Context(), *req.ExposeByDefault); err != nil {
 			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	if req.SurfaceAuthDefault != nil {
+		if err := s.agentSettings.SetSurfaceAuthDefault(r.Context(), *req.SurfaceAuthDefault); err != nil {
+			writeError(w, http.StatusBadRequest, err)
 			return
 		}
 	}

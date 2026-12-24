@@ -185,6 +185,13 @@ func run() error {
 		return fmt.Errorf("migrating OpenCode config seeds: %w", err)
 	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
+	storedAgents, err := store.List(context.Background())
+	if err != nil {
+		return fmt.Errorf("checking existing agents for surface auth defaults: %w", err)
+	}
+	if err := agentSettings.EnsureSurfaceAuthDefault(context.Background(), len(storedAgents) > 0); err != nil {
+		return fmt.Errorf("initializing surface auth default: %w", err)
+	}
 	imageRecipes := imagebuilds.NewStore(clientset, storeNamespace)
 	if err := imageRecipes.Seed(context.Background()); err != nil {
 		log.Printf("warning: seeding image recipes: %v", err)

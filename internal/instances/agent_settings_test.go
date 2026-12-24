@@ -39,6 +39,32 @@ func TestHarnessToolImageSourceBuildRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSurfaceAuthDefaultInitializedOnce(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := s.EnsureSurfaceAuthDefault(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetSurfaceAuthDefault(ctx)
+	if err != nil || got != "password" {
+		t.Fatalf("existing install default = %q, %v", got, err)
+	}
+	if err := s.EnsureSurfaceAuthDefault(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetSurfaceAuthDefault(ctx)
+	if err != nil || got != "password" {
+		t.Fatalf("default changed on restart = %q, %v", got, err)
+	}
+	if err := s.SetSurfaceAuthDefault(ctx, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetSurfaceAuthDefault(ctx)
+	if err != nil || got != "agenthive" {
+		t.Fatalf("saved default = %q, %v", got, err)
+	}
+}
+
 func TestRemoveCapabilityFleetSettingsPreservesOtherKeys(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
