@@ -1,6 +1,9 @@
 package apiserver
 
 import (
+	"context"
+	"errors"
+	"net"
 	"testing"
 	"time"
 )
@@ -58,5 +61,52 @@ func TestValidSurfacePath(t *testing.T) {
 		if validSurfacePath(path) {
 			t.Errorf("unsafe path accepted: %q", path)
 		}
+	}
+}
+
+func TestMonitorSurfaceConnectionClosesAfterRevokedAccess(t *testing.T) {
+	server, client := net.Pipe()
+	defer client.Close()
+	upgraded := make(chan net.Conn, 1)
+	upgraded <- server
+	done := make(chan struct{})
+	go func() {
+		monitorSurfaceConnectionWithLimits(context.Background(), upgraded, time.Millisecond, time.Second, time.Second, func(context.Context) (bool, error) { return false, nil })
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("monitor did not close revoked connection")
+	}
+	if _, err := client.Read(make([]byte, 1)); err == nil {
+		t.Fatal("connection remains open")
+	}
+}
+
+func TestMonitorSurfaceConnectionToleratesTemporaryErrors(t *testing.T) {
+	server, client := net.Pipe()
+	defer client.Close()
+	upgraded := make(chan net.Conn, 1)
+	upgraded <- server
+	checks := 0
+	done := make(chan struct{})
+	go func() {
+		monitorSurfaceConnectionWithLimits(context.Background(), upgraded, time.Millisecond, time.Second, time.Second, func(context.Context) (bool, error) {
+			checks++
+			if checks == 1 {
+				return false, errors.New("temporary")
+			}
+			return false, nil
+		})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("monitor did not close after definitive denial")
+	}
+	if checks < 2 {
+		t.Fatalf("checks = %d, want retry after temporary error", checks)
 	}
 }

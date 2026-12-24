@@ -8,8 +8,10 @@
 {{- $webhookIngress := $webhooks.ingress | default dict -}}
 {{- $webhookEnabled := or $webhookRoute.enabled $webhookIngress.enabled -}}
 {{- $publicURL := .Values.publicURL | default "" -}}
-{{- if and (empty $publicURL) (((.Values.auth | default dict).oidc | default dict).redirectURL) -}}
-{{- $publicURL = (((.Values.auth | default dict).oidc | default dict).redirectURL | trimSuffix "/api/auth/oidc/callback") -}}
+{{- $oidcRedirectURL := (((.Values.auth | default dict).oidc | default dict).redirectURL | default "") -}}
+{{- $parsedOIDCRedirect := urlParse $oidcRedirectURL -}}
+{{- if and (empty $publicURL) (get $parsedOIDCRedirect "host") -}}
+{{- $publicURL = printf "%s://%s" (get $parsedOIDCRedirect "scheme") (get $parsedOIDCRedirect "host") -}}
 {{- end -}}
 {{- if and (empty $publicURL) .Values.httpRoute.enabled .Values.httpRoute.host -}}
 {{- $publicURL = printf "https://%s" .Values.httpRoute.host -}}

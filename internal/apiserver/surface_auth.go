@@ -1,12 +1,14 @@
 package apiserver
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -136,7 +138,7 @@ func (s *Server) handleSurfaceAuthStart(w http.ResponseWriter, r *http.Request) 
 			http.Redirect(w, r, "/api/auth/oidc/login?return="+url.QueryEscape(ret), http.StatusFound)
 			return
 		}
-		http.Redirect(w, r, "/?return="+url.QueryEscape(ret), http.StatusFound)
+		http.Redirect(w, r, "/login?return="+url.QueryEscape(ret), http.StatusFound)
 		return
 	}
 	if !s.surfaceUserAllowed(target.Spec, id) {
@@ -183,13 +185,17 @@ func (s *Server) surfaceUserAllowed(spec instances.StoredSpec, id Identity) bool
 			return false
 		}
 	} else if s.oidcAuth != nil {
-		if currentRole, known := s.oidcAuth.RoleForSubject(id.Subject); known {
-			role = currentRole
+		currentRole, known := s.oidcAuth.RoleForSubject(id.Subject)
+		if !known {
+			return false
 		}
+		role = currentRole
 	} else if resolver, ok := s.proxyAuth.(subjectRoleResolver); ok {
-		if currentRole, known := resolver.RoleForSubject(id.Subject); known {
-			role = currentRole
+		currentRole, known := resolver.RoleForSubject(id.Subject)
+		if !known {
+			return false
 		}
+		role = currentRole
 	}
 	return role == "admin" || instances.EffectiveOwner(spec.Owner) == instances.EffectiveOwner(id.Subject)
 }
@@ -227,7 +233,7 @@ func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	s.forwardSurface(w, r, target)
+	s.forwardSurface(w, r, target, id)
 }
 
 func (s *Server) startSurfaceSignIn(w http.ResponseWriter, r *http.Request, target surfaceHostTarget) {
@@ -281,6 +287,10 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	if !s.surfaceUserAllowed(target.Spec, Identity{Subject: code.Subject, Role: code.Role}) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
 	session := surfaceSessionClaims{Purpose: "session", Host: code.Host, InstanceID: code.InstanceID, Part: code.Part, Subject: code.Subject, Role: code.Role, Expiry: time.Now().Add(surfaceSessionTTL).Unix()}
 	value, err := signSurfaceValue(s.surfaceKey(), session)
 	if err != nil {
@@ -292,7 +302,7 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, code.Path, http.StatusFound)
 }
 
-func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target surfaceHostTarget) {
+func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target surfaceHostTarget, id Identity) {
 	upstream, err := surfaceproxy.Resolve(r.Context(), s.provisioner, target.Spec.ID, surfaceproxy.Part(target.Part))
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
@@ -325,5 +335,73 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		}
 		return nil
 	}
-	proxy.ServeHTTP(w, r)
+	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1)}
+	tracked.onHijack = func() {
+		s.proxyAccessMonitorWG.Add(1)
+		go func() {
+			defer s.proxyAccessMonitorWG.Done()
+			monitorSurfaceConnection(r.Context(), tracked.conn, func(checkCtx context.Context) (bool, error) {
+				current, found, lookupErr := s.surfaceTargetForHost(checkCtx, r.Host)
+				if lookupErr != nil {
+					return false, lookupErr
+				}
+				if !found || current.Spec.ID != target.Spec.ID || current.Part != target.Part {
+					return false, nil
+				}
+				return s.surfaceUserAllowed(current.Spec, id), nil
+			})
+		}()
+	}
+	proxy.ServeHTTP(tracked, r)
+}
+
+func monitorSurfaceConnection(ctx context.Context, upgraded <-chan net.Conn, check func(context.Context) (bool, error)) {
+	monitorSurfaceConnectionWithLimits(ctx, upgraded, defaultProxyAccessCheckInterval, defaultProxyAccessCheckTimeout, 12*time.Hour, check)
+}
+
+func monitorSurfaceConnectionWithLimits(ctx context.Context, upgraded <-chan net.Conn, interval, timeout, lifetime time.Duration, check func(context.Context) (bool, error)) {
+	var conn net.Conn
+	select {
+	case conn = <-upgraded:
+	case <-ctx.Done():
+		return
+	}
+	defer conn.Close()
+	if interval <= 0 {
+		interval = defaultProxyAccessCheckInterval
+	}
+	if timeout <= 0 {
+		timeout = defaultProxyAccessCheckTimeout
+	}
+	if lifetime <= 0 {
+		lifetime = 12 * time.Hour
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	deadline := time.NewTimer(lifetime)
+	defer deadline.Stop()
+	transient := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-deadline.C:
+			return
+		case <-ticker.C:
+			checkCtx, cancel := context.WithTimeout(ctx, timeout)
+			allowed, err := check(checkCtx)
+			cancel()
+			if err == nil {
+				transient = 0
+				if !allowed {
+					return
+				}
+				continue
+			}
+			transient++
+			if transient >= proxyAccessTransientErrorLimit {
+				return
+			}
+		}
+	}
 }
