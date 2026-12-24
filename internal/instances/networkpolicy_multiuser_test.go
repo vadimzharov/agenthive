@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -20,6 +21,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestCiliumDiscoveryTransitions(t *testing.T) {
@@ -354,6 +356,43 @@ func TestStartupReconcileCorrectsStaleSandboxFleetPeersAndKeepsUnmanagedPolicy(t
 	got, err = client.NetworkingV1().NetworkPolicies(sandboxNS).Get(ctx, unmanaged.Name, metav1.GetOptions{})
 	if err != nil || got.Spec.Ingress[0].From[0].IPBlock.CIDR != "203.0.113.0/24" {
 		t.Fatalf("startup changed unmanaged policy: policy=%v err=%v", got, err)
+	}
+}
+
+func TestReconcileCapabilityFleetPeersSupportsExtensionAndMissingSandbox(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "", false)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "no-sandbox", ID: "no-sandbox-id", Namespace: "hive-no-sandbox", AgentType: AgentOpenCode}
+	if err := p.store.Reserve(ctx, spec, "req"); err != nil {
+		t.Fatal(err)
+	}
+	if count, failures, err := p.reconcileNetworkPolicies(ctx); err != nil || count != 1 || len(failures) != 0 {
+		t.Fatalf("agent without sandbox reconcile: count=%d failures=%v err=%v", count, failures, err)
+	}
+
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "custom-web", Namespace: "agenthive"},
+		Spec:       v1alpha1.AgentCapabilitySpec{ShortName: "custom-web", Namespace: &v1alpha1.CapabilityNamespaceSpec{IngressFromFleetPeers: true}},
+	}
+	p.extensionRenderer = NewExtensionRenderer(fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(cap).Build(), "agenthive")
+	capNS := "hive-no-sandbox-custom-web"
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: capNS, Labels: map[string]string{instanceIDLabel: spec.ID, "agenthive.io/capability": cap.Name}}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ns, err := client.CoreV1().Namespaces().Get(ctx, capNS, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted", IngressFrom: []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.0.2.0/24"}}}})
+	if err := p.reconcileCapabilityNamespaceFleetPeers(ctx, spec.Namespace, *ns); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.NetworkingV1().NetworkPolicies(capNS).Get(ctx, "allow-custom-web-from-fleet-peers", metav1.GetOptions{}); err != nil {
+		t.Fatalf("extension fleet peer policy was not created: %v", err)
 	}
 }
 
