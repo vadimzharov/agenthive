@@ -324,6 +324,7 @@ paths:
               schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
         "400": {description: Invalid request}
         "404": {description: Not found}
+        "409": {description: Agent definition was modified concurrently. Retry the update on the latest version.}
     delete:
       operationId: deleteAgentDefinition
       x-agenthive-access-level: admin
@@ -365,6 +366,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
         "404": {description: Not found}
+        "409": {description: Agent definition was modified concurrently. Retry the reset on the latest version.}
   /api/agent-definitions/admin:
     get:
       operationId: listAdminAgentDefinitions

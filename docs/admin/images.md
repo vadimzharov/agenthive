@@ -77,6 +77,68 @@ RUN apk add --no-cache --root /opt/agent-tools-root postgresql-client \
 Builds target the nodes' architecture only. The **Extend the default
 toolbox** seed includes these layout rules as a starting point.
 
+### Check whether a tool has an Alpine package
+
+Search in the Alpine version that the toolbox image uses, currently 3.24:
+
+```sh
+docker run --rm alpine:3.24 apk search <tool-name>
+```
+
+No output means that there is no package with that name. You can also search
+the [Alpine packages website](https://pkgs.alpinelinux.org/packages).
+
+### Add a tool without an Alpine package
+
+If the project publishes a statically linked binary, as many Go and Rust
+tools do, download it into `/opt/agent-tools/bin`. For example, Terraform has
+no Alpine package:
+
+```dockerfile
+ARG TOOLBOX_IMAGE
+FROM ${TOOLBOX_IMAGE}
+
+RUN apk add --no-cache curl unzip && \
+    curl -fsSL https://releases.hashicorp.com/terraform/1.10.5/terraform_1.10.5_linux_amd64.zip \
+        -o /tmp/terraform.zip && \
+    unzip -o /tmp/terraform.zip -d /opt/agent-tools/bin/ && \
+    chmod +x /opt/agent-tools/bin/terraform && \
+    rm /tmp/terraform.zip && \
+    /opt/agent-tools/bin/terraform version
+```
+
+### Add a Python tool
+
+A Python tool needs a virtual environment in the toolbox root. Create it
+under `/opt/agent-tools/root`, the path that the files have in the agent,
+because a virtual environment stores its own path. The base toolbox must
+include Python, as the default one does. For example, to add the Azure CLI:
+
+```dockerfile
+ARG TOOLBOX_IMAGE
+FROM ${TOOLBOX_IMAGE}
+
+# Build at the path the files have in the agent, so the paths inside match.
+RUN ln -s /opt/agent-tools-root /opt/agent-tools/root \
+    && export LD_LIBRARY_PATH=/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib \
+    && /opt/agent-tools/root/usr/bin/python3 -m venv /opt/agent-tools/root/opt/azure-cli \
+    && /opt/agent-tools/root/opt/azure-cli/bin/pip install --no-cache-dir azure-cli \
+    && ln -s ../root/opt/azure-cli/bin/az /opt/agent-tools/bin/az \
+    && /opt/agent-tools/bin/az version \
+    && rm /opt/agent-tools/root
+```
+
+Agents already have the library path set, so `az` works there without further
+setup. The Azure CLI adds about 750 MB, which AgentHive copies into every
+agent pod that uses this toolbox.
+
+### Tools that don't fit in a toolbox image
+
+The built-in agent images and the toolbox are based on Alpine Linux, which
+uses the musl C library. A dynamically linked binary built for glibc, such as
+one from a Debian or Ubuntu package, doesn't run there. Look for a static or
+musl build. If there is none, use a custom agent image that has the tool.
+
 ## Start and follow builds
 
 Select **Build** beside a recipe to open the Build dialog. Set the **Tag**
