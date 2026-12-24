@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthSelectState, surfaceUrls, withDefaultSurfaceAuth } from "./surfaceAuth.js";
+import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, withDefaultSurfaceAuth } from "./surfaceAuth.js";
 import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -129,4 +129,9 @@ test("unavailable sign-in keeps the stored selection visible and permits switchi
     agentHiveDisabled: true,
     hint: "Authentication is disabled.",
   });
+});
+
+test("protected surface issue labels use Terminal and Browser", () => {
+  assert.equal(surfaceAuthIssueLabel({ capability: "terminal", key: "tty" }), "Terminal");
+  assert.equal(surfaceAuthIssueLabel({ capability: "browser", key: "web" }), "Browser");
 });

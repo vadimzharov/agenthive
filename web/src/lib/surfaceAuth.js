@@ -41,6 +41,12 @@ export function surfaceAuthSelectState(surface, available, reason = "") {
   };
 }
 
+export function surfaceAuthIssueLabel(issue) {
+  if (issue?.capability === "terminal" && issue?.key === "tty") return "Terminal";
+  if (issue?.capability === "browser" && issue?.key === "web") return "Browser";
+  return `${issue?.capability || "Surface"}.${issue?.key || "unknown"}`;
+}
+
 // passwordFor reads one passwordKey out of the password response: a
 // top-level field (serverPassword, browserPassword) or a surfaces path.
 export function passwordFor(passwords, passwordKey) {

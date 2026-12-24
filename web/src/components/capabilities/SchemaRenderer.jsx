@@ -156,7 +156,7 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
                     <SelectContent><SelectItem value="agenthive" disabled={authState.agentHiveDisabled}>AgentHive sign-in</SelectItem><SelectItem value="password">Password</SelectItem></SelectContent>
                   </Select>
                 </Field>}
-                {setting.password && <Field label="Password"><Input type="password" autoComplete="new-password" value={typeof surface.password === "string" ? surface.password : ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...surface, password: event.target.value })} /></Field>}
+                {setting.password && !(capabilityId === "browser" && setting.key === "web") && <Field label="Password"><Input type="password" autoComplete="new-password" value={typeof surface.password === "string" ? surface.password : ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...surface, password: event.target.value })} /></Field>}
               </div>}
             </div>
           );
