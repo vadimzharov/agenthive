@@ -28,6 +28,8 @@ Select the backup file and enter the passphrase used when it was made. Only the
 start of the file is read for the preview, which shows the agent name, volumes,
 credentials and capabilities that can be restored.
 
+![New instance with the From backup file view selected](../images/new-instance-backup.png)
+
 Choose a new name. For any credential that cannot be attached automatically,
 select an available replacement or **Leave out**. AgentHive also lists
 capabilities that are not available on this install. **Create from backup**

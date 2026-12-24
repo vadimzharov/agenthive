@@ -17,6 +17,8 @@ scheduling reach an existing agent on its next edit or update.
 
 ## Agent defaults
 
+![Agent defaults settings](../images/settings-defaults.png)
+
 What a new agent gets when the create form leaves a field blank.
 
 - **Agent images**: the default image repository and tag for each agent
@@ -38,6 +40,8 @@ What a new agent gets when the create form leaves a field blank.
 
 ## Storage
 
+![Storage settings](../images/settings-storage.png)
+
 Volumes for new agents. Existing agents keep their StorageClass and sizes,
 because Kubernetes doesn't change them on a running volume.
 
@@ -51,6 +55,8 @@ because Kubernetes doesn't change them on a running volume.
   quantities, such as `10Gi`.
 
 ## Hostnames and routing
+
+![Hostname and routing settings](../images/settings-routing.png)
 
 How an agent's web UI, terminal and capability URLs are published. Fleet
 ingress, agent egress and egress presets are on the **Network** page; see
@@ -71,6 +77,8 @@ ingress, agent egress and egress presets are on the **Network** page; see
   their HTTPRoutes for Ingresses, or back.
 
 ## Agent policies
+
+![Agent policy settings](../images/settings-policy.png)
 
 What non-admins may set on their own agents. Admins can always set
 everything. With `auth.mode: none` everyone is an admin, so these have no
@@ -95,6 +103,8 @@ off doesn't restart agents: agents that still have these values show
 them, which removes the values.
 
 ## Users and access
+
+![Users and access settings](../images/settings-users.png)
 
 Agent limits per user, who owns what, and API key lifetimes.
 
@@ -145,6 +155,8 @@ every user a new identity; see
 picks another; **Maximum (days)** is the longest a user may request.
 
 ## Backup and restore {#backup-and-restore}
+
+![Backup and restore settings](../images/settings-backup.png)
 
 One encrypted file with AgentHive's configuration: settings, users,
 credentials, definitions, templates, webhooks and the list of agents.
@@ -203,6 +215,8 @@ a restart. Others are restored as **Not deployed**; their owners or an admin
 can start them.
 
 ## Cluster status
+
+![Cluster status settings](../images/settings-status.png)
 
 Read-only: set in the agenthive chart, shown here so you can check them.
 
