@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
+import { agentCountLabel, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 test("move summary counts updated, skipped and failed agents", () => {
   assert.equal(toolboxMoveSummary([
@@ -26,4 +26,10 @@ test("move target is empty when agents already use the default", () => {
     { name: "Other", repository: "tools", tag: "v3", isDefault: false },
   ];
   assert.deepEqual(toolboxMoveTargetState(images, "tools:v2"), { options: [images[1]], target: "" });
+});
+
+test("agent count labels use singular and plural correctly", () => {
+  assert.equal(agentCountLabel(0), "0 agents");
+  assert.equal(agentCountLabel(1), "1 agent");
+  assert.equal(agentCountLabel(2), "2 agents");
 });

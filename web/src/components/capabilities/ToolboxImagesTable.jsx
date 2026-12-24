@@ -9,6 +9,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from ".
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImages } from "./toolboxUsage.js";
 import { MoveToolboxImageDialog } from "./MoveToolboxImageDialog";
+import { agentCountLabel } from "./toolboxMoveLogic.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
 import { addToolboxImage, deleteToolboxImage, normalizeToolboxImage, replaceToolboxImage, setDefaultToolboxImage, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
 
@@ -81,7 +82,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     const next = editing?.index == null ? addToolboxImage(images, image) : replaceToolboxImage(images, editing.index, image);
     await saveList(next);
     if (previous && (previous.repository !== image.repository || previous.tag !== image.tag) && previousAgents.length) {
-      setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: `${previousAgents.length} agents still use ${previous.repository}:${previous.tag}. Move them?` });
+      setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: `${agentCountLabel(previousAgents.length)} still use ${previous.repository}:${previous.tag}. Move them?` });
     }
   }
 
@@ -90,7 +91,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     const previousAgents = previous && previous.name !== images[index]?.name ? agentsWithToolboxImage(previous, currentInstances) : [];
     try {
       await saveList(setDefaultToolboxImage(images, index));
-      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: `${previousAgents.length} agents still use the previous default image. Move them?` });
+      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: `${agentCountLabel(previousAgents.length)} still use the previous default image. Move them?` });
     } catch (err) { setError(err.message); }
   }
 
@@ -115,7 +116,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
               <Td className="align-top"><span className="flex min-w-0 font-mono text-xs" title={reference}><span className="truncate">{image.repository}</span><span className="shrink-0">:{image.tag}</span></span></Td>
               <Td className="align-top"><span className="block truncate text-sm" title={image.description || ""}>{image.description || "—"}</span></Td>
               <Td className="align-top"><span className="block truncate text-sm" title={tools.join(", ")}>{tools.length ? tools.slice(0, 3).join(", ") + (tools.length > 3 ? ` +${tools.length - 3}` : "") : "—"}</span></Td>
-              <Td className="align-top text-center"><Button variant="link" className="h-auto p-0" onClick={() => setMoving({ agents: agentsWithToolboxImage(image, currentInstances), sourceReference: reference })}>{countAgentsWithToolboxImage(image, currentInstances) || "—"} agents</Button></Td>
+              <Td className="align-top text-center">{countAgentsWithToolboxImage(image, currentInstances) === 0 ? "—" : <Button variant="link" className="h-auto p-0" onClick={() => setMoving({ agents: agentsWithToolboxImage(image, currentInstances), sourceReference: reference })}>{agentCountLabel(countAgentsWithToolboxImage(image, currentInstances))}</Button>}</Td>
               <Td className="align-top text-center"><input type="radio" name="default-harness-tool-image" checked={!!image.isDefault} onChange={() => setDefault(index)} title="Use as the default agent tools image" /></Td>
               <Td className="align-top text-right whitespace-nowrap">
                 <Button variant="ghost" size="icon" onClick={() => setEditing({ index, image })} title={`Edit ${image.name}`}><Pencil className="h-3.5 w-3.5" /></Button>
@@ -126,8 +127,8 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
         </Tbody>
       </Table>
       {missingToolboxImages(images, currentInstances).map((group) => <div key={group.reference} className="flex items-center justify-between border-t border-border px-3 py-2 text-sm">
-        <span className="font-mono text-xs">{group.reference} · not in catalog · {group.agents.length} agents</span>
-        <Button variant="link" size="sm" onClick={() => setMoving({ agents: group.agents, sourceReference: group.reference })}>Used by</Button>
+        <span className="font-mono text-xs">{group.reference} · not in catalog</span>
+        <Button variant="link" size="sm" onClick={() => setMoving({ agents: group.agents, sourceReference: group.reference })}>{agentCountLabel(group.agents.length)}</Button>
       </div>)}
       <div className="border-t border-border bg-muted/40 p-3"><Button variant="secondary" onClick={() => setEditing({ index: null, image: null })}><Plus className="h-4 w-4" /> Add image</Button></div>
     </Card>}

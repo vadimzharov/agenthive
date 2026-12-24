@@ -11,3 +11,7 @@ export function toolboxMoveTargetState(images, sourceReference, preferredTarget 
   const defaultImage = options.find((image) => image.isDefault);
   return { options, target: preferred?.name || defaultImage?.name || "" };
 }
+
+export function agentCountLabel(count) {
+  return `${count} agent${count === 1 ? "" : "s"}`;
+}
