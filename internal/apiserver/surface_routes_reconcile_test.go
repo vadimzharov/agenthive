@@ -27,7 +27,8 @@ func TestSurfaceRouteReconciliationSwitchesRouteAndDeletesTLSSecret(t *testing.T
 	k8s := fake.NewSimpleClientset()
 	instanceGVR := schema.GroupVersionResource{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}
 	routeGVR := schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{instanceGVR: "AgentInstanceList", routeGVR: "HTTPRouteList"})
+	certGVR := schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{instanceGVR: "AgentInstanceList", routeGVR: "HTTPRouteList", certGVR: "CertificateList"})
 	settings := instances.NewAgentSettingsStore(k8s, apiKeyE2ENamespace)
 	store := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
 	provisioner := instances.NewProvisioner(k8s, dyn, nil, nil, store, nil, settings, nil, instances.DefaultConfig(), nil)
@@ -60,7 +61,7 @@ func TestSurfaceRouteReconciliationSwitchesRouteAndDeletesTLSSecret(t *testing.T
 	if len(ingress.Spec.TLS) != 1 || ingress.OwnerReferences[0].UID != owner.UID {
 		t.Fatalf("Ingress TLS/owner = %#v %#v", ingress.Spec.TLS, ingress.OwnerReferences)
 	}
-	if _, err := k8s.CoreV1().Secrets(apiKeyE2ENamespace).Create(context.Background(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "surface-agent-one-id-terminal-tls", Namespace: apiKeyE2ENamespace}}, metav1.CreateOptions{}); err != nil {
+	if _, err := k8s.CoreV1().Secrets(apiKeyE2ENamespace).Create(context.Background(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "surface-agent-one-id-terminal-tls", Namespace: apiKeyE2ENamespace}, Type: corev1.SecretTypeTLS}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := provisioner.SetRoutingSettings(context.Background(), instances.RoutingSettings{Type: instances.RouteTypeHTTPRoute, ParentRefs: []instances.GatewayParentRef{{Name: "public-gateway", Namespace: "gateway-system"}}}); err != nil {

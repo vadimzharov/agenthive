@@ -548,7 +548,8 @@ func (s *Server) pruneOrphanedSurfaceTLSSecrets(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("getting Certificate client: %w", err)
 	}
-	certificates, certErr := dyn.Resource(certificateGVR).Namespace(s.definitionNS).List(ctx, metav1.ListOptions{})
+	var certificates []unstructured.Unstructured
+	certificatesLoaded := false
 	for _, secret := range secrets.Items {
 		if secret.Type != corev1.SecretTypeTLS || !surfaceTLSSecretName.MatchString(secret.Name) {
 			continue
@@ -559,10 +560,15 @@ func (s *Server) pruneOrphanedSurfaceTLSSecrets(ctx context.Context) error {
 		} else if !apierrors.IsNotFound(err) {
 			return fmt.Errorf("checking surface Ingress %q for TLS Secret: %w", ingressName, err)
 		}
-		if certErr != nil {
-			return fmt.Errorf("listing cert-manager Certificates before deleting surface TLS Secret %q: %w", secret.Name, certErr)
+		if !certificatesLoaded {
+			list, err := dyn.Resource(certificateGVR).Namespace(s.definitionNS).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return fmt.Errorf("listing cert-manager Certificates before deleting surface TLS Secret %q: %w", secret.Name, err)
+			}
+			certificates = list.Items
+			certificatesLoaded = true
 		}
-		if certificatesReferenceSecret(certificates.Items, secret.Name) {
+		if certificatesReferenceSecret(certificates, secret.Name) {
 			continue
 		}
 		if err := kube.CoreV1().Secrets(s.definitionNS).Delete(ctx, secret.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
@@ -572,7 +578,7 @@ func (s *Server) pruneOrphanedSurfaceTLSSecrets(ctx context.Context) error {
 	return nil
 }
 
-var surfaceTLSSecretName = regexp.MustCompile(`^surface-[a-z0-9]+-(terminal|browser)-tls$`)
+var surfaceTLSSecretName = regexp.MustCompile(`^surface-[a-z0-9]+(?:-[a-z0-9]+)*-(terminal|browser)-tls$`)
 
 func certificatesReferenceSecret(items []unstructured.Unstructured, secretName string) bool {
 	for _, certificate := range items {
