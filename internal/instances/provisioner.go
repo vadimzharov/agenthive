@@ -2319,14 +2319,14 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		if spec.Capabilities == nil {
 			spec.Capabilities = make(map[string]json.RawMessage)
 		}
-		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", host)
+		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", host, spec.Capabilities["terminal"])
 	}
 	if isTerminalAgent(spec.AgentType) {
 		if req.IngressHost != nil {
 			if spec.Capabilities == nil {
 				spec.Capabilities = make(map[string]json.RawMessage)
 			}
-			spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
+			spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost, spec.Capabilities["terminal"])
 		} else if req.Capabilities != nil {
 			if _, hasTerminal := req.Capabilities["terminal"]; hasTerminal {
 				if spec.Capabilities == nil {

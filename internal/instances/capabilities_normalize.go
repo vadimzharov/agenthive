@@ -259,10 +259,18 @@ func specFromMap(spec *StoredSpec) {
 	}
 }
 
-func marshalSurfaceCapability(key, host string) json.RawMessage {
+func marshalSurfaceCapability(key, host string, previous ...json.RawMessage) json.RawMessage {
 	surface := map[string]interface{}{"external": host != ""}
 	if host != "" {
 		surface["host"] = host
+	}
+	if len(previous) > 0 {
+		var capability map[string]json.RawMessage
+		var oldSurface map[string]json.RawMessage
+		var auth string
+		if json.Unmarshal(previous[0], &capability) == nil && json.Unmarshal(capability[key], &oldSurface) == nil && json.Unmarshal(oldSurface["auth"], &auth) == nil && (auth == "agenthive" || auth == "password") {
+			surface["auth"] = auth
+		}
 	}
 	value, _ := json.Marshal(map[string]interface{}{key: surface})
 	return value
