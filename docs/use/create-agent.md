@@ -116,7 +116,8 @@ agent, and you can't add more later in the dialog. See
 
 Capabilities are what the agent can do beyond chatting and editing files. Click
 **Add capability** to add one, and **Configure** on its row to change its
-settings.
+settings. When a capability needs environment credential keys, its row names
+them and links to a setup guide when one is available.
 
 The **Toolbox** is on by default. It holds `git`, `ssh` and other command-line
 tools, and many capabilities need it, so keep it unless the agent should only

@@ -6027,9 +6027,10 @@ paths:
       description: >
         Returns the capability catalog in its defined order. Entries include
         settings schemas, defaults, compatibility, and caller-specific
-        availability. The list omits the full description and skill content;
-        use the detail operation for those. Admin responses may include
-        definition status for seeded extension capabilities.
+        availability. Entries may include a same-origin documentation link
+        when a guide is available. The list omits the full description and
+        skill content; use the detail operation for those. Admin responses may
+        include definition status for seeded extension capabilities.
       tags:
         - Capability catalog
       security:
@@ -8272,7 +8273,7 @@ components:
         description: {type: string}
         docs:
           type: string
-          description: Same-origin link into the built-in documentation site (built-in capabilities only).
+          description: Optional same-origin link into this install's documentation site; available in list and detail responses when a capability has a guide.
         requires:
           $ref: "#/components/schemas/CapabilityRequires"
         compatibility:
