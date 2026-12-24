@@ -2194,10 +2194,10 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 	code, reason := "", ""
 	if s.authMode == AuthModeNone {
 		code = "auth-mode-none"
-		reason = "AgentHive sign-in requires an authentication mode."
+		reason = "AgentHive sign-in is unavailable because authentication is disabled."
 	} else if s.publicURL == "" {
 		code = "public-url-missing"
-		reason = "Set AgentHive's public URL before using sign-in on agent URLs."
+		reason = "AgentHive sign-in is unavailable because the public URL is not configured."
 	}
 	writeJSON(w, http.StatusOK, domainSettings{Domain: domain, ExposeByDefault: exposeByDefault, SurfaceAuthDefault: surfaceAuthDefault, SurfaceAuthAvailable: available, SurfaceAuthReasonCode: code, SurfaceAuthReason: reason})
 }

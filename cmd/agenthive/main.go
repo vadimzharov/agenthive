@@ -198,7 +198,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("checking existing agent definitions for surface auth defaults: %w", err)
 	}
-	hasExistingInstallData := len(storedAgents) > 0 || hasStoredSettings || len(definitions.Items) > 0
+	hasExistingInstallData := instances.SurfaceAuthDefaultIsPassword(len(storedAgents) > 0, hasStoredSettings, len(definitions.Items) > 0)
 	if err := agentSettings.EnsureSurfaceAuthDefault(context.Background(), hasExistingInstallData); err != nil {
 		return fmt.Errorf("initializing surface auth default: %w", err)
 	}

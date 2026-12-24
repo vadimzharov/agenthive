@@ -95,6 +95,25 @@ func TestSurfaceAuthDefaultForFreshAndSettingsOnlyInstall(t *testing.T) {
 	}
 }
 
+func TestSurfaceAuthDefaultInstallDataSignals(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		agents, settings, definitions bool
+		wantPassword                  bool
+	}{
+		{name: "fresh", wantPassword: false},
+		{name: "existing agent", agents: true, wantPassword: true},
+		{name: "stored setting", settings: true, wantPassword: true},
+		{name: "agent definition", definitions: true, wantPassword: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SurfaceAuthDefaultIsPassword(tc.agents, tc.settings, tc.definitions); got != tc.wantPassword {
+				t.Fatalf("SurfaceAuthDefaultIsPassword() = %v, want %v", got, tc.wantPassword)
+			}
+		})
+	}
+}
+
 func TestRemoveCapabilityFleetSettingsPreservesOtherKeys(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")

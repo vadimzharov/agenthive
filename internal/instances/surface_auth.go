@@ -14,6 +14,12 @@ type SurfaceAuthPart struct {
 	Host       string
 }
 
+// SurfaceAuthDefaultIsPassword keeps upgraded installs on Password when any
+// persisted AgentHive data predates initialization of the new default.
+func SurfaceAuthDefaultIsPassword(hasAgents, hasSettings, hasDefinitions bool) bool {
+	return hasAgents || hasSettings || hasDefinitions
+}
+
 // DefaultSurfaceAuthModes makes the implicit Password mode explicit on API
 // responses for built-in URLs, without changing stored capability settings.
 func DefaultSurfaceAuthModes(spec *StoredSpec) {

@@ -31,10 +31,10 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 	inst.SurfaceAuthAvailable = s.authMode != AuthModeNone && s.publicURL != ""
 	if s.authMode == AuthModeNone {
 		inst.SurfaceAuthReasonCode = "auth-mode-none"
-		inst.SurfaceAuthReason = "AgentHive sign-in requires an authentication mode."
+		inst.SurfaceAuthReason = "AgentHive sign-in is unavailable because authentication is disabled."
 	} else if s.publicURL == "" {
 		inst.SurfaceAuthReasonCode = "public-url-missing"
-		inst.SurfaceAuthReason = "AgentHive public URL is not configured."
+		inst.SurfaceAuthReason = "AgentHive sign-in is unavailable because the public URL is not configured."
 	} else {
 		inst.SurfaceAuthReasonCode = ""
 		inst.SurfaceAuthReason = ""
