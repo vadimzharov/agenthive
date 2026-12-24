@@ -548,7 +548,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
       {focusModeActive && <div className="agent-focus-pill" style={{ opacity: focusPillOpacity(focusPillFaded, focusPointerNear, false), transitionDuration: reducedMotion ? "0ms" : "300ms" }}>
         <span className="max-w-40 truncate text-xs font-medium">{name}</span>
-        {focusWarningText && <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" title={focusWarningText} aria-label={`Warning: ${focusWarningText}`} />}
+        {focusWarningText && <span tabIndex={0} className="h-2 w-2 shrink-0 rounded-full bg-amber-400 outline-none focus:ring-2 focus:ring-amber-300" title={focusWarningText} aria-label={`Warning: ${focusWarningText}`} />}
         <button type="button" aria-label="Exit focus mode" onClick={() => setFocusPreference(false)} onFocus={() => setFocusPointerNear(true)} onBlur={() => setFocusPointerNear(false)} className="rounded px-2 py-1 text-xs font-semibold hover:bg-muted">Exit <Minimize2 className="ml-1 inline h-3 w-3" /></button>
       </div>}
       <InstanceDialog

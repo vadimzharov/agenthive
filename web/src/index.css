@@ -317,7 +317,7 @@ body {
 .agent-focus-mode .agent-header,
 .agent-focus-mode .terminal-session-row,
 .agent-focus-mode .shell-controls-row {
-  display: none;
+  display: none !important;
 }
 
 .agent-focus-pill {
