@@ -1,10 +1,11 @@
 # Design note: Ask helper
 
-Status: **proposed** (#1015). No code exists yet. Choices the maintainer
-already made are under [Decisions](#decisions); the rest is open for review.
+Status: **agreed** with the maintainer on 2026-12-24 (#1015). No code
+exists yet. The choices made explicitly are under [Decisions](#decisions).
 
 **Conclusion:** a question is a normal **task** on one helper agent that an
-admin chooses. Any agent type can be the helper. Three things make tasks fast
+admin chooses. Each agent type that ships with AgentHive (Claude Code, Codex,
+opencode, pi) can be the helper. Three things make tasks fast
 enough: AgentHive puts the documentation for the user's current page into the
 prompt, turns the handoff file off, and shows the task's live log instead of
 waiting for the task to end. The helper answers one question at a time.
@@ -14,12 +15,13 @@ waiting for the task to end. The helper answers one question at a time.
 Goals:
 
 - Ask about what's on screen, from any page, without explaining where you are.
-- Works with every agent type that can continue a task, custom ones included.
+- Works with every agent type that ships with AgentHive.
 - First text of an answer within about 5 seconds on a fast enough model.
 - Users never get access to the helper agent itself.
 
 Non-goals for the first version:
 
+- Agent types that an admin added on the Harness page.
 - Several helper agents. Planned later, as a separate feature.
 - The helper changing anything in AgentHive.
 - Private questions. The helper's owner and admins can read them.
@@ -61,7 +63,7 @@ An admin chooses it in **Settings**. The choice is stored by agent ID.
 
 An agent can be chosen if it:
 
-- is a persistent agent whose definition can continue a task;
+- is a persistent agent of a type that ships with AgentHive;
 - has the AgentHive docs capability;
 - has neither AgentHive access nor the Kubernetes sandbox. A question could
   otherwise make it change other agents or a cluster.
@@ -92,18 +94,11 @@ Text comes in one to three blocks, not word by word, so the panel shows
 ### Finding the answer in the log
 
 Agents print more than the answer: a banner, the repeated prompt, warnings,
-empty `<think>` tags. The agent definition gets an optional rule:
-
-```yaml
-task:
-  answer:
-    after: '^codex$'          # the answer starts after the last such line
-    before: '^tokens used$'   # and ends before this one
-    drop: ['^Warning: No project session found']
-```
-
-The built-in definitions ship with rules. Without one, AgentHive shows the
-whole output with think tags removed, so a custom agent works from the start.
+empty `<think>` tags. AgentHive has a rule in code for each of the four
+built-in types, with tests on recorded output. Codex's answer, for example,
+starts after the line `codex` and ends before `tokens used`. If a rule finds
+no answer, for example after a CLI update, the panel shows the whole output
+instead of nothing.
 
 ## API
 
@@ -177,16 +172,14 @@ without a helper see a setup step; other users don't see the button.
 By the maintainer, 2026-12-14 and 2026-12-24:
 
 - One shared helper, chosen by an admin; users don't get access to it.
-- Any agent type can be the helper, so questions are tasks.
+- Any of the four agent types that ship with AgentHive can be the helper, so
+  questions are tasks. Types added by admins can't. The rules for finding the
+  answer are in code, not in agent definitions.
 - The docs for the current page go into the prompt.
 - The target is 5 seconds to the first text. Users are told that speed
   depends on the helper's model.
 - Waiting behind other questions is fine. Several helpers come later.
-
-## To confirm
-
-1. 60 seconds per question, and one open question per user.
-2. Refusing agents with AgentHive access or the Kubernetes sandbox, instead
-   of only warning.
-3. The `task.answer` rule in agent definitions.
-4. No API keys on the question routes at first.
+- 60 seconds per question, and one open question per user.
+- An agent with AgentHive access or the Kubernetes sandbox is refused, not
+  only warned about.
+- API keys can't use the question routes in the first version.

@@ -81,7 +81,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Glossary](reference/glossary.md) | Plain-language definitions of AgentHive and Kubernetes terms used across the guides. |
 | [Development](development.md) | Running from source, repo layout, frontend stack. |
 | [Known gaps](roadmap.md) | Accepted limitations and the natural next steps. |
-| [Design: Ask helper](design/ask-helper.md) | Proposal (#1015): ask a shared helper agent about what's on screen, from any page. |
+| [Design: Ask helper](design/ask-helper.md) | Agreed (#1015): ask a shared helper agent about what's on screen, from any page. |
 | [Design: webhooks](design/webhooks.md) | Agreed (#678): start agent work from GitHub, GitLab, Alertmanager or any other system. |
 | [Design: backup and restore](design/backup-restore.md) | Agreed (#985): an encrypted backup of AgentHive's configuration, and restoring it without restarting running agents. |
 | [Design: CRDs and a reconcile loop](design/operator.md) | Proposal (#135): move instance state to CRDs with a controller, keep Helm and no external DB. |
