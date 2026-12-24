@@ -63,7 +63,11 @@ case "${1-}" in
 attach)
 	shift
 	if ! is_v1; then
-		real --server "$URL" "$@"
+		server=$URL
+		case "${1-}" in
+		http://* | https://*) server=$1; shift ;;
+		esac
+		real --server "$server" "$@"
 	fi
 	if has_url "$@"; then
 		real attach "$@"

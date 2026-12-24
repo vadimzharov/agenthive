@@ -216,6 +216,7 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 		want string
 	}{
 		{nil, "args: --server http://127.0.0.1:4096\n"},
+		{[]string{"attach", "http://other:1"}, "args: --server http://other:1\n"},
 		{[]string{"run", "fix the tests"}, "args: run --server http://127.0.0.1:4096 fix the tests\n"},
 		{[]string{"run", "--server", "http://other:1", "hi"}, "args: run --server http://other:1 hi\n"},
 	} {
