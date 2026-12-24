@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -111,19 +112,28 @@ func adminDefinition(d *v1alpha1.AgentDefinition) definitionAdminResponse {
 	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], edited, d.Status.VersionPinnedByAdmin, d.Status.NewerBuiltInAvailable}
 }
 
-func updateDefinitionStatus(ctx context.Context, c client.Client, d *v1alpha1.AgentDefinition) error {
-	canonical, ok := agentseeds.CanonicalSeed(d.Name)
+func updateDefinitionStatus(ctx context.Context, c client.Client, ns, name string, d *v1alpha1.AgentDefinition) error {
+	canonical, ok := agentseeds.CanonicalSeed(name)
 	if !ok {
 		return nil
 	}
-	edited, pinned, newer := agentseeds.ComputeStatus(d, canonical)
-	if d.Status.Edited == edited && d.Status.VersionPinnedByAdmin == pinned && d.Status.NewerBuiltInAvailable == newer {
-		return nil
-	}
-	d.Status.Edited = edited
-	d.Status.VersionPinnedByAdmin = pinned
-	d.Status.NewerBuiltInAvailable = newer
-	return c.Status().Update(ctx, d)
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		// On retry after conflict, re-read the latest version so the
+		// resource version matches and the status update won't conflict.
+		if d.ResourceVersion != "" {
+			if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, d); err != nil {
+				return err
+			}
+		}
+		edited, pinned, newer := agentseeds.ComputeStatus(d, canonical)
+		if d.Status.Edited == edited && d.Status.VersionPinnedByAdmin == pinned && d.Status.NewerBuiltInAvailable == newer {
+			return nil
+		}
+		d.Status.Edited = edited
+		d.Status.VersionPinnedByAdmin = pinned
+		d.Status.NewerBuiltInAvailable = newer
+		return c.Status().Update(ctx, d)
+	})
 }
 
 type adminDefinitionListEntry struct {
@@ -194,12 +204,16 @@ func (s *Server) handleResetAgentDefinition(w http.ResponseWriter, r *http.Reque
 			}
 			d.Spec = baseline.Spec
 			if err := s.definitionClient.Update(r.Context(), &d); err != nil {
-				writeError(w, 500, err)
+				if apierrors.IsConflict(err) {
+					writeError(w, 409, errors.New("agent definition was modified concurrently, retry"))
+				} else {
+					writeError(w, 500, err)
+				}
 				return
 			}
-			if err := updateDefinitionStatus(r.Context(), s.definitionClient, &d); err != nil {
-				writeError(w, 500, err)
-				return
+			ns := s.definitionNamespace()
+			if err := updateDefinitionStatus(r.Context(), s.definitionClient, ns, id, &d); err != nil {
+				slog.Warn("agent definition status update failed (spec saved)", "id", id, "error", err)
 			}
 			writeJSON(w, 200, adminDefinition(&d))
 			return
@@ -253,12 +267,16 @@ func (s *Server) handlePutAgentDefinition(w http.ResponseWriter, r *http.Request
 	d.Annotations = old.Annotations
 	d.Finalizers = appendFinalizer(d.Finalizers, definitionInUseFinalizer)
 	if e = s.definitionClient.Update(r.Context(), d); e != nil {
-		writeError(w, 400, e)
+		if apierrors.IsConflict(e) {
+			writeError(w, 409, errors.New("agent definition was modified concurrently, retry"))
+		} else {
+			writeError(w, 400, e)
+		}
 		return
 	}
-	if e = updateDefinitionStatus(r.Context(), s.definitionClient, d); e != nil {
-		writeError(w, 500, e)
-		return
+	ns := s.definitionNamespace()
+	if e = updateDefinitionStatus(r.Context(), s.definitionClient, ns, id, d); e != nil {
+		slog.Warn("agent definition status update failed (spec saved)", "id", id, "error", e)
 	}
 	writeJSON(w, 200, adminDefinition(d))
 }
@@ -286,9 +304,9 @@ func (s *Server) handlePostAgentDefinition(w http.ResponseWriter, r *http.Reques
 	}
 	// Create fills in the stored object. Don't read it back: the definition
 	// client reads from an informer cache that may not have seen it yet.
-	if e := updateDefinitionStatus(r.Context(), s.definitionClient, &in); e != nil {
-		writeError(w, 500, e)
-		return
+	ns := s.definitionNamespace()
+	if e := updateDefinitionStatus(r.Context(), s.definitionClient, ns, in.Name, &in); e != nil {
+		slog.Warn("agent definition status update failed (spec saved)", "id", in.Name, "error", e)
 	}
 	writeJSON(w, 201, adminDefinition(&in))
 }
