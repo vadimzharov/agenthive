@@ -1,6 +1,12 @@
 package instances
 
-import "testing"
+import (
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
 
 func TestComputeAgentImageChange(t *testing.T) {
 	for _, tc := range []struct{ name, from, to, want string }{
@@ -32,5 +38,17 @@ func TestComputeAgentImageChange(t *testing.T) {
 	}
 	if got := ComputeAgentImageChange(AgentOpenCode, "task", "a:1.0.0", "a:2.0.0"); got != nil {
 		t.Fatalf("task change = %#v", got)
+	}
+}
+
+func TestCurrentAgentContainerImageUsesPodThenStatefulSet(t *testing.T) {
+	spec := StoredSpec{Name: "opencode", AgentType: AgentOpenCode, WorkloadName: "oc-01"}
+	sts := []appsv1.StatefulSet{{ObjectMeta: metav1.ObjectMeta{Name: "oc-01"}, Spec: appsv1.StatefulSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "opencode:2.6.7"}}}}}}}
+	if got := currentAgentContainerImage(spec, sts, nil); got != "opencode:2.6.7" {
+		t.Fatalf("stopped image = %q", got)
+	}
+	pods := []corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Name: "oc-01-0"}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "opencode:1.19.6"}}}}}
+	if got := currentAgentContainerImage(spec, sts, pods); got != "opencode:1.19.6" {
+		t.Fatalf("running pod image = %q", got)
 	}
 }
