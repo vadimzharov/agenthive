@@ -51,6 +51,18 @@ func TestSurfaceSignedValuesArePurposeBound(t *testing.T) {
 	}
 }
 
+func TestSurfaceSignedValuesRejectTabAndMainSessions(t *testing.T) {
+	key := []byte("surface-test-signing-key-which-is-long-enough")
+	proxyToken := MintProxyToken(key, "agent-one", "local:alice")
+	mainSession := mintSession("alice", "fingerprint", key)
+	for name, token := range map[string]string{"tab token": proxyToken, "main session": mainSession} {
+		var claims surfaceSessionClaims
+		if err := verifySurfaceValue(hmacSHA256(key, []byte("agenthive/surface-sign-in/v1")), token, &claims); err == nil {
+			t.Errorf("%s was accepted as a surface session", name)
+		}
+	}
+}
+
 func TestValidSurfacePath(t *testing.T) {
 	for _, path := range []string{"/", "/a?b=1", "/foo/bar"} {
 		if !validSurfacePath(path) {

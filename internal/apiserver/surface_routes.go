@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"reflect"
 	"strings"
 	"time"
 
@@ -138,10 +139,28 @@ func routeAnnotations(entries []instances.RouteMetadataEntry) map[string]string 
 var httpRouteGVR = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}
 
 func (s *Server) ensureSurfaceIngress(ctx context.Context, name, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) error {
+	obj := buildSurfaceIngress(name, s.definitionNS, host, settings, labels, annotations, owner)
+	current, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, err = s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Create(ctx, obj, metav1.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if reflect.DeepEqual(current.Spec, obj.Spec) && reflect.DeepEqual(current.Labels, obj.Labels) && reflect.DeepEqual(current.Annotations, obj.Annotations) && reflect.DeepEqual(current.OwnerReferences, obj.OwnerReferences) {
+		return nil
+	}
+	obj.ResourceVersion = current.ResourceVersion
+	_, err = s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Update(ctx, obj, metav1.UpdateOptions{})
+	return err
+}
+
+func buildSurfaceIngress(name, namespace, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) *networkingv1.Ingress {
 	pathType := networkingv1.PathTypePrefix
 	secretName := name + "-tls"
 	obj := &networkingv1.Ingress{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.definitionNS, Labels: labels, Annotations: annotations, OwnerReferences: []metav1.OwnerReference{owner}},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: labels, Annotations: annotations, OwnerReferences: []metav1.OwnerReference{owner}},
 		Spec: networkingv1.IngressSpec{
 			IngressClassName: nonEmptyString(settings.IngressClassName),
 			TLS:              []networkingv1.IngressTLS{{Hosts: []string{host}, SecretName: secretName}},
@@ -154,20 +173,29 @@ func (s *Server) ensureSurfaceIngress(ctx context.Context, name, host string, se
 			}},
 		},
 	}
-	current, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Get(ctx, name, metav1.GetOptions{})
+	return obj
+}
+
+func (s *Server) ensureSurfaceHTTPRoute(ctx context.Context, name, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) error {
+	obj := buildSurfaceHTTPRoute(name, s.definitionNS, host, settings, labels, annotations, owner)
+	resource := s.dynamicRoutes()
+	current, err := resource.Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		_, err = s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Create(ctx, obj, metav1.CreateOptions{})
+		_, err = resource.Create(ctx, obj, metav1.CreateOptions{})
 		return err
 	}
 	if err != nil {
 		return err
 	}
-	obj.ResourceVersion = current.ResourceVersion
-	_, err = s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Update(ctx, obj, metav1.UpdateOptions{})
+	if reflect.DeepEqual(current.Object["spec"], obj.Object["spec"]) && reflect.DeepEqual(current.GetLabels(), obj.GetLabels()) && reflect.DeepEqual(current.GetAnnotations(), obj.GetAnnotations()) && reflect.DeepEqual(current.GetOwnerReferences(), obj.GetOwnerReferences()) {
+		return nil
+	}
+	obj.SetResourceVersion(current.GetResourceVersion())
+	_, err = resource.Update(ctx, obj, metav1.UpdateOptions{})
 	return err
 }
 
-func (s *Server) ensureSurfaceHTTPRoute(ctx context.Context, name, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) error {
+func buildSurfaceHTTPRoute(name, namespace, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) *unstructured.Unstructured {
 	refs := make([]interface{}, 0, len(settings.ParentRefs))
 	for _, ref := range settings.ParentRefs {
 		item := map[string]interface{}{"name": ref.Name}
@@ -182,23 +210,12 @@ func (s *Server) ensureSurfaceHTTPRoute(ctx context.Context, name, host string, 
 	obj := &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
 		"metadata": map[string]interface{}{
-			"name": name, "namespace": s.definitionNS, "labels": stringMapAny(labels), "annotations": stringMapAny(annotations),
+			"name": name, "namespace": namespace, "labels": stringMapAny(labels), "annotations": stringMapAny(annotations),
 			"ownerReferences": []interface{}{map[string]interface{}{"apiVersion": owner.APIVersion, "kind": owner.Kind, "name": owner.Name, "uid": string(owner.UID), "controller": true, "blockOwnerDeletion": true}},
 		},
 		"spec": map[string]interface{}{"parentRefs": refs, "hostnames": []interface{}{host}, "rules": []interface{}{map[string]interface{}{"backendRefs": []interface{}{map[string]interface{}{"name": "agenthive-surfaces", "port": int64(8091)}}}}},
 	}}
-	resource := s.dynamicRoutes()
-	current, err := resource.Get(ctx, name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		_, err = resource.Create(ctx, obj, metav1.CreateOptions{})
-		return err
-	}
-	if err != nil {
-		return err
-	}
-	obj.SetResourceVersion(current.GetResourceVersion())
-	_, err = resource.Update(ctx, obj, metav1.UpdateOptions{})
-	return err
+	return obj
 }
 
 func (s *Server) dynamicRoutes() dynamic.ResourceInterface {
