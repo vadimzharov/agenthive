@@ -125,10 +125,20 @@ test("new external built-in URLs get the configured protection default", () => {
 test("unavailable sign-in keeps the stored selection visible and permits switching to Password", () => {
   assert.deepEqual(surfaceAuthSelectState({ auth: "agenthive" }, false, "Authentication is disabled."), {
     value: "agenthive",
-    disabled: false,
     agentHiveDisabled: true,
     hint: "Authentication is disabled.",
+    showPassword: false,
   });
+  // A URL in Password mode says why sign-in can't be chosen, and keeps its
+  // password field.
+  assert.deepEqual(surfaceAuthSelectState({ auth: "password" }, false, "Authentication is disabled."), {
+    value: "password",
+    agentHiveDisabled: true,
+    hint: "Authentication is disabled.",
+    showPassword: true,
+  });
+  assert.equal(surfaceAuthSelectState({}, true).agentHiveDisabled, false);
+  assert.match(surfaceAuthSelectState({}, true).hint, /Scripts need Password mode/);
 });
 
 test("protected surface issue labels use Terminal and Browser", () => {

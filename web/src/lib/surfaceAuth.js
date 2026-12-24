@@ -35,9 +35,9 @@ export function surfaceAuthSelectState(surface, available, reason = "") {
   const value = surface?.auth || "password";
   return {
     value,
-    disabled: false,
     agentHiveDisabled: !available,
-    hint: !available && value === "agenthive" ? reason : "Scripts need Password mode; AgentHive sign-in is for browsers.",
+    hint: available ? "Scripts need Password mode; AgentHive sign-in is for browsers." : reason,
+    showPassword: value !== "agenthive",
   };
 }
 
