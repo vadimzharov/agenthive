@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -98,10 +99,10 @@ func TestSessionLauncherOpencodeCase(t *testing.T) {
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	// Fake opencode that records its arguments and exits.
+	// Fake opencode that reports a version and records its arguments.
 	logFile := filepath.Join(root, "opencode.log")
 	opencode := filepath.Join(bin, "opencode")
-	if err := os.WriteFile(opencode, []byte("#!/bin/sh\necho \"$@\" >> "+logFile+"\nsleep 30\n"), 0700); err != nil {
+	if err := os.WriteFile(opencode, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' \"$OPENCODE_VERSION\"; exit 0; fi\necho \"$@\" >> "+logFile+"\nsleep 30\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	// Fake httpd so `opencode attach http://127.0.0.1:4096` doesn't fail
@@ -115,28 +116,31 @@ func TestSessionLauncherOpencodeCase(t *testing.T) {
 		cmd.Env = []string{"TMUX_TMPDIR=" + tmpdir, "HOME=" + root}
 		_ = cmd.Run()
 	})
-	// Run the wrapper in detach mode with opencode agent.
-	cmd := exec.Command(script, "-q", "-e", "-c", "/bin/sh "+launcher+" tab-2", "/dev/null")
-	cmd.Env = []string{
-		"PATH=" + bin + ":" + filepath.Dir(tmux) + ":/usr/bin:/bin",
-		"TMUX_TMPDIR=" + tmpdir,
-		"AGENTHIVE_ENTRYPOINT_DIR=" + writeEntrypointDir(t, AgentOpenCode),
-		"AGENT_WORKDIR=" + root,
-		"HOME=" + root,
-		"AGENTHIVE_SESSION_DETACH=1",
+	for i, tc := range []struct{ version, want string }{
+		{"1.19.6", "attach http://127.0.0.1:4096"},
+		{"2.6.7", "--server http://127.0.0.1:4096"},
+		{"unreadable", "--server http://127.0.0.1:4096"},
+	} {
+		cmd := exec.Command(script, "-q", "-e", "-c", "/bin/sh "+launcher+" tab-"+strconv.Itoa(i), "/dev/null")
+		cmd.Env = []string{
+			"PATH=" + bin + ":" + filepath.Dir(tmux) + ":/usr/bin:/bin",
+			"TMUX_TMPDIR=" + tmpdir,
+			"AGENTHIVE_ENTRYPOINT_DIR=" + writeEntrypointDir(t, AgentOpenCode),
+			"AGENT_WORKDIR=" + root, "HOME=" + root,
+			"AGENTHIVE_SESSION_DETACH=1", "OPENCODE_VERSION=" + tc.version,
+		}
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("opencode detach create (%s) failed: %v", tc.version, err)
+		}
 	}
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("opencode detach create failed: %v", err)
-	}
-	// Give the fake opencode a moment to write its log.
-	// (The tmux session runs in the background; we just need to verify
-	// the right command was launched.)
 	data, err := os.ReadFile(logFile)
 	if err != nil {
 		t.Fatalf("reading opencode log: %v", err)
 	}
-	if !stringsContains(string(data), "attach") || !stringsContains(string(data), "http://127.0.0.1:4096") {
-		t.Fatalf("opencode was not called with attach URL: %s", string(data))
+	for _, want := range []string{"attach http://127.0.0.1:4096", "--server http://127.0.0.1:4096"} {
+		if !stringsContains(string(data), want) {
+			t.Fatalf("opencode command %q missing from log: %s", want, string(data))
+		}
 	}
 }
 
