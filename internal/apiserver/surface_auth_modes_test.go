@@ -25,7 +25,7 @@ func TestSurfaceSignInHTTPFlowAuthModes(t *testing.T) {
 			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 				{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}: "AgentInstanceList",
 			})
-			server := newAPIKeyE2EServer(t, k8s, dyn, apikeys.NewStore(k8s, apiKeyE2ENamespace), NewAuditLogger(ioDiscard{}))
+			server := newAPIKeyE2EServer(t, k8s, dyn, apikeys.NewStore(k8s, apiKeyE2ENamespace), NewAuditLogger(nil))
 			const host = "oidc-surface.example.com"
 			owner := "proxy:alice"
 			var mainCookie *http.Cookie

@@ -157,16 +157,26 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	expiredStateReq.AddCookie(&http.Cookie{Name: surfaceStateCookie, Value: expiredState})
 	expiredStateRec := httptest.NewRecorder()
 	server.SurfaceHandler().ServeHTTP(expiredStateRec, expiredStateReq)
-	if expiredStateRec.Code != http.StatusNotFound {
-		t.Fatalf("expired state cookie status = %d", expiredStateRec.Code)
+	if expiredStateRec.Code != http.StatusFound || expiredStateRec.Header().Get("Location") != "/" {
+		t.Fatalf("expired state cookie restart = %d %q", expiredStateRec.Code, expiredStateRec.Header().Get("Location"))
+	}
+	for _, cookie := range expiredStateRec.Result().Cookies() {
+		if cookie.Name == surfaceSessionCookie {
+			t.Fatal("expired state cookie set a surface session")
+		}
 	}
 
 	missingState := httptest.NewRequest(http.MethodGet, callbackURL.RequestURI(), nil)
 	missingState.Host = "one.example.com"
 	missingStateRec := httptest.NewRecorder()
 	server.SurfaceHandler().ServeHTTP(missingStateRec, missingState)
-	if missingStateRec.Code != http.StatusNotFound {
-		t.Fatalf("missing state cookie status = %d", missingStateRec.Code)
+	if missingStateRec.Code != http.StatusFound || missingStateRec.Header().Get("Location") != "/" {
+		t.Fatalf("missing state cookie restart = %d %q", missingStateRec.Code, missingStateRec.Header().Get("Location"))
+	}
+	for _, cookie := range missingStateRec.Result().Cookies() {
+		if cookie.Name == surfaceSessionCookie {
+			t.Fatal("missing state cookie set a surface session")
+		}
 	}
 
 	asset := httptest.NewRequest(http.MethodGet, "https://one.example.com/app.js", nil)
@@ -267,8 +277,13 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	foreignStateCallback.AddCookie(stateBob)
 	foreignStateRec := httptest.NewRecorder()
 	server.SurfaceHandler().ServeHTTP(foreignStateRec, foreignStateCallback)
-	if foreignStateRec.Code != http.StatusNotFound {
-		t.Fatalf("foreign state cookie status = %d", foreignStateRec.Code)
+	if foreignStateRec.Code != http.StatusFound || foreignStateRec.Header().Get("Location") != "/" {
+		t.Fatalf("replaced state cookie restart = %d %q", foreignStateRec.Code, foreignStateRec.Header().Get("Location"))
+	}
+	for _, cookie := range foreignStateRec.Result().Cookies() {
+		if cookie.Name == surfaceSessionCookie {
+			t.Fatal("replaced state cookie set a surface session")
+		}
 	}
 
 	unknownReq := httptest.NewRequest(http.MethodGet, "https://unknown.example.com/api/instances", nil)
@@ -284,4 +299,3 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 		}
 	}
 }
-

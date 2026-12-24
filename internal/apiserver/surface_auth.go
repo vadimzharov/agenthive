@@ -281,7 +281,7 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 	state := surfaceStateClaims{}
 	if err != nil || verifySurfaceValue(s.surfaceKey(), stateCookie.Value, &state) != nil || state.Purpose != "state" || state.Host != target.Host || state.Expiry < time.Now().Unix() || subtle.ConstantTimeCompare([]byte(code.StateHash), []byte(hashSurfaceState(state.Value))) != 1 {
 		s.auditSurfaceEvent(r, target, Identity{}, "surface.signin.refused", http.StatusNotFound, "invalid_state")
-		http.Error(w, "not found", http.StatusNotFound)
+		restartSurfaceSignIn(w)
 		return
 	}
 	s.surfaceCodesMu.Lock()
@@ -309,6 +309,13 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: surfaceStateCookie, Value: "", Path: "/", MaxAge: -1, Expires: time.Unix(0, 0), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	s.auditSurfaceEvent(r, target, id, "surface.signin.completed", http.StatusFound, "")
 	w.Header().Set("Location", code.Path)
+	w.WriteHeader(http.StatusFound)
+}
+
+func restartSurfaceSignIn(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Location", "/")
 	w.WriteHeader(http.StatusFound)
 }
 
