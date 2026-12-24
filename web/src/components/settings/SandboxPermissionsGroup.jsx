@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { parsePermissionRule } from "../../lib/sandboxPermissionRules";
@@ -6,6 +6,8 @@ import { PermissionRulesTable } from "../PermissionRulesTable";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ConfirmDialog } from "../ui/confirm-dialog";
+import { SettingsGroupContext } from "./SettingCard";
+import { sameSettingValue } from "./dirtyRegistry";
 import { Input } from "../ui/input";
 
 const emptyRule = () => ({ apiGroups: "", resources: "", verbs: "", resourceNames: "" });
@@ -21,11 +23,20 @@ export function SandboxPermissionsGroup({ isAdmin }) {
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [savedMessage, setSavedMessage] = useState("");
+  const [baseline, setBaseline] = useState(null);
+  const { group, registry } = useContext(SettingsGroupContext);
+  const currentValue = { name, description, rules };
+  const dirty = formOpen && !sameSettingValue(currentValue, baseline);
+
+  useEffect(() => {
+    registry?.set("sandbox-permission-set-editor", group, dirty);
+    return () => registry?.set("sandbox-permission-set-editor", group, false);
+  }, [registry, group, dirty]);
 
   const load = async () => { try { setSets(await api.getSandboxPermissionSets()); } catch (e) { setError(e.message); } };
   useEffect(() => { load(); }, []);
 
-  const reset = () => { setName(""); setDescription(""); setRules([emptyRule()]); setEditing(false); setFormOpen(false); setError(""); };
+  const reset = () => { setName(""); setDescription(""); setRules([emptyRule()]); setBaseline(null); setEditing(false); setFormOpen(false); setError(""); };
   const save = async (event) => {
     event.preventDefault(); setBusy(true); setError("");
     const body = { name, description, rules: rules.map(parsePermissionRule) };
@@ -38,7 +49,8 @@ export function SandboxPermissionsGroup({ isAdmin }) {
   const edit = (set) => {
     setSavedMessage("");
     setName(set.name); setDescription(set.description);
-    setRules(set.rules.map((rule) => ({ apiGroups: (rule.apiGroups || []).map((g) => g === "" ? "core" : g).join(", "), resources: (rule.resources || []).join(", "), verbs: (rule.verbs || []).join(", "), resourceNames: (rule.resourceNames || []).join(", ") })));
+    const nextRules = set.rules.map((rule) => ({ apiGroups: (rule.apiGroups || []).map((g) => g === "" ? "core" : g).join(", "), resources: (rule.resources || []).join(", "), verbs: (rule.verbs || []).join(", "), resourceNames: (rule.resourceNames || []).join(", ") }));
+    setRules(nextRules); setBaseline({ name: set.name, description: set.description, rules: nextRules });
     setEditing(true); setFormOpen(true); setError("");
   };
   const deleteSet = async () => {
@@ -49,7 +61,7 @@ export function SandboxPermissionsGroup({ isAdmin }) {
   return <div className="space-y-4">
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {savedMessage && <p role="status" className="text-sm text-emerald-400">{savedMessage}</p>}
-    {isAdmin && !formOpen && <div><Button onClick={() => { setFormOpen(true); setEditing(false); }}><Plus className="h-4 w-4" /> New permission set</Button></div>}
+    {isAdmin && !formOpen && <div><Button onClick={() => { const initial = { name: "", description: "", rules: [emptyRule()] }; setName(initial.name); setDescription(initial.description); setRules(initial.rules); setBaseline(initial); setFormOpen(true); setEditing(false); setSavedMessage(""); }}><Plus className="h-4 w-4" /> New permission set</Button></div>}
     {sets.map((set) => <Card key={set.name} className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h3 className="font-semibold text-foreground">{set.name}</h3><p className="mt-1 text-sm text-muted-foreground">{set.description}</p></div>
