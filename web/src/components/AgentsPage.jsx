@@ -473,14 +473,18 @@ export function AgentsPage({
                   const moving = updateAllSnapshot.filter((i) => i.agentImageChange?.warning?.code === "opencode-v1-to-v2");
                   const staying = updateAllSnapshot.filter((i) => i.agentImageChange?.warning?.code !== "opencode-v1-to-v2");
                   return <>
-                    <p className="text-sm mb-2">The following {staying.length} agents have updates available:</p>
-                    <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground max-h-32 overflow-y-auto">
-                      {staying.map((i) => <li key={i.spec.id} className="py-0.5"><span className="font-medium">{i.spec.name}</span>: {[...(i.updateAvailable?.reasons || []), ...(i.skillsOutdated?.length ? [`Skills: ${i.skillsOutdated.join(", ")}`] : [])].join(", ")}</li>)}
-                    </ul>
+                    {staying.length > 0 && <>
+                      <p className="text-sm mb-2">The following {staying.length} agents have updates available:</p>
+                      <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground max-h-32 overflow-y-auto">
+                        {staying.map((i) => {
+                          const reasons = [...(i.updateAvailable?.reasons || []), ...(i.skillsOutdated?.length ? [`Skills: ${i.skillsOutdated.join(", ")}`] : []), ...(i.agentImageChange?.warning?.code === "opencode-version-unknown" ? ["OpenCode version can't be determined"] : [])];
+                          return <li key={i.spec.id} className="py-0.5"><span className="font-medium">{i.spec.name}</span>: {reasons.join(", ") || "Update available"}</li>;
+                        })}
+                      </ul>
+                    </>}
                     {moving.length > 0 && <>
-                      <p className="text-sm font-medium mb-1">Also move these {moving.length} agents to opencode 2.x</p>
                       <ul className="mb-2 list-disc pl-5 text-xs text-muted-foreground">{moving.map((i) => <li key={i.spec.id}>{i.spec.name}</li>)}</ul>
-                      <label className="flex items-center gap-2 text-sm mb-2"><Checkbox checked={includeOpencodeV1ToV2} onCheckedChange={(v) => setIncludeOpencodeV1ToV2(v === true)} />Also move these agents to opencode 2.x</label>
+                      <label className="flex items-center gap-2 text-sm mb-2"><Checkbox checked={includeOpencodeV1ToV2} onCheckedChange={(v) => setIncludeOpencodeV1ToV2(v === true)} />Also move these {moving.length} agent{moving.length === 1 ? "" : "s"} to opencode 2.x</label>
                     </>}
                   </>;
                 })()}
