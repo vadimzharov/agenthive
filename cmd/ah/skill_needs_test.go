@@ -66,8 +66,12 @@ func TestWaitPollAndProxyFallback(t *testing.T) {
 	var queries []string
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		queries = append(queries, r.URL.RawQuery)
-		if calls.Add(1) == 1 {
+		switch calls.Add(1) {
+		case 1:
 			w.WriteHeader(http.StatusGatewayTimeout)
+			return
+		case 2:
+			json.NewEncoder(w).Encode(map[string]any{"phase": "Running", "spec": map[string]any{"mode": "task"}})
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"phase": "Succeeded", "taskStatus": "Succeeded"})
@@ -75,13 +79,13 @@ func TestWaitPollAndProxyFallback(t *testing.T) {
 	if rc := cmdWait(c, []string{"a1"}, true); rc != 0 {
 		t.Fatalf("rc = %d", rc)
 	}
-	if len(queries) != 2 || queries[0] != "wait=290" || queries[1] != "wait=55" {
-		t.Fatalf("queries = %v, want wait=290 then wait=55", queries)
+	if len(queries) != 3 || queries[0] != "" || queries[1] != "" || queries[2] != "wait=55" {
+		t.Fatalf("queries = %q, want two mode checks then wait=55", queries)
 	}
 	queries = nil
 	calls.Store(1)
 	cmdWait(c, []string{"a1", "--poll", "30"}, true)
-	if len(queries) != 1 || queries[0] != "wait=30" {
+	if len(queries) != 2 || queries[0] != "" || queries[1] != "wait=30" {
 		t.Fatalf("--poll 30 queries = %v", queries)
 	}
 	if rc := cmdWait(c, []string{"a1", "--poll", "400"}, true); rc != 2 {
