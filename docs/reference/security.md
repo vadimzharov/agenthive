@@ -267,10 +267,11 @@ namespace. The raw key value is never stored.
 response. List, Get, and Revoke endpoints never return the key value.
 Authentication uses constant-time digest comparison.
 
-**Expiry and cleanup.** Expiry is mandatory: default 30 days, maximum 90
-days (admin-configurable via `GET/PUT /api/settings/api-key-expiry`).
-Keys that have been expired for more than 7 days are automatically
-cleaned up.
+**Expiry and cleanup.** Expiry is mandatory: the default is 30 days and the
+maximum is 90 days unless an admin changes them. Any signed-in user can read
+the current values with `GET /api/settings/api-key-expiry`; only admins can
+change them with `PUT`. Keys that have been expired for more than 7 days are
+automatically cleaned up.
 
 **Quota.** Each user is limited to 10 active keys.
 
