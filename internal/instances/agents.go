@@ -88,7 +88,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		// from the separate opencode-docker repo), still works fine if
 		// pointed at deliberately.
 		DefaultImageRepository: "ghcr.io/anomalyco/opencode",
-		DefaultImageTag:        "1.19.6",
+		DefaultImageTag:        "2.6.7",
 		SupportsOpencodeConfig: true,
 		ConfigHomePath:         "/home/opencode/.config/opencode",
 		ConfigOwner:            "opencode",

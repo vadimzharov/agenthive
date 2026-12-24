@@ -14013,7 +14013,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: ghcr.io/anomalyco/opencode
-          tag: "1.19.6"
+          tag: "2.6.7"
         - agentType: claude
           displayName: Claude Code
           repository: node
@@ -14042,7 +14042,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: ghcr.io/anomalyco/opencode
-          tag: "1.19.6"
+          tag: "2.6.7"
         - agentType: claude
           displayName: Claude Code
           repository: node
@@ -14132,7 +14132,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: your-registry/opencode
-          tag: "1.19.6"
+          tag: "2.6.7"
         - agentType: claude
           displayName: Claude Code
           repository: node
