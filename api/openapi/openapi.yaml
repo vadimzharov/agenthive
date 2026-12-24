@@ -3102,6 +3102,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MoveToolboxImageResponse"
+              examples:
+                moveToolboxImageResults:
+                  value:
+                    results:
+                      - {id: "agent-id-1", name: "agent-one", updated: true, restarted: true}
+                      - {id: "agent-id-2", name: "agent-two", updated: false, skipped: true, reason: "task mode"}
+                    updated: 1
+                    skipped: 1
+                    errors: 0
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
