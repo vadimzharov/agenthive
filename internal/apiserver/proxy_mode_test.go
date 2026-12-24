@@ -36,7 +36,7 @@ func TestProxyModeTokenRoleInMiddleware(t *testing.T) {
 	}
 	sub := "jwt:https://idp#u1"
 
-	admin := mintTokenForMode(s.proxyTokenKey, "proxy", "inst", sub, "admin")
+	admin := mintTokenForSurface(s.proxyTokenKey, "proxy", "inst", sub, "admin", false, "terminal")
 	if c := do(admin); c != http.StatusOK || got.Role != "admin" || got.Via != "proxy-token" {
 		t.Fatalf("admin token: status %d identity %+v, want 200 admin via proxy-token", c, got)
 	}
@@ -50,15 +50,15 @@ func TestProxyModeTokenRoleInMiddleware(t *testing.T) {
 	}
 	// Owner routes pass through at middleware; ownership is checked in handler.
 	// The role must still be "user": a 200 alone doesn't tell user from admin.
-	if c := do(mintTokenForMode(s.proxyTokenKey, "proxy", "inst", sub, "user")); c != http.StatusOK || gotRole != "user" {
+	if c := do(mintTokenForSurface(s.proxyTokenKey, "proxy", "inst", sub, "user", false, "terminal")); c != http.StatusOK || gotRole != "user" {
 		t.Fatalf("user token: status %d role %q, want 200 user", c, gotRole)
 	}
 	// No "r" claim: fail closed to "user", passes middleware (handler checks ownership).
-	if c := do(MintProxyToken(s.proxyTokenKey, "inst", sub)); c != http.StatusOK || gotRole != "user" {
+	if c := do(mintProxyToken(s.proxyTokenKey, "inst", sub, "", ProxyTokenLifetime, "terminal")); c != http.StatusOK || gotRole != "user" {
 		t.Fatalf("token without r: status %d role %q, want 200 user (fail closed)", c, gotRole)
 	}
 	// Tampered "r": the MAC no longer matches.
-	userTok := mintTokenForMode(s.proxyTokenKey, "proxy", "inst", sub, "user")
+	userTok := mintTokenForSurface(s.proxyTokenKey, "proxy", "inst", sub, "user", false, "terminal")
 	dot := strings.IndexByte(userTok, '.')
 	raw, _ := base64.RawURLEncoding.DecodeString(userTok[:dot])
 	var c map[string]any

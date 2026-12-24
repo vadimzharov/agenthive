@@ -26,6 +26,7 @@ type ProxyTokenClaims struct {
 	Subject    string `json:"s"`           // caller subject (e.g. "none:")
 	Expiry     int64  `json:"e"`           // Unix timestamp
 	Role       string `json:"r,omitempty"` // caller role (proxy mode only)
+	Part       string `json:"p,omitempty"` // terminal or browser surface
 }
 
 // MintProxyToken creates a signed token for the given instance ID and subject.
@@ -37,11 +38,16 @@ func MintProxyToken(key []byte, instanceID, subject string) string {
 // MintProxyTokenWithRole creates a signed token with an explicit role and lifetime.
 // Used by proxy mode to freeze the caller's role in the token.
 func MintProxyTokenWithRole(key []byte, instanceID, subject, role string, lifetime time.Duration) string {
+	return mintProxyToken(key, instanceID, subject, role, lifetime, "")
+}
+
+func mintProxyToken(key []byte, instanceID, subject, role string, lifetime time.Duration, part string) string {
 	claims := ProxyTokenClaims{
 		InstanceID: instanceID,
 		Subject:    subject,
 		Expiry:     time.Now().Add(lifetime).Unix(),
 		Role:       role,
+		Part:       part,
 	}
 	payload, _ := json.Marshal(claims)
 	payloadB64 := base64.RawURLEncoding.EncodeToString(payload)
@@ -50,21 +56,14 @@ func MintProxyTokenWithRole(key []byte, instanceID, subject, role string, lifeti
 	return payloadB64 + "." + macB64
 }
 
-// mintTokenForMode creates a token with the correct lifetime and role
-// for the given auth mode. In proxy and OIDC modes the role is frozen in
-// the token and the lifetime is shorter (1h vs 12h).
-func mintTokenForMode(key []byte, authMode string, instanceID, subject, role string) string {
-	return mintTokenForIdentity(key, authMode, instanceID, subject, role, false)
-}
-
-func mintTokenForIdentity(key []byte, authMode string, instanceID, subject, role string, localAccountsEnabled bool) string {
+func mintTokenForSurface(key []byte, authMode string, instanceID, subject, role string, localAccountsEnabled bool, part string) string {
 	if authMode == "oidc" && localAccountsEnabled && strings.HasPrefix(subject, "local:") {
-		return MintProxyToken(key, instanceID, subject)
+		return mintProxyToken(key, instanceID, subject, "", ProxyTokenLifetime, part)
 	}
 	if authMode == "proxy" || authMode == "oidc" {
-		return MintProxyTokenWithRole(key, instanceID, subject, role, ProxyTokenLifetimeProxyMode)
+		return mintProxyToken(key, instanceID, subject, role, ProxyTokenLifetimeProxyMode, part)
 	}
-	return MintProxyToken(key, instanceID, subject)
+	return mintProxyToken(key, instanceID, subject, "", ProxyTokenLifetime, part)
 }
 
 // ValidateProxyToken verifies the token signature and returns the claims.
@@ -116,32 +115,22 @@ func hmacSHA256(key, msg []byte) []byte {
 	return mac.Sum(nil)
 }
 
-// ExtractTokenFromPath finds the token in a path like
+// extractProxyTokenPath finds the part and token in a path like
 // /api/instances/{name}/terminal/t/<token>/… or
 // /api/instances/{name}/browser/t/<token>/….
-// Returns the token and the remaining subpath after stripping it.
-func ExtractTokenFromPath(path string) (token, subpath string, ok bool) {
-	for _, kind := range []string{"/terminal/t/", "/browser/t/"} {
-		idx := strings.Index(path, kind)
-		if idx < 0 {
-			continue
-		}
-		start := idx + len(kind)
-		rest := path[start:]
-		slashIdx := strings.Index(rest, "/")
-		if slashIdx < 0 {
-			token = rest
-			subpath = "/"
-			return token, subpath, true
-		}
-		token = rest[:slashIdx]
-		subpath = rest[slashIdx:]
-		if subpath == "" {
-			subpath = "/"
-		}
-		return token, subpath, true
+// Returns the part, token and remaining subpath after stripping it.
+func extractProxyTokenPath(path string) (part, token, subpath string, ok bool) {
+	segments := strings.Split(path, "/")
+	if len(segments) < 7 || segments[1] != "api" || segments[2] != "instances" ||
+		segments[3] == "" || (segments[4] != "terminal" && segments[4] != "browser") ||
+		segments[5] != "t" || segments[6] == "" {
+		return "", "", "", false
 	}
-	return "", "", false
+	part, token = segments[4], segments[6]
+	if len(segments) == 7 {
+		return part, token, "/", true
+	}
+	return part, token, "/" + strings.Join(segments[7:], "/"), true
 }
 
 // ProxyTokenRedirectPath builds the 302 redirect URL from a bare path like

@@ -226,7 +226,8 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		// 1. Authenticate — tokenized terminal/browser paths use the token
 		// as their sole credential (the iframe has no cookies or headers).
 		var id Identity
-		if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok && isProxySubtreePattern(pattern) {
+		part, tokenStr, _, hasProxyToken := extractProxyTokenPath(r.URL.Path)
+		if hasProxyToken && isProxySubtreePattern(pattern) {
 			claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
 			switch {
 			case errors.Is(err, ErrTokenExpired):
@@ -236,6 +237,13 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 				}
 				return
 			case err != nil:
+				writeError(w, http.StatusUnauthorized, errors.New("invalid proxy token"))
+				if s.auditLogger != nil {
+					s.auditLogger.Log(s.auditRecord(r, pattern, id, "", http.StatusUnauthorized, sensitiveRead))
+				}
+				return
+			}
+			if claims.Part == "" || claims.Part != part {
 				writeError(w, http.StatusUnauthorized, errors.New("invalid proxy token"))
 				if s.auditLogger != nil {
 					s.auditLogger.Log(s.auditRecord(r, pattern, id, "", http.StatusUnauthorized, sensitiveRead))

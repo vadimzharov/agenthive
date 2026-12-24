@@ -169,6 +169,14 @@ not treat OIDC access restrictions as applying to them.
     so role changes take effect within 1 h. The UI re-mints tokens on
     every tab open, so this is invisible.
 
+    **Tab tokens and open connections:** Each terminal or browser tab token
+    is bound to that part of that agent. A token from one tab cannot be used
+    for the other. AgentHive checks access again every 60 seconds while a
+    terminal or browser WebSocket is open. Removing the user, removing their
+    access to the agent, or deleting the agent closes the connection. Three
+    consecutive timed lookup failures also close it; a successful check
+    resets the failure count.
+
     **No logout button:** In proxy mode the proxy owns the session.
     `GET /api/auth/me` shows the user's email or name. A `401` in the SPA
     shows "Session expired — reload the page" (the proxy will redirect to

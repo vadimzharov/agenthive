@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
 )
 
 // terminalPrefix must match exactly what handleInstanceTerminal strips
@@ -35,7 +36,7 @@ func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.Re
 		// re-derives the escaped form from Path instead of forwarding a
 		// now-mismatched one (http.Request docs: RawPath is only a hint
 		// when it doesn't correspond to EscapedPath(Path)).
-		stripCallerCredentials(req.Header)
+		surfaceproxy.StripCallerCredentials(req.Header)
 		req.Header.Set("Authorization", authHeader)
 		req.Header.Del("Referer")
 		// Remove Accept-Encoding so we control decompression (needed for
@@ -87,7 +88,7 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Check for tokenized path.
-	if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok {
+	if _, tokenStr, _, ok := extractProxyTokenPath(r.URL.Path); ok {
 		s.handleTokenizedTerminal(w, r, idParam, tokenStr)
 		return
 	}
@@ -99,7 +100,7 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 	}
 
 	id := identityFromContext(r.Context())
-	token := mintTokenForIdentity(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()), s.localAuth != nil)
+	token := mintTokenForSurface(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()), s.localAuth != nil, "terminal")
 	// Redirect to the ID form even when the caller used the deprecated
 	// name form (/api/instances/<name>/...): the tokenized handler
 	// resolves instances by ID only, so keeping the name in the path
@@ -121,7 +122,7 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 	// Token already validated in the middleware; re-extract claims for
 	// the instance-ID binding check.
 	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
-	if err != nil {
+	if err != nil || claims.Part != "terminal" {
 		// Should not reach here (middleware already rejected), but
 		// defend against direct calls.
 		http.Error(w, ProxyTokenInvalidBody, http.StatusUnauthorized)
@@ -135,7 +136,7 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 	}
 
 	// Resolve the terminal upstream.
-	target, err := s.provisioner.ResolveTerminalTargetByID(r.Context(), idParam)
+	target, err := surfaceproxy.Resolve(r.Context(), s.provisioner, idParam, surfaceproxy.Terminal)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -166,7 +167,7 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 		log.Printf("terminal proxy for %q: %v", idParam, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's terminal -- it may still be starting up"))
 	}
-	proxy.ServeHTTP(w, r)
+	s.serveSurfaceProxy(w, r, claims, proxy)
 }
 
 func validTerminalSessionArg(w http.ResponseWriter, r *http.Request) bool {

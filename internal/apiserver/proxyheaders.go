@@ -10,74 +10,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
 )
-
-// stripHeaders is the list of caller credential headers that must never
-// reach an agent pod through the terminal or browser proxies.
-//
-// This is the fixed list; additional headers from the configured proxy
-// authenticator are appended at runtime via stripExtraHeaders.
-var stripHeaders = []string{
-	"cookie",
-	"authorization",
-	"proxy-authorization",
-	"x-forwarded-user",
-	"x-forwarded-email",
-	"x-forwarded-groups",
-	"x-forwarded-preferred-username",
-	"x-forwarded-access-token",
-	"remote-user",
-	"remote-email",
-	"remote-groups",
-	"remote-name",
-	"cf-access-jwt-assertion",
-	"cf-access-authenticated-user-email",
-	"x-pomerium-jwt-assertion",
-	"x-agenthive-proxy-auth",
-}
-
-// stripPrefixes are header name prefixes (lowercase) that indicate
-// caller credentials and must be stripped.
-var stripPrefixes = []string{
-	"x-auth-request-",
-	"tailscale-user-",
-}
-
-// stripExtraHeaders are additional headers from the configured proxy
-// authenticator (e.g. auth.proxy.jwt.header, auth.proxy.sharedSecret headers)
-// that must be stripped from forwarded requests. Set at startup.
-var stripExtraHeaders []string
 
 // SetStripExtraHeaders sets the additional headers to strip from forwarded
 // requests, based on the configured proxy authenticator.
 func SetStripExtraHeaders(headers []string) {
-	stripExtraHeaders = headers
-}
-
-// stripCallerCredentials removes caller-sent credential, identity, and
-// session headers from h so they never leak to an upstream agent pod.
-// Call this after the reverse proxy's baseDirector has cloned the
-// request headers, and before injecting upstream auth.
-//
-// X-Forwarded-For is intentionally NOT stripped (standard proxy
-// behavior, carries client IP). Forwarded, X-Forwarded-Host and
-// X-Forwarded-Proto are not credentials and are also left alone.
-func stripCallerCredentials(h http.Header) {
-	for _, name := range stripHeaders {
-		h.Del(name)
-	}
-	for _, name := range stripExtraHeaders {
-		h.Del(name)
-	}
-	for key := range h {
-		lower := strings.ToLower(key)
-		for _, prefix := range stripPrefixes {
-			if strings.HasPrefix(lower, prefix) {
-				h.Del(key)
-				break
-			}
-		}
-	}
+	surfaceproxy.SetExtraCredentialHeaders(headers)
 }
 
 // Embedded injected scripts for sandboxed proxy iframes.
