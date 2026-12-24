@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"net"
+	"net/http"
 	"strings"
 	"time"
 
@@ -19,6 +20,13 @@ type surfaceHostTarget struct {
 type surfaceHostCacheEntry struct {
 	Target surfaceHostTarget
 	Claims int
+}
+
+// writeInstance writes one agent with its URL protection details, so every
+// response that returns an agent reports them the same way.
+func (s *Server) writeInstance(w http.ResponseWriter, r *http.Request, status int, inst *instances.Instance) {
+	s.addSurfaceAuthIssues(r.Context(), inst)
+	writeJSON(w, status, inst)
 }
 
 func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Instance) {

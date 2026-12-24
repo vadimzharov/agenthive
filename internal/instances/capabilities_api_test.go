@@ -200,3 +200,45 @@ func TestCodeServerVolumeSizeValidation(t *testing.T) {
 		}
 	}
 }
+
+// Terminal settings of agents with a built-in terminal are merged like any
+// other capability: a partial update must neither remove the URL nor silently
+// turn a protected one into a password URL.
+func TestPartialTerminalUpdateKeepsHostAndAuth(t *testing.T) {
+	host := func(s string) *string { return &s }
+	for _, tc := range []struct {
+		name, update string
+		ingressHost  *string
+		want         string
+		wantHost     string
+	}{
+		{"only auth", `{"tty":{"auth":"password"}}`, nil, `{"tty":{"auth":"password","external":true,"host":"old.example"}}`, "old.example"},
+		{"only host", `{"tty":{"host":"new.example"}}`, nil, `{"tty":{"auth":"agenthive","external":true,"host":"new.example"}}`, "new.example"},
+		{"host and external", `{"tty":{"external":true,"host":"new.example"}}`, nil, `{"tty":{"auth":"agenthive","external":true,"host":"new.example"}}`, "new.example"},
+		{"empty", `{}`, nil, `{"tty":{"auth":"agenthive","external":true,"host":"old.example"}}`, "old.example"},
+		{"turned off", `{"tty":{"external":false}}`, nil, `{"tty":{"auth":"agenthive","external":false,"host":"old.example"}}`, ""},
+		{"with ingressHost", `{"tty":{"auth":"agenthive"}}`, host("new.example"), `{"tty":{"auth":"agenthive","external":true,"host":"new.example"}}`, "new.example"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := StoredSpec{AgentType: AgentClaude, Mode: "persistent", IngressHost: "old.example", Capabilities: map[string]json.RawMessage{
+				"terminal": json.RawMessage(`{"tty":{"external":true,"host":"old.example","auth":"agenthive"}}`),
+			}}
+			req := UpdateRequest{IngressHost: tc.ingressHost, Capabilities: map[string]json.RawMessage{"terminal": json.RawMessage(tc.update)}}
+			if _, _, _, err := translateUpdateFlatToCapabilities(&req, &spec); err != nil {
+				t.Fatal(err)
+			}
+			// Update stores the request's terminal entry for these agents.
+			spec.Capabilities["terminal"] = req.Capabilities["terminal"]
+			normalizeCapabilities(&spec)
+			if spec.IngressHost != tc.wantHost {
+				t.Errorf("ingressHost = %q, want %q", spec.IngressHost, tc.wantHost)
+			}
+			var got, want any
+			_ = json.Unmarshal(spec.Capabilities["terminal"], &got)
+			_ = json.Unmarshal([]byte(tc.want), &want)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("terminal = %s, want %s", spec.Capabilities["terminal"], tc.want)
+			}
+		})
+	}
+}

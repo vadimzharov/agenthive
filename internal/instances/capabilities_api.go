@@ -96,6 +96,9 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 	if err != nil {
 		return false, false, nil, err
 	}
+	if err := mergeBuiltInTerminal(req, spec); err != nil {
+		return false, false, nil, err
+	}
 	wantDefault, err := syncTerminalTTYIngressHost(spec.AgentType, &req.IngressHost, req.Capabilities, req.IngressHost)
 	if err != nil {
 		return false, false, nil, err
@@ -125,6 +128,28 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 		}
 	}
 	return false, wantDefault, ext, nil
+}
+
+// mergeBuiltInTerminal completes a partial terminal update of an agent whose
+// terminal is built in with the stored settings. The host is synced with
+// ingressHost from the request alone, so without this {"tty":{"auth":...}}
+// would remove the URL, and {"tty":{"external":true,"host":...}} would drop
+// auth: "agenthive" and turn the URL into a password one.
+func mergeBuiltInTerminal(req *UpdateRequest, spec *StoredSpec) error {
+	raw := req.Capabilities["terminal"]
+	stored := spec.Capabilities["terminal"]
+	if !isTerminalAgent(spec.AgentType) || len(raw) == 0 || string(raw) == "null" || len(stored) == 0 {
+		return nil
+	}
+	if req.IngressHost != nil {
+		stored = marshalSurfaceCapability("tty", *req.IngressHost, stored)
+	}
+	merged := map[string]json.RawMessage{"terminal": stored}
+	if err := mergeCapabilitySettings(merged, "terminal", raw); err != nil {
+		return err
+	}
+	req.Capabilities["terminal"] = merged["terminal"]
+	return nil
 }
 
 func mergeCapabilitySettings(capMap map[string]json.RawMessage, id string, raw json.RawMessage) error {

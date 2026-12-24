@@ -282,9 +282,8 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			inst = latest
 		}
 	}
-	s.addSurfaceAuthIssues(r.Context(), inst)
 	s.addCredentialRefs(r.Context(), []*instances.Instance{inst})
-	writeJSON(w, http.StatusOK, inst)
+	s.writeInstance(w, r, http.StatusOK, inst)
 }
 
 // handleDetails serves the live pod, container, volume and event view
@@ -732,7 +731,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusOK, inst)
+		s.writeInstance(w, r, http.StatusOK, inst)
 	}
 }
 
@@ -756,7 +755,7 @@ func (s *Server) handleResetBuildCache(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -774,7 +773,7 @@ func (s *Server) handleRestartProcess(w http.ResponseWriter, r *http.Request) {
 	inst, err := s.provisioner.RestartProcess(ctx, spec.ID)
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, inst)
+		s.writeInstance(w, r, http.StatusOK, inst)
 	default:
 		var prun *instances.ProcessRestartUnavailable
 		if errors.As(err, &prun) {
@@ -814,7 +813,7 @@ func (s *Server) handleRerun(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -840,7 +839,7 @@ func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusOK, inst)
+		s.writeInstance(w, r, http.StatusOK, inst)
 	}
 }
 
@@ -866,7 +865,7 @@ func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -892,7 +891,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -1068,7 +1067,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	case waitRequested(r) || inst == nil:
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -1109,7 +1108,7 @@ func (s *Server) handleSetDeletionProtection(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, inst)
+	s.writeInstance(w, r, http.StatusOK, inst)
 }
 
 // handleSaveConfig execs into a running instance and saves its config
@@ -1178,7 +1177,7 @@ func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusOK, inst)
+		s.writeInstance(w, r, http.StatusOK, inst)
 	}
 }
 
