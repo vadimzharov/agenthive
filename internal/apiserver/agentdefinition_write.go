@@ -112,27 +112,44 @@ func adminDefinition(d *v1alpha1.AgentDefinition) definitionAdminResponse {
 	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], edited, d.Status.VersionPinnedByAdmin, d.Status.NewerBuiltInAvailable}
 }
 
-func updateDefinitionStatus(ctx context.Context, c client.Client, ns, name string, d *v1alpha1.AgentDefinition) error {
-	canonical, ok := agentseeds.CanonicalSeed(name)
+func updateDefinitionStatus(ctx context.Context, c client.Client, d *v1alpha1.AgentDefinition) error {
+	canonical, ok := agentseeds.CanonicalSeed(d.Name)
 	if !ok {
 		return nil
 	}
+	// Compute status from the saved spec.
+	edited, pinned, newer := agentseeds.ComputeStatus(d, canonical)
+	changed := d.Status.Edited != edited || d.Status.VersionPinnedByAdmin != pinned || d.Status.NewerBuiltInAvailable != newer
+	// Set the computed values on d so the response is correct regardless
+	// of whether the status update succeeds.
+	d.Status.Edited = edited
+	d.Status.VersionPinnedByAdmin = pinned
+	d.Status.NewerBuiltInAvailable = newer
+	if !changed {
+		return nil
+	}
+	// First attempt: update without re-reading. The informer cache may not
+	// have seen the save yet, so a blind read could return stale data.
+	first := true
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		// On retry after conflict, re-read the latest version so the
-		// resource version matches and the status update won't conflict.
-		if d.ResourceVersion != "" {
-			if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, d); err != nil {
-				return err
-			}
+		if first {
+			first = false
+			return c.Status().Update(ctx, d)
 		}
-		edited, pinned, newer := agentseeds.ComputeStatus(d, canonical)
-		if d.Status.Edited == edited && d.Status.VersionPinnedByAdmin == pinned && d.Status.NewerBuiltInAvailable == newer {
+		// Conflict: re-read into a separate object so d's spec is not overwritten.
+		var latest v1alpha1.AgentDefinition
+		if err := c.Get(ctx, client.ObjectKeyFromObject(d), &latest); err != nil {
+			// Not found or other error is also treated as stale; retry.
+			return err
+		}
+		ed, pi, nw := agentseeds.ComputeStatus(&latest, canonical)
+		if latest.Status.Edited == ed && latest.Status.VersionPinnedByAdmin == pi && latest.Status.NewerBuiltInAvailable == nw {
 			return nil
 		}
-		d.Status.Edited = edited
-		d.Status.VersionPinnedByAdmin = pinned
-		d.Status.NewerBuiltInAvailable = newer
-		return c.Status().Update(ctx, d)
+		latest.Status.Edited = ed
+		latest.Status.VersionPinnedByAdmin = pi
+		latest.Status.NewerBuiltInAvailable = nw
+		return c.Status().Update(ctx, &latest)
 	})
 }
 
@@ -211,8 +228,7 @@ func (s *Server) handleResetAgentDefinition(w http.ResponseWriter, r *http.Reque
 				}
 				return
 			}
-			ns := s.definitionNamespace()
-			if err := updateDefinitionStatus(r.Context(), s.definitionClient, ns, id, &d); err != nil {
+			if err := updateDefinitionStatus(r.Context(), s.definitionClient, &d); err != nil {
 				slog.Warn("agent definition status update failed (spec saved)", "id", id, "error", err)
 			}
 			writeJSON(w, 200, adminDefinition(&d))
@@ -274,8 +290,7 @@ func (s *Server) handlePutAgentDefinition(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
-	ns := s.definitionNamespace()
-	if e = updateDefinitionStatus(r.Context(), s.definitionClient, ns, id, d); e != nil {
+	if e = updateDefinitionStatus(r.Context(), s.definitionClient, d); e != nil {
 		slog.Warn("agent definition status update failed (spec saved)", "id", id, "error", e)
 	}
 	writeJSON(w, 200, adminDefinition(d))
@@ -304,8 +319,7 @@ func (s *Server) handlePostAgentDefinition(w http.ResponseWriter, r *http.Reques
 	}
 	// Create fills in the stored object. Don't read it back: the definition
 	// client reads from an informer cache that may not have seen it yet.
-	ns := s.definitionNamespace()
-	if e := updateDefinitionStatus(r.Context(), s.definitionClient, ns, in.Name, &in); e != nil {
+	if e := updateDefinitionStatus(r.Context(), s.definitionClient, &in); e != nil {
 		slog.Warn("agent definition status update failed (spec saved)", "id", in.Name, "error", e)
 	}
 	writeJSON(w, 201, adminDefinition(&in))

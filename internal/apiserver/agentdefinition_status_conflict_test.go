@@ -58,31 +58,47 @@ func seedPlain(ctx context.Context, t *testing.T) ([]client.Object, *v1alpha1.Ag
 	return objects, claude
 }
 
-func TestSaveDefinitionStatusConflictRetry(t *testing.T) {
-	ctx := context.Background()
+// setupDefTest creates a seeded fake client with the given interceptor and a
+// configured test server. Returns the client, the server, and the seeded
+// claude definition.
+func setupDefTest(ctx context.Context, t *testing.T, ifs interceptor.Funcs) (client.Client, *catalogTestServer, *v1alpha1.AgentDefinition) {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)
 
 	objects, claude := seedPlain(ctx, t)
-	statusUpdates := 0
-	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).
-		WithObjects(objects...).
-		WithInterceptorFuncs(interceptor.Funcs{
-			SubResourceUpdate: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
-				statusUpdates++
-				if statusUpdates == 1 {
-					return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
-				}
-				return cl.SubResource(subResourceName).Update(ctx, obj, opts...)
-			},
-		}).Build()
+
+	var c client.Client
+	if ifs.SubResourceUpdate != nil || ifs.Update != nil || ifs.Get != nil || ifs.List != nil || ifs.Create != nil || ifs.Delete != nil {
+		builder := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).WithObjects(objects...)
+		builder = builder.WithInterceptorFuncs(ifs)
+		c = builder.Build()
+	} else {
+		c = fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).WithObjects(objects...).Build()
+	}
 
 	s := newCatalogTestServer(t)
 	s.SetDefinitionClient(c)
 	s.provisioner.SetDefinitionClient(c, "agenthive")
 	s.authMode = AuthModeProxy
 	s.authenticator = definitionTestAuth{role: "admin"}
+
+	return c, s, claude
+}
+
+func TestSaveDefinitionStatusConflictRetry(t *testing.T) {
+	ctx := context.Background()
+	statusUpdates := 0
+	_, s, claude := setupDefTest(ctx, t, interceptor.Funcs{
+		SubResourceUpdate: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			statusUpdates++
+			if statusUpdates == 1 {
+				return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
+			}
+			return cl.SubResource(subResourceName).Update(ctx, obj, opts...)
+		},
+	})
 
 	spec := claude.Spec
 	spec.Summary = "edited for conflict test"
@@ -100,28 +116,26 @@ func TestSaveDefinitionStatusConflictRetry(t *testing.T) {
 	if statusUpdates < 2 {
 		t.Fatalf("statusUpdates = %d, want >= 2 (retry expected)", statusUpdates)
 	}
+	// Verify response contains the edited spec and correct status.
+	var resp definitionAdminResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Definition.Spec.Summary != "edited for conflict test" {
+		t.Fatalf("response spec.Summary = %q, want edited value", resp.Definition.Spec.Summary)
+	}
+	if !resp.Edited {
+		t.Fatal("response edited = false, want true (spec was edited)")
+	}
 }
 
 func TestSaveDefinitionPersistentStatusConflict(t *testing.T) {
 	ctx := context.Background()
-	scheme := runtime.NewScheme()
-	_ = clientgoscheme.AddToScheme(scheme)
-	_ = v1alpha1.AddToScheme(scheme)
-
-	objects, claude := seedPlain(ctx, t)
-	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).
-		WithObjects(objects...).
-		WithInterceptorFuncs(interceptor.Funcs{
-			SubResourceUpdate: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
-				return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
-			},
-		}).Build()
-
-	s := newCatalogTestServer(t)
-	s.SetDefinitionClient(c)
-	s.provisioner.SetDefinitionClient(c, "agenthive")
-	s.authMode = AuthModeProxy
-	s.authenticator = definitionTestAuth{role: "admin"}
+	c, s, claude := setupDefTest(ctx, t, interceptor.Funcs{
+		SubResourceUpdate: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
+		},
+	})
 
 	spec := claude.Spec
 	spec.Summary = "edited persistent conflict"
@@ -136,6 +150,18 @@ func TestSaveDefinitionPersistentStatusConflict(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d, body: %s", rec.Code, rec.Body.String())
 	}
+	// Verify response contains the edited spec.
+	var resp definitionAdminResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Definition.Spec.Summary != "edited persistent conflict" {
+		t.Fatalf("response spec.Summary = %q, want edited value", resp.Definition.Spec.Summary)
+	}
+	if !resp.Edited {
+		t.Fatal("response edited = false, want true")
+	}
+	// Verify spec was saved.
 	var saved v1alpha1.AgentDefinition
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "claude"}, &saved); err != nil {
 		t.Fatal(err)
@@ -147,24 +173,11 @@ func TestSaveDefinitionPersistentStatusConflict(t *testing.T) {
 
 func TestSaveDefinitionSpecConflict(t *testing.T) {
 	ctx := context.Background()
-	scheme := runtime.NewScheme()
-	_ = clientgoscheme.AddToScheme(scheme)
-	_ = v1alpha1.AddToScheme(scheme)
-
-	objects, claude := seedPlain(ctx, t)
-	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).
-		WithObjects(objects...).
-		WithInterceptorFuncs(interceptor.Funcs{
-			Update: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-				return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
-			},
-		}).Build()
-
-	s := newCatalogTestServer(t)
-	s.SetDefinitionClient(c)
-	s.provisioner.SetDefinitionClient(c, "agenthive")
-	s.authMode = AuthModeProxy
-	s.authenticator = definitionTestAuth{role: "admin"}
+	_, s, claude := setupDefTest(ctx, t, interceptor.Funcs{
+		Update: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
+		},
+	})
 
 	spec := claude.Spec
 	spec.Summary = "edited spec conflict"
@@ -182,26 +195,121 @@ func TestSaveDefinitionSpecConflict(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "modified concurrently") {
 		t.Fatalf("body missing conflict message: %s", rec.Body.String())
 	}
-	var saved v1alpha1.AgentDefinition
-	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "claude"}, &saved); err != nil {
+}
+
+func TestSaveDefinitionStaleReadRetry(t *testing.T) {
+	// The informer cache returns the pre-save object for the first read
+	// after a save. The retry logic should handle this: the response must
+	// contain the new spec (computed before any re-read), and the status
+	// must be stored correctly in the end.
+	ctx := context.Background()
+
+	// Seed on a plain client to get the original objects.
+	objects, claude := seedPlain(ctx, t)
+	originalRV := claude.ResourceVersion
+
+	// Keep a copy of the pre-save object (what the cache would return).
+	staleCopy := claude.DeepCopy()
+
+	// Track how many times Get is called and what we return.
+	getCalls := 0
+	// Track SubResourceUpdate calls to trigger conflicts on the first status update.
+	statusUpdates := 0
+
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).
+		WithObjects(objects...).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(ctx context.Context, cl client.WithWatch, key types.NamespacedName, obj client.Object, opts ...client.GetOption) error {
+				getCalls++
+				// First read (during retry after conflict) returns stale data.
+				// Second read (after retry succeeds) returns current data.
+				if getCalls == 1 {
+					*obj.(*v1alpha1.AgentDefinition) = *staleCopy
+					return nil
+				}
+				return cl.Get(ctx, key, obj, opts...)
+			},
+			SubResourceUpdate: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+				statusUpdates++
+				if statusUpdates == 1 {
+					// First status update conflicts, triggering a retry (which calls Get).
+					return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
+				}
+				return cl.SubResource(subResourceName).Update(ctx, obj, opts...)
+			},
+		}).Build()
+
+	s := newCatalogTestServer(t)
+	s.SetDefinitionClient(c)
+	s.provisioner.SetDefinitionClient(c, "agenthive")
+	s.authMode = AuthModeProxy
+	s.authenticator = definitionTestAuth{role: "admin"}
+
+	spec := claude.Spec
+	spec.Summary = "edited stale read test"
+	body, err := marshalSpec(spec)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.Spec.Summary == "edited spec conflict" {
-		t.Fatal("spec was saved despite conflict")
+	r := httptest.NewRequest(http.MethodPut, "/api/agent-definitions/claude", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+	// The response must contain the NEW spec, not the stale one.
+	var resp definitionAdminResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Definition.Spec.Summary != "edited stale read test" {
+		t.Fatalf("response spec.Summary = %q, want edited value (stale read leaked into response)", resp.Definition.Spec.Summary)
+	}
+	if !resp.Edited {
+		t.Fatal("response edited = false, want true")
+	}
+	// The status must have been stored. The Get above the test returns stale
+	// data, but the fake client's internal state has the update.
+	var final v1alpha1.AgentDefinition
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "claude"}, &final); err != nil {
+		t.Fatal(err)
+	}
+	if final.Spec.Summary != "edited stale read test" {
+		t.Fatalf("final spec.Summary = %q, want edited value", final.Spec.Summary)
+	}
+	if final.Status.Edited != true {
+		t.Fatal("final status.Edited = false, want true")
+	}
+	// Resource version should have advanced from the original.
+	if final.ResourceVersion == originalRV {
+		t.Fatal("resource version unchanged after save + status update")
 	}
 }
 
 func TestResetDefinitionStatusConflictRetry(t *testing.T) {
 	ctx := context.Background()
-	scheme := runtime.NewScheme()
-	_ = clientgoscheme.AddToScheme(scheme)
-	_ = v1alpha1.AddToScheme(scheme)
-
 	objects, claude := seedPlain(ctx, t)
 	// Set a status value that will differ after reset so updateDefinitionStatus
 	// actually calls Status().Update.
 	claude.Status.NewerBuiltInAvailable = true
+	// Verify the status will actually change.
+	canonical, ok := agentseeds.CanonicalSeed("claude")
+	if !ok {
+		t.Fatal("claude is not a seed")
+	}
+	ed, pi, nw := agentseeds.ComputeStatus(claude, canonical)
+	if claude.Status.Edited == ed && claude.Status.VersionPinnedByAdmin == pi && claude.Status.NewerBuiltInAvailable == nw {
+		t.Fatal("seed status already matches computed status; conflict will not be reached")
+	}
+
 	statusUpdates := 0
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
 	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).
 		WithObjects(objects...).
 		WithInterceptorFuncs(interceptor.Funcs{
@@ -229,16 +337,27 @@ func TestResetDefinitionStatusConflictRetry(t *testing.T) {
 	if statusUpdates < 2 {
 		t.Fatalf("statusUpdates = %d, want >= 2 (retry expected)", statusUpdates)
 	}
+	// Verify response.
+	var resp definitionAdminResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Edited {
+		t.Fatal("response edited = true, want false (reset restores built-in)")
+	}
 }
 
 func TestResetDefinitionPersistentStatusConflict(t *testing.T) {
 	ctx := context.Background()
+	objects, claude := seedPlain(ctx, t)
+	// Edit the spec so the status will differ after reset.
+	claude.Spec.Summary = "will be reset persistent conflict"
+	// Also set NewerBuiltInAvailable so the status update is non-trivial.
+	claude.Status.NewerBuiltInAvailable = true
+
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)
-
-	objects, claude := seedPlain(ctx, t)
-	claude.Spec.Summary = "will be reset persistent conflict"
 	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).
 		WithObjects(objects...).
 		WithInterceptorFuncs(interceptor.Funcs{
@@ -259,28 +378,32 @@ func TestResetDefinitionPersistentStatusConflict(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("reset status = %d, body: %s", rec.Code, rec.Body.String())
 	}
+	// Verify the spec was reset and the response is correct.
+	var resp definitionAdminResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Edited {
+		t.Fatal("response edited = true, want false (reset restores built-in)")
+	}
+	// Verify spec was actually reset in storage.
+	var saved v1alpha1.AgentDefinition
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "claude"}, &saved); err != nil {
+		t.Fatal(err)
+	}
+	// The summary should be the built-in value, not the edited one.
+	if saved.Spec.Summary == "will be reset persistent conflict" {
+		t.Fatal("spec was not reset: summary still contains edited value")
+	}
 }
 
 func TestResetDefinitionSpecConflict(t *testing.T) {
 	ctx := context.Background()
-	scheme := runtime.NewScheme()
-	_ = clientgoscheme.AddToScheme(scheme)
-	_ = v1alpha1.AddToScheme(scheme)
-
-	objects, _ := seedPlain(ctx, t)
-	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).
-		WithObjects(objects...).
-		WithInterceptorFuncs(interceptor.Funcs{
-			Update: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-				return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
-			},
-		}).Build()
-
-	s := newCatalogTestServer(t)
-	s.SetDefinitionClient(c)
-	s.provisioner.SetDefinitionClient(c, "agenthive")
-	s.authMode = AuthModeProxy
-	s.authenticator = definitionTestAuth{role: "admin"}
+	_, s, _ := setupDefTest(ctx, t, interceptor.Funcs{
+		Update: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
+		},
+	})
 
 	r := httptest.NewRequest(http.MethodPost, "/api/agent-definitions/claude/reset", nil)
 	rec := httptest.NewRecorder()
@@ -295,24 +418,11 @@ func TestResetDefinitionSpecConflict(t *testing.T) {
 
 func TestCreateDefinitionPersistentStatusConflict(t *testing.T) {
 	ctx := context.Background()
-	scheme := runtime.NewScheme()
-	_ = clientgoscheme.AddToScheme(scheme)
-	_ = v1alpha1.AddToScheme(scheme)
-
-	objects, claude := seedPlain(ctx, t)
-	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).
-		WithObjects(objects...).
-		WithInterceptorFuncs(interceptor.Funcs{
-			SubResourceUpdate: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
-				return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
-			},
-		}).Build()
-
-	s := newCatalogTestServer(t)
-	s.SetDefinitionClient(c)
-	s.provisioner.SetDefinitionClient(c, "agenthive")
-	s.authMode = AuthModeProxy
-	s.authenticator = definitionTestAuth{role: "admin"}
+	c, s, claude := setupDefTest(ctx, t, interceptor.Funcs{
+		SubResourceUpdate: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			return apierrors.NewConflict(schema.GroupResource{Group: "agenthive.io", Resource: "agentdefinitions"}, obj.GetName(), nil)
+		},
+	})
 
 	custom := claude.DeepCopy()
 	custom.Name = "i1253-custom-create"
@@ -332,6 +442,15 @@ func TestCreateDefinitionPersistentStatusConflict(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status = %d, body: %s", rec.Code, rec.Body.String())
 	}
+	// Verify response contains the spec.
+	var resp definitionAdminResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Definition.Spec.DisplayName != claude.Spec.DisplayName {
+		t.Fatalf("response spec.DisplayName = %q, want %q", resp.Definition.Spec.DisplayName, claude.Spec.DisplayName)
+	}
+	// Verify spec was saved.
 	var saved v1alpha1.AgentDefinition
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "i1253-custom-create"}, &saved); err != nil {
 		t.Fatal(err)

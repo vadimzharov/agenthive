@@ -359,7 +359,7 @@ paths:
       summary: Reset a built-in agent definition
       tags: [Agents]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
-     responses:
+      responses:
         "200":
           description: Restored the embedded built-in definition.
           content:
@@ -367,7 +367,7 @@ paths:
               schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
         "404": {description: Not found}
         "409": {description: Agent definition was modified concurrently. Retry the reset on the latest version.}
-   /api/agent-definitions/admin:
+  /api/agent-definitions/admin:
     get:
       operationId: listAdminAgentDefinitions
       x-agenthive-access-level: admin
