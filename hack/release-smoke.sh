@@ -1010,7 +1010,12 @@ check_loaded_skills() {
             version=$(kubectl "${exec_args[@]}" -- opencode --version 2>/dev/null || true)
             case "$version" in
                 2.* | v2.* | "opencode 2."* | "opencode v2."*)
-                    output=$(kubectl "${exec_args[@]}" -- opencode api skill.list 2>&1) || { printf 'opencode api skill.list failed: %s' "$(tail -n 3 <<<"$output" | tr '\n' ' ' | cut -c1-300)"; return 1; }
+                    for _ in 1 2 3 4 5; do
+                        output=$(kubectl "${exec_args[@]}" -- opencode api skill.list 2>&1) || { printf 'opencode api skill.list failed: %s' "$(tail -n 3 <<<"$output" | tr '\n' ' ' | cut -c1-300)"; return 1; }
+                        actual=$(parse_opencode_skills "$output")
+                        [[ -n "$actual" ]] && break
+                        sleep 2
+                    done
                     ;;
                 *)
                     output=$(kubectl "${exec_args[@]}" -- opencode debug skill 2>&1) || { printf 'opencode debug skill failed: %s' "$(tail -n 3 <<<"$output" | tr '\n' ' ' | cut -c1-300)"; return 1; }
