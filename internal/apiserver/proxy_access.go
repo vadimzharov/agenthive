@@ -22,7 +22,8 @@ const (
 // it, so an authorization check can close an already-open WebSocket.
 type proxyAccessWriter struct {
 	http.ResponseWriter
-	conn chan net.Conn
+	conn     chan net.Conn
+	onHijack func()
 }
 
 func (w *proxyAccessWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -36,6 +37,9 @@ func (w *proxyAccessWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if err == nil {
 		select {
 		case w.conn <- c:
+			if w.onHijack != nil {
+				w.onHijack()
+			}
 		default:
 			_ = c.Close()
 		}
@@ -43,14 +47,11 @@ func (w *proxyAccessWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return c, rw, err
 }
 
-// serveSurfaceProxy starts the periodic check only for upgraded requests.
+// serveSurfaceProxy tracks any protocol that ReverseProxy upgrades. The
+// monitor starts only after the response writer actually hijacks the socket.
 func (s *Server) serveSurfaceProxy(w http.ResponseWriter, r *http.Request, claims ProxyTokenClaims, proxy http.Handler) {
-	if !isWebSocketUpgrade(r) {
-		proxy.ServeHTTP(w, r)
-		return
-	}
 	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1)}
-	go s.monitorProxyAccess(r.Context(), claims, tracked.conn)
+	tracked.onHijack = func() { go s.monitorProxyAccess(r.Context(), claims, tracked.conn) }
 	proxy.ServeHTTP(tracked, r)
 }
 
