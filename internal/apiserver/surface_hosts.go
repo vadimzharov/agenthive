@@ -20,7 +20,7 @@ type surfaceHostTarget struct {
 // Stored specs are read from the provisioner's cached AgentInstance store.
 func (s *Server) surfaceTargetForHost(ctx context.Context, requestHost string) (surfaceHostTarget, bool, error) {
 	host := normalizeSurfaceHost(requestHost)
-	if host == "" || host == normalizeSurfaceHost(s.webhookPublicHost) || host == normalizeSurfaceHost(s.publicURLHost) {
+	if host == "" || s.authMode == AuthModeNone || host == normalizeSurfaceHost(s.webhookPublicHost) || host == normalizeSurfaceHost(s.publicURLHost) {
 		return surfaceHostTarget{}, false, nil
 	}
 	specs, err := s.provisioner.ListStoredSpecs(ctx)

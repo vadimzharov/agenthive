@@ -1,0 +1,329 @@
+package apiserver
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
+)
+
+const (
+	surfaceStateCookie   = "__Host-agenthive-surface-state"
+	surfaceSessionCookie = "__Host-agenthive-surface"
+	surfaceStateTTL      = 5 * time.Minute
+	surfaceCodeTTL       = time.Minute
+	surfaceSessionTTL    = time.Hour
+)
+
+type surfaceStateClaims struct {
+	Purpose, Host, Value string
+	Expiry               int64
+}
+type surfaceCodeClaims struct {
+	Purpose, Host, InstanceID, Part, Subject, Role, Path, StateHash string
+	Expiry                                                          int64
+}
+type surfaceSessionClaims struct {
+	Purpose, Host, InstanceID, Part, Subject, Role string
+	Expiry                                         int64
+}
+
+func (s *Server) surfaceKey() []byte {
+	return hmacSHA256(s.proxyTokenKey, []byte("agenthive/surface-sign-in/v1"))
+}
+
+func signSurfaceValue(key []byte, value any) (string, error) {
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	encoded := base64.RawURLEncoding.EncodeToString(payload)
+	mac := hmacSHA256(key, []byte(encoded))
+	return encoded + "." + base64.RawURLEncoding.EncodeToString(mac), nil
+}
+
+func verifySurfaceValue(key []byte, token string, out any) error {
+	parts := strings.Split(token, ".")
+	if len(parts) != 2 {
+		return errors.New("invalid signed value")
+	}
+	provided, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return errors.New("invalid signed value")
+	}
+	want := hmacSHA256(key, []byte(parts[0]))
+	if !hmac.Equal(provided, want) {
+		return errors.New("invalid signed value")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil || json.Unmarshal(payload, out) != nil {
+		return errors.New("invalid signed value")
+	}
+	return nil
+}
+
+func validSurfacePath(value string) bool {
+	if !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.HasPrefix(value, "/\\") {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) mainSessionIdentity(r *http.Request) (Identity, bool) {
+	var id Identity
+	var err error
+	switch s.authMode {
+	case AuthModeLocal:
+		if s.localAuth != nil {
+			id, err = s.localAuth.Auth(r)
+		}
+	case AuthModeOIDC:
+		if s.localAuth != nil {
+			id, err = s.localAuth.Auth(r)
+		}
+		if err != nil && s.oidcAuth != nil {
+			id, err = s.oidcAuth.Auth(r)
+		}
+	case AuthModeProxy:
+		if s.proxyAuth != nil {
+			id, err = s.proxyAuth.Auth(r)
+		}
+	default:
+		return Identity{}, false
+	}
+	return id, err == nil && id.Subject != "" && id.Via != "api-key"
+}
+
+func (s *Server) handleSurfaceAuthStart(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	host := normalizeSurfaceHost(r.URL.Query().Get("host"))
+	path := r.URL.Query().Get("path")
+	stateToken := r.URL.Query().Get("state")
+	if host == "" || !validSurfacePath(path) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	target, ok, err := s.surfaceTargetForHost(r.Context(), host)
+	if err != nil || !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	state := surfaceStateClaims{}
+	if verifySurfaceValue(s.surfaceKey(), stateToken, &state) != nil || state.Purpose != "state" || state.Host != host || state.Expiry < time.Now().Unix() {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	id, authenticated := s.mainSessionIdentity(r)
+	if !authenticated {
+		ret := "/api/surface-auth/start?" + r.URL.RawQuery
+		if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
+			http.Redirect(w, r, "/api/auth/oidc/login?return="+url.QueryEscape(ret), http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, "/?return="+url.QueryEscape(ret), http.StatusFound)
+		return
+	}
+	if !s.surfaceUserAllowed(target.Spec, id) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	code := surfaceCodeClaims{Purpose: "code", Host: host, InstanceID: target.Spec.ID, Part: string(target.Part), Subject: id.Subject, Role: roleFor(id, s.authMode), Path: path, StateHash: hashSurfaceState(state.Value), Expiry: time.Now().Add(surfaceCodeTTL).Unix()}
+	value, err := signSurfaceValue(s.surfaceKey(), code)
+	if err != nil {
+		http.Error(w, "sign-in unavailable", http.StatusInternalServerError)
+		return
+	}
+	s.surfaceCodesMu.Lock()
+	for key, prior := range s.surfaceCodes {
+		if prior.Expiry < time.Now().Unix() {
+			delete(s.surfaceCodes, key)
+		}
+	}
+	if len(s.surfaceCodes) > 4096 {
+		s.surfaceCodesMu.Unlock()
+		http.Error(w, "sign-in unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	s.surfaceCodes[value] = code
+	s.surfaceCodesMu.Unlock()
+	callback := (&url.URL{Scheme: "https", Host: host, Path: "/.agenthive/callback", RawQuery: "code=" + url.QueryEscape(value)}).String()
+	http.Redirect(w, r, callback, http.StatusFound)
+}
+
+func hashSurfaceState(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func (s *Server) surfaceUserAllowed(spec instances.StoredSpec, id Identity) bool {
+	if id.Subject == "" {
+		return false
+	}
+	role := roleFor(id, s.authMode)
+	if strings.HasPrefix(id.Subject, "local:") && s.localAuth != nil {
+		var known bool
+		role, known = s.localAuth.RoleForSubject(id.Subject)
+		if !known {
+			return false
+		}
+	} else if s.oidcAuth != nil {
+		if currentRole, known := s.oidcAuth.RoleForSubject(id.Subject); known {
+			role = currentRole
+		}
+	} else if resolver, ok := s.proxyAuth.(subjectRoleResolver); ok {
+		if currentRole, known := resolver.RoleForSubject(id.Subject); known {
+			role = currentRole
+		}
+	}
+	return role == "admin" || instances.EffectiveOwner(spec.Owner) == instances.EffectiveOwner(id.Subject)
+}
+
+func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/.agenthive/") {
+		http.NotFound(w, r)
+		return
+	}
+	target, ok, err := s.surfaceTargetForHost(r.Context(), r.Host)
+	if err != nil || !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	cookie, err := r.Cookie(surfaceSessionCookie)
+	claims := surfaceSessionClaims{}
+	if err != nil || verifySurfaceValue(s.surfaceKey(), cookie.Value, &claims) != nil || claims.Purpose != "session" || claims.Host != target.Host || claims.InstanceID != target.Spec.ID || claims.Part != string(target.Part) || claims.Expiry < time.Now().Unix() {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		s.startSurfaceSignIn(w, r, target)
+		return
+	}
+	id := Identity{Subject: claims.Subject, Role: claims.Role}
+	if !s.surfaceUserAllowed(target.Spec, id) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("Origin") != "https://"+target.Host {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if isWebSocketUpgrade(r) && r.Header.Get("Origin") != "https://"+target.Host {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	s.forwardSurface(w, r, target)
+}
+
+func (s *Server) startSurfaceSignIn(w http.ResponseWriter, r *http.Request, target surfaceHostTarget) {
+	if s.publicURL == "" || s.authMode == AuthModeNone {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	stateValue, err := randomURLToken(32)
+	if err != nil {
+		http.Error(w, "sign-in unavailable", http.StatusInternalServerError)
+		return
+	}
+	state := surfaceStateClaims{Purpose: "state", Host: target.Host, Value: stateValue, Expiry: time.Now().Add(surfaceStateTTL).Unix()}
+	signed, err := signSurfaceValue(s.surfaceKey(), state)
+	if err != nil {
+		http.Error(w, "sign-in unavailable", http.StatusInternalServerError)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: surfaceStateCookie, Value: signed, Path: "/", MaxAge: int(surfaceStateTTL.Seconds()), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	query := url.Values{"host": {target.Host}, "path": {r.URL.RequestURI()}, "state": {signed}}
+	http.Redirect(w, r, s.publicURL+"/api/surface-auth/start?"+query.Encode(), http.StatusFound)
+}
+
+func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	target, ok, err := s.surfaceTargetForHost(r.Context(), r.Host)
+	if err != nil || !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	codeValue := r.URL.Query().Get("code")
+	code := surfaceCodeClaims{}
+	if verifySurfaceValue(s.surfaceKey(), codeValue, &code) != nil || code.Purpose != "code" || code.Host != target.Host || code.Expiry < time.Now().Unix() || code.InstanceID != target.Spec.ID || code.Part != string(target.Part) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	stateCookie, err := r.Cookie(surfaceStateCookie)
+	state := surfaceStateClaims{}
+	if err != nil || verifySurfaceValue(s.surfaceKey(), stateCookie.Value, &state) != nil || state.Purpose != "state" || state.Host != target.Host || state.Expiry < time.Now().Unix() || subtle.ConstantTimeCompare([]byte(code.StateHash), []byte(hashSurfaceState(state.Value))) != 1 {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	s.surfaceCodesMu.Lock()
+	stored, exists := s.surfaceCodes[codeValue]
+	delete(s.surfaceCodes, codeValue)
+	s.surfaceCodesMu.Unlock()
+	if !exists || stored != code {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	session := surfaceSessionClaims{Purpose: "session", Host: code.Host, InstanceID: code.InstanceID, Part: code.Part, Subject: code.Subject, Role: code.Role, Expiry: time.Now().Add(surfaceSessionTTL).Unix()}
+	value, err := signSurfaceValue(s.surfaceKey(), session)
+	if err != nil {
+		http.Error(w, "sign-in unavailable", http.StatusInternalServerError)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: surfaceSessionCookie, Value: value, Path: "/", MaxAge: int(surfaceSessionTTL.Seconds()), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: surfaceStateCookie, Value: "", Path: "/", MaxAge: -1, Expires: time.Unix(0, 0), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.Redirect(w, r, code.Path, http.StatusFound)
+}
+
+func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target surfaceHostTarget) {
+	upstream, err := surfaceproxy.Resolve(r.Context(), s.provisioner, target.Spec.ID, surfaceproxy.Part(target.Part))
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	base, _ := url.Parse("http://" + upstream.ServiceName + "." + upstream.Namespace + ".svc:80")
+	proxy := httputil.NewSingleHostReverseProxy(base)
+	proxy.Director = func(req *http.Request) {
+		req.URL.Scheme, req.URL.Host = base.Scheme, base.Host
+		surfaceproxy.StripCallerCredentials(req.Header)
+		req.Header.Set("Authorization", upstream.AuthHeader)
+		req.Host = base.Host
+	}
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		resp.Header.Del("Access-Control-Allow-Origin")
+		policy := resp.Header.Values("Content-Security-Policy")
+		resp.Header.Del("Content-Security-Policy")
+		for _, value := range policy {
+			resp.Header.Add("Content-Security-Policy", value+"; frame-ancestors 'none'")
+		}
+		if len(policy) == 0 {
+			resp.Header.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		}
+		cookies := resp.Header.Values("Set-Cookie")
+		resp.Header.Del("Set-Cookie")
+		for _, value := range cookies {
+			if !strings.HasPrefix(strings.TrimSpace(value), "__Host-agenthive-") {
+				resp.Header.Add("Set-Cookie", value)
+			}
+		}
+		return nil
+	}
+	proxy.ServeHTTP(w, r)
+}

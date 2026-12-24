@@ -66,6 +66,9 @@ type Server struct {
 	surfaceMux               *http.ServeMux
 	webhookPublicHost        string
 	publicURLHost            string
+	publicURL                string
+	surfaceCodesMu           sync.Mutex
+	surfaceCodes             map[string]surfaceCodeClaims
 	// capabilityClient is the controller-runtime client used to list
 	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
 	capabilityClient    capabilityClient
@@ -165,6 +168,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		cliDir:                   cliDirectory(),
 		mux:                      http.NewServeMux(),
 		surfaceMux:               http.NewServeMux(),
+		surfaceCodes:             map[string]surfaceCodeClaims{},
 		authMode:                 AuthModeNone,
 		authenticator:            &NoneAuthenticator{},
 		auditLogger:              NewAuditLogger(os.Stdout),
@@ -398,7 +402,11 @@ func (s *Server) SurfaceHandler() http.Handler {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
-		s.surfaceMux.ServeHTTP(w, r)
+		if r.URL.Path == "/.agenthive/callback" {
+			s.handleSurfaceCallback(w, r)
+			return
+		}
+		s.handleSurfaceRequest(w, r)
 	}))
 }
 
@@ -408,8 +416,9 @@ func (s *Server) SetWebhookPublicHost(host string) { s.webhookPublicHost = strin
 // SetSurfacePublicURL configures AgentHive's public origin for host-conflict
 // checks and sign-in redirects.
 func (s *Server) SetSurfacePublicURL(raw string) {
-	if parsed, err := url.Parse(strings.TrimSpace(raw)); err == nil && parsed.IsAbs() {
+	if parsed, err := url.Parse(strings.TrimSpace(raw)); err == nil && parsed.IsAbs() && parsed.Host != "" {
 		s.publicURLHost = parsed.Host
+		s.publicURL = strings.TrimRight(parsed.Scheme+"://"+parsed.Host, "/")
 	}
 }
 
@@ -420,6 +429,7 @@ func (s *Server) SetAgentDefinitionsReady(ready bool) {
 }
 
 func (s *Server) routes() {
+	s.route("GET /api/surface-auth/start", public, s.handleSurfaceAuthStart)
 	s.route("GET /healthz", public, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
