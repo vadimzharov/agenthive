@@ -320,6 +320,8 @@ body {
   display: none !important;
 }
 
+/* The pill fades through --pill-opacity on its background and parts, not on
+   the pill itself, so the warning dot stays fully visible. */
 .agent-focus-pill {
   position: fixed;
   z-index: 60;
@@ -328,16 +330,30 @@ body {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  padding: 0.25rem 0.35rem 0.25rem 0.75rem;
+  color: hsl(var(--foreground));
+}
+
+.agent-focus-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   border: 1px solid hsl(var(--border));
   border-radius: 999px;
   background: hsl(var(--card) / 0.96);
-  padding: 0.25rem 0.35rem 0.25rem 0.75rem;
-  color: hsl(var(--foreground));
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
 }
 
+.agent-focus-pill::before,
+.agent-focus-pill-part {
+  opacity: var(--pill-opacity, 1);
+  transition: opacity 300ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .agent-focus-pill { transition: none !important; }
+  .agent-focus-pill::before,
+  .agent-focus-pill-part { transition: none; }
 }
 
 @media (max-width: 767px) {
@@ -358,6 +374,8 @@ body {
   }
 
   .agent-header > div:first-child {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
     order: 1;
     flex: 0 0 auto;
     width: 100%;

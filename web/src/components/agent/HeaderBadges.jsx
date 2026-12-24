@@ -30,6 +30,9 @@ export function Tip({ text, className, children }) {
           collisionPadding={8}
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
+          // Only the badge opens and closes this. Focusing the badge counts as
+          // "outside" the popover, and would close it again.
+          onInteractOutside={(event) => event.preventDefault()}
           className="pointer-events-none z-[70] max-w-xs rounded-md border border-border bg-card px-3 py-2 text-xs text-foreground shadow-lg"
         >
           {text}
