@@ -50,6 +50,9 @@ import { storageCurrentText, storageShrinkError } from "./instance-dialog/storag
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
 import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 import { AgentPicker } from "./AgentPicker.jsx";
+import { OpencodeUpgradeWarning } from "./OpencodeUpgradeWarning.jsx";
+import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
+import { opencodeEditImageChange } from "../lib/opencodeImageChange.js";
 import { BackupCreateForm } from "./BackupCreateForm.jsx";
 import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/agentPicker.js";
 import { ParametersStep } from "./templates/ParametersStep";
@@ -365,6 +368,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [templateValues, setTemplateValues] = useState({});
   const [showTemplateRequiredErrors, setShowTemplateRequiredErrors] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [upgradeBackupOpen, setUpgradeBackupOpen] = useState(false);
   const [customisingTemplate, setCustomisingTemplate] = useState("");
   const [createdTemplate, setCreatedTemplate] = useState(null);
   const [hostWarnings, setHostWarnings] = useState([]);
@@ -1496,6 +1500,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </Callout>
                     )}
                     {unsharedRefs.length > 0 && <Callout tone="info">No longer shared with you: {unsharedRefs.join(", ")}. These credentials stay attached; remove them to detach.</Callout>}
+                    {editingName && form.agentType === "opencode" && opencodeEditImageChange(instance, form.imageRepository, form.imageTag) && (
+                      <OpencodeUpgradeWarning change={opencodeEditImageChange(instance, form.imageRepository, form.imageTag)} onBackUp={() => setUpgradeBackupOpen(true)} />
+                    )}
                     {instance?.updateAvailable && (
                       <Callout tone="info">
                         <b className="font-semibold">Update available: {describeUpdate(instance.updateAvailable) || instance.updateAvailable.reasons.join(", ")}.</b>{" "}
@@ -2411,6 +2418,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           </DialogStepper>
         </form>}
       </DialogContent>
+      <AgentBackupDialog instance={instance} open={upgradeBackupOpen} onOpenChange={setUpgradeBackupOpen} />
       <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} payload={() => buildTemplatePayload({ name: "Setup", instance: buildTemplateInstancePayload(), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
         if (openParameters) setCreatedTemplate(template);
       }}/>
