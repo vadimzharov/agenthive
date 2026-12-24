@@ -15,7 +15,11 @@ export function envRows(ids, names, envCreds, credentialRefs = []) {
       name: ref?.name || name,
       state,
       missing: state === "deleted",
-      envKeys: state === "notShared" ? [] : cred?.envKeys || [],
+      envKeys: ref?.state === "available" && Array.isArray(ref.envKeys)
+        ? ref.envKeys
+        : state === "notShared"
+          ? null
+          : cred?.envKeys ?? (state === "available" ? null : []),
       shared: cred?.shared || false,
       owner: cred?.owner || null,
     };

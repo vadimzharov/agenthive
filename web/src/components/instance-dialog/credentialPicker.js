@@ -12,7 +12,7 @@ export function mergeAttachedCredentials(available, attachedRefs) {
       kind: ref.kind,
       owner: null,
       shared: false,
-      envKeys: [],
+      envKeys: ref.kind === "env" ? (Array.isArray(ref.envKeys) ? ref.envKeys : null) : [],
       reservedKeys: [],
       registryServer: "",
       fileName: "",
