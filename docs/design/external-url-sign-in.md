@@ -1,9 +1,8 @@
 # Design note: AgentHive sign-in for external URLs, and extension pages inside AgentHive
 
-Status: **proposed**, waiting for the maintainer (#1217, #736). No code
-exists yet. Decisions marked *(maintainer)* are already made; everything
-else is a proposal. The open choices are under
-[Questions for the maintainer](#questions-for-the-maintainer).
+Status: **agreed** with the maintainer on 2026-12-24 (#1217, #736). No
+code exists yet. The choices made explicitly are under
+[Decisions](#decisions).
 
 **Conclusion:** an agent's external URL can be protected by **AgentHive
 sign-in** instead of only a generated password. Its hostname then routes to
@@ -113,7 +112,8 @@ own code. The return address is built from the host that was looked up, never
 from a URL in the request. The identity provider needs no change.
 
 Auth modes: `oidc` and `local` work as described. `proxy` works too, because
-sign-in only happens on the main URL, where the proxy already is. `none` has
+sign-in only happens on the main URL, where the proxy already is (see
+[Decisions](#decisions) if that turns out wrong). `none` has
 no users, so the setting is refused, and a URL that already has it is closed
 rather than open.
 
@@ -249,16 +249,20 @@ that the tabs also use.
 - **`allow-same-origin` for code-server under AgentHive's URL.** Gives a page
   the agent can influence AgentHive's own origin. Rejected.
 
-## Questions for the maintainer
+## Decisions
 
-1. **Default for new URLs in the UI.** Proposed: an admin setting that starts
-   as **AgentHive sign-in** on new installs and **Password** on upgraded ones.
+Made by the maintainer on 2026-12-24:
+
+1. **Default for new URLs in the UI:** an admin setting that starts as
+   **AgentHive sign-in** on new installs and **Password** on upgraded ones.
    API requests that leave `auth` out always get `password`.
-2. **May an admin require AgentHive sign-in?** Proposed: not in v0.10.0. Add
-   it once every part supports it; until then it would block code-server and
-   web share URLs.
-3. **`proxy` auth mode in v0.10.0?** Proposed: yes, since the flow is the same.
-4. **Session limits.** Proposed: 1 hour for the cookie, 12 hours for an open
-   WebSocket, 60 seconds between access checks. Is the sign-out limit
-   acceptable?
-5. **#736 without code-server in a tab?** Proposed: yes, if the test fails.
+2. **Requiring AgentHive sign-in** isn't part of v0.10.0. It's a follow-up,
+   #1252 (v0.10.3).
+3. **`proxy` auth mode** is included in v0.10.0 if possible. If it needs more
+   than the shared flow, it moves to its own issue and doesn't hold up `oidc`
+   and `local`; the setting is then refused in `proxy` mode.
+4. **Session limits:** 1 hour for the cookie, 12 hours for an open WebSocket,
+   60 seconds between access checks. The sign-out limit is accepted and goes
+   into the user docs.
+5. **code-server:** if it fails in the sandbox, it gets no tab under
+   AgentHive's URL, and later gets AgentHive sign-in on its own hostname.
