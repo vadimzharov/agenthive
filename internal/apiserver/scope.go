@@ -112,6 +112,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"POST /api/instances/{id}/start":                      false,
 	"GET /api/instances/{id}/stop-preview":                true,
 	"POST /api/instances/update-all":                      false,
+	"POST /api/instances/move-toolbox-image":              false,
 	"GET /api/instances/{id}/terminal/":                   false,
 	"GET /api/instances/{id}/terminal-history":            false,
 	"GET /api/instances/{id}/browser/":                    false,

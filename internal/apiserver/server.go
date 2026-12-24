@@ -484,6 +484,8 @@ func (s *Server) routes() {
 	s.route("GET /api/instances/{id}/stop-preview", owner, s.handleStopPreview)
 	// Bulk update all outdated instances (#240).
 	s.route("POST /api/instances/update-all", userFiltered, s.handleUpdateAll)
+	// Move selected agents to a toolbox image from the Harness catalog.
+	s.route("POST /api/instances/move-toolbox-image", admin, s.handleMoveToolboxImage)
 
 	// Subtree pattern (trailing slash): matches this path and everything
 	// below it (ttyd's token/ws/etc. requests) -- see terminal.go's doc

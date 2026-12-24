@@ -217,6 +217,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/instances/{id}/stop-preview":           {"200", "403", "404"},
 		"GET /api/instances/{id}/skills/outdated":        {"200", "403", "404"},
 		"POST /api/instances/update-all":                 {"200", "403"},
+		"POST /api/instances/move-toolbox-image":         {"200", "400", "403", "500"},
 		"GET /api/instances/{id}/tasks":                  {"200", "401", "403", "404", "500"},
 		"POST /api/instances/{id}/tasks":                 {"202", "400", "401", "403", "404", "409", "415", "500"},
 		"GET /api/instances/{id}":                        {"200", "400", "401", "403", "404", "429"},
@@ -391,6 +392,7 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"get", "/api/instances/{id}/stop-preview", "200", "StopPreview"},
 		{"get", "/api/instances/{id}/skills/outdated", "200", "array:SkillOutdatedEntry"},
 		{"post", "/api/instances/update-all", "200", "UpdateAllResponse"},
+		{"post", "/api/instances/move-toolbox-image", "200", "MoveToolboxImageResponse"},
 		// Credentials
 		{"post", "/api/credentials", "201", "Credential"},
 		{"put", "/api/credentials/{id}", "200", "Credential"},
@@ -761,6 +763,7 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"get", "/api/instances/{id}/stop-preview", "200"},
 		{"get", "/api/instances/{id}/skills/outdated", "200"},
 		{"post", "/api/instances/update-all", "200"},
+		{"post", "/api/instances/move-toolbox-image", "200"},
 		// Harness tool images
 		{"get", "/api/settings/harness-tool-images", "200"},
 		{"put", "/api/settings/harness-tool-images", "200"},
