@@ -48,7 +48,7 @@ has_url() {
 
 is_v1() {
 	case "$(real --version 2>/dev/null)" in
-	*1.*) return 0 ;;
+	1.* | v1.* | "opencode 1."* | "opencode v1."*) return 0 ;;
 	esac
 	return 1
 }

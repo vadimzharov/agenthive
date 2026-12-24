@@ -160,6 +160,21 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 	// A fake opencode that prints its arguments.
 	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "opencode 1.19.6"; else echo "args: $*"; fi`+"\n")
 	env := []string{"PATH=/usr/bin:/bin", "OPENCODE_IDE_DIR=" + dir, "AGENTHIVE_OPENCODE_URL=http://127.0.0.1:4096"}
+	for _, version := range []string{"opencode 1.19.6", "v1.19.6"} {
+		writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "`+version+`"; else echo "args: $*"; fi`+"\n")
+		out, code := runSh(t, opencodeIDEWrapperScript, env, "run", "fix the tests")
+		if code != 0 || out != "args: run --attach http://127.0.0.1:4096 fix the tests\n" {
+			t.Errorf("v1 output %q: exit %d, %q", version, code, out)
+		}
+	}
+	for _, version := range []string{"opencode 2.1.0", "opencode 2.11.3", "2.1.0", "2.11.3"} {
+		writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "`+version+`"; else echo "args: $*"; fi`+"\n")
+		out, code := runSh(t, opencodeIDEWrapperScript, env, "run", "fix the tests")
+		if code != 0 || out != "args: run --server http://127.0.0.1:4096 fix the tests\n" {
+			t.Errorf("v2 output %q: exit %d, %q", version, code, out)
+		}
+	}
+	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "opencode 1.19.6"; else echo "args: $*"; fi`+"\n")
 	for _, tc := range []struct {
 		args []string
 		want string
