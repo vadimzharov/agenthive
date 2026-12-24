@@ -188,9 +188,12 @@ these marks the affected agents Update available."
 
 ![Toolbox tab with the Developer, Minimal and Kubernetes images and the tools each provides](../images/harness-toolbox.png)
 
-The **Toolbox** tab shows one read-only row per agent-tools image: Name,
+The **Toolbox** tab shows one row per agent-tools image: Name,
 Image (repository and tag), Description (shown to owners), **Tools provided**,
-Used by (number of agents, or "—" when none), Default, and actions. The image
+Used by, Default, and actions. Select the **Used by** count to see the agents
+using that image, including each agent's owner and status. Images still used
+by agents after their catalog entry is removed appear below the catalog as
+**not in catalog** rows. The image
 reference and long descriptions or tool lists are truncated in the row; hover
 over them to see the full value. A key icon marks an image with a pull credential.
 Choose **Edit** to change an image or **Add image** to create one. Both open a
@@ -215,6 +218,18 @@ credential into every agent namespace that uses the image. The build target's
 push credential is separate. See
 [Credentials](../use/credentials.md#credentials) for registry credential
 management.
+
+Use **Move agents to another image** from a **Used by** list to select agents
+and move them to a catalog image in one action. Task-mode, provisioning and
+deleting agents are disabled in the list. A move re-renders each selected
+agent, so waiting chart and Harness settings changes are applied too. Leave
+**Restart now** off to keep the running agent available; it shows **Restart
+pending** and gets the new toolbox after a later restart. Restarting ends the
+agent's live terminal session. Agents that are stopped receive the image
+change but stay stopped. If an image's repository or tag changes, or the
+default changes, the page offers to move agents that still use the previous
+image. Each agent's result is shown as the move runs, and you can stop after
+the current agent finishes.
 
 Below the table, **Agent runtime** sets the image every agent pod runs
 from (tini, tmux, ttyd, and the CLIs), toolbox or not, and the label of

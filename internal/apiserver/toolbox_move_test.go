@@ -2,8 +2,12 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -82,5 +86,28 @@ func TestRunMoveToolboxImageUnknownIDIsError(t *testing.T) {
 		func(context.Context, string) (*instances.Instance, error) { t.Fatal("restart called"); return nil, nil })
 	if response.Errors != 1 || response.Results[0].ID != "missing" {
 		t.Fatalf("response = %#v", response)
+	}
+}
+
+func TestMoveToolboxImageRejectsEmptyIDsAndUnknownImage(t *testing.T) {
+	s := newCatalogTestServer(t).Server
+	for _, tc := range []struct {
+		body string
+		name string
+	}{
+		{`{"ids":[],"image":"Developer"}`, "empty ids"},
+		{`{"ids":["agent"],"image":"missing"}`, "unknown image"},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/api/instances/move-toolbox-image", strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.handleMoveToolboxImage(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s status = %d, want 400: %s", tc.name, w.Code, w.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode %s response: %v", tc.name, err)
+		}
 	}
 }

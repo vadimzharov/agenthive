@@ -250,6 +250,34 @@ Harness page. A missing or empty list means AgentHive skips capability
 command checks for that image. The catalog may be empty; otherwise exactly
 one entry must have `isDefault: true`.
 
+`POST /api/instances/move-toolbox-image` moves selected agents to a named
+catalog image. It requires an administrator session or a full-scope API key;
+read-only API keys are refused. For example:
+
+```json
+{
+  "ids": ["agent-id-1", "agent-id-2"],
+  "image": "Developer",
+  "restart": false
+}
+```
+
+`ids` must contain at least one agent ID. The target `image` is resolved once
+from the catalog; an unknown name returns `400` without changing agents. The
+server rereads each agent immediately before updating it and continues after
+individual failures. Task-mode, provisioning, deleting, toolbox-disabled,
+restored-but-not-deployed and already-matching agents are returned as skipped.
+Unknown IDs and failed updates are returned as errors in the per-agent
+`results` array. A successful move re-renders the agent, so waiting chart and
+settings changes also apply. With `restart: true`, an active agent task is
+cancelled before restart. Stopped agents are moved and remain stopped. If the
+move succeeds but restart fails, that result has `updated: true` and includes
+the restart error.
+
+The operation returns `updated`, `skipped` and `errors` totals and one result
+per ID. A result includes `id`, `name`, `updated`, optional `skipped`,
+`reason` or `error`, and `restarted` when the restart succeeds.
+
 ## API key expiry settings
 
 `GET /api/settings/api-key-expiry` returns the configured default and maximum
