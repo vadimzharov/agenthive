@@ -4313,7 +4313,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// routeValues.apply, which also always overrides the chart's own
 	// `ingress.enabled: true` default explicitly, in both directions.
 	routes := newRouteValues(inputs.routing)
-	routes.apply(values, "ingress", "httpRoute", spec.IngressHost, !surfaceUsesAgentHiveAuth(spec, "terminal", "tty"))
+	routes.apply(values, "ingress", "httpRoute", spec.IngressHost, agentMainHostRouteEnabled(spec))
 
 	// Each registered capability contributes its own chart-values entries
 	// (and, for the three that ship a SKILL.md, its own `skills.<name>`

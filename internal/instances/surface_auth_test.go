@@ -23,3 +23,27 @@ func TestSurfaceUsesAgentHiveAuth(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentMainHostRouteForSurfaceAuth(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		agentType AgentType
+		want      bool
+	}{
+		{"opencode web UI remains directly routed", AgentOpenCode, true},
+		{"claude terminal is routed through AgentHive", AgentClaude, false},
+		{"codex terminal is routed through AgentHive", AgentCodex, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := StoredSpec{AgentType: tc.agentType, IngressHost: "surface.example", Capabilities: map[string]json.RawMessage{
+				"terminal": json.RawMessage(`{"tty":{"external":true,"host":"surface.example","auth":"agenthive"}}`),
+			}}
+			values := map[string]interface{}{}
+			newRouteValues(RoutingSettings{}).apply(values, "ingress", "httpRoute", spec.IngressHost, agentMainHostRouteEnabled(spec))
+			ingress, _ := values["ingress"].(map[string]interface{})
+			if got := ingress["enabled"] == true; got != tc.want {
+				t.Fatalf("main host route enabled = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
