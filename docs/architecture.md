@@ -648,8 +648,8 @@ needed); with ttyd's `?arg=<name>` it attaches that session instead, which
 is how the UI's terminal tabs work. `POST /api/instances/{id}/sessions` runs
 the same script through `exec` with `AGENTHIVE_SESSION_DETACH=1` to create
 a detached session, and `DELETE` runs `tmux kill-session`. The launcher
-starts the agent's CLI in the session (`opencode attach` against the
-agent's own opencode server for opencode), so every tab shares the
+starts the agent's CLI in the session (using `opencode attach` on v1 or
+`opencode --server` on v2 against the agent's own server for opencode), so every tab shares the
 workspace, the container and its memory limit.
 
 `agentType` is create-only, like `cloneRepo`'s fields -- no
