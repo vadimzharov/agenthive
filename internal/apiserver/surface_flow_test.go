@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -27,7 +28,8 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 		{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}: "AgentInstanceList",
 	})
 	keyStore := apikeys.NewStore(k8s, apiKeyE2ENamespace)
-	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, NewAuditLogger(ioDiscard{}))
+	var auditOutput bytes.Buffer
+	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, NewAuditLogger(&auditOutput))
 	for _, agent := range []struct{ id, name, owner, host string }{
 		{"agent-one-id", "agent-one", "local:alice", "one.example.com"},
 		{"agent-two-id", "agent-two", "local:bob", "two.example.com"},
@@ -114,6 +116,12 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	}
 	if surfaceCookie == nil {
 		t.Fatal("callback did not set surface session")
+	}
+	codeValue := callbackURL.Query().Get("code")
+	for _, secret := range []string{stateAlice.Value, codeValue, surfaceCookie.Value} {
+		if bytes.Contains(auditOutput.Bytes(), []byte(secret)) {
+			t.Fatal("surface audit output contains a state, code, or cookie value")
+		}
 	}
 	replay := httptest.NewRecorder()
 	server.SurfaceHandler().ServeHTTP(replay, callback)
@@ -270,8 +278,10 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	if unknownRec.Code != http.StatusNotFound {
 		t.Fatalf("unknown host status = %d", unknownRec.Code)
 	}
+	for _, event := range []string{"surface.signin.started", "surface.signin.completed", "surface.signin.refused", "surface.request.refused"} {
+		if !bytes.Contains(auditOutput.Bytes(), []byte(event)) {
+			t.Errorf("surface audit output lacks %s event: %s", event, auditOutput.String())
+		}
+	}
 }
 
-type ioDiscard struct{}
-
-func (ioDiscard) Write(p []byte) (int, error) { return len(p), nil }

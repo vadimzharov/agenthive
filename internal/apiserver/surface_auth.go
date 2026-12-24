@@ -118,16 +118,19 @@ func (s *Server) handleSurfaceAuthStart(w http.ResponseWriter, r *http.Request) 
 	path := r.URL.Query().Get("path")
 	stateToken := r.URL.Query().Get("state")
 	if host == "" || !validSurfacePath(path) {
+		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.signin.refused", http.StatusNotFound, "invalid_return")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	target, ok, err := s.surfaceTargetForHost(r.Context(), host)
 	if err != nil || !ok {
+		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.signin.refused", http.StatusNotFound, "unknown_or_ambiguous_host")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	state := surfaceStateClaims{}
 	if verifySurfaceValue(s.surfaceKey(), stateToken, &state) != nil || state.Purpose != "state" || state.Host != host || state.Expiry < time.Now().Unix() {
+		s.auditSurfaceEvent(r, target, Identity{}, "surface.signin.refused", http.StatusNotFound, "invalid_state")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -142,6 +145,7 @@ func (s *Server) handleSurfaceAuthStart(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !s.surfaceUserAllowed(r.Context(), target.Spec, id) {
+		s.auditSurfaceEvent(r, target, id, "surface.signin.refused", http.StatusNotFound, "access_denied")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -164,6 +168,7 @@ func (s *Server) handleSurfaceAuthStart(w http.ResponseWriter, r *http.Request) 
 	}
 	s.surfaceCodes[value] = code
 	s.surfaceCodesMu.Unlock()
+	s.auditSurfaceEvent(r, target, id, "surface.signin.started", http.StatusFound, "")
 	callback := (&url.URL{Scheme: "https", Host: host, Path: "/.agenthive/callback", RawQuery: "code=" + url.QueryEscape(value)}).String()
 	http.Redirect(w, r, callback, http.StatusFound)
 }
@@ -181,6 +186,18 @@ func (s *Server) surfaceUserAllowed(ctx context.Context, spec instances.StoredSp
 	return err == nil && allowed
 }
 
+func (s *Server) auditSurfaceEvent(r *http.Request, target surfaceHostTarget, id Identity, action string, status int, reason string) {
+	if s.auditLogger == nil {
+		return
+	}
+	rec := AuditRecord{RequestID: requestIDFromContext(r.Context()), Client: r.RemoteAddr, Action: action, Status: status, Reason: reason}
+	rec.Actor.Subject, rec.Actor.Role, rec.Actor.Via = id.Subject, roleFor(id, s.authMode), id.Via
+	if target.Spec.ID != "" {
+		rec.Target.Kind, rec.Target.Name, rec.Target.ID = "agent", target.Spec.Name, target.Spec.ID
+	}
+	s.auditLogger.Log(rec)
+}
+
 func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/.agenthive" || strings.HasPrefix(r.URL.Path, "/.agenthive/") {
 		http.NotFound(w, r)
@@ -188,6 +205,7 @@ func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	target, ok, err := s.surfaceTargetForHost(r.Context(), r.Host)
 	if err != nil || !ok {
+		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.request.refused", http.StatusNotFound, "unknown_or_ambiguous_host")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -195,6 +213,7 @@ func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 	claims := surfaceSessionClaims{}
 	if err != nil || verifySurfaceValue(s.surfaceKey(), cookie.Value, &claims) != nil || claims.Purpose != "session" || claims.Host != target.Host || claims.InstanceID != target.Spec.ID || claims.Part != string(target.Part) || claims.Expiry < time.Now().Unix() {
 		if r.Method != http.MethodGet || !strings.Contains(r.Header.Get("Accept"), "text/html") {
+			s.auditSurfaceEvent(r, target, Identity{}, "surface.request.refused", http.StatusUnauthorized, "session_required")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -203,10 +222,12 @@ func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	id := Identity{Subject: claims.Subject, Role: claims.Role}
 	if !s.surfaceUserAllowed(r.Context(), target.Spec, id) {
+		s.auditSurfaceEvent(r, target, id, "surface.request.refused", http.StatusNotFound, "access_denied")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	if (r.Method != http.MethodGet && r.Method != http.MethodHead || isHTTPUpgrade(r)) && r.Header.Get("Origin") != "https://"+target.Host {
+		s.auditSurfaceEvent(r, target, id, "surface.request.refused", http.StatusUnauthorized, "origin_mismatch")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -245,18 +266,21 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	target, ok, err := s.surfaceTargetForHost(r.Context(), r.Host)
 	if err != nil || !ok {
+		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.signin.refused", http.StatusNotFound, "unknown_or_ambiguous_host")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	codeValue := r.URL.Query().Get("code")
 	code := surfaceCodeClaims{}
 	if verifySurfaceValue(s.surfaceKey(), codeValue, &code) != nil || code.Purpose != "code" || code.Host != target.Host || code.Expiry < time.Now().Unix() || code.InstanceID != target.Spec.ID || code.Part != string(target.Part) {
+		s.auditSurfaceEvent(r, target, Identity{}, "surface.signin.refused", http.StatusNotFound, "invalid_code")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	stateCookie, err := r.Cookie(surfaceStateCookie)
 	state := surfaceStateClaims{}
 	if err != nil || verifySurfaceValue(s.surfaceKey(), stateCookie.Value, &state) != nil || state.Purpose != "state" || state.Host != target.Host || state.Expiry < time.Now().Unix() || subtle.ConstantTimeCompare([]byte(code.StateHash), []byte(hashSurfaceState(state.Value))) != 1 {
+		s.auditSurfaceEvent(r, target, Identity{}, "surface.signin.refused", http.StatusNotFound, "invalid_state")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -265,10 +289,13 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 	delete(s.surfaceCodes, codeValue)
 	s.surfaceCodesMu.Unlock()
 	if !exists || stored != code {
+		s.auditSurfaceEvent(r, target, Identity{}, "surface.signin.refused", http.StatusNotFound, "used_code")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if !s.surfaceUserAllowed(r.Context(), target.Spec, Identity{Subject: code.Subject, Role: code.Role}) {
+	id := Identity{Subject: code.Subject, Role: code.Role}
+	if !s.surfaceUserAllowed(r.Context(), target.Spec, id) {
+		s.auditSurfaceEvent(r, target, id, "surface.signin.refused", http.StatusNotFound, "access_denied")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -280,6 +307,7 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: surfaceSessionCookie, Value: value, Path: "/", MaxAge: int(surfaceSessionTTL.Seconds()), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	http.SetCookie(w, &http.Cookie{Name: surfaceStateCookie, Value: "", Path: "/", MaxAge: -1, Expires: time.Unix(0, 0), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	s.auditSurfaceEvent(r, target, id, "surface.signin.completed", http.StatusFound, "")
 	w.Header().Set("Location", code.Path)
 	w.WriteHeader(http.StatusFound)
 }
@@ -303,6 +331,7 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 	}
 	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1)}
 	tracked.onHijack = func() {
+		s.auditSurfaceEvent(r, target, id, "surface.connection.open", http.StatusSwitchingProtocols, "")
 		s.proxyAccessMonitorWG.Add(1)
 		go func() {
 			defer s.proxyAccessMonitorWG.Done()
