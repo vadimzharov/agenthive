@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log"
 	"reflect"
+	"regexp"
 	"strings"
 	"time"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -262,6 +264,7 @@ func routeAnnotations(entries []instances.RouteMetadataEntry) map[string]string 
 }
 
 var httpRouteGVR = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}
+var certificateGVR = schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}
 
 func (s *Server) ensureSurfaceIngress(ctx context.Context, name, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) error {
 	obj := buildSurfaceIngress(name, s.definitionNS, host, settings, labels, annotations, owner)
@@ -500,11 +503,6 @@ func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desi
 			if err := kube.NetworkingV1().Ingresses(s.definitionNS).Delete(ctx, ing.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 				errs = append(errs, fmt.Errorf("deleting surface Ingress %q: %w", ing.Name, err))
 			}
-			for _, tls := range ing.Spec.TLS {
-				if err := kube.CoreV1().Secrets(s.definitionNS).Delete(ctx, tls.SecretName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-					errs = append(errs, fmt.Errorf("deleting surface Ingress certificate Secret %q: %w", tls.SecretName, err))
-				}
-			}
 		}
 	}
 	resource, clientErr := s.dynamicRoutes()
@@ -516,7 +514,8 @@ func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desi
 		return errors.Join(errs...)
 	}
 	if err != nil {
-		return errors.Join(append(errs, fmt.Errorf("listing surface HTTPRoutes: %w", err))...)
+		errs = append(errs, fmt.Errorf("listing surface HTTPRoutes: %w", err))
+		return errors.Join(append(errs, s.pruneOrphanedSurfaceTLSSecrets(ctx))...)
 	}
 	for _, route := range routes.Items {
 		if _, ok := desired[route.GetName()]; ok {
@@ -536,7 +535,53 @@ func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desi
 			errs = append(errs, fmt.Errorf("deleting surface HTTPRoute %q: %w", route.GetName(), err))
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, s.pruneOrphanedSurfaceTLSSecrets(ctx))...)
+}
+
+func (s *Server) pruneOrphanedSurfaceTLSSecrets(ctx context.Context) error {
+	kube := s.provisioner.KubernetesClient()
+	secrets, err := kube.CoreV1().Secrets(s.definitionNS).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("listing surface TLS Secrets: %w", err)
+	}
+	dyn, err := s.provisioner.DynamicClient()
+	if err != nil {
+		return fmt.Errorf("getting Certificate client: %w", err)
+	}
+	certificates, certErr := dyn.Resource(certificateGVR).Namespace(s.definitionNS).List(ctx, metav1.ListOptions{})
+	for _, secret := range secrets.Items {
+		if secret.Type != corev1.SecretTypeTLS || !surfaceTLSSecretName.MatchString(secret.Name) {
+			continue
+		}
+		ingressName := strings.TrimSuffix(secret.Name, "-tls")
+		if _, err := kube.NetworkingV1().Ingresses(s.definitionNS).Get(ctx, ingressName, metav1.GetOptions{}); err == nil {
+			continue
+		} else if !apierrors.IsNotFound(err) {
+			return fmt.Errorf("checking surface Ingress %q for TLS Secret: %w", ingressName, err)
+		}
+		if certErr != nil {
+			return fmt.Errorf("listing cert-manager Certificates before deleting surface TLS Secret %q: %w", secret.Name, certErr)
+		}
+		if certificatesReferenceSecret(certificates.Items, secret.Name) {
+			continue
+		}
+		if err := kube.CoreV1().Secrets(s.definitionNS).Delete(ctx, secret.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("deleting orphaned surface TLS Secret %q: %w", secret.Name, err)
+		}
+	}
+	return nil
+}
+
+var surfaceTLSSecretName = regexp.MustCompile(`^surface-[a-z0-9]+-(terminal|browser)-tls$`)
+
+func certificatesReferenceSecret(items []unstructured.Unstructured, secretName string) bool {
+	for _, certificate := range items {
+		name, _, _ := unstructured.NestedString(certificate.Object, "spec", "secretName")
+		if name == secretName {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) pruneSurfaceRoutesForApply(ctx context.Context, spec instances.StoredSpec, keep, ready map[string]bool, routeType instances.RouteType) error {
@@ -591,7 +636,7 @@ func (s *Server) pruneSurfaceRoutesForApply(ctx context.Context, spec instances.
 
 func (s *Server) deleteSurfaceIngress(ctx context.Context, name string) error {
 	resource := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS)
-	ingress, err := resource.Get(ctx, name, metav1.GetOptions{})
+	_, err := resource.Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
@@ -600,11 +645,6 @@ func (s *Server) deleteSurfaceIngress(ctx context.Context, name string) error {
 	}
 	if err := resource.Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("deleting surface Ingress %q: %w", name, err)
-	}
-	for _, tls := range ingress.Spec.TLS {
-		if err := s.provisioner.KubernetesClient().CoreV1().Secrets(s.definitionNS).Delete(ctx, tls.SecretName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("deleting surface Ingress certificate Secret %q: %w", tls.SecretName, err)
-		}
 	}
 	return nil
 }

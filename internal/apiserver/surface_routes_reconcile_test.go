@@ -167,6 +167,40 @@ func TestSurfaceRouteApplyHookIsScopedToAgent(t *testing.T) {
 	}
 }
 
+func TestOrphanedSurfaceTLSSecretSweepIsExactAndKeepsCertificateSecrets(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	certGVR := schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{certGVR: "CertificateList"},
+		&unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "managed-cert", "namespace": apiKeyE2ENamespace}, "spec": map[string]interface{}{"secretName": "surface-agenttwo-browser-tls"}}},
+	)
+	settings := instances.NewAgentSettingsStore(k8s, apiKeyE2ENamespace)
+	store := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
+	provisioner := instances.NewProvisioner(k8s, dyn, nil, nil, store, nil, settings, nil, instances.DefaultConfig(), nil)
+	server, err := New(provisioner, nil, settings, imagebuilds.NewStore(k8s, apiKeyE2ENamespace), nil, "/dev/null", []byte("surface-route-reconcile-test-key-long"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.definitionNS = apiKeyE2ENamespace
+	for _, secret := range []struct {
+		name   string
+		typeOf corev1.SecretType
+	}{{"surface-agentone-terminal-tls", corev1.SecretTypeTLS}, {"surface-agentone-terminal-tls-extra", corev1.SecretTypeTLS}, {"surface-agenttwo-browser-tls", corev1.SecretTypeTLS}, {"surface-agentthree-terminal-tls", corev1.SecretTypeOpaque}} {
+		if _, err := k8s.CoreV1().Secrets(apiKeyE2ENamespace).Create(context.Background(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: secret.name}, Type: secret.typeOf}, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := server.pruneOrphanedSurfaceTLSSecrets(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"surface-agentone-terminal-tls", "surface-agentone-terminal-tls-extra", "surface-agenttwo-browser-tls", "surface-agentthree-terminal-tls"} {
+		_, err := k8s.CoreV1().Secrets(apiKeyE2ENamespace).Get(context.Background(), name, metav1.GetOptions{})
+		shouldRemain := name != "surface-agentone-terminal-tls"
+		if shouldRemain != (err == nil) {
+			t.Errorf("secret %q presence=%v, want presence=%v (err=%v)", name, err == nil, shouldRemain, err)
+		}
+	}
+}
+
 func TestSurfaceRouteReconciliationContinuesAfterOwnerLookupError(t *testing.T) {
 	k8s := fake.NewSimpleClientset()
 	instanceGVR := schema.GroupVersionResource{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}
