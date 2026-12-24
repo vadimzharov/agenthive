@@ -318,17 +318,27 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             <ArrowLeft className="h-3.5 w-3.5" /> Agents
           </Button>
           <div className="min-w-[6rem] max-w-56 shrink-0 truncate">
-            <span className="font-medium text-sm" title={name}>{name}</span>
+            <span className="font-medium text-sm" title={instance.spec.namespace ? `${name} · Kubernetes namespace: ${instance.spec.namespace}` : name}>{name}</span>
             {instance.spec.template && <span className="block truncate text-[11px] text-muted-foreground">from template {instance.spec.template}</span>}
             {instance.spec.webhookId && <span className="block truncate text-[11px] text-accent">Started by webhook</span>}
           </div>
           <ModeIcon instance={instance} />
-          {isEphemeralTask && <HeaderPill className="border-sky-500/40 bg-sky-500/10 text-sky-300" title="Temporary workspace (an emptyDir, deleted with the task pod)">temporary · {instance.spec.storageWorkspaceSize || "10Gi"}</HeaderPill>}
-          {instance.spec.namespace && (
-            <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
-              {instance.spec.namespace}
-            </span>
+          {showOwnerBanner && (
+            <HeaderPill tabIndex={0} className="border-amber-500/40 bg-amber-500/10 text-amber-300" title={effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`}>
+              <ShieldAlert className="h-3 w-3" /> Owner
+            </HeaderPill>
           )}
+          {instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged" && (
+            <HeaderPill tabIndex={0} className="border-red-500/40 bg-red-500/10 text-red-300" title="buildkitd runs privileged: anyone controlling this agent's builds can gain root on the node">
+              <TriangleAlert className="h-3 w-3" /> Privileged BuildKit
+            </HeaderPill>
+          )}
+          {instance.activeTask?.status === "Running" && (
+            <HeaderPill tabIndex={0} className="border-amber-500/40 bg-amber-500/10 text-amber-300" title={`Task running: ${instance.activeTask.preview || "untitled"} — typing in TTY can interfere with the task`}>
+              <TriangleAlert className="h-3 w-3" /> Task running
+            </HeaderPill>
+          )}
+          {isEphemeralTask && <HeaderPill className="border-sky-500/40 bg-sky-500/10 text-sky-300" title="Temporary workspace (an emptyDir, deleted with the task pod)">temporary · {instance.spec.storageWorkspaceSize || "10Gi"}</HeaderPill>}
           <PhaseBadge phase={restoreOnHold ? "OnHold" : instance.phase} title={[instance.message, conditionStates.restoreOnHold?.message || conditionStates.restoreOnHold?.reason, conditionStates.settingsOutOfDate?.message || conditionStates.settingsOutOfDate?.reason, stepSummary(instance)].filter(Boolean).join("\n")} />
           {isTask && instance.taskStatus && instance.taskStatus !== "Running" && currentTaskHandoff(instance) && <HandoffBadge handoff={currentTaskHandoff(instance)} />}
           {conditionStates.settingsOutOfDate && <HeaderPill className="border-amber-500/40 bg-amber-500/10 text-amber-300" title={conditionStates.settingsOutOfDate.message || conditionStates.settingsOutOfDate.reason}>Settings may be out of date</HeaderPill>}
@@ -424,36 +434,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <TagChips instance={instance} onTagClick={onTagClick} />
         </div>
       )}
-       {showOwnerBanner && (
-        <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            {effectiveOwner(instance.spec.owner) === "none:" ? (
-              <>You're viewing an <strong className="font-semibold">unowned</strong> agent</>
-            ) : (
-              <>You're viewing <strong className="font-semibold">{ownerDisplay}</strong>'s agent</>
-            )}
-          </span>
-        </div>
-      )}
       <AgentSandboxPermissionSummary capabilities={instance.spec.capabilities} />
-      {instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged" && (
-        <div className="flex items-center gap-2 bg-red-500/10 px-6 py-1.5 text-xs text-red-300 shrink-0 border-b border-border">
-          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            buildkitd runs privileged: anyone controlling this agent&apos;s builds can gain root on the node
-          </span>
-        </div>
-      )}
-      {/* Task running banner (issue #406) */}
-      {instance.activeTask?.status === "Running" && (
-        <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-300 shrink-0 border-b border-border">
-          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            Task running: <span className="font-medium">{instance.activeTask.preview || "untitled"}</span> — typing in TTY can interfere with the task
-          </span>
-        </div>
-      )}
+
 
       {(activeTab === "shell" || activeTab === "terminal") && uploadState && (
         <div className={cn("flex shrink-0 items-center gap-3 border-b border-border px-6 py-2 text-xs", uploadState.status === "error" ? "bg-red-500/10 text-red-300" : "bg-emerald-500/10 text-emerald-300")}>
@@ -483,7 +465,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
+          <>
+          {instance.spec.namespace && <p className="shrink-0 border-b border-border px-6 py-2 font-mono text-xs text-muted-foreground">Kubernetes namespace: {instance.spec.namespace}</p>}
           <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null} showBackupProgress={backingUp} />
+          </>
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
         {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} />}
