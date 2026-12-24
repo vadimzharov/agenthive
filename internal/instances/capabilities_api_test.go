@@ -1,10 +1,13 @@
 package instances
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
+
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestCreateCapabilityMapTranslation(t *testing.T) {
@@ -87,11 +90,35 @@ func TestSurfaceAuthRequiresAuthModeButStoredValueAllowsUnrelatedUpdate(t *testi
 	protected := json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`)
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"terminal": protected}}
 	p := &Provisioner{cfg: ProvisionerConfig{AuthMode: "none"}}
-	if err := p.validateSurfaceAuthAvailability(spec, nil); err == nil || !strings.Contains(err.Error(), "requires an authentication mode") {
+	if err := p.validateSurfaceAuthAvailability(context.Background(), spec, nil); err == nil || !strings.Contains(err.Error(), "requires an authentication mode") {
 		t.Fatalf("new protected URL validation error = %v", err)
 	}
-	if err := p.validateSurfaceAuthAvailability(spec, &spec); err != nil {
+	if err := p.validateSurfaceAuthAvailability(context.Background(), spec, &spec); err != nil {
 		t.Fatalf("existing protected URL blocked an unrelated edit: %v", err)
+	}
+}
+
+func TestSurfaceAuthRejectsUnavailableAndClaimedHosts(t *testing.T) {
+	protected := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{
+		"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`),
+	}}
+	missingURL := &Provisioner{cfg: ProvisionerConfig{AuthMode: "local"}}
+	if err := missingURL.validateSurfaceAuthAvailability(context.Background(), protected, nil); err == nil || !strings.Contains(err.Error(), "public URL is not configured") {
+		t.Fatalf("missing public URL error = %v", err)
+	}
+	reserved := &Provisioner{cfg: ProvisionerConfig{AuthMode: "local", SurfacePublicHost: "tty.example"}}
+	if err := reserved.validateSurfaceAuthAvailability(context.Background(), protected, nil); err == nil || !strings.Contains(err.Error(), "reserved for AgentHive") {
+		t.Fatalf("reserved host error = %v", err)
+	}
+	client := fake.NewSimpleClientset()
+	store := NewStore(client, newFakeDynamic(), storeTestNS)
+	other := StoredSpec{Name: "other", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, Mode: "persistent", IngressHost: "tty.example"}
+	if err := store.Reserve(context.Background(), other, "req"); err != nil {
+		t.Fatal(err)
+	}
+	conflict := &Provisioner{cfg: ProvisionerConfig{AuthMode: "local", SurfacePublicHost: "hive.example"}, store: store}
+	if err := conflict.validateSurfaceAuthAvailability(context.Background(), protected, nil); err == nil || !strings.Contains(err.Error(), "already used by another agent") {
+		t.Fatalf("claimed host error = %v", err)
 	}
 }
 

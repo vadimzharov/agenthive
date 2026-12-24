@@ -3300,7 +3300,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return err
 	}
-	if err := p.validateSurfaceAuthAvailability(spec, nil); err != nil {
+	if err := p.validateSurfaceAuthAvailability(ctx, spec, nil); err != nil {
 		return err
 	}
 	return p.validateCapabilityRequirements(ctx, &spec, extensions, req.TemplateOpenEnvKeys...)
@@ -3351,29 +3351,59 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
 		return err
 	}
-	if err := p.validateSurfaceAuthAvailability(proposed, existing); err != nil {
+	if err := p.validateSurfaceAuthAvailability(ctx, proposed, existing); err != nil {
 		return err
 	}
 	return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, extensions)
 }
 
-func (p *Provisioner) validateSurfaceAuthAvailability(next StoredSpec, previous *StoredSpec) error {
-	if p.cfg.AuthMode != "none" {
-		return nil
-	}
-	var old map[string]bool
+func (p *Provisioner) SetSurfacePublicHosts(public, webhook string) {
+	p.cfg.SurfacePublicHost = public
+	p.cfg.WebhookPublicHost = webhook
+}
+
+func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next StoredSpec, previous *StoredSpec) error {
+	var old map[string]SurfaceAuthPart
 	if previous != nil {
-		old = map[string]bool{}
+		old = map[string]SurfaceAuthPart{}
 		for _, part := range AgentHiveProtectedSurfaces(*previous) {
-			old[part.Capability+"."+part.Key] = true
+			old[part.Capability+"."+part.Key] = part
 		}
 	}
 	for _, part := range AgentHiveProtectedSurfaces(next) {
-		key := part.Capability + "." + part.Key
-		if old[key] {
+		oldPart, existed := old[part.Capability+"."+part.Key]
+		if existed && oldPart.External == part.External && oldPart.Host == part.Host {
 			continue
 		}
-		return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in requires an authentication mode other than none", part.Capability, part.Key)
+		if !part.External || part.Host == "" {
+			continue
+		}
+		if p.cfg.AuthMode == "none" {
+			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in requires an authentication mode other than none", part.Capability, part.Key)
+		}
+		if p.cfg.SurfacePublicHost == "" {
+			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive's public URL is not configured", part.Capability, part.Key)
+		}
+		if strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.SurfacePublicHost, ".")) || strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.WebhookPublicHost, ".")) {
+			return fmt.Errorf("capabilities.%s.%s.auth: the host is reserved for AgentHive", part.Capability, part.Key)
+		}
+		if p.store == nil {
+			continue
+		}
+		specs, err := p.store.List(ctx)
+		if err != nil {
+			return fmt.Errorf("checking protected URL host conflicts: %w", err)
+		}
+		for _, other := range specs {
+			if previous != nil && other.ID == previous.ID {
+				continue
+			}
+			for _, host := range ExposedHostNames(other) {
+				if strings.EqualFold(strings.TrimSuffix(host, "."), strings.TrimSuffix(part.Host, ".")) {
+					return fmt.Errorf("capabilities.%s.%s.auth: host %q is already used by another agent", part.Capability, part.Key, part.Host)
+				}
+			}
+		}
 	}
 	return nil
 }

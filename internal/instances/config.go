@@ -64,7 +64,9 @@ type ProvisionerConfig struct {
 
 	// Network policy settings for instance namespace isolation (issue #229).
 	// AuthMode is the current auth mode (none/local/proxy).
-	AuthMode string
+	AuthMode          string
+	SurfacePublicHost string
+	WebhookPublicHost string
 	// NetworkPolicyMode is an optional explicit initial mode (open, restricted,
 	// restricted-cilium); persisted settings take precedence after startup.
 	NetworkPolicyMode string
