@@ -72,8 +72,7 @@ spec:
           - /bin/sh
           - -c
           - >-
-            version=$(opencode --version 2>/dev/null || true);
-            case "$version" in
+            case "$(opencode --version 2>/dev/null || true)" in
               1.*|v1.*|opencode\ 1.*|opencode\ v1.*) opencode attach http://127.0.0.1:4096 ;;
               *) opencode --server http://127.0.0.1:4096 ;;
             esac
