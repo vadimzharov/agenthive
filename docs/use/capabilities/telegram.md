@@ -100,7 +100,8 @@ In the create or edit dialog, do both:
    from step 4.
 
 If you forget the credential, the Telegram row turns red and names the missing
-keys, and you can't create or save the agent.
+keys, and you can't create or save the agent. Its **How to set this up** link
+opens this guide at the bot setup steps.
 
 ![Capabilities step with Telegram added and the two missing credential keys named on its row](../../images/telegram-capability.png)
 

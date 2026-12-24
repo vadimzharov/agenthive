@@ -41,6 +41,18 @@ if python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/m
 fi
 echo "UI link check correctly rejects broken fragment"
 
+# The capability setup URLs are also returned by the server from Go source.
+# Keep a negative check for the Telegram fragment there, since a missing
+# anchor would otherwise render as a plausible but unhelpful setup link.
+mkdir -p "$_neg_tmp/internal/instances"
+sed 's/#set-up-a-telegram-bot/#no-such-section/' \
+  "$root/internal/instances/extension_catalog.go" > "$_neg_tmp/internal/instances/extension_catalog.go"
+if python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml" --check-ui-links --repo-root "$_neg_tmp"; then
+  echo "server capability link check should have failed on broken Telegram fragment" >&2
+  exit 1
+fi
+echo "server capability link check correctly rejects broken Telegram fragment"
+
 # Run negative tests against the same build.
 python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml" --negative
 
