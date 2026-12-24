@@ -2,7 +2,6 @@ package apiserver
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"strings"
 	"time"
@@ -52,37 +51,22 @@ func (s *Server) refreshSurfaceHostCache(ctx context.Context) error {
 	}
 	cache := map[string]surfaceHostCacheEntry{}
 	for _, spec := range specs {
-		for capID, raw := range spec.Capabilities {
-			var settings map[string]json.RawMessage
-			if json.Unmarshal(raw, &settings) != nil {
+		for _, part := range instances.AgentHiveProtectedSurfaces(spec) {
+			partName := ""
+			if part.Capability == "terminal" && part.Key == "tty" {
+				partName = string(surfaceproxy.Terminal)
+			}
+			if part.Capability == "browser" && part.Key == "web" {
+				partName = string(surfaceproxy.Browser)
+			}
+			host := normalizeSurfaceHost(part.Host)
+			if partName == "" || !part.External || host == "" {
 				continue
 			}
-			for key, rawPart := range settings {
-				var part map[string]json.RawMessage
-				if json.Unmarshal(rawPart, &part) != nil {
-					continue
-				}
-				var enabled bool
-				var configuredHost, auth string
-				_ = json.Unmarshal(part["external"], &enabled)
-				_ = json.Unmarshal(part["host"], &configuredHost)
-				_ = json.Unmarshal(part["auth"], &auth)
-				partName := ""
-				if capID == "terminal" && key == "tty" {
-					partName = string(surfaceproxy.Terminal)
-				}
-				if capID == "browser" && key == "web" {
-					partName = string(surfaceproxy.Browser)
-				}
-				host := normalizeSurfaceHost(configuredHost)
-				if partName == "" || !enabled || auth != "agenthive" || host == "" {
-					continue
-				}
-				entry := cache[host]
-				entry.Claims++
-				entry.Target = surfaceHostTarget{Spec: spec, Part: surfaceproxy.Part(partName), Host: host}
-				cache[host] = entry
-			}
+			entry := cache[host]
+			entry.Claims++
+			entry.Target = surfaceHostTarget{Spec: spec, Part: surfaceproxy.Part(partName), Host: host}
+			cache[host] = entry
 		}
 	}
 	s.surfaceHostCache = cache

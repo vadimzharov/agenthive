@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestSurfaceUsesAgentHiveAuth(t *testing.T) {
+func TestAgentHiveProtectedSurfaces(t *testing.T) {
 	for _, tc := range []struct {
 		name, raw string
 		want      bool
@@ -17,10 +17,18 @@ func TestSurfaceUsesAgentHiveAuth(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := StoredSpec{Capabilities: map[string]json.RawMessage{"terminal": json.RawMessage(tc.raw)}}
-			if got := surfaceUsesAgentHiveAuth(spec, "terminal", "tty"); got != tc.want {
-				t.Fatalf("got %v, want %v", got, tc.want)
+			got := hasAgentHiveProtectedSurface(spec, "terminal", "tty")
+			if got != tc.want {
+				t.Fatalf("protected = %v, want %v", got, tc.want)
 			}
 		})
+	}
+	brokenSibling := StoredSpec{Capabilities: map[string]json.RawMessage{
+		"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"},"malformed-sibling":"not-an-object"}`),
+	}}
+	parts := AgentHiveProtectedSurfaces(brokenSibling)
+	if len(parts) != 1 || parts[0].Capability != "terminal" || parts[0].Key != "tty" || !parts[0].External || parts[0].Host != "tty.example" {
+		t.Fatalf("protected parts with malformed sibling = %#v", parts)
 	}
 }
 

@@ -2,7 +2,6 @@ package apiserver
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"reflect"
@@ -53,36 +52,26 @@ func (s *Server) reconcileSurfaceRoutes(ctx context.Context) error {
 			return err
 		}
 		for _, spec := range specs {
-			for capID, raw := range spec.Capabilities {
-				var parts map[string]json.RawMessage
-				if json.Unmarshal(raw, &parts) != nil {
+			for _, part := range instances.AgentHiveProtectedSurfaces(spec) {
+				if !part.External || part.Host == "" {
 					continue
 				}
-				for key, rawPart := range parts {
-					var config struct {
-						External   bool `json:"external"`
-						Host, Auth string
-					}
-					if json.Unmarshal(rawPart, &config) != nil || !config.External || config.Auth != "agenthive" {
-						continue
-					}
-					partName := ""
-					if capID == "terminal" && key == "tty" {
-						partName = "terminal"
-					}
-					if capID == "browser" && key == "web" {
-						partName = "browser"
-					}
-					if partName == "" || config.Host == "" {
-						continue
-					}
-					target, ok, err := s.surfaceTargetForHost(ctx, config.Host)
-					if err != nil {
-						return err
-					}
-					if ok && target.Spec.ID == spec.ID && string(target.Part) == partName {
-						desired[surfaceRouteName(spec.ID, partName)] = desiredSurfaceRoute{spec: spec, part: target}
-					}
+				partName := ""
+				if part.Capability == "terminal" && part.Key == "tty" {
+					partName = "terminal"
+				}
+				if part.Capability == "browser" && part.Key == "web" {
+					partName = "browser"
+				}
+				if partName == "" {
+					continue
+				}
+				target, ok, err := s.surfaceTargetForHost(ctx, part.Host)
+				if err != nil {
+					return err
+				}
+				if ok && target.Spec.ID == spec.ID && string(target.Part) == partName {
+					desired[surfaceRouteName(spec.ID, partName)] = desiredSurfaceRoute{spec: spec, part: target}
 				}
 			}
 		}
