@@ -15,3 +15,12 @@ export function toolboxMoveTargetState(images, sourceReference, preferredTarget 
 export function agentCountLabel(count) {
   return `${count} agent${count === 1 ? "" : "s"}`;
 }
+
+export function toolboxMoveResultText(result, agent) {
+  if (result.skipped) return `Skipped (${result.reason})`;
+  if (result.updated && result.error) return `Moved, but the restart failed: ${result.error}`;
+  if (!result.updated) return result.error || "Move failed";
+  if (result.restarted) return "Moved and restarted";
+  if (agent?.spec?.stopped) return "Moved; gets the image at its next start";
+  return "Moved; restart pending";
+}

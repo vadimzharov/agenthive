@@ -3,7 +3,7 @@ import { api } from "../../lib/api";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
-import { toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
+import { toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceReference, prompt, onClose, onMoved }) {
   const [selected, setSelected] = useState(() => new Set(agents.filter((agent) => agent.spec.mode !== "task" && !agent.spec.provisioning && !agent.spec.deleting).map((agent) => agent.spec.id)));
@@ -65,7 +65,7 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
             </label>;
           })}
         </div> : <div className="space-y-2 text-sm">
-          {results.map((result, index) => <p key={`${result.id}-${index}`} className={result.error ? "text-destructive" : "text-muted-foreground"}>{result.name || result.id}: {result.error || (result.skipped ? `Skipped (${result.reason})` : result.restarted ? "Moved and restarted" : "Moved; restart pending")}</p>)}
+          {results.map((result, index) => <p key={`${result.id}-${index}`} className={result.error && !result.updated ? "text-destructive" : "text-muted-foreground"}>{result.name || result.id}: {toolboxMoveResultText(result, byID.get(result.id))}</p>)}
         </div>}
         {current && <p role="status" className="text-sm text-muted-foreground">Moving {current}…</p>}
         {results.length === 0 && <>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agentCountLabel, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
+import { agentCountLabel, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 test("move summary counts updated, skipped and failed agents", () => {
   assert.equal(toolboxMoveSummary([
@@ -32,4 +32,9 @@ test("agent count labels use singular and plural correctly", () => {
   assert.equal(agentCountLabel(0), "0 agents");
   assert.equal(agentCountLabel(1), "1 agent");
   assert.equal(agentCountLabel(2), "2 agents");
+});
+
+test("move result explains stopped agents and restart failures", () => {
+  assert.equal(toolboxMoveResultText({ updated: true }, { spec: { stopped: true } }), "Moved; gets the image at its next start");
+  assert.equal(toolboxMoveResultText({ updated: true, error: "pod unavailable" }), "Moved, but the restart failed: pod unavailable");
 });
