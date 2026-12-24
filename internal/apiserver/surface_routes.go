@@ -250,7 +250,9 @@ func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desi
 			return err
 		}
 		for _, tls := range ing.Spec.TLS {
-			_ = kube.CoreV1().Secrets(s.definitionNS).Delete(ctx, tls.SecretName, metav1.DeleteOptions{})
+			if err := kube.CoreV1().Secrets(s.definitionNS).Delete(ctx, tls.SecretName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				return fmt.Errorf("deleting surface Ingress certificate Secret %q: %w", tls.SecretName, err)
+			}
 		}
 	}
 	routes, err := s.dynamicRoutes().List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})

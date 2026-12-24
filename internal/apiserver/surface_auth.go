@@ -317,23 +317,7 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		req.Host = base.Host
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		resp.Header.Del("Access-Control-Allow-Origin")
-		policy := resp.Header.Values("Content-Security-Policy")
-		resp.Header.Del("Content-Security-Policy")
-		for _, value := range policy {
-			resp.Header.Add("Content-Security-Policy", value+"; frame-ancestors 'none'")
-		}
-		if len(policy) == 0 {
-			resp.Header.Set("Content-Security-Policy", "frame-ancestors 'none'")
-		}
-		cookies := resp.Header.Values("Set-Cookie")
-		resp.Header.Del("Set-Cookie")
-		for _, value := range cookies {
-			if !strings.HasPrefix(strings.TrimSpace(value), "__Host-agenthive-") {
-				resp.Header.Add("Set-Cookie", value)
-			}
-		}
-		return nil
+		return modifySurfaceProxyResponse(resp)
 	}
 	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1)}
 	tracked.onHijack = func() {
@@ -353,6 +337,26 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		}()
 	}
 	proxy.ServeHTTP(tracked, r)
+}
+
+func modifySurfaceProxyResponse(resp *http.Response) error {
+	resp.Header.Del("Access-Control-Allow-Origin")
+	policies := resp.Header.Values("Content-Security-Policy")
+	resp.Header.Del("Content-Security-Policy")
+	for _, policy := range policies {
+		resp.Header.Add("Content-Security-Policy", policy+"; frame-ancestors 'none'")
+	}
+	if len(policies) == 0 {
+		resp.Header.Set("Content-Security-Policy", "frame-ancestors 'none'")
+	}
+	cookies := resp.Header.Values("Set-Cookie")
+	resp.Header.Del("Set-Cookie")
+	for _, cookie := range cookies {
+		if !strings.HasPrefix(strings.TrimSpace(cookie), "__Host-agenthive-") {
+			resp.Header.Add("Set-Cookie", cookie)
+		}
+	}
+	return nil
 }
 
 func monitorSurfaceConnection(ctx context.Context, upgraded <-chan net.Conn, check func(context.Context) (bool, error)) {

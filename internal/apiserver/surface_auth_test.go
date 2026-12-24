@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -73,6 +74,41 @@ func TestValidSurfacePath(t *testing.T) {
 		if validSurfacePath(path) {
 			t.Errorf("unsafe path accepted: %q", path)
 		}
+	}
+}
+
+func TestSetSurfacePublicURLRequiresHTTPSOrigin(t *testing.T) {
+	server := &Server{}
+	server.SetSurfacePublicURL("http://hive.example.com/path")
+	if server.publicURL != "" || server.publicURLHost != "" {
+		t.Fatal("HTTP public URL was accepted")
+	}
+	server.SetSurfacePublicURL("https://hive.example.com/path")
+	if server.publicURL != "https://hive.example.com" || server.publicURLHost != "hive.example.com" {
+		t.Fatalf("public URL = %q, host = %q", server.publicURL, server.publicURLHost)
+	}
+}
+
+func TestSurfaceProxyResponseHeadersAreFiltered(t *testing.T) {
+	response := &http.Response{Header: http.Header{}}
+	response.Header.Add("Content-Security-Policy", "default-src 'self'")
+	response.Header.Add("Content-Security-Policy", "script-src 'none'")
+	response.Header.Set("Access-Control-Allow-Origin", "*")
+	response.Header.Add("Set-Cookie", "agent-session=opaque; Path=/")
+	response.Header.Add("Set-Cookie", "__Host-agenthive-session=blocked; Path=/")
+	if err := modifySurfaceProxyResponse(response); err != nil {
+		t.Fatal(err)
+	}
+	policies := response.Header.Values("Content-Security-Policy")
+	if len(policies) != 2 || policies[0] != "default-src 'self'; frame-ancestors 'none'" || policies[1] != "script-src 'none'; frame-ancestors 'none'" {
+		t.Fatalf("CSP policies = %#v", policies)
+	}
+	if response.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("CORS origin was forwarded")
+	}
+	cookies := response.Header.Values("Set-Cookie")
+	if len(cookies) != 1 || cookies[0] != "agent-session=opaque; Path=/" {
+		t.Fatalf("cookies = %#v", cookies)
 	}
 }
 
