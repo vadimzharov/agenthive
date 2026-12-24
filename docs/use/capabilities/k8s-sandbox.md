@@ -80,9 +80,11 @@ resource, such as a Gateway API route or a custom resource, an admin can create 
 [**Settings → Sandbox permissions**](../../admin/settings.md#sandbox-permissions).
 
 When you create or edit the agent, select the sets it needs under **Sandbox
-permission sets**, below the capability list. Each set shows
-its rules. They add to the default permissions, apply only in the sandbox, and take
-effect without a restart.
+permission sets**, below the capability list. Each set shows its API groups,
+resources, verbs and resource names in a table; the core API group appears as
+`core`, and unrestricted resource names appear as `any`. The **Review** step
+lists the selected sets. They add to the default permissions, apply only in the
+sandbox, and take effect without a restart.
 
 ## See also
 

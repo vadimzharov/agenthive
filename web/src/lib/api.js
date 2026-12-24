@@ -5,8 +5,17 @@
 // Auth state, updated by login/logout handlers and checked by request().
 let _authState = { loggedIn: null }; // null = unknown
 
+// The server refuses a mutating request with a body unless it's labelled as
+// JSON, so label JSON string bodies that don't set their own Content-Type.
+export function withJSONContentType(options) {
+  if (typeof options?.body !== "string") return options;
+  const headers = new Headers(options.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  return { ...options, headers };
+}
+
 async function requestResponse(url, options) {
-  const res = await fetch(url, options);
+  const res = await fetch(url, withJSONContentType(options));
   if (!res.ok && res.status !== 204) {
     if (res.status === 401) {
       _authState.loggedIn = false;

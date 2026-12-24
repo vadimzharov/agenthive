@@ -132,6 +132,11 @@ chat and edit files.
 | Work next to you in an editor | [code-server IDE](capabilities/code-server.md) |
 | Start and manage other agents | [AgentHive access](capabilities/agenthive-access.md) |
 
+When **Kubernetes sandbox** is added, the **Sandbox permission sets** picker
+appears below the capability list. Select any sets your admin has created; each
+shows its rules in a table. They grant additional access inside this agent's
+sandbox. The **Review** step lists the selected sets.
+
 On a persistent agent you can add and remove capabilities later. See
 [all capabilities](capabilities/index.md).
 
@@ -181,7 +186,9 @@ the egress presets this agent needs, such as your git host. Presets marked
 
 ![Review step with one row for each area](../images/new-instance-review.png)
 
-Check the summary, use **Edit →** to go back to a step, and click **Create**.
+Check the summary, including **Sandbox permissions**, use **Edit →** to go back
+to a step, and click **Create**. When editing an agent, changes to the selected
+sets also appear in the pending changes list.
 
 ## After you click Create {#after-creating}
 
