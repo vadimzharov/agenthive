@@ -450,8 +450,10 @@ func TestAPIKeyEndToEndProxyServer(t *testing.T) {
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/settings/api-key-expiry", "", fullHeaders, http.StatusOK)
 
 	server = buildProxy(nil)
-	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/settings/api-key-expiry", "", fullHeaders, http.StatusForbidden)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/settings/api-key-expiry", "", fullHeaders, http.StatusOK)
+	apiKeyE2EAssertStatus(t, server, http.MethodPut, "/api/settings/api-key-expiry", `{"defaultExpiryDays":8,"maxExpiryDays":15}`, withAPIKeyE2EJSON(fullHeaders), http.StatusForbidden)
 	readOnlyHeaders := apiKeyE2EBearer(readOnlyKey.Key)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/settings/api-key-expiry", "", readOnlyHeaders, http.StatusOK)
 	apiKeyE2EAssertStatus(t, server, http.MethodPost, "/api/instances", `{}`, withAPIKeyE2EJSON(readOnlyHeaders), http.StatusForbidden)
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances/test/terminal/", "", readOnlyHeaders, http.StatusForbidden)
 	apiKeyE2EAssertStatus(t, server, http.MethodPost, "/api/auth/keys", `{"name":"nested","scope":"full"}`, withAPIKeyE2EJSON(fullHeaders), http.StatusForbidden)
