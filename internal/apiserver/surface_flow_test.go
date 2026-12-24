@@ -190,6 +190,17 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	if wrongWebSocketRec.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong WebSocket Origin status = %d", wrongWebSocketRec.Code)
 	}
+	wrongProtocolUpgrade := httptest.NewRequest(http.MethodGet, "https://one.example.com/upgrade", nil)
+	wrongProtocolUpgrade.Host = "one.example.com"
+	wrongProtocolUpgrade.AddCookie(surfaceCookie)
+	wrongProtocolUpgrade.Header.Set("Connection", "Upgrade")
+	wrongProtocolUpgrade.Header.Set("Upgrade", "h2c")
+	wrongProtocolUpgrade.Header.Set("Origin", "https://two.example.com")
+	wrongProtocolRec := httptest.NewRecorder()
+	server.SurfaceHandler().ServeHTTP(wrongProtocolRec, wrongProtocolUpgrade)
+	if wrongProtocolRec.Code != http.StatusUnauthorized {
+		t.Fatalf("non-WebSocket upgrade Origin status = %d", wrongProtocolRec.Code)
+	}
 
 	_, stateBob := start("two.example.com")
 	if stateBob == nil {

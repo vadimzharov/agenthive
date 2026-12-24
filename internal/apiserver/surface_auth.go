@@ -206,15 +206,15 @@ func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("Origin") != "https://"+target.Host {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	if isWebSocketUpgrade(r) && r.Header.Get("Origin") != "https://"+target.Host {
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead || isHTTPUpgrade(r)) && r.Header.Get("Origin") != "https://"+target.Host {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 	s.forwardSurface(w, r, target, id)
+}
+
+func isHTTPUpgrade(r *http.Request) bool {
+	return strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade") || r.Header.Get("Upgrade") != ""
 }
 
 func (s *Server) startSurfaceSignIn(w http.ResponseWriter, r *http.Request, target surfaceHostTarget) {
