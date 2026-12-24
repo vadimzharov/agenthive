@@ -1045,6 +1045,32 @@ func TestCheckHostConflictsRealConflictStillReported(t *testing.T) {
 	}
 }
 
+func TestCheckHostConflictsDegradesBothDuplicateAgents(t *testing.T) {
+	ctx := context.Background()
+	k8sClient := fake.NewSimpleClientset()
+	store := NewStore(k8sClient, newFakeDynamicWithHTTPRoutes(), storeTestNS)
+	first := StoredSpec{Name: "same-host-one", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", IngressHost: "shared.example"}
+	second := StoredSpec{Name: "same-host-two", ID: "cdfghjklmnpqr", Namespace: "hive-cdfghjklmnpqr", AgentType: AgentClaude, Mode: "persistent", IngressHost: "shared.example"}
+	if err := store.Reserve(ctx, first, "req-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Reserve(ctx, second, "req-2"); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: k8sClient, store: store}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	for _, spec := range []StoredSpec{first, second} {
+		conflicts := p.updateHostConflictCondition(ctx, spec.ID, &spec)
+		if len(conflicts) == 0 {
+			t.Fatalf("agent %q has no duplicate host conflict", spec.Name)
+		}
+		phase, _ := phaseFor(spec, PhaseRunning, "")
+		if phase != PhaseDegraded {
+			t.Fatalf("agent %q phase = %s, want Degraded", spec.Name, phase)
+		}
+	}
+}
+
 func TestBuildHostIndexHTTPRouteNotFound(t *testing.T) {
 	ctx := context.Background()
 

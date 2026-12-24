@@ -402,6 +402,30 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 
 	idx := p.hostCache.Get(ctx)
 	var conflicts []v1alpha1.HostConflictEntry
+	// AgentInstance specs claim hosts before their rendered routes exist. This
+	// also catches ambiguous surface hosts, for which the route reconciler
+	// intentionally creates no route at all.
+	if peers, err := p.store.List(ctx); err == nil {
+		for _, peer := range peers {
+			if spec.ID != "" && peer.ID == spec.ID {
+				continue
+			}
+			for _, ownHost := range hosts {
+				for _, peerHost := range exposedHosts(peer) {
+					if !strings.EqualFold(ownHost.host, peerHost.host) {
+						continue
+					}
+					conflicts = append(conflicts, v1alpha1.HostConflictEntry{
+						Field: ownHost.field,
+						Host:  ownHost.host,
+						ConflictsWith: v1alpha1.HostConflictResourceRef{
+							Kind: "AgentInstance", Namespace: peer.Namespace, Name: peer.Name, Instance: peer.Name,
+						},
+					})
+				}
+			}
+		}
+	}
 
 	// Check intra-instance duplicates first.
 	seen := make(map[string]string, len(hosts))
