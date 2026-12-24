@@ -1,11 +1,13 @@
 package instances
 
 import (
+	"context"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestComputeAgentImageChange(t *testing.T) {
@@ -38,6 +40,23 @@ func TestComputeAgentImageChange(t *testing.T) {
 	}
 	if got := ComputeAgentImageChange(AgentOpenCode, "task", "a:1.0.0", "a:2.0.0"); got != nil {
 		t.Fatalf("task change = %#v", got)
+	}
+}
+
+func TestAgentImageChangeUsesCallerImageWithoutGuessing(t *testing.T) {
+	p := &Provisioner{k8s: fake.NewSimpleClientset()}
+	inputs := renderInputs{agentDefinitionSettings: map[string]AgentDefinitionSettings{
+		string(AgentOpenCode): {Image: &AgentDefinitionImage{Reference: "ghcr.io/anomalyco/opencode:2.6.7"}},
+	}}
+	latest := StoredSpec{ID: "latest", Name: "latest", Namespace: "hive-latest", AgentType: AgentOpenCode, Mode: "persistent", ImageRepository: "ghcr.io/anomalyco/opencode", ImageTag: "latest"}
+	got := p.toInstanceWithLibraryAndFingerprint(context.Background(), latest, nil, inputs, nil, "chart")
+	if got.AgentImageChange == nil || got.AgentImageChange.Warning == nil || got.AgentImageChange.Warning.Code != "opencode-version-unknown" {
+		t.Fatalf("latest caller image change = %#v, want unknown-version warning", got.AgentImageChange)
+	}
+	unknown := StoredSpec{ID: "unknown", Name: "unknown", Namespace: "hive-unknown", AgentType: AgentOpenCode, Mode: "persistent"}
+	got = p.toInstanceWithLibraryAndFingerprint(context.Background(), unknown, nil, inputs, nil, "chart")
+	if got.AgentImageChange != nil {
+		t.Fatalf("unknown current caller image was guessed: %#v", got.AgentImageChange)
 	}
 }
 

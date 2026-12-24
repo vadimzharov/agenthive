@@ -3709,23 +3709,14 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		if inst.RestartState.currentAgentImage != "" {
 			fromRepo, fromTag, fromDigest = splitDigestImageReference(inst.RestartState.currentAgentImage)
 		}
-		if fromRepo == "" && (inst.UpdateAvailable != nil || inst.RestartState.RestartPending) {
-			fromRepo, fromTag = "ghcr.io/anomalyco/opencode", "1.19.6"
-		}
-		if fromRepo == "ghcr.io/anomalyco/opencode" && fromTag == "latest" {
-			fromTag = "1.19.6"
-		}
-		if imageErr == nil {
+		if imageErr == nil && fromRepo != "" && fromTag != "" {
 			toImage := toRepo + ":" + toTag
 			if toDigest != "" {
 				toImage = toRepo + "@" + toDigest
 			}
-			fromImage := toImage
-			if fromRepo != "" {
-				fromImage = fromRepo + ":" + fromTag
-				if fromDigest != "" {
-					fromImage = fromRepo + "@" + fromDigest
-				}
+			fromImage := fromRepo + ":" + fromTag
+			if fromDigest != "" {
+				fromImage = fromRepo + "@" + fromDigest
 			}
 			inst.AgentImageChange = ComputeAgentImageChange(spec.AgentType, spec.Mode, fromImage, toImage)
 		}
