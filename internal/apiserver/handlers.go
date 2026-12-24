@@ -2213,6 +2213,10 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if req.SurfaceAuthDefault != nil && *req.SurfaceAuthDefault != "agenthive" && *req.SurfaceAuthDefault != "password" {
+		writeError(w, http.StatusBadRequest, errors.New("surface auth default must be agenthive or password"))
+		return
+	}
 	if err := s.agentSettings.SetDomain(r.Context(), req.Domain); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
