@@ -3055,6 +3055,12 @@ paths:
           schema:
             type: boolean
           description: Also restart each instance after a successful apply.
+        - name: skipOpencodeV1ToV2
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: Skip existing OpenCode agents whose update moves them from 1.x to 2.x.
       responses:
         "200":
           description: Per-instance bulk update results.
