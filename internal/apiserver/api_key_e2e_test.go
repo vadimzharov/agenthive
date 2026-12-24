@@ -171,7 +171,21 @@ func TestAPIKeyEndToEndLocalServer(t *testing.T) {
 	apiKeyE2EAssertStatus(t, server, http.MethodPost, "/api/auth/keys", `{"name":"nested","scope":"full"}`, withAPIKeyE2EJSON(fullHeaders), http.StatusForbidden)
 
 	server = buildLocal(nil, "alice")
-	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/settings/api-key-expiry", "", fullHeaders, http.StatusForbidden)
+	if err := server.agentSettings.SetAPIKeyExpirySettings(context.Background(), 7, 14); err != nil {
+		t.Fatalf("configure API key expiry: %v", err)
+	}
+	settingsRec := apiKeyE2ERequest(t, server, http.MethodGet, "/api/settings/api-key-expiry", "", fullHeaders)
+	if settingsRec.Code != http.StatusOK {
+		t.Fatalf("non-admin GET expiry settings: status = %d, body = %s", settingsRec.Code, settingsRec.Body.String())
+	}
+	var expirySettings map[string]int
+	if err := json.Unmarshal(settingsRec.Body.Bytes(), &expirySettings); err != nil {
+		t.Fatalf("decode expiry settings: %v", err)
+	}
+	if expirySettings["defaultExpiryDays"] != 7 || expirySettings["maxExpiryDays"] != 14 {
+		t.Errorf("non-admin expiry settings = %#v, want default 7 and maximum 14", expirySettings)
+	}
+	apiKeyE2EAssertStatus(t, server, http.MethodPut, "/api/settings/api-key-expiry", `{"defaultExpiryDays":8,"maxExpiryDays":15}`, withAPIKeyE2EJSON(fullHeaders), http.StatusForbidden)
 	server = buildLocal([]string{"bob"}, "bob")
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances", "", fullHeaders, http.StatusUnauthorized)
 

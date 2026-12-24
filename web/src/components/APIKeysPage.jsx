@@ -12,9 +12,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 import { ownerLabel } from "../lib/owner";
 import { modeHasUsers } from "../lib/authModes";
-
-const DEFAULT_EXPIRY_DAYS = 30;
-const MAX_EXPIRY_DAYS = 90;
+import { DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, resolveAPIKeyExpiry, validateAPIKeyExpiry } from "../lib/apiKeyExpiry";
 
 function formatDate(value) {
   if (!value) return "—";
@@ -45,7 +43,7 @@ export function APIKeysPage({ user, authMode }) {
   useEffect(() => {
     let active = true;
     api.getAPIKeyExpirySettings().then((settings) => {
-      if (active) setExpiry(settings);
+      if (active) setExpiry(resolveAPIKeyExpiry(settings));
     }).catch((err) => {
       if (active) {
         setExpiry({ defaultExpiryDays: DEFAULT_EXPIRY_DAYS, maxExpiryDays: MAX_EXPIRY_DAYS });
@@ -85,8 +83,9 @@ export function APIKeysPage({ user, authMode }) {
     setFormError("");
     const days = Number(form.expiryDays);
     const maxDays = Number(expiry.maxExpiryDays) || MAX_EXPIRY_DAYS;
-    if (!Number.isInteger(days) || days < 1 || days > maxDays) {
-      setFormError(`Expiry must be between 1 and ${maxDays} days.`);
+    const validationError = validateAPIKeyExpiry(form.expiryDays, maxDays);
+    if (validationError) {
+      setFormError(validationError);
       return;
     }
     setSaving(true);
