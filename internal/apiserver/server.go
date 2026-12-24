@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -62,6 +63,7 @@ type Server struct {
 	docsDirWarn              sync.Once
 	mux                      *http.ServeMux
 	webhookMux               *http.ServeMux
+	surfaceMux               *http.ServeMux
 	webhookPublicHost        string
 	publicURLHost            string
 	// capabilityClient is the controller-runtime client used to list
@@ -162,6 +164,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		docsDir:                  docsRoot,
 		cliDir:                   cliDirectory(),
 		mux:                      http.NewServeMux(),
+		surfaceMux:               http.NewServeMux(),
 		authMode:                 AuthModeNone,
 		authenticator:            &NoneAuthenticator{},
 		auditLogger:              NewAuditLogger(os.Stdout),
@@ -381,8 +384,34 @@ func (s *Server) WebhookHandler() http.Handler {
 	}))
 }
 
+// SurfaceHandler exposes only the dedicated agent-host listener. The API and
+// static UI mux are intentionally not reachable through this handler.
+func (s *Server) SurfaceHandler() http.Handler {
+	return withLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if strings.HasPrefix(r.URL.Path, "/.agenthive/") && r.URL.Path != "/.agenthive/callback" {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if _, ok, err := s.surfaceTargetForHost(r.Context(), r.Host); err != nil || !ok {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		s.surfaceMux.ServeHTTP(w, r)
+	}))
+}
+
 // SetWebhookPublicHost configures the externally reachable HTTPS hostname.
 func (s *Server) SetWebhookPublicHost(host string) { s.webhookPublicHost = strings.TrimSpace(host) }
+
+// SetSurfacePublicURL configures AgentHive's public origin for host-conflict
+// checks and sign-in redirects.
+func (s *Server) SetSurfacePublicURL(raw string) {
+	if parsed, err := url.Parse(strings.TrimSpace(raw)); err == nil && parsed.IsAbs() {
+		s.publicURLHost = parsed.Host
+	}
+}
 
 // SetAgentDefinitionsReady gates API traffic until the initial built-in seed pass completes.
 func (s *Server) SetAgentDefinitionsReady(ready bool) {

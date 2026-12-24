@@ -358,6 +358,7 @@ func run() error {
 		return err
 	}
 	srv.SetWebhookPublicHost(os.Getenv("AGENTHIVE_WEBHOOK_PUBLIC_HOST"))
+	srv.SetSurfacePublicURL(os.Getenv("AGENTHIVE_PUBLIC_URL"))
 	metricsEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_METRICS_ENABLED"), "true")
 	metricsInterval := time.Minute
 	if raw := os.Getenv("AGENTHIVE_METRICS_INTERVAL"); raw != "" {
@@ -577,7 +578,7 @@ func run() error {
 		}
 	}()
 
-	errCh := make(chan error, 3)
+	errCh := make(chan error, 4)
 	go func() {
 		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
 		errCh <- httpServer.ListenAndServe()
@@ -588,6 +589,11 @@ func run() error {
 			errCh <- webhookServer.ListenAndServe()
 		}()
 	}
+	surfaceServer := &http.Server{Addr: ":8091", Handler: srv.SurfaceHandler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		log.Printf("AgentHive surface listener on :8091")
+		errCh <- surfaceServer.ListenAndServe()
+	}()
 	go func() {
 		if err := seedDefinitionsUntilAvailable(ctx, seedClient, storeNamespace); err != nil {
 			log.Printf("agent definition seeding stopped: %v", err)
@@ -658,6 +664,9 @@ func run() error {
 			if err := webhookServer.Shutdown(shutdownCtx); httpErr == nil {
 				httpErr = err
 			}
+		}
+		if err := surfaceServer.Shutdown(shutdownCtx); httpErr == nil {
+			httpErr = err
 		}
 		return httpErr
 	}

@@ -393,6 +393,17 @@ When the proxy-only `auth.networkPolicy` is enabled, the policy admits
 AgentHive access agents on port 8443 through their marked namespaces in
 addition to the configured proxy peers; arbitrary agents remain blocked.
 
+## Agent-host listener
+
+The `agenthive-surfaces` Service exposes the dedicated listener on port
+`8091`. It uses a separate HTTP handler, so agent hostnames cannot reach the
+admin API or static UI through this listener. Host lookup uses the request's
+`Host` header and returns the same not-found response for an unknown or
+ambiguous host. The listener reserves `/.agenthive/` for AgentHive and does
+not forward other paths under that prefix. Configure `publicURL` as described
+in the [installation guide](../admin/install.md) when the chart's fallback
+URL does not match the public AgentHive URL.
+
 ## Webhook definitions {#webhook-definitions}
 
 Webhook definitions are namespaced `AgentWebhook` custom resources in
