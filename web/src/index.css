@@ -341,7 +341,15 @@ body {
 }
 
 @media (max-width: 767px) {
+  .agent-page {
+    width: 100%;
+    min-width: 0;
+  }
+
   .agent-header {
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
