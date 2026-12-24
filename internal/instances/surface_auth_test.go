@@ -55,3 +55,23 @@ func TestAgentMainHostRouteForSurfaceAuth(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultSurfaceAuthModesForAPIResponse(t *testing.T) {
+	spec := StoredSpec{Capabilities: map[string]json.RawMessage{
+		"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example"}}`),
+		"browser":  json.RawMessage(`{"web":{"external":true,"host":"browser.example","auth":"agenthive"}}`),
+	}}
+	DefaultSurfaceAuthModes(&spec)
+	var terminal map[string]json.RawMessage
+	var tty map[string]json.RawMessage
+	_ = json.Unmarshal(spec.Capabilities["terminal"], &terminal)
+	_ = json.Unmarshal(terminal["tty"], &tty)
+	var auth string
+	_ = json.Unmarshal(tty["auth"], &auth)
+	if auth != "password" {
+		t.Fatalf("omitted auth response mode = %q, want password", auth)
+	}
+	if !hasAgentHiveProtectedSurface(spec, "browser", "web") {
+		t.Fatal("explicit AgentHive sign-in mode changed in API response")
+	}
+}

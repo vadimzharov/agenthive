@@ -1024,8 +1024,10 @@ type Instance struct {
 	OpencodeTerminalURL    string                    `json:"opencodeTerminalUrl,omitempty"`
 	// SurfaceURLs lists the exposed surfaces of extension capabilities
 	// (code-server, web-share, ...), generically; see SurfaceURL.
-	SurfaceURLs       []SurfaceURL       `json:"surfaceUrls,omitempty"`
-	SurfaceAuthIssues []SurfaceAuthIssue `json:"surfaceAuthIssues,omitempty"`
+	SurfaceURLs          []SurfaceURL       `json:"surfaceUrls,omitempty"`
+	SurfaceAuthIssues    []SurfaceAuthIssue `json:"surfaceAuthIssues,omitempty"`
+	SurfaceAuthAvailable bool               `json:"surfaceAuthAvailable"`
+	SurfaceAuthReason    string             `json:"surfaceAuthReason,omitempty"`
 
 	// TerminalEnabled says whether this instance has a ttyd+tmux
 	// terminal at all: always for agent types whose profile sets

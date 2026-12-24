@@ -25,6 +25,15 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 	if inst == nil {
 		return
 	}
+	instances.DefaultSurfaceAuthModes(&inst.Spec)
+	inst.SurfaceAuthAvailable = s.authMode != AuthModeNone && s.publicURL != ""
+	if s.authMode == AuthModeNone {
+		inst.SurfaceAuthReason = "AgentHive sign-in requires an authentication mode."
+	} else if s.publicURL == "" {
+		inst.SurfaceAuthReason = "AgentHive public URL is not configured."
+	} else {
+		inst.SurfaceAuthReason = ""
+	}
 	for _, part := range instances.AgentHiveProtectedSurfaces(inst.Spec) {
 		if !part.External || part.Host == "" {
 			continue

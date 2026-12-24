@@ -10534,6 +10534,12 @@ components:
           items:
             $ref: "#/components/schemas/SurfaceAuthIssue"
           description: Why an AgentHive sign-in URL is currently unavailable.
+        surfaceAuthAvailable:
+          type: boolean
+          description: Whether AgentHive sign-in can currently be selected.
+        surfaceAuthReason:
+          type: string
+          description: Reason sign-in is unavailable, when applicable.
         cloneTargets:
           type: array
           items:
