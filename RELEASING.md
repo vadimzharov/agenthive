@@ -179,11 +179,11 @@ sets the built-in code-server fleet image default to `v0.1.1`.
      ```
      Set `install.npm.version` and `install.npm.integrity` in `claude.yaml`,
      `codex.yaml` and `pi.yaml`. For opencode, pin `install.image` in `opencode.yaml`
-     to the tag whose digest equals `latest`'s (compare
-     `crane digest ghcr.io/anomalyco/opencode:latest` with the candidate
-     tag's digest), and set the same tag in `agentProfiles`
-     (`internal/instances/agents.go`), the legacy fallback. A version that
-     didn't change stays as is. Admins can still pin other versions on the
+     to the newest stable 2.x release, even while GHCR `latest` tracks 1.x.
+     Check the upstream GitHub releases and choose the latest stable 2.x tag;
+     do not derive this pin from the `latest` digest. Set the same tag in
+     `DefaultImageTag` (`internal/instances/agents.go`), the legacy fallback.
+     A version that didn't change stays as is. Admins can still pin other versions on the
      Harness page; unedited built-ins follow these pins on upgrade, and
      agents show **Update available**;
    - optionally adds `release-notes/vX.Y.Z.md` with highlights or upgrade
