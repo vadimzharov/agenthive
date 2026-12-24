@@ -23,6 +23,7 @@ function formatDate(value) {
 export function APIKeysPage({ user, authMode }) {
   const [keys, setKeys] = useState([]);
   const [error, setError] = useState("");
+  const [expiryError, setExpiryError] = useState("");
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({ name: "", scope: "read-only", expiryDays: DEFAULT_EXPIRY_DAYS });
@@ -43,11 +44,14 @@ export function APIKeysPage({ user, authMode }) {
   useEffect(() => {
     let active = true;
     api.getAPIKeyExpirySettings().then((settings) => {
-      if (active) setExpiry(resolveAPIKeyExpiry(settings));
+      if (active) {
+        setExpiry(resolveAPIKeyExpiry(settings));
+        setExpiryError("");
+      }
     }).catch((err) => {
       if (active) {
         setExpiry({ defaultExpiryDays: DEFAULT_EXPIRY_DAYS, maxExpiryDays: MAX_EXPIRY_DAYS });
-        setError(`Failed to load expiry settings: ${err.message}`);
+        setExpiryError(`Failed to load expiry settings: ${err.message}`);
       }
     }).finally(() => {
       if (active) setExpiryLoading(false);
@@ -126,6 +130,7 @@ export function APIKeysPage({ user, authMode }) {
     <div>
       <PageHeader title="API keys" subtitle="Create and revoke bearer keys for programmatic access. Key values are shown only once." actions={<Button onClick={openCreate} className="shrink-0"><Plus className="h-4 w-4" /> Create key</Button>} />
       {error && <p className="text-sm text-destructive mb-4">{error}</p>}
+      {expiryError && <p className="text-sm text-destructive mb-4">{expiryError}</p>}
       <Card className="overflow-hidden">
         <Table>
           <Thead><Tr><Th>Name</Th><Th>Scope</Th>{isAdmin && <Th>Owner</Th>}<Th>Created</Th><Th>Expires</Th><Th title="Last used (updated at most once per hour)">Last used</Th><Th>Status</Th><Th></Th></Tr></Thead>
