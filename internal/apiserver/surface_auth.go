@@ -75,7 +75,7 @@ func verifySurfaceValue(key []byte, token string, out any) error {
 }
 
 func validSurfacePath(value string) bool {
-	if !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.HasPrefix(value, "/\\") {
+	if !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.Contains(value, "\\") {
 		return false
 	}
 	for _, r := range value {
@@ -280,7 +280,8 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: surfaceSessionCookie, Value: value, Path: "/", MaxAge: int(surfaceSessionTTL.Seconds()), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	http.SetCookie(w, &http.Cookie{Name: surfaceStateCookie, Value: "", Path: "/", MaxAge: -1, Expires: time.Unix(0, 0), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	http.Redirect(w, r, code.Path, http.StatusFound)
+	w.Header().Set("Location", code.Path)
+	w.WriteHeader(http.StatusFound)
 }
 
 func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target surfaceHostTarget, id Identity) {

@@ -65,12 +65,12 @@ func TestSurfaceSignedValuesRejectTabAndMainSessions(t *testing.T) {
 }
 
 func TestValidSurfacePath(t *testing.T) {
-	for _, path := range []string{"/", "/a?b=1", "/foo/bar"} {
+	for _, path := range []string{"/", "/a?b=1", "/foo/bar", "/a//b"} {
 		if !validSurfacePath(path) {
 			t.Errorf("valid path rejected: %q", path)
 		}
 	}
-	for _, path := range []string{"", "//other.example/", "/\\other", "/bad\npath", "https://other.example/"} {
+	for _, path := range []string{"", "//other.example/", "/\\other", "/a/..\\other", "/bad\npath", "https://other.example/"} {
 		if validSurfacePath(path) {
 			t.Errorf("unsafe path accepted: %q", path)
 		}

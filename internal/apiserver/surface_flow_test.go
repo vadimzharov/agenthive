@@ -86,7 +86,7 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	if err := verifySurfaceValue(server.surfaceKey(), stateAlice.Value, &stateClaims); err != nil {
 		t.Fatal(err)
 	}
-	q := url.Values{"host": {"one.example.com"}, "path": {"/terminal?x=1"}, "state": {stateAlice.Value}}
+	q := url.Values{"host": {"one.example.com"}, "path": {"/a//b?x=1"}, "state": {stateAlice.Value}}
 	mainReq := httptest.NewRequest(http.MethodGet, "/api/surface-auth/start?"+q.Encode(), nil)
 	mainReq.AddCookie(mainCookie("alice"))
 	mainRec := httptest.NewRecorder()
@@ -103,7 +103,7 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	callback.AddCookie(stateAlice)
 	callbackRec := httptest.NewRecorder()
 	server.SurfaceHandler().ServeHTTP(callbackRec, callback)
-	if callbackRec.Code != http.StatusFound || callbackRec.Header().Get("Location") != "/terminal?x=1" {
+	if callbackRec.Code != http.StatusFound || callbackRec.Header().Get("Location") != "/a//b?x=1" {
 		t.Fatalf("callback status/location = %d %q", callbackRec.Code, callbackRec.Header().Get("Location"))
 	}
 	var surfaceCookie *http.Cookie
