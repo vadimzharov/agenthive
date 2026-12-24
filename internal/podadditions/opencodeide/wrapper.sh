@@ -46,12 +46,25 @@ has_url() {
 	return 1
 }
 
+is_v2() {
+	case "$(real --version 2>/dev/null)" in
+	*v2.*) return 0 ;;
+	esac
+	return 1
+}
+
 case "${1-}" in
 "")
+	if is_v2; then
+		real --server "$URL"
+	fi
 	real attach "$URL"
 	;;
 attach)
 	shift
+	if is_v2; then
+		real --server "$URL" "$@"
+	fi
 	if has_url "$@"; then
 		real attach "$@"
 	fi
@@ -59,6 +72,14 @@ attach)
 	;;
 run)
 	shift
+	if is_v2; then
+		for a in "$@"; do
+			case "$a" in
+			--server | --server=*) real run "$@" ;;
+			esac
+		done
+		real run --server "$URL" "$@"
+	fi
 	for a in "$@"; do
 		case "$a" in
 		--attach | --attach=*) real run "$@" ;;
