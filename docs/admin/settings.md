@@ -1,26 +1,9 @@
 # Settings
 
-## Sandbox permissions
-
-Administrators can create named sandbox permission sets for Kubernetes
-resources that the default sandbox role does not cover. Each set has a stable
-name, description, API groups, resources, verbs and optional resource names.
-In the form, write `core` for the core API group (pods, services, configmaps
-and the like); the API stores it as `""`, as Kubernetes RBAC does.
-Use the set picker in an agent's Kubernetes sandbox section to attach a set.
-The UI shows its rules before saving, and updates take effect in attached
-sandbox namespaces without restarting their agents.
-
-Sets are additive to the built-in sandbox permissions and are written as
-namespace-scoped Roles. Wildcards, RBAC API resources, and `bind`, `escalate`
-or `impersonate` verbs are rejected. Kubernetes discovery warns when a rule
-names a cluster-scoped resource; a namespaced Role cannot grant cluster-scoped
-access. Deletion is refused while agents still attach the set; detach it from
-those agents first.
-
 The **Settings** page (admins only) holds fleet-wide settings, in groups.
 The sub-navigation on the left lists them under **Configure** (Agent
-defaults, Storage, Hostnames and routing, Agent policies, Users and access)
+defaults, Storage, Hostnames and routing, Agent policies, Users and access,
+Sandbox permissions)
 and **Operate** (Backup and restore, Cluster status). Each group has its own
 address, such as `/settings/users`; `/settings` alone opens Agent defaults.
 
@@ -171,6 +154,34 @@ every user a new identity; see
 
 **Default (days)** is the lifetime of a new API key unless its creator
 picks another; **Maximum (days)** is the longest a user may request.
+
+## Sandbox permissions {#sandbox-permissions}
+
+A [Kubernetes sandbox](../use/capabilities/k8s-sandbox.md) lets an agent manage
+common resources, such as Deployments, Services and Ingresses. A **permission set**
+adds more, for the agents you attach it to. For example, this set lets an agent
+create Gateway API routes:
+
+| Field | Value |
+|---|---|
+| **Name** | `gateway-routes` |
+| **Description** | Create HTTPRoutes |
+| **API groups** | `gateway.networking.k8s.io` |
+| **Resources** | `httproutes` |
+| **Verbs** | `get, list, watch, create, update, patch, delete` |
+
+For pods, services and other core resources, write `core` as the API group. Fill in
+**Resource names** to limit a rule to objects with those names.
+
+To attach a set, edit the agent and select it under **Sandbox permission sets**,
+below the capability list. Attaching a set, or changing one, takes effect
+right away, without restarting the agent.
+
+- **A set works only inside the agent's sandbox.** It can't give access to other
+  namespaces or to cluster-wide resources, such as nodes.
+- **Some rules are refused:** wildcards (`*`), the RBAC API group, and the verbs
+  `bind`, `escalate` and `impersonate`.
+- **A set that is in use can't be deleted.** Remove it from its agents first.
 
 ## Backup and restore {#backup-and-restore}
 

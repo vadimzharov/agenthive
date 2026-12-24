@@ -50,7 +50,7 @@ and a contact page.
 
 Deploy it to your Kubernetes sandbox and expose it with an Ingress:
 - Host: photos.apps.example.com
-- Ingress class: nginx
+- Ingress class: nginx (set it in ingressClassName)
 - HTTPS: cert-manager, ClusterIssuer "letsencrypt"
 
 The sandbox blocks incoming traffic by default. Add a NetworkPolicy that
@@ -145,8 +145,10 @@ usually fixes the problem itself.
 - **Cilium's Gateway or ingress** can't be listed as a peer. Use
   [**Restricted with Cilium**](../admin/network.md#ciliums-gateway-api), which needs
   sign-in to be on.
-- **Only Ingress works.** Agents can't create Gateway API routes. If your cluster has
-  only a Gateway, create the HTTPRoute for the app yourself.
+- **If your cluster uses the Gateway API** instead of an ingress controller, agents
+  can't create routes by default. Create a
+  [permission set](../admin/settings.md#sandbox-permissions) for `httproutes` and
+  attach it to the agent, or create the HTTPRoute for the app yourself.
 - **An agent can ask for any host name.** Kubernetes doesn't tie host names to
   namespaces, so an agent with a sandbox could claim a name that belongs to another
   app. Give the sandbox to people you trust with that, or limit host names with an
