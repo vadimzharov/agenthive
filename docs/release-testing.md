@@ -94,8 +94,6 @@ unless `--rows` selects a subset.
 | `create-sandbox` | POST with `capabilities.k8s-sandbox:{}` and `capabilities.browser:{}` (agent has both sandbox and browser). | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not; an exec failure (container missing, pod not running, etc.) fails the row with a clear message | — | ~2 min |
 | `create-telegram` | POST with `capabilities.telegram:{}` and a throwaway env credential with dummy `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`. | `phase=Running`, telegram skill directory mounted in agent pod | — | ~2 min |
 | `create-codeserver` | POST with `code-server.ide.external:true` and an explicit host under the configured domain. SKIP if no public domain/routing is configured. | `phase=Running`, an agent pod has the code-server sidecar container, route (HTTPRoute with matching configured parentRefs or Ingress) exists for the host, and the API's `codeServerUrl` contains that host | Public domain and routing settings | ~2 min |
-| `create-terminal-signin-ingress` | Create a Claude agent with an external terminal URL and `auth:"agenthive"` using Ingress routing. | AgentHive-owned Ingress serves the host; unauthenticated page load signs in and returns to the requested path; password response omits the terminal password. | Public URL, local or OIDC sign-in | ~2 min |
-| `create-browser-signin-httproute` | Create an opencode agent with an external browser URL and `auth:"agenthive"` using HTTPRoute routing. | AgentHive-owned HTTPRoute serves the host; access checks and browser forwarding work; password response omits the browser password. | Public URL, local or OIDC sign-in | ~2 min |
 | `create-terminal` | POST with `capabilities.terminal:{}`. | `phase=Running`, `spec.capabilities.terminal` is present | — | ~2 min |
 | `create-web-share` | POST with `capabilities.web-share:{}`. | `phase=Running` | — | ~2 min |
 | `create-opencode-all-caps` | POST with every compatible built-in capability from `GET /api/capabilities`. Settle 30 s. Check all containers. | `phase=Running`, all containers ready with 0 restarts after settle | — | ~3 min |
@@ -114,6 +112,23 @@ unless `--rows` selects a subset.
 | `delete` | DELETE each instance this run created, wait for namespaces gone, poll for instance records gone. | API 404, `hive-<id>`, `-build`, `-sandbox` namespaces gone, no leftover records (polled, timeout 180 s) | — | ~30s |
 | `controller-panics` | Summary row: scan full controller log for panics. | 0 panics | — | instant |
 | `controller-rbac` | Summary row: scan full controller log for `Failed to watch`/`Failed to list` with `is forbidden`. | 0 forbidden watch/list errors | — | instant |
+
+## Manual security checks
+
+`hack/release-smoke.sh` does not run these browser and WebSocket checks.
+Exercise both an AgentHive-protected Terminal URL routed through Ingress and a
+Browser URL routed through HTTPRoute:
+
+1. Open each URL while signed out. A page load redirects to AgentHive sign-in
+   and returns to the requested agent path after login.
+2. Sign in as a different user who cannot access the agent. The request is
+   denied; it must not reach the terminal or browser upstream.
+3. Sign in as an allowed user and open the terminal WebSocket. Send input and
+   confirm the terminal works. Leave it quiet for more than two minutes, then
+   send input again and confirm the session remains connected.
+4. Open the Browser URL as the allowed user and verify browser traffic works.
+5. Verify the instance password response omits the Terminal or Browser
+   password while its URL uses AgentHive sign-in.
 
 ## Upgrade path: re-render row
 
