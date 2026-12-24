@@ -447,12 +447,6 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
        </header>
       {/* User tags get their own line: the header's left column is sized to
           keep the tabs centered and has no room for chips. */}
-      {instance.spec.tags?.length > 0 && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-6 py-1.5 text-xs text-muted-foreground">
-          <span>Tags</span>
-          <TagChips instance={instance} onTagClick={onTagClick} />
-        </div>
-      )}
       <AgentSandboxPermissionSummary capabilities={instance.spec.capabilities} />
 
 
@@ -474,6 +468,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "status" && (
           <>
           {instance.spec.namespace && <p className="shrink-0 border-b border-border px-6 py-2 font-mono text-xs text-muted-foreground">Kubernetes namespace: {instance.spec.namespace}</p>}
+          {instance.spec.tags?.length > 0 && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-6 py-2 text-xs text-muted-foreground"><span>Tags</span><TagChips instance={instance} onTagClick={onTagClick} /></div>}
           {accessEnabled && !instance.spec.parentId && !restoreOnHold && (
             <section className="mx-6 my-3 shrink-0 rounded-lg border border-border p-3 text-sm">
               <div className="flex flex-wrap items-center gap-3">
