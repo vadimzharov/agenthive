@@ -182,6 +182,8 @@ and pod age. If a startup container has been running for more than five
 minutes, the line names it and shows a warning. See [Tasks](tasks.md) for
 what this looks like.
 
+![A task agent still starting: its toolbox image can't be pulled, so the line shows the waiting init container and "starting · init 3/4"](../images/agents-task-starting.png)
+
 Under the badge, a line says what's going on:
 
 - While a change is being applied: a progress bar, the step count, the time
