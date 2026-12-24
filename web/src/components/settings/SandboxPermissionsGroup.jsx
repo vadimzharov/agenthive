@@ -5,6 +5,7 @@ import { parsePermissionRule } from "../../lib/sandboxPermissionRules";
 import { PermissionRulesTable } from "../PermissionRulesTable";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Input } from "../ui/input";
 
 const emptyRule = () => ({ apiGroups: "", resources: "", verbs: "", resourceNames: "" });
@@ -18,6 +19,8 @@ export function SandboxPermissionsGroup({ isAdmin }) {
   const [formOpen, setFormOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(null);
+  const [savedMessage, setSavedMessage] = useState("");
 
   const load = async () => { try { setSets(await api.getSandboxPermissionSets()); } catch (e) { setError(e.message); } };
   useEffect(() => { load(); }, []);
@@ -29,22 +32,28 @@ export function SandboxPermissionsGroup({ isAdmin }) {
     try {
       const result = editing ? await api.updateSandboxPermissionSet(name, body) : await api.createSandboxPermissionSet(body);
       await load(); reset();
-      if (editing) window.alert(`Saved. Takes effect immediately for ${(result.affectedAgents || []).length} agents.`);
+      setSavedMessage(editing ? `Saved. Takes effect immediately for ${(result.affectedAgents || []).length} agents.` : "Permission set created.");
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   const edit = (set) => {
+    setSavedMessage("");
     setName(set.name); setDescription(set.description);
     setRules(set.rules.map((rule) => ({ apiGroups: (rule.apiGroups || []).map((g) => g === "" ? "core" : g).join(", "), resources: (rule.resources || []).join(", "), verbs: (rule.verbs || []).join(", "), resourceNames: (rule.resourceNames || []).join(", ") })));
     setEditing(true); setFormOpen(true); setError("");
   };
+  const deleteSet = async () => {
+    await api.deleteSandboxPermissionSet(deleting.name);
+    await load();
+  };
 
   return <div className="space-y-4">
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {savedMessage && <p role="status" className="text-sm text-emerald-400">{savedMessage}</p>}
     {isAdmin && !formOpen && <div><Button onClick={() => { setFormOpen(true); setEditing(false); }}><Plus className="h-4 w-4" /> New permission set</Button></div>}
     {sets.map((set) => <Card key={set.name} className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h3 className="font-semibold text-foreground">{set.name}</h3><p className="mt-1 text-sm text-muted-foreground">{set.description}</p></div>
-        {isAdmin && <div className="flex gap-2"><Button variant="secondary" size="sm" onClick={() => edit(set)}>Edit</Button><Button variant="danger" size="sm" onClick={() => api.deleteSandboxPermissionSet(set.name).then(load).catch((e) => setError(e.message))}>Delete</Button></div>}
+        {isAdmin && <div className="flex gap-2"><Button variant="secondary" size="sm" onClick={() => edit(set)}>Edit</Button><Button variant="danger" size="sm" onClick={() => setDeleting(set)}>Delete</Button></div>}
       </div>
       <PermissionRulesTable rules={set.rules} />
     </Card>)}
@@ -67,5 +76,6 @@ export function SandboxPermissionsGroup({ isAdmin }) {
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={reset}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
       </form>
     </Card>}
+    <ConfirmDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)} title={`Delete permission set “${deleting?.name || ""}”?`} description="Agents using this set must have it detached before it can be deleted." confirmLabel="Delete permission set" onConfirm={deleteSet} />
   </div>;
 }
