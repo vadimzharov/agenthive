@@ -33,6 +33,12 @@ export function oidcLoginURL(location) {
   return `/api/auth/oidc/login?return=${encodeURIComponent(oidcReturnPath(location))}`;
 }
 
+export function surfaceAuthReturnPath(location) {
+  if (location?.pathname !== "/login") return null;
+  const requested = new URLSearchParams(location.search || "").get("return");
+  return requested?.startsWith("/api/surface-auth/start?") ? requested : null;
+}
+
 export function oidcSignInError(code) {
   switch (code) {
     case "not_allowed":

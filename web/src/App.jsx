@@ -24,7 +24,7 @@ import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
 import { parseLocation, pathForView, resolveTab, createRouter } from "./lib/router";
 import { postLoginView } from "./lib/postLoginView.js";
-import { logoutRedirect, signInOptions } from "./lib/signIn.js";
+import { logoutRedirect, signInOptions, surfaceAuthReturnPath } from "./lib/signIn.js";
 import { readSidebarCollapsed, writeSidebarCollapsed } from "./lib/sidebarPreference";
 
 // Instance list lives here, not inside AgentsPage, now that two things
@@ -213,8 +213,9 @@ export default function App() {
     } else {
       // Store the initial URL as the login redirect target, so if auth
       // fails we show login and then restore this path after success.
-      const requestedReturn = new URLSearchParams(window.location.search).get("return");
-      router.setLoginRedirect(requestedReturn || undefined);
+      const requestedReturn = surfaceAuthReturnPath(window.location);
+      if (requestedReturn) router.setLoginRedirect(requestedReturn);
+      else if (window.location.pathname !== "/login") router.setLoginRedirect();
     }
 
     window.addEventListener("popstate", router.onPopState);
