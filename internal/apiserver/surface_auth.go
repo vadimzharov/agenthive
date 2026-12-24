@@ -141,7 +141,7 @@ func (s *Server) handleSurfaceAuthStart(w http.ResponseWriter, r *http.Request) 
 		http.Redirect(w, r, "/login?return="+url.QueryEscape(ret), http.StatusFound)
 		return
 	}
-	if !s.surfaceUserAllowed(target.Spec, id) {
+	if !s.surfaceUserAllowed(r.Context(), target.Spec, id) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -173,31 +173,12 @@ func hashSurfaceState(value string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func (s *Server) surfaceUserAllowed(spec instances.StoredSpec, id Identity) bool {
+func (s *Server) surfaceUserAllowed(ctx context.Context, spec instances.StoredSpec, id Identity) bool {
 	if id.Subject == "" {
 		return false
 	}
-	role := roleFor(id, s.authMode)
-	if strings.HasPrefix(id.Subject, "local:") && s.localAuth != nil {
-		var known bool
-		role, known = s.localAuth.RoleForSubject(id.Subject)
-		if !known {
-			return false
-		}
-	} else if s.oidcAuth != nil {
-		currentRole, known := s.oidcAuth.RoleForSubject(id.Subject)
-		if !known {
-			return false
-		}
-		role = currentRole
-	} else if resolver, ok := s.proxyAuth.(subjectRoleResolver); ok {
-		currentRole, known := resolver.RoleForSubject(id.Subject)
-		if !known {
-			return false
-		}
-		role = currentRole
-	}
-	return role == "admin" || instances.EffectiveOwner(spec.Owner) == instances.EffectiveOwner(id.Subject)
+	allowed, err := s.proxyAccessAllowed(ctx, ProxyTokenClaims{InstanceID: spec.ID, Subject: id.Subject, Role: id.Role})
+	return err == nil && allowed
 }
 
 func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +202,7 @@ func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := Identity{Subject: claims.Subject, Role: claims.Role}
-	if !s.surfaceUserAllowed(target.Spec, id) {
+	if !s.surfaceUserAllowed(r.Context(), target.Spec, id) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -287,7 +268,7 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if !s.surfaceUserAllowed(target.Spec, Identity{Subject: code.Subject, Role: code.Role}) {
+	if !s.surfaceUserAllowed(r.Context(), target.Spec, Identity{Subject: code.Subject, Role: code.Role}) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -332,7 +313,7 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 				if !found || current.Spec.ID != target.Spec.ID || current.Part != target.Part {
 					return false, nil
 				}
-				return s.surfaceUserAllowed(current.Spec, id), nil
+				return s.surfaceUserAllowed(checkCtx, current.Spec, id), nil
 			})
 		}()
 	}

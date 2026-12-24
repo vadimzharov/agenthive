@@ -19,7 +19,7 @@ import (
 )
 
 func TestSurfaceSignInHTTPFlowAuthModes(t *testing.T) {
-	for _, mode := range []string{"oidc", "oidc-local", "proxy"} {
+	for _, mode := range []string{"oidc", "oidc-admin", "oidc-local", "proxy"} {
 		t.Run(mode, func(t *testing.T) {
 			k8s := fake.NewSimpleClientset()
 			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
@@ -30,7 +30,7 @@ func TestSurfaceSignInHTTPFlowAuthModes(t *testing.T) {
 			owner := "proxy:alice"
 			var mainCookie *http.Cookie
 			switch mode {
-			case "oidc", "oidc-local":
+			case "oidc", "oidc-admin", "oidc-local":
 				provider := newFakeOIDCProvider(t)
 				auth := provider.authenticator(t, time.Hour, nil, nil, nil)
 				server.SetOIDCAuth(auth)
@@ -44,6 +44,15 @@ func TestSurfaceSignInHTTPFlowAuthModes(t *testing.T) {
 				}
 				mainCookie = &http.Cookie{Name: "agenthive-session", Value: value}
 				owner = identity.Subject
+				if mode == "oidc-admin" {
+					identity.Role = "admin"
+					owner = "local:another-user"
+				}
+				value, err = auth.mintSession(identity)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mainCookie.Value = value
 				if mode == "oidc-local" {
 					server.SetLocalAuth(NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", nil, auth.sessionKey, server.AuditLogger()))
 					server.SetOIDCAuth(auth)
