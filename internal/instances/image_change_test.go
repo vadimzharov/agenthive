@@ -10,6 +10,9 @@ func TestComputeAgentImageChange(t *testing.T) {
 		{"latest", "ghcr.io/anomalyco/opencode:latest", "ghcr.io/anomalyco/opencode:2.6.7", "opencode-version-unknown"},
 		{"digest", "ghcr.io/anomalyco/opencode@sha256:abc", "ghcr.io/anomalyco/opencode:2.6.7", "opencode-version-unknown"},
 		{"custom", "example/opencode:custom", "ghcr.io/anomalyco/opencode:2.6.7", "opencode-version-unknown"},
+		{"stopped agent", "ghcr.io/anomalyco/opencode:1.19.6", "ghcr.io/anomalyco/opencode:2.6.7", "opencode-v1-to-v2"},
+		{"pinned image unchanged", "example/opencode:custom", "example/opencode:custom", ""},
+		{"edited definition", "ghcr.io/anomalyco/opencode:1.19.6", "example/opencode:2.6.7", "opencode-v1-to-v2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ComputeAgentImageChange(AgentOpenCode, "persistent", tc.from, tc.to)
