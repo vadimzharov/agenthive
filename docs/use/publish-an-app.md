@@ -53,10 +53,6 @@ Deploy it to your Kubernetes sandbox and expose it with an Ingress:
 - Ingress class: nginx (set it in ingressClassName)
 - HTTPS: cert-manager, ClusterIssuer "letsencrypt"
 
-The sandbox blocks incoming traffic by default. Add a NetworkPolicy that
-allows traffic to the app's own port only. Don't change the policies that
-are already there.
-
 Use a public image that runs as a non-root user. Commit the Kubernetes
 manifests to the repo. Open the address to check that it works, then send me
 the link.
@@ -75,10 +71,10 @@ Deploy it to your Kubernetes sandbox and expose it with a Gateway API HTTPRoute:
 - HTTPS: the Gateway already has a certificate for this host
 ```
 
-**Why the prompt mentions a NetworkPolicy:** a sandbox accepts connections only from
-its own agent and from itself. Without that rule, the app runs but its address
-doesn't answer. If your admin has already
-[let the ingress controller in](#for-admins), you can leave that paragraph out.
+**Why the prompt no longer mentions a NetworkPolicy:** the agent with a sandbox
+capability knows from its skill that incoming traffic is blocked by default, and
+will add the rule automatically. If your admin has already
+[let the ingress controller in](#for-admins), the agent handles that too.
 
 ## 3. Open it and ask for changes {#3-open-it-and-ask-for-changes}
 
