@@ -138,8 +138,13 @@ func updateDefinitionStatus(ctx context.Context, c client.Client, d *v1alpha1.Ag
 		}
 		// Conflict: re-read into a separate object so d's spec is not overwritten.
 		var latest v1alpha1.AgentDefinition
-		if err := c.Get(ctx, client.ObjectKeyFromObject(d), &latest); err != nil {
-			// Not found or other error is also treated as stale; retry.
+		err := c.Get(ctx, client.ObjectKeyFromObject(d), &latest)
+		if apierrors.IsNotFound(err) || (err == nil && latest.Generation < d.Generation) {
+			// The cache hasn't seen the save yet. Its old status would look
+			// right for its old spec, so wait and read again.
+			return apierrors.NewConflict(v1alpha1.GroupVersion.WithResource("agentdefinitions").GroupResource(), d.Name, errors.New("cached definition is older than the saved one"))
+		}
+		if err != nil {
 			return err
 		}
 		ed, pi, nw := agentseeds.ComputeStatus(&latest, canonical)

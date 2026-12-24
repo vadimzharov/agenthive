@@ -211,8 +211,8 @@ func TestSaveDefinitionStaleReadRetry(t *testing.T) {
 	// Keep a copy of the pre-save object (what the cache would return).
 	staleCopy := claude.DeepCopy()
 
-	// Track how many times Get is called and what we return.
-	getCalls := 0
+	// Reads after the save: the first two come from the outdated cache.
+	saved, readsAfterSave := false, 0
 	// Track SubResourceUpdate calls to trigger conflicts on the first status update.
 	statusUpdates := 0
 
@@ -223,14 +223,22 @@ func TestSaveDefinitionStaleReadRetry(t *testing.T) {
 		WithObjects(objects...).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Get: func(ctx context.Context, cl client.WithWatch, key types.NamespacedName, obj client.Object, opts ...client.GetOption) error {
-				getCalls++
-				// First read (during retry after conflict) returns stale data.
-				// Second read (after retry succeeds) returns current data.
-				if getCalls == 1 {
-					*obj.(*v1alpha1.AgentDefinition) = *staleCopy
-					return nil
+				if saved {
+					readsAfterSave++
+					if readsAfterSave <= 2 {
+						staleCopy.DeepCopyInto(obj.(*v1alpha1.AgentDefinition))
+						return nil
+					}
 				}
 				return cl.Get(ctx, key, obj, opts...)
+			},
+			Update: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+				// The API server raises the generation on a spec change; the
+				// fake client doesn't.
+				obj.SetGeneration(staleCopy.Generation + 1)
+				err := cl.Update(ctx, obj, opts...)
+				saved = err == nil
+				return err
 			},
 			SubResourceUpdate: func(ctx context.Context, cl client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
 				statusUpdates++
@@ -272,8 +280,10 @@ func TestSaveDefinitionStaleReadRetry(t *testing.T) {
 	if !resp.Edited {
 		t.Fatal("response edited = false, want true")
 	}
-	// The status must have been stored. The Get above the test returns stale
-	// data, but the fake client's internal state has the update.
+	if readsAfterSave != 3 {
+		t.Fatalf("reads after the save = %d, want 3 (two outdated, one current)", readsAfterSave)
+	}
+	// The status must have been stored.
 	var final v1alpha1.AgentDefinition
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "claude"}, &final); err != nil {
 		t.Fatal(err)
