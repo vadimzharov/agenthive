@@ -71,10 +71,9 @@ Deploy it to your Kubernetes sandbox and expose it with a Gateway API HTTPRoute:
 - HTTPS: the Gateway already has a certificate for this host
 ```
 
-**Why the prompt no longer mentions a NetworkPolicy:** the agent with a sandbox
-capability knows from its skill that incoming traffic is blocked by default, and
-will add the rule automatically. If your admin has already
-[let the ingress controller in](#for-admins), the agent handles that too.
+**A sandbox accepts connections only from its own agent and from itself.** The agent
+knows this from its Kubernetes sandbox skill, and adds a rule (a Kubernetes
+NetworkPolicy) that lets visitors reach the app. You don't need to ask for it.
 
 ## 3. Open it and ask for changes {#3-open-it-and-ask-for-changes}
 

@@ -140,56 +140,59 @@ spec:
 
       ## 4. Exposing an app
 
-       The sandbox blocks incoming traffic by default. To expose an app:
+      Incoming traffic to the namespace is blocked by default: only your
+      own environment and pods in the same namespace can connect. An app
+      that runs fine still doesn't answer on its public address until a
+      NetworkPolicy lets the traffic in.
 
-       1. **Add a NetworkPolicy** that allows traffic to the app's port only.
-          This is needed when the address doesn't answer or nobody has let
-          the ingress controller in. Don't change or delete the policies
-          AgentHive manages. Example:
+      1. **Ask for what you can't look up**, if the user didn't say: the
+         host name, the ingress class name (you can't list classes) and
+         how certificates are issued, for example a cert-manager issuer.
+         Don't guess them.
+      2. **Create an Ingress** for the app's Service, with
+         `ingressClassName` set.
+      3. **Add a NetworkPolicy** for that app and port only. The port is
+         the one the container listens on, not the Service's port:
 
-          ```yaml
-          apiVersion: networking.k8s.io/v1
-          kind: NetworkPolicy
-          metadata:
-            name: allow-ingress-to-app
-            namespace: "$K8S_SANDBOX_NAMESPACE"
-          spec:
-            podSelector:
-              matchLabels:
-                app: my-app
-            ingress:
-              - ports:
-                  - port: 80
-                    protocol: TCP
-            policyTypes:
-              - Ingress
-          ```
+         ```yaml
+         apiVersion: networking.k8s.io/v1
+         kind: NetworkPolicy
+         metadata:
+           name: allow-web-ingress
+         spec:
+           podSelector:
+             matchLabels:
+               app: web
+           policyTypes: ["Ingress"]
+           ingress:
+             - ports:
+                 - protocol: TCP
+                   port: 8080
+         ```
 
-       2. **Use an Ingress** by default. The agent can't list ingress
-          classes, so ask the user for the class name, the host name, and
-          how certificates are issued (e.g. cert-manager issuer name)
-          rather than guessing.
+         Never change or delete the policies that are already there:
+         AgentHive manages them.
+      4. **Open the address** to check it before you hand over the link.
+         Say that the app has no password, unless the app or the ingress
+         controller adds one.
 
-       3. For a **Gateway API** route, first check with
-          `kubectl auth can-i create httproutes.gateway.networking.k8s.io
-          -n "$K8S_SANDBOX_NAMESPACE"`. If the answer is no, tell the user
-          that an admin can attach a permission set for it. The user must
-          provide the Gateway's name, namespace, and listener.
+      **Gateway API instead of an Ingress:** not allowed by default. Check
+      with `kubectl auth can-i create httproutes.gateway.networking.k8s.io
+      -n "$K8S_SANDBOX_NAMESPACE"`. If the answer is no, tell the user that
+      an admin can attach a sandbox permission set for it. If it's yes, ask
+      for the Gateway's name, namespace and listener. The NetworkPolicy is
+      needed here too.
 
-       4. The cluster can't pull images from the Container registry
-          capability. Use a public image or another registry.
+      **Images:** the cluster can't pull from the Container registry
+      capability (the agent's own registry). Use a public image that runs
+      as a non-root user, or an external registry.
 
-       5. An exposed app has no password unless the app or the ingress
-          controller adds one. Mention this when handing over a link.
+      ## 5. Working principles
 
-       ## 5. Working principles
-
-       1. **Never guess `K8S_SANDBOX_NAMESPACE` or assume `default`.** Read
-          it, or ask.
-       2. **Always pass `-n "$K8S_SANDBOX_NAMESPACE"` explicitly** on every
-          `kubectl` call -- there's no namespace set in a kubeconfig
-          context to fall back on here.
-       3. **A Forbidden response outside this namespace is expected, not a
-          bug** -- don't retry with different flags or try to escalate.
-       4. **Existing network policies are managed by AgentHive.** Don't
-          change or delete them.
+      1. **Never guess `K8S_SANDBOX_NAMESPACE` or assume `default`.** Read
+         it, or ask.
+      2. **Always pass `-n "$K8S_SANDBOX_NAMESPACE"` explicitly** on every
+         `kubectl` call -- there's no namespace set in a kubeconfig
+         context to fall back on here.
+      3. **A Forbidden response outside this namespace is expected, not a
+         bug** -- don't retry with different flags or try to escalate.
