@@ -192,8 +192,8 @@ A running or queued task shows as a chip on the agent's table row and its
 Hive hub, for example **TASK 3m · 1 queued**. The narrower Hive hub
 shortens it to **TASK 3m +1** (or **+1 queued** if only queued work is
 left); hover or focus the chip for the full status. Click the chip to open
-the agent's Tasks tab. While a task runs, a banner on the agent page warns
-that typing in the TTY can interfere with it.
+the agent's Tasks tab. While a task runs, a **Task running** badge in the agent
+page's header warns that typing in the TTY can interfere with it.
 
 ![Running task chip on the agents table](../images/tasks-04a-table-chip.png)
 

@@ -111,18 +111,19 @@ or `none:` for unowned.
 After a successful transfer, the previous owner loses access immediately,
 including terminal and browser links they already had open.
 
-### Owner banner
+### Owner badge {#owner-banner}
 
-When an admin opens another user's agent page, a banner at the top says
-"You're viewing alice's agent". For unowned agents, it says "an unowned
-agent".
+When an admin opens another user's agent page, an amber **Owner** badge
+appears in the header. Hover or focus it to read whose agent it is, for
+example "You're viewing bob's agent". For unowned agents, it says "You're
+viewing an unowned agent".
 
-![Banner — viewing another user's agent](../images/09-banner-bob.png)
+![Owner badge with its tooltip: You're viewing bob's agent](../images/09-banner-bob.png)
 
-![Banner — unowned agent](../images/08-banner-unowned.png)
+![Owner badge with its tooltip: You're viewing an unowned agent](../images/08-banner-unowned.png)
 
 In `auth.mode=none`, none of this appears: there's no Owner column, no
-filter, no banner, and no Change owner button.
+filter, no Owner badge, and no Change owner button.
 
 ![None mode — no owner UI](../images/10-none-mode.png)
 

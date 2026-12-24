@@ -42,6 +42,8 @@ with the keyboard. A warning dot stays visible; hover or focus it for the
 warning. Focus mode is remembered in this browser. Pressing **Esc** does not
 exit focus mode, so terminal applications can use that key normally.
 
+![Focus mode: the terminal fills the window, with the agent's name and Exit in the top-right corner](../images/agent-page-focus.png)
+
 ## TTY
 
 **TTY** is the agent's own terminal: Claude Code, Codex and pi in
@@ -348,7 +350,7 @@ The **More actions** menu shows only what applies to this agent:
 filter the Agents page by it; change them with **Edit**. See
 [Tags](../reference/agent-options.md#tags).
 
-![Tags on the agent page, with the chips experimental and team:payments](../images/agent-page-tags.png)
+![Tags on the Status tab, with the chips experimental and team:payments](../images/agent-page-tags.png)
 
 **Other labels** you may see:
 
@@ -458,4 +460,4 @@ count as privileged until updated. The create and edit dialog shows the
 same red warning in its Docker build section when saving would apply the
 privileged mode.
 
-![Agent page privileged buildkit warning](../images/agent-page-privileged-warning.png)
+![Privileged BuildKit badge in the header with its tooltip](../images/agent-page-privileged-warning.png)

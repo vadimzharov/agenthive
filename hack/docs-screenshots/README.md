@@ -44,7 +44,7 @@ node $S/capture.mjs tags         #    Network page Ingress card (puts the settin
 helm upgrade agenthive ... -n $AH_NAMESPACE --reuse-values --set auth.mode=local
 export ADMIN_PASSWORD=$($KUBECTL -n $AH_NAMESPACE get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)
 $S/seed.sh local                 # 3. users alice and bob, credentials, repositories, skills, agents
-node $S/capture.mjs local        # 4. pages, all seven Settings groups, the create dialog, agent page, Harness
+node $S/capture.mjs local        # 4. pages, all eight Settings groups, the create dialog, agent page, Harness
 node $S/capture.mjs local new-env-bundle settings-defaults api-keys harness-agents harness-image-override agents-tag-filter
 node $S/capture.mjs webhooks     # Webhooks list and editor with demo-only data
 node $S/capture.mjs images       # Images recipes and editor (auth.mode=local)
@@ -77,8 +77,9 @@ Look at every PNG before committing: the guard only knows the strings you
 gave it.
 
 The Settings group shots are `settings-defaults`, `settings-storage`,
-`settings-routing`, `settings-policy`, `settings-users`, `settings-backup`,
-and `settings-status`. `settings-routing` includes Internal TLS. The
+`settings-routing`, `settings-policy`, `settings-users`,
+`settings-sandbox-permissions`, `settings-backup`, and `settings-status`. The
+`terminal` shot also saves `agent-page-focus`. `settings-routing` includes Internal TLS. The
 Network page's Ingress card is `network-ingress`; its capture temporarily
 sets restricted mode with an ingress namespace selector, then restores the
 saved setting.
