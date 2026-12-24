@@ -43,7 +43,8 @@ export function SandboxPermissionsGroup({ isAdmin }) {
     try {
       const result = editing ? await api.updateSandboxPermissionSet(name, body) : await api.createSandboxPermissionSet(body);
       await load(); reset();
-      setSavedMessage(editing ? `Saved. Takes effect immediately for ${(result.affectedAgents || []).length} agents.` : "Permission set created.");
+      const affected = (result?.affectedAgents || []).length;
+      setSavedMessage(editing ? `Saved. Takes effect immediately for ${affected} ${affected === 1 ? "agent" : "agents"}.` : "Permission set created.");
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   const edit = (set) => {
