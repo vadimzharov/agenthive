@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play, Pencil, RotateCw } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play, Pencil, RotateCw, Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge, HeaderPill } from "./ui/badge";
 import { ConnectionsButton } from "./ConnectionsPanel";
@@ -38,9 +38,11 @@ import { FilesPage } from "./FilesPage";
 import { TagChips } from "./TagChips";
 import { MetricsTab } from "./metrics/MetricsTab";
 import { AgentNetworkTab } from "./agent/AgentNetworkTab";
+import { ChildrenBadge, Tip, WarningBadge } from "./agent/HeaderBadges.jsx";
 import { InstanceMenu } from "./InstanceMenu.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
+import { focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -49,6 +51,11 @@ import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 // which page's content renders below the shared header.
 export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, onNavigate, instances = [] }) {
   const [outputControls, setOutputControls] = useState(null);
+  const [focusPreference, setFocusPreference] = useState(readFocusMode);
+  const [focusPillFaded, setFocusPillFaded] = useState(false);
+  const [focusPointerNear, setFocusPointerNear] = useState(false);
+  const [focusPillFocused, setFocusPillFocused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || false);
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
   // backend proxy; see browser.go). Same on-click-only fetch contract as
@@ -63,6 +70,26 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     uploadAbortRef.current?.abort();
     uploadAbortRef.current = null;
   }, []);
+  const focusAvailableForRoute = ["terminal", "shell", "browser"].includes(tab || "terminal");
+  const focusModeActive = focusPreference && focusAvailableForRoute;
+  useEffect(() => { writeFocusMode(focusPreference); }, [focusPreference]);
+  useEffect(() => {
+    const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!query) return;
+    const update = () => setReducedMotion(query.matches);
+    update();
+    query.addEventListener?.("change", update);
+    return () => query.removeEventListener?.("change", update);
+  }, []);
+  useEffect(() => {
+    setFocusPillFaded(false);
+    if (!focusModeActive) return;
+    const startedAt = Date.now();
+    const timer = window.setTimeout(() => setFocusPillFaded(shouldFadeFocusPill(Date.now() - startedAt, reducedMotion)), FOCUS_PILL_FADE_DELAY_MS);
+    const pointer = (event) => setFocusPointerNear(event.clientX >= window.innerWidth - 180 && event.clientY <= 100);
+    window.addEventListener("pointermove", pointer);
+    return () => { window.clearTimeout(timer); window.removeEventListener("pointermove", pointer); };
+  }, [focusModeActive, reducedMotion]);
   // The Status tab's "Edit & retry" and "Delete" for a failed create
   // (issue #42), same dialogs as the Agents table's.
   const [editOpen, setEditOpen] = useState(false);
@@ -189,6 +216,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     if (t?.pod || effectiveTab === "terminal") effectiveTab = "status";
   }
   const activeTab = effectiveTab;
+  const ownerWarning = effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`;
+  const privilegedBuildkit = instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged";
+  const focusWarningText = [
+    showOwnerBanner ? ownerWarning : "",
+    privilegedBuildkit ? "BuildKit runs privileged" : "",
+    instance.activeTask?.status === "Running" ? `Task running: ${instance.activeTask.preview || "untitled"}` : "",
+    instance.phase === "Degraded" ? instance.message || "Agent is degraded" : "",
+  ].filter(Boolean).join(" · ");
   const podSecurityLevel = instance.podSecurityLevel || "restricted";
   const podSecurityReasons = instance.podSecurityReasons || [];
   const securityTone = podSecurityLevel === "privileged"
@@ -303,7 +338,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   }
 
   return (
-    <div className="agent-page flex h-screen flex-col">
+    <div className={cn("agent-page flex h-screen flex-col", focusModeActive && "agent-focus-mode")}>
       {/* Three columns (issue #196): the tabs sit in the auto-width middle
           column, centered, and the two equal minmax(0,1fr) side columns
           absorb whatever the left block (phase badge) and right block
@@ -318,17 +353,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             <ArrowLeft className="h-3.5 w-3.5" /> Agents
           </Button>
           <div className="min-w-[6rem] max-w-56 shrink-0 truncate">
-            <span className="font-medium text-sm" title={name}>{name}</span>
+            <span className="font-medium text-sm" title={instance.spec.namespace ? `${name} · Kubernetes namespace: ${instance.spec.namespace}` : name}>{name}</span>
             {instance.spec.template && <span className="block truncate text-[11px] text-muted-foreground">from template {instance.spec.template}</span>}
             {instance.spec.webhookId && <span className="block truncate text-[11px] text-accent">Started by webhook</span>}
           </div>
           <ModeIcon instance={instance} />
-          {isEphemeralTask && <HeaderPill className="border-sky-500/40 bg-sky-500/10 text-sky-300" title="Temporary workspace (an emptyDir, deleted with the task pod)">temporary · {instance.spec.storageWorkspaceSize || "10Gi"}</HeaderPill>}
-          {instance.spec.namespace && (
-            <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
-              {instance.spec.namespace}
-            </span>
+          {!instance.spec.parentId && (accessEnabled || hasChildren) && (
+            <ChildrenBadge agents={children} active={childCounts(children).active} limit={effectiveChildLimit(instance)} stateOf={(child) => isFinishedChild(child) ? "Finished" : child.phase || "Unknown"} onOpenAgent={onOpenAgent} onOpenStatus={accessEnabled ? () => onTabChange("status") : null} />
           )}
+          {showOwnerBanner && <WarningBadge icon={ShieldAlert} text={ownerWarning}>Owner</WarningBadge>}
+          {privilegedBuildkit && <WarningBadge tone="red" icon={TriangleAlert} text="buildkitd runs privileged: anyone controlling this agent's builds can gain root on the node">Privileged BuildKit</WarningBadge>}
+          {instance.activeTask?.status === "Running" && <WarningBadge icon={TriangleAlert} text={`Task running: ${instance.activeTask.preview || "untitled"} — typing in TTY can interfere with the task`}>Task running</WarningBadge>}
+          {isEphemeralTask && <HeaderPill className="border-sky-500/40 bg-sky-500/10 text-sky-300" title="Temporary workspace (an emptyDir, deleted with the task pod)">temporary · {instance.spec.storageWorkspaceSize || "10Gi"}</HeaderPill>}
           <PhaseBadge phase={restoreOnHold ? "OnHold" : instance.phase} title={[instance.message, conditionStates.restoreOnHold?.message || conditionStates.restoreOnHold?.reason, conditionStates.settingsOutOfDate?.message || conditionStates.settingsOutOfDate?.reason, stepSummary(instance)].filter(Boolean).join("\n")} />
           {isTask && instance.taskStatus && instance.taskStatus !== "Running" && currentTaskHandoff(instance) && <HandoffBadge handoff={currentTaskHandoff(instance)} />}
           {conditionStates.settingsOutOfDate && <HeaderPill className="border-amber-500/40 bg-amber-500/10 text-amber-300" title={conditionStates.settingsOutOfDate.message || conditionStates.settingsOutOfDate.reason}>Settings may be out of date</HeaderPill>}
@@ -397,6 +433,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {!restoreOnHold && instance.skillsOutdated && instance.skillsOutdated.length > 0 && (
               <SkillsOutdatedBadge outdated={instance.skillsOutdated} onSkillsOutdated={() => setUpdateOpen(true)} />
             )}
+            {focusAvailableForRoute && <Button variant="ghost" size="sm" aria-label="Enter focus mode" title="Enter focus mode" onClick={() => setFocusPreference(true)}><Maximize2 className="h-3.5 w-3.5" /><span className="sr-only">Focus</span></Button>}
             {headerRight}
             <InstanceMenu
               instance={instance}
@@ -416,45 +453,6 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </div>
         </div>
        </header>
-      {/* User tags get their own line: the header's left column is sized to
-          keep the tabs centered and has no room for chips. */}
-      {instance.spec.tags?.length > 0 && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-6 py-1.5 text-xs text-muted-foreground">
-          <span>Tags</span>
-          <TagChips instance={instance} onTagClick={onTagClick} />
-        </div>
-      )}
-       {showOwnerBanner && (
-        <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            {effectiveOwner(instance.spec.owner) === "none:" ? (
-              <>You're viewing an <strong className="font-semibold">unowned</strong> agent</>
-            ) : (
-              <>You're viewing <strong className="font-semibold">{ownerDisplay}</strong>'s agent</>
-            )}
-          </span>
-        </div>
-      )}
-      <AgentSandboxPermissionSummary capabilities={instance.spec.capabilities} />
-      {instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged" && (
-        <div className="flex items-center gap-2 bg-red-500/10 px-6 py-1.5 text-xs text-red-300 shrink-0 border-b border-border">
-          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            buildkitd runs privileged: anyone controlling this agent&apos;s builds can gain root on the node
-          </span>
-        </div>
-      )}
-      {/* Task running banner (issue #406) */}
-      {instance.activeTask?.status === "Running" && (
-        <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-300 shrink-0 border-b border-border">
-          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            Task running: <span className="font-medium">{instance.activeTask.preview || "untitled"}</span> — typing in TTY can interfere with the task
-          </span>
-        </div>
-      )}
-
       {(activeTab === "shell" || activeTab === "terminal") && uploadState && (
         <div className={cn("flex shrink-0 items-center gap-3 border-b border-border px-6 py-2 text-xs", uploadState.status === "error" ? "bg-red-500/10 text-red-300" : "bg-emerald-500/10 text-emerald-300")}>
           <span className="min-w-0 flex-1 truncate">
@@ -468,22 +466,28 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       )}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {accessEnabled && !instance.spec.parentId && !restoreOnHold && (
-          <section className="mx-6 mt-3 shrink-0 rounded-lg border border-border p-3 text-sm">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-medium">AgentHive access</span>
-              {accessKey && <span className="text-muted-foreground">Issued {new Date(accessKey.createdAt).toLocaleString()}{accessKey.lastUsed ? ` · last used ${new Date(accessKey.lastUsed).toLocaleString()}` : ""}</span>}
-              {accessKeyError && <span className="text-muted-foreground">Key status unavailable: {accessKeyError}</span>}
-              {canEdit && <Button size="sm" variant="secondary" onClick={() => setRotateKeyOpen(true)}>Rotate key</Button>}
-              <span className="text-muted-foreground">Active children: {childCounts(children).active} of {effectiveChildLimit(instance)}{childCounts(children).active >= effectiveChildLimit(instance) && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</span>
-            </div>
-            {children.length > 0 && <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{children.map((child) => <li key={child.spec.id}><button className="text-accent hover:underline" onClick={() => onOpenAgent?.(child)}>{child.spec.name}</button>{isFinishedChild(child) && <span className="ml-1 text-xs text-muted-foreground">finished</span>}</li>)}</ul>}
-          </section>
-        )}
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null} showBackupProgress={backingUp} />
+          <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null} showBackupProgress={backingUp}>
+            {(instance.spec.namespace || instance.spec.tags?.length > 0) && <div className="space-y-2 text-xs text-muted-foreground">
+              {instance.spec.namespace && <p className="break-all">Kubernetes namespace: <span className="font-mono">{instance.spec.namespace}</span></p>}
+              {instance.spec.tags?.length > 0 && <div className="flex flex-wrap items-center gap-2"><span>Tags</span><TagChips instance={instance} onTagClick={onTagClick} /></div>}
+            </div>}
+            {accessEnabled && !instance.spec.parentId && !restoreOnHold && (
+              <section className="rounded-lg border border-border p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-medium">AgentHive access</span>
+                  {accessKey && <span className="text-muted-foreground">Issued {new Date(accessKey.createdAt).toLocaleString()}{accessKey.lastUsed ? ` · last used ${new Date(accessKey.lastUsed).toLocaleString()}` : ""}</span>}
+                  {accessKeyError && <span className="text-muted-foreground">Key status unavailable: {accessKeyError}</span>}
+                  {canEdit && <Button size="sm" variant="secondary" onClick={() => setRotateKeyOpen(true)}>Rotate key</Button>}
+                  <span className="text-muted-foreground">Active children: {childCounts(children).active} of {effectiveChildLimit(instance)}{childCounts(children).active >= effectiveChildLimit(instance) && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</span>
+                </div>
+                {children.length > 0 && <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{children.map((child) => <li key={child.spec.id}><button className="text-accent hover:underline" onClick={() => onOpenAgent?.(child)}>{child.spec.name}</button><span className="ml-1 text-xs text-muted-foreground">{isFinishedChild(child) ? "Finished" : child.phase || "Unknown"}</span></li>)}</ul>}
+              </section>
+            )}
+            <AgentSandboxPermissionSummary capabilities={instance.spec.capabilities} />
+          </InstanceStatusPanel>
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
         {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} />}
@@ -515,6 +519,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
       </div>
 
+      {focusModeActive && <div className="agent-focus-pill" style={{ "--pill-opacity": focusPillOpacity(focusPillFaded, focusPointerNear, focusPillFocused) }} onFocus={() => setFocusPillFocused(true)} onBlur={() => setFocusPillFocused(false)}>
+        <span className="agent-focus-pill-part max-w-40 truncate text-xs font-medium">{name}</span>
+        {focusWarningText && <Tip text={focusWarningText}><span className="h-2 w-2 rounded-full bg-amber-400" /></Tip>}
+        <button type="button" aria-label="Exit focus mode" onClick={() => setFocusPreference(false)} className="agent-focus-pill-part rounded px-2 py-1 text-xs font-semibold hover:bg-muted">Exit <Minimize2 className="ml-1 inline h-3 w-3" /></button>
+      </div>}
       <InstanceDialog
         open={editOpen}
         onOpenChange={setEditOpen}

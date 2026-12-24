@@ -205,19 +205,21 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
 
   return (
     <div className="relative flex h-full flex-col">
-      <div className="shrink-0 border-b border-border px-6 py-1 text-xs text-muted-foreground">
-        {TTY_HINT} · <button type="button" className="text-accent underline" onClick={copyHistory}>Copy pane history</button>
-        {notice && <span role="status" className="ml-3 text-foreground">{notice}</span>}
-      </div>
-      <div className="shrink-0 border-b border-border px-4 py-2">
+      <div className="terminal-session-row shrink-0 border-b border-border px-4 py-1.5">
+        <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Terminal sessions">
           {sessions.map((session) => <div key={session} className={`flex items-center rounded border ${activeSession === session ? "border-primary bg-muted" : "border-border"}`}>
             <button type="button" role="tab" aria-selected={activeSession === session} className="px-3 py-1 text-sm" onClick={() => setActiveSession(session)}>{session}</button>
             {session !== "agent" && <button type="button" aria-label={`Close ${session} tab`} className="px-2 text-muted-foreground hover:text-foreground" onClick={() => setCloseTarget(session)}>×</button>}
           </div>)}
-          <button type="button" className="rounded border border-border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50" disabled={sessions.length >= 4} title={sessions.length >= 4 ? "Up to 4 sessions per instance" : "New terminal tab"} onClick={() => void createSession()}>+</button>
+          <button type="button" className="rounded border border-border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50" disabled={sessions.length >= 4} title={sessions.length >= 4 ? "Up to 4 sessions per instance" : "Tabs share the same workspace and container memory. Create a new terminal tab."} onClick={() => void createSession()}>+</button>
         </div>
-        <p className="mt-1 text-xs text-muted-foreground">Tabs share the same workspace and container memory.</p>
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <button type="button" className="text-accent underline" onClick={copyHistory}>Copy pane history</button>
+          <button type="button" aria-label="Terminal help" title={TTY_HINT} className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-border font-semibold hover:text-foreground">?</button>
+        </div>
+        </div>
+        {notice && <p role="status" className="mt-1 text-xs text-foreground">{notice}</p>}
         {sessionError && <p role="alert" className="mt-1 text-sm text-destructive">{sessionError}</p>}
       </div>
       <ConfirmDialog

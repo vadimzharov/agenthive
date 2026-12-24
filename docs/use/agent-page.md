@@ -30,6 +30,18 @@ TTY, Bash, Files and Browser load once the agent's pod is ready. They keep
 working if one of its capabilities has a problem; the **Status** tab shows
 what's wrong.
 
+The header shows compact badges for owner, privileged BuildKit and a running
+task when those apply. Hover or focus a badge to read its full warning. The
+Kubernetes namespace is in the agent name's tooltip and on **Status**.
+
+On **TTY**, **Bash** and **Browser**, choose **Focus** to hide the sidebar,
+header and terminal controls so the workspace fills the window. The small
+pill in the top-right corner shows the agent name and **Exit**. It fades after
+two seconds and becomes solid when you move the pointer near it or focus it
+with the keyboard. A warning dot stays visible; hover or focus it for the
+warning. Focus mode is remembered in this browser. Pressing **Esc** does not
+exit focus mode, so terminal applications can use that key normally.
+
 ## TTY
 
 **TTY** is the agent's own terminal: Claude Code, Codex and pi in
@@ -67,7 +79,7 @@ without a repository keep listing their earlier sessions.
 |---|---|
 | Scroll back through output | Mouse wheel or touchpad. The terminal keeps the last 20,000 lines. Scroll back down to the bottom, or press `q`, to return to the live view. Full-screen views (opencode, some Codex screens) handle the wheel themselves. |
 | Copy | Drag across the text. It's copied when you release the mouse, even if you release it outside the terminal. |
-| Copy the whole history | **Copy pane history** in the TTY hint bar copies the tmux scrollback. Histories above 8 MiB keep the newest text. If clipboard access fails, the history downloads as a `.txt` file. |
+| Copy the whole history | **Copy pane history** in the TTY session row copies the tmux scrollback. Histories above 8 MiB keep the newest text. If clipboard access fails, the history downloads as a `.txt` file. The **?** button shows the hint. |
 | Select exactly what's on screen | **Shift**+drag (**Option**+drag on macOS), then Ctrl+C or Ctrl+Shift+C. |
 | Paste | Ctrl+V or Ctrl+Shift+V. |
 | Open a URL | Click the link; it opens in a new browser tab. URLs that wrap onto the next line open in full. Only `http:` and `https:` links open; other schemes and URLs with credentials are ignored. OSC 8 hyperlinks (link text that differs from the URL) open the same way. Agents created before v0.6.7 need **Update** and a restart first. A `localhost` URL opens on your own machine, not in the agent's pod. |
@@ -221,7 +233,11 @@ The browser also has its own public URL if you gave it one, with its own
 
 ## Status
 
-**Status** shows what's going on with the agent, refreshed every few
+At the top, **Status** shows the agent's Kubernetes namespace and its tags. An
+agent with **AgentHive access** has its [key and child agents](#agenthive-access)
+here, and an agent with the Kubernetes sandbox its **Sandbox permissions**.
+
+Below that, it shows what's going on with the agent, refreshed every few
 seconds:
 
 - for a Degraded agent, a banner with the reason, a hint when it's a known
@@ -328,11 +344,11 @@ The **More actions** menu shows only what applies to this agent:
 | **Change owner** | Admins only. |
 | **Delete** | Not available while deletion protection is on. |
 
-**Tags** appear below the header when the agent has any. Click one to filter
-the Agents page by it; change them with **Edit**. See
+**Tags** appear on the **Status** tab when the agent has any. Click one to
+filter the Agents page by it; change them with **Edit**. See
 [Tags](../reference/agent-options.md#tags).
 
-![The Tags line under the agent page header, with the chips experimental and team:payments](../images/agent-page-tags.png)
+![Tags on the agent page, with the chips experimental and team:payments](../images/agent-page-tags.png)
 
 **Other labels** you may see:
 
@@ -404,15 +420,16 @@ created.
 ## AgentHive access
 
 An agent with **AgentHive access** shows an **AgentHive access** panel on
-its page. The panel shows when its key was issued and last used, the number
-of active children against its limit, and links to its children. The limit
-is the agent's own **maxChildren** if set, otherwise the fleet default
-(**Harness** page, **defaultMaxChildren**, default 3). When the active
-child count reaches the limit, the panel shows a "Limit reached" warning
-and the server will reject further child creation. **Rotate key** replaces
-the key and restarts the parent workload. For a task-mode parent, that
-restart can run its task again from the beginning. The key value is never
-shown in the UI. A child agent does not get this panel.
+the **Status** tab. The panel shows when its key was issued and last used,
+the number of active children against its limit, and links to its children.
+The **Children** badge in the header opens the child list and links back to
+the panel. It turns amber at the limit. The limit is the agent's own
+**maxChildren** if set, otherwise the fleet default (**Harness** page,
+**defaultMaxChildren**, default 3). The server rejects further child
+creation at the limit. **Rotate key** replaces the key and restarts the
+parent workload. For a task-mode parent, that restart can run its task again
+from the beginning. The key value is never shown in the UI. A child agent
+does not get the panel.
 
 ![The AgentHive access panel: key issued and last used, Rotate key, two of three children active, and links to them](../images/access-agent-card.png)
 
@@ -432,12 +449,13 @@ Docker build capability's BuildKit daemon runs in its own namespace
 ![Agent page PSA badge](../images/agent-page-psa-badge.png)
 
 When this agent's BuildKit daemon (buildkitd) actually runs privileged, a
-red banner at the top of the page warns "buildkitd runs privileged: anyone controlling this
-agent's builds can gain root on the node." The banner follows the mode the
-agent is running with, not the current fleet setting: after the setting
-changes, it stays as it was until you run Update. Agents created before the
-separate build namespace existed count as privileged until updated. The
-create and edit dialog shows the same red warning in its Docker build
-section when saving would apply the privileged mode.
+red **Privileged BuildKit** badge appears in the header. Its tooltip says
+that anyone controlling the agent's builds can gain root on the node. The
+badge follows the mode the agent is running with, not the current fleet
+setting: after the setting changes, it stays as it was until you run
+**Update**. Agents created before the separate build namespace existed
+count as privileged until updated. The create and edit dialog shows the
+same red warning in its Docker build section when saving would apply the
+privileged mode.
 
 ![Agent page privileged buildkit warning](../images/agent-page-privileged-warning.png)

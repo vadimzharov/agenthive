@@ -26,7 +26,13 @@ export function ShellPage({ instance, onUploadFiles, pendingInsert = "", onInser
     <div className="flex h-full flex-col">
 
       {isRunning && (
-        <div className="shrink-0 border-b border-border px-6 py-1 text-xs text-muted-foreground">{COPY_HINT}</div>
+        <div className="shell-controls-row flex shrink-0 items-center justify-between border-b border-border px-4 py-1.5 text-xs text-muted-foreground">
+          <span className="text-muted-foreground">Bash</span>
+          <div className="flex items-center gap-3">
+            <span>{status === "open" ? "Connected" : status === "connecting" ? "Connecting…" : "Disconnected"}</span>
+            <button type="button" aria-label="Terminal help" title={COPY_HINT} className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-border font-semibold hover:text-foreground">?</button>
+          </div>
+        </div>
       )}
       <div className="flex-1 overflow-hidden bg-black">
         {!isRunning ? (
@@ -46,11 +52,6 @@ export function ShellPage({ instance, onUploadFiles, pendingInsert = "", onInser
           />
         )}
       </div>
-      {isRunning && (
-        <div className="shrink-0 border-t border-border px-6 py-1 text-right text-xs text-muted-foreground">
-          {status === "open" ? "Connected" : status === "connecting" ? "Connecting…" : "Disconnected"}
-        </div>
-      )}
     </div>
   );
 }
