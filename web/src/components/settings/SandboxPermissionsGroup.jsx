@@ -1,36 +1,71 @@
 import React, { useEffect, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
+import { parsePermissionRule } from "../../lib/sandboxPermissionRules";
+import { PermissionRulesTable } from "../PermissionRulesTable";
+import { Button } from "../ui/button";
+import { Card } from "../ui/card";
+import { Input } from "../ui/input";
 
 const emptyRule = () => ({ apiGroups: "", resources: "", verbs: "", resourceNames: "" });
-const split = (s) => s.split(",").map((v) => v.trim()).filter(Boolean);
-// The core API group is "" in RBAC; the form shows and accepts it as "core".
-const splitGroups = (s) => split(s).map((g) => (g === "core" ? "" : g));
-const joinGroups = (groups) => (groups || []).map((g) => (g === "" ? "core" : g)).join(", ");
 
 export function SandboxPermissionsGroup({ isAdmin }) {
-  const [sets, setSets] = useState([]); const [name, setName] = useState(""); const [description, setDescription] = useState(""); const [rules, setRules] = useState([emptyRule()]); const [editing, setEditing] = useState(false); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  const [sets, setSets] = useState([]);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [rules, setRules] = useState([emptyRule()]);
+  const [editing, setEditing] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
   const load = async () => { try { setSets(await api.getSandboxPermissionSets()); } catch (e) { setError(e.message); } };
   useEffect(() => { load(); }, []);
-  const reset = () => { setName(""); setDescription(""); setRules([emptyRule()]); setEditing(false); };
+
+  const reset = () => { setName(""); setDescription(""); setRules([emptyRule()]); setEditing(false); setFormOpen(false); setError(""); };
   const save = async (event) => {
     event.preventDefault(); setBusy(true); setError("");
-    const body = { name, description, rules: rules.map((rule) => ({ apiGroups: splitGroups(rule.apiGroups), resources: split(rule.resources), verbs: split(rule.verbs), ...(rule.resourceNames ? { resourceNames: split(rule.resourceNames) } : {}) })) };
-    try { const result = editing ? await api.updateSandboxPermissionSet(name, body) : await api.createSandboxPermissionSet(body); await load(); reset(); if (editing) window.alert(`Saved. Takes effect immediately for ${(result.affectedAgents || []).length} agents.`); }
-    catch (e) { setError(e.message); } finally { setBusy(false); }
+    const body = { name, description, rules: rules.map(parsePermissionRule) };
+    try {
+      const result = editing ? await api.updateSandboxPermissionSet(name, body) : await api.createSandboxPermissionSet(body);
+      await load(); reset();
+      if (editing) window.alert(`Saved. Takes effect immediately for ${(result.affectedAgents || []).length} agents.`);
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
-  const edit = (set) => { setName(set.name); setDescription(set.description); setRules(set.rules.map((r) => ({ apiGroups: joinGroups(r.apiGroups), resources: (r.resources || []).join(", "), verbs: (r.verbs || []).join(", "), resourceNames: (r.resourceNames || []).join(", ") }))); setEditing(true); };
-  const remove = async (set) => { setError(""); try { await api.deleteSandboxPermissionSet(set.name); await load(); } catch (e) { setError(e.message); } };
-  return <div className="space-y-5">
+  const edit = (set) => {
+    setName(set.name); setDescription(set.description);
+    setRules(set.rules.map((rule) => ({ apiGroups: (rule.apiGroups || []).map((g) => g === "" ? "core" : g).join(", "), resources: (rule.resources || []).join(", "), verbs: (rule.verbs || []).join(", "), resourceNames: (rule.resourceNames || []).join(", ") })));
+    setEditing(true); setFormOpen(true); setError("");
+  };
+
+  return <div className="space-y-4">
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    <div className="space-y-3">{sets.map((set) => <article key={set.name} className="rounded-lg border border-border p-4"><h3 className="font-medium">{set.name}</h3><p className="text-sm text-muted-foreground">{set.description}</p><pre className="mt-2 whitespace-pre-wrap text-xs">{JSON.stringify(set.rules, null, 2)}</pre>{isAdmin && <div className="mt-3 flex gap-2"><button type="button" onClick={() => edit(set)} className="text-sm underline">Edit</button><button type="button" onClick={() => remove(set)} className="text-sm text-destructive underline">Delete</button></div>}</article>)}</div>
+    {isAdmin && !formOpen && <div><Button onClick={() => { setFormOpen(true); setEditing(false); }}><Plus className="h-4 w-4" /> New permission set</Button></div>}
+    {sets.map((set) => <Card key={set.name} className="p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h3 className="font-semibold text-foreground">{set.name}</h3><p className="mt-1 text-sm text-muted-foreground">{set.description}</p></div>
+        {isAdmin && <div className="flex gap-2"><Button variant="secondary" size="sm" onClick={() => edit(set)}>Edit</Button><Button variant="danger" size="sm" onClick={() => api.deleteSandboxPermissionSet(set.name).then(load).catch((e) => setError(e.message))}>Delete</Button></div>}
+      </div>
+      <PermissionRulesTable rules={set.rules} />
+    </Card>)}
+    {!isAdmin && sets.length === 0 && <p className="text-sm text-muted-foreground">No sandbox permission sets are available.</p>}
     {!isAdmin && <p className="text-sm text-muted-foreground">Only administrators can create, edit, or delete sandbox permission sets.</p>}
-    {isAdmin && <>
-    <form onSubmit={save} className="space-y-3 rounded-lg border border-border p-4"><h3 className="font-medium">{editing ? "Edit permission set" : "Create permission set"}</h3>
-      <label className="block text-sm">Name<input required disabled={editing} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 block w-full rounded border border-border bg-background px-2 py-1" /></label>
-      <label className="block text-sm">Description<input required value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 block w-full rounded border border-border bg-background px-2 py-1" /></label>
-      {rules.map((rule, index) => <fieldset key={index} className="space-y-2 rounded border border-border p-3"><legend className="px-1 text-xs font-semibold">Rule {index + 1}</legend>{[["apiGroups", "API groups"], ["resources", "Resources"], ["verbs", "Verbs"], ["resourceNames", "Resource names (optional)"]].map(([key, label]) => <label key={key} className="block text-sm">{label}<input required={key !== "resourceNames"} value={rule[key]} onChange={(e) => setRules((all) => all.map((r, i) => i === index ? { ...r, [key]: e.target.value } : r))} placeholder={key === "apiGroups" ? "comma-separated; core for the core group" : "comma-separated"} className="mt-1 block w-full rounded border border-border bg-background px-2 py-1" /></label>)}{rules.length > 1 && <button type="button" onClick={() => setRules((all) => all.filter((_, i) => i !== index))} className="text-xs text-destructive underline">Remove rule</button>}</fieldset>)}
-      <button type="button" onClick={() => setRules((all) => [...all, emptyRule()])} className="text-sm underline">Add rule</button>
-      <p className="text-xs text-muted-foreground">Changes take effect immediately for attached agents. Only namespaced Role permissions are granted.</p><button disabled={busy} className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground">{busy ? "Saving…" : "Save"}</button>{editing && <button type="button" onClick={reset} className="ml-2 text-sm underline">Cancel</button>}
-    </form></>}
+    {isAdmin && formOpen && <Card className="p-4">
+      <form onSubmit={save} className="space-y-4">
+        <h3 className="font-semibold text-foreground">{editing ? "Edit permission set" : "New permission set"}</h3>
+        <label className="block space-y-1 text-sm">Name<Input required disabled={editing} value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="block space-y-1 text-sm">Description<Input required value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+        <div className="space-y-2">
+          <div className="hidden grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 px-1 text-xs font-medium text-muted-foreground sm:grid"><span>API groups</span><span>Resources</span><span>Verbs</span><span>Resource names (optional)</span><span className="w-8" /></div>
+          {rules.map((rule, index) => <div key={index} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
+            {[["apiGroups", "API groups", "core, apps"], ["resources", "Resources", "pods, deployments"], ["verbs", "Verbs", "get, list, create"], ["resourceNames", "Resource names (optional)", "Any name"]].map(([key, label, placeholder]) => <Input key={key} aria-label={`Rule ${index + 1} ${label}`} required={key !== "resourceNames"} value={rule[key]} onChange={(e) => setRules((all) => all.map((current, i) => i === index ? { ...current, [key]: e.target.value } : current))} placeholder={placeholder} />)}
+            <Button type="button" variant="ghost" size="icon" aria-label={`Remove rule ${index + 1}`} title={`Remove rule ${index + 1}`} disabled={rules.length === 1} onClick={() => setRules((all) => all.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
+          </div>)}
+        </div>
+        <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" size="sm" onClick={() => setRules((all) => [...all, emptyRule()])}><Plus className="h-4 w-4" /> Add rule</Button></div>
+        <p className="text-xs text-muted-foreground">Changes take effect immediately for attached agents. Only namespaced Role permissions are granted.</p>
+        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={reset}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
+      </form>
+    </Card>}
   </div>;
 }
