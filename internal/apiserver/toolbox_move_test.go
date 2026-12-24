@@ -27,7 +27,7 @@ func TestRunMoveToolboxImageRereadsAndContinues(t *testing.T) {
 		"off":          {ID: "off", Name: "Off", ToolboxDisabled: true},
 		"same":         {ID: "same", Name: "Same", ToolsImageRepository: "tools", ToolsImageTag: "v2"},
 	}
-	response := runMoveToolboxImage(context.Background(), ids, target, true,
+	response := runMoveToolboxImage(context.Background(), ids, target, true, "default-tools", "v1",
 		func(_ context.Context, id string) (*instances.StoredSpec, error) {
 			readIDs = append(readIDs, id)
 			if id == "missing" {
@@ -65,7 +65,7 @@ func TestRunMoveToolboxImageRereadsAndContinues(t *testing.T) {
 
 func TestRunMoveToolboxImageRestartFailureKeepsUpdated(t *testing.T) {
 	spec := &instances.StoredSpec{ID: "agent", Name: "Agent"}
-	response := runMoveToolboxImage(context.Background(), []string{"agent"}, instances.HarnessToolImage{Repository: "tools", Tag: "v2"}, true,
+	response := runMoveToolboxImage(context.Background(), []string{"agent"}, instances.HarnessToolImage{Repository: "tools", Tag: "v2"}, true, "default-tools", "v1",
 		func(context.Context, string) (*instances.StoredSpec, error) { return spec, nil },
 		func(context.Context, *instances.StoredSpec, instances.HarnessToolImage) (*instances.Instance, error) {
 			return &instances.Instance{Spec: *spec}, nil
@@ -77,7 +77,7 @@ func TestRunMoveToolboxImageRestartFailureKeepsUpdated(t *testing.T) {
 }
 
 func TestRunMoveToolboxImageUnknownIDIsError(t *testing.T) {
-	response := runMoveToolboxImage(context.Background(), []string{"missing"}, instances.HarnessToolImage{}, false,
+	response := runMoveToolboxImage(context.Background(), []string{"missing"}, instances.HarnessToolImage{}, false, "default-tools", "v1",
 		func(context.Context, string) (*instances.StoredSpec, error) { return nil, instances.ErrNotFound },
 		func(context.Context, *instances.StoredSpec, instances.HarnessToolImage) (*instances.Instance, error) {
 			t.Fatal("update called")
@@ -85,6 +85,20 @@ func TestRunMoveToolboxImageUnknownIDIsError(t *testing.T) {
 		},
 		func(context.Context, string) (*instances.Instance, error) { t.Fatal("restart called"); return nil, nil })
 	if response.Errors != 1 || response.Results[0].ID != "missing" {
+		t.Fatalf("response = %#v", response)
+	}
+}
+
+func TestRunMoveToolboxImageSkipsAgentAlreadyUsingDefault(t *testing.T) {
+	spec := &instances.StoredSpec{ID: "defaulted", Name: "Defaulted"}
+	response := runMoveToolboxImage(context.Background(), []string{spec.ID}, instances.HarnessToolImage{Repository: "tools", Tag: "v2"}, false, "tools", "v2",
+		func(context.Context, string) (*instances.StoredSpec, error) { return spec, nil },
+		func(context.Context, *instances.StoredSpec, instances.HarnessToolImage) (*instances.Instance, error) {
+			t.Fatal("already-on-default agent was updated")
+			return nil, nil
+		},
+		func(context.Context, string) (*instances.Instance, error) { t.Fatal("restart called"); return nil, nil })
+	if response.Skipped != 1 || response.Results[0].Reason != "already on image" {
 		t.Fatalf("response = %#v", response)
 	}
 }
