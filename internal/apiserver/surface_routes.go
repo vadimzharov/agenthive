@@ -137,9 +137,11 @@ func (s *Server) ensureSurfaceIngress(ctx context.Context, name, host string, se
 	if err != nil {
 		return err
 	}
-	if reflect.DeepEqual(current.Spec, obj.Spec) && reflect.DeepEqual(current.Labels, obj.Labels) && reflect.DeepEqual(current.Annotations, obj.Annotations) && reflect.DeepEqual(current.OwnerReferences, obj.OwnerReferences) {
+	if reflect.DeepEqual(current.Spec, obj.Spec) && managedMetadataMatches(current.Labels, labels) && managedMetadataMatches(current.Annotations, annotations) && reflect.DeepEqual(current.OwnerReferences, obj.OwnerReferences) {
 		return nil
 	}
+	obj.Labels = mergeManagedMetadata(current.Labels, labels)
+	obj.Annotations = mergeManagedMetadata(current.Annotations, annotations)
 	obj.ResourceVersion = current.ResourceVersion
 	_, err = s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Update(ctx, obj, metav1.UpdateOptions{})
 	return err
@@ -176,12 +178,96 @@ func (s *Server) ensureSurfaceHTTPRoute(ctx context.Context, name, host string, 
 	if err != nil {
 		return err
 	}
-	if reflect.DeepEqual(current.Object["spec"], obj.Object["spec"]) && reflect.DeepEqual(current.GetLabels(), obj.GetLabels()) && reflect.DeepEqual(current.GetAnnotations(), obj.GetAnnotations()) && reflect.DeepEqual(current.GetOwnerReferences(), obj.GetOwnerReferences()) {
+	if surfaceHTTPRouteSpecMatches(current.Object["spec"], obj.Object["spec"], s.definitionNS) && managedMetadataMatches(current.GetLabels(), labels) && managedMetadataMatches(current.GetAnnotations(), annotations) && reflect.DeepEqual(current.GetOwnerReferences(), obj.GetOwnerReferences()) {
 		return nil
 	}
+	obj.SetLabels(mergeManagedMetadata(current.GetLabels(), labels))
+	obj.SetAnnotations(mergeManagedMetadata(current.GetAnnotations(), annotations))
 	obj.SetResourceVersion(current.GetResourceVersion())
 	_, err = resource.Update(ctx, obj, metav1.UpdateOptions{})
 	return err
+}
+
+func managedMetadataMatches(current, desired map[string]string) bool {
+	for key, value := range desired {
+		if current[key] != value {
+			return false
+		}
+	}
+	return true
+}
+
+func mergeManagedMetadata(current, desired map[string]string) map[string]string {
+	merged := make(map[string]string, len(current)+len(desired))
+	for key, value := range current {
+		merged[key] = value
+	}
+	for key, value := range desired {
+		merged[key] = value
+	}
+	return merged
+}
+
+func surfaceHTTPRouteSpecMatches(currentValue, desiredValue interface{}, namespace string) bool {
+	current, ok := currentValue.(map[string]interface{})
+	if !ok {
+		return false
+	}
+	desired, ok := desiredValue.(map[string]interface{})
+	if !ok {
+		return false
+	}
+	if !reflect.DeepEqual(current["hostnames"], desired["hostnames"]) {
+		return false
+	}
+	currentParents, okCurrent := current["parentRefs"].([]interface{})
+	desiredParents, okDesired := desired["parentRefs"].([]interface{})
+	if !okCurrent || !okDesired || len(currentParents) != len(desiredParents) {
+		return false
+	}
+	for i, raw := range desiredParents {
+		want, okWant := raw.(map[string]interface{})
+		got, okGot := currentParents[i].(map[string]interface{})
+		if !okWant || !okGot || got["name"] != want["name"] {
+			return false
+		}
+		for _, field := range []string{"namespace", "sectionName"} {
+			if expected, exists := want[field]; exists {
+				if got[field] != expected {
+					return false
+				}
+			} else if field == "namespace" && got[field] != nil && got[field] != namespace {
+				return false
+			} else if field == "sectionName" && got[field] != nil {
+				return false
+			}
+		}
+	}
+	currentRules, okCurrent := current["rules"].([]interface{})
+	desiredRules, okDesired := desired["rules"].([]interface{})
+	if !okCurrent || !okDesired || len(currentRules) != len(desiredRules) {
+		return false
+	}
+	for i, raw := range desiredRules {
+		wantRule, okWant := raw.(map[string]interface{})
+		gotRule, okGot := currentRules[i].(map[string]interface{})
+		if !okWant || !okGot {
+			return false
+		}
+		wantBackends, okWant := wantRule["backendRefs"].([]interface{})
+		gotBackends, okGot := gotRule["backendRefs"].([]interface{})
+		if !okWant || !okGot || len(wantBackends) != len(gotBackends) {
+			return false
+		}
+		for j, backendRaw := range wantBackends {
+			want, okWant := backendRaw.(map[string]interface{})
+			got, okGot := gotBackends[j].(map[string]interface{})
+			if !okWant || !okGot || got["name"] != want["name"] || got["port"] != want["port"] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func buildSurfaceHTTPRoute(name, namespace, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) *unstructured.Unstructured {

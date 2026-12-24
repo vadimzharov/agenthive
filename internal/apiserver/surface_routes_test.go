@@ -37,3 +37,32 @@ func TestSurfaceRouteBuildersForIngressAndHTTPRoute(t *testing.T) {
 		t.Fatalf("HTTPRoute backend = %#v", backends)
 	}
 }
+
+func TestSurfaceRouteComparisonsIgnoreDefaultsAndForeignMetadata(t *testing.T) {
+	owner := metav1.OwnerReference{APIVersion: "agenthive.io/v1alpha1", Kind: "AgentInstance", Name: "agent-one", UID: types.UID("uid-one")}
+	settings := instances.RoutingSettings{Type: instances.RouteTypeHTTPRoute, ParentRefs: []instances.GatewayParentRef{{Name: "public-gateway", Namespace: "gateway-system", SectionName: "https"}}}
+	desired := buildSurfaceHTTPRoute("surface-agent-one-terminal", "agenthive", "tty.example.com", settings, map[string]string{"managed": "yes"}, map[string]string{"cert": "enabled"}, owner)
+	current := desired.DeepCopy()
+	current.SetAnnotations(map[string]string{"cert": "enabled", "controller.example/note": "preserve"})
+	current.SetLabels(map[string]string{"managed": "yes", "controller.example/label": "preserve"})
+	parents, _, _ := unstructured.NestedSlice(current.Object, "spec", "parentRefs")
+	parent := parents[0].(map[string]interface{})
+	parent["group"], parent["kind"] = "gateway.networking.k8s.io", "Gateway"
+	rules, _, _ := unstructured.NestedSlice(current.Object, "spec", "rules")
+	rule := rules[0].(map[string]interface{})
+	rule["matches"] = []interface{}{map[string]interface{}{"path": map[string]interface{}{"type": "PathPrefix", "value": "/"}}}
+	backends, _, _ := unstructured.NestedSlice(rule, "backendRefs")
+	backend := backends[0].(map[string]interface{})
+	backend["group"], backend["kind"], backend["weight"] = "", "Service", int64(1)
+	if !surfaceHTTPRouteSpecMatches(current.Object["spec"], desired.Object["spec"], "agenthive") {
+		t.Fatal("API-defaulted HTTPRoute spec was treated as changed")
+	}
+	if !managedMetadataMatches(current.GetAnnotations(), map[string]string{"cert": "enabled"}) || !managedMetadataMatches(current.GetLabels(), map[string]string{"managed": "yes"}) {
+		t.Fatal("foreign metadata was treated as a managed change")
+	}
+
+	ingress := buildSurfaceIngress("surface-agent-one-terminal", "agenthive", "tty.example.com", instances.RoutingSettings{}, map[string]string{"managed": "yes"}, map[string]string{"cert": "enabled"}, owner)
+	if !managedMetadataMatches(map[string]string{"managed": "yes", "controller.example/note": "preserve"}, ingress.Labels) {
+		t.Fatal("foreign Ingress labels were treated as a managed change")
+	}
+}
