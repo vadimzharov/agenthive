@@ -152,8 +152,8 @@ usually fixes the problem itself.
   set** in **Settings**. It's off by default.
 - **Let the ingress controller reach sandboxes.** Add it under **Ingress peers** on
   the **Network** page. A new agent's sandbox then accepts it, and nobody needs the
-  NetworkPolicy part of the prompt. This works in every mode, including **Open**. For
-  an existing agent, run **Update** afterwards.
+  NetworkPolicy part of the prompt. Existing sandboxes receive saved peer changes
+  immediately. This works in every mode, including **Open**.
 - **Cilium's Gateway or ingress** can't be listed as a peer. Use
   [**Restricted with Cilium**](../admin/network.md#ciliums-gateway-api), which needs
   sign-in to be on.

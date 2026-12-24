@@ -831,8 +831,11 @@ kubectl label ns agenthive \
   give users buildkit or the registry on such a cluster. AgentHive labels
   every policy it manages with `app.kubernetes.io/managed-by: agenthive` and
   updates or deletes only those managed objects. Saving the live setting
-  applies it to existing managed namespaces; new namespaces receive the
-  current policy when they are created.
+  applies it to existing managed namespaces, including sandbox and
+  capability namespaces; new namespaces receive the current policy when
+  they are created. Startup reconciliation also corrects existing sandbox
+  policies to match the saved peer list, including removing policies when
+  the list is empty.
 - **Cilium Gateway (`restricted-cilium`).** Cilium's Gateway API proxy
   runs on the host network, so no standard
   `namespaceSelector`/`podSelector`/`ipBlock` peer matches its traffic, and

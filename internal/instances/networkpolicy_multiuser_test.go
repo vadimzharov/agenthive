@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -20,6 +21,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestCiliumDiscoveryTransitions(t *testing.T) {
@@ -252,6 +254,145 @@ func TestCapabilityFleetPeerPolicyTracksLivePeersAndDeletesWhenEmpty(t *testing.
 	}
 	if _, err := client.NetworkingV1().NetworkPolicies(policy.Namespace).Get(ctx, policy.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("empty peer policy still exists: %v", err)
+	}
+}
+
+func TestEnsureCapabilityFleetPeersPolicyDeletesWhenEmpty(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "", false)
+	ctx := context.Background()
+	cap := sandboxCapability()
+	capNS := "hive-x-sandbox"
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{
+		Name: "allow-sandbox-from-fleet-peers", Namespace: capNS,
+		Labels: map[string]string{managedByLabel: managedByValue},
+	}}
+	if _, err := client.NetworkingV1().NetworkPolicies(capNS).Create(ctx, policy, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ensureCapabilityFleetPeersPolicy(ctx, capNS, cap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.NetworkingV1().NetworkPolicies(capNS).Get(ctx, policy.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("empty peer policy still exists: %v", err)
+	}
+}
+
+func TestNetworkPolicySaveReconcilesExistingSandboxFleetPeers(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "", false)
+	client.PrependReactor("create", "networkpolicies", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.(k8stesting.CreateAction).GetObject().(*networkingv1.NetworkPolicy).Name == "agenthive-peer-validation" {
+			return true, nil, nil
+		}
+		return false, nil, nil
+	})
+	ctx := context.Background()
+	spec := StoredSpec{Name: "peer-test", ID: "peer-test-id", Namespace: "hive-peer-test", AgentType: AgentOpenCode}
+	if err := p.store.Reserve(ctx, spec, "req"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace + "-sandbox", Labels: map[string]string{instanceIDLabel: spec.ID}}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	name := "allow-sandbox-from-fleet-peers"
+	assertPeer := func(want string) {
+		t.Helper()
+		policy, err := client.NetworkingV1().NetworkPolicies(spec.Namespace+"-sandbox").Get(ctx, name, metav1.GetOptions{})
+		if want == "" {
+			if !apierrors.IsNotFound(err) {
+				t.Fatalf("policy should be deleted, got %v", err)
+			}
+			return
+		}
+		if err != nil {
+			t.Fatalf("get policy: %v", err)
+		}
+		if got := policy.Spec.Ingress[0].From[0].IPBlock.CIDR; got != want {
+			t.Fatalf("peer = %q, want %q", got, want)
+		}
+	}
+	for _, cidr := range []string{"192.0.2.0/24", "198.51.100.0/24", ""} {
+		setting := NetworkPolicySetting{Mode: "restricted"}
+		if cidr != "" {
+			setting.IngressFrom = []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: cidr}}}
+		}
+		if _, _, err := p.SetNetworkPolicySettings(ctx, setting); err != nil {
+			t.Fatalf("save peers %q: %v", cidr, err)
+		}
+		assertPeer(cidr)
+	}
+}
+
+func TestStartupReconcileCorrectsStaleSandboxFleetPeersAndKeepsUnmanagedPolicy(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "", false)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "stale-test", ID: "stale-test-id", Namespace: "hive-stale-test", AgentType: AgentOpenCode}
+	if err := p.store.Reserve(ctx, spec, "req"); err != nil {
+		t.Fatal(err)
+	}
+	sandboxNS := spec.Namespace + "-sandbox"
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: sandboxNS, Labels: map[string]string{instanceIDLabel: spec.ID}}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	managed := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-sandbox-from-fleet-peers", Namespace: sandboxNS, Labels: map[string]string{managedByLabel: managedByValue}}, Spec: networkingv1.NetworkPolicySpec{Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.0.2.0/24"}}}}}}}
+	if _, err := client.NetworkingV1().NetworkPolicies(sandboxNS).Create(ctx, managed, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted", IngressFrom: []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "198.51.100.0/24"}}}})
+	p.ReconcileNetworkPolicies(ctx)
+	got, err := client.NetworkingV1().NetworkPolicies(sandboxNS).Get(ctx, managed.Name, metav1.GetOptions{})
+	if err != nil || got.Spec.Ingress[0].From[0].IPBlock.CIDR != "198.51.100.0/24" {
+		t.Fatalf("startup did not correct stale managed policy: policy=%v err=%v", got, err)
+	}
+	if err := client.NetworkingV1().NetworkPolicies(sandboxNS).Delete(ctx, managed.Name, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	unmanaged := managed.DeepCopy()
+	unmanaged.Labels = nil
+	unmanaged.Spec.Ingress[0].From[0].IPBlock.CIDR = "203.0.113.0/24"
+	if _, err := client.NetworkingV1().NetworkPolicies(sandboxNS).Create(ctx, unmanaged, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p.ReconcileNetworkPolicies(ctx)
+	got, err = client.NetworkingV1().NetworkPolicies(sandboxNS).Get(ctx, unmanaged.Name, metav1.GetOptions{})
+	if err != nil || got.Spec.Ingress[0].From[0].IPBlock.CIDR != "203.0.113.0/24" {
+		t.Fatalf("startup changed unmanaged policy: policy=%v err=%v", got, err)
+	}
+}
+
+func TestReconcileCapabilityFleetPeersSupportsExtensionAndMissingSandbox(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "", false)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "no-sandbox", ID: "no-sandbox-id", Namespace: "hive-no-sandbox", AgentType: AgentOpenCode}
+	if err := p.store.Reserve(ctx, spec, "req"); err != nil {
+		t.Fatal(err)
+	}
+	if count, failures, err := p.reconcileNetworkPolicies(ctx); err != nil || count != 1 || len(failures) != 0 {
+		t.Fatalf("agent without sandbox reconcile: count=%d failures=%v err=%v", count, failures, err)
+	}
+
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "custom-web", Namespace: "agenthive"},
+		Spec:       v1alpha1.AgentCapabilitySpec{ShortName: "custom-web", Namespace: &v1alpha1.CapabilityNamespaceSpec{IngressFromFleetPeers: true}},
+	}
+	p.extensionRenderer = NewExtensionRenderer(fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(cap).Build(), "agenthive")
+	capNS := "hive-no-sandbox-custom-web"
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: capNS, Labels: map[string]string{instanceIDLabel: spec.ID, "agenthive.io/capability": cap.Name}}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ns, err := client.CoreV1().Namespaces().Get(ctx, capNS, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted", IngressFrom: []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.0.2.0/24"}}}})
+	if err := p.reconcileCapabilityNamespaceFleetPeers(ctx, spec.Namespace, *ns); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.NetworkingV1().NetworkPolicies(capNS).Get(ctx, "allow-custom-web-from-fleet-peers", metav1.GetOptions{}); err != nil {
+		t.Fatalf("extension fleet peer policy was not created: %v", err)
 	}
 }
 
