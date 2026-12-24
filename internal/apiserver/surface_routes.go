@@ -245,7 +245,31 @@ func (s *Server) ensureSurfaceRoute(ctx context.Context, name string, route desi
 	if settings.Type == instances.RouteTypeHTTPRoute {
 		return s.ensureSurfaceHTTPRoute(ctx, name, route.part.Host, settings, labels, annotations, ownerRef)
 	}
-	return s.ensureSurfaceIngress(ctx, name, route.part.Host, settings, labels, annotations, ownerRef)
+	return s.ensureSurfaceIngress(ctx, name, route.part.Host, settings, labels, surfaceIngressAnnotations(annotations), ownerRef)
+}
+
+// Agent Ingresses get these from charts/agenthive-instance/values.yaml, and
+// the Agent routes settings are merged over them. Surface Ingresses aren't
+// rendered by that chart, so they need the same defaults: without the
+// timeouts, ingress-nginx cuts a terminal after 60 quiet seconds.
+const surfaceIngressDefaultClass = "nginx"
+
+var surfaceIngressDefaultAnnotations = map[string]string{
+	"cert-manager.io/cluster-issuer":                 "letsencrypt",
+	"nginx.ingress.kubernetes.io/proxy-read-timeout": "3600",
+	"nginx.ingress.kubernetes.io/proxy-send-timeout": "3600",
+	"nginx.ingress.kubernetes.io/proxy-buffering":    "off",
+}
+
+func surfaceIngressAnnotations(configured map[string]string) map[string]string {
+	result := make(map[string]string, len(surfaceIngressDefaultAnnotations)+len(configured))
+	for key, value := range surfaceIngressDefaultAnnotations {
+		result[key] = value
+	}
+	for key, value := range configured {
+		result[key] = value
+	}
+	return result
 }
 
 func routeLabels(entries []instances.RouteMetadataEntry) map[string]string {
@@ -283,9 +307,6 @@ func (s *Server) ensureSurfaceIngress(ctx context.Context, name, host string, se
 		if err != nil {
 			return err
 		}
-		if settings.IngressClassName == "" && current.Spec.IngressClassName != nil {
-			obj.Spec.IngressClassName = current.Spec.IngressClassName
-		}
 		if reflect.DeepEqual(current.Spec, obj.Spec) && managedMetadataMatches(current.Labels, labels) && managedMetadataMatches(current.Annotations, annotations) && reflect.DeepEqual(current.OwnerReferences, obj.OwnerReferences) {
 			return nil
 		}
@@ -304,10 +325,14 @@ func (s *Server) ensureSurfaceIngress(ctx context.Context, name, host string, se
 func buildSurfaceIngress(name, namespace, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) *networkingv1.Ingress {
 	pathType := networkingv1.PathTypePrefix
 	secretName := name + "-tls"
+	className := settings.IngressClassName
+	if className == "" {
+		className = surfaceIngressDefaultClass
+	}
 	obj := &networkingv1.Ingress{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: labels, Annotations: annotations, OwnerReferences: []metav1.OwnerReference{owner}},
 		Spec: networkingv1.IngressSpec{
-			IngressClassName: nonEmptyString(settings.IngressClassName),
+			IngressClassName: &className,
 			TLS:              []networkingv1.IngressTLS{{Hosts: []string{host}, SecretName: secretName}},
 			Rules: []networkingv1.IngressRule{{
 				Host: host,
@@ -475,13 +500,6 @@ func stringMapAny(values map[string]string) map[string]interface{} {
 	}
 	return result
 }
-func nonEmptyString(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
-}
-
 func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desiredSurfaceRoute, ready map[string]bool, routeType instances.RouteType) error {
 	kube := s.provisioner.KubernetesClient()
 	var errs []error

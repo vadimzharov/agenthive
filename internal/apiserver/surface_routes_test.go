@@ -2,6 +2,8 @@ package apiserver
 
 import (
 	"context"
+	"os"
+	"reflect"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -11,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	"sigs.k8s.io/yaml"
 )
 
 func TestSurfaceRouteBuildersForIngressAndHTTPRoute(t *testing.T) {
@@ -50,31 +53,49 @@ func TestDynamicRoutesReturnsUnavailableClientError(t *testing.T) {
 	}
 }
 
-func TestSurfaceIngressKeepsDefaultedClassWhenSettingIsEmpty(t *testing.T) {
-	const namespace = "agenthive"
-	k8s := fake.NewSimpleClientset()
-	provisioner := instances.NewProvisioner(k8s, nil, nil, nil, nil, nil, nil, nil, instances.DefaultConfig(), nil)
-	server := &Server{provisioner: provisioner, definitionNS: namespace}
-	owner := metav1.OwnerReference{APIVersion: "agenthive.io/v1alpha1", Kind: "AgentInstance", Name: "agent-one", UID: types.UID("uid-one")}
-	settings := instances.RoutingSettings{Type: instances.RouteTypeIngress}
-	current := buildSurfaceIngress("surface-agent-one-terminal", namespace, "tty.example.com", settings, nil, nil, owner)
-	className := "cluster-default"
-	current.Spec.IngressClassName = &className
-	if _, err := k8s.NetworkingV1().Ingresses(namespace).Create(context.Background(), current, metav1.CreateOptions{}); err != nil {
+// Protected and password URLs must behave the same behind an ingress
+// controller, so the defaults here have to follow the agent chart's.
+func TestSurfaceIngressDefaultsMatchAgentChart(t *testing.T) {
+	data, err := os.ReadFile("../../charts/agenthive-instance/values.yaml")
+	if err != nil {
 		t.Fatal(err)
 	}
-	k8s.ClearActions()
-	if err := server.ensureSurfaceIngress(context.Background(), current.Name, "tty.example.com", settings, nil, nil, owner); err != nil {
+	var values struct {
+		Ingress struct {
+			ClassName   string            `json:"className"`
+			Annotations map[string]string `json:"annotations"`
+		} `json:"ingress"`
+	}
+	if err := yaml.Unmarshal(data, &values); err != nil {
 		t.Fatal(err)
+	}
+	if got := surfaceIngressAnnotations(nil); !reflect.DeepEqual(got, values.Ingress.Annotations) {
+		t.Errorf("default annotations = %v, agent chart has %v", got, values.Ingress.Annotations)
+	}
+	ingress := buildSurfaceIngress("surface-a-terminal", "agenthive", "tty.example.com", instances.RoutingSettings{}, nil, nil, metav1.OwnerReference{})
+	if got := ingress.Spec.IngressClassName; got == nil || *got != values.Ingress.ClassName {
+		t.Errorf("default class = %v, agent chart has %q", got, values.Ingress.ClassName)
+	}
+	got := surfaceIngressAnnotations(map[string]string{"cert-manager.io/cluster-issuer": "internal", "extra": "yes"})
+	if got["cert-manager.io/cluster-issuer"] != "internal" || got["extra"] != "yes" || got["nginx.ingress.kubernetes.io/proxy-read-timeout"] != "3600" {
+		t.Errorf("configured annotations not merged over the defaults: %v", got)
+	}
+}
+
+func TestSurfaceIngressIsStableWithoutConfiguredClass(t *testing.T) {
+	const namespace = "agenthive"
+	k8s := fake.NewSimpleClientset()
+	server := &Server{provisioner: instances.NewProvisioner(k8s, nil, nil, nil, nil, nil, nil, nil, instances.DefaultConfig(), nil), definitionNS: namespace}
+	settings := instances.RoutingSettings{Type: instances.RouteTypeIngress}
+	for i := 0; i < 2; i++ {
+		if err := server.ensureSurfaceIngress(context.Background(), "surface-agent-one-terminal", "tty.example.com", settings, nil, surfaceIngressAnnotations(nil), metav1.OwnerReference{}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, action := range k8s.Actions() {
 		if action.GetVerb() == "update" {
-			t.Fatal("Ingress with a defaulted class was rewritten when Agent routes had no class")
+			t.Fatal("unchanged Ingress was rewritten")
 		}
-	}
-	got, err := k8s.NetworkingV1().Ingresses(namespace).Get(context.Background(), current.Name, metav1.GetOptions{})
-	if err != nil || got.Spec.IngressClassName == nil || *got.Spec.IngressClassName != className {
-		t.Fatalf("IngressClassName = %v, err %v; want %q", got.Spec.IngressClassName, err, className)
 	}
 }
 
