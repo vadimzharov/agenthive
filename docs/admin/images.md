@@ -79,24 +79,20 @@ toolbox** seed includes these layout rules as a starting point.
 
 ### Check whether a tool has an Alpine package
 
-Not every tool is available as an Alpine package. Check with `apk search`
-in the same Alpine version the toolbox image uses (currently Alpine 3.24):
+Search in the Alpine version that the toolbox image uses, currently 3.24:
 
-```
+```sh
 docker run --rm alpine:3.24 apk search <tool-name>
 ```
 
-If the search returns nothing, the tool has no Alpine package. You can also
-check the [Alpine packages website](https://pkgs.alpinelinux.org/packages)
-for the version the toolbox uses (look for the `FROM alpine:X.Y` line in
-`agents/agent-tools/Dockerfile`).
+No output means that there is no package with that name. You can also search
+the [Alpine packages website](https://pkgs.alpinelinux.org/packages).
 
 ### Add a tool without an Alpine package
 
-When a tool has no Alpine package but is available as a statically-linked
-binary (common for Go, Rust, and some C tools), download it directly into
-`/opt/agent-tools/bin`. For example, to add Terraform (which has no Alpine
-package):
+If the project publishes a statically linked binary, as many Go and Rust
+tools do, download it into `/opt/agent-tools/bin`. For example, Terraform has
+no Alpine package:
 
 ```dockerfile
 ARG TOOLBOX_IMAGE
@@ -111,26 +107,37 @@ RUN apk add --no-cache curl unzip && \
     /opt/agent-tools/bin/terraform version
 ```
 
-The binary is statically linked, so it has no shared-library dependencies
-and works in any agent container (opencode, Claude Code, Codex CLI)
-regardless of the base image.
+### Add a Python tool
 
-### Tools that cannot work in a toolbox image
+A Python tool needs a virtual environment in the toolbox root. Create it
+under `/opt/agent-tools/root`, the path that the files have in the agent,
+because a virtual environment stores its own path. The base toolbox must
+include Python, as the default one does. For example, to add the Azure CLI:
 
-Tools that require a full interpreter runtime with shared libraries
-(especially Python-based tools like `azure-cli`) cannot work in a toolbox
-image. The toolbox copies files into a prefixed path inside the agent
-container (`/opt/agent-tools/root/...`), but Python virtual environments
-create symlinks and expect a real root filesystem with shared libraries
-at their original paths. Even though `apk add --root` installs Python
-itself into the alternate root, a `python3 -m venv` created inside it
-breaks when the tree is copied to a different prefix: the venv's Python
-binary cannot find `libpython.so` at the expected path.
+```dockerfile
+ARG TOOLBOX_IMAGE
+FROM ${TOOLBOX_IMAGE}
 
-For tools like `azure-cli`, use the agent's own package manager instead:
-add a setup command in the agent's **Harness** settings (e.g.,
-`pip install azure-cli` for agents that have Python in their base image),
-or build a custom agent image with the tool installed.
+# Build at the path the files have in the agent, so the paths inside match.
+RUN ln -s /opt/agent-tools-root /opt/agent-tools/root \
+    && export LD_LIBRARY_PATH=/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib \
+    && /opt/agent-tools/root/usr/bin/python3 -m venv /opt/agent-tools/root/opt/azure-cli \
+    && /opt/agent-tools/root/opt/azure-cli/bin/pip install --no-cache-dir azure-cli \
+    && ln -s ../root/opt/azure-cli/bin/az /opt/agent-tools/bin/az \
+    && /opt/agent-tools/bin/az version \
+    && rm /opt/agent-tools/root
+```
+
+Agents already have the library path set, so `az` works there without further
+setup. The Azure CLI adds about 750 MB, which AgentHive copies into every
+agent pod that uses this toolbox.
+
+### Tools that don't fit in a toolbox image
+
+The built-in agent images and the toolbox are based on Alpine Linux, which
+uses the musl C library. A dynamically linked binary built for glibc, such as
+one from a Debian or Ubuntu package, doesn't run there. Look for a static or
+musl build. If there is none, use a custom agent image that has the tool.
 
 ## Start and follow builds
 
