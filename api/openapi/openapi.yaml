@@ -10193,12 +10193,16 @@ components:
 
     InstanceCredentialReference:
       type: object
-      description: Access state for a credential attached to an instance. Admins can see credentials owned by the instance owner; otherwise availability follows the caller's credential visibility. Never includes credential values or env keys.
+      description: Access state for a credential attached to an instance. Admins can see credentials owned by the instance owner; otherwise availability follows the caller's credential visibility. Env key names are included only for available env credentials. Credential values are never included.
       properties:
         id: {type: string}
         name: {type: string}
         kind: {type: string, enum: [ssh, env, file, registry]}
         state: {type: string, enum: [available, notShared, deleted]}
+        envKeys:
+          type: array
+          description: Env key names for an available env credential. Never includes values.
+          items: {type: string}
       required: [id, name, kind, state]
 
     AgentRestoreUpload:
