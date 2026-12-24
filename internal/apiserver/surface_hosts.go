@@ -49,8 +49,23 @@ func (s *Server) refreshSurfaceHostCache(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.surfaceHostCache = buildSurfaceHostCache(specs)
+	s.surfaceHostCacheAt = time.Now()
+	return nil
+}
+
+func buildSurfaceHostCache(specs []instances.StoredSpec) map[string]surfaceHostCacheEntry {
 	cache := map[string]surfaceHostCacheEntry{}
 	for _, spec := range specs {
+		for _, claimedHost := range instances.ExposedHostNames(spec) {
+			host := normalizeSurfaceHost(claimedHost)
+			if host == "" {
+				continue
+			}
+			entry := cache[host]
+			entry.Claims++
+			cache[host] = entry
+		}
 		for _, part := range instances.AgentHiveProtectedSurfaces(spec) {
 			partName := ""
 			if part.Capability == "terminal" && part.Key == "tty" {
@@ -64,14 +79,11 @@ func (s *Server) refreshSurfaceHostCache(ctx context.Context) error {
 				continue
 			}
 			entry := cache[host]
-			entry.Claims++
 			entry.Target = surfaceHostTarget{Spec: spec, Part: surfaceproxy.Part(partName), Host: host}
 			cache[host] = entry
 		}
 	}
-	s.surfaceHostCache = cache
-	s.surfaceHostCacheAt = time.Now()
-	return nil
+	return cache
 }
 
 func normalizeSurfaceHost(value string) string {

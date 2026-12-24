@@ -261,6 +261,17 @@ type exposedHostEntry struct {
 	field string
 }
 
+// ExposedHostNames returns the hostnames currently rendered for this agent.
+// Flat aliases and their matching capability surfaces appear once.
+func ExposedHostNames(spec StoredSpec) []string {
+	entries := exposedHosts(spec)
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.host)
+	}
+	return names
+}
+
 // flatToCapability maps a flat hostname field to the (capability, surface)
 // that it mirrors when written from spec.Capabilities. These entries are
 // the same surface, not a second claim.
