@@ -17,9 +17,9 @@ test("surface URLs match the Agents table and agent header fields", () => {
     { terminalEnabled: true, opencodeTerminalUrl: "https://tty", url: "https://ui", browserUrl: "https://browser", codeServerUrl: "https://ide" },
   ));
   assert.deepEqual(urls, {
-    terminal: { href: "https://tty", surface: "tty" },
+    terminal: { href: "https://tty", surface: "tty", auth: "password" },
     webUi: { href: "https://ui", surface: "ui" },
-    browser: { href: "https://browser", surface: "browser" },
+    browser: { href: "https://browser", surface: "browser", auth: "password" },
   });
 });
 
@@ -82,9 +82,9 @@ test("a web agent with the terminal capability keeps its main URL as the web UI"
       { agentType: "opencode", capabilities: { terminal: {} } },
       { url: "https://ui", opencodeTerminalUrl: "https://tty" },
     )), {
-      terminal: { href: "https://tty", surface: "tty" },
+      terminal: { href: "https://tty", surface: "tty", auth: "password" },
       webUi: { href: "https://ui", surface: "ui" },
-      browser: { href: undefined, surface: "browser" },
+      browser: { href: undefined, surface: "browser", auth: "password" },
     });
     assert.equal(surfaceUrls(instance({ agentType: "claude", capabilities: { terminal: {} } }, { url: "https://tty" })).terminal.href, "https://tty");
     // Before the definitions load, the terminal capability marks a TTY agent.
@@ -97,4 +97,17 @@ test("a web agent with the terminal capability keeps its main URL as the web UI"
       { agentType: "codex", interactive: { terminal: true } },
     ]);
   }
+});
+
+test("AgentHive sign-in URLs have no password button or username", async () => {
+  const { connectionItems } = await import("./connections.js");
+  const agent = instance({
+    agentType: "claude",
+    capabilities: { terminal: { tty: { auth: "agenthive" } }, browser: { web: { auth: "agenthive" } } },
+  }, { terminalEnabled: true, url: "https://tty", browserUrl: "https://browser" });
+  assert.deepEqual(passwordButtons(agent), []);
+  assert.deepEqual(connectionItems(agent).map(({ username, passwordKey, signIn }) => ({ username, passwordKey, signIn })), [
+    { username: null, passwordKey: null, signIn: true },
+    { username: null, passwordKey: null, signIn: true },
+  ]);
 });

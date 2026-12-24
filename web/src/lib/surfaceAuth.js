@@ -1,3 +1,6 @@
+
+import { cachedDefinition } from "./agentDefinitions.js";
+
 export const SURFACE_AUTH = {
   tty: { username: "admin", passwordKey: "serverPassword" },
   ui: { username: "opencode", passwordKey: "serverPassword" },
@@ -35,10 +38,12 @@ export function surfaceUrls(instance) {
   const mainIsTTY = definition
     ? Boolean(definition.interactive?.terminal && !definition.interactive?.web)
     : instance.spec.capabilities?.terminal != null;
+  const capabilities = instance.spec?.capabilities || {};
+  const authFor = (capability, key) => capabilities[capability]?.[key]?.auth || "password";
   return {
-    terminal: { href: mainIsTTY ? instance.url : instance.opencodeTerminalUrl, surface: "tty" },
+    terminal: { href: mainIsTTY ? instance.url : instance.opencodeTerminalUrl, surface: "tty", auth: authFor("terminal", "tty") },
     webUi: { href: mainIsTTY ? "" : instance.url, surface: "ui" },
-    browser: { href: instance.browserUrl, surface: "browser" },
+    browser: { href: instance.browserUrl, surface: "browser", auth: authFor("browser", "web") },
   };
 }
 
@@ -47,9 +52,9 @@ export function passwordButtons(instance) {
   const urls = surfaceUrls(instance);
   const surfaces = [];
 
-  if (urls.terminal.href) surfaces.push("tty");
+  if (urls.terminal.href && urls.terminal.auth !== "agenthive") surfaces.push("tty");
   if (urls.webUi.href) surfaces.push("ui");
-  if (urls.browser.href) surfaces.push("browser");
+  if (urls.browser.href && urls.browser.auth !== "agenthive") surfaces.push("browser");
 
   const grouped = new Map();
   for (const surface of surfaces) {
@@ -79,4 +84,3 @@ export function passwordButtons(instance) {
     usernames: [surface.username || null],
   })));
 }
-import { cachedDefinition } from "./agentDefinitions.js";
