@@ -152,7 +152,7 @@ opencode details:
 - A saved config that contains `opencode.json` replaces the seed file in
   the new agent's config volume. Saved configs created before this change
   may not include that file.
-- In the tested opencode 1.19.6 configuration, a restored or user-created
+- In the tested opencode 2.6.7 configuration, a restored or user-created
   `opencode.jsonc` in the same directory overrides the seeded global
   `opencode.json`. Other configuration sources may also affect the
   effective values, and precedence can vary with the opencode version.

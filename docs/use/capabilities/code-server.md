@@ -50,7 +50,9 @@ Inherited mode uses the separate **Inherited resources** fleet setting (3Gi memo
 With **Use the agent's configuration** on an OpenCode agent, `opencode` in the IDE's terminal is the agent image's own binary, the same version as the agent's server. An init container copies it, with the libraries it needs, when the pod starts. A small `opencode` wrapper comes first on the IDE's `PATH`. It selects the server connection syntax for that binary version and connects to the agent's running server, so the IDE and web UI share sessions and the IDE never starts a second server on the agent's data:
 
 - OpenCode v1 uses `opencode attach http://127.0.0.1:4096`;
-- OpenCode v2 uses `opencode --server http://127.0.0.1:4096`;
+- OpenCode v2 uses `opencode --server http://127.0.0.1:4096`.
+
+The wrapper detects versions with or without a leading `v`; unknown output uses the v2 command.
 - `opencode run "<prompt>"` uses the same server, adding `--attach` for v1 or `--server` for v2;
 - explicit `--server` options on v2 are passed through;
 - `opencode serve`, `web`, `acp` and `pr`, and a new TUI with arguments (a directory, `--model` and so on) are refused with a message, because each starts its own server;

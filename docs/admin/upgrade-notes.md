@@ -11,6 +11,25 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.10.0: OpenCode 2.x and session backups {#v0100-opencode}
+
+The built-in OpenCode definition now uses 2.6.7. New persistent agents use
+`opencode serve` for the web UI. Existing agents show **Update available**;
+Update or saving an edit applies the new image, and Restart starts it.
+
+OpenCode 2.x keeps existing 1.x sessions and migrates its session data in
+place. The migration is one way: if you later return to 1.x, sessions created
+on 2.x are unavailable there. Make a full agent backup before crossing from
+1.x to 2.x. To stay on 1.x, set the OpenCode image on **Harness → Agents** to
+`ghcr.io/anomalyco/opencode:1.19.6` before updating agents. To go back after a
+move, set that image on the agent, then restore the 1.x backup as a new agent;
+restoring alone does not pin an agent that follows the built-in definition.
+
+An OpenCode definition edited by an admin keeps its own command when built-in
+definitions are upgraded. If it still starts `opencode web`, edit it to use
+`opencode serve` or reset it to the built-in definition before moving agents
+to 2.x. OpenCode 1.x also supports `opencode serve`.
+
 ## v0.9.6: AGENTHIVE_API_KEY removed from agent pods {#v096}
 
 Agent pods no longer receive `AGENTHIVE_API_KEY`. Prompts and scripts in an agent

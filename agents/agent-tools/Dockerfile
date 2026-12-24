@@ -61,7 +61,7 @@ RUN set -eux; \
     /opt/agent-tools/bin/buildctl --version
 
 # A tiny stub -- the vendor opencode image has no `xdg-open`, and
-# `opencode web` otherwise spams the log with an ENOENT trying to launch
+# `opencode serve` otherwise spams the log with an ENOENT trying to launch
 # one. Same fix opencode-docker's own Dockerfile already carried.
 RUN printf '#!/bin/sh\nexit 0\n' > /opt/agent-tools/bin/xdg-open \
     && chmod +x /opt/agent-tools/bin/xdg-open

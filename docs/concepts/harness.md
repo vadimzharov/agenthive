@@ -184,7 +184,7 @@ summarizes their infrastructure impact.
 | **browser-headless** | Headless Chromium, CDP only | Yes (CDP helper runs on toolbox `node`) | Same pod | CDP port (9222) stays inside the pod. No web UI. Mutually exclusive with `browser`. |
 | **code-server** | VS Code web IDE sharing workspace PVC | No | Same pod (sidecar) | Browser IDE on port 8080, password-protected. Runs non-root, all capabilities dropped. |
 | **web-share** | Read-only static web server for `/workspace/public` | No | Same pod (sidecar) | rclone `serve http` on port 8081, HTTP Basic auth (user `share`, generated password). Mounts the workspace read-only, read-only root filesystem, UID 1000, all capabilities dropped. Serves files only; nothing outside `/workspace/public`. |
-| **opencodeTerminal** | ttyd terminal for opencode | No | Same pod | Terminal on port 7681 (`opencode web` uses port 4096). opencode only (rejected for Claude/Codex). |
+| **opencodeTerminal** | ttyd terminal for opencode | No | Same pod | Terminal on port 7681 (`opencode serve` uses port 4096). opencode only (rejected for Claude/Codex). |
 | **Skills** | Agent instructions (SKILL.md files) | Depends on capability | N/A | Instructions only, no extra privileges. Skill instructions can influence actions taken with existing permissions. |
 | **Credentials** | SSH keys, env secrets, docker config | Depends on use | N/A | Attached per instance, write-only from the admin's view (never shown back), and blocked from deletion while attached. Credential values are copied into the instance's namespace Kubernetes Secret at apply time. |
 | **Repositories** | Git repos cloned at install | Yes (`git`, `ssh`) | N/A | Cloned into the workspace PVC. Uses the attached SSH credential if configured. |

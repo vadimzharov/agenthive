@@ -111,6 +111,22 @@ Optional tools that make step 3 better: `gh` (logged in, with access to
 `vadimzharov/agenthive`) for release notes, and the `helm diff` plugin for
 step 6. The upgrade works without them.
 
+## OpenCode 2.x upgrade choice
+
+AgentHive v0.10.0's built-in OpenCode image is 2.6.7. Before upgrading, decide
+whether existing OpenCode agents should stay on 1.x. To keep them there, set
+the OpenCode image on the Harness page to
+`ghcr.io/anomalyco/opencode:1.19.6` before updating any agents. Otherwise, each
+existing persistent agent moves when it is updated or re-rendered and then
+restarted. Make a full agent backup first: 2.x migrates session data in place,
+and sessions created on 2.x are unavailable if the agent later returns to 1.x.
+To go back, pin the agent to 1.19.6 and restore the 1.x backup as a new agent.
+
+An admin-edited OpenCode definition keeps its command through an upgrade. If
+it still uses `opencode web`, change it to `opencode serve` or reset the
+opencode definition before moving its agents to 2.x. The `serve` command also
+works on 1.x.
+
 ## Step 2: Discover the existing install (read-only)
 
 ```sh
