@@ -158,7 +158,7 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A fake opencode that prints its arguments.
-	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `echo "args: $*"`+"\n")
+	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "opencode 1.19.6"; else echo "args: $*"; fi`+"\n")
 	env := []string{"PATH=/usr/bin:/bin", "OPENCODE_IDE_DIR=" + dir, "AGENTHIVE_OPENCODE_URL=http://127.0.0.1:4096"}
 	for _, tc := range []struct {
 		args []string
@@ -171,7 +171,7 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 		{[]string{"attach", "http://other:1"}, "args: attach http://other:1\n", 0},
 		{[]string{"run", "fix the tests"}, "args: run --attach http://127.0.0.1:4096 fix the tests\n", 0},
 		{[]string{"run", "--attach=http://x:1", "hi"}, "args: run --attach=http://x:1 hi\n", 0},
-		{[]string{"--version"}, "args: --version\n", 0},
+		{[]string{"--version"}, "opencode 1.19.6\n", 0},
 		{[]string{"session", "list"}, "args: session list\n", 0},
 		{[]string{"models"}, "args: models\n", 0},
 		{[]string{"serve"}, "", 2},
@@ -187,7 +187,15 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 			t.Errorf("opencode %q: refusal message missing: %q", tc.args, out)
 		}
 	}
-	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "opencode v2.6.7"; else echo "args: $*"; fi`+"\n")
+	for _, version := range []string{"opencode v2.6.7", "unknown"} {
+		body := `if [ "$1" = "--version" ]; then echo "` + version + `"; else echo "args: $*"; fi` + "\n"
+		writeScript(t, filepath.Join(dir, "bin", "opencode-real"), body)
+		out, code := runSh(t, opencodeIDEWrapperScript, env)
+		if code != 0 || out != "args: --server http://127.0.0.1:4096\n" {
+			t.Errorf("version %q: exit %d, output %q", version, code, out)
+		}
+	}
+	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "opencode 2.6.7"; else echo "args: $*"; fi`+"\n")
 	for _, tc := range []struct {
 		args []string
 		want string

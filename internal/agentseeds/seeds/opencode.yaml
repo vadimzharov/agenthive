@@ -67,7 +67,16 @@ spec:
       command: [opencode, serve, --hostname, 0.0.0.0, --port, "4096"]
       port: 4096
       passwordEnv: OPENCODE_SERVER_PASSWORD
-      terminal: {command: [opencode, attach, http://127.0.0.1:4096]}
+      terminal:
+        command:
+          - /bin/sh
+          - -c
+          - >-
+            version=$(opencode --version 2>/dev/null || true);
+            case "$version" in
+              *1.*) exec opencode attach http://127.0.0.1:4096 ;;
+              *) exec opencode --server http://127.0.0.1:4096 ;;
+            esac
   task:
     # Task agents print plain text; tasks on persistent agents add
     # --format json through the opencode adapter (#641).
