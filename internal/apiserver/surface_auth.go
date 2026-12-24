@@ -213,7 +213,7 @@ func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 	cookie, err := r.Cookie(surfaceSessionCookie)
 	claims := surfaceSessionClaims{}
 	if err != nil || verifySurfaceValue(s.surfaceKey(), cookie.Value, &claims) != nil || claims.Purpose != "session" || claims.Host != target.Host || claims.InstanceID != target.Spec.ID || claims.Part != string(target.Part) || claims.Expiry < time.Now().Unix() {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if r.Method != http.MethodGet || !strings.Contains(r.Header.Get("Accept"), "text/html") {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
