@@ -63,7 +63,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/auth/keys":                                  true,
 	"POST /api/auth/keys":                                 false,
 	"DELETE /api/auth/keys/{id}":                          false,
-	"GET /api/settings/api-key-expiry":                    false,
+	"GET /api/settings/api-key-expiry":                    true,
 	"GET /api/settings/npm-registry":                      false,
 	"PUT /api/settings/npm-registry":                      false,
 	"PUT /api/settings/api-key-expiry":                    false,

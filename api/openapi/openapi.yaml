@@ -1503,8 +1503,8 @@ paths:
   /api/settings/api-key-expiry:
     get:
       operationId: getAPIKeyExpirySettings
-      x-agenthive-access-level: admin
-      x-agenthive-read-only-api-key-allowed: false
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
       summary: Get API key expiry settings
       description: >
         Returns the admin-configured default and maximum API key expiry
