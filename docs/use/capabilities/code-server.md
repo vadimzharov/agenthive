@@ -51,6 +51,8 @@ With **Use the agent's configuration** on an OpenCode agent, `opencode` in the I
 
 - OpenCode v1 uses `opencode attach http://127.0.0.1:4096`;
 - OpenCode v2 uses `opencode --server http://127.0.0.1:4096`.
+- On v1, `opencode attach --session <id>` and `opencode attach --continue` connect to an existing session on the agent's server.
+- On v2, the wrapper maps `opencode attach --session <id>` and `opencode attach --continue` to `opencode --server http://127.0.0.1:4096` with the same session option.
 - `opencode run "<prompt>"` uses the same server, adding `--attach` for v1 or `--server` for v2;
 - the wrapper detects versions with or without a leading `v`; unknown output uses the v2 command;
 - an explicit URL passed to `opencode attach <url>` is used as the v2 `--server` URL;

@@ -23,9 +23,12 @@ place. The migration is one way: if you later return to 1.x, sessions created
 on 2.x are unavailable there. Make a full agent backup before crossing from
 1.x to 2.x. To stay on 1.x, set the OpenCode image on **Harness → Agents** to
 `ghcr.io/anomalyco/opencode:1.19.6` before updating agents. To go back after a
-move, first set the Harness OpenCode image to `ghcr.io/anomalyco/opencode:1.19.6`,
-then create a new agent from the 1.x backup file. New agents follow the Harness
-default, so setting the image on the old agent would not pin the restored one.
+move, create a new persistent OpenCode agent, pin its **Agent image** repository
+and tag to `ghcr.io/anomalyco/opencode:1.19.6` in the advanced options, then
+restore the 1.x full-agent backup onto that new agent. Keep the Harness default
+at 2.6.7: changing it to 1.19.6 would affect every agent that follows the
+default on its next re-render and restart. The explicit pin applies only to the
+new agent; other agents are unchanged.
 
 An OpenCode definition edited by an admin keeps its own command when built-in
 definitions are upgraded. If it still starts `opencode web`, edit it to use

@@ -183,6 +183,7 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 		{nil, "args: attach http://127.0.0.1:4096\n", 0},
 		{[]string{"attach"}, "args: attach http://127.0.0.1:4096\n", 0},
 		{[]string{"attach", "--session", "ses_1"}, "args: attach http://127.0.0.1:4096 --session ses_1\n", 0},
+		{[]string{"attach", "--continue"}, "args: attach http://127.0.0.1:4096 --continue\n", 0},
 		{[]string{"attach", "http://other:1"}, "args: attach http://other:1\n", 0},
 		{[]string{"run", "fix the tests"}, "args: run --attach http://127.0.0.1:4096 fix the tests\n", 0},
 		{[]string{"run", "--attach=http://x:1", "hi"}, "args: run --attach=http://x:1 hi\n", 0},
@@ -217,6 +218,8 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 	}{
 		{nil, "args: --server http://127.0.0.1:4096\n"},
 		{[]string{"attach", "http://other:1"}, "args: --server http://other:1\n"},
+		{[]string{"attach", "--session", "ses_1"}, "args: --server http://127.0.0.1:4096 --session ses_1\n"},
+		{[]string{"attach", "--continue"}, "args: --server http://127.0.0.1:4096 --continue\n"},
 		{[]string{"run", "fix the tests"}, "args: run --server http://127.0.0.1:4096 fix the tests\n"},
 		{[]string{"run", "--server", "http://other:1", "hi"}, "args: run --server http://other:1 hi\n"},
 	} {
