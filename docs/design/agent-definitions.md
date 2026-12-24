@@ -416,8 +416,9 @@ the position defaults to `end`, while Codex uses `afterFirst`.
 | `llm.keyEnv` | `LLM_API_KEY` | `ANTHROPIC_API_KEY` | `LLM_API_KEY` |
 
 The opencode instance field `opencodeConfigJson` stays as it is in v0.7.5:
-the adapter reads it. Its interactive terminal runs `opencode attach
-http://127.0.0.1:4096`, matching the shared session launcher. Codex skills
+the adapter reads it. Its interactive terminal uses `opencode attach
+http://127.0.0.1:4096` on v1 and `opencode --server
+http://127.0.0.1:4096` on v2, matching the shared session launcher. Codex skills
 are discovered under `/home/codex/.agents/skills`; `CODEX_HOME` is not set
 by the chart. Opencode's seed lists the cache and XDG variables set by the
 chart, while Claude and Codex seed only their type-specific variables. A
