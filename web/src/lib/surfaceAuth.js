@@ -31,6 +31,16 @@ export function withDefaultSurfaceAuth(capabilities, authDefault = "password", a
   return next;
 }
 
+export function surfaceAuthSelectState(surface, available, reason = "") {
+  const value = surface?.auth || "password";
+  return {
+    value,
+    disabled: false,
+    agentHiveDisabled: !available,
+    hint: !available && value === "agenthive" ? reason : "Scripts need Password mode; AgentHive sign-in is for browsers.",
+  };
+}
+
 // passwordFor reads one passwordKey out of the password response: a
 // top-level field (serverPassword, browserPassword) or a surfaces path.
 export function passwordFor(passwords, passwordKey) {

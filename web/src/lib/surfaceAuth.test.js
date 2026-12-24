@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceUrls, withDefaultSurfaceAuth } from "./surfaceAuth.js";
+import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthSelectState, surfaceUrls, withDefaultSurfaceAuth } from "./surfaceAuth.js";
 import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -120,4 +120,13 @@ test("new external built-in URLs get the configured protection default", () => {
   assert.equal(original.terminal.tty.auth, undefined);
   const fallback = withDefaultSurfaceAuth({ browser: { web: { external: true } } }, "agenthive", false);
   assert.equal(fallback.browser.web.auth, "password");
+});
+
+test("unavailable sign-in keeps the stored selection visible and permits switching to Password", () => {
+  assert.deepEqual(surfaceAuthSelectState({ auth: "agenthive" }, false, "Authentication is disabled."), {
+    value: "agenthive",
+    disabled: false,
+    agentHiveDisabled: true,
+    hint: "Authentication is disabled.",
+  });
 });

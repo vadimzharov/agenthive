@@ -8,6 +8,7 @@ import { TriangleAlert } from "lucide-react";
 import { SchemaHint } from "../instance-dialog/HintButton";
 import { settingValue } from "./schemaDefaults.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
+import { surfaceAuthSelectState } from "../../lib/surfaceAuth.js";
 
 // Fallback label for schema settings without one: "userNamespace" -> "User namespace".
 function humanize(key) {
@@ -140,7 +141,7 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
         if (setting.type === "surface") {
           const surface = value || {};
           const authSupported = (capabilityId === "terminal" && setting.key === "tty") || (capabilityId === "browser" && setting.key === "web");
-          const authValue = surface.auth || "password";
+          const authState = surfaceAuthSelectState(surface, surfaceAuthAvailable, surfaceAuthReason);
           return (
             <div key={setting.key} className="rounded-md border border-border p-3">
               <label className="flex items-center gap-2 text-sm font-medium">
@@ -149,10 +150,10 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
               </label>
               {surface.external && <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 {!hideHostFields && <Field label="Host" hint={setting.hostAdminOnly ? "Host overrides are restricted by admin settings." : [hint, setting.hostSuffix ? `Leave empty for hive-<id>-${setting.hostSuffix}.<domain>.` : ""].filter(Boolean).join(" ")}><Input value={surface.host || ""} disabled={fieldDisabled || setting.hostAdminOnly} onChange={(event) => update(setting.key, { ...surface, host: event.target.value })} /></Field>}
-                {authSupported && <Field label="Protected by" hint={!surfaceAuthAvailable ? surfaceAuthReason : "Scripts need Password mode; AgentHive sign-in is for browsers."}>
-                  <Select value={surfaceAuthAvailable ? authValue : "password"} disabled={fieldDisabled || !surfaceAuthAvailable} onValueChange={(auth) => update(setting.key, { ...surface, auth })}>
+                {authSupported && <Field label="Protected by" hint={authState.hint}>
+                  <Select value={authState.value} disabled={fieldDisabled} onValueChange={(auth) => update(setting.key, { ...surface, auth })}>
                     <SelectTrigger aria-label={`Protected by: ${label}`}><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="agenthive">AgentHive sign-in</SelectItem><SelectItem value="password">Password</SelectItem></SelectContent>
+                    <SelectContent><SelectItem value="agenthive" disabled={authState.agentHiveDisabled}>AgentHive sign-in</SelectItem><SelectItem value="password">Password</SelectItem></SelectContent>
                   </Select>
                 </Field>}
                 {setting.password && <Field label="Password"><Input type="password" autoComplete="new-password" value={typeof surface.password === "string" ? surface.password : ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...surface, password: event.target.value })} /></Field>}
