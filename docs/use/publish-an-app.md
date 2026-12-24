@@ -23,7 +23,7 @@ An admin usually sets these up once for everyone:
 | What | Why |
 |---|---|
 | **The Kubernetes sandbox capability** | The agent deploys the app there. Only admins can add it, unless they allow it for everyone. |
-| **An ingress controller** in the cluster, and its **ingress class** name, such as `nginx` | It receives visitors and passes them to the app. The agent can't look up the class name, so you need to tell it. |
+| **An ingress controller** in the cluster, and its **ingress class** name, such as `nginx` | It receives visitors and passes them to the app. The agent can't look up the class name, so you need to tell it. A Gateway works too: you need its name, namespace and listener. |
 | **A DNS name** that points to the ingress controller | It's the app's address. With a wildcard name such as `*.apps.example.com`, every app can have its own address without more DNS work. |
 | **A certificate**, for `https://` | Ask how certificates are made in your cluster. With cert-manager, you need the issuer's name. |
 
@@ -54,7 +54,8 @@ Deploy it to your Kubernetes sandbox and expose it with an Ingress:
 - HTTPS: cert-manager, ClusterIssuer "letsencrypt"
 
 The sandbox blocks incoming traffic by default. Add a NetworkPolicy that
-allows traffic to the app's own port, and to nothing else.
+allows traffic to the app's own port only. Don't change the policies that
+are already there.
 
 Use a public image that runs as a non-root user. Commit the Kubernetes
 manifests to the repo. Open the address to check that it works, then send me
@@ -62,6 +63,17 @@ the link.
 ```
 
 Without certificates, leave out the HTTPS line and use an `http://` address.
+
+**If your cluster uses the Gateway API** instead of an ingress controller, replace the
+part about the Ingress with this one. The agent first needs a
+[permission set](#for-admins) from your admin.
+
+```text
+Deploy it to your Kubernetes sandbox and expose it with a Gateway API HTTPRoute:
+- Host: photos.apps.example.com
+- Gateway: my-gateway in the namespace gateway-system, listener https
+- HTTPS: the Gateway already has a certificate for this host
+```
 
 **Why the prompt mentions a NetworkPolicy:** a sandbox accepts connections only from
 its own agent and from itself. Without that rule, the app runs but its address
@@ -145,8 +157,7 @@ usually fixes the problem itself.
 - **Cilium's Gateway or ingress** can't be listed as a peer. Use
   [**Restricted with Cilium**](../admin/network.md#ciliums-gateway-api), which needs
   sign-in to be on.
-- **If your cluster uses the Gateway API** instead of an ingress controller, agents
-  can't create routes by default. Create a
+- **With the Gateway API,** agents can't create routes by default. Create a
   [permission set](../admin/settings.md#sandbox-permissions) for `httproutes` and
   attach it to the agent, or create the HTTPRoute for the app yourself.
 - **An agent can ask for any host name.** Kubernetes doesn't tie host names to
