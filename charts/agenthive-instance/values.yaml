@@ -666,10 +666,11 @@ skills:
       For work that comes back (implement, then fix review findings), create the
       agent as in step 2 but with `mode: "persistent"` and without `taskInstructions`
       and `taskHandoff`, then run tasks on it (`instructions` and `handoff` go in
-      each task, not in the agent); it keeps its clone and CLI session between tasks. `ah task` returns 409
-      until `ah get $ID` shows phase `Running` (a few minutes after create).
+      each task, not in the agent); it keeps its clone and CLI session between tasks.
+      Wait for it to start before creating its first task:
 
       ```sh
+      ah wait --running $ID
       jq -n --rawfile p prompt.md '{instructions: $p, workdir: "/workspace", handoff: {request: "..."}}' > task.json
       TASK=$(ah task $ID -f task.json)
       ah wait $ID/$TASK && ah handoff $ID --task $TASK

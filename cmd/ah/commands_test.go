@@ -681,3 +681,119 @@ func TestWaitTaskRoundRecord(t *testing.T) {
 		t.Errorf("row = %q", out)
 	}
 }
+
+func TestWaitRunningOneAndSeveral(t *testing.T) {
+	oldInterval := waitRunningInterval
+	waitRunningInterval = 0
+	t.Cleanup(func() { waitRunningInterval = oldInterval })
+	var calls sync.Map
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected long poll query %q", r.URL.RawQuery)
+		}
+		v, _ := calls.LoadOrStore(r.URL.Path, new(atomic.Int32))
+		n := v.(*atomic.Int32).Add(1)
+		phase := "Starting"
+		if n > 1 {
+			phase = "Running"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"phase": phase, "spec": map[string]any{"mode": "persistent"}})
+	})
+	for _, ids := range [][]string{{"one"}, {"one", "two"}} {
+		if code := cmdWait(c, append([]string{"--running"}, ids...), true); code != 0 {
+			t.Fatalf("ids %v: exit %d", ids, code)
+		}
+	}
+}
+
+func TestWaitRunningFailsOnEachTerminalStartPhase(t *testing.T) {
+	for _, phase := range []string{"Failed", "Stopped", "Deleting", "NotDeployed"} {
+		t.Run(phase, func(t *testing.T) {
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				json.NewEncoder(w).Encode(map[string]any{"phase": phase, "message": "start reason"})
+			})
+			result := waitOneMode(c, "agent", "", 290, true, 0)
+			if result.Phase != "error" || !strings.Contains(result.Status, phase) || !strings.Contains(result.Status, "start reason") {
+				t.Fatalf("result = %#v", result)
+			}
+		})
+	}
+}
+
+func TestWaitRunningReturnsOnFirstFailure(t *testing.T) {
+	oldInterval := waitRunningInterval
+	waitRunningInterval = 0
+	t.Cleanup(func() { waitRunningInterval = oldInterval })
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		phase := "Starting"
+		if strings.HasSuffix(r.URL.Path, "/failed") {
+			phase = "Failed"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"phase": phase})
+	})
+	if code := cmdWait(c, []string{"--running", "waiting", "failed", "--timeout", "1h"}, true); code != 1 {
+		t.Fatalf("exit = %d, want immediate failure", code)
+	}
+}
+
+func TestWaitRunningDegradedRecoversAndTimeout(t *testing.T) {
+	oldInterval := waitRunningInterval
+	waitRunningInterval = 0
+	t.Cleanup(func() { waitRunningInterval = oldInterval })
+	var calls atomic.Int32
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		phase := "Degraded"
+		if calls.Add(1) > 1 {
+			phase = "Running"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"phase": phase})
+	})
+	if result := waitOneMode(c, "agent", "", 290, true, 0); result.Phase != "Running" {
+		t.Fatalf("result = %#v", result)
+	}
+	cTimeout := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"phase": "Starting"})
+	})
+	if code := cmdWait(cTimeout, []string{"--running", "agent", "--timeout", "1ns"}, true); code != 1 {
+		t.Fatalf("timeout exit = %d", code)
+	}
+}
+
+func TestWaitPersistentWithoutTaskAndRunningUsage(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected query %q", r.URL.RawQuery)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"phase": "Running", "spec": map[string]any{"mode": "persistent"}})
+	})
+	errOut := captureStderr(func() {
+		if code := cmdWait(c, []string{"agent"}, false); code != 1 {
+			t.Errorf("exit = %d", code)
+		}
+	})
+	if !strings.Contains(errOut, "ah wait --running agent") || !strings.Contains(errOut, "ah wait agent/<task>") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+	if code := cmdWait(c, []string{"--running", "agent/task"}, true); code != 2 {
+		t.Fatalf("task path exit = %d", code)
+	}
+	if code := cmdWait(c, []string{"--running", "agent", "--task", "task"}, true); code != 2 {
+		t.Fatalf("--task exit = %d", code)
+	}
+}
+
+func TestWaitRunningRetriesGatewayErrorsAndOmitsEmptyMessage(t *testing.T) {
+	var calls atomic.Int32
+	codes := []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if n := int(calls.Add(1)); n <= len(codes) {
+			w.WriteHeader(codes[n-1])
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"phase": "Running"})
+	})
+	result := waitOneMode(c, "agent", "", 290, true, 0)
+	if result.Phase != "Running" || result.Status != "" {
+		t.Fatalf("result = %#v", result)
+	}
+}
