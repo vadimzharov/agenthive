@@ -11,6 +11,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// seededCapabilityDocs maps seeded extension capabilities to their user guides.
+// Keep this in sync with internal/capabilityseeds/seeds.
+var seededCapabilityDocs = map[string]string{
+	"code-server":   "/docs/use/capabilities/code-server/",
+	"k8s-awareness": "/docs/use/capabilities/k8s-awareness/",
+	"k8s-sandbox":   "/docs/use/capabilities/k8s-sandbox/",
+	"registry":      "/docs/use/capabilities/container-registry/",
+	"telegram":      "/docs/use/capabilities/telegram/#set-up-a-telegram-bot",
+	"web-share":     "/docs/use/capabilities/web-share/",
+}
+
 // ExtensionCatalogEntries returns catalog entries for valid AgentCapability
 // objects. Only seeded built-in capabilities are included; custom ones are
 // rejected until #192.
@@ -47,6 +58,7 @@ func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFi
 		HiveLabel:   cap.Spec.HiveLabel,
 		Summary:     cap.Spec.Summary,
 		Description: cap.Spec.Description,
+		Docs:        seededCapabilityDocs[cap.Name],
 	}
 
 	if cap.Spec.Requires != nil {
