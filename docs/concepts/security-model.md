@@ -24,7 +24,7 @@ in it can run privileged or reach into the node.
 
 An agent's owner can also turn on a read-only root filesystem for that agent. Writes then
 need to go to mounted storage such as the workspace or home directory; tools
-that install files elsewhere may fail. See [Create and edit an agent](../use/create-edit-agent.md#read-only-root-filesystem).
+that install files elsewhere may fail. See [All agent options](../reference/agent-options.md#read-only-root-filesystem).
 
 **No access to Kubernetes.** The agent gets no Kubernetes credentials. The
 one exception is the Kubernetes sandbox capability, which gives it admin
@@ -49,7 +49,7 @@ those either. See [Network isolation](../admin/network.md).
 **A stronger wall, if you want one.** With gVisor or Kata Containers
 installed on your cluster, an agent can run on a sandboxed kernel or in a
 lightweight VM instead of sharing the node's kernel. See
-[Runtime class](../use/create-edit-agent.md#runtime-class).
+[Runtime class](../reference/agent-options.md#runtime-class).
 
 **Per-user access.** In `local`, `oidc` and `proxy` auth modes, users see
 and use only their own agents and credentials, and every change is written

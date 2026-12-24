@@ -199,8 +199,30 @@ tls:
 Omit `caFrom` when the issued Kubernetes Secret includes its CA in `ca.crt`. AgentHive
 keeps serving its current certificate until cert-manager and its CA are ready,
 then switches after publishing trust to agent namespaces.
-See [Internal TLS upgrades](upgrade.md#internal-tls-certificate-source) for
-the trust transition and switching back.
+See the [security reference](../reference/security.md#optional-cert-manager-source)
+for the trust model.
+
+### Switch the certificate source {#internal-tls-certificate-source}
+
+AgentHive publishes the old and new CA certificates to managed agent
+namespaces before serving the new certificate. It waits five minutes after
+the bundle has reached every managed namespace, then switches certificates;
+it retains both CA certificates for 24 hours before retiring the old one.
+The controller saves transition state so it can resume after a restart.
+
+To switch back when using `helm upgrade --reuse-values`, explicitly clear
+both optional values so the chart removes the cert-manager `Certificate`:
+
+```sh
+helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
+  --version <x.y.z> -n agenthive --reuse-values \
+  --set tls.internal.certManager.issuerRef=null \
+  --set tls.internal.certManager.caFrom=null
+```
+
+AgentHive keeps the cert-manager Kubernetes Secret after switching back; an administrator
+may remove it after the transition is complete. Check **Settings → Cluster status →
+Internal TLS** to follow readiness and transition status.
 
 ## Check the install
 

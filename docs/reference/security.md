@@ -1,19 +1,5 @@
 # Security reference
 
-## Sandbox permission sets
-
-Administrators may define additive namespaced RBAC rules for sandbox agents.
-AgentHive installs the fixed `agenthive-sandbox-rbac` ClusterRole and has
-`bind` on that exact named role. In code, it binds that ClusterRole only in
-sandbox namespaces, then creates Roles from validated permission sets there.
-AgentHive already has cluster-wide `create` on RoleBindings, so in RBAC terms
-it could bind the fixed role in any namespace; the application limits this
-operation to sandbox namespaces. The added ClusterRole permissions let
-AgentHive create namespaced Roles with arbitrary namespaced rules wherever it
-binds this role. It still cannot create ClusterRoles or ClusterRoleBindings,
-and a Role cannot grant cluster-scoped access. Treat permission set authors as
-administrators with authority to expand agent access inside sandbox namespaces.
-
 The detailed security behavior of AgentHive, for admins and auditors: how
 sign-in and access control work, what isolates agents, what every component
 runs with, what AgentHive itself is allowed to do, and what it records. For
@@ -955,7 +941,7 @@ the same cert-manager source follows the same process. Administrators can
 see readiness, phase, fingerprints and timestamps under **Settings →
 Cluster status → Internal TLS**; this status does not return certificate or key data. The
 AgentHive controller has read-only access to cert-manager `Certificate`
-resources. See [Internal TLS upgrades](../admin/upgrade.md#internal-tls-certificate-source)
+resources. See [Switch the certificate source](../admin/install.md#internal-tls-certificate-source)
 for switching sources and returning to the built-in certificate.
 
 The built-in CA is valid for 10 years. AgentHive starts automatic rotation
@@ -1056,7 +1042,7 @@ paths needed by these workloads are mounted storage, including `/tmp`
 (provided by an `emptyDir` volume). The browser sidecar and registry already
 use a read-only root filesystem regardless of this option. Code-server and
 BuildKit are not changed by the option. The setting is off by default; see
-[Create and edit an agent](../use/create-edit-agent.md#read-only-root-filesystem).
+[All agent options](agent-options.md#read-only-root-filesystem).
 
 **Why:**
 
@@ -1173,7 +1159,7 @@ BuildKit are not changed by the option. The setting is off by default; see
   never written into the `AgentInstance` itself; the Secret is deleted
   once applied. The `agentinstances.agenthive.io` CRD is cluster-scoped
   and kept on `helm uninstall` (see
-  [Uninstall](../admin/upgrade.md#uninstalling)).
+  [Uninstall](../admin/uninstall.md)).
 - **AgentHive can read and patch PersistentVolumes cluster-wide.** The
   ClusterRole grants `persistentvolumes` `get`/`list`/`patch` so a
   `retain` delete can set `persistentVolumeReclaimPolicy: Retain` and
@@ -1232,6 +1218,20 @@ Mitigations:
   `none` on any cluster shared with untrusted users.
 - Protect admin accounts and API keys with the same rigor as cluster
   admin credentials.
+
+### Sandbox permission sets {#sandbox-permission-sets}
+
+Administrators may define additive namespaced RBAC rules for sandbox agents.
+AgentHive installs the fixed `agenthive-sandbox-rbac` ClusterRole and has
+`bind` on that exact named role. In code, it binds that ClusterRole only in
+sandbox namespaces, then creates Roles from validated permission sets there.
+AgentHive already has cluster-wide `create` on RoleBindings, so in RBAC terms
+it could bind the fixed role in any namespace; the application limits this
+operation to sandbox namespaces. The added ClusterRole permissions let
+AgentHive create namespaced Roles with arbitrary namespaced rules wherever it
+binds this role. It still cannot create ClusterRoles or ClusterRoleBindings,
+and a Role cannot grant cluster-scoped access. Treat permission set authors as
+administrators with authority to expand agent access inside sandbox namespaces.
 
 ## Data, deletion and retention
 

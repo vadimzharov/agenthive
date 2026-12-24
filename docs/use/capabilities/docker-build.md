@@ -7,7 +7,7 @@ send builds to it.
 
 The build namespace uses the `privileged` Pod Security level, whatever the
 isolation mode. BuildKit's own isolation — rootless, Kata, or privileged —
-is a fleet setting. The build namespace has its own resource quota and
+is a [fleet setting](../../admin/harness-page.md#buildkit-isolation). The build namespace has its own resource quota and
 network policies.
 
 ## How to enable and configure
@@ -55,7 +55,7 @@ for the full threat model.
 
 When an admin switches **Agent egress** to **Restricted**, the build
 namespace gets its own egress policies, separate from the agent's. **Build
-egress** (on the dialog's [Network step](../create-edit-agent.md#network-step))
+egress** (on the dialog's [Network step](../create-agent.md#network-step))
 chooses the presets that `RUN` steps and base-image downloads may reach. A
 new agent starts with the fleet default, normally **Internet only**; an
 empty list blocks everything but DNS. Changes apply live.

@@ -11,6 +11,8 @@ Add **AgentHive access** on the **Capabilities** step. Open **Configure**
 to set the **Max concurrent children** (capped by the fleet's maximum
 children limit).
 
+![AgentHive access added, with its Max concurrent children setting](../../images/access-capability-settings.png)
+
 The **Children can be created** setting lets you allow any setup or restrict
 the agent to selected Agent Templates. In **Only from these templates**, add
 the templates the agent may use. Built-in templates can be added here just
@@ -39,7 +41,7 @@ A persistent child keeps its clone and conversation between tasks. Set
 session, so continuing an older task does not create a branch. Continue the
 newest task that can be continued. Persistent children count toward **Max
 concurrent children** and stay running only when your prompt tells the parent
-to keep them. See [Example: one ongoing conversation with a worker](../orchestrator-example.md#example-one-ongoing-conversation-with-a-worker).
+to keep them. See [One ongoing conversation with a worker](../../examples/permanent-workers.md#one-ongoing-conversation).
 
 ## How it works
 
@@ -108,8 +110,8 @@ under **Capabilities → AgentHive access → Fleet settings**:
 
 ## See also
 
-- [Example: one ongoing conversation with a worker](../orchestrator-example.md#example-one-ongoing-conversation-with-a-worker)
-- [Example: an orchestrator agent that delegates issues](../orchestrator-example.md)
+- [One ongoing conversation with a worker](../../examples/permanent-workers.md#one-ongoing-conversation)
+- [An orchestrator that delegates issues](../../examples/orchestrator.md)
 - [The security model](../../concepts/security-model.md#agents-that-create-agents):
   orchestrator agents
 - [The security reference](../../reference/security.md#instance-api-keys):

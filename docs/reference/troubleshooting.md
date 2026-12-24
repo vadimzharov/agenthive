@@ -80,7 +80,7 @@ find the repository, or find the requested branch or tag.
 Check the repository URL and branch or tag, then attach an SSH credential
 that can read the repository and trusts its host. Choose **Edit & retry** to
 correct the settings and try creation again. See
-[Create and edit an agent](../use/create-edit-agent.md#step-2-repositories)
+[Create an agent](../use/create-agent.md#step-2-repositories)
 and [Credentials](../use/credentials.md).
 
 If the error says the remote host identification has changed, compare the
@@ -180,7 +180,7 @@ capability definition that can be applied to this agent.
 **What to do:** Review the update details, then use **Update available** to
 apply them. Restart the agent if the UI shows **Restart pending** afterward.
 See [Agents and the Hive view](../use/agents.md#staying-up-to-date)
-and [Upgrade, back up and uninstall](../admin/upgrade.md).
+and [Upgrade AgentHive](../admin/upgrade.md).
 
 ## A tool reports "Read-only file system"
 
@@ -193,7 +193,7 @@ command is trying to write somewhere that is not mounted writable storage.
 **What to do:** Install tools in the workspace or home directory when
 possible. If the tool must write elsewhere, edit the agent and turn off
 **Read-only root filesystem**, then restart the agent when it shows
-**Restart pending**. See [Create and edit an agent](../use/create-edit-agent.md#read-only-root-filesystem).
+**Restart pending**. See [All agent options](agent-options.md#read-only-root-filesystem).
 
 ## An opencode agent crash-loops after editing opencode.json
 
@@ -239,7 +239,7 @@ temporary pod that mounts the same volume:
 To avoid this, check the file with `jq . ~/.config/opencode/opencode.json`
 before restarting, and keep a backup copy (`opencode.json.bak`) next to it.
 The built-in `opencode-config` skill tells opencode agents to do both. See
-[opencode.json](../use/create-edit-agent.md#opencode-json).
+[opencode.json](agent-options.md#opencode-json).
 
 ## An opencode setting seems to be ignored
 
@@ -253,7 +253,7 @@ Other opencode configuration sources can also affect the effective value.
 **What to do:** Inspect the effective configuration with
 `opencode debug config` if the installed version supports it. Back up and
 edit a conflicting `opencode.jsonc`, then save a new config if you need a
-fresh snapshot. See [the opencode.jsonc conflict](../use/create-edit-agent.md#restore-from-saved-config).
+fresh snapshot. See [the opencode.jsonc conflict](agent-options.md#restore-from-saved-config).
 
 ## Every terminal tab ended at once {#every-terminal-tab-ended-at-once}
 
@@ -279,7 +279,7 @@ cannot finish cleanup, so the agent record remains while Kubernetes waits
 for AgentHive to remove it.
 
 **What to do:** If AgentHive was uninstalled or cannot run, follow [the
-uninstall cleanup steps](../admin/upgrade.md#uninstalling) to restore
+uninstall cleanup steps](../admin/uninstall.md) to restore
 AgentHive or remove the finalizer and clean up the namespace.
 
 ## Delete is refused: deletion protection is on

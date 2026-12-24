@@ -6,13 +6,13 @@ AgentHive and Kubernetes terms used in the published guides, in one alphabetical
 An agent is an isolated coding-agent environment that you create and manage in AgentHive. Choose persistent or task mode depending on whether you want to keep working in the same environment. See [Agents](../concepts/agents.md).
 
 ### Agent runtime {#agent-runtime}
-The agent runtime is the small image that starts the coding agent and prepares its environment. It works with the toolbox image to provide the tools the agent needs. See [Create and edit an agent](../use/create-edit-agent.md#agent-tools-toolbox).
+The agent runtime is the small image that starts the coding agent and prepares its environment. It works with the toolbox image to provide the tools the agent needs. See [Toolbox](../use/capabilities/toolbox.md).
 
 ### API key {#api-key}
-An API key lets an API client authenticate as a user without using the web sign-in flow. Treat it like a password and revoke it if it is exposed. See [Users and access](../admin/users-and-access.md#api-keys).
+An API key lets an API client authenticate as a user without using the web sign-in flow. Treat it like a password and revoke it if it is exposed. See [API keys](../use/api-keys.md).
 
 ### Capability {#capability}
-A capability adds an optional tool or service to an agent, such as a browser or Docker build support. Available capabilities depend on the Harness configuration and your access. See [Create and edit an agent](../use/create-edit-agent.md#step-3-capabilities).
+A capability adds an optional tool or service to an agent, such as a browser or Docker build support. Available capabilities depend on the Harness configuration and your access. See [Create an agent](../use/create-agent.md#step-3-capabilities).
 
 ### Capability catalog {#capabilities-catalog}
 The capability catalog is the set of capability definitions available to agents, managed from the Harness page. Admins can configure which capabilities users can select. See [The Harness page](../admin/harness-page.md#capabilities-catalog).
@@ -129,7 +129,7 @@ A task agent runs one task and then stops, rather than keeping a long-lived work
 A task on a persistent agent is queued work that runs in an existing persistent agent's environment. It lets you ask for a focused task while keeping that agent's workspace. See [Tasks](../use/tasks.md#tasks-on-persistent-agents).
 
 ### Toolbox {#toolbox}
-The toolbox is the image containing common command-line tools used by an agent, such as Git and shells. It works alongside the agent runtime and can be configured by an admin. See [Create and edit an agent](../use/create-edit-agent.md#agent-tools-toolbox).
+The toolbox is the image containing common command-line tools used by an agent, such as Git and shells. It works alongside the agent runtime and can be configured by an admin. See [Toolbox](../use/capabilities/toolbox.md).
 
 ### Update available {#update-available}
 **Update available** means an agent's configured workload can be refreshed to pick up changes that are available to it. Review the update and apply it from the agent controls. See [Agents and the Hive view](../use/agents.md#update-available).

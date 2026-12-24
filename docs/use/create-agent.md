@@ -1,0 +1,221 @@
+# Create an agent
+
+To create an agent, open **Agents**, click **New instance**, and choose which
+agent to run, which repositories it works on, and which tools and credentials
+it gets. The only thing you must fill in is a name, and for a task, its
+instructions.
+
+This page goes through the dialog step by step. For the details of a single
+setting, see [All agent options](../reference/agent-options.md).
+
+**First time?** [Your first agent](../get-started/first-agent.md) is a shorter
+walkthrough with one complete example.
+
+## Before you start
+
+If the agent will work on your code, add the repository and an SSH key for it
+first. [Before you create an agent](index.md#before-you-create-an-agent) shows
+what to set up, once, for all your agents.
+
+There are two shortcuts that skip most of the dialog:
+
+- **From template**: start from a saved setup and fill in only what it leaves
+  open. See [Create an agent from a template](templates.md#create-an-agent-from-a-template).
+- **From backup file**: bring back an agent from a backup. See
+  [Create an agent from a backup file](agent-page.md#create-from-a-backup-file).
+
+## Find your way around the dialog {#the-create-dialog}
+
+![The New instance dialog, open on the Agent step](../images/new-instance.png)
+
+Type the agent's name at the top. The tabs below it are the steps. **Create**
+works from every step, so you can stop as soon as you have what you need.
+
+A dot on a tab tells you something about that step: red means it must be fixed,
+and amber is a warning you can ignore. The preview on the right shows the
+agent and its capabilities as you add them.
+
+If a field is locked or missing, an admin may have limited it for non-admin
+users. See
+[Field gating](../admin/users-and-access.md#field-gating-for-non-admin-users).
+
+## Step 1: Agent {#step-1-agent}
+
+**Name.** Use lowercase letters, digits and hyphens. You can't change it later.
+
+**Agent.** Pick opencode, Claude Code, Codex CLI or pi. If your admin added
+others, they're under **More**. See
+[Agent type](../reference/agent-options.md#agent-type).
+
+### Persistent or task? {#mode}
+
+- **Persistent** keeps running until you stop or delete it. You work with it in
+  its terminal, and can queue [tasks](tasks.md#tasks-on-persistent-agents) on
+  it. Choose this if you're not sure.
+- **Task** runs the instructions you give it once, for example `Run the test
+  suite and summarize failures.`, and keeps the output. You can re-run it, but
+  you can't edit it or talk to it while it works. See
+  [How a task agent differs](tasks.md#how-a-task-agent-differs).
+
+You can't switch between them later.
+
+### How the agent reaches its model
+
+Choose one:
+
+- **Your own subscription.** Leave **LLM gateway** at **None**, and sign in from
+  the agent's terminal after it starts. To skip signing in next time, save that
+  agent's config and pick it here under **Start from a saved config**. This works
+  for Claude Code, Codex and pi. A task agent can't stop and ask you to sign in,
+  so give it a saved config or a key.
+- **A gateway**, such as LiteLLM. Pick it under **LLM gateway**, then attach its
+  key in [Step 5](#step-5-credentials).
+- **A provider API key.** Leave **LLM gateway** at **None** and attach the key in
+  [Step 5](#step-5-credentials).
+
+See [LLM gateway](../reference/agent-options.md#llm-gateway) and
+[Start from a saved config](../reference/agent-options.md#restore-from-saved-config).
+
+### Advanced
+
+Everything under **Advanced** has a default, and most agents never need it. Open
+it when you want to:
+
+| To | Use |
+|---|---|
+| Group agents so they're easy to filter | [Tags](../reference/agent-options.md#tags) |
+| Give the agent more disk, memory or CPU | [Storage](../reference/agent-options.md#storage), [Resources](../reference/agent-options.md#resources) |
+| Keep its volumes after you delete it | [Volume retention](../reference/agent-options.md#volume-retention) |
+| Isolate it more strongly, with gVisor or Kata Containers | [Runtime class](../reference/agent-options.md#runtime-class) |
+| Change opencode's own configuration | [opencode.json](../reference/agent-options.md#opencode-json) |
+
+[All agent options](../reference/agent-options.md) has the rest.
+
+## Step 2: Repositories {#step-2-repositories}
+
+![One repository added](../images/new-instance-repositories.png)
+
+Click **Add repository** and pick from your saved
+[repositories](credentials.md#repositories), or type a URL under **Add by SSH
+URL**. Leave the branch empty to use the repository's default branch.
+
+- **One repository** goes straight into `/workspace`. **Two or more** each get
+  their own folder, `/workspace/<repo-name>`.
+- **Use an SSH URL**, such as `git@github.com:org/repo.git`. HTTPS URLs don't
+  work.
+- **The agent needs an SSH key** for the repository. Pick it in
+  [Step 5](#step-5-credentials).
+
+**Add every repository now.** AgentHive clones them once, when it creates the
+agent, and you can't add more later in the dialog. See
+[Repositories](../reference/agent-options.md#repositories) for all the rules.
+
+## Step 3: Capabilities {#step-3-capabilities}
+
+![The Capabilities step with three capabilities added](../images/new-instance-capabilities.png)
+
+Capabilities are what the agent can do beyond chatting and editing files. Click
+**Add capability** to add one, and **Configure** on its row to change its
+settings.
+
+The **Toolbox** is on by default. It holds `git`, `ssh` and other command-line
+tools, and many capabilities need it, so keep it unless the agent should only
+chat and edit files.
+
+| If you want the agent to | Add |
+|---|---|
+| Open web pages and check its own work | [Browser](capabilities/browser.md) |
+| Deploy and test on the cluster | [Kubernetes sandbox](capabilities/k8s-sandbox.md) |
+| Build container images | [Docker build](capabilities/docker-build.md) |
+| Show you reports and files by link | [Web share](capabilities/web-share.md) |
+| Work next to you in an editor | [code-server IDE](capabilities/code-server.md) |
+| Start and manage other agents | [AgentHive access](capabilities/agenthive-access.md) |
+
+On a persistent agent you can add and remove capabilities later. See
+[all capabilities](capabilities/index.md).
+
+## Step 4: Skills {#step-4-skills}
+
+![Skills step with two skills from the library added](../images/new-instance-skills.png)
+
+Skills are instructions the agent reads when it starts. Capabilities bring their
+own, for example how to use the browser. **Add skill** adds one from the library
+your admin manages. You can leave this step empty.
+
+A skill can change what the agent does with the access it has, so review it
+before you add it. See [Skills](../reference/agent-options.md#skills).
+
+## Step 5: Credentials {#step-5-credentials}
+
+![Credentials step with an SSH deploy key and environment secrets](../images/new-instance-credentials.png)
+
+Attach only the [credentials](credentials.md) this agent needs:
+
+- **SSH deploy key**: to clone repositories, and to push if the key allows it.
+- **Environment secrets**: keys and tokens the agent reads as variables. For its
+  model, attach the key you need:
+
+    | Agent | Through a gateway | Straight to the provider |
+    |---|---|---|
+    | Claude Code | `ANTHROPIC_API_KEY` | `ANTHROPIC_API_KEY` |
+    | Codex CLI | `LLM_API_KEY` | `CODEX_API_KEY` |
+    | opencode, pi | `LLM_API_KEY` | the variable your provider uses |
+
+- **Files**: a configuration file for a tool, such as a kubeconfig.
+
+Put settings that aren't secret, such as `LOG_LEVEL`, under **Environment
+variables**. Anyone who can see the agent can see those.
+
+See [Credentials](../reference/agent-options.md#credentials) for limits and
+details.
+
+## Network, if you see that step {#network-step}
+
+This step appears only when your admin restricts where agents can connect. Tick
+the egress presets this agent needs, such as your git host. Presets marked
+**Required** are always on. See
+[Network](../reference/agent-options.md#network).
+
+## Step 6: Review {#step-6-review}
+
+![Review step with one row for each area](../images/new-instance-review.png)
+
+Check the summary, use **Edit →** to go back to a step, and click **Create**.
+
+## After you click Create {#after-creating}
+
+The dialog closes and the agent appears on the **Agents** page as
+**Provisioning** while AgentHive sets up its environment and clones the
+repositories. A persistent agent changes to **Running** when it's ready. A task
+agent runs and ends as **Succeeded** or **Failed**. See
+[Phase badge](agents.md#phase-badge) for every phase.
+
+Next: [work with the agent](agent-page.md).
+
+## If it doesn't work
+
+### Create is disabled {#disabled-create-and-save}
+
+A step has a red dot. The footer names the first step to fix, and clicking the
+name takes you there. Hover over the button to see the reason.
+
+Some problems show up only after you click **Create**: a missing name, or a name
+you already use. The dialog stays open so you can fix them.
+
+### You've reached your agent quota
+
+If your admin set a limit, the footer shows how many agents you have, as
+**N / M agents**. At the limit, creating another one fails, and the dialog stays
+open with everything you filled in. Delete an agent you no longer need, or ask an
+admin for a higher [quota](../admin/settings.md#agent-quota).
+
+### The agent shows Failed
+
+Open the agent's [**Status** tab](agent-page.md#status). It shows which step
+failed and why. For a repository that couldn't be cloned, you see git's own error
+and a hint. The usual causes are an SSH key the git host doesn't accept, a
+repository that doesn't exist or that the key can't read, or a missing branch.
+
+Click **Edit & retry** to fix the cause, or **Delete** to start over. AgentHive
+keeps retrying in the meantime. See
+[Troubleshooting](../reference/troubleshooting.md) for more.

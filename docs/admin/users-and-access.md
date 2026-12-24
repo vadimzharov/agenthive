@@ -149,25 +149,18 @@ In `auth.mode=none` everyone is admin, so field gating has no effect.
 
 ## API keys
 
-![API keys page with a documentation example key](../images/api-keys.png)
+Any signed-in user can create personal API keys on the **API keys** page.
+[API keys](../use/api-keys.md) explains how to create, use and revoke them. With
+`auth.mode=none`, the page is hidden and keys don't work.
 
-The **API keys** page is available in `auth.mode=local`, `auth.mode=oidc` and
-`auth.mode=proxy` (both for admins and non-admin users). In `auth.mode=none`
-the page is hidden and API key routes return 404.
+**What admins control.** Every key expires. Out of the box, the default
+lifetime is 30 days and the longest a user can choose is 90. Change both under
+**Settings → Users and access**; see
+[API key lifetime](settings.md#api-key-lifetime). Each user can have up to 10
+active keys.
 
-**Create** generates a new key. The bearer token (`ahk_<id>_<secret>`) is
-shown **once** in the create dialog and is never returned by the API again.
-The key has a mandatory expiry (default 30 days, maximum 90 days, admin
-configurable on the Settings page). A maximum of 10 active keys per user is
-enforced.
-
-**Scopes:** each key is either `full` (same rights as the owning user) or
-`read-only` (GET-only on an allowlisted set of routes; sensitive settings
-like `k8s-sandbox` are excluded).
-
-**Revoke** removes a key immediately. Revocation requires session or proxy
-auth — you cannot revoke a key using that key itself. Non-admins can only
-revoke their own keys.
+**What admins see.** The page lists everyone's keys with their owner, and an
+admin can revoke any of them. Other users see and revoke only their own.
 
 **Auth mode binding.** A key only authenticates when the owner's subject
 belongs to the current identity namespace (`local:` in local mode,
@@ -183,6 +176,3 @@ precise audit logging, use the AgentHive audit log.
 
 See the [API-key threat model](../reference/security.md#api-key-threat-model) for the full
 threat model.
-
-To use an API key from a coding agent on your own machine (rather than from
-the AgentHive web UI), see the [local coding agent guide](../use/local-coding-agent.md).

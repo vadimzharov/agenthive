@@ -619,7 +619,7 @@ land:
   `tls.internal.certManager.issuerRef=null` and
   `tls.internal.certManager.caFrom=null`; the cert-manager Kubernetes Secret remains
   after the switch and can then be removed by an administrator. See
-  [Internal TLS upgrades](docs/admin/upgrade.md#internal-tls-certificate-source).
+  [Switch the certificate source](docs/admin/install.md#internal-tls-certificate-source).
 - **Expect "Restart pending"** on existing instances after the first start,
   because the migration may have changed their chart output (e.g. filling in
   credential IDs). Nothing restarts by itself; restart them when convenient.

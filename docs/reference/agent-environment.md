@@ -52,7 +52,7 @@ releases.
 For gateway access, attach an environment credential named `LLM_API_KEY`
 for opencode or Codex CLI, or `ANTHROPIC_API_KEY` for Claude Code. AgentHive
 passes these credential values to the agent container; they are not defaults
-and are not shown again in the UI. See [LLM gateway credential names](../use/create-edit-agent.md#llm-gateway-credential-names).
+and are not shown again in the UI. See [LLM gateway credential names](agent-options.md#llm-gateway-credential-names).
 
 ## File credentials
 

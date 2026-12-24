@@ -91,7 +91,7 @@ wait for completion. Follow the returned request ID as described in
 
 In **Agents**, choose **New instance** and follow the dialog to create an
 instance. The dialog checks fast validation errors before it closes. See
-[Create and edit an agent](../../use/create-edit-agent.md) for the dialog options.
+[Create an agent](../../use/create-agent.md) for the dialog options.
 
 - **Credentials** and **Repositories** are separate navigation pages. Secret
   values are write-only after saving.
@@ -109,7 +109,7 @@ instances.
 
 - [API client conventions](conventions.md)
 - [REST API reference](../index.md)
-- [Create and edit an agent](../../use/create-edit-agent.md)
+- [Create an agent](../../use/create-agent.md)
 - [Security model](../../concepts/security-model.md)
 - [Local coding agent guide](../../use/local-coding-agent.md): drive AgentHive
   from a coding agent on your own machine with a personal API key

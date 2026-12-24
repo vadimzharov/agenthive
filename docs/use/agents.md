@@ -2,7 +2,7 @@
 
 The **Agents** page lists your agents. Switch between the **Table** and the
 **Hive** view with the toggle at the top. Click **New instance** to create
-one; see [Create and edit an agent](create-edit-agent.md).
+one; see [Create an agent](create-agent.md).
 
 ![Agents table](../images/agents.png)
 
@@ -69,7 +69,7 @@ The selected tags and name search are reflected in the page URL
 return to a filtered view or share its URL. The **Running** switch and
 **Show finished tasks** control remain separate filters that narrow the
 results further. To add or edit user tags, open the agent's edit dialog. See
-[Tags](create-edit-agent.md#tags).
+[Tags](../reference/agent-options.md#tags).
 
 ![The Agents table filtered by the tag team:payments: two agents match, each showing its tag chips](../images/agents-tag-filter.png)
 
@@ -136,7 +136,7 @@ menu with additional actions:
    feature was added — update the agent once to enable quick restarts.
 - **Delete** removes the agent **and its namespace, including all
   volumes**, unless the agent's
-  [volume retention](create-edit-agent.md#volume-retention) is **Retain**.
+  [volume retention](../reference/agent-options.md#volume-retention) is **Retain**.
   You have to confirm; the confirmation says which of the two will happen.
   Disabled when deletion protection is on.
 
@@ -353,7 +353,7 @@ Each capability hex uses its Hive label from Settings. For example,
 **SHARE** marks Web share. The **TOOLS** hex means the agent has the toolbox;
 hover it to see which image. An agent without a TOOLS hex runs without a
 toolbox (see
-[Agent tools (toolbox)](create-edit-agent.md#agent-tools-toolbox)). Admins
+[Agent tools (toolbox)](capabilities/toolbox.md)). Admins
 can change the hex labels on the Harness page. Hover the agent in the
 middle for its name, type and phase, with a second line for the step in
 progress or the reason it's Degraded or Failed.
@@ -377,6 +377,11 @@ border means that agent runs an older version of the skill; use its
 hex to see the skill's name and description. An agent has room for 18 hexes around it. If it has more
 capabilities and skills than that, the last hex shows **+N** and its
 tooltip lists the rest.
+
+The create and edit dialog shows a small preview of the same map for one agent.
+While you edit, hexes you add have a **+** and hexes you remove have a **−**.
+Below the preview are the Pod Security level and the number of attached
+credentials.
 
 Use the mouse wheel to zoom toward the pointer, or hold **Ctrl** (or **⌘** on
 macOS) while scrolling. Pinch on a trackpad to zoom, and use a two-finger

@@ -2,6 +2,7 @@
 
 The published site (`mkdocs.yml`) is organized by what the reader is doing,
 and the folders follow its navigation: `get-started/` (a first-time walkthrough), `use/` (working with agents),
+`examples/` (complete setups to copy),
 `admin/` (running AgentHive), `concepts/` (how it works), `reference/`
 (detailed reference) and `api/` (the REST API and its guides). If you move
 or rename a published page, add its old URL to `REDIRECTS` in
@@ -21,23 +22,31 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Install AgentHive](admin/install.md) | Install with Helm; Ingress vs. HTTPRoute; namespaces AgentHive creates; the built-in docs site. |
 | [Sign-in setup](admin/sign-in.md) | `auth.mode`: local accounts, an authenticating proxy, switching modes. |
 | [Network isolation](admin/network.md) | NetworkPolicies between agents, restricting access to AgentHive, agent egress presets. |
-| [Upgrade, back up and uninstall](admin/upgrade.md) | Upgrading with Helm, rolling back, backups, uninstalling. |
+| [Upgrade AgentHive](admin/upgrade.md) | Before, during and after an upgrade, and rolling back. |
+| [Upgrade notes by version](admin/upgrade-notes.md) | Extra steps for particular versions, newest first. |
+| [Uninstall AgentHive](admin/uninstall.md) | Remove AgentHive cleanly. |
 | [Back up and restore](admin/backup-and-restore.md) | Make an encrypted control-plane backup and recover AgentHive after losing a control plane or cluster. |
 | [Use AgentHive](use/index.md) | What to set up before the first agent, and a map of the UI. |
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |
+| [Put an app on a URL](use/publish-an-app.md) | Let an agent deploy an app to its sandbox and open it to other people. |
 | [Tasks](use/tasks.md) | Task agents and tasks queued on persistent agents. |
-| [Example: an orchestrator agent that delegates issues](use/orchestrator-example.md) | A persistent orchestrator assigns repository issues to worker agents and reviews their pull requests. |
+| [Examples](examples/index.md) | Overview of the complete setups to copy. |
+| [Permanent workers](examples/permanent-workers.md) | Child agents that stay running: a developer and reviewer pair, and one ongoing conversation. |
+| [An orchestrator that delegates issues](examples/orchestrator.md) | A persistent orchestrator assigns repository issues to worker agents and reviews their pull requests. |
 | [Templates](use/templates.md) | Save and manage reusable agent setups. |
 | [Delegating to child agents](api/guides/delegating-to-child-agents.md) | API workflow for child task handoffs, bounded waits, and reruns. |
 | [Credentials, repositories and saved configs](use/credentials.md) | The library pages users attach to agents. |
 | [Webhooks](use/webhooks.md) | Create and manage webhooks that let other systems start agent work. |
+| [API keys](use/api-keys.md) | Create, use, replace and revoke personal API keys. |
 | [Users and access](admin/users-and-access.md) | Roles, owners, field gating, API keys. |
 | [The Harness page](admin/harness-page.md) | Agent definitions, capability catalog, toolbox images, custom skills. |
 | [Images](admin/images.md) | Build custom images, manage recipes and builds, and add toolbox images to the catalog. |
 | [Create your own agent](admin/create-your-own-agent.md) | Define, validate and use a custom coding agent. |
 | [Settings](admin/settings.md) | The fleet-wide Settings page. |
-| [Create and edit an agent](use/create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |
+| [Create an agent](use/create-agent.md) | Step-by-step guide to the create dialog, and what to do when creating fails. |
+| [Edit an agent](use/edit-agent.md) | What you can change later, when it applies, and missing credentials. |
+| [All agent options](reference/agent-options.md) | Every setting in the create and edit dialog. |
 | [API reference](api/index.md) | Interactive route reference; API client guides are under `api/guides/`. |
 | [Webhook definitions](api/guides/webhooks.md) | Manage webhook definitions, write-only secrets, filters, variables, and dry-run tests through the API. |
 | [Security model](concepts/security-model.md) | What keeps an agent contained and what it can still do, in plain language. |

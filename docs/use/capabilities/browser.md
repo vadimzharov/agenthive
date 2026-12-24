@@ -23,7 +23,10 @@ its external URL:
   still works.
 
 The Browser and Browser (headless) capabilities are mutually exclusive:
-adding one removes the other.
+adding one removes the other. In task mode, both are for the agent only: there's
+no desktop to watch.
+
+![Capabilities step with the Browser added; Browser (headless) is in the picker](../../images/create-browser-choice.png)
 
 ## How to use it
 
