@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
@@ -84,39 +83,20 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 }
 
 func TestSessionLauncherOpencodeCase(t *testing.T) {
-	tmux, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Skip("tmux is not installed")
-	}
-	script, err := exec.LookPath("script")
-	if err != nil {
-		t.Skip("script is not installed")
+	commands := renderedEntrypointFiles(t, AgentOpenCode, "persistent")["agent-commands.sh"]
+	if commands == "" {
+		t.Fatal("rendered agent-commands.sh is empty")
 	}
 	root := t.TempDir()
-	tmpdir := filepath.Join(root, "tmux")
 	bin := filepath.Join(root, "bin")
-	if err := os.MkdirAll(tmpdir, 0700); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	// Fake opencode that reports a version and records its arguments.
 	opencode := filepath.Join(bin, "opencode")
-	if err := os.WriteFile(opencode, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' \"$OPENCODE_VERSION\"; exit 0; fi\nprintf '%s\\n' \"$*\" > \"$OPENCODE_LOG\"\nsleep 30\n"), 0700); err != nil {
+	fake := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' \"$OPENCODE_VERSION\"; else printf '%s\\n' \"$*\" > \"$OPENCODE_LOG\"; fi\n"
+	if err := os.WriteFile(opencode, []byte(fake), 0700); err != nil {
 		t.Fatal(err)
 	}
-	// Fake httpd so `opencode attach http://127.0.0.1:4096` doesn't fail
-	// trying to connect.
-	launcher, err := filepath.Abs("../../charts/agenthive-instance/files/agenthive-session")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		cmd := exec.Command(tmux, "kill-server")
-		cmd.Env = []string{"TMUX_TMPDIR=" + tmpdir, "HOME=" + root}
-		_ = cmd.Run()
-	})
 	for i, tc := range []struct{ version, want string }{
 		{"1.19.6", "attach http://127.0.0.1:4096"},
 		{"v1.19.6", "attach http://127.0.0.1:4096"},
@@ -124,33 +104,21 @@ func TestSessionLauncherOpencodeCase(t *testing.T) {
 		{"2.11.3", "--server http://127.0.0.1:4096"},
 		{"unreadable", "--server http://127.0.0.1:4096"},
 	} {
-		logFile := filepath.Join(root, "opencode-"+strconv.Itoa(i)+".log")
-		cmd := exec.Command(script, "-q", "-e", "-c", "/bin/sh "+launcher+" tab-"+strconv.Itoa(i), "/dev/null")
-		cmd.Env = []string{
-			"PATH=" + bin + ":" + filepath.Dir(tmux) + ":/usr/bin:/bin",
-			"TMUX_TMPDIR=" + tmpdir,
-			"AGENTHIVE_ENTRYPOINT_DIR=" + writeEntrypointDir(t, AgentOpenCode),
-			"AGENT_WORKDIR=" + root, "HOME=" + root,
-			"AGENTHIVE_SESSION_DETACH=1", "OPENCODE_VERSION=" + tc.version,
-			"OPENCODE_LOG=" + logFile,
-		}
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("opencode detach create (%s) failed: %v", tc.version, err)
-		}
-		deadline := time.Now().Add(2 * time.Second)
-		for {
-			data, readErr := os.ReadFile(logFile)
-			if readErr == nil {
-				if got := strings.TrimSpace(string(data)); got != tc.want {
-					t.Fatalf("version %q command = %q, want %q", tc.version, got, tc.want)
-				}
-				break
+		t.Run(tc.version, func(t *testing.T) {
+			logFile := filepath.Join(root, "opencode-"+strconv.Itoa(i)+".log")
+			cmd := exec.Command("/bin/sh", "-c", commands+"\nagent_terminal\n")
+			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "OPENCODE_VERSION=" + tc.version, "OPENCODE_LOG=" + logFile}
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("agent_terminal failed: %v: %s", err, strings.TrimSpace(string(output)))
 			}
-			if time.Now().After(deadline) {
-				t.Fatalf("version %q command log not written: %v", tc.version, readErr)
+			got, err := os.ReadFile(logFile)
+			if err != nil {
+				t.Fatalf("version %q command log missing: %v", tc.version, err)
 			}
-			time.Sleep(10 * time.Millisecond)
-		}
+			if got := strings.TrimSpace(string(got)); got != tc.want {
+				t.Fatalf("version %q command = %q, want %q", tc.version, got, tc.want)
+			}
+		})
 	}
 }
 
