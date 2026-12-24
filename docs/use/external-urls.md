@@ -9,6 +9,9 @@ the AgentHive UI isn't.
 
 New agents get **no** external URLs unless you ask for one.
 
+This page is about the agent itself. To give an address to an app the agent built,
+see [Put an app on a URL](publish-an-app.md).
+
 ## What can have one
 
 Each part of an agent that has a web interface can get its own address:

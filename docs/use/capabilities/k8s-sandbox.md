@@ -22,6 +22,9 @@ a service account token mounted at the standard Kubernetes path, so
 kubectl get pods -n "$K8S_SANDBOX_NAMESPACE"
 ```
 
+**Want other people to open what the agent deploys?** See
+[Put an app on a URL](../publish-an-app.md).
+
 **What the agent can do**: full create/get/list/update/delete on
 Deployments, Services, ConfigMaps, Secrets, PVCs, Jobs, CronJobs,
 Ingresses, NetworkPolicies, and more within the sandbox namespace.

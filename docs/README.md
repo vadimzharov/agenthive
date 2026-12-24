@@ -29,6 +29,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Use AgentHive](use/index.md) | What to set up before the first agent, and a map of the UI. |
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |
+| [Put an app on a URL](use/publish-an-app.md) | Let an agent deploy an app to its sandbox and open it to other people. |
 | [Tasks](use/tasks.md) | Task agents and tasks queued on persistent agents. |
 | [Examples](examples/index.md) | Overview of the complete setups to copy. |
 | [Permanent workers](examples/permanent-workers.md) | Child agents that stay running: a developer and reviewer pair, and one ongoing conversation. |

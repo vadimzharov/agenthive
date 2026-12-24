@@ -33,6 +33,7 @@ nav:
           - Agents and the Hive view: use/agents.md
           - Work with an agent: use/agent-page.md
           - External URLs: use/external-urls.md
+          - Put an app on a URL: use/publish-an-app.md
       - Tasks and automation:
           - Tasks: use/tasks.md
           - Webhooks: use/webhooks.md
