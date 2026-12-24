@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
 )
 
 // terminalPrefix must match exactly what handleInstanceTerminal strips
@@ -35,7 +36,7 @@ func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.Re
 		// re-derives the escaped form from Path instead of forwarding a
 		// now-mismatched one (http.Request docs: RawPath is only a hint
 		// when it doesn't correspond to EscapedPath(Path)).
-		stripCallerCredentials(req.Header)
+		surfaceproxy.StripCallerCredentials(req.Header)
 		req.Header.Set("Authorization", authHeader)
 		req.Header.Del("Referer")
 		// Remove Accept-Encoding so we control decompression (needed for
@@ -135,7 +136,7 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 	}
 
 	// Resolve the terminal upstream.
-	target, err := s.provisioner.ResolveTerminalTargetByID(r.Context(), idParam)
+	target, err := surfaceproxy.Resolve(r.Context(), s.provisioner, idParam, surfaceproxy.Terminal)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)

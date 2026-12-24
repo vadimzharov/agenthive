@@ -3,7 +3,6 @@ package apiserver
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"io"
 	"log"
@@ -14,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
 )
 
 // browserPrefix must match exactly what handleInstanceBrowser strips
@@ -48,7 +48,7 @@ func newBrowserProxy(
 			req.URL.Path = "/"
 		}
 		req.URL.RawPath = ""
-		stripCallerCredentials(req.Header)
+		surfaceproxy.StripCallerCredentials(req.Header)
 		// Inject HTTP Basic auth for websockify's --web-auth.
 		req.Header.Set("Authorization", "Basic "+basicAuth)
 		req.Header.Del("Referer")
@@ -191,18 +191,14 @@ func (s *Server) browserSessionByID(ctx context.Context, id string) (entry brows
 		return cached, nil
 	}
 
-	target, err := s.provisioner.ResolveBrowserTargetByID(ctx, id)
+	target, err := surfaceproxy.Resolve(ctx, s.provisioner, id, surfaceproxy.Browser)
 	if err != nil {
 		return browserAuthEntry{}, err
 	}
 
-	// Build the Basic auth string: base64(username:password).
-	credentials := target.Username + ":" + target.Password
-	basicAuth := base64.StdEncoding.EncodeToString([]byte(credentials))
-
 	entry = browserAuthEntry{
 		namespace: target.Namespace,
-		basicAuth: basicAuth,
+		basicAuth: strings.TrimPrefix(target.AuthHeader, "Basic "),
 	}
 	s.browserAuthMu.Lock()
 	s.browserAuth[id] = entry
