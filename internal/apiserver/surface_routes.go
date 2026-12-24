@@ -514,7 +514,8 @@ func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desi
 	}
 	routes, err := resource.List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
 	if apierrors.IsNotFound(err) {
-		return errors.Join(errs...)
+		// No Gateway API on this cluster: there are no HTTPRoutes to prune.
+		return errors.Join(append(errs, s.pruneOrphanedSurfaceTLSSecrets(ctx))...)
 	}
 	if err != nil {
 		errs = append(errs, fmt.Errorf("listing surface HTTPRoutes: %w", err))
@@ -565,10 +566,14 @@ func (s *Server) pruneOrphanedSurfaceTLSSecrets(ctx context.Context) error {
 		}
 		if !certificatesLoaded {
 			list, err := dyn.Resource(certificateGVR).Namespace(s.definitionNS).List(ctx, metav1.ListOptions{})
-			if err != nil {
+			if err != nil && !apierrors.IsNotFound(err) {
 				return fmt.Errorf("listing cert-manager Certificates before deleting surface TLS Secret %q: %w", secret.Name, err)
 			}
-			certificates = list.Items
+			// Not found means that cert-manager isn't installed, so nothing
+			// would issue the Secret again.
+			if err == nil {
+				certificates = list.Items
+			}
 			certificatesLoaded = true
 		}
 		if certificatesReferenceSecret(certificates, secret.Name) {

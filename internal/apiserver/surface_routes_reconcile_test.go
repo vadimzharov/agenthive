@@ -11,6 +11,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -199,6 +200,32 @@ func TestOrphanedSurfaceTLSSecretSweepIsExactAndKeepsCertificateSecrets(t *testi
 		if shouldRemain != (err == nil) {
 			t.Errorf("secret %q presence=%v, want presence=%v (err=%v)", name, err == nil, shouldRemain, err)
 		}
+	}
+}
+
+// A cluster can have neither the Gateway API nor cert-manager: the API server
+// then answers "not found" to both lists, and the sweep must still run.
+func TestOrphanedSurfaceTLSSecretSweepWithoutGatewayOrCertManager(t *testing.T) {
+	k8s := fake.NewSimpleClientset(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "surface-agentone-terminal-tls", Namespace: apiKeyE2ENamespace}, Type: corev1.SecretTypeTLS})
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{httpRouteGVR: "HTTPRouteList", certificateGVR: "CertificateList"})
+	for _, gvr := range []schema.GroupVersionResource{httpRouteGVR, certificateGVR} {
+		dyn.PrependReactor("list", gvr.Resource, func(clienttesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewNotFound(gvr.GroupResource(), "")
+		})
+	}
+	settings := instances.NewAgentSettingsStore(k8s, apiKeyE2ENamespace)
+	store := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
+	provisioner := instances.NewProvisioner(k8s, dyn, nil, nil, store, nil, settings, nil, instances.DefaultConfig(), nil)
+	server, err := New(provisioner, nil, settings, imagebuilds.NewStore(k8s, apiKeyE2ENamespace), nil, "/dev/null", []byte("surface-route-reconcile-test-key-long"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.definitionNS = apiKeyE2ENamespace
+	if err := server.pruneSurfaceRoutes(context.Background(), nil, nil, instances.RouteTypeIngress); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k8s.CoreV1().Secrets(apiKeyE2ENamespace).Get(context.Background(), "surface-agentone-terminal-tls", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("orphaned TLS Secret remains: %v", err)
 	}
 }
 
