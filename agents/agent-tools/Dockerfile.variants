@@ -79,8 +79,8 @@ RUN set -eux; \
     LD_LIBRARY_PATH="$L" "$(find_tool patch)" --version; \
     LD_LIBRARY_PATH="$L" "$(find_tool find)" --version; \
     LD_LIBRARY_PATH="$L" "$(find_tool grep)" --version; \
-    LD_LIBRARY_PATH="$L" "$(find_tool lsof)" -v > /tmp/lsof-ver.txt 2>&1; \
-    grep -qi lsof /tmp/lsof-ver.txt; \
+    test ! -L "$(find_tool lsof)"; \
+    LD_LIBRARY_PATH="$L" "$(find_tool lsof)" -v 2>&1 | grep -q 'revision: 4'; \
     test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
     test -f "$R/etc/ssl/cert.pem"; \
     test -x /opt/agent-tools/bin/xdg-open
@@ -212,8 +212,8 @@ RUN set -eux; \
     LD_LIBRARY_PATH="$L" "$(find_tool kubectx)" --version; \
     LD_LIBRARY_PATH="$L" "$(find_tool kubens)" --version; \
     LD_LIBRARY_PATH="$L" "$(find_tool nc)" -h 2>&1 || true; \
-    LD_LIBRARY_PATH="$L" "$(find_tool lsof)" -v > /tmp/lsof-ver.txt 2>&1; \
-    grep -qi lsof /tmp/lsof-ver.txt; \
+    test ! -L "$(find_tool lsof)"; \
+    LD_LIBRARY_PATH="$L" "$(find_tool lsof)" -v 2>&1 | grep -q 'revision: 4'; \
     test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
     test -f "$R/etc/ssl/cert.pem"; \
     /opt/agent-tools/bin/kubectl version --client; \

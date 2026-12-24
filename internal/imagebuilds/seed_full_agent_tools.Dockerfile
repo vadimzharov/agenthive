@@ -152,13 +152,13 @@ RUN set -eu; \
 # at build time instead of special-casing the copy command means one
 # image works under every runtime, not a gVisor-specific variant.
 RUN rm -rf /opt/agent-tools-root/dev
-# Verify lsof is the real package (v4.x), not BusyBox's stub.
-RUN R=/opt/agent-tools-root && \
-    LSOOF="$R/usr/bin/lsof" && \
-    test -x "$LSOOF" && \
-    L="$R/usr/lib:$R/lib" && \
-    LD_LIBRARY_PATH="$L" "$LSOOF" -v > /tmp/lsof-ver.txt 2>&1 && \
-    grep -qi lsof /tmp/lsof-ver.txt
+# The real lsof, not BusyBox's: that one ignores its options and lists every
+# process, so `kill $(lsof -ti:PORT)` would kill the agent itself (#1225).
+RUN set -eu; \
+    R=/opt/agent-tools-root; \
+    test -f "$R/usr/bin/lsof"; \
+    test ! -L "$R/usr/bin/lsof"; \
+    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/lsof" -v 2>&1 | grep -q 'revision: 4'
 
 # Not `FROM scratch`: the init container that runs this image needs its
 # own `sh`/`cp` to actually perform the copy into the shared emptyDir
