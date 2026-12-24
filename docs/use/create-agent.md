@@ -116,7 +116,8 @@ agent, and you can't add more later in the dialog. See
 
 Capabilities are what the agent can do beyond chatting and editing files. Click
 **Add capability** to add one, and **Configure** on its row to change its
-settings.
+settings. When a capability needs environment credential keys, its row names
+them and links to a setup guide when one is available.
 
 The **Toolbox** is on by default. It holds `git`, `ssh` and other command-line
 tools, and many capabilities need it, so keep it unless the agent should only
@@ -130,6 +131,11 @@ chat and edit files.
 | Show you reports and files by link | [Web share](capabilities/web-share.md) |
 | Work next to you in an editor | [code-server IDE](capabilities/code-server.md) |
 | Start and manage other agents | [AgentHive access](capabilities/agenthive-access.md) |
+
+When **Kubernetes sandbox** is added, the **Sandbox permission sets** picker
+appears below the capability list. Select any sets your admin has created; each
+shows its rules in a table. They grant additional access inside this agent's
+sandbox. The **Review** step lists the selected sets.
 
 On a persistent agent you can add and remove capabilities later. See
 [all capabilities](capabilities/index.md).
@@ -180,7 +186,9 @@ the egress presets this agent needs, such as your git host. Presets marked
 
 ![Review step with one row for each area](../images/new-instance-review.png)
 
-Check the summary, use **Edit →** to go back to a step, and click **Create**.
+Check the summary, including **Sandbox permissions**, use **Edit →** to go back
+to a step, and click **Create**. When editing an agent, changes to the selected
+sets also appear in the pending changes list.
 
 ## After you click Create {#after-creating}
 

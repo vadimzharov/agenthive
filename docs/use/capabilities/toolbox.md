@@ -7,9 +7,9 @@ cluster debugging. The image is mounted at `/opt/agent-tools`.
 
 | Image | Use it for | Commands it provides |
 |---|---|---|
-| **Developer** (default on a new install) | General development | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `python3`, `skopeo`, `go`, `gofmt`, `golangci-lint`, `gcc`, `make`, `node`, `npm`, `tmux`, `ttyd`, `vim`, `kubectl`, `helm`, `crane`, `buildctl` |
-| **Minimal** | Orchestrator agents and light editing | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep` |
-| **Kubernetes** | Kubernetes cluster debugging | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `kubectl`, `helm`, `kustomize`, `stern`, `k9s`, `kubectx`, `kubens`, `yq`, `crane`, `dig`, `nslookup`, `openssl`, `nc`, `vim` |
+| **Developer** (default on a new install) | General development | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `lsof`, `python3`, `skopeo`, `go`, `gofmt`, `golangci-lint`, `gcc`, `make`, `node`, `npm`, `tmux`, `ttyd`, `vim`, `kubectl`, `helm`, `crane`, `buildctl` |
+| **Minimal** | Orchestrator agents and light editing | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `lsof` |
+| **Kubernetes** | Kubernetes cluster debugging | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `kubectl`, `helm`, `kustomize`, `stern`, `k9s`, `kubectx`, `kubens`, `yq`, `crane`, `dig`, `nslookup`, `openssl`, `nc`, `vim`, `lsof` |
 
 An administrator can edit the command list for each catalog entry. Entries
 with no declared list, including custom entries, aren't checked for

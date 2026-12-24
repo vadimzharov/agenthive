@@ -234,13 +234,14 @@ func doCreate(c *apiClient, body []byte, asJSON bool) int {
 func cmdWait(c *apiClient, args []string, asJSON bool) int {
 	for _, a := range args {
 		if a == "-h" || a == "--help" {
-			fmt.Fprint(os.Stdout, "usage: ah wait <id>|<id>/<task>... [--task TASKID] [--poll SECONDS] [--timeout DURATION]\n\nWait until every agent (or task round, <id>/<task>) has finished.\n")
+			fmt.Fprint(os.Stdout, "usage: ah wait [--running] <id>|<id>/<task>... [--task TASKID] [--poll SECONDS] [--timeout DURATION]\n\nWait until every agent has finished, or use --running to wait until persistent agents start.\n\nFlags:\n  --running        wait for each persistent agent to reach Running\n  --task TASKID    wait for a task on each given agent\n  --poll SECONDS   server long-poll duration (1-300; default 290)\n  --timeout DURATION maximum total wait (default 1h)\n")
 			return 0
 		}
 	}
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	taskID := fs.String("task", "", "task ID (for persistent agents)")
+	running := fs.Bool("running", false, "wait until every persistent agent is Running")
 	timeout := fs.Duration("timeout", 1*time.Hour, "maximum wait time")
 	poll := fs.Int("poll", 290, "seconds the server holds each request (1-300; 55 behind a proxy with a 60s timeout)")
 	ids, err := parseInterspersed(fs, args)
@@ -252,6 +253,16 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 	}
 	if len(ids) == 0 {
 		return fail(fmt.Errorf("wait requires at least one instance ID; run 'ah wait -h'"), 2)
+	}
+	if *running && *taskID != "" {
+		return fail(fmt.Errorf("--running cannot be used with --task; run 'ah wait -h'"), 2)
+	}
+	if *running {
+		for _, id := range ids {
+			if strings.Contains(id, "/") {
+				return fail(fmt.Errorf("--running accepts instance IDs, not <id>/<task>: %q; run 'ah wait -h'", id), 2)
+			}
+		}
 	}
 
 	maxConcurrent := 5
@@ -270,7 +281,7 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 		go func(id string) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			result := waitOne(c, id, *taskID, *poll)
+			result := waitOneMode(c, id, *taskID, *poll, *running, waitRunningInterval)
 			if asJSON {
 				b, _ := json.Marshal(result)
 				fmt.Fprintln(os.Stdout, string(b))
@@ -295,6 +306,12 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 		case r := <-done:
 			if r.Phase == "error" {
 				anyError = true
+				if *running {
+					if !asJSON {
+						tw.flush()
+					}
+					return 1
+				}
 			}
 		case <-timeoutCh:
 			fmt.Fprintln(os.Stderr, "error: wait timeout reached")
@@ -401,11 +418,17 @@ type waitResult struct {
 	body    []byte
 }
 
+var waitRunningInterval = 5 * time.Second
+
 // proxyPoll is the long-poll length used after a proxy cut a longer one
 // (502/504): below the common 60s ingress read timeout.
 const proxyPoll = 55
 
 func waitOne(c *apiClient, id, taskID string, poll int) waitResult {
+	return waitOneMode(c, id, taskID, poll, false, 5*time.Second)
+}
+
+func waitOneMode(c *apiClient, id, taskID string, poll int, running bool, interval time.Duration) waitResult {
 	start := time.Now()
 	label := id // what the row shows: the argument as given
 	// ID/TASK waits on that task round of a persistent agent, so one
@@ -417,19 +440,28 @@ func waitOne(c *apiClient, id, taskID string, poll int) waitResult {
 	if taskID != "" {
 		path = "/api/instances/" + id + "/tasks/" + taskID
 	}
+	checkedMode := false
 	for {
-		b, status, err := c.do(http.MethodGet, fmt.Sprintf("%s?wait=%d", path, poll), nil)
+		requestPath := fmt.Sprintf("%s?wait=%d", path, poll)
+		if running || (taskID == "" && !checkedMode) {
+			requestPath = path
+		}
+		b, status, err := c.do(http.MethodGet, requestPath, nil)
 		if err != nil {
 			return waitResult{ID: label, Phase: "error", Handoff: "-", Status: err.Error(), body: b}
 		}
 		if status == http.StatusTooManyRequests {
-			time.Sleep(2 * time.Second)
+			time.Sleep(interval)
 			continue
 		}
 		// A proxy in front of AgentHive cut the long poll: retry with
 		// shorter ones instead of failing.
 		if (status == http.StatusBadGateway || status == http.StatusGatewayTimeout) && poll > proxyPoll {
 			poll = proxyPoll
+			continue
+		}
+		if running && (status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout) {
+			time.Sleep(interval)
 			continue
 		}
 		if status != http.StatusOK {
@@ -439,6 +471,35 @@ func waitOne(c *apiClient, id, taskID string, poll int) waitResult {
 		json.Unmarshal(b, &m)
 		phase := fmt.Sprintf("%v", first(m, "phase"))
 		tStatus := fmt.Sprintf("%v", first(m, "status", "taskStatus"))
+		if !running && taskID == "" && !checkedMode {
+			checkedMode = true
+			mode := fmt.Sprintf("%v", first(m, "spec.mode"))
+			if mode == "persistent" {
+				return waitResult{ID: label, Phase: "error", Handoff: "-", Status: fmt.Sprintf("persistent agent has no task; use 'ah wait --running %s' or 'ah wait %s/<task>'", id, id), Took: time.Since(start), body: b}
+			}
+		}
+		if running {
+			if phase == "Running" {
+				message, _ := first(m, "message").(string)
+				return waitResult{ID: label, Phase: phase, Handoff: "-", Status: strings.TrimSpace(message), Took: time.Since(start), body: b}
+			}
+			if isStartFailure(phase) {
+				reason := ""
+				for _, key := range []string{"message", "error", "statusMessage"} {
+					if value, ok := first(m, key).(string); ok && strings.TrimSpace(value) != "" {
+						reason = strings.TrimSpace(value)
+						break
+					}
+				}
+				statusText := phase
+				if reason != "" {
+					statusText += ": " + reason
+				}
+				return waitResult{ID: label, Phase: "error", Handoff: "-", Status: statusText, Took: time.Since(start), body: b}
+			}
+			time.Sleep(interval)
+			continue
+		}
 
 		if isTerminal(phase) || isTerminal(tStatus) {
 			if phase == "" || phase == "<nil>" {
@@ -464,6 +525,14 @@ func waitOne(c *apiClient, id, taskID string, poll int) waitResult {
 			}
 		}
 	}
+}
+
+func isStartFailure(phase string) bool {
+	switch phase {
+	case "Failed", "Stopped", "Deleting", "NotDeployed":
+		return true
+	}
+	return false
 }
 
 func isTerminal(s string) bool {

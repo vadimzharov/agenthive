@@ -173,6 +173,14 @@ create Gateway API routes:
 For pods, services and other core resources, write `core` as the API group. Fill in
 **Resource names** to limit a rule to objects with those names.
 
+On **Settings → Sandbox permissions**, each permission set shows its API groups,
+resources, verbs and resource names in a table. The table shows `core` for the
+core API group and `any` when a rule has no resource-name restriction. Admins
+can create a set with **New permission set**, or use **Edit** to change one.
+Enter comma-separated values in each rule row; **Add rule** adds another row.
+Changes to an existing set take effect immediately, and the save message says
+how many agents are affected.
+
 To attach a set, edit the agent and select it under **Sandbox permission sets**,
 below the capability list. Attaching a set, or changing one, takes effect
 right away, without restarting the agent.
@@ -181,7 +189,9 @@ right away, without restarting the agent.
   namespaces or to cluster-wide resources, such as nodes.
 - **Some rules are refused:** wildcards (`*`), the RBAC API group, and the verbs
   `bind`, `escalate` and `impersonate`.
-- **A set that is in use can't be deleted.** Remove it from its agents first.
+- **A set that is in use can't be deleted.** **Delete** asks for confirmation;
+  if agents still use the set, the dialog shows the server's refusal. Remove it
+  from those agents first.
 
 ## Backup and restore {#backup-and-restore}
 

@@ -138,7 +138,56 @@ spec:
       add these settings. The admin can relax this to "baseline" fleet-wide
       if needed, but "restricted" is the default.
 
-      ## 4. Working principles
+      ## 4. Exposing an app
+
+      Incoming traffic to the namespace is blocked by default: only your
+      own environment and pods in the same namespace can connect. An app
+      that runs fine still doesn't answer on its public address until a
+      NetworkPolicy lets the traffic in.
+
+      1. **Ask for what you can't look up**, if the user didn't say: the
+         host name, the ingress class name (you can't list classes) and
+         how certificates are issued, for example a cert-manager issuer.
+         Don't guess them.
+      2. **Create an Ingress** for the app's Service, with
+         `ingressClassName` set.
+      3. **Add a NetworkPolicy** for that app and port only. The port is
+         the one the container listens on, not the Service's port:
+
+         ```yaml
+         apiVersion: networking.k8s.io/v1
+         kind: NetworkPolicy
+         metadata:
+           name: allow-web-ingress
+         spec:
+           podSelector:
+             matchLabels:
+               app: web
+           policyTypes: ["Ingress"]
+           ingress:
+             - ports:
+                 - protocol: TCP
+                   port: 8080
+         ```
+
+         Never change or delete the policies that are already there:
+         AgentHive manages them.
+      4. **Open the address** to check it before you hand over the link.
+         Say that the app has no password, unless the app or the ingress
+         controller adds one.
+
+      **Gateway API instead of an Ingress:** not allowed by default. Check
+      with `kubectl auth can-i create httproutes.gateway.networking.k8s.io
+      -n "$K8S_SANDBOX_NAMESPACE"`. If the answer is no, tell the user that
+      an admin can attach a sandbox permission set for it. If it's yes, ask
+      for the Gateway's name, namespace and listener. The NetworkPolicy is
+      needed here too.
+
+      **Images:** the cluster can't pull from the Container registry
+      capability (the agent's own registry). Use a public image that runs
+      as a non-root user, or an external registry.
+
+      ## 5. Working principles
 
       1. **Never guess `K8S_SANDBOX_NAMESPACE` or assume `default`.** Read
          it, or ask.

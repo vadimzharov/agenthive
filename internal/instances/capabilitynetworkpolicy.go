@@ -104,7 +104,13 @@ func (p *Provisioner) ensureCapabilityFleetPeersPolicy(ctx context.Context, capN
 		peers = setting.IngressFrom
 	}
 	if len(peers) == 0 {
+		return p.deleteAgentHivePolicy(ctx, capNS, "allow-"+cap.Spec.ShortName+"-from-fleet-peers")
+	}
+	name := "allow-" + cap.Spec.ShortName + "-from-fleet-peers"
+	if existing, err := p.k8s.NetworkingV1().NetworkPolicies(capNS).Get(ctx, name, metav1.GetOptions{}); err == nil && existing.Labels[managedByLabel] != managedByValue {
 		return nil
+	} else if err != nil && !apierrors.IsNotFound(err) {
+		return err
 	}
 
 	ingressRules := make([]networkingv1.NetworkPolicyIngressRule, 0, len(peers))
@@ -116,7 +122,7 @@ func (p *Provisioner) ensureCapabilityFleetPeersPolicy(ctx context.Context, capN
 
 	np := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "allow-" + cap.Spec.ShortName + "-from-fleet-peers",
+			Name:      name,
 			Namespace: capNS,
 			Labels:    map[string]string{managedByLabel: managedByValue},
 		},

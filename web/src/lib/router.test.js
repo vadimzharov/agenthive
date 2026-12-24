@@ -66,7 +66,7 @@ test("parseLocation: /settings → settings view", () => {
 });
 
 test("settings group paths parse and build for every group", () => {
-  for (const group of ["defaults", "storage", "routing", "policy", "users", "backup", "status"]) {
+  for (const group of ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "backup", "status"]) {
     const view = { type: "settings", group };
     assert.deepEqual(parseLocation(pathForView(view)), view);
   }

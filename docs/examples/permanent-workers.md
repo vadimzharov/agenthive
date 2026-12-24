@@ -30,9 +30,9 @@ For both:
 - Use a saved config for that agent type, so it is already signed in.
 - Attach the GitHub token. Give them the toolbox and terminal capabilities.
 
-Starting can take several minutes. Check each agent's phase every 30 seconds,
-for up to 15 minutes, until both are Running. Don't use "ah wait" for this: it
-waits for tasks, not for an agent to start.
+After creating both agents, use their returned IDs to run
+`ah wait --running <dev-worker-id> <review-worker-id>` before sending their
+test tasks.
 
 Then give each a small test task: report the current branch and the last
 commit. Tell me the results and which credentials you attached.
@@ -94,9 +94,8 @@ cloned into its own folder (cloneIntoSubdir: true, so it lands in
 /workspace/REPO), and the SSH key KEY-NAME. Keep it: don't delete it when
 you finish.
 
-Starting can take several minutes. Check builder's phase every 30 seconds, for
-up to 15 minutes, until it is Running. Don't use "ah wait" for this: it waits
-for tasks, not for an agent to start.
+After creating the builder, run `ah wait --running <builder-id>` with its
+returned ID before creating the first task.
 
 Run all my requests to builder as ONE conversation:
 - The first request is a normal task with workdir /workspace/REPO.

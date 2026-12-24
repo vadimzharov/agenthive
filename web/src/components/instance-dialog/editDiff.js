@@ -25,7 +25,7 @@ function display(value) {
 function capabilitySettingLabel(capability, path) {
   const [root, ...nested] = path;
   const schema = (capability?.settings || []).find((setting) => setting.key === root);
-  const labels = [schema?.label || root, ...nested.map((part) => part === "external" ? "External URL" : part === "password" ? "Password" : part[0]?.toUpperCase() + part.slice(1))];
+  const labels = [schema?.label || (root === "permissionSets" ? "Sandbox permissions" : root), ...nested.map((part) => part === "external" ? "External URL" : part === "password" ? "Password" : part[0]?.toUpperCase() + part.slice(1))];
   return labels.join(" · ");
 }
 

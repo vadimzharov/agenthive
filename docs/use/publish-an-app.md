@@ -53,10 +53,6 @@ Deploy it to your Kubernetes sandbox and expose it with an Ingress:
 - Ingress class: nginx (set it in ingressClassName)
 - HTTPS: cert-manager, ClusterIssuer "letsencrypt"
 
-The sandbox blocks incoming traffic by default. Add a NetworkPolicy that
-allows traffic to the app's own port only. Don't change the policies that
-are already there.
-
 Use a public image that runs as a non-root user. Commit the Kubernetes
 manifests to the repo. Open the address to check that it works, then send me
 the link.
@@ -75,10 +71,9 @@ Deploy it to your Kubernetes sandbox and expose it with a Gateway API HTTPRoute:
 - HTTPS: the Gateway already has a certificate for this host
 ```
 
-**Why the prompt mentions a NetworkPolicy:** a sandbox accepts connections only from
-its own agent and from itself. Without that rule, the app runs but its address
-doesn't answer. If your admin has already
-[let the ingress controller in](#for-admins), you can leave that paragraph out.
+**A sandbox accepts connections only from its own agent and from itself.** The agent
+knows this from its Kubernetes sandbox skill, and adds a rule (a Kubernetes
+NetworkPolicy) that lets visitors reach the app. You don't need to ask for it.
 
 ## 3. Open it and ask for changes {#3-open-it-and-ask-for-changes}
 
@@ -151,9 +146,9 @@ usually fixes the problem itself.
 - **Let users add the sandbox themselves**, if you want to, under **What users may
   set** in **Settings**. It's off by default.
 - **Let the ingress controller reach sandboxes.** Add it under **Ingress peers** on
-  the **Network** page. A new agent's sandbox then accepts it, and nobody needs the
-  NetworkPolicy part of the prompt. This works in every mode, including **Open**. For
-  an existing agent, run **Update** afterwards.
+  the **Network** page. All sandboxes then accept it, existing ones too, and an
+  app answers even if the agent forgets the NetworkPolicy. This works in every mode,
+  including **Open**.
 - **Cilium's Gateway or ingress** can't be listed as a peer. Use
   [**Restricted with Cilium**](../admin/network.md#ciliums-gateway-api), which needs
   sign-in to be on.

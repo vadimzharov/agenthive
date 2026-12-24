@@ -166,12 +166,23 @@ ah create --template <template-id> --name review-worker \
 template's parameters; `credentials.<need>=<credential id>` fills one of
 its credential needs. The command prints the new agent's ID.
 
-### `ah wait <id>|<id>/<task>...`
+### `ah wait [--running] <id>|<id>/<task>...`
 
-Wait until every agent has finished, then exit; `<id>/<task>` waits for
+By default, wait until every agent has finished. `<id>/<task>` waits for
 one task round of a persistent agent, so one command can follow both
 kinds. Prints a row as each one finishes. Exits 1 if it couldn't read one
 of them (the row shows `error` and the reason goes to stderr).
+
+Use `--running` with persistent agent IDs to wait until each reaches
+`Running`, before its first `ah task`. It checks every few seconds. `Failed`,
+`Stopped`, `Deleting` and `NotDeployed` return an error with the phase and
+available reason; `Degraded` keeps waiting in case the agent recovers. The
+default one-hour timeout applies. Do not combine `--running` with `--task` or
+`<id>/<task>`.
+
+Running a plain `ah wait <id>` on a persistent agent without a task returns an
+error immediately and suggests `ah wait --running <id>` and
+`ah wait <id>/<task>`.
 
 ```
 ah wait k85zc54fnlx6 9xxpwlmxwgck/551e98223759197e
@@ -183,6 +194,7 @@ k85zc54fnlx6                   Succeeded  yes      2m15s
 Flags:
 
 - `--task TASKID`: wait for that task on every agent given
+- `--running`: wait until every persistent agent is `Running`
 - `--timeout DURATION`: the longest to wait in total (default `1h`)
 - `--poll SECONDS`: how long the server holds each request (1 to 300, default 290)
 
