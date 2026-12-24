@@ -477,11 +477,18 @@ func waitOneMode(c *apiClient, id, taskID string, poll int, running bool, interv
 				return waitResult{ID: label, Phase: phase, Handoff: "-", Status: strings.TrimSpace(fmt.Sprintf("%v", first(m, "message"))), Took: time.Since(start), body: b}
 			}
 			if isStartFailure(phase) {
-				reason := strings.TrimSpace(fmt.Sprintf("%v", first(m, "message")))
-				if reason == "<nil>" {
-					reason = strings.TrimSpace(fmt.Sprintf("%v", first(m, "statusMessage")))
+				reason := ""
+				for _, key := range []string{"message", "error", "statusMessage"} {
+					if value, ok := first(m, key).(string); ok && strings.TrimSpace(value) != "" {
+						reason = strings.TrimSpace(value)
+						break
+					}
 				}
-				return waitResult{ID: label, Phase: "error", Handoff: "-", Status: phase + ": " + reason, Took: time.Since(start), body: b}
+				statusText := phase
+				if reason != "" {
+					statusText += ": " + reason
+				}
+				return waitResult{ID: label, Phase: "error", Handoff: "-", Status: statusText, Took: time.Since(start), body: b}
 			}
 			time.Sleep(interval)
 			continue
