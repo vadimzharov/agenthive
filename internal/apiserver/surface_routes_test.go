@@ -1,12 +1,15 @@
 package apiserver
 
 import (
+	"context"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -75,3 +78,43 @@ func TestSurfaceRouteComparisonsIgnoreDefaultsAndForeignMetadata(t *testing.T) {
 		t.Fatal("foreign Ingress labels were treated as a managed change")
 	}
 }
+
+func TestEnsureSurfaceHTTPRouteSkipsAPIdefaultedForeignMetadata(t *testing.T) {
+	const namespace = "agenthive"
+	owner := metav1.OwnerReference{APIVersion: "agenthive.io/v1alpha1", Kind: "AgentInstance", Name: "agent", UID: types.UID("agent-uid"), Controller: boolPointer(true), BlockOwnerDeletion: boolPointer(true)}
+	settings := instances.RoutingSettings{Type: instances.RouteTypeHTTPRoute, ParentRefs: []instances.GatewayParentRef{{Name: "public-gateway", Namespace: "gateway-system", SectionName: "https"}}}
+	route := buildSurfaceHTTPRoute("surface-agent-terminal", namespace, "tty.example.com", settings, map[string]string{"managed": "yes"}, map[string]string{"cert": "enabled"}, owner)
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), route)
+	provisioner := instances.NewProvisioner(fake.NewSimpleClientset(), dyn, nil, nil, nil, nil, nil, nil, instances.DefaultConfig(), nil)
+	server := &Server{provisioner: provisioner, definitionNS: namespace}
+	ctx := context.Background()
+	current, err := dyn.Resource(httpRouteGVR).Namespace(namespace).Get(ctx, route.GetName(), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.SetAnnotations(map[string]string{"cert": "enabled", "controller.example/note": "keep"})
+	current.SetLabels(map[string]string{"managed": "yes", "controller.example/label": "keep"})
+	parents, _, _ := unstructured.NestedSlice(current.Object, "spec", "parentRefs")
+	parents[0].(map[string]interface{})["group"] = "gateway.networking.k8s.io"
+	parents[0].(map[string]interface{})["kind"] = "Gateway"
+	rules, _, _ := unstructured.NestedSlice(current.Object, "spec", "rules")
+	rule := rules[0].(map[string]interface{})
+	rule["matches"] = []interface{}{map[string]interface{}{"path": map[string]interface{}{"type": "PathPrefix", "value": "/"}}}
+	backends, _, _ := unstructured.NestedSlice(rule, "backendRefs")
+	backend := backends[0].(map[string]interface{})
+	backend["group"], backend["kind"], backend["weight"] = "", "Service", int64(1)
+	if _, err := dyn.Resource(httpRouteGVR).Namespace(namespace).Update(ctx, current, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	dyn.ClearActions()
+	if err := server.ensureSurfaceHTTPRoute(ctx, route.GetName(), "tty.example.com", settings, map[string]string{"managed": "yes"}, map[string]string{"cert": "enabled"}, owner); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range dyn.Actions() {
+		if action.GetVerb() == "update" {
+			t.Fatal("HTTPRoute with server defaults and foreign metadata was rewritten")
+		}
+	}
+}
+
+func boolPointer(value bool) *bool { return &value }
