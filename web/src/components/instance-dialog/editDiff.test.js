@@ -177,3 +177,13 @@ test("buildEditDiffRows: node scheduling fields are included", () => {
   });
   assert.deepStrictEqual(rows.map(({ label }) => label), ["Node selector", "Tolerations"]);
 });
+
+test("buildEditDiffRows: sandbox permission set selection is listed as a capability change", () => {
+  const rows = buildEditDiffRows({
+    baseline: { capabilities: { "k8s-sandbox": { permissionSets: ["reader"] } } },
+    current: { capabilities: { "k8s-sandbox": { permissionSets: ["reader", "deployments"] } }, agentType: "codex" },
+    labels: {},
+    capabilityCatalog: [{ id: "k8s-sandbox", displayName: "Kubernetes sandbox", settings: [{ key: "permissionSets", label: "Sandbox permissions" }] }],
+  });
+  assert.deepEqual(rows, [{ step: "capabilities", stepLabel: "Capabilities", label: "Kubernetes sandbox · Sandbox permissions", before: "reader", after: "reader, deployments", kind: "changed" }]);
+});
