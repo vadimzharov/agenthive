@@ -167,6 +167,7 @@ func TestAPIKeyEndToEndLocalServer(t *testing.T) {
 	apiKeyE2EAssertStatus(t, server, http.MethodPost, "/api/instances", `{}`, withAPIKeyE2EJSON(readOnlyHeaders), http.StatusForbidden)
 	apiKeyE2EAssertStatus(t, server, http.MethodPost, "/api/instances/test/update", `{}`, withAPIKeyE2EJSON(readOnlyHeaders), http.StatusForbidden)
 	apiKeyE2EAssertStatus(t, server, http.MethodPost, "/api/instances/update-all", `{}`, withAPIKeyE2EJSON(readOnlyHeaders), http.StatusForbidden)
+	apiKeyE2EAssertStatus(t, server, http.MethodPost, "/api/instances/move-toolbox-image", `{"ids":["test"],"image":"Developer"}`, withAPIKeyE2EJSON(readOnlyHeaders), http.StatusForbidden)
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances/test/terminal/", "", readOnlyHeaders, http.StatusForbidden)
 	apiKeyE2EAssertStatus(t, server, http.MethodPost, "/api/auth/keys", `{"name":"nested","scope":"full"}`, withAPIKeyE2EJSON(fullHeaders), http.StatusForbidden)
 
