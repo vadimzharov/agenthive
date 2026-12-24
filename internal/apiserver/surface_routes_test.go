@@ -7,6 +7,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestSurfaceRouteBuildersForIngressAndHTTPRoute(t *testing.T) {
@@ -35,6 +36,14 @@ func TestSurfaceRouteBuildersForIngressAndHTTPRoute(t *testing.T) {
 	backends, _, _ := unstructured.NestedSlice(rule, "backendRefs")
 	if len(backends) != 1 || backends[0].(map[string]interface{})["name"] != "agenthive-surfaces" || backends[0].(map[string]interface{})["port"] != int64(8091) {
 		t.Fatalf("HTTPRoute backend = %#v", backends)
+	}
+}
+
+func TestDynamicRoutesReturnsUnavailableClientError(t *testing.T) {
+	provisioner := instances.NewProvisioner(fake.NewSimpleClientset(), nil, nil, nil, nil, nil, nil, nil, instances.DefaultConfig(), nil)
+	server := &Server{provisioner: provisioner, definitionNS: "agenthive"}
+	if _, err := server.dynamicRoutes(); err == nil {
+		t.Fatal("dynamicRoutes returned a nil client without an error")
 	}
 }
 

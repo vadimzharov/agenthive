@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"reflect"
@@ -46,6 +47,7 @@ func (s *Server) RunSurfaceRouteReconciler(ctx context.Context) {
 
 func (s *Server) reconcileSurfaceRoutes(ctx context.Context) error {
 	desired := map[string]desiredSurfaceRoute{}
+	var reconcileErrors []error
 	if s.authMode != AuthModeNone && s.publicURL != "" {
 		specs, err := s.provisioner.ListStoredSpecs(ctx)
 		if err != nil {
@@ -68,7 +70,8 @@ func (s *Server) reconcileSurfaceRoutes(ctx context.Context) error {
 				}
 				target, ok, err := s.surfaceTargetForHost(ctx, part.Host)
 				if err != nil {
-					return err
+					reconcileErrors = append(reconcileErrors, fmt.Errorf("resolving protected host %q: %w", part.Host, err))
+					continue
 				}
 				if ok && target.Spec.ID == spec.ID && string(target.Part) == partName {
 					desired[surfaceRouteName(spec.ID, partName)] = desiredSurfaceRoute{spec: spec, part: target}
@@ -82,10 +85,13 @@ func (s *Server) reconcileSurfaceRoutes(ctx context.Context) error {
 	}
 	for name, route := range desired {
 		if err := s.ensureSurfaceRoute(ctx, name, route, settings); err != nil {
-			return err
+			reconcileErrors = append(reconcileErrors, fmt.Errorf("ensuring protected route %q: %w", name, err))
 		}
 	}
-	return s.pruneSurfaceRoutes(ctx, desired, settings.Type)
+	if err := s.pruneSurfaceRoutes(ctx, desired, settings.Type); err != nil {
+		reconcileErrors = append(reconcileErrors, err)
+	}
+	return errors.Join(reconcileErrors...)
 }
 
 func surfaceRouteName(id, part string) string { return "surface-" + strings.Trim(id, "-") + "-" + part }
@@ -169,7 +175,10 @@ func buildSurfaceIngress(name, namespace, host string, settings instances.Routin
 
 func (s *Server) ensureSurfaceHTTPRoute(ctx context.Context, name, host string, settings instances.RoutingSettings, labels, annotations map[string]string, owner metav1.OwnerReference) error {
 	obj := buildSurfaceHTTPRoute(name, s.definitionNS, host, settings, labels, annotations, owner)
-	resource := s.dynamicRoutes()
+	resource, err := s.dynamicRoutes()
+	if err != nil {
+		return err
+	}
 	current, err := resource.Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = resource.Create(ctx, obj, metav1.CreateOptions{})
@@ -293,9 +302,12 @@ func buildSurfaceHTTPRoute(name, namespace, host string, settings instances.Rout
 	return obj
 }
 
-func (s *Server) dynamicRoutes() dynamic.ResourceInterface {
-	dyn, _ := s.provisioner.DynamicClient()
-	return dyn.Resource(httpRouteGVR).Namespace(s.definitionNS)
+func (s *Server) dynamicRoutes() (dynamic.ResourceInterface, error) {
+	dyn, err := s.provisioner.DynamicClient()
+	if err != nil {
+		return nil, err
+	}
+	return dyn.Resource(httpRouteGVR).Namespace(s.definitionNS), nil
 }
 func stringMapAny(values map[string]string) map[string]interface{} {
 	result := map[string]interface{}{}
@@ -313,37 +325,43 @@ func nonEmptyString(value string) *string {
 
 func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desiredSurfaceRoute, routeType instances.RouteType) error {
 	kube := s.provisioner.KubernetesClient()
+	var errs []error
 	ingresses, err := kube.NetworkingV1().Ingresses(s.definitionNS).List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
 	if err != nil {
-		return err
-	}
-	for _, ing := range ingresses.Items {
-		if _, ok := desired[ing.Name]; ok && routeType == instances.RouteTypeIngress {
-			continue
-		}
-		if err := kube.NetworkingV1().Ingresses(s.definitionNS).Delete(ctx, ing.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			return err
-		}
-		for _, tls := range ing.Spec.TLS {
-			if err := kube.CoreV1().Secrets(s.definitionNS).Delete(ctx, tls.SecretName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-				return fmt.Errorf("deleting surface Ingress certificate Secret %q: %w", tls.SecretName, err)
+		errs = append(errs, fmt.Errorf("listing surface Ingresses: %w", err))
+	} else {
+		for _, ing := range ingresses.Items {
+			if _, ok := desired[ing.Name]; ok && routeType == instances.RouteTypeIngress {
+				continue
+			}
+			if err := kube.NetworkingV1().Ingresses(s.definitionNS).Delete(ctx, ing.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				errs = append(errs, fmt.Errorf("deleting surface Ingress %q: %w", ing.Name, err))
+			}
+			for _, tls := range ing.Spec.TLS {
+				if err := kube.CoreV1().Secrets(s.definitionNS).Delete(ctx, tls.SecretName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+					errs = append(errs, fmt.Errorf("deleting surface Ingress certificate Secret %q: %w", tls.SecretName, err))
+				}
 			}
 		}
 	}
-	routes, err := s.dynamicRoutes().List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
+	resource, clientErr := s.dynamicRoutes()
+	if clientErr != nil {
+		return errors.Join(append(errs, fmt.Errorf("getting HTTPRoute client: %w", clientErr))...)
+	}
+	routes, err := resource.List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
 	if apierrors.IsNotFound(err) {
-		return nil
+		return errors.Join(errs...)
 	}
 	if err != nil {
-		return err
+		return errors.Join(append(errs, fmt.Errorf("listing surface HTTPRoutes: %w", err))...)
 	}
 	for _, route := range routes.Items {
 		if _, ok := desired[route.GetName()]; ok && routeType == instances.RouteTypeHTTPRoute {
 			continue
 		}
-		if err := s.dynamicRoutes().Delete(ctx, route.GetName(), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			return err
+		if err := resource.Delete(ctx, route.GetName(), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("deleting surface HTTPRoute %q: %w", route.GetName(), err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
