@@ -5,6 +5,8 @@
 Administrators can create named sandbox permission sets for Kubernetes
 resources that the default sandbox role does not cover. Each set has a stable
 name, description, API groups, resources, verbs and optional resource names.
+In the form, write `core` for the core API group (pods, services, configmaps
+and the like); the API stores it as `""`, as Kubernetes RBAC does.
 Use the set picker in an agent's Kubernetes sandbox section to attach a set.
 The UI shows its rules before saving, and updates take effect in attached
 sandbox namespaces without restarting their agents.

@@ -49,10 +49,14 @@ func TestValidateRulesAndDiscoveryWarning(t *testing.T) {
 	if _, err = Validate(valid, d); err == nil {
 		t.Fatal("expected invalid rule")
 	}
-	for _, rule := range []rbacv1.PolicyRule{{APIGroups: []string{"*"}, Resources: []string{"pods"}, Verbs: []string{"get"}}, {APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}}, {APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"roles"}, Verbs: []string{"get"}}, {APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"escalate"}}} {
+	for _, rule := range []rbacv1.PolicyRule{{APIGroups: []string{"*"}, Resources: []string{"pods"}, Verbs: []string{"get"}}, {APIGroups: []string{" apps"}, Resources: []string{"deployments"}, Verbs: []string{"get"}}, {APIGroups: []string{""}, Resources: []string{" "}, Verbs: []string{"get"}}, {APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"roles"}, Verbs: []string{"get"}}, {APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"escalate"}}} {
 		if _, err := Validate(Set{Name: "safe", Description: "safe", Rules: []rbacv1.PolicyRule{rule}}, nil); err == nil {
 			t.Errorf("accepted unsafe rule: %#v", rule)
 		}
+	}
+	core := Set{Name: "debug", Description: "kubectl debug", Rules: []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"pods/ephemeralcontainers"}, Verbs: []string{"get", "update", "patch"}}}}
+	if _, err := Validate(core, nil); err != nil {
+		t.Errorf("rejected a core API group rule: %v", err)
 	}
 }
 

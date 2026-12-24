@@ -86,7 +86,14 @@ func Validate(s Set, d discovery.DiscoveryInterface) ([]string, error) {
 				return nil, fmt.Errorf("rule %d cannot grant verb %q", i+1, v)
 			}
 		}
-		for _, values := range [][]string{r.APIGroups, r.Resources, r.Verbs} {
+		// "" is the core API group (pods, services, configmaps, ...), so an
+		// empty API group is valid; whitespace around a name is not.
+		for _, group := range r.APIGroups {
+			if group != strings.TrimSpace(group) {
+				return nil, fmt.Errorf("rule %d has an invalid API group %q", i+1, group)
+			}
+		}
+		for _, values := range [][]string{r.Resources, r.Verbs} {
 			for _, value := range values {
 				if strings.TrimSpace(value) == "" {
 					return nil, fmt.Errorf("rule %d contains an empty value", i+1)
