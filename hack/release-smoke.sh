@@ -37,6 +37,42 @@ FAILURES=0
 RESULTS=()
 CREATE_FAILURE_DETAIL=""
 CREATE_FAILURE_FILE=""
+TABLE_PRINTED=false
+
+# Canonical row names (taken from run_row dispatch).
+# Keep this list in sync with the case statement in run_row().
+VALID_ROWS=(
+    create-opencode-browser-off create-opencode-browser-on
+    create-claude-browser-off create-claude-browser-on
+    create-codex-browser-off create-codex-browser-on
+    create-pi-browser-off create-pi-browser-on
+    create-opencode-headless-on
+    create-claude-headless-on
+    create-codex-headless-on
+    create-buildkit
+    create-sandbox
+    create-codeserver
+    create-terminal
+    create-registry
+    create-web-share
+    create-telegram
+    create-opencode-all-caps
+    create-claude-all-caps
+    create-codex-all-caps
+    create-task
+    edit-restart
+    stop-start
+    create-empty-settings
+    restricted-no-presets
+    upgrade-rerender
+    update-all
+    auth-none
+    auth-local
+    delete
+)
+
+# Summary rows: appended after all selected rows, never selectable with --rows.
+SUMMARY_ROWS=(controller-panics controller-rbac)
 CONTROLLER_PANIC_COUNT=0
 declare -A CONTROLLER_PANIC_IDS=()
 CONTROLLER_RBAC_COUNT=0
@@ -46,7 +82,10 @@ usage() {
     printf '%s\n' \
         'Usage: release-smoke.sh --kubeconfig FILE --cluster-name NAME [options]' \
         '  --namespace NS          AgentHive namespace (default: agenthive)' \
-        '  --rows LIST             Comma-separated row names or all (default: all)' \
+        '  --rows LIST             Comma-separated row names or all (default: all). Names are' \
+        '                          validated before any cluster call. Summary rows' \
+        '                          (controller-panics, controller-rbac) are always added and' \
+        '                          cannot be selected with --rows.' \
         '  --prefix PREFIX         Explicit unique instance-name prefix' \
         '  --phase PHASE           all, pre-upgrade, post-upgrade, or cleanup (default: all)' \
         '  --state FILE            State file from pre-upgrade (required for post-upgrade/cleanup)' \
@@ -93,6 +132,69 @@ skip_row() {
 render_results() {
     printf '\n| row | result | duration | detail |\n|---|---|---:|---|\n'
     printf '%s\n' "${RESULTS[@]}"
+}
+
+# validate_rows checks --rows names against VALID_ROWS and SUMMARY_ROWS.
+# Called after argument parsing, before any cluster call.
+# Returns 0 on success, 1 on error (prints to stderr).
+validate_rows() {
+    [[ "$ROWS" == all ]] && return 0
+
+    # Reject empty string (--rows "") and trailing comma
+    if [[ -z "$ROWS" || "$ROWS" == *, ]]; then
+        printf 'ERROR: --rows must not be empty or end with a comma\n' >&2
+        printf 'Valid row names: %s\n' "$(IFS=,; echo "${VALID_ROWS[*]}")" >&2
+        return 1
+    fi
+
+    local -a selected=()
+    local -a bad_names=()
+    local -a summary_hits=()
+
+    IFS=, read -r -a selected <<<"$ROWS"
+
+    local i name
+    for i in "${!selected[@]}"; do
+        name="${selected[$i]}"
+        if [[ -z "$name" ]]; then
+            bad_names+=("(empty name at position $((i + 1)))")
+            continue
+        fi
+        local is_summary=false
+        for sr in "${SUMMARY_ROWS[@]}"; do
+            if [[ "$name" == "$sr" ]]; then
+                summary_hits+=("$name")
+                is_summary=true
+                break
+            fi
+        done
+        if $is_summary; then
+            continue
+        fi
+        local found=false
+        for vr in "${VALID_ROWS[@]}"; do
+            if [[ "$name" == "$vr" ]]; then
+                found=true
+                break
+            fi
+        done
+        if ! $found; then
+            bad_names+=("$name")
+        fi
+    done
+
+    if ((${#summary_hits[@]} > 0)); then
+        printf 'ERROR: summary row(s) not selectable with --rows (always added automatically): %s\n' \
+            "$(IFS=,; echo "${summary_hits[*]}")" >&2
+    fi
+    if ((${#bad_names[@]} > 0)); then
+        printf 'ERROR: unknown row name(s): %s\n' \
+            "$(IFS=,; echo "${bad_names[*]}")" >&2
+    fi
+    if ((${#summary_hits[@]} > 0)) || ((${#bad_names[@]} > 0)); then
+        printf 'Valid row names: %s\n' "$(IFS=,; echo "${VALID_ROWS[*]}")" >&2
+        return 1
+    fi
 }
 
 # prune_difference prints lines in $1 that are not in $2 (both sorted).
@@ -267,6 +369,12 @@ stop_port_forward() {
 
 cleanup() {
     local status=$?
+    # Print partial results table on error if it hasn't been printed yet.
+    # Only the main shell runs cleanup as its EXIT trap; subshells (command
+    # substitutions) inherit the function but don't have the trap.
+    if ((status != 0)) && ! $TABLE_PRINTED && ((${#RESULTS[@]} > 0)); then
+        render_results
+    fi
     cleanup_ids
     cleanup_creds || status=1
     if [[ -n "$CUSTOM_SKILL_BACKUP_FILE" && -f "$CUSTOM_SKILL_BACKUP_FILE" && "$CUSTOM_SKILL_EXISTED" != unknown ]]; then
@@ -3561,6 +3669,218 @@ v0.5.2")
     STATE_PATH=""
     CURRENT_ROW=""
 
+    # ---- Row name validation self-tests ----
+
+    # Test: valid row name passes
+    ROWS=create-buildkit
+    RESULTS=()
+    validate_rows && owned=yes || owned=no
+    assert_eq 'validate_rows: single valid row' yes "$owned"
+
+    # Test: valid list passes
+    ROWS=create-buildkit,create-sandbox,delete
+    validate_rows && owned=yes || owned=no
+    assert_eq 'validate_rows: valid list' yes "$owned"
+
+    # Test: all passes
+    ROWS=all
+    validate_rows && owned=yes || owned=no
+    assert_eq 'validate_rows: all is valid' yes "$owned"
+
+    # Test: empty string rejected
+    ROWS=""
+    local _vr_err
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject empty string'
+    else
+        printf 'PASS validate_rows rejects empty string\n'
+        count=$((count + 1))
+    fi
+    rm -f "$_vr_err"
+
+    # Test: trailing comma (empty field) rejected with otherwise valid names
+    ROWS=create-buildkit,
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject trailing comma'
+    else
+        grep -q 'comma' "$_vr_err" && {
+            printf 'PASS validate_rows rejects trailing comma\n'
+            count=$((count + 1))
+        } || selftest_fail 'validate_rows trailing comma message missing'
+    fi
+    rm -f "$_vr_err"
+
+    # Test: unknown row name fails
+    ROWS=unknown-row
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject unknown row name'
+    else
+        printf 'PASS validate_rows rejects unknown row name\n'
+        count=$((count + 1))
+    fi
+    rm -f "$_vr_err"
+
+    # Test: several unknown names reported at once
+    ROWS=foo,bar
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject multiple unknown row names'
+    else
+        grep -q 'foo' "$_vr_err" && grep -q 'bar' "$_vr_err" && {
+            printf 'PASS validate_rows reports all unknown names at once\n'
+            count=$((count + 1))
+        } || selftest_fail 'validate_rows should list both unknown names'
+    fi
+    rm -f "$_vr_err"
+
+    # Test: summary row name rejected
+    ROWS=controller-panics
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject summary row name'
+    else
+        grep -q 'summary' "$_vr_err" && {
+            printf 'PASS validate_rows rejects summary row with message\n'
+            count=$((count + 1))
+        } || selftest_fail 'validate_rows summary row message missing'
+    fi
+    rm -f "$_vr_err"
+
+    # Test: second summary row name rejected
+    ROWS=controller-rbac
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject controller-rbac'
+    else
+        printf 'PASS validate_rows rejects controller-rbac\n'
+        count=$((count + 1))
+    fi
+    rm -f "$_vr_err"
+
+    # Test: empty name in list rejected (with otherwise valid names)
+    ROWS=create-buildkit,,delete
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject empty name'
+    else
+        grep -q 'empty name' "$_vr_err" && {
+            printf 'PASS validate_rows rejects empty name in list\n'
+            count=$((count + 1))
+        } || selftest_fail 'validate_rows empty name message missing'
+    fi
+    rm -f "$_vr_err"
+
+    # Test: mixed valid + summary + unknown
+    ROWS=create-buildkit,controller-panics,unknown-row
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject mixed valid+summary+unknown'
+    else
+        grep -q 'summary' "$_vr_err" && grep -q 'unknown' "$_vr_err" && {
+            printf 'PASS validate_rows reports both summary and unknown errors\n'
+            count=$((count + 1))
+        } || selftest_fail 'validate_rows mixed errors incomplete'
+    fi
+    rm -f "$_vr_err"
+
+    # Test: VALID_ROWS matches run_row dispatch (coverage guard).
+    # Extract case labels from run_row's case statement.
+    local _dispatch_rows _valid_sorted
+    _dispatch_rows=$(sed -n '/^run_row/,/^\s*\*.*die.*unknown row/p' "$0" \
+        | sed -n '/case.*row_name.*in/,/\*)/p' \
+        | tr '|' '\n' \
+        | sed 's/^[[:space:]]*//;s/).*//' \
+        | grep -v '^case' \
+        | grep -E '^[a-z]' \
+        | sort -u)
+    _valid_sorted=$(printf '%s\n' "${VALID_ROWS[@]}" | sort -u)
+    if [[ "$_dispatch_rows" == "$_valid_sorted" ]]; then
+        printf 'PASS VALID_ROWS matches run_row dispatch\n'
+        count=$((count + 1))
+    else
+        selftest_fail 'VALID_ROWS does not match run_row dispatch'
+    fi
+
+    # ---- cleanup() table-printing self-tests ----
+    # These run in a subshell with cleanup helpers stubbed so they make no
+    # real calls. TABLE_PRINTED and cleanup are the only state that matters.
+    # cleanup captures $? as its first action, so we trigger a non-zero status
+    # by running a failing command immediately before calling it.
+
+    # Test: cleanup prints table on error when TABLE_PRINTED is false
+    RESULTS=()
+    pass_row test-row 1s 'detail'
+    TABLE_PRINTED=false
+    local _cleanup_out
+    _cleanup_out=$(
+        cleanup_ids() { :; }
+        cleanup_creds() { :; }
+        stop_port_forward() { :; }
+        CUSTOM_SKILL_BACKUP_FILE=""
+        CREATE_FAILURE_FILE=""
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        NETWORK_POLICY_BACKUP_FILE=""
+        CUSTOM_SKILL_EXISTED=unknown
+        STATE_PATH=""
+        AH=""
+        false; cleanup 2>&1
+    ) || true
+    [[ "$_cleanup_out" == *'| test-row | PASS |'* ]] && {
+        printf 'PASS cleanup prints table on error\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'cleanup should print table on error when TABLE_PRINTED is false'
+    }
+    RESULTS=()
+
+    # Test: cleanup does NOT print table when TABLE_PRINTED is true
+    RESULTS=()
+    pass_row test-row 1s 'detail'
+    TABLE_PRINTED=true
+    _cleanup_out=$(
+        cleanup_ids() { :; }
+        cleanup_creds() { :; }
+        stop_port_forward() { :; }
+        CUSTOM_SKILL_BACKUP_FILE=""
+        CREATE_FAILURE_FILE=""
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        NETWORK_POLICY_BACKUP_FILE=""
+        CUSTOM_SKILL_EXISTED=unknown
+        STATE_PATH=""
+        AH=""
+        false; cleanup 2>&1
+    ) || true
+    [[ "$_cleanup_out" != *'| row |'* ]] && {
+        printf 'PASS cleanup omits table when already printed\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'cleanup should not print table when TABLE_PRINTED is true'
+    }
+    RESULTS=()
+    TABLE_PRINTED=false
+
+    # Test: die inside $(...) does not add table to captured output
+    RESULTS=()
+    pass_row test-row 1s 'detail'
+    TABLE_PRINTED=false
+    local _subshell_out
+    _subshell_out=$(die 'test error' 2>&1) || true
+    # die just prints the error; cleanup (only in main shell's EXIT trap)
+    # would print the table. The subshell's die output must not contain it.
+    [[ "$_subshell_out" != *'| test-row | PASS |'* ]] && {
+        printf 'PASS die in subshell does not print table\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'die in subshell must not print results table'
+    }
+    RESULTS=()
+    TABLE_PRINTED=false
+
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
     (( _st_fails == 0 )) || return 1
 }
@@ -3617,6 +3937,7 @@ parse_args() {
 
 main() {
     parse_args "$@"
+    validate_rows || die 'invalid --rows; see above'
     if [[ -n "${KUBERNETES_SERVICE_HOST:-}" && -z "$KUBECONFIG_PATH" ]]; then
         die 'KUBERNETES_SERVICE_HOST is set and --kubeconfig was not given; refusing in-cluster credentials'
     fi
@@ -3690,6 +4011,7 @@ main() {
 
         trap - EXIT INT TERM
         stop_port_forward
+        TABLE_PRINTED=true
         render_results
         printf 'State file: %s\n' "$STATE_PATH"
         return "$FAILURES"
@@ -3845,6 +4167,7 @@ main() {
             rm -rf "$manifest_dir"
         fi
 
+        TABLE_PRINTED=true
         render_results
         return "$FAILURES"
     fi
@@ -3893,6 +4216,7 @@ main() {
     done
     append_controller_panic_summary
     append_controller_rbac_summary
+    TABLE_PRINTED=true
     render_results
     ((FAILURES == 0))
 }
