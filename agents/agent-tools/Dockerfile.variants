@@ -39,7 +39,8 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
         patch \
         findutils \
         grep \
-        tzdata
+        tzdata \
+        lsof
 COPY cleanup.sh /cleanup.sh
 RUN /cleanup.sh
 
@@ -64,7 +65,7 @@ RUN set -eux; \
         [ -f "$R/bin/$1" ] && echo "$R/bin/$1" && return; \
         echo "missing: $1" >&2; exit 1; \
     }; \
-    for tool in git ssh gh curl jq bash less diff patch find grep; do \
+    for tool in git ssh gh curl jq bash less diff patch find grep lsof; do \
         find_tool "$tool"; \
     done; \
     LD_LIBRARY_PATH="$L" "$(find_tool git)" --version; \
@@ -78,6 +79,8 @@ RUN set -eux; \
     LD_LIBRARY_PATH="$L" "$(find_tool patch)" --version; \
     LD_LIBRARY_PATH="$L" "$(find_tool find)" --version; \
     LD_LIBRARY_PATH="$L" "$(find_tool grep)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool lsof)" -v > /tmp/lsof-ver.txt 2>&1; \
+    grep -qi lsof /tmp/lsof-ver.txt; \
     test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
     test -f "$R/etc/ssl/cert.pem"; \
     test -x /opt/agent-tools/bin/xdg-open
@@ -169,7 +172,8 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
         vim \
         ncurses \
         ncurses-terminfo \
-        kubectx
+        kubectx \
+        lsof
 COPY cleanup.sh /cleanup.sh
 RUN /cleanup.sh
 
@@ -187,7 +191,7 @@ RUN set -eux; \
         [ -f "$R/bin/$1" ] && echo "$R/bin/$1" && return; \
         echo "missing: $1" >&2; exit 1; \
     }; \
-    for tool in git ssh gh curl jq bash less diff patch find grep dig nslookup openssl vim nc kubectx kubens; do \
+    for tool in git ssh gh curl jq bash less diff patch find grep dig nslookup openssl vim nc kubectx kubens lsof; do \
         find_tool "$tool"; \
     done; \
     LD_LIBRARY_PATH="$L" "$(find_tool git)" --version; \
@@ -208,6 +212,8 @@ RUN set -eux; \
     LD_LIBRARY_PATH="$L" "$(find_tool kubectx)" --version; \
     LD_LIBRARY_PATH="$L" "$(find_tool kubens)" --version; \
     LD_LIBRARY_PATH="$L" "$(find_tool nc)" -h 2>&1 || true; \
+    LD_LIBRARY_PATH="$L" "$(find_tool lsof)" -v > /tmp/lsof-ver.txt 2>&1; \
+    grep -qi lsof /tmp/lsof-ver.txt; \
     test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
     test -f "$R/etc/ssl/cert.pem"; \
     /opt/agent-tools/bin/kubectl version --client; \

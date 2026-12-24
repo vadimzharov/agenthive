@@ -97,7 +97,8 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
         tmux \
         ttyd \
         vim \
-        less
+        less \
+        lsof
 # Remove the root-only lib/apk/exec directory left by apk --initdb; it
 # has mode 0700 owned by root and causes cp -R / tar to fail as UID 1000.
 RUN rm -rf /opt/agent-tools-root/lib/apk/exec
@@ -151,6 +152,13 @@ RUN set -eu; \
 # at build time instead of special-casing the copy command means one
 # image works under every runtime, not a gVisor-specific variant.
 RUN rm -rf /opt/agent-tools-root/dev
+# Verify lsof is the real package (v4.x), not BusyBox's stub.
+RUN R=/opt/agent-tools-root && \
+    LSOOF="$R/usr/bin/lsof" && \
+    test -x "$LSOOF" && \
+    L="$R/usr/lib:$R/lib" && \
+    LD_LIBRARY_PATH="$L" "$LSOOF" -v > /tmp/lsof-ver.txt 2>&1 && \
+    grep -qi lsof /tmp/lsof-ver.txt
 
 # Not `FROM scratch`: the init container that runs this image needs its
 # own `sh`/`cp` to actually perform the copy into the shared emptyDir

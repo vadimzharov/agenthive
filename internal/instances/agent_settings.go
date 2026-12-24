@@ -1350,11 +1350,11 @@ const (
 const harnessToolboxShippedSeededKey = "harness.toolImages.shippedSeeded"
 
 var shippedToolboxEntries = []HarnessToolImage{
-	{Name: "Minimal", Repository: defaultToolboxMinimalRepository, Tag: defaultToolboxMinimalTag, Description: "Small toolbox for orchestration and light editing.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash", "less", "diff", "patch", "find", "grep"}},
-	{Name: "Kubernetes", Repository: defaultToolboxK8sRepository, Tag: defaultToolboxK8sTag, Description: "Toolbox for Kubernetes cluster debugging.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash", "less", "diff", "patch", "find", "grep", "kubectl", "helm", "kustomize", "stern", "k9s", "kubectx", "kubens", "yq", "crane", "dig", "nslookup", "openssl", "nc", "vim"}},
+	{Name: "Minimal", Repository: defaultToolboxMinimalRepository, Tag: defaultToolboxMinimalTag, Description: "Small toolbox for orchestration and light editing.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash", "less", "diff", "patch", "find", "grep", "lsof"}},
+	{Name: "Kubernetes", Repository: defaultToolboxK8sRepository, Tag: defaultToolboxK8sTag, Description: "Toolbox for Kubernetes cluster debugging.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash", "less", "diff", "patch", "find", "grep", "kubectl", "helm", "kustomize", "stern", "k9s", "kubectx", "kubens", "yq", "crane", "dig", "nslookup", "openssl", "nc", "vim", "lsof"}},
 }
 
-var developerToolNames = []string{"git", "ssh", "ssh-keygen", "scp", "sftp", "gh", "curl", "jq", "bash", "less", "diff", "patch", "find", "grep", "vim", "tmux", "ttyd", "python3", "go", "gofmt", "golangci-lint", "gcc", "g++", "make", "node", "npm", "kubectl", "helm", "crane", "skopeo", "buildctl"}
+var developerToolNames = []string{"git", "ssh", "ssh-keygen", "scp", "sftp", "gh", "curl", "jq", "bash", "less", "diff", "patch", "find", "grep", "lsof", "vim", "tmux", "ttyd", "python3", "go", "gofmt", "golangci-lint", "gcc", "g++", "make", "node", "npm", "kubectl", "helm", "crane", "skopeo", "buildctl"}
 
 const (
 	harnessBuildkitRepositoryKey            = "harness.buildkit.repository"
