@@ -1,5 +1,19 @@
 # Security reference
 
+## Sandbox permission sets
+
+Administrators may define additive namespaced RBAC rules for sandbox agents.
+AgentHive installs the fixed `agenthive-sandbox-rbac` ClusterRole and has
+`bind` on that exact named role. In code, it binds that ClusterRole only in
+sandbox namespaces, then creates Roles from validated permission sets there.
+AgentHive already has cluster-wide `create` on RoleBindings, so in RBAC terms
+it could bind the fixed role in any namespace; the application limits this
+operation to sandbox namespaces. The added ClusterRole permissions let
+AgentHive create namespaced Roles with arbitrary namespaced rules wherever it
+binds this role. It still cannot create ClusterRoles or ClusterRoleBindings,
+and a Role cannot grant cluster-scoped access. Treat permission set authors as
+administrators with authority to expand agent access inside sandbox namespaces.
+
 The detailed security behavior of AgentHive, for admins and auditors: how
 sign-in and access control work, what isolates agents, what every component
 runs with, what AgentHive itself is allowed to do, and what it records. For

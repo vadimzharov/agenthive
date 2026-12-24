@@ -1,5 +1,23 @@
 # Settings
 
+## Sandbox permissions
+
+Administrators can create named sandbox permission sets for Kubernetes
+resources that the default sandbox role does not cover. Each set has a stable
+name, description, API groups, resources, verbs and optional resource names.
+In the form, write `core` for the core API group (pods, services, configmaps
+and the like); the API stores it as `""`, as Kubernetes RBAC does.
+Use the set picker in an agent's Kubernetes sandbox section to attach a set.
+The UI shows its rules before saving, and updates take effect in attached
+sandbox namespaces without restarting their agents.
+
+Sets are additive to the built-in sandbox permissions and are written as
+namespace-scoped Roles. Wildcards, RBAC API resources, and `bind`, `escalate`
+or `impersonate` verbs are rejected. Kubernetes discovery warns when a rule
+names a cluster-scoped resource; a namespaced Role cannot grant cluster-scoped
+access. Deletion is refused while agents still attach the set; detach it from
+those agents first.
+
 The **Settings** page (admins only) holds fleet-wide settings, in groups.
 The sub-navigation on the left lists them under **Configure** (Agent
 defaults, Storage, Hostnames and routing, Agent policies, Users and access)

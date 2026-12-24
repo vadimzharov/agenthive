@@ -493,6 +493,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.validateAndNormalizeChildren(w, r, req.Capabilities, identityFromContext(r.Context()).Subject) {
 		return
 	}
+	if !s.validateAttachedSandboxSets(w, r, req.Capabilities) {
+		return
+	}
 	if !s.checkInstanceKeyTemplateCreate(w, r, req) {
 		return
 	}
@@ -623,6 +626,9 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
+		return
+	}
+	if req.Capabilities != nil && !s.validateAttachedSandboxSets(w, r, req.Capabilities) {
 		return
 	}
 	if !s.validateBuildEgressOverride(w, r, req.Capabilities) {

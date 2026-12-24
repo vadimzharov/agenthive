@@ -1,5 +1,10 @@
 # Create and edit an agent
 
+When **Kubernetes sandbox** is enabled, the sandbox section also lists
+administrator-defined permission sets. Select only the sets the agent needs;
+their RBAC rules are shown read-only. These permissions apply in the sandbox
+namespace and take effect without restarting the agent.
+
 When a quota applies, the create dialog shows **N / M agents** beside the
 Create button. If the limit is reached, the dialog stays open with your form
 values and the server's quota error message. See the [administration API

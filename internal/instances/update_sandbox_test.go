@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,6 +138,98 @@ func assertNotSaved(t *testing.T, p *Provisioner) {
 	}
 	if got.K8sSandboxEnabled {
 		t.Fatal("stored spec has K8sSandboxEnabled after a failed update")
+	}
+}
+
+func TestUpdateSandboxPermissionSetsDetachesAndPrunes(t *testing.T) {
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name       string
+		update     string
+		want       []string
+		wantAbsent bool
+	}{
+		{name: "empty list", update: `{"permissionSets":[]}`, want: []string{}},
+		{name: "detach one", update: `{"permissionSets":["routes"]}`, want: []string{"routes"}},
+		{name: "null removes setting", update: `{"permissionSets":null}`, wantAbsent: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			initial := baseSandboxSpec()
+			initial.K8sSandboxEnabled = true
+			initial.Capabilities = map[string]json.RawMessage{
+				"k8s-sandbox": json.RawMessage(`{"permissionSets":["routes","pods"]}`),
+				"toolbox":     json.RawMessage(`{"delivery":"copy"}`),
+			}
+			p, client := newSandboxUpdateProvisioner(t, initial)
+			sets := []SandboxPermissionSet{
+				{Name: "routes", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"gateway.networking.k8s.io"}, Resources: []string{"httproutes"}, Verbs: []string{"get"}}}},
+				{Name: "pods", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"apps"}, Resources: []string{"deployments"}, Verbs: []string{"get"}}}},
+			}
+			if err := ReconcileSandboxPermissionObjects(ctx, client, testSandboxNS, testInstanceNS, testHiveNS, "controller", sets); err != nil {
+				t.Fatal(err)
+			}
+
+			var req UpdateRequest
+			body := `{"capabilities":{"k8s-sandbox":` + tt.update + `}}`
+			if err := json.Unmarshal([]byte(body), &req); err != nil {
+				t.Fatalf("decode update request: %v", err)
+			}
+			_, err := p.Update(ctx, testInstanceID, req, false)
+			if err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			stored, err := p.store.GetByID(ctx, testInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var attached struct {
+				PermissionSets []string `json:"permissionSets"`
+			}
+			if raw := stored.Capabilities["k8s-sandbox"]; len(raw) != 0 {
+				if err := json.Unmarshal(raw, &attached); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.wantAbsent {
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(stored.Capabilities["k8s-sandbox"], &fields); err != nil {
+					t.Fatal(err)
+				}
+				if _, ok := fields["permissionSets"]; ok {
+					t.Fatalf("stored permissionSets still present: %s", stored.Capabilities["k8s-sandbox"])
+				}
+			} else if !reflect.DeepEqual(attached.PermissionSets, tt.want) {
+				t.Fatalf("stored permissionSets = %#v, want %#v", attached.PermissionSets, tt.want)
+			}
+			wanted := make([]SandboxPermissionSet, 0, len(attached.PermissionSets))
+			for _, set := range sets {
+				if slices.Contains(attached.PermissionSets, set.Name) {
+					wanted = append(wanted, set)
+				}
+			}
+			if err := ReconcileSandboxPermissionObjects(ctx, client, testSandboxNS, testInstanceNS, testHiveNS, "controller", wanted); err != nil {
+				t.Fatalf("apply sandbox permission sets: %v", err)
+			}
+			for _, name := range []string{"routes", "pods"} {
+				_, err := client.RbacV1().Roles(testSandboxNS).Get(ctx, SandboxPermissionRoleName(name), metav1.GetOptions{})
+				kept := slices.Contains(attached.PermissionSets, name)
+				if kept && err != nil {
+					t.Errorf("attached Role %q missing: %v", name, err)
+				} else if !kept && !apierrors.IsNotFound(err) {
+					t.Errorf("detached Role %q remains (err=%v)", name, err)
+				}
+				_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, SandboxPermissionRoleName(name), metav1.GetOptions{})
+				if kept && err != nil {
+					t.Errorf("attached RoleBinding %q missing: %v", name, err)
+				} else if !kept && !apierrors.IsNotFound(err) {
+					t.Errorf("detached RoleBinding %q remains (err=%v)", name, err)
+				}
+			}
+			_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, "agenthive-sandbox-rbac", metav1.GetOptions{})
+			if len(attached.PermissionSets) == 0 && !apierrors.IsNotFound(err) {
+				t.Errorf("self-binding remains after final detach (err=%v)", err)
+			}
+		})
 	}
 }
 

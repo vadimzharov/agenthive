@@ -10,6 +10,7 @@ export const SETTINGS_GROUPS = [
   { id: "routing", title: "Hostnames and routing", description: "How an agent's web UI, terminal and capability URLs are published." },
   { id: "policy", title: "Agent policies", description: "What non-admins may set on their own agents. Admins can always set everything." },
   { id: "users", title: "Users and access", description: "Agent limits per user, who owns what, and API key lifetimes." },
+  { id: "sandbox-permissions", title: "Sandbox permissions", description: "Permission sets agents can use in their K8s sandbox namespace." },
   { id: "backup", heading: "Operate", title: "Backup and restore", description: "One encrypted file with AgentHive's configuration and the list of agents. Agents' volumes aren't in it." },
   { id: "status", title: "Cluster status", description: "Read-only. Set in the agenthive chart; shown here so you can check them.", readOnly: true },
 ];

@@ -14,6 +14,7 @@ import { quotaLabel } from "../lib/agentQuota.js";
 import { resourcePayload } from "./instance-dialog/resourcePayload";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
+import { SandboxPermissionSetPicker } from "./SandboxPermissionSetPicker";
 import { missingToolReason } from "./instance-dialog/toolboxCompatibility.js";
 import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload, dropBuiltInCapabilities } from "./instance-dialog/capabilityPayload";
@@ -2122,6 +2123,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   ))}
 
                 {activeStep === 2 && (
+                  <>
                   <CapabilitiesStep
                     catalog={catalog}
                     selected={capabilities}
@@ -2142,6 +2144,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     templateOwner={isAdmin && instance?.spec?.owner && instance.spec.owner !== user?.subject ? instance.spec.owner : undefined}
                     domain={domain}
                   />
+                  {Object.hasOwn(capabilities, "k8s-sandbox") && <SandboxPermissionSetPicker value={capabilities["k8s-sandbox"]?.permissionSets || []} onChange={(permissionSets) => setCapabilities((current) => ({ ...current, "k8s-sandbox": { ...(current["k8s-sandbox"] || {}), permissionSets } }))} />}
+                  </>
                 )}
 
                 {STEPS[activeStep]?.id === "network" && (

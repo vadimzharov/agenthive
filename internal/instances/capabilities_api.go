@@ -219,6 +219,21 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSe
 		}
 		for _, key := range slices.Sorted(maps.Keys(obj)) {
 			if _, known := schemaByKey[key]; !known {
+				if id == "k8s-sandbox" && key == "permissionSets" {
+					if obj[key] == nil {
+						continue
+					}
+					names, ok := obj[key].([]interface{})
+					if !ok {
+						return fmt.Errorf("capabilities.%s.permissionSets: must be an array of names", id)
+					}
+					for _, n := range names {
+						if _, ok := n.(string); !ok {
+							return fmt.Errorf("capabilities.%s.permissionSets: names must be strings", id)
+						}
+					}
+					continue
+				}
 				return fmt.Errorf("capabilities.%s.%s: unknown setting key", id, key)
 			}
 		}
@@ -305,6 +320,16 @@ func validateCapabilitySettingsFromInfo(id string, raw json.RawMessage, info *Ca
 		val := settings[key]
 		schema, ok := schemaByKey[key]
 		if !ok {
+			if id == "k8s-sandbox" && key == "permissionSets" {
+				if string(val) == "null" {
+					continue
+				}
+				var names []string
+				if err := json.Unmarshal(val, &names); err != nil {
+					return fmt.Errorf("capabilities.%s.permissionSets: must be an array of names", id)
+				}
+				continue
+			}
 			return fmt.Errorf("capabilities.%s.%s: unknown setting key", id, key)
 		}
 

@@ -9,12 +9,13 @@ import { RoutingGroup } from "./settings/RoutingGroup";
 import { PolicyGroup } from "./settings/PolicyGroup";
 import { UsersGroup } from "./settings/UsersGroup";
 import { StatusGroup } from "./settings/StatusGroup";
+import { SandboxPermissionsGroup } from "./settings/SandboxPermissionsGroup";
 
 // The Settings page (#1195): one group of setting cards at a time, chosen in
 // the sub-navigation (/settings/<group>). Each card saves on its own. While a
 // card has unsaved edits, switching group, leaving the page or closing the
 // tab asks first.
-export function SettingsPage({ authMode, group = "defaults", onGroupChange, onNavigate, setLeaveGuard }) {
+export function SettingsPage({ authMode, isAdmin = false, group = "defaults", onGroupChange, onNavigate, setLeaveGuard }) {
   const current = settingsGroup(group).id;
   const registry = useMemo(() => createDirtyRegistry(), []);
   const [dirtyGroups, setDirtyGroups] = useState(() => new Set());
@@ -50,6 +51,7 @@ export function SettingsPage({ authMode, group = "defaults", onGroupChange, onNa
       {current === "routing" && <RoutingGroup onOpenNetwork={onNavigate ? () => onNavigate({ type: "network" }) : undefined} />}
       {current === "policy" && <PolicyGroup authMode={authMode} />}
       {current === "users" && <UsersGroup authMode={authMode} />}
+      {current === "sandbox-permissions" && <SandboxPermissionsGroup isAdmin={isAdmin} />}
       {current === "backup" && <BackupRestoreTile isAdmin />}
       {current === "status" && <StatusGroup />}
     </SettingsGroupContext.Provider>

@@ -66,6 +66,21 @@ Admins configure the sandbox namespace on the Harness page under
   agent is deleted) or `retain` (keeps it)
 - **Pod security standard**: `restricted` (default) or `baseline`
 
+## Permission sets
+
+Administrators can define named permission sets in **Settings → Sandbox
+permissions**. Each set grants specific Kubernetes API groups, resources and
+verbs in the agent's sandbox namespace. When enabling the Kubernetes sandbox
+for an agent, select the sets it needs and review their rules in the form.
+The default sandbox permissions remain in place; selected sets add permissions.
+Changes apply to attached sandboxes without restarting the agent. Removing the
+last set removes its managed Roles and bindings. Permission sets cannot grant
+wildcards, RBAC API access, or `bind`, `escalate` or `impersonate` verbs.
+
+CRD resources such as Gateway API HTTPRoutes can be included when installed.
+An HTTPRoute permission only authorizes the Kubernetes object operation; a
+Gateway, listener and routing policy are still needed for traffic to flow.
+
 ## See also
 
 - [The security model](../../concepts/security-model.md): sandbox security
