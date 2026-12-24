@@ -77,6 +77,61 @@ RUN apk add --no-cache --root /opt/agent-tools-root postgresql-client \
 Builds target the nodes' architecture only. The **Extend the default
 toolbox** seed includes these layout rules as a starting point.
 
+### Check whether a tool has an Alpine package
+
+Not every tool is available as an Alpine package. Check with `apk search`
+in the same Alpine version the toolbox image uses (currently Alpine 3.24):
+
+```
+docker run --rm alpine:3.24 apk search <tool-name>
+```
+
+If the search returns nothing, the tool has no Alpine package. You can also
+check the [Alpine packages website](https://pkgs.alpinelinux.org/packages)
+for the version the toolbox uses (look for the `FROM alpine:X.Y` line in
+`agents/agent-tools/Dockerfile`).
+
+### Add a tool without an Alpine package
+
+When a tool has no Alpine package but is available as a statically-linked
+binary (common for Go, Rust, and some C tools), download it directly into
+`/opt/agent-tools/bin`. For example, to add Terraform (which has no Alpine
+package):
+
+```dockerfile
+ARG TOOLBOX_IMAGE
+FROM ${TOOLBOX_IMAGE}
+
+RUN apk add --no-cache curl unzip && \
+    curl -fsSL https://releases.hashicorp.com/terraform/1.10.5/terraform_1.10.5_linux_amd64.zip \
+        -o /tmp/terraform.zip && \
+    unzip -o /tmp/terraform.zip -d /opt/agent-tools/bin/ && \
+    chmod +x /opt/agent-tools/bin/terraform && \
+    rm /tmp/terraform.zip && \
+    /opt/agent-tools/bin/terraform version
+```
+
+The binary is statically linked, so it has no shared-library dependencies
+and works in any agent container (opencode, Claude Code, Codex CLI)
+regardless of the base image.
+
+### Tools that cannot work in a toolbox image
+
+Tools that require a full interpreter runtime with shared libraries
+(especially Python-based tools like `azure-cli`) cannot work in a toolbox
+image. The toolbox copies files into a prefixed path inside the agent
+container (`/opt/agent-tools/root/...`), but Python virtual environments
+create symlinks and expect a real root filesystem with shared libraries
+at their original paths. Even though `apk add --root` installs Python
+itself into the alternate root, a `python3 -m venv` created inside it
+breaks when the tree is copied to a different prefix: the venv's Python
+binary cannot find `libpython.so` at the expected path.
+
+For tools like `azure-cli`, use the agent's own package manager instead:
+add a setup command in the agent's **Harness** settings (e.g.,
+`pip install azure-cli` for agents that have Python in their base image),
+or build a custom agent image with the tool installed.
+
 ## Start and follow builds
 
 Select **Build** beside a recipe to open the Build dialog. Set the **Tag**
