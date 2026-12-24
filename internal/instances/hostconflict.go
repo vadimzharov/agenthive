@@ -416,7 +416,7 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 	// intentionally creates no route at all.
 	if peers, err := p.store.List(ctx); err == nil {
 		for _, peer := range peers {
-			if spec.ID != "" && peer.ID == spec.ID {
+			if (spec.ID != "" && peer.ID == spec.ID) || (spec.ID == "" && peer.Namespace == spec.Namespace) {
 				continue
 			}
 			for _, ownHost := range hosts {
