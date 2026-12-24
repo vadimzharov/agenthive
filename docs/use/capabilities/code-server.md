@@ -51,9 +51,9 @@ With **Use the agent's configuration** on an OpenCode agent, `opencode` in the I
 
 - OpenCode v1 uses `opencode attach http://127.0.0.1:4096`;
 - OpenCode v2 uses `opencode --server http://127.0.0.1:4096`.
-
-The wrapper detects versions with or without a leading `v`; unknown output uses the v2 command.
 - `opencode run "<prompt>"` uses the same server, adding `--attach` for v1 or `--server` for v2;
+- the wrapper detects versions with or without a leading `v`; unknown output uses the v2 command;
+- an explicit URL passed to `opencode attach <url>` is used as the v2 `--server` URL;
 - explicit `--server` options on v2 are passed through;
 - `opencode serve`, `web`, `acp` and `pr`, and a new TUI with arguments (a directory, `--model` and so on) are refused with a message, because each starts its own server;
 - read-only and management commands pass through: `--version`, `--help`, `models`, `stats`, `session`, `export`, `import`, `providers`/`auth`, `mcp`, `agent`, `plugin`, `debug`, `db`, `generate`, `github`, `console`, `upgrade`, `uninstall`.

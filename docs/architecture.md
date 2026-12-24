@@ -1726,11 +1726,8 @@ Restore precedence follows each agent's config layering: Codex's restored
 settings; Claude's attached `ANTHROPIC_API_KEY` overrides the restored login.
 For OpenCode, a saved `opencode.json` on the config PVC takes precedence over
 the seed staged at startup; when the file is absent or empty, the seed is
-copied into place. In the tested OpenCode 2.6.7 configuration, a
-synthetic same-field value in global `opencode.jsonc` overrides the staged
-global `opencode.json`.
-Other configuration sources may affect effective values; precedence can vary
-with OpenCode version and configuration.
+copied into place. Other configuration sources may affect effective values;
+precedence can vary with OpenCode version and configuration.
 Claude Code, Codex and pi saved login state can be stale if it expires or is
 rotated after the snapshot. OpenCode snapshots restore provider configuration only;
 tasks still need the provider's required environment credential or another
