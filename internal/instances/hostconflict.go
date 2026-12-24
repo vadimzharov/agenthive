@@ -55,6 +55,7 @@ type claimedHostIndex struct {
 	// namespaceToInstance maps namespace -> instance name, built from
 	// p.store.List once per refresh (no namespace list RBAC exists).
 	namespaceToInstance map[string]string
+	ownerNameToInstance map[string]string
 }
 
 // resourceRefWithInstance is a cluster resource that claims a hostname,
@@ -125,6 +126,7 @@ func (p *Provisioner) buildHostIndex(ctx context.Context) claimedHostIndex {
 	idx := claimedHostIndex{
 		hosts:               make(map[string][]resourceRefWithInstance),
 		namespaceToInstance: make(map[string]string),
+		ownerNameToInstance: make(map[string]string),
 	}
 
 	// Build namespace->instance map from store (item 3: no namespace list RBAC).
@@ -135,6 +137,7 @@ func (p *Provisioner) buildHostIndex(ctx context.Context) claimedHostIndex {
 	}
 	for _, s := range specs {
 		idx.namespaceToInstance[s.Namespace] = s.Name
+		idx.ownerNameToInstance[s.ID] = s.Name
 		// Also map sandbox namespace.
 		idx.namespaceToInstance[s.sandboxNamespace()] = s.Name
 	}
@@ -178,6 +181,11 @@ func (p *Provisioner) listIngresses(ctx context.Context, idx *claimedHostIndex) 
 			Name:      ing.Name,
 			Instance:  idx.namespaceToInstance[ns],
 		}
+		for _, owner := range ing.OwnerReferences {
+			if owner.Kind == "AgentInstance" {
+				ref.Instance = idx.ownerNameToInstance[owner.Name]
+			}
+		}
 		for _, rule := range ing.Spec.Rules {
 			if rule.Host != "" {
 				h := strings.ToLower(rule.Host)
@@ -215,6 +223,11 @@ func (p *Provisioner) listHTTPRoutes(ctx context.Context, idx *claimedHostIndex)
 			Namespace: ns,
 			Name:      item.GetName(),
 			Instance:  idx.namespaceToInstance[ns],
+		}
+		for _, owner := range item.GetOwnerReferences() {
+			if owner.Kind == "AgentInstance" {
+				ref.Instance = idx.ownerNameToInstance[owner.Name]
+			}
 		}
 		for _, hn := range hostnames {
 			if h, ok := hn.(string); ok {
@@ -407,7 +420,7 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 	for _, h := range hosts {
 		lower := strings.ToLower(h.host)
 		for _, ref := range idx.hosts[lower] {
-			if ref.Namespace == excludeNS {
+			if ref.Namespace == excludeNS || ref.Instance == spec.Name {
 				continue
 			}
 			k := conflictKey{h.field, h.host, ref.Kind, ref.Namespace, ref.Name}
@@ -438,7 +451,7 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 				continue
 			}
 			for _, ref := range refs {
-				if ref.Namespace == excludeNS {
+				if ref.Namespace == excludeNS || ref.Instance == spec.Name {
 					continue
 				}
 				k := conflictKey{h.field, h.host, ref.Kind, ref.Namespace, ref.Name}
