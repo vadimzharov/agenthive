@@ -955,7 +955,7 @@ the same cert-manager source follows the same process. Administrators can
 see readiness, phase, fingerprints and timestamps under **Settings →
 Cluster status → Internal TLS**; this status does not return certificate or key data. The
 AgentHive controller has read-only access to cert-manager `Certificate`
-resources. See [Internal TLS upgrades](../admin/upgrade.md#internal-tls-certificate-source)
+resources. See [Switch the certificate source](../admin/install.md#internal-tls-certificate-source)
 for switching sources and returning to the built-in certificate.
 
 The built-in CA is valid for 10 years. AgentHive starts automatic rotation
@@ -1173,7 +1173,7 @@ BuildKit are not changed by the option. The setting is off by default; see
   never written into the `AgentInstance` itself; the Secret is deleted
   once applied. The `agentinstances.agenthive.io` CRD is cluster-scoped
   and kept on `helm uninstall` (see
-  [Uninstall](../admin/upgrade.md#uninstalling)).
+  [Uninstall](../admin/uninstall.md)).
 - **AgentHive can read and patch PersistentVolumes cluster-wide.** The
   ClusterRole grants `persistentvolumes` `get`/`list`/`patch` so a
   `retain` delete can set `persistentVolumeReclaimPolicy: Retain` and

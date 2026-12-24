@@ -1,0 +1,179 @@
+# Upgrade notes by version
+
+Extra steps and changes for particular versions, newest first. Read every entry
+between the version you run and the one you're upgrading to. The [release
+notes](https://github.com/vadimzharov/agenthive/releases) have the full list for
+each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
+
+**You must stop on the way in two cases.** If both apply, make both stops:
+
+- **From v0.6.7 or older to v0.7.0 or newer, with agents:** upgrade to v0.6.8 first. See
+  [v0.7.0](#v070).
+- **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
+
+## v0.9.6: AGENTHIVE_API_KEY removed from agent pods {#v096}
+
+Agent pods no longer receive `AGENTHIVE_API_KEY`. Prompts and scripts in an agent
+pod that used the variable should use `ah` or read the instance key from
+`/etc/agenthive/access/api-key`. Local use of `AGENTHIVE_API_KEY` is unchanged.
+
+Existing agents keep the variable until they are re-rendered: choose **Update**
+(or edit and save the agent), then **Restart**. A Restart alone doesn't re-render
+the agent (see [Upgrading
+AgentHive](../concepts/agent-lifecycle.md#4-upgrading-agenthive)).
+
+## v0.9.4: storage class of code-server volumes {#v094}
+
+Before v0.9.4 the code-server IDE volume (`<agent namespace>-code-server-data`)
+ignored the storage class set on the **Settings** page and was created on the
+cluster's default class. v0.9.4 gives it the agent's class, but Kubernetes can't
+change the class of an existing claim, so an affected agent fails its next Update
+with `spec is immutable` until the claim is re-created. Run
+[`hack/migrate-1170-code-server-pvc-class.sh`](https://github.com/vadimzharov/agenthive/blob/main/hack/migrate-1170-code-server-pvc-class.sh)
+once: without arguments it lists the affected agents, and with `--apply` it
+re-creates their claims. Running agents are stopped and started again, stopped
+agents stay stopped. **The IDE data on those volumes (settings, extensions, files
+in the IDE's home) is lost.** It needs `kubectl`, `curl` and `jq`,
+`AGENTHIVE_URL`, and an administrator's `AGENTHIVE_API_KEY` unless sign-in is off.
+Installs with no storage class on the **Settings** page, or whose default class is
+that class, have nothing to change.
+
+## v0.8.5: agent resource defaults {#v085}
+
+A one-time migration moves built-in agent definitions that differ from their
+shipped version only in resource values into **Settings → Agent resources**, then
+restores the shipped definition. Definitions with other edits stay unchanged; copy
+their resource values to that Settings page, then select **Reset to built-in** on
+the **Harness → Agents** tab. Existing agents keep their saved per-agent resource
+values as overrides. Clearing a field in the edit dialog makes that agent follow
+the fleet default. Fleet CPU limits can affect an older agent until it is
+re-rendered; resource changes then appear as **Update available**.
+
+## v0.8.4: egress presets {#v084}
+
+The first upgrade that includes egress presets adds the **EgressPreset** CRD and
+seeds two built-in presets (**Internet only**, **Unrestricted**), both Optional.
+The **Network** page gains the **Agent egress** switch (Open by default) and the
+**Egress presets** section. Existing agents are unaffected: the switch starts on
+**Open**, so no egress policies are applied until an admin switches to
+**Restricted**.
+
+The AgentHive role gets access to `agenthive.io/egresspresets`. If you manage the
+chart's RBAC yourself, add it, or the presets are not created.
+
+## v0.8.3: built-in templates and toolbox images {#v083}
+
+The first upgrade that includes built-in templates adds four templates
+(**Developer**, **Orchestrator**, **K8s triage**, **AgentHive helper**). Each
+upgrade updates built-in templates that you haven't edited. An edited template
+stays as it is and shows **New default** on the Templates page. A hidden template
+remains hidden after an upgrade. If your users shouldn't see a built-in template,
+hide it on the **Templates** page.
+
+The AgentHive role gets access to `agenttemplates/status`. If you manage the
+chart's RBAC yourself, add it, or the templates aren't created.
+
+**Toolbox images.** A new install gets **Developer**, **Minimal**, and
+**Kubernetes**, with **Developer** as the default. On an existing install,
+**Minimal** and **Kubernetes** are added once; the current default is kept, and a
+shipped entry deleted by an administrator is not added again. The two added images
+are pulled from GHCR. If the cluster uses a registry mirror, mirror both images
+too, or delete their entries on the Harness page.
+
+## v0.7.7 and v0.7.2: network policy settings {#network-policy-setting}
+
+Since v0.7.2 the network policy is a live setting on the Settings page. The first
+start of v0.7.2 or later stores it from `networkPolicy.mode` and
+`networkPolicy.ingressFrom`; from then on the stored setting wins. Change it on
+the Settings page, not in chart values.
+
+v0.7.7 removed `networkPolicy.exposedPorts` and
+`networkPolicy.ciliumGatewayIngress`. Their old defaults (`open` and `auto`) are
+accepted and ignored, so `--reuse-values` upgrades keep working. Any other value
+makes Helm fail the upgrade and keep the current release unchanged: check your
+values with `helm get values agenthive -n <ns>` and delete those keys before
+upgrading. An install that has run v0.7.2 or later already has its mode stored and
+needs no replacement value. When upgrading from before v0.7.2, set
+`networkPolicy.mode` to `open`, `restricted` or `restricted-cilium`; the removed
+values are no longer translated.
+
+## v0.7.1: auth.networkPolicy {#v071}
+
+If your values set `auth.networkPolicy.enabled: true` with `auth.mode: local` or
+`none`, remove the setting or set it to `false`. The chart now accepts this
+setting only with `auth.mode: proxy` and otherwise stops the upgrade with an
+error.
+
+## v0.7.0: volume migration {#v070}
+
+If your installation has agents, upgrade to v0.6.8 or v0.6.9 first and let its
+capability migration finish before upgrading to v0.7.0. Back up the AgentInstances
+before that migration: `kubectl get agi -A -o yaml > agi-backup.yaml`. Keep it as
+a record of each agent's settings: releases before v0.8.5 can delete running
+agents when records are re-created from it (see [AgentInstance
+records](backup-and-restore.md#agentinstance-backup)). v0.6.8 writes the
+`agenthive-capability-migration` completion marker after its migration. Without
+the marker, the v0.7.0 chart refuses to render the CRD change, and the AgentHive
+pod refuses to start. Fresh installs and installs with no AgentInstances are
+exempt; v0.7.0 writes the marker at startup.
+
+After the control plane upgrade, every existing persistent agent shows **Update
+available** with **Volumes need migrating**. Use **Update** or **Update all** to
+adopt its existing PVCs as standalone claims. The volumes and data are kept and
+the pod keeps running during migration; the agent then shows **Restart pending**.
+Task agents are unaffected. Once an agent's volumes have migrated, rolling
+AgentHive back below v0.7.0 is unsupported: roll forward. Releases before v0.8.5
+can delete agents when records are re-created from the pre-upgrade AgentInstance
+backup (see [AgentInstance records](backup-and-restore.md#agentinstance-backup)).
+
+## v0.5.2: auth.mode is required {#v052}
+
+Upgrading from v0.5.1 or earlier requires `auth.mode` to be set. If your values
+file doesn't include it, add `auth.mode: none` or pass `--set auth.mode=none` on
+the command line. Without it, the chart will fail to render.
+
+## v0.4.0: agent records become AgentInstance resources {#v040}
+
+v0.4.0 moved each instance's record from its `instance-<name>` Kubernetes
+ConfigMap into an `AgentInstance` on its first start (same ID and namespace; no
+pod restarts), logging `store: migrated instance ...` per instance, and kept the
+ConfigMaps as its rollback path. **Releases after v0.4.0 can't do that
+migration**: from an older version, upgrade to v0.4.0 first, check that `kubectl
+-n agenthive get agentinstances` lists every instance, then upgrade further. Later
+releases delete the migrated ConfigMaps on their first start (`store: deleted old
+instance record ...`). If they find a record that was never migrated, they don't
+start (the pod crash-loops), change nothing, and name the records in the log.
+
+## v0.3.0: agents move to new namespaces {#v030}
+
+Agents created before v0.3.0 keep running but are no longer managed (they
+disappear from the UI and API) until they're moved to their new `hive-<id>`
+namespaces. Hand
+[`agentic-migrate-v0.3.md`](https://github.com/vadimzharov/agenthive/blob/main/agentic-migrate-v0.3.md)
+to your agent right after the upgrade; it migrates them one at a time, keeping
+logins, session history, files and hostnames.
+
+## After v0.1.0: upgrades on clusters with several nodes {#v010}
+
+Chart versions after 0.1.0 stop the old AgentHive pod before they start the new
+one, because its saved-configs volume can only be attached to one node at a time
+([#50](https://github.com/vadimzharov/agenthive/issues/50)). This already applies
+to the upgrade that installs such a version, so no workaround is needed. A
+`Multi-Attach error` event for a few seconds while the old pod shuts down is
+normal.
+
+Only chart **0.1.0** can hang on a multi-node cluster (the new pod waits for the
+volume, the old pod never stops). If you're installing or upgrading to 0.1.0
+itself, switch the Kubernetes Deployment to `Recreate` first, or while it's stuck:
+
+```sh
+kubectl -n agenthive patch deploy agenthive --type merge \
+  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+```
+
+**If you applied that `kubectl patch` and use Helm 4:** Helm 4 installs with
+server-side apply by default (`helm get metadata agenthive -n agenthive` shows
+`APPLY_METHOD: server-side apply`). Then the next upgrade fails with `conflict
+with "kubectl-patch" … .spec.strategy.type`, because the patch now owns that
+field. Run that one upgrade with `--force-conflicts`; later upgrades don't need
+it. Helm 3 (no `APPLY_METHOD` line) and Helm 4 client-side apply aren't affected.

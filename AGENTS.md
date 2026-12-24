@@ -342,7 +342,7 @@ Don't commit straight to `main` for issue work. Per issue:
      `docs/use/external-urls.md`, `docs/concepts/agent-lifecycle.md`;
    - a chart value or install/upgrade step: `docs/admin/install.md`,
      `docs/admin/sign-in.md`, `docs/admin/network.md`,
-     `docs/admin/upgrade.md`, `agentic-install.md`, `agentic-upgrade.md`;
+     `docs/admin/upgrade.md`, `docs/admin/upgrade-notes.md`, `agentic-install.md`, `agentic-upgrade.md`;
    - a security-relevant behavior: `docs/reference/security.md`, and
      `docs/concepts/security-model.md` if it changes the overview;
    - a design decision: `docs/architecture.md`;

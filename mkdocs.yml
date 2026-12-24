@@ -61,7 +61,8 @@ nav:
       - Install AgentHive: admin/install.md
       - Sign-in setup: admin/sign-in.md
       - Network isolation: admin/network.md
-      - Upgrade, back up and uninstall: admin/upgrade.md
+      - Upgrade AgentHive: admin/upgrade.md
+      - Upgrade notes by version: admin/upgrade-notes.md
       - Back up and restore: admin/backup-and-restore.md
       - Users and access: admin/users-and-access.md
       - The Harness page: admin/harness-page.md
@@ -69,6 +70,7 @@ nav:
       - Create your own agent: admin/create-your-own-agent.md
       - Hermes Agent example: admin/example-hermes-agent.md
       - Settings: admin/settings.md
+      - Uninstall AgentHive: admin/uninstall.md
   - Concepts:
       - Security model: concepts/security-model.md
       - Agents: concepts/agents.md

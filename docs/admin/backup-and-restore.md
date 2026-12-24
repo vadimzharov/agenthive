@@ -1,9 +1,18 @@
 # Back up and restore AgentHive
 
-A control-plane backup saves AgentHive's settings, users, credentials, definitions,
-templates and agent records in one encrypted file. Use it to rebuild AgentHive
-after losing its control-plane namespace, or to move its configuration to a new
-cluster. It does not back up agent volumes.
+There are two kinds of backup, and you need both to get everything back:
+
+| Backup | What's in it | Who makes it |
+|---|---|---|
+| **AgentHive backup** (this page) | Settings, users, credentials, definitions, templates and the list of agents with their settings | An admin |
+| **[Agent backup](../use/agent-page.md#back-up-an-agent)** | One persistent agent's settings and volumes: its workspace, sessions and files | The agent's owner or an admin |
+
+An AgentHive backup lets you rebuild AgentHive after losing its namespace, or move
+its configuration to a new cluster. [What the backup includes](#what-the-backup-includes)
+has the full list.
+
+**Keep these yourself, outside the cluster:** your Helm values file, and the
+Kubernetes Secrets it refers to. No AgentHive backup contains them.
 
 ## Before you start
 
@@ -13,15 +22,24 @@ without it, the encrypted backup cannot be opened. Store both where your
 organization keeps recovery material, with access limited to people who need
 to restore AgentHive. Test that you can open a backup after making it.
 
-The backup is for an AgentHive control plane, not a copy of everything in the
-cluster. It does not contain the Helm values file or Kubernetes Secrets that
-file refers to, such as OIDC client credentials, proxy credentials or image
-pull credentials. Keep those in your deployment's secure configuration store.
-It also does not contain agent volumes; those include workspaces and other
-agent data. Back up agent volumes separately with the storage backup process
-for your installation. An agent backup can include the code-server volume,
-which now contains the IDE user's home and may hold git logins, tokens and SSH
-keys saved in the IDE; protect that file and its passphrase.
+An agent backup can include the code-server volume, which holds the IDE user's home
+and may contain git logins, tokens and SSH keys. Protect that file and its
+passphrase too.
+
+## What the backup includes
+
+The encrypted file contains AgentHive configuration, records, and optionally
+secret values and saved configs. In particular, it can include settings,
+users, credentials, definitions, templates, presets, custom skills, image
+recipes and agent records. Secret values, local password hashes, personal API
+key digests and webhook signing values are included only when selected and
+allowed by the UI settings. Saved configs are optional and may contain logins
+or session history.
+
+It omits agents' own access keys, signing keys, internal TLS keys, task output,
+build history, metrics history, and the Helm values file and Secrets it
+references. It does not include agent volumes. See the [Storage reference](../reference/storage.md#backup-and-uninstall-boundaries)
+for the data held in each part of an installation.
 
 ## Make a backup
 
@@ -36,7 +54,149 @@ chart setting `backup.ui.secretValues` is `false`. A backup without secret
 values still contains credential names and configuration, but not the values
 needed to use those credentials. See the [security reference](../reference/security.md#control-plane-backups)
 for who can read backup values, and the [administration API guide](../api/guides/administration-api.md#back-up-agenthive)
-for automated backups and API details.
+for the API. To run backups automatically, see
+[Back up on a schedule](#scheduled-backup).
+
+## Back up from the command line {#command-line-backup}
+
+The `agenthive backup` command writes an encrypted archive of AgentHive's
+configuration. Keep a passphrase of at least 16 characters in a file that
+only the backup process can read; AgentHive never stores the passphrase.
+Pass the file path with `--passphrase-file`, and store the completed archive
+separately from the passphrase:
+
+```sh
+agenthive backup --passphrase-file /run/secrets/backup-passphrase \
+  --output /work/agenthive-backup.age
+agenthive backup inspect --passphrase-file /run/secrets/backup-passphrase \
+  /work/agenthive-backup.age
+```
+
+Kubernetes Secret values are left out unless `--include-secret-values` is
+set. The `inspect` command reads the complete archive and prints its manifest
+and per-kind counts; it never prints object contents or Kubernetes Secret
+data. See the [security reference](../reference/security.md#control-plane-backups)
+before including Secret values.
+
+## Back up on a schedule {#scheduled-backup}
+
+Set the chart value `backup.serviceAccount.create: true` first. It creates a service
+account that can read only what a backup needs, in AgentHive's namespace. Then adapt
+this Kubernetes CronJob. It uses an init container
+to make the archive, then a separate container to upload the encrypted file.
+The passphrase and a projected Kubernetes service account token are mounted
+only in the init container. The copy container sees only the encrypted file.
+Replace the example images and destination with versions and storage that you
+operate.
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: agenthive-backup
+  namespace: agenthive
+spec:
+  schedule: "17 2 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: agenthive-backup
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            fsGroup: 1000
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app: agenthive
+          initContainers:
+            - name: backup
+              image: ghcr.io/vadimzharov/agenthive:<version>
+              command: ["/app/agenthive"]
+              args:
+                - backup
+                - --passphrase-file
+                - /run/backup-passphrase/passphrase
+                - --namespace
+                - agenthive
+                - --include-secret-values
+                - --include-saved-configs
+                - --saved-configs-dir
+                - /var/lib/agenthive/saved-configs
+                - --output
+                - /work/agenthive-backup.age
+              volumeMounts:
+                - name: archive
+                  mountPath: /work
+                - name: passphrase
+                  mountPath: /run/backup-passphrase
+                  readOnly: true
+                - name: kube-api
+                  mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                  readOnly: true
+                - name: saved-configs
+                  mountPath: /var/lib/agenthive/saved-configs
+                  readOnly: true
+          containers:
+            - name: copy
+              image: curlimages/curl:<version>
+              command: ["sh", "-ec"]
+              args:
+                - >-
+                  curl --fail --show-error --upload-file
+                  /work/agenthive-backup.age
+                  "$BACKUP_DESTINATION/agenthive-$(date -u +%Y%m%dT%H%M%SZ).age"
+              env:
+                - name: BACKUP_DESTINATION
+                  value: https://backup.example.com/agenthive
+              volumeMounts:
+                - name: archive
+                  mountPath: /work
+                  readOnly: true
+          volumes:
+            - name: archive
+              emptyDir: {}
+            - name: passphrase
+              secret:
+                secretName: agenthive-backup-passphrase
+                defaultMode: 0440
+                items:
+                  - key: passphrase
+                    path: passphrase
+            - name: kube-api
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      path: token
+                      expirationSeconds: 3600
+                  - configMap:
+                      name: kube-root-ca.crt
+                      items:
+                        - key: ca.crt
+                          path: ca.crt
+                  - downwardAPI:
+                      items:
+                        - path: namespace
+                          fieldRef:
+                            fieldPath: metadata.namespace
+            - name: saved-configs
+              persistentVolumeClaim:
+                claimName: agenthive-saved-configs
+```
+
+The saved-configs volume is ReadWriteOnce, so the required pod affinity places
+the Job on the node running AgentHive. The Kubernetes scheduler also honors
+the volume's own node constraints. Configure the copy container's destination
+credentials through its own identity; do not mount the passphrase or the
+Kubernetes API token into it. Remove `--include-secret-values` if the backup
+does not need those values.
 
 ## Choose the recovery path
 
@@ -110,8 +270,7 @@ passphrases. To bring an agent's volumes back:
    before the agent starts, and then starts it.
 
 If the fill fails, the agent stays **Not deployed** with its settings, and
-you can try again or start it with empty volumes. API clients use
-`POST /api/instances/{id}/restore`; see
+you can try again or start it with empty volumes. For the API, see
 [Not deployed agents](../api/guides/working-with-agents.md#not-deployed-agents).
 
 ## Restore the backup
@@ -122,7 +281,8 @@ skills, templates or definitions beyond the built-ins. On the empty install,
 open **Settings**, then **Backup and restore**, and choose **Restore from a
 backup**.
 
-1. Upload the encrypted file and enter its passphrase. The preview checks the
+1. Upload the encrypted file and enter its passphrase. AgentHive keeps the file,
+   still encrypted, for 24 hours. The preview checks the
    archive without changing anything. Review the backup age and version,
    agent outcomes, storage class replacements, unknown namespaces, and any
    warning that removed users or API keys will return. Choose **Leave out API
@@ -151,20 +311,28 @@ starting one is blocked if it would replace a working copy with an empty value.
 The new install's local admin account is retained when local password hashes
 were not backed up.
 
-## What the backup includes
+## AgentInstance records {#agentinstance-backup}
 
-The encrypted file contains AgentHive configuration, records, and optionally
-secret values and saved configs. In particular, it can include settings,
-users, credentials, definitions, templates, presets, custom skills, image
-recipes and agent records. Secret values, local password hashes, personal API
-key digests and webhook signing values are included only when selected and
-allowed by the UI settings. Saved configs are optional and may contain logins
-or session history.
+`kubectl get agi -A -o yaml > agi-backup.yaml` saves every agent's record: its
+settings, owner and capabilities. Use the file to see how an agent was set up, or
+to recreate one by hand.
 
-It omits agents' own access keys, signing keys, internal TLS keys, task output,
-build history, metrics history, and the Helm values file and Secrets it
-references. It does not include agent volumes. See the [Storage reference](../reference/storage.md#backup-and-uninstall-boundaries)
-for the data held in each part of an installation.
+**This file can't restore an agent.** It has no volumes or other resources, and
+applying it to a cluster can be dangerous:
+
+- **The agent's `hive-<id>` namespace still exists:** from v0.8.5, AgentHive
+  reconnects to it and updates the agent. Older releases delete the namespace, and
+  may delete its data.
+- **The namespace is gone:** you get a fresh agent, without the old data.
+- **Deleting a live record to replace it deletes its agent.** Removing the
+  record's finalizer first doesn't prevent that while AgentHive runs, because the
+  controller adds it back.
+
+## Metrics history
+
+No AgentHive backup includes [agent metrics](install.md#optional-agent-metrics). They have their own
+volume, which is deleted for good when you set `metrics.enabled` to `false`. Back up
+that volume separately if you need the history.
 
 ## Alternatives and limits
 

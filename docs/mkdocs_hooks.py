@@ -116,8 +116,8 @@ SPLIT_REDIRECTS = {
         "2-upgrade": "admin/upgrade/#2-upgrade",
         "3-after-the-upgrade": "admin/upgrade/#3-after-the-upgrade",
         "rolling-back": "admin/upgrade/#rolling-back",
-        "backing-up": "admin/upgrade/#back-up",
-        "uninstalling": "admin/upgrade/#uninstalling",
+        "backing-up": "admin/backup-and-restore/",
+        "uninstalling": "admin/uninstall/",
         "gateway-api-and-the-default-networkpolicy": "admin/network/#ciliums-gateway-api",
     },
     "security/": {

@@ -432,7 +432,7 @@ Tell the user:
   release. Both CRDs (`agentinstances.agenthive.io` and
   `agentcapabilities.agenthive.io`) are kept on uninstall; delete them
   with `kubectl delete crd` once no records are left (see
-  `docs/admin/upgrade.md`, "Uninstall").
+  `docs/admin/uninstall.md`).
 
 ## Optional agent metrics
 

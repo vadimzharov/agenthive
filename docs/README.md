@@ -22,7 +22,9 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Install AgentHive](admin/install.md) | Install with Helm; Ingress vs. HTTPRoute; namespaces AgentHive creates; the built-in docs site. |
 | [Sign-in setup](admin/sign-in.md) | `auth.mode`: local accounts, an authenticating proxy, switching modes. |
 | [Network isolation](admin/network.md) | NetworkPolicies between agents, restricting access to AgentHive, agent egress presets. |
-| [Upgrade, back up and uninstall](admin/upgrade.md) | Upgrading with Helm, rolling back, backups, uninstalling. |
+| [Upgrade AgentHive](admin/upgrade.md) | Before, during and after an upgrade, and rolling back. |
+| [Upgrade notes by version](admin/upgrade-notes.md) | Extra steps for particular versions, newest first. |
+| [Uninstall AgentHive](admin/uninstall.md) | Remove AgentHive cleanly. |
 | [Back up and restore](admin/backup-and-restore.md) | Make an encrypted control-plane backup and recover AgentHive after losing a control plane or cluster. |
 | [Use AgentHive](use/index.md) | What to set up before the first agent, and a map of the UI. |
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |

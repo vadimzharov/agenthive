@@ -199,38 +199,16 @@ what's in the file and any warnings from the manifest (unknown objects,
 broken references).
 
 The **Restore** card works only on a new, empty install. On a working install,
-**Restore from a backup…** is unavailable, with a list of what was found
-and a link to the recovery guide. The restore dialog walks through:
+**Restore from a backup…** is unavailable, with a list of what was found.
 
-1. **Upload**: choose the encrypted file and enter its passphrase. The file
-   is kept encrypted for 24 hours.
-2. **Preview**: what happens to each agent (connected, not deployed, or on
-   hold), storage classes that need a replacement, the option to leave out
-   API keys, and other differences between the backup and this install.
-3. **Confirm**: a summary of choices, and a warning that the admin will
-   sign in again with a password from the backup. AgentHive restarts during
-   the restore.
-4. **Restore**: the objects are written and AgentHive exits so that
-   Kubernetes restarts it.
-5. **Report**: what was restored, what needs attention (agents on hold, not
-   deployed agents), and a **Dismiss** button.
-
-An incomplete restore (some objects failed) shows a red banner on every
-page for every user, with the failed objects and their reasons. An admin
-can fix the cause and finish the restore with the same file.
-
-While a restore runs, a banner shows on every page for every user with the
-current step and progress. Changes to AgentHive are refused with a 503
-response. Agents keep running.
+While a restore runs, every user sees a banner with its progress, and changes to
+AgentHive are refused. If it doesn't finish, a red banner lists what failed and why.
+Agents keep running.
 
 ### Recovery from a lost cluster {#recovery}
 
-To recover from a lost cluster or control plane: install AgentHive again on
-the new cluster (a fresh `helm install`), then use **Restore from a
-backup…** under **Settings → Backup and restore**. Agents whose namespaces
-survived (for example from a persistent volume) are connected again without
-a restart. Others are restored as **Not deployed**; their owners or an admin
-can start them.
+[Back up and restore](backup-and-restore.md#choose-the-recovery-path) has the steps
+for recovering, and for backups on a schedule.
 
 ## Cluster status
 

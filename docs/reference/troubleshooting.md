@@ -180,7 +180,7 @@ capability definition that can be applied to this agent.
 **What to do:** Review the update details, then use **Update available** to
 apply them. Restart the agent if the UI shows **Restart pending** afterward.
 See [Agents and the Hive view](../use/agents.md#staying-up-to-date)
-and [Upgrade, back up and uninstall](../admin/upgrade.md).
+and [Upgrade AgentHive](../admin/upgrade.md).
 
 ## A tool reports "Read-only file system"
 
@@ -279,7 +279,7 @@ cannot finish cleanup, so the agent record remains while Kubernetes waits
 for AgentHive to remove it.
 
 **What to do:** If AgentHive was uninstalled or cannot run, follow [the
-uninstall cleanup steps](../admin/upgrade.md#uninstalling) to restore
+uninstall cleanup steps](../admin/uninstall.md) to restore
 AgentHive or remove the finalizer and clean up the namespace.
 
 ## Delete is refused: deletion protection is on
