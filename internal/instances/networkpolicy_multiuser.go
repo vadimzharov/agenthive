@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -676,9 +677,21 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 			if listErr != nil {
 				failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace, Error: listErr.Error()})
 			} else {
+				byName := make(map[string]corev1.Namespace, len(namespaces.Items)+1)
 				for _, ns := range namespaces.Items {
-					if ns.Name != spec.Namespace && ns.Name != spec.Namespace+"-sandbox" && ns.Labels["agenthive.io/capability"] != "" {
-						if err := p.reconcileCapabilityFleetPeers(ctx, ns.Name); err != nil {
+					byName[ns.Name] = ns
+				}
+				// Older sandbox namespaces may not have the capability label.
+				if _, ok := byName[spec.Namespace+"-sandbox"]; !ok {
+					if ns, getErr := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); getErr == nil {
+						byName[ns.Name] = *ns
+					} else if !apierrors.IsNotFound(getErr) {
+						failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace + "-sandbox", Error: getErr.Error()})
+					}
+				}
+				for _, ns := range byName {
+					if ns.Name != spec.Namespace && ns.DeletionTimestamp == nil && (ns.Labels["agenthive.io/capability"] != "" || ns.Name == spec.Namespace+"-sandbox") {
+						if err := p.reconcileCapabilityNamespaceFleetPeers(ctx, spec.Namespace, ns); err != nil {
 							failed = append(failed, NetworkPolicyFailure{Namespace: ns.Name, Error: err.Error()})
 						}
 					}
@@ -702,6 +715,31 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 		}
 	}
 	return len(instances), failed, nil
+}
+
+func (p *Provisioner) reconcileCapabilityNamespaceFleetPeers(ctx context.Context, instanceNS string, ns corev1.Namespace) error {
+	capID := ns.Labels["agenthive.io/capability"]
+	if capID == "" && ns.Name == instanceNS+"-sandbox" {
+		capID = "k8s-sandbox"
+	}
+	var cap *v1alpha1.AgentCapability
+	var err error
+	if capID == "k8s-sandbox" {
+		cap, err = p.getSandboxCapability(ctx)
+	} else if p.extensionRenderer != nil {
+		cap, err = p.extensionRenderer.GetCapabilityCR(ctx, capID)
+	} else {
+		err = fmt.Errorf("capability definition %q is unavailable", capID)
+	}
+	if err != nil || cap == nil {
+		// Preserve the prior best-effort behavior when a capability definition
+		// cannot be loaded: update or remove managed fleet policies already there.
+		return p.reconcileCapabilityFleetPeers(ctx, ns.Name)
+	}
+	if cap.Spec.Namespace == nil || !cap.Spec.Namespace.IngressFromFleetPeers {
+		return p.deleteAgentHivePolicy(ctx, ns.Name, "allow-"+cap.Spec.ShortName+"-from-fleet-peers")
+	}
+	return p.ensureCapabilityFleetPeersPolicy(ctx, ns.Name, cap)
 }
 
 func (p *Provisioner) reconcileCapabilityFleetPeers(ctx context.Context, namespace string) error {
