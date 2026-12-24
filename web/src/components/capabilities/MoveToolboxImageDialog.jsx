@@ -3,11 +3,12 @@ import { api } from "../../lib/api";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
-import { toolboxMoveSummary } from "./toolboxMoveLogic.js";
+import { toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
-export function MoveToolboxImageDialog({ agents, images, initialTarget, prompt, onClose, onMoved }) {
+export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceReference, prompt, onClose, onMoved }) {
   const [selected, setSelected] = useState(() => new Set(agents.filter((agent) => agent.spec.mode !== "task" && !agent.spec.provisioning && !agent.spec.deleting).map((agent) => agent.spec.id)));
-  const [target, setTarget] = useState(initialTarget || images[0]?.name || "");
+  const targetState = toolboxMoveTargetState(images, sourceReference, initialTarget);
+  const [target, setTarget] = useState(targetState.target);
   const [restart, setRestart] = useState(false);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState([]);
@@ -68,7 +69,7 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, prompt, 
         </div>}
         {current && <p role="status" className="text-sm text-muted-foreground">Moving {current}…</p>}
         {results.length === 0 && <>
-          <label className="grid gap-1 text-sm font-medium">Target image<select className="h-9 rounded-md border border-input bg-background px-3" value={target} onChange={(event) => setTarget(event.target.value)} disabled={busy}>{images.map((image) => <option key={image.name} value={image.name}>{image.name} · {image.repository}:{image.tag}</option>)}</select></label>
+          <label className="grid gap-1 text-sm font-medium">Target image<select className="h-9 rounded-md border border-input bg-background px-3" value={target} onChange={(event) => setTarget(event.target.value)} disabled={busy}><option value="">Choose an image</option>{targetState.options.map((image) => <option key={image.name} value={image.name}>{image.name} · {image.repository}:{image.tag}</option>)}</select></label>
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={restart} onCheckedChange={setRestart} disabled={busy} /> Restart now</label>
         </>}
       </DialogBody>

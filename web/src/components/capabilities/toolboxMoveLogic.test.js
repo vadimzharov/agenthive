@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { toolboxMoveSummary } from "./toolboxMoveLogic.js";
+import { toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 test("move summary counts updated, skipped and failed agents", () => {
   assert.equal(toolboxMoveSummary([
@@ -10,4 +10,20 @@ test("move summary counts updated, skipped and failed agents", () => {
 
 test("empty move summary is explicit", () => {
   assert.equal(toolboxMoveSummary([]), "0 moved, 0 skipped, 0 failed");
+});
+
+test("move target defaults to the catalog default and omits the source image", () => {
+  const images = [
+    { name: "Old", repository: "tools", tag: "v1", isDefault: false },
+    { name: "Default", repository: "tools", tag: "v2", isDefault: true },
+  ];
+  assert.deepEqual(toolboxMoveTargetState(images, "tools:v1"), { options: [images[1]], target: "Default" });
+});
+
+test("move target is empty when agents already use the default", () => {
+  const images = [
+    { name: "Default", repository: "tools", tag: "v2", isDefault: true },
+    { name: "Other", repository: "tools", tag: "v3", isDefault: false },
+  ];
+  assert.deepEqual(toolboxMoveTargetState(images, "tools:v2"), { options: [images[1]], target: "" });
 });
