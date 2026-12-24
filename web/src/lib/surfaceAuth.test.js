@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceUrls } from "./surfaceAuth.js";
+import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceUrls, withDefaultSurfaceAuth } from "./surfaceAuth.js";
 import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -110,4 +110,14 @@ test("AgentHive sign-in URLs have no password button or username", async () => {
     { username: null, passwordKey: null, signIn: true },
     { username: null, passwordKey: null, signIn: true },
   ]);
+});
+
+test("new external built-in URLs get the configured protection default", () => {
+  const original = { terminal: { tty: { external: true } }, browser: { web: { external: false } } };
+  const protectedCaps = withDefaultSurfaceAuth(original, "agenthive", true);
+  assert.equal(protectedCaps.terminal.tty.auth, "agenthive");
+  assert.equal(protectedCaps.browser.web.auth, undefined);
+  assert.equal(original.terminal.tty.auth, undefined);
+  const fallback = withDefaultSurfaceAuth({ browser: { web: { external: true } } }, "agenthive", false);
+  assert.equal(fallback.browser.web.auth, "password");
 });

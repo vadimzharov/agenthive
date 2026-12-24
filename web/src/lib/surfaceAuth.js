@@ -20,6 +20,17 @@ export function surfacePasswordKey(surface) {
   return `surfaces.${surface.capability}.${surface.key}`;
 }
 
+export function withDefaultSurfaceAuth(capabilities, authDefault = "password", available = false) {
+  const next = structuredClone(capabilities || {});
+  for (const [capability, key] of [["terminal", "tty"], ["browser", "web"]]) {
+    const part = next[capability]?.[key];
+    if (part?.external === true && !part.auth) {
+      part.auth = available && authDefault === "agenthive" ? "agenthive" : "password";
+    }
+  }
+  return next;
+}
+
 // passwordFor reads one passwordKey out of the password response: a
 // top-level field (serverPassword, browserPassword) or a surfaces path.
 export function passwordFor(passwords, passwordKey) {

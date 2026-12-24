@@ -12,6 +12,7 @@ import { Pill } from "./DialogStepper";
 import { cn } from "../../lib/utils";
 import { CapabilitySecurityNotes } from "./CapabilitySecurityNotes.js";
 import { api } from "../../lib/api";
+import { withDefaultSurfaceAuth } from "../../lib/surfaceAuth.js";
 import { childCounts } from "../../lib/agenthiveAccess.js";
 import { AgentHiveChildrenSettings } from "../capabilities/AgentHiveChildrenSettings.jsx";
 import { missingToolReason } from "./toolboxCompatibility.js";
@@ -68,6 +69,7 @@ export function CapabilitiesStep({
   surfaceAuthDefault = "password",
   surfaceAuthAvailable = false,
   surfaceAuthReason = "",
+  applySurfaceAuthDefault = false,
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   // The row whose settings are open (mockup: Configure / Done).
@@ -82,6 +84,12 @@ export function CapabilitiesStep({
     }).catch(() => { if (live) setActiveChildren(null); });
     return () => { live = false; };
   }, [instanceId, selected["agenthive-access"]?.maxChildren, !!selected["agenthive-access"]]);
+
+  useEffect(() => {
+    if (!applySurfaceAuthDefault) return;
+    const next = withDefaultSurfaceAuth(selected, surfaceAuthDefault, surfaceAuthAvailable);
+    if (JSON.stringify(next) !== JSON.stringify(selected)) onChange?.(next);
+  }, [applySurfaceAuthDefault, onChange, selected, surfaceAuthDefault, surfaceAuthAvailable]);
 
   const addedIds = useMemo(() => new Set(capabilityIdsForDisplay(selected)), [selected]);
   const added = useMemo(() =>

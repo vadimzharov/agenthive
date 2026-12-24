@@ -2156,6 +2156,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     surfaceAuthDefault={surfaceAuthDefault}
                     surfaceAuthAvailable={surfaceAuthAvailable}
                     surfaceAuthReason={surfaceAuthReason}
+                    applySurfaceAuthDefault={!instance && !templateMode}
                   />
                   {Object.hasOwn(capabilities, "k8s-sandbox") && <SandboxPermissionSetPicker value={capabilities["k8s-sandbox"]?.permissionSets || []} onChange={(permissionSets) => setCapabilities((current) => ({ ...current, "k8s-sandbox": { ...(current["k8s-sandbox"] || {}), permissionSets } }))} />}
                   </>
