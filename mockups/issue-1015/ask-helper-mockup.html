@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Ask helper mockup (#1015)</title>
+<style>
+:root{--bg:#0c0c0d;--card:#161618;--line:#28282c;--mut:#a1a1aa;--fg:#f4f4f5;--acc:#fbbf24;--red:#f87171;--grn:#34d399}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 Inter,system-ui,sans-serif}
+.app{display:flex;height:900px;overflow:hidden}nav{width:224px;border-right:1px solid var(--line);background:#111113;padding:18px 8px;flex:none}
+nav b{display:block;padding:0 12px 18px;font-family:monospace;font-size:15px}nav a{display:block;padding:8px 14px;border-radius:7px;color:var(--mut);font-weight:500}nav a.on{background:#2e2410;color:var(--acc)}
+main{flex:1;min-width:0;padding:32px;overflow:hidden}h1{font-size:18px;margin:0}p{margin:0 0 10px}.mut{color:var(--mut)}.sm{font-size:12px}
+.row{display:flex;gap:8px;align-items:center}.sp{flex:1}.btn{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:7px;padding:7px 14px;font:500 14px Inter,system-ui;white-space:nowrap}.btn.p{background:var(--acc);border-color:var(--acc);color:#111}.btn.s{padding:4px 10px;font-size:12px}.btn.h{border-color:#7c5f17;color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:14px 16px}.code{background:#050506;border:1px solid var(--line);border-radius:8px;font:12px/18px monospace;padding:12px;white-space:pre;overflow:hidden;color:#d4d4d8}
+.inp{border:1px solid var(--line);background:var(--bg);border-radius:7px;padding:8px 12px;color:var(--fg)}
+.panel{width:400px;flex:none;border-left:1px solid var(--line);background:#121214;display:flex;flex-direction:column}
+.ph{padding:14px 16px;border-bottom:1px solid var(--line)}.pb{flex:1;padding:16px;overflow:hidden;display:flex;flex-direction:column;gap:14px}.pf{padding:14px 16px;border-top:1px solid var(--line)}
+.q{align-self:flex-end;background:#2e2410;border:1px solid #5c4714;border-radius:10px;padding:8px 12px;max-width:88%}.a .code{margin:8px 0;position:relative;white-space:pre-wrap}.cp{position:absolute;right:6px;top:6px}
+.ctx{border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--mut)}.ctx b{color:var(--fg);font-weight:500}a.l{color:var(--acc);text-decoration:none}
+.sug{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--card)}.ta{height:62px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--bg);color:var(--mut);margin-bottom:8px}
+.dot{width:8px;height:8px;border-radius:9px;background:var(--acc);display:inline-block;margin-right:8px}.err{border:1px solid #7f1d1d;background:#231112;border-radius:8px;padding:10px 12px}
+.grid{display:grid;grid-template-columns:repeat(3,400px);gap:22px;padding:24px}.grid .panel{border:1px solid var(--line);border-radius:10px;height:440px;width:400px}.grid h3{margin:0 0 8px;font-size:13px;color:var(--mut);font-weight:500}
+.steps{display:flex;gap:26px;padding:14px 20px;border-bottom:1px solid var(--line);color:var(--mut)}.steps .on{color:var(--acc);border-bottom:2px solid var(--acc)}
+</style><body><script>
+const foot=(d="Ask about this page…",b="Ask")=>`<div class=pf><div class=ta>${d}</div><div class=row><span class="mut sm">Questions aren’t private: the helper’s owner and admins can read them. Don’t paste secrets.</span><span class=sp></span><button class="btn p s">${b}</button></div></div>`;
+const head=(x="")=>`<div class=ph><div class=row><b>Ask helper</b><span class=sp></span>${x}<button class="btn s">×</button></div></div>`;
+const panel=(b,f=foot(),x)=>`<aside class=panel>${head(x)}<div class=pb>${b}</div>${f}</aside>`;
+const nw=`<button class="btn s">New question</button>`;
+const nav=on=>`<nav><b>⬡ AgentHive</b>${["Agents","Templates","Webhooks","Harness","Images","Credentials","API keys","Repositories","Settings"].map(n=>`<a class="${n==on?"on":""}">${n}</a>`).join("")}</nav>`;
+const ctxI=`<div class=ctx>Sent with your question: <b>Images, recipe editor</b><br>☑ Dockerfile &nbsp; <a class=l>Show what is sent</a></div>`;
+const V={
+images:()=>`<div class=app>${nav("Images")}<main><div class=row><h1>Images</h1><span class=sp></span><button class="btn h">? Ask helper</button></div><p class=mut>Build your own images in the cluster, for example a toolbox with extra tools.</p>
+<div class=row style="margin:18px 0"><b style="font-size:17px">my-toolbox</b><span class=sp></span><button class=btn>Discard</button><button class="btn p">Save and build</button></div>
+<div class=code style="height:560px">1  ARG TOOLBOX_IMAGE
+2  FROM \${TOOLBOX_IMAGE}
+3
+4  # Add your packages here
+5</div></main>${panel(`${ctxI}<div class=q>How do I add aws-cli to this image?</div><div class=a><p>Add this line after <code>FROM</code>:</p><div class=code><button class="btn s cp">Copy</button>RUN apk add --no-cache \\
+    --root /opt/agent-tools-root \\
+    aws-cli</div><p><code>--root</code> matters: a plain <code>apk add</code> installs into the build image, and those files don’t reach the agent.</p><p>Then select <b>Save and build</b>, and <b>Add to toolbox images</b> when the build is done.</p><p class=sm>Docs: <a class=l>The Images page</a></p></div><p class="mut sm">Answered in 7 s by a model. Check it before you use it.</p>`,foot("Ask a follow-up…"),nw)}</div>`,
+dialog:()=>`<div class=app><div style="flex:1;min-width:0;background:var(--card)"><div class=row style="padding:16px 20px"><h1>New instance</h1><span class=inp style="width:240px">api-service</span><span class=sp></span><button class="btn h">? Ask helper</button><button class=btn>×</button></div>
+<div class=steps><span>✓ Agent</span><span>✓ Repositories</span><span class=on>3 Capabilities</span><span>4 Skills</span><span>5 Credentials</span><span>6 Network</span><span>7 Review</span></div>
+<div style="padding:24px"><h1>Capabilities</h1><p class=mut>What gets deployed next to the agent.</p><div class=err style="margin:14px 0">Cloning repositories needs git, which is only in the toolbox: turn the toolbox on, or remove the repositories.</div><div class="card row"><div><b>Terminal</b><div class="mut sm">A terminal for interactive access to the agent</div></div><span class=sp></span><button class="btn s">Configure</button><button class="btn s">Remove</button></div><div class=row style="margin-top:14px"><button class=btn>+ Add capability</button></div></div></div>
+${panel(`<div class=ctx>Sent with your question: <b>New instance, step Capabilities</b><br>Agent type and mode, capabilities, toolbox, number of repositories, the message on screen. <a class=l>Show what is sent</a></div><div class=q>Why can’t I continue?</div><div class=a><p>This agent clones a repository, and that needs <code>git</code>. You removed the Toolbox, which provides it.</p><p>Do one of these:</p><p>1. Select <b>Add capability</b>, then <b>Toolbox</b>.<br>2. Go back to <b>Repositories</b> and remove the repository.</p><p class=sm>Docs: <a class=l>Toolbox</a></p></div><p class="mut sm">Answered in 6 s by a model. Check it before you use it.</p>`,foot("Ask a follow-up…"),nw)}</div>`,
+states:()=>{const c=(t,p)=>`<div><h3>${t}</h3>${p}</div>`,q=`<div class=q>How do I add aws-cli to this image?</div>`,cn=foot("Ask a follow-up…","Cancel");return `<div class=grid>${[
+c("Open, nothing asked yet",panel(`${ctxI}<div class=sug>How do I add a command-line tool?</div><div class=sug>What is a base toolbox?</div><div class=sug>How do agents get this image?</div>`)),
+c("Waiting for other questions",panel(q+`<p><span class=dot></span>2 questions ahead of yours</p><p class="mut sm">The helper answers one question at a time. You can close this panel: the answer will be here when you come back.</p>`,cn)),
+c("Working",panel(q+`<p><span class=dot></span>Working… 8 s</p><p class="mut sm">How fast this is depends on the helper’s model and how busy it is.</p>`,cn)),
+c("Took too long",panel(q+`<div class=err>The helper didn’t answer within 60 seconds. Its model may be busy.</div><div class=row><button class="btn s">Try again</button><a class="l sm">Read the docs for this page</a></div>`)),
+c("Too many questions waiting",panel(`<div class=err>Too many questions are waiting. Your question wasn’t sent. Try again in a minute.</div>`,foot("How do I add aws-cli to this image?"))),
+c("Helper stopped",panel(`<div class=err>The helper isn’t running, so it can’t answer now. Ask an administrator to start it.</div><p><a class="l">Read the docs for this page</a></p>`)),
+].join("")}</div>`},
+settings:()=>`<div class=app style="height:640px">${nav("Settings")}<main><h1>Settings</h1><p class=mut>Ask helper</p><div class=card style="max-width:760px;margin-top:16px"><b>Helper agent</b><p class=mut>Everyone who signs in can ask this agent questions from any page. They don’t get access to the agent itself.</p><div class=row><span class=inp style="flex:1">agenthive-helper &nbsp;<span class="mut sm">pi · running</span></span><button class=btn>Turn off</button></div><p class="mut sm" style="margin-top:10px">Any persistent agent with the AgentHive docs capability can be the helper. How fast it answers depends on its model. Every question uses that model, on the agent’s own credential.</p>
+<div class=err style="margin-top:14px">Can’t use <b>pr-orchestrator</b>: it has AgentHive access, so a question could make it change other agents.</div></div>
+<div class=card style="max-width:760px;margin-top:16px"><b>No helper yet?</b> <span class="mut sm">(shown instead of the box above until one is chosen)</span><p class=mut>Create one from the built-in AgentHive helper template. You choose the agent type and the model.</p><button class="btn p">Create a helper</button></div></main></div>`};
+document.body.innerHTML+=V[new URLSearchParams(location.search).get("s")||"images"]();
+</script>
