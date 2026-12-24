@@ -16,7 +16,9 @@ type moveToolboxImageRequest struct {
 
 type moveToolboxImageResult struct {
 	UpdateAllResult
-	Restarted bool `json:"restarted"`
+	Restarted bool   `json:"restarted"`
+	Owner     string `json:"-"`
+	status    int
 }
 
 type moveToolboxImageResponse struct {
@@ -70,8 +72,9 @@ func (s *Server) handleMoveToolboxImage(w http.ResponseWriter, r *http.Request) 
 			record := AuditRecord{RequestID: requestIDFromContext(ctx), Client: r.RemoteAddr, Action: "move-toolbox-image", Status: http.StatusOK}
 			record.Actor.Subject, record.Actor.Role, record.Actor.Via = identity.Subject, identity.Role, identity.Via
 			record.Target.Kind, record.Target.Name, record.Target.ID = "instance", result.Name, result.ID
+			record.Target.Owner = result.Owner
 			if result.Error != "" {
-				record.Status = http.StatusInternalServerError
+				record.Status = result.status
 				record.Reason = result.Error
 			}
 			if result.Skipped {
@@ -94,10 +97,10 @@ func runMoveToolboxImage(ctx context.Context, ids []string, target instances.Har
 		spec, err := read(ctx, id)
 		if err != nil {
 			response.Errors++
-			response.Results = append(response.Results, moveToolboxImageResult{UpdateAllResult: UpdateAllResult{ID: id, Error: err.Error()}})
+			response.Results = append(response.Results, moveToolboxImageResult{UpdateAllResult: UpdateAllResult{ID: id, Error: err.Error()}, status: toolboxUpdateErrorStatus(err)})
 			continue
 		}
-		result := moveToolboxImageResult{UpdateAllResult: UpdateAllResult{ID: id, Name: spec.Name}}
+		result := moveToolboxImageResult{UpdateAllResult: UpdateAllResult{ID: id, Name: spec.Name}, Owner: spec.Owner}
 		reason := ""
 		switch {
 		case spec.Mode == "task":
@@ -123,6 +126,7 @@ func runMoveToolboxImage(ctx context.Context, ids []string, target instances.Har
 		if err != nil {
 			response.Errors++
 			result.Error = err.Error()
+			result.status = toolboxUpdateErrorStatus(err)
 			response.Results = append(response.Results, result)
 			continue
 		}
@@ -132,6 +136,7 @@ func runMoveToolboxImage(ctx context.Context, ids []string, target instances.Har
 			if _, err := restartAgent(ctx, id); err != nil {
 				response.Errors++
 				result.Error = err.Error()
+				result.status = toolboxRestartErrorStatus(err)
 			} else {
 				result.Restarted = true
 			}
@@ -151,4 +156,33 @@ func effectiveToolboxImage(spec *instances.StoredSpec, defaultRepository, defaul
 		tag = defaultTag
 	}
 	return repository + ":" + tag
+}
+
+func toolboxUpdateErrorStatus(err error) int {
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrSandboxNamespaceTerminating), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrBackupInProgress):
+		return http.StatusConflict
+	default:
+		var presetErr instances.EgressPresetSelectionError
+		if errors.As(err, &presetErr) {
+			return http.StatusUnprocessableEntity
+		}
+		var fieldError *instances.FieldGatedError
+		if errors.As(err, &fieldError) {
+			return http.StatusForbidden
+		}
+		return http.StatusBadRequest
+	}
+}
+
+func toolboxRestartErrorStatus(err error) int {
+	if errors.Is(err, instances.ErrNotFound) {
+		return http.StatusNotFound
+	}
+	if errors.Is(err, instances.ErrProvisioning) || errors.Is(err, instances.ErrRestoreHold) || errors.Is(err, instances.ErrNotDeployed) || errors.Is(err, instances.ErrRestartTaskMode) || errors.Is(err, instances.ErrInstanceStopped) {
+		return http.StatusConflict
+	}
+	return http.StatusInternalServerError
 }

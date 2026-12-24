@@ -18,7 +18,7 @@ func TestRunMoveToolboxImageRereadsAndContinues(t *testing.T) {
 	target := instances.HarnessToolImage{Name: "New", Repository: "tools", Tag: "v2"}
 	readIDs, updateIDs, restarted := []string{}, []string{}, []string{}
 	specs := map[string]*instances.StoredSpec{
-		"first": {ID: "first", Name: "First"}, "bad": {ID: "bad", Name: "Bad"},
+		"first": {ID: "first", Name: "First", Owner: "local:alice"}, "bad": {ID: "bad", Name: "Bad"},
 		"last": {ID: "last", Name: "Last"}, "stopped": {ID: "stopped", Name: "Stopped", Stopped: true},
 		"task":         {ID: "task", Name: "Task", Mode: "task"},
 		"provisioning": {ID: "provisioning", Name: "Provisioning", Provisioning: true},
@@ -61,6 +61,9 @@ func TestRunMoveToolboxImageRereadsAndContinues(t *testing.T) {
 	if !response.Results[3].Updated || response.Results[3].Restarted {
 		t.Fatalf("stopped result = %#v", response.Results[3])
 	}
+	if response.Results[0].Owner != "local:alice" {
+		t.Fatalf("owner in audit result = %q", response.Results[0].Owner)
+	}
 }
 
 func TestRunMoveToolboxImageRestartFailureKeepsUpdated(t *testing.T) {
@@ -73,6 +76,9 @@ func TestRunMoveToolboxImageRestartFailureKeepsUpdated(t *testing.T) {
 		func(context.Context, string) (*instances.Instance, error) { return nil, errors.New("restart failed") })
 	if response.Updated != 1 || response.Errors != 1 || !response.Results[0].Updated || response.Results[0].Restarted || response.Results[0].Error != "restart failed" {
 		t.Fatalf("response = %#v", response)
+	}
+	if toolboxUpdateErrorStatus(errors.New("missing required tool")) != http.StatusBadRequest || toolboxRestartErrorStatus(errors.New("restart failed")) != http.StatusInternalServerError {
+		t.Fatal("move audit status does not match single update/restart behavior")
 	}
 }
 
