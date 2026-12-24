@@ -180,6 +180,12 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		browserAuth:              map[string]browserAuthEntry{},
 	}
 	p.SetInstanceChangeNotifier(s.instanceWaitHub.notify)
+	p.SetBeforeRenderHook(func(ctx context.Context, _ instances.StoredSpec) error {
+		return s.reconcileSurfaceRoutes(ctx)
+	})
+	p.SetAfterRenderHook(func(ctx context.Context, _ instances.StoredSpec) error {
+		return s.reconcileSurfaceRoutes(ctx)
+	})
 	s.routes()
 	s.maintainRestoreUploads()
 	s.definitionsReady.Store(true)

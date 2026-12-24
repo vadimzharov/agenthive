@@ -572,12 +572,18 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			}
 		}
 		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions, p.k8s)
+		if err := p.runBeforeRenderHook(ctx, spec); err != nil {
+			return fmt.Errorf("preparing routes before agent install: %w", err)
+		}
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {
 			// A clone that failed fails the install (it's a pre-install
 			// hook); say which repository, with git's own error (#42).
 			steps.find(stepRelease).Items = p.cloneItems(ctx, spec)
 			stuck := p.cloneHookStatus(ctx, spec)
 			return cloneInstallError(err, steps.find(stepRelease).Items, stuck)
+		}
+		if err := p.runAfterRenderHook(ctx, spec); err != nil {
+			return fmt.Errorf("reconciling routes after agent install: %w", err)
 		}
 		steps.find(stepRelease).Items = clonedItems(spec)
 		return nil
@@ -879,8 +885,14 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			}
 		}
 		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions, p.k8s)
+		if err := p.runBeforeRenderHook(ctx, spec); err != nil {
+			return fmt.Errorf("preparing routes before agent upgrade: %w", err)
+		}
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {
 			return fmt.Errorf("upgrading agenthive-instance release: %w", err)
+		}
+		if err := p.runAfterRenderHook(ctx, spec); err != nil {
+			return fmt.Errorf("reconciling routes after agent upgrade: %w", err)
 		}
 		return nil
 	}); err != nil {

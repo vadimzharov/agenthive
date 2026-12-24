@@ -47,6 +47,7 @@ func (s *Server) RunSurfaceRouteReconciler(ctx context.Context) {
 
 func (s *Server) reconcileSurfaceRoutes(ctx context.Context) error {
 	desired := map[string]desiredSurfaceRoute{}
+	ready := map[string]bool{}
 	var reconcileErrors []error
 	if s.authMode != AuthModeNone && s.publicURL != "" {
 		specs, err := s.provisioner.ListStoredSpecs(ctx)
@@ -86,9 +87,11 @@ func (s *Server) reconcileSurfaceRoutes(ctx context.Context) error {
 	for name, route := range desired {
 		if err := s.ensureSurfaceRoute(ctx, name, route, settings); err != nil {
 			reconcileErrors = append(reconcileErrors, fmt.Errorf("ensuring protected route %q: %w", name, err))
+		} else {
+			ready[name] = true
 		}
 	}
-	if err := s.pruneSurfaceRoutes(ctx, desired, settings.Type); err != nil {
+	if err := s.pruneSurfaceRoutes(ctx, desired, ready, settings.Type); err != nil {
 		reconcileErrors = append(reconcileErrors, err)
 	}
 	return errors.Join(reconcileErrors...)
@@ -323,7 +326,7 @@ func nonEmptyString(value string) *string {
 	return &value
 }
 
-func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desiredSurfaceRoute, routeType instances.RouteType) error {
+func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desiredSurfaceRoute, ready map[string]bool, routeType instances.RouteType) error {
 	kube := s.provisioner.KubernetesClient()
 	var errs []error
 	ingresses, err := kube.NetworkingV1().Ingresses(s.definitionNS).List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
@@ -331,8 +334,18 @@ func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desi
 		errs = append(errs, fmt.Errorf("listing surface Ingresses: %w", err))
 	} else {
 		for _, ing := range ingresses.Items {
-			if _, ok := desired[ing.Name]; ok && routeType == instances.RouteTypeIngress {
-				continue
+			if _, ok := desired[ing.Name]; ok {
+				if routeType == instances.RouteTypeIngress || !ready[ing.Name] {
+					continue
+				}
+			} else if len(ing.Spec.Rules) > 0 && len(ing.OwnerReferences) > 0 {
+				waiting, waitErr := s.surfaceRouteWaitingForAgentRoute(ctx, ing.OwnerReferences[0].Name, ing.Spec.Rules[0].Host, routeType)
+				if waitErr != nil {
+					errs = append(errs, waitErr)
+				}
+				if waiting {
+					continue
+				}
 			}
 			if err := kube.NetworkingV1().Ingresses(s.definitionNS).Delete(ctx, ing.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 				errs = append(errs, fmt.Errorf("deleting surface Ingress %q: %w", ing.Name, err))
@@ -356,12 +369,85 @@ func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desi
 		return errors.Join(append(errs, fmt.Errorf("listing surface HTTPRoutes: %w", err))...)
 	}
 	for _, route := range routes.Items {
-		if _, ok := desired[route.GetName()]; ok && routeType == instances.RouteTypeHTTPRoute {
-			continue
+		if _, ok := desired[route.GetName()]; ok {
+			if routeType == instances.RouteTypeHTTPRoute || !ready[route.GetName()] {
+				continue
+			}
+		} else if hosts, _, _ := unstructured.NestedStringSlice(route.Object, "spec", "hostnames"); len(hosts) > 0 && len(route.GetOwnerReferences()) > 0 {
+			waiting, waitErr := s.surfaceRouteWaitingForAgentRoute(ctx, route.GetOwnerReferences()[0].Name, hosts[0], routeType)
+			if waitErr != nil {
+				errs = append(errs, waitErr)
+			}
+			if waiting {
+				continue
+			}
 		}
 		if err := resource.Delete(ctx, route.GetName(), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 			errs = append(errs, fmt.Errorf("deleting surface HTTPRoute %q: %w", route.GetName(), err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (s *Server) surfaceRouteWaitingForAgentRoute(ctx context.Context, instanceID, host string, routeType instances.RouteType) (bool, error) {
+	specs, err := s.provisioner.ListStoredSpecs(ctx)
+	if err != nil {
+		return false, fmt.Errorf("checking password route replacement for %q: %w", host, err)
+	}
+	var spec *instances.StoredSpec
+	for i := range specs {
+		if specs[i].ID == instanceID {
+			spec = &specs[i]
+			break
+		}
+	}
+	if spec == nil {
+		return false, nil
+	}
+	wanted := false
+	for _, exposed := range instances.ExposedHostNames(*spec) {
+		if strings.EqualFold(exposed, host) {
+			wanted = true
+			break
+		}
+	}
+	if !wanted {
+		return false, nil
+	}
+	for _, protected := range instances.AgentHiveProtectedSurfaces(*spec) {
+		if protected.External && strings.EqualFold(protected.Host, host) {
+			return false, nil
+		}
+	}
+	if routeType == instances.RouteTypeHTTPRoute {
+		dyn, err := s.provisioner.DynamicClient()
+		if err != nil {
+			return false, fmt.Errorf("checking password HTTPRoute for %q: %w", host, err)
+		}
+		list, err := dyn.Resource(httpRouteGVR).Namespace(spec.Namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return false, fmt.Errorf("listing password HTTPRoutes for %q: %w", host, err)
+		}
+		for _, route := range list.Items {
+			hosts, _, _ := unstructured.NestedStringSlice(route.Object, "spec", "hostnames")
+			for _, candidate := range hosts {
+				if strings.EqualFold(candidate, host) {
+					return false, nil
+				}
+			}
+		}
+		return true, nil
+	}
+	ingresses, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(spec.Namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return false, fmt.Errorf("listing password Ingresses for %q: %w", host, err)
+	}
+	for _, ingress := range ingresses.Items {
+		for _, rule := range ingress.Spec.Rules {
+			if strings.EqualFold(rule.Host, host) {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }

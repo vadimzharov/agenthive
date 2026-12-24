@@ -105,12 +105,52 @@ type Provisioner struct {
 	ciliumCRDExists        atomic.Bool
 	ciliumDiscoveryKnown   atomic.Bool
 	instanceListMu         sync.Mutex
+	renderHookMu           sync.RWMutex
+	beforeRender           func(context.Context, StoredSpec) error
+	afterRender            func(context.Context, StoredSpec) error
 	instanceListCache      []*Instance
 	instanceListCacheUntil time.Time
 	instanceListCacheRole  string
 	instanceListGeneration uint64
 	instanceListFlight     singleflight.Group
 	buildCacheResets       sync.Map
+}
+
+// SetBeforeRenderHook installs a control-plane callback before an agent Helm
+// release is installed or upgraded. It is used to prepare cross-namespace
+// routes before the agent's own route settings are re-rendered.
+func (p *Provisioner) SetBeforeRenderHook(fn func(context.Context, StoredSpec) error) {
+	p.renderHookMu.Lock()
+	p.beforeRender = fn
+	p.renderHookMu.Unlock()
+}
+
+func (p *Provisioner) runBeforeRenderHook(ctx context.Context, spec StoredSpec) error {
+	p.renderHookMu.RLock()
+	fn := p.beforeRender
+	p.renderHookMu.RUnlock()
+	if fn != nil {
+		return fn(ctx, spec)
+	}
+	return nil
+}
+
+// SetAfterRenderHook installs a control-plane callback after a successful
+// agent Helm install or upgrade.
+func (p *Provisioner) SetAfterRenderHook(fn func(context.Context, StoredSpec) error) {
+	p.renderHookMu.Lock()
+	p.afterRender = fn
+	p.renderHookMu.Unlock()
+}
+
+func (p *Provisioner) runAfterRenderHook(ctx context.Context, spec StoredSpec) error {
+	p.renderHookMu.RLock()
+	fn := p.afterRender
+	p.renderHookMu.RUnlock()
+	if fn != nil {
+		return fn(ctx, spec)
+	}
+	return nil
 }
 
 // SetInstanceChangeNotifier installs a callback invoked after an instance
