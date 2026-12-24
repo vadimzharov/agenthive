@@ -10537,6 +10537,10 @@ components:
         surfaceAuthAvailable:
           type: boolean
           description: Whether AgentHive sign-in can currently be selected.
+        surfaceAuthReasonCode:
+          type: string
+          description: Stable code for why sign-in is unavailable, when applicable.
+          enum: [auth-mode-none, public-url-missing]
         surfaceAuthReason:
           type: string
           description: Reason sign-in is unavailable, when applicable.
@@ -11466,8 +11470,11 @@ components:
       properties:
         capability: {type: string}
         key: {type: string}
+        code:
+          type: string
+          enum: [auth-mode-none, public-url-missing, host-reserved, host-conflict]
         reason: {type: string}
-      required: [capability, key, reason]
+      required: [capability, key, code, reason]
 
     AgentWebhookRequest:
       type: object
@@ -12914,6 +12921,10 @@ components:
         surfaceAuthAvailable:
           type: boolean
           description: Whether AgentHive sign-in can currently be selected.
+        surfaceAuthReasonCode:
+          type: string
+          enum: [auth-mode-none, public-url-missing]
+          description: Stable code for why sign-in is unavailable, when applicable.
         surfaceAuthReason:
           type: string
           description: Reason sign-in is unavailable, when applicable.

@@ -27,38 +27,48 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 	}
 	instances.DefaultSurfaceAuthModes(&inst.Spec)
 	inst.Capabilities = inst.Spec.Capabilities
+	inst.SurfaceAuthIssues = nil
 	inst.SurfaceAuthAvailable = s.authMode != AuthModeNone && s.publicURL != ""
 	if s.authMode == AuthModeNone {
+		inst.SurfaceAuthReasonCode = "auth-mode-none"
 		inst.SurfaceAuthReason = "AgentHive sign-in requires an authentication mode."
 	} else if s.publicURL == "" {
+		inst.SurfaceAuthReasonCode = "public-url-missing"
 		inst.SurfaceAuthReason = "AgentHive public URL is not configured."
 	} else {
+		inst.SurfaceAuthReasonCode = ""
 		inst.SurfaceAuthReason = ""
 	}
 	for _, part := range instances.AgentHiveProtectedSurfaces(inst.Spec) {
 		if !part.External || part.Host == "" {
 			continue
 		}
-		reason := ""
+		code, reason := "", ""
 		switch {
 		case s.authMode == AuthModeNone:
+			code = "auth-mode-none"
 			reason = "AgentHive sign-in is unavailable because authentication is disabled."
 		case s.publicURL == "":
+			code = "public-url-missing"
 			reason = "AgentHive sign-in is unavailable because the public URL is not configured."
 		case normalizeSurfaceHost(part.Host) == normalizeSurfaceHost(s.publicURLHost):
+			code = "host-reserved"
 			reason = "This host is AgentHive's own URL."
 		case normalizeSurfaceHost(part.Host) == normalizeSurfaceHost(s.webhookPublicHost):
+			code = "host-reserved"
 			reason = "This host is reserved for webhooks."
 		default:
 			target, ok, err := s.surfaceTargetForHost(ctx, part.Host)
 			if err != nil {
+				code = "host-conflict"
 				reason = "AgentHive could not verify this host."
 			} else if !ok || target.Spec.ID != inst.Spec.ID || string(target.Part) != surfacePartName(part) {
+				code = "host-conflict"
 				reason = "This host is used by more than one agent or part."
 			}
 		}
 		if reason != "" {
-			inst.SurfaceAuthIssues = append(inst.SurfaceAuthIssues, instances.SurfaceAuthIssue{Capability: part.Capability, Key: part.Key, Reason: reason})
+			inst.SurfaceAuthIssues = append(inst.SurfaceAuthIssues, instances.SurfaceAuthIssue{Capability: part.Capability, Key: part.Key, Code: code, Reason: reason})
 		}
 	}
 }

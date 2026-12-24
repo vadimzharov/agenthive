@@ -231,14 +231,15 @@ func TestHandleGetWaitEnrichesLatestSurfaceAuth(t *testing.T) {
 	}
 	w := <-done
 	var got struct {
-		SurfaceAuthAvailable bool                         `json:"surfaceAuthAvailable"`
-		SurfaceAuthIssues    []instances.SurfaceAuthIssue `json:"surfaceAuthIssues"`
-		Capabilities         map[string]json.RawMessage   `json:"capabilities"`
+		SurfaceAuthAvailable  bool                         `json:"surfaceAuthAvailable"`
+		SurfaceAuthReasonCode string                       `json:"surfaceAuthReasonCode"`
+		SurfaceAuthIssues     []instances.SurfaceAuthIssue `json:"surfaceAuthIssues"`
+		Capabilities          map[string]json.RawMessage   `json:"capabilities"`
 	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 		t.Fatalf("instance GET = %d %s", w.Code, w.Body.String())
 	}
-	if got.SurfaceAuthAvailable || len(got.SurfaceAuthIssues) == 0 || !strings.Contains(string(got.Capabilities["terminal"]), `"auth":"agenthive"`) {
+	if got.SurfaceAuthAvailable || got.SurfaceAuthReasonCode != "public-url-missing" || len(got.SurfaceAuthIssues) == 0 || got.SurfaceAuthIssues[0].Code != "public-url-missing" || !strings.Contains(string(got.Capabilities["terminal"]), `"auth":"agenthive"`) {
 		t.Fatalf("wait response lost surface auth enrichment: %+v", got)
 	}
 }

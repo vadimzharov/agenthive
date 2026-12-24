@@ -503,7 +503,9 @@ For built-in Terminal and Browser URLs, `spec.capabilities` and the top-level
 `capabilities` map return an explicit `auth` mode, including `password` when
 the stored setting was omitted. The instance response also includes
 `surfaceAuthAvailable` and `surfaceAuthReason`; `surfaceAuthIssues` identifies
-each protected URL that cannot currently be served.
+each protected URL that cannot currently be served. `surfaceAuthReasonCode`
+and each issue's `code` provide stable values for handling these cases:
+`auth-mode-none`, `public-url-missing`, `host-reserved`, and `host-conflict`.
 
 ## Stop and start a persistent agent
 
