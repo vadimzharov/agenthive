@@ -240,7 +240,7 @@ function SectionTitle({ children, right }) {
 }
 
 // Full status view: the agent page's Status tab.
-export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart, onResetBuildCache, showBackupProgress }) {
+export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart, onResetBuildCache, showBackupProgress, children }) {
   const [protectionBusy, setProtectionBusy] = useState(false);
   const [protectionError, setProtectionError] = useState("");
   const conditions = instance.conditions || [];
@@ -263,6 +263,7 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-4xl mx-auto px-8 py-6 space-y-6">
+        {children}
         {showBackupProgress && <BackupProgressCard instance={instance} />}
         {!instanceConditions(instance).restoreOnHold && <section className="rounded-lg border border-border p-4">
           <label className="flex items-start justify-between gap-4">

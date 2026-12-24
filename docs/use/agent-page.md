@@ -233,7 +233,11 @@ The browser also has its own public URL if you gave it one, with its own
 
 ## Status
 
-**Status** shows what's going on with the agent, refreshed every few
+At the top, **Status** shows the agent's Kubernetes namespace and its tags. An
+agent with **AgentHive access** has its [key and child agents](#agenthive-access)
+here, and an agent with the Kubernetes sandbox its **Sandbox permissions**.
+
+Below that, it shows what's going on with the agent, refreshed every few
 seconds:
 
 - for a Degraded agent, a banner with the reason, a hint when it's a known
@@ -344,7 +348,7 @@ The **More actions** menu shows only what applies to this agent:
 filter the Agents page by it; change them with **Edit**. See
 [Tags](../reference/agent-options.md#tags).
 
-![The Tags line under the agent page header, with the chips experimental and team:payments](../images/agent-page-tags.png)
+![Tags on the agent page, with the chips experimental and team:payments](../images/agent-page-tags.png)
 
 **Other labels** you may see:
 
