@@ -2268,7 +2268,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                                 ? <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Deleted. Remove it to save.</p>
                                 : row.state === "notShared"
                                   ? <p className="mt-0.5 text-[11.5px] text-muted-foreground">No longer shared with you. It stays attached; remove it to detach.</p>
-                                : <div className="mt-0.5 flex flex-wrap gap-1">{row.envKeys.map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}</div>
+                                : <div className="mt-0.5 flex flex-wrap gap-1">{(row.envKeys || []).map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}</div>
                               }
                             </div>
                             <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => {

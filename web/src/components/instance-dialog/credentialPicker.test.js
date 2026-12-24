@@ -7,6 +7,8 @@ test("attached credentials absent from attachable list remain selectable once", 
   const refs = [
     { id: "own", name: "Own", kind: "ssh", state: "available" },
     { id: "alice-key", name: "Alice key", kind: "ssh", state: "notShared" },
+    { id: "alice-env", name: "Alice env", kind: "env", state: "available", envKeys: ["TOKEN"] },
+    { id: "unknown-env", name: "Unknown env", kind: "env", state: "notShared" },
     { id: "deleted", name: "deleted", kind: "ssh", state: "deleted" },
   ];
   assert.deepEqual(mergeAttachedCredentials(available, refs), [
@@ -14,6 +16,14 @@ test("attached credentials absent from attachable list remain selectable once", 
     {
       id: "alice-key", name: "Alice key", kind: "ssh", owner: null, shared: false,
       envKeys: [], reservedKeys: [], registryServer: "", fileName: "", envVar: "", description: "",
+    },
+    {
+      id: "alice-env", name: "Alice env", kind: "env", owner: null, shared: false,
+      envKeys: ["TOKEN"], reservedKeys: [], registryServer: "", fileName: "", envVar: "", description: "",
+    },
+    {
+      id: "unknown-env", name: "Unknown env", kind: "env", owner: null, shared: false,
+      envKeys: null, reservedKeys: [], registryServer: "", fileName: "", envVar: "", description: "",
     },
   ]);
 });

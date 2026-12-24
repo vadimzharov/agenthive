@@ -58,7 +58,11 @@ func credentialRefsForSpec(spec instances.StoredSpec, byID map[string]credential
 		if name == "" {
 			name = id
 		}
-		refs = append(refs, instances.CredentialReference{ID: id, Name: name, Kind: kind, State: state})
+		ref := instances.CredentialReference{ID: id, Name: name, Kind: kind, State: state}
+		if kind == "env" && found && state == "available" {
+			ref.EnvKeys = append([]string(nil), meta.EnvKeys...)
+		}
+		refs = append(refs, ref)
 	}
 	if spec.SSHCredentialID != "" {
 		add(spec.SSHCredentialID, spec.SSHCredentialName, "ssh")

@@ -6,6 +6,8 @@ export function requiredEnvCredentialKeys(capabilities = {}, catalog = {}) {
 }
 
 export function missingEnvCredentialKeys(required = [], selectedIds = [], credentials = []) {
-  const keys = new Set(credentials.filter((credential) => selectedIds.includes(credential.id) && credential.kind === "env").flatMap((credential) => credential.envKeys || []));
+  const selectedEnvCredentials = credentials.filter((credential) => selectedIds.includes(credential.id) && credential.kind === "env");
+  if (selectedEnvCredentials.some((credential) => credential.envKeys === null)) return [];
+  const keys = new Set(selectedEnvCredentials.flatMap((credential) => credential.envKeys || []));
   return required.filter(({ key }) => !keys.has(key));
 }

@@ -54,9 +54,16 @@ test("shared credential shows owner", () => {
   ]);
 });
 
-test("unshared credential keeps its stored name and hides env keys", () => {
+test("unshared credential keeps its stored name and leaves env keys unknown", () => {
   const rows = envRows(["secret-id"], ["Stored name"], [], [
     { id: "secret-id", name: "Stored name", kind: "env", state: "notShared" },
   ]);
-  assert.deepStrictEqual(rows, [{ id: "secret-id", name: "Stored name", state: "notShared", missing: false, envKeys: [], shared: false, owner: null }]);
+  assert.deepStrictEqual(rows, [{ id: "secret-id", name: "Stored name", state: "notShared", missing: false, envKeys: null, shared: false, owner: null }]);
+});
+
+test("available credential ref supplies env keys when credential is not attachable", () => {
+  const rows = envRows(["secret-id"], ["Stored name"], [], [
+    { id: "secret-id", name: "Stored name", kind: "env", state: "available", envKeys: ["TOKEN"] },
+  ]);
+  assert.deepStrictEqual(rows, [{ id: "secret-id", name: "Stored name", state: "available", missing: false, envKeys: ["TOKEN"], shared: false, owner: null }]);
 });
