@@ -3709,7 +3709,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		if inst.RestartState.currentAgentImage != "" {
 			fromRepo, fromTag, fromDigest = splitDigestImageReference(inst.RestartState.currentAgentImage)
 		}
-		if imageErr == nil && fromRepo != "" && fromTag != "" {
+		if imageErr == nil && fromRepo != "" && (fromTag != "" || fromDigest != "") {
 			toImage := toRepo + ":" + toTag
 			if toDigest != "" {
 				toImage = toRepo + "@" + toDigest

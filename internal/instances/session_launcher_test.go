@@ -5,7 +5,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
@@ -100,9 +102,8 @@ func TestSessionLauncherOpencodeCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Fake opencode that reports a version and records its arguments.
-	logFile := filepath.Join(root, "opencode.log")
 	opencode := filepath.Join(bin, "opencode")
-	if err := os.WriteFile(opencode, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' \"$OPENCODE_VERSION\"; exit 0; fi\necho \"$@\" >> "+logFile+"\nsleep 30\n"), 0700); err != nil {
+	if err := os.WriteFile(opencode, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' \"$OPENCODE_VERSION\"; exit 0; fi\nprintf '%s\\n' \"$*\" > \"$OPENCODE_LOG\"\nsleep 30\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	// Fake httpd so `opencode attach http://127.0.0.1:4096` doesn't fail
@@ -118,9 +119,12 @@ func TestSessionLauncherOpencodeCase(t *testing.T) {
 	})
 	for i, tc := range []struct{ version, want string }{
 		{"1.19.6", "attach http://127.0.0.1:4096"},
-		{"2.6.7", "--server http://127.0.0.1:4096"},
+		{"v1.19.6", "attach http://127.0.0.1:4096"},
+		{"2.1.0", "--server http://127.0.0.1:4096"},
+		{"2.11.3", "--server http://127.0.0.1:4096"},
 		{"unreadable", "--server http://127.0.0.1:4096"},
 	} {
+		logFile := filepath.Join(root, "opencode-"+strconv.Itoa(i)+".log")
 		cmd := exec.Command(script, "-q", "-e", "-c", "/bin/sh "+launcher+" tab-"+strconv.Itoa(i), "/dev/null")
 		cmd.Env = []string{
 			"PATH=" + bin + ":" + filepath.Dir(tmux) + ":/usr/bin:/bin",
@@ -128,18 +132,24 @@ func TestSessionLauncherOpencodeCase(t *testing.T) {
 			"AGENTHIVE_ENTRYPOINT_DIR=" + writeEntrypointDir(t, AgentOpenCode),
 			"AGENT_WORKDIR=" + root, "HOME=" + root,
 			"AGENTHIVE_SESSION_DETACH=1", "OPENCODE_VERSION=" + tc.version,
+			"OPENCODE_LOG=" + logFile,
 		}
 		if err := cmd.Run(); err != nil {
 			t.Fatalf("opencode detach create (%s) failed: %v", tc.version, err)
 		}
-	}
-	data, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatalf("reading opencode log: %v", err)
-	}
-	for _, want := range []string{"attach http://127.0.0.1:4096", "--server http://127.0.0.1:4096"} {
-		if !stringsContains(string(data), want) {
-			t.Fatalf("opencode command %q missing from log: %s", want, string(data))
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			data, readErr := os.ReadFile(logFile)
+			if readErr == nil {
+				if got := strings.TrimSpace(string(data)); got != tc.want {
+					t.Fatalf("version %q command = %q, want %q", tc.version, got, tc.want)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("version %q command log not written: %v", tc.version, readErr)
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 	}
 }

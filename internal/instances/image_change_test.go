@@ -53,6 +53,14 @@ func TestAgentImageChangeUsesCallerImageWithoutGuessing(t *testing.T) {
 	if got.AgentImageChange == nil || got.AgentImageChange.Warning == nil || got.AgentImageChange.Warning.Code != "opencode-version-unknown" {
 		t.Fatalf("latest caller image change = %#v, want unknown-version warning", got.AgentImageChange)
 	}
+	digest := latest
+	digest.ID, digest.Name, digest.Namespace = "digest", "digest", "hive-digest"
+	digest.ImageRepository, digest.ImageTag, digest.WorkloadName = "", "", "opencode-01"
+	pDigest := &Provisioner{k8s: fake.NewSimpleClientset(&appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "opencode-01", Namespace: "hive-digest"}, Spec: appsv1.StatefulSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "ghcr.io/anomalyco/opencode@sha256:abc"}}}}}})}
+	got = pDigest.toInstanceWithLibraryAndFingerprint(context.Background(), digest, nil, inputs, nil, "chart")
+	if got.AgentImageChange == nil || got.AgentImageChange.Warning == nil || got.AgentImageChange.Warning.Code != "opencode-version-unknown" {
+		t.Fatalf("digest caller image change = %#v, want unknown-version warning", got.AgentImageChange)
+	}
 	unknown := StoredSpec{ID: "unknown", Name: "unknown", Namespace: "hive-unknown", AgentType: AgentOpenCode, Mode: "persistent"}
 	got = p.toInstanceWithLibraryAndFingerprint(context.Background(), unknown, nil, inputs, nil, "chart")
 	if got.AgentImageChange != nil {
