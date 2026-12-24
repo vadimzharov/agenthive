@@ -781,3 +781,19 @@ func TestWaitPersistentWithoutTaskAndRunningUsage(t *testing.T) {
 		t.Fatalf("--task exit = %d", code)
 	}
 }
+
+func TestWaitRunningRetriesGatewayErrorsAndOmitsEmptyMessage(t *testing.T) {
+	var calls atomic.Int32
+	codes := []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if n := int(calls.Add(1)); n <= len(codes) {
+			w.WriteHeader(codes[n-1])
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"phase": "Running"})
+	})
+	result := waitOneMode(c, "agent", "", 290, true, 0)
+	if result.Phase != "Running" || result.Status != "" {
+		t.Fatalf("result = %#v", result)
+	}
+}

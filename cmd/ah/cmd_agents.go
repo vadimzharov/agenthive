@@ -460,7 +460,7 @@ func waitOneMode(c *apiClient, id, taskID string, poll int, running bool, interv
 			poll = proxyPoll
 			continue
 		}
-		if running && (status == http.StatusBadGateway || status == http.StatusGatewayTimeout) {
+		if running && (status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout) {
 			time.Sleep(interval)
 			continue
 		}
@@ -480,7 +480,8 @@ func waitOneMode(c *apiClient, id, taskID string, poll int, running bool, interv
 		}
 		if running {
 			if phase == "Running" {
-				return waitResult{ID: label, Phase: phase, Handoff: "-", Status: strings.TrimSpace(fmt.Sprintf("%v", first(m, "message"))), Took: time.Since(start), body: b}
+				message, _ := first(m, "message").(string)
+				return waitResult{ID: label, Phase: phase, Handoff: "-", Status: strings.TrimSpace(message), Took: time.Since(start), body: b}
 			}
 			if isStartFailure(phase) {
 				reason := ""
