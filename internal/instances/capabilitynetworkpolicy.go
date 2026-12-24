@@ -104,7 +104,7 @@ func (p *Provisioner) ensureCapabilityFleetPeersPolicy(ctx context.Context, capN
 		peers = setting.IngressFrom
 	}
 	if len(peers) == 0 {
-		return nil
+		return p.deleteAgentHivePolicy(ctx, capNS, "allow-"+cap.Spec.ShortName+"-from-fleet-peers")
 	}
 
 	ingressRules := make([]networkingv1.NetworkPolicyIngressRule, 0, len(peers))

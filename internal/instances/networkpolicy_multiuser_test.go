@@ -255,6 +255,26 @@ func TestCapabilityFleetPeerPolicyTracksLivePeersAndDeletesWhenEmpty(t *testing.
 	}
 }
 
+func TestEnsureCapabilityFleetPeersPolicyDeletesWhenEmpty(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "", false)
+	ctx := context.Background()
+	cap := sandboxCapability()
+	capNS := "hive-x-sandbox"
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{
+		Name: "allow-sandbox-from-fleet-peers", Namespace: capNS,
+		Labels: map[string]string{managedByLabel: managedByValue},
+	}}
+	if _, err := client.NetworkingV1().NetworkPolicies(capNS).Create(ctx, policy, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ensureCapabilityFleetPeersPolicy(ctx, capNS, cap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.NetworkingV1().NetworkPolicies(capNS).Get(ctx, policy.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("empty peer policy still exists: %v", err)
+	}
+}
+
 func TestNetworkPolicyOpen(t *testing.T) {
 	p, client := newTestProvisionerNP(t, "none", "open", "", false)
 	ctx := context.Background()
