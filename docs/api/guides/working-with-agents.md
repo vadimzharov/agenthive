@@ -468,6 +468,13 @@ the agent. Use the returned content to show or inspect a diff, then call
 
 ### External URLs of extension capabilities
 
+Terminal and Browser built-in URLs also accept `auth: "agenthive"` or
+`auth: "password"` in their surface settings. Omission means `password`.
+AgentHive sign-in is rejected for other capabilities, auth mode `none`, or
+when the public URL is unavailable. The instance capability map reports each
+URL's selected mode. Password responses omit passwords for AgentHive sign-in
+URLs. Scripts must use Password mode.
+
 Extension capabilities with a web interface, such as `code-server` and
 `web-share`, are configured through their surface setting in the
 capabilities map. `{"external": true}` with no `host` gets the default

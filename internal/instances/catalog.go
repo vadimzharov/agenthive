@@ -109,6 +109,7 @@ type SettingSchema struct {
 	HostSuffix      string          `json:"hostSuffix,omitempty"`
 	DefaultExternal bool            `json:"defaultExternal,omitempty"`
 	HostAdminOnly   bool            `json:"hostAdminOnly,omitempty"`
+	AuthModes       []string        `json:"authModes,omitempty"`
 	UI              *UIComponent    `json:"ui,omitempty"`
 }
 
@@ -269,7 +270,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}, BuiltInFor: []string{"claude", "codex"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{"web"}}
 		info.Settings = []SettingSchema{
-			{Key: "tty", Type: "surface", Label: "Terminal UI", HostSuffix: "tty"},
+			{Key: "tty", Type: "surface", Label: "Terminal UI", HostSuffix: "tty", AuthModes: []string{"password", "agenthive"}},
 		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultTerminalLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
@@ -282,7 +283,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Adds = &CapabilityAdds{Sidecars: []string{"browser"}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{"web"}}
 		info.Skill = &SkillInfo{Name: "browser"}
 		info.Settings = []SettingSchema{
-			{Key: "web", Type: "surface", Label: "Web UI", Password: true, HostSuffix: "browser"},
+			{Key: "web", Type: "surface", Label: "Web UI", Password: true, HostSuffix: "browser", AuthModes: []string{"password", "agenthive"}},
 		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultBrowserRepository + `","tag":"` + defaultBrowserTag + `"}`)},
