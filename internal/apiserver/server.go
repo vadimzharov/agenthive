@@ -63,6 +63,7 @@ type Server struct {
 	mux                      *http.ServeMux
 	webhookMux               *http.ServeMux
 	webhookPublicHost        string
+	publicURLHost            string
 	// capabilityClient is the controller-runtime client used to list
 	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
 	capabilityClient    capabilityClient
