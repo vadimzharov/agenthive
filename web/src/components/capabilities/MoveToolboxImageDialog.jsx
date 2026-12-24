@@ -3,6 +3,7 @@ import { api } from "../../lib/api";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
+import { toolboxMoveSummary } from "./toolboxMoveLogic.js";
 
 export function MoveToolboxImageDialog({ agents, images, initialTarget, prompt, onClose, onMoved }) {
   const [selected, setSelected] = useState(() => new Set(agents.filter((agent) => agent.spec.mode !== "task" && !agent.spec.provisioning && !agent.spec.deleting).map((agent) => agent.spec.id)));
@@ -46,6 +47,7 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, prompt, 
     <DialogContent size="lg">
       <DialogHeader title="Move agents to another toolbox image" description={prompt || "Moving an agent also applies waiting chart and Harness settings changes. Restarting ends its live terminal session."} />
       <DialogBody className="space-y-4">
+        {results.length > 0 && <p className="text-sm font-semibold">{toolboxMoveSummary(results)}</p>}
         {results.length === 0 ? <div className="max-h-64 space-y-2 overflow-auto">
           {agents.map((agent) => {
             const id = agent.spec.id;

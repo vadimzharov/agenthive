@@ -133,7 +133,6 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     </Card>}
     {editing && <ImageDialog image={editing.image} onClose={() => setEditing(null)} onSave={saveImage} onNavigate={onNavigate} />}
     {moving && <MoveToolboxImageDialog agents={moving.agents} images={images} initialTarget={moving.target} prompt={moving.prompt} onClose={() => setMoving(null)} onMoved={() => {
-      setMoving(null);
       api.listInstances().then(setCurrentInstances).catch(() => {});
     }} />}
     <ConfirmDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)} title="Delete toolbox image" description="Agents using this image keep their current image. New agents will use the remaining default image." confirmLabel="Delete image" onConfirm={confirmDelete} />
