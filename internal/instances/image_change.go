@@ -26,12 +26,15 @@ var opencodeVersionPattern = regexp.MustCompile(`(?:^|[^0-9])v?([0-9]+)\.([0-9]+
 // agents whose next render changes the image. Unknown tags and digests get a
 // softer warning because their major version cannot be established.
 func ComputeAgentImageChange(agentType AgentType, mode, from, to string) *AgentImageChange {
-	if agentType != AgentOpenCode || firstNonEmpty(mode, "persistent") != "persistent" || from == "" || to == "" || from == to {
+	if agentType != AgentOpenCode || firstNonEmpty(mode, "persistent") != "persistent" || from == "" || to == "" {
 		return nil
+	}
+	change := &AgentImageChange{From: from, To: to}
+	if from == to {
+		return change
 	}
 	fromVersion, fromOK := imageVersion(from)
 	toVersion, toOK := imageVersion(to)
-	change := &AgentImageChange{From: from, To: to}
 	warning := &AgentImageChangeWarning{}
 	if !fromOK || !toOK {
 		warning.Code = "opencode-version-unknown"
@@ -40,7 +43,7 @@ func ComputeAgentImageChange(agentType AgentType, mode, from, to string) *AgentI
 		warning.FromVersion = fromVersion.text
 		warning.ToVersion = toVersion.text
 	} else {
-		return nil
+		return change
 	}
 	change.Warning = warning
 	return change

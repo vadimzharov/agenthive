@@ -3716,7 +3716,11 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 			if toDigest != "" {
 				toImage = toRepo + "@" + toDigest
 			}
-			inst.AgentImageChange = ComputeAgentImageChange(spec.AgentType, spec.Mode, fromRepo+":"+fromTag, toImage)
+			fromImage := toImage
+			if fromRepo != "" {
+				fromImage = fromRepo + ":" + fromTag
+			}
+			inst.AgentImageChange = ComputeAgentImageChange(spec.AgentType, spec.Mode, fromImage, toImage)
 		}
 	}
 	if spec.Mode != "task" && p.k8s != nil && !spec.restoreHeld() {

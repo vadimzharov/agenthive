@@ -17,8 +17,8 @@ func TestComputeAgentImageChange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ComputeAgentImageChange(AgentOpenCode, "persistent", tc.from, tc.to)
 			if tc.want == "" {
-				if got != nil {
-					t.Fatalf("change = %#v, want nil", got)
+				if got != nil && got.Warning != nil {
+					t.Fatalf("change = %#v, want no warning", got)
 				}
 				return
 			}
