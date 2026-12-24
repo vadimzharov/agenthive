@@ -112,3 +112,19 @@ test("workspaceVolume: absent field stays absent in template", () => {
   const payload = buildTemplatePayload({ name: "T", instance: {} });
   assert.equal(Object.hasOwn(payload.instance, "workspaceVolume"), false);
 });
+
+test("template payload keeps Terminal and Browser protection modes", () => {
+  const payload = buildTemplatePayload({
+    name: "Protected URLs",
+    instance: {
+      capabilities: {
+        terminal: { tty: { external: true, host: "tty.example", auth: "agenthive" } },
+        browser: { web: { external: true, host: "browser.example", auth: "password" } },
+      },
+    },
+  });
+  assert.deepEqual(payload.instance.capabilities, {
+    terminal: { tty: { external: true, auth: "agenthive" } },
+    browser: { web: { external: true, auth: "password" } },
+  });
+});
