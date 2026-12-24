@@ -10,8 +10,8 @@ spec:
     # Pinned per release (RELEASING.md); admins can pin another version.
     npm:
       package: "@openai/codex"
-      version: "0.179.0"
-      integrity: "sha512-lLH1ba5CW1xIqlyMLUttVB/zL+TZ+z+2BpBIJ0aczOooIhiNA+XgDpPiG9PMh4XwKAxFBwl5bPeyoiICYVRtgA=="
+      version: "0.180.0"
+      integrity: "sha512-zzTQhaseqFwVMeOSQmZEsNfdB/WfNwntpu2AQ9LBpolgdCPJswsdPSbjqT4e4jzrUjM/bcNyCtzoVEfk3UUNXA=="
       bin: codex
     baseImage: node:22-alpine
   user: {name: codex, home: /home/codex}
