@@ -54,7 +54,9 @@ With restricted modes, configure the ingress peers where your ingress
 controller or Gateway connects from, or agents' public hostnames may stop
 answering. Enter peers as a YAML or JSON list of Kubernetes
 `NetworkPolicyPeer` objects. With no peers, the UI warns that public
-hostnames will stop answering.
+hostnames will stop answering. Saving the list updates existing agent,
+sandbox, and capability namespaces immediately. Existing namespaces are
+also reconciled on AgentHive startup after an upgrade.
 
 **With `auth.mode: none`, restrictions are ignored.** The saved mode and
 peers remain visible, but the effective mode is open. Use `local`, `oidc` or
