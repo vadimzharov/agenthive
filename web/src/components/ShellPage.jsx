@@ -26,7 +26,7 @@ export function ShellPage({ instance, onUploadFiles, pendingInsert = "", onInser
     <div className="flex h-full flex-col">
 
       {isRunning && (
-        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-1.5 text-xs text-muted-foreground">
+        <div className="shell-controls-row flex shrink-0 items-center justify-between border-b border-border px-4 py-1.5 text-xs text-muted-foreground">
           <span className="text-muted-foreground">Bash</span>
           <div className="flex items-center gap-3">
             <span>{status === "open" ? "Connected" : status === "connecting" ? "Connecting…" : "Disconnected"}</span>

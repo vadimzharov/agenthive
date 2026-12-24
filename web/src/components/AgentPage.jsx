@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play, Pencil, RotateCw } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play, Pencil, RotateCw, Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge, HeaderPill } from "./ui/badge";
 import { ConnectionsButton } from "./ConnectionsPanel";
@@ -41,6 +41,7 @@ import { AgentNetworkTab } from "./agent/AgentNetworkTab";
 import { InstanceMenu } from "./InstanceMenu.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
+import { focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -49,6 +50,10 @@ import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 // which page's content renders below the shared header.
 export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, onNavigate, instances = [] }) {
   const [outputControls, setOutputControls] = useState(null);
+  const [focusPreference, setFocusPreference] = useState(readFocusMode);
+  const [focusPillFaded, setFocusPillFaded] = useState(false);
+  const [focusPointerNear, setFocusPointerNear] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || false);
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
   // backend proxy; see browser.go). Same on-click-only fetch contract as
@@ -190,6 +195,34 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     if (t?.pod || effectiveTab === "terminal") effectiveTab = "status";
   }
   const activeTab = effectiveTab;
+  const focusAvailable = ["terminal", "shell", "browser"].includes(activeTab);
+  const focusModeActive = focusPreference && focusAvailable;
+  const focusWarningText = [
+    showOwnerBanner ? (effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`) : "",
+    instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged" ? "BuildKit runs privileged" : "",
+    instance.activeTask?.status === "Running" ? `Task running: ${instance.activeTask.preview || "untitled"}` : "",
+    instance.phase === "Degraded" ? instance.message || "Agent is degraded" : "",
+  ].filter(Boolean).join(" · ");
+  useEffect(() => {
+    writeFocusMode(focusPreference);
+  }, [focusPreference]);
+  useEffect(() => {
+    const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!query) return;
+    const update = () => setReducedMotion(query.matches);
+    update();
+    query.addEventListener?.("change", update);
+    return () => query.removeEventListener?.("change", update);
+  }, []);
+  useEffect(() => {
+    setFocusPillFaded(false);
+    if (!focusModeActive) return;
+    const startedAt = Date.now();
+    const timer = window.setTimeout(() => setFocusPillFaded(shouldFadeFocusPill(Date.now() - startedAt, reducedMotion)), FOCUS_PILL_FADE_DELAY_MS);
+    const pointer = (event) => setFocusPointerNear(event.clientX >= window.innerWidth - 180 && event.clientY <= 100);
+    window.addEventListener("pointermove", pointer);
+    return () => { window.clearTimeout(timer); window.removeEventListener("pointermove", pointer); };
+  }, [focusModeActive, reducedMotion]);
   const podSecurityLevel = instance.podSecurityLevel || "restricted";
   const podSecurityReasons = instance.podSecurityReasons || [];
   const securityTone = podSecurityLevel === "privileged"
@@ -304,7 +337,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   }
 
   return (
-    <div className="agent-page flex h-screen flex-col">
+    <div className={cn("agent-page flex h-screen flex-col", focusModeActive && "agent-focus-mode")}>
       {/* Three columns (issue #196): the tabs sit in the auto-width middle
           column, centered, and the two equal minmax(0,1fr) side columns
           absorb whatever the left block (phase badge) and right block
@@ -426,6 +459,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {!restoreOnHold && instance.skillsOutdated && instance.skillsOutdated.length > 0 && (
               <SkillsOutdatedBadge outdated={instance.skillsOutdated} onSkillsOutdated={() => setUpdateOpen(true)} />
             )}
+            {focusAvailable && <Button variant="ghost" size="sm" aria-label="Enter focus mode" title="Enter focus mode" onClick={() => setFocusPreference(true)}><Maximize2 className="h-3.5 w-3.5" /><span className="sr-only">Focus</span></Button>}
             {headerRight}
             <InstanceMenu
               instance={instance}
@@ -514,6 +548,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
       </div>
 
+      {focusModeActive && <div className="agent-focus-pill" style={{ opacity: focusPillOpacity(focusPillFaded, focusPointerNear, false), transitionDuration: reducedMotion ? "0ms" : "300ms" }}>
+        <span className="max-w-40 truncate text-xs font-medium">{name}</span>
+        {focusWarningText && <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" title={focusWarningText} aria-label={`Warning: ${focusWarningText}`} />}
+        <button type="button" aria-label="Exit focus mode" onClick={() => setFocusPreference(false)} onFocus={() => setFocusPointerNear(true)} onBlur={() => setFocusPointerNear(false)} className="rounded px-2 py-1 text-xs font-semibold hover:bg-muted">Exit <Minimize2 className="ml-1 inline h-3 w-3" /></button>
+      </div>}
       <InstanceDialog
         open={editOpen}
         onOpenChange={setEditOpen}

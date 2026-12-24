@@ -205,7 +205,7 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
 
   return (
     <div className="relative flex h-full flex-col">
-      <div className="shrink-0 border-b border-border px-4 py-1.5">
+      <div className="terminal-session-row shrink-0 border-b border-border px-4 py-1.5">
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Terminal sessions">
           {sessions.map((session) => <div key={session} className={`flex items-center rounded border ${activeSession === session ? "border-primary bg-muted" : "border-border"}`}>

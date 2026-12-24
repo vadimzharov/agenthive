@@ -295,3 +295,47 @@ body {
     border-width: 0;
   }
 }
+
+/* Focus mode keeps the agent page and terminal components mounted while
+   giving the active workspace the full viewport. */
+.app-shell:has(.agent-focus-mode) > .sidebar-desktop,
+.app-shell:has(.agent-focus-mode) > .mobile-header,
+.app-shell:has(.agent-focus-mode) > .sidebar-drawer {
+  display: none;
+}
+
+.agent-focus-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: hsl(var(--background));
+}
+
+.agent-focus-mode .agent-header,
+.agent-focus-mode .terminal-session-row,
+.agent-focus-mode .shell-controls-row {
+  display: none;
+}
+
+.agent-focus-pill {
+  position: fixed;
+  z-index: 60;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  background: hsl(var(--card) / 0.96);
+  padding: 0.25rem 0.35rem 0.25rem 0.75rem;
+  color: hsl(var(--foreground));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-focus-pill { transition: none !important; }
+}
