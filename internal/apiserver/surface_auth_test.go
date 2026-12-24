@@ -119,7 +119,7 @@ func TestMonitorSurfaceConnectionClosesAfterRevokedAccess(t *testing.T) {
 	upgraded <- server
 	done := make(chan struct{})
 	go func() {
-		monitorSurfaceConnectionWithLimits(context.Background(), upgraded, time.Millisecond, time.Second, time.Second, func(context.Context) (bool, error) { return false, nil })
+		monitorProxyAccessWithCheck(context.Background(), upgraded, time.Millisecond, time.Second, time.Second, func(context.Context) (bool, error) { return false, nil })
 		close(done)
 	}()
 	select {
@@ -140,7 +140,7 @@ func TestMonitorSurfaceConnectionToleratesTemporaryErrors(t *testing.T) {
 	checks := 0
 	done := make(chan struct{})
 	go func() {
-		monitorSurfaceConnectionWithLimits(context.Background(), upgraded, time.Millisecond, time.Second, time.Second, func(context.Context) (bool, error) {
+		monitorProxyAccessWithCheck(context.Background(), upgraded, time.Millisecond, time.Second, time.Second, func(context.Context) (bool, error) {
 			checks++
 			if checks == 1 {
 				return false, errors.New("temporary")

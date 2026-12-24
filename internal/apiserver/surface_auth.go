@@ -306,7 +306,7 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		s.proxyAccessMonitorWG.Add(1)
 		go func() {
 			defer s.proxyAccessMonitorWG.Done()
-			monitorSurfaceConnection(r.Context(), tracked.conn, func(checkCtx context.Context) (bool, error) {
+			monitorProxyAccessWithCheck(r.Context(), tracked.conn, s.proxyAccessCheckInterval, s.proxyAccessCheckTimeout, 12*time.Hour, func(checkCtx context.Context) (bool, error) {
 				current, found, lookupErr := s.surfaceTargetForHost(checkCtx, r.Host)
 				if lookupErr != nil {
 					return false, lookupErr
@@ -332,55 +332,4 @@ func modifySurfaceProxyResponse(resp *http.Response) error {
 		}
 	}
 	return nil
-}
-
-func monitorSurfaceConnection(ctx context.Context, upgraded <-chan net.Conn, check func(context.Context) (bool, error)) {
-	monitorSurfaceConnectionWithLimits(ctx, upgraded, defaultProxyAccessCheckInterval, defaultProxyAccessCheckTimeout, 12*time.Hour, check)
-}
-
-func monitorSurfaceConnectionWithLimits(ctx context.Context, upgraded <-chan net.Conn, interval, timeout, lifetime time.Duration, check func(context.Context) (bool, error)) {
-	var conn net.Conn
-	select {
-	case conn = <-upgraded:
-	case <-ctx.Done():
-		return
-	}
-	defer conn.Close()
-	if interval <= 0 {
-		interval = defaultProxyAccessCheckInterval
-	}
-	if timeout <= 0 {
-		timeout = defaultProxyAccessCheckTimeout
-	}
-	if lifetime <= 0 {
-		lifetime = 12 * time.Hour
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	deadline := time.NewTimer(lifetime)
-	defer deadline.Stop()
-	transient := 0
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-deadline.C:
-			return
-		case <-ticker.C:
-			checkCtx, cancel := context.WithTimeout(ctx, timeout)
-			allowed, err := check(checkCtx)
-			cancel()
-			if err == nil {
-				transient = 0
-				if !allowed {
-					return
-				}
-				continue
-			}
-			transient++
-			if transient >= proxyAccessTransientErrorLimit {
-				return
-			}
-		}
-	}
 }
