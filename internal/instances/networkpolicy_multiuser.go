@@ -670,7 +670,6 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 		if err := p.ensureNetworkPoliciesForSpecUnlocked(ctx, spec); err != nil {
 			log.Printf("network policy reconcile: instance %q: %v", spec.Name, err)
 			failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace, Error: err.Error()})
-			continue
 		}
 		if spec.ID != "" {
 			namespaces, listErr := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + spec.ID})
