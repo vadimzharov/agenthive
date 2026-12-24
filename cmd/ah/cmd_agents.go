@@ -306,6 +306,12 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 		case r := <-done:
 			if r.Phase == "error" {
 				anyError = true
+				if *running {
+					if !asJSON {
+						tw.flush()
+					}
+					return 1
+				}
 			}
 		case <-timeoutCh:
 			fmt.Fprintln(os.Stderr, "error: wait timeout reached")

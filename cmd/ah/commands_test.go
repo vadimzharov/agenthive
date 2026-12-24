@@ -720,6 +720,22 @@ func TestWaitRunningFailsOnEachTerminalStartPhase(t *testing.T) {
 	}
 }
 
+func TestWaitRunningReturnsOnFirstFailure(t *testing.T) {
+	oldInterval := waitRunningInterval
+	waitRunningInterval = 0
+	t.Cleanup(func() { waitRunningInterval = oldInterval })
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		phase := "Starting"
+		if strings.HasSuffix(r.URL.Path, "/failed") {
+			phase = "Failed"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"phase": phase})
+	})
+	if code := cmdWait(c, []string{"--running", "waiting", "failed", "--timeout", "1h"}, true); code != 1 {
+		t.Fatalf("exit = %d, want immediate failure", code)
+	}
+}
+
 func TestWaitRunningDegradedRecoversAndTimeout(t *testing.T) {
 	oldInterval := waitRunningInterval
 	waitRunningInterval = 0
