@@ -3705,8 +3705,11 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if spec.AgentType == AgentOpenCode && firstNonEmpty(spec.Mode, "persistent") == "persistent" {
 		toRepo, toTag, toDigest, imageErr := p.effectiveAgentImage(ctx, spec, inputs.agentDefinitionSettings)
 		fromRepo, fromTag := spec.ImageRepository, spec.ImageTag
-		if fromRepo == "" && inst.UpdateAvailable != nil {
+		if fromRepo == "" && (inst.UpdateAvailable != nil || inst.RestartState.RestartPending) {
 			fromRepo, fromTag = "ghcr.io/anomalyco/opencode", "1.19.6"
+		}
+		if fromRepo == "ghcr.io/anomalyco/opencode" && fromTag == "latest" {
+			fromTag = "1.19.6"
 		}
 		if imageErr == nil {
 			toImage := toRepo + ":" + toTag
