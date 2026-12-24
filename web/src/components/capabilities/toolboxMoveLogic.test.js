@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agentCountLabel, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
+import { agentCountLabel, toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 test("move summary counts updated, skipped and failed agents", () => {
   assert.equal(toolboxMoveSummary([
@@ -37,4 +37,10 @@ test("agent count labels use singular and plural correctly", () => {
 test("move result explains stopped agents and restart failures", () => {
   assert.equal(toolboxMoveResultText({ updated: true }, { spec: { stopped: true } }), "Moved; gets the image at its next start");
   assert.equal(toolboxMoveResultText({ updated: true, error: "pod unavailable" }), "Moved, but the restart failed: pod unavailable");
+});
+
+test("task and restored-but-not-deployed agents are not selectable", () => {
+  assert.equal(toolboxAgentSelectable({ spec: { mode: "task" } }), false);
+  assert.equal(toolboxAgentSkipReason({ spec: { restored: "not-deployed" } }), "Restored but not deployed");
+  assert.equal(toolboxAgentSelectable({ spec: { mode: "persistent" } }), true);
 });

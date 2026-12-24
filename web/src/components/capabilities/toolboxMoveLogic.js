@@ -24,3 +24,15 @@ export function toolboxMoveResultText(result, agent) {
   if (agent?.spec?.stopped) return "Moved; gets the image at its next start";
   return "Moved; restart pending";
 }
+
+export function toolboxAgentSkipReason(agent) {
+  if (agent?.spec?.mode === "task") return "Task mode";
+  if (agent?.spec?.provisioning) return "Provisioning";
+  if (agent?.spec?.deleting) return "Deleting";
+  if (agent?.spec?.restored === "not-deployed") return "Restored but not deployed";
+  return "";
+}
+
+export function toolboxAgentSelectable(agent) {
+  return !toolboxAgentSkipReason(agent);
+}

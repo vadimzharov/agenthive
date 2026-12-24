@@ -100,6 +100,8 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     setDeleting(null);
   }
 
+  const missingGroups = missingToolboxImages(images, currentInstances);
+
   return <div>
     <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Named agent-tools images, selectable on the New Instance dialog's Capabilities step (Toolbox → Configure).</p>
     {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
@@ -108,7 +110,8 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
         <colgroup><col className="w-[13%]"/><col className="w-[33%]"/><col className="w-[18%]"/><col className="w-[13%]"/><col className="w-[9%]"/><col className="w-[6%]"/><col className="w-[8%]"/></colgroup>
         <Thead><Tr><Th>Name</Th><Th>Image</Th><Th>Description</Th><Th>Tools</Th><Th>Used by</Th><Th>Default</Th><Th /></Tr></Thead>
         <Tbody>
-          {images.length === 0 ? <Tr><Td colSpan={7} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((image, index) => {
+          {images.length === 0 && missingGroups.length === 0 && <Tr><Td colSpan={7} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr>}
+          {images.map((image, index) => {
             const reference = `${image.repository}:${image.tag}`;
             const tools = image.tools || [];
             return <Tr key={`${image.name}-${index}`}>
@@ -124,12 +127,17 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
               </Td>
             </Tr>;
           })}
+          {missingGroups.map((group) => <Tr key={`missing-${group.reference}`}>
+            <Td>—</Td>
+            <Td className="font-mono text-xs">{group.reference}</Td>
+            <Td>Not in catalog</Td>
+            <Td>—</Td>
+            <Td className="text-center"><Button variant="link" className="h-auto p-0" onClick={() => setMoving({ agents: group.agents, sourceReference: group.reference })}>{agentCountLabel(group.agents.length)}</Button></Td>
+            <Td>—</Td>
+            <Td>—</Td>
+          </Tr>)}
         </Tbody>
       </Table>
-      {missingToolboxImages(images, currentInstances).map((group) => <div key={group.reference} className="flex items-center justify-between border-t border-border px-3 py-2 text-sm">
-        <span className="font-mono text-xs">{group.reference} · not in catalog</span>
-        <Button variant="link" size="sm" onClick={() => setMoving({ agents: group.agents, sourceReference: group.reference })}>{agentCountLabel(group.agents.length)}</Button>
-      </div>)}
       <div className="border-t border-border bg-muted/40 p-3"><Button variant="secondary" onClick={() => setEditing({ index: null, image: null })}><Plus className="h-4 w-4" /> Add image</Button></div>
     </Card>}
     {editing && <ImageDialog image={editing.image} onClose={() => setEditing(null)} onSave={saveImage} onNavigate={onNavigate} />}

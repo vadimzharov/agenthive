@@ -3,10 +3,10 @@ import { api } from "../../lib/api";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
-import { toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
+import { toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceReference, prompt, onClose, onMoved }) {
-  const [selected, setSelected] = useState(() => new Set(agents.filter((agent) => agent.spec.mode !== "task" && !agent.spec.provisioning && !agent.spec.deleting).map((agent) => agent.spec.id)));
+  const [selected, setSelected] = useState(() => new Set(agents.filter(toolboxAgentSelectable).map((agent) => agent.spec.id)));
   const targetState = toolboxMoveTargetState(images, sourceReference, initialTarget);
   const [target, setTarget] = useState(targetState.target);
   const [restart, setRestart] = useState(false);
@@ -52,8 +52,8 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
         {results.length === 0 ? <div className="max-h-64 space-y-2 overflow-auto">
           {agents.map((agent) => {
             const id = agent.spec.id;
-            const disabled = agent.spec.mode === "task" || agent.spec.provisioning || agent.spec.deleting;
-            const reason = agent.spec.mode === "task" ? "Task mode" : agent.spec.provisioning ? "Provisioning" : agent.spec.deleting ? "Deleting" : "";
+            const disabled = !toolboxAgentSelectable(agent);
+            const reason = toolboxAgentSkipReason(agent);
             return <label key={id} className="flex items-center gap-2 text-sm">
               <Checkbox checked={selected.has(id)} disabled={disabled || busy} onCheckedChange={(checked) => setSelected((previous) => {
                 const next = new Set(previous);
