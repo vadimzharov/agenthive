@@ -40,7 +40,8 @@ def("local", "admin", "harness-agents", async (p) => {
 const tile = (p, title) => p.locator("h3", { hasText: new RegExp(`^${title}$`) }).locator("xpath=ancestor::div[contains(@class,'overflow-hidden')][1]");
 const settingsGroup = async (p, group) => {
   await p.goto(`/settings/${group}`);
-  await p.locator("[data-setting-card]").first().waitFor({ state: "visible" });
+  // Sandbox permissions lists permission sets instead of setting cards.
+  await p.locator("[data-setting-card]").or(p.getByText("gateway-routes")).first().waitFor({ state: "visible" });
   await sleep(1000);
 };
 const api = async (p, method, path, body) => p.evaluate(async ([m, u, b]) => {
@@ -104,8 +105,9 @@ def("local", "admin", "agents-tag-filter", async (p) => {
   await bar.getByRole("button", { name: "Clear filters" }).click(); await sleep(800);
 });
 def("tags", null, "agent-page-tags", async (p) => {
-  await openAgent(p, "web-app");
-  await shoot(p, img("agent-page-tags"), { clip: { x: SIDEBAR, y: 0, width: VIEWPORT.width - SIDEBAR, height: 96 } });
+  // Tags are on the Status tab since #1213.
+  await openAgent(p, "web-app", "Status");
+  await shoot(p, img("agent-page-tags"), { clip: { x: SIDEBAR, y: 0, width: VIEWPORT.width - SIDEBAR, height: 300 } });
 });
 
 // v0.8.5 screenshots for the Images sidebar icon and agent image overrides.
@@ -250,16 +252,22 @@ def("local", "admin", "admin-credentials", async (p) => { await nav(p, "Credenti
 def("local", "alice", "repositories", async (p) => { await nav(p, "Repositories"); await shoot(p, img("repositories")); });
 def("local", "alice", "alice-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("alice-saved-configs")); });
 def("local", "admin", "admin-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("admin-saved-configs")); });
-for (const group of ["defaults", "storage", "routing", "policy", "users", "backup", "status"]) {
+for (const group of ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "backup", "status"]) {
   def("local", "admin", `settings-${group}`, async (p) => {
     await settingsGroup(p, group);
     await shoot(p, img(`settings-${group}`));
   });
 }
 def("local", "admin", "harness", async (p) => { await nav(p, "Harness"); await shoot(p, img("harness")); });
-def("local", "admin", "09-banner-bob", async (p) => { await openAgent(p, "bob-reviewer"); await shoot(p, img("09-banner-bob"), { clip: top() }); });
-def("local", "admin", "08-banner-unowned", async (p) => { await openAgent(p, "shared-builder"); await shoot(p, img("08-banner-unowned"), { clip: top() }); });
-def("local", "admin", "agent-page-privileged-warning", async (p) => { await openAgent(p, "shared-builder"); await shoot(p, img("agent-page-privileged-warning"), { clip: top() }); });
+// The header's warning badges show their full text in a tooltip. Focus the
+// badge: a clipped screenshot resizes the page, which would end a hover.
+const showBadgeText = async (p, label) => {
+  await p.locator('[role="note"]', { hasText: label }).first().focus();
+  await p.getByRole("tooltip").waitFor({ timeout: 5000 });
+};
+def("local", "admin", "09-banner-bob", async (p) => { await openAgent(p, "bob-reviewer"); await showBadgeText(p, "Owner"); await shoot(p, img("09-banner-bob"), { clip: top() }); });
+def("local", "admin", "08-banner-unowned", async (p) => { await openAgent(p, "shared-builder"); await showBadgeText(p, "Owner"); await shoot(p, img("08-banner-unowned"), { clip: top() }); });
+def("local", "admin", "agent-page-privileged-warning", async (p) => { await openAgent(p, "shared-builder"); await showBadgeText(p, "Privileged BuildKit"); await shoot(p, img("agent-page-privileged-warning"), { clip: top() }); });
 def("local", "alice", "agent-page-psa-badge", async (p) => { await openAgent(p, "web-app"); await shoot(p, img("agent-page-psa-badge"), { clip: { x: SIDEBAR, y: 0, width: 760, height: 56 } }); });
 def("local", "alice", "status", async (p) => { await openAgent(p, "web-app", "Status"); await shoot(p, img("status")); });
 
@@ -379,6 +387,10 @@ const addCapability = async (p, name) => {
 def("local", "alice", "new-instance-capabilities", async (p) => {
   await openNew(p); await step(p, "Capabilities"); await addCapability(p, "Browser"); await inDialog(p, "new-instance-capabilities"); await closeDialogs(p);
 });
+// Telegram without its credential: the row names the missing keys and links to the setup guide.
+def("local", "alice", "telegram-capability", async (p) => {
+  await openNew(p); await step(p, "Capabilities"); await addCapability(p, "Telegram"); await inDialog(p, "telegram-capability"); await closeDialogs(p);
+});
 def("local", "alice", "create-browser-choice", async (p) => {
   await openNew(p); await step(p, "Capabilities"); await addCapability(p, "Browser");
   await D(p).getByRole("button", { name: "Add capability" }).click(); await sleep(700);
@@ -450,6 +462,15 @@ def("local", "alice", "terminal", async (p) => {
   await typeInTerminal(p, "Which folders hold the Go code, and what is each one for? Answer in three short bullets.");
   await sleep(Number(process.env.ANSWER_WAIT_MS || 150000));
   await shoot(p, img("terminal"));
+  // Focus mode on the same answer. The setting is remembered per browser, so leave it again.
+  await p.getByRole("button", { name: "Enter focus mode" }).click(); await sleep(1500);
+  await shoot(p, img("agent-page-focus"));
+  await p.getByRole("button", { name: "Exit focus mode" }).click(); await sleep(500);
+});
+def("local", "alice", "agent-page-menu", async (p) => {
+  await openAgent(p, "docs-writer"); await sleep(3000);
+  await p.getByRole("button", { name: "More actions" }).first().click(); await sleep(600);
+  await shoot(p, img("agent-page-menu")); await p.keyboard.press("Escape");
 });
 def("local", "alice", "agent-page-files", async (p) => {
   await openAgent(p, "web-app", "Files"); await shoot(p, img("agent-page-files"));
@@ -626,12 +647,12 @@ def("access", "alice", "access-capability-settings", async (p) => {
   await inDialog(p, "access-capability-settings"); await closeDialogs(p);
 });
 def("access", "alice", "access-agent-card", async (p) => {
-  await openAgent(p, "orchestrator");
+  await openAgent(p, "orchestrator", "Status");
   await shoot(p, img("access-agent-card"), { locator: innermost(p, "*", "AgentHive access", "Rotate key", "release-notes"), pad: 2 });
 });
 def("access", "alice", "terminal-tabs", async (p) => {
   await openAgent(p, "orchestrator");
-  await shoot(p, img("terminal-tabs"), { locator: innermost(p, "div", "review", "Tabs share"), pad: 2 });
+  await shoot(p, img("terminal-tabs"), { locator: p.getByRole("tablist", { name: "Terminal sessions" }), pad: 8 });
 });
 def("access", "alice", "access-delete-parent", async (p) => {
   await home(p); await rowButton(p, "orchestrator", "Delete");
@@ -648,7 +669,7 @@ def("access", "admin", "access-harness-skill", async (p) => { await capability(p
 def("access", "admin", "access-harness-agents", async (p) => { await capability(p, "AgentHive access", "Agents"); await shoot(p, img("access-harness-agents")); });
 // Last: rotating restarts the agent. The confirmation, then the card afterwards.
 def("access", "alice", "access-rotate", async (p) => {
-  await openAgent(p, "orchestrator"); await p.locator("main").getByRole("button", { name: "Rotate key" }).click(); await sleep(800);
+  await openAgent(p, "orchestrator", "Status"); await p.locator("main").getByRole("button", { name: "Rotate key" }).click(); await sleep(800);
   await shoot(p, img("access-rotate-confirm"), { locator: topDialog(p), pad: 0 });
   await topDialog(p).getByRole("button", { name: /^Rotate/ }).last().click(); await sleep(3000);
   await shoot(p, img("access-rotated"), { locator: innermost(p, "*", "AgentHive access", "Rotate key", "release-notes"), pad: 2 });

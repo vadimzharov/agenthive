@@ -98,7 +98,7 @@ seed_access() {
                '{"name":"release-notes","agentType":"claude","capabilities":{"toolbox":{}}}'; do
     # shellcheck disable=SC2016 # expanded inside the agent's pod
     $KUBECTL -n "hive-$id" exec -i "$pod" -c agent -- sh -c 'curl -sS -o /dev/null -w "child: HTTP %{http_code}\n" \
-      --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $AGENTHIVE_API_KEY" \
+      --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $(cat /etc/agenthive/access/api-key)" \
       -H "Content-Type: application/json" -X POST "$AGENTHIVE_URL/api/instances" -d @-' <<<"$child"
   done
   wait_phase alice test-runner Running
@@ -117,7 +117,7 @@ access_used() {
   pod=$($KUBECTL -n "hive-$id" get pods -o jsonpath='{.items[0].metadata.name}')
   # shellcheck disable=SC2016 # expanded inside the agent's pod
   $KUBECTL -n "hive-$id" exec "$pod" -c agent -- sh -c 'curl -sS -o /dev/null -w "list children: HTTP %{http_code}\n" \
-    --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $AGENTHIVE_API_KEY" \
+    --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $(cat /etc/agenthive/access/api-key)" \
     "$AGENTHIVE_URL/api/instances?parent=$AGENTHIVE_INSTANCE_ID"'
 }
 
@@ -176,6 +176,10 @@ seed_local() {
   api admin POST /api/custom-skills "$(jq -n '{name:"release-notes", description:"How to write release notes for this team",
       body:"# Release notes\n\nOne line per user-visible change, newest first.\n"}')" >/dev/null
 
+  # Permission sets for the Settings and create-dialog shots.
+  api admin POST /api/settings/sandbox-permission-sets '{"name":"gateway-routes","description":"Publish apps with Gateway API routes","rules":[{"apiGroups":["gateway.networking.k8s.io"],"resources":["httproutes"],"verbs":["get","list","watch","create","update","patch","delete"]}]}' >/dev/null
+  api admin POST /api/settings/sandbox-permission-sets '{"name":"debug-pods","description":"Debug pods with kubectl debug","rules":[{"apiGroups":[""],"resources":["pods/ephemeralcontainers"],"verbs":["patch","update"]}]}' >/dev/null
+
   # alice's library
   if [ -n "${DEMO_SSH_KEY:-}" ]; then
     api alice POST /api/credentials "$(jq -n --rawfile k "$DEMO_SSH_KEY" --rawfile p "$DEMO_SSH_KEY.pub" --rawfile h "$DEMO_SSH_KEY.known_hosts" \
@@ -185,9 +189,8 @@ seed_local() {
     api alice POST /api/credentials "$(jq -n --rawfile k "$STATE/fake-github-deploy-key" --rawfile p "$STATE/fake-github-deploy-key.pub" --arg h "$known_hosts_example" \
       '{name:"github-deploy-key", kind:"ssh", sshPrivateKey:$k, sshPublicKey:$p, sshKnownHosts:$h}')" >/dev/null
   fi
-  if [ -n "${LLM_API_KEY:-}" ]; then
-    api alice POST /api/credentials "$(jq -n --arg k "$LLM_API_KEY" '{name:"llm-gateway-key", kind:"env", envValues:{LLM_API_KEY:$k}}')" >/dev/null
-  fi
+  # A fake key when LLM_API_KEY isn't set: the create-dialog shots select this credential.
+  api alice POST /api/credentials "$(jq -n --arg k "${LLM_API_KEY:-example-not-a-real-key}" '{name:"llm-gateway-key", kind:"env", envValues:{LLM_API_KEY:$k}}')" >/dev/null
   api alice POST /api/credentials '{"name":"github-cli","kind":"env","envValues":{"GH_TOKEN":"ghp_exampleexampleexampleexample0000"}}' >/dev/null
   api alice POST /api/credentials '{"name":"old-api-key","kind":"env","envValues":{"EXAMPLE_API_KEY":"not-a-real-key"}}' >/dev/null
   api alice POST /api/credentials "$(jq -n --arg c "$(printf 'apiVersion: v1\nkind: Config\nclusters:\n- name: staging\n  cluster:\n    server: https://k8s.staging.example.com\n')" \

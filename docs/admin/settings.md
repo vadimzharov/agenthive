@@ -181,6 +181,8 @@ Enter comma-separated values in each rule row; **Add rule** adds another row.
 Changes to an existing set take effect immediately, and the save message says
 how many agents are affected.
 
+![Sandbox permissions settings with two permission sets](../images/settings-sandbox-permissions.png)
+
 To attach a set, edit the agent and select it under **Sandbox permission sets**,
 below the capability list. Attaching a set, or changing one, takes effect
 right away, without restarting the agent.
