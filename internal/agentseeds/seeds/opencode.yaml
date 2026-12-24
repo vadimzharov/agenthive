@@ -48,17 +48,18 @@ spec:
     # fallback.
     mkdir -p "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_STATE_HOME/opencode"
 
-    # OPENCODE_TUI_CONFIG (only with the optional terminal): opencode's default app_exit keybind is
-    #   "ctrl+c,ctrl+d,<leader>q", and quitting the TUI ends the tmux session
-    #   (it's the session's only process) -- so Ctrl+C meant as "copy" killed
-    #   the whole terminal. Exit on <leader>q (ctrl+x q) only. opencode merges
-    #   this file over the global tui.json, but under project-level ones; set
-    #   OPENCODE_TUI_CONFIG yourself (an env credential) to replace it.
+    # Keep Ctrl+C from exiting the optional terminal's only tmux process.
+    # OpenCode v1 reads OPENCODE_TUI_CONFIG; v2 reads CLI config content
+    # and uses the dotted `app.exit` key in cli.json.
     if [ "${OPENCODE_ENABLE_TERMINAL:-false}" = "true" ]; then
         if [ -z "${OPENCODE_TUI_CONFIG:-}" ]; then
             OPENCODE_TUI_CONFIG="$XDG_STATE_HOME/opencode/agenthive-tui.json"
             printf '%s\n' '{"$schema":"https://opencode.ai/tui.json","keybinds":{"app_exit":"<leader>q"}}' >"$OPENCODE_TUI_CONFIG"
             export OPENCODE_TUI_CONFIG
+        fi
+        if [ -z "${OPENCODE_CLI_CONFIG_CONTENT:-}" ]; then
+            OPENCODE_CLI_CONFIG_CONTENT='{"$schema":"https://opencode.ai/v2/cli.json","keybinds":{"app.exit":"<leader>q"}}'
+            export OPENCODE_CLI_CONFIG_CONTENT
         fi
     fi
   interactive:
