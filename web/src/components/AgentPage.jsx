@@ -102,6 +102,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [children, setChildren] = useState([]);
   const [metricsStatus, setMetricsStatus] = useState(null);
   const [rotateKeyOpen, setRotateKeyOpen] = useState(false);
+  const [childrenOpen, setChildrenOpen] = useState(false);
   const accessId = instance?.spec?.id;
   const accessEnabled = !!instance?.spec?.capabilities?.["agenthive-access"];
   // Children outlive the capability being turned off and still go with the
@@ -323,6 +324,24 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {instance.spec.webhookId && <span className="block truncate text-[11px] text-accent">Started by webhook</span>}
           </div>
           <ModeIcon instance={instance} />
+          {!instance.spec.parentId && (accessEnabled || hasChildren) && (() => {
+            const activeChildren = childCounts(children).active;
+            const childLimit = effectiveChildLimit(instance);
+            const atLimit = activeChildren >= childLimit;
+            return (
+              <details className="relative shrink-0" open={childrenOpen} onToggle={(event) => setChildrenOpen(event.currentTarget.open)}>
+                <summary aria-label={`Children ${activeChildren}/${childLimit}`} className={cn("flex h-5 cursor-pointer list-none items-center rounded-full border px-2 text-xs font-medium", atLimit ? "border-amber-500/50 bg-amber-500/10 text-amber-300" : "border-border bg-muted text-muted-foreground")}>
+                  Children {activeChildren}/{childLimit}
+                </summary>
+                <div className="absolute left-0 top-7 z-30 min-w-56 rounded-md border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg">
+                  <p className="mb-2 font-medium">Child agents</p>
+                  {children.length ? <ul className="space-y-1">{children.map((child) => <li key={child.spec.id} className="flex items-center justify-between gap-3"><button className="truncate text-accent hover:underline" onClick={() => onOpenAgent?.(child)}>{child.spec.name}</button><span className="shrink-0 text-muted-foreground">{isFinishedChild(child) ? "Finished" : child.phase || "Unknown"}</span></li>)}</ul> : <p className="text-muted-foreground">No child agents.</p>}
+                  {accessEnabled && <button type="button" className="mt-2 text-accent underline" onClick={() => onTabChange("status")}>AgentHive access on Status</button>}
+                  {atLimit && <p className="mt-2 text-amber-300">Limit reached; the server will reject another child.</p>}
+                </div>
+              </details>
+            );
+          })()}
           {showOwnerBanner && (
             <HeaderPill tabIndex={0} className="border-amber-500/40 bg-amber-500/10 text-amber-300" title={effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`}>
               <ShieldAlert className="h-3 w-3" /> Owner
@@ -450,23 +469,23 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       )}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {accessEnabled && !instance.spec.parentId && !restoreOnHold && (
-          <section className="mx-6 mt-3 shrink-0 rounded-lg border border-border p-3 text-sm">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-medium">AgentHive access</span>
-              {accessKey && <span className="text-muted-foreground">Issued {new Date(accessKey.createdAt).toLocaleString()}{accessKey.lastUsed ? ` · last used ${new Date(accessKey.lastUsed).toLocaleString()}` : ""}</span>}
-              {accessKeyError && <span className="text-muted-foreground">Key status unavailable: {accessKeyError}</span>}
-              {canEdit && <Button size="sm" variant="secondary" onClick={() => setRotateKeyOpen(true)}>Rotate key</Button>}
-              <span className="text-muted-foreground">Active children: {childCounts(children).active} of {effectiveChildLimit(instance)}{childCounts(children).active >= effectiveChildLimit(instance) && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</span>
-            </div>
-            {children.length > 0 && <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{children.map((child) => <li key={child.spec.id}><button className="text-accent hover:underline" onClick={() => onOpenAgent?.(child)}>{child.spec.name}</button>{isFinishedChild(child) && <span className="ml-1 text-xs text-muted-foreground">finished</span>}</li>)}</ul>}
-          </section>
-        )}
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
           <>
           {instance.spec.namespace && <p className="shrink-0 border-b border-border px-6 py-2 font-mono text-xs text-muted-foreground">Kubernetes namespace: {instance.spec.namespace}</p>}
+          {accessEnabled && !instance.spec.parentId && !restoreOnHold && (
+            <section className="mx-6 my-3 shrink-0 rounded-lg border border-border p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-medium">AgentHive access</span>
+                {accessKey && <span className="text-muted-foreground">Issued {new Date(accessKey.createdAt).toLocaleString()}{accessKey.lastUsed ? ` · last used ${new Date(accessKey.lastUsed).toLocaleString()}` : ""}</span>}
+                {accessKeyError && <span className="text-muted-foreground">Key status unavailable: {accessKeyError}</span>}
+                {canEdit && <Button size="sm" variant="secondary" onClick={() => setRotateKeyOpen(true)}>Rotate key</Button>}
+                <span className="text-muted-foreground">Active children: {childCounts(children).active} of {effectiveChildLimit(instance)}{childCounts(children).active >= effectiveChildLimit(instance) && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</span>
+              </div>
+              {children.length > 0 && <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{children.map((child) => <li key={child.spec.id}><button className="text-accent hover:underline" onClick={() => onOpenAgent?.(child)}>{child.spec.name}</button><span className="ml-1 text-xs text-muted-foreground">{isFinishedChild(child) ? "Finished" : child.phase || "Unknown"}</span></li>)}</ul>}
+            </section>
+          )}
           <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null} showBackupProgress={backingUp} />
           </>
         )}
