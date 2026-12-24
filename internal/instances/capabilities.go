@@ -330,7 +330,7 @@ func (c browserCapability) ApplyValues(ctx capabilityContext, values map[string]
 			},
 		},
 	}
-	ctx.routes.apply(values, "browserIngress", "browserHttpRoute", ctx.spec.BrowserHost, ctx.spec.BrowserEnabled)
+	ctx.routes.apply(values, "browserIngress", "browserHttpRoute", ctx.spec.BrowserHost, ctx.spec.BrowserEnabled && !surfaceUsesAgentHiveAuth(ctx.spec, "browser", "web"))
 }
 func (browserCapability) isSkillProvider() {}
 
@@ -399,5 +399,5 @@ func (opencodeTerminalCapability) Validate(spec StoredSpec, agentType AgentType)
 }
 func (c opencodeTerminalCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
 	values["opencodeTerminal"] = map[string]interface{}{"enabled": c.Enabled(ctx.spec)}
-	ctx.routes.apply(values, "opencodeTerminalIngress", "opencodeTerminalHttpRoute", ctx.spec.OpencodeTerminalHost, ctx.spec.OpencodeTerminalEnabled)
+	ctx.routes.apply(values, "opencodeTerminalIngress", "opencodeTerminalHttpRoute", ctx.spec.OpencodeTerminalHost, ctx.spec.OpencodeTerminalEnabled && !surfaceUsesAgentHiveAuth(ctx.spec, "terminal", "tty"))
 }

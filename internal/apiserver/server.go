@@ -67,6 +67,9 @@ type Server struct {
 	webhookPublicHost        string
 	publicURLHost            string
 	publicURL                string
+	surfaceHostCacheMu       sync.Mutex
+	surfaceHostCacheAt       time.Time
+	surfaceHostCache         map[string]surfaceHostCacheEntry
 	surfaceCodesMu           sync.Mutex
 	surfaceCodes             map[string]surfaceCodeClaims
 	// capabilityClient is the controller-runtime client used to list
@@ -394,7 +397,7 @@ func (s *Server) SurfaceHandler() http.Handler {
 	return withLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		if strings.HasPrefix(r.URL.Path, "/.agenthive/") && r.URL.Path != "/.agenthive/callback" {
+		if (r.URL.Path == "/.agenthive" || strings.HasPrefix(r.URL.Path, "/.agenthive/")) && r.URL.Path != "/.agenthive/callback" {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}

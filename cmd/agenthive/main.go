@@ -579,6 +579,7 @@ func run() error {
 	}()
 
 	errCh := make(chan error, 4)
+	go srv.RunSurfaceRouteReconciler(ctx)
 	go func() {
 		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
 		errCh <- httpServer.ListenAndServe()

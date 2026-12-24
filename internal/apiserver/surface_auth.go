@@ -201,7 +201,7 @@ func (s *Server) surfaceUserAllowed(spec instances.StoredSpec, id Identity) bool
 }
 
 func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/.agenthive/") {
+	if r.URL.Path == "/.agenthive" || strings.HasPrefix(r.URL.Path, "/.agenthive/") {
 		http.NotFound(w, r)
 		return
 	}

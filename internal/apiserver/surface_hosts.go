@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
@@ -16,6 +17,13 @@ type surfaceHostTarget struct {
 	Host string
 }
 
+type surfaceHostCacheEntry struct {
+	Target surfaceHostTarget
+	Claims int
+}
+
+const surfaceHostCacheTTL = 5 * time.Second
+
 // surfaceTargetForHost resolves only the agent host from an HTTP Host header.
 // Stored specs are read from the provisioner's cached AgentInstance store.
 func (s *Server) surfaceTargetForHost(ctx context.Context, requestHost string) (surfaceHostTarget, bool, error) {
@@ -23,12 +31,26 @@ func (s *Server) surfaceTargetForHost(ctx context.Context, requestHost string) (
 	if host == "" || s.authMode == AuthModeNone || s.publicURLHost == "" || host == normalizeSurfaceHost(s.webhookPublicHost) || host == normalizeSurfaceHost(s.publicURLHost) {
 		return surfaceHostTarget{}, false, nil
 	}
+	s.surfaceHostCacheMu.Lock()
+	defer s.surfaceHostCacheMu.Unlock()
+	if time.Since(s.surfaceHostCacheAt) >= surfaceHostCacheTTL || s.surfaceHostCache == nil {
+		if err := s.refreshSurfaceHostCache(ctx); err != nil {
+			return surfaceHostTarget{}, false, err
+		}
+	}
+	entry := s.surfaceHostCache[host]
+	if entry.Claims != 1 {
+		return surfaceHostTarget{}, false, nil
+	}
+	return entry.Target, true, nil
+}
+
+func (s *Server) refreshSurfaceHostCache(ctx context.Context) error {
 	specs, err := s.provisioner.ListStoredSpecs(ctx)
 	if err != nil {
-		return surfaceHostTarget{}, false, err
+		return err
 	}
-	var match surfaceHostTarget
-	count := 0
+	cache := map[string]surfaceHostCacheEntry{}
 	for _, spec := range specs {
 		for capID, raw := range spec.Capabilities {
 			var settings map[string]json.RawMessage
@@ -48,20 +70,24 @@ func (s *Server) surfaceTargetForHost(ctx context.Context, requestHost string) (
 				partName := ""
 				if capID == "terminal" && key == "tty" {
 					partName = string(surfaceproxy.Terminal)
-				} else if capID == "browser" && key == "web" {
+				}
+				if capID == "browser" && key == "web" {
 					partName = string(surfaceproxy.Browser)
 				}
-				if partName != "" && enabled && auth == "agenthive" && normalizeSurfaceHost(configuredHost) == host {
-					count++
-					match = surfaceHostTarget{Spec: spec, Part: surfaceproxy.Part(partName), Host: host}
+				host := normalizeSurfaceHost(configuredHost)
+				if partName == "" || !enabled || auth != "agenthive" || host == "" {
+					continue
 				}
+				entry := cache[host]
+				entry.Claims++
+				entry.Target = surfaceHostTarget{Spec: spec, Part: surfaceproxy.Part(partName), Host: host}
+				cache[host] = entry
 			}
 		}
 	}
-	if count != 1 {
-		return surfaceHostTarget{}, false, nil
-	}
-	return match, true, nil
+	s.surfaceHostCache = cache
+	s.surfaceHostCacheAt = time.Now()
+	return nil
 }
 
 func normalizeSurfaceHost(value string) string {
