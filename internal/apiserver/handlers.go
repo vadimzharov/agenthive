@@ -249,7 +249,6 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	s.addSurfaceAuthIssues(r.Context(), inst)
 	if seconds > 0 && inst.Spec.Mode == "task" && inst.TaskStatus != "Succeeded" && inst.TaskStatus != "Failed" && inst.TaskStatus != "Cancelled" {
 		release, ok := s.waitIdentity(r)
 		if !ok {
@@ -283,6 +282,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			inst = latest
 		}
 	}
+	s.addSurfaceAuthIssues(r.Context(), inst)
 	s.addCredentialRefs(r.Context(), []*instances.Instance{inst})
 	writeJSON(w, http.StatusOK, inst)
 }
