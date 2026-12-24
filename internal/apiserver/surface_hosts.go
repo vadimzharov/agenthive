@@ -26,6 +26,7 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		return
 	}
 	instances.DefaultSurfaceAuthModes(&inst.Spec)
+	inst.Capabilities = inst.Spec.Capabilities
 	inst.SurfaceAuthAvailable = s.authMode != AuthModeNone && s.publicURL != ""
 	if s.authMode == AuthModeNone {
 		inst.SurfaceAuthReason = "AgentHive sign-in requires an authentication mode."

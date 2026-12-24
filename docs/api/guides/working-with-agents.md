@@ -499,6 +499,12 @@ fetched only on request and only for surfaces that have an external URL.
 The agent sees the URL as `AGENTHIVE_SHARE_URL` after its next restart
 (`restartPending` is set).
 
+For built-in Terminal and Browser URLs, `spec.capabilities` and the top-level
+`capabilities` map return an explicit `auth` mode, including `password` when
+the stored setting was omitted. The instance response also includes
+`surfaceAuthAvailable` and `surfaceAuthReason`; `surfaceAuthIssues` identifies
+each protected URL that cannot currently be served.
+
 ## Stop and start a persistent agent
 
 Stop and start requests have no body. They return `202 Accepted`; poll the
