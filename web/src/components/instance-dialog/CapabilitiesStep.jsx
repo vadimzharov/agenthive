@@ -240,11 +240,11 @@ export function CapabilitiesStep({
                   ) : missingTools ? (
                     <p className="flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> {missingTools}</p>
                   ) : needsEnvCredentials ? (
-                    <p className="flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Needs env credential keys: {missingKeys.join(", ")}</p>
+                    <p className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Needs env credential keys: {missingKeys.join(", ")}{capability.docs && <a href={capability.docs} target="_blank" rel="noopener noreferrer" className="ml-1 underline underline-offset-2" onClick={(event) => event.stopPropagation()}>How to set this up</a>}</p>
                   ) : (
                     <p className="truncate text-[11.5px] text-muted-foreground">{summary}</p>
                   )}
-                  {!needsToolbox && !missingTools && !needsEnvCredentials && capability.requires?.envCredentialKeys?.length > 0 && <p className="mt-0.5 text-[10.5px] text-muted-foreground">Requires env credential keys: {capability.requires.envCredentialKeys.join(", ")}</p>}
+                  {!needsToolbox && !missingTools && !needsEnvCredentials && capability.requires?.envCredentialKeys?.length > 0 && <p className="mt-0.5 text-[10.5px] text-muted-foreground">Requires env credential keys: {capability.requires.envCredentialKeys.join(", ")}{capability.docs && <a href={capability.docs} target="_blank" rel="noopener noreferrer" className="ml-1 underline underline-offset-2" onClick={(event) => event.stopPropagation()}>How to set this up</a>}</p>}
                   {capability.id === "agenthive-access" && (() => { const maxChildren = settingValue(capability.settings?.find((setting) => setting.key === "maxChildren") || { key: "maxChildren", default: 3 }, selected[capability.id] || {}, true) ?? 3; return <p className="text-[11px] text-muted-foreground">Max concurrent children: {maxChildren}{activeChildren !== null && ` · Active children: ${activeChildren} of ${maxChildren}`}{activeChildren !== null && activeChildren >= maxChildren && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</p>; })()}
                 </div>
                 <div className="flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto">
