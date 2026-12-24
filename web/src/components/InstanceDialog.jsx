@@ -410,6 +410,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // tracks which ones they edited (an edited-to-empty field means "no
   // public hostname").
   const [domain, setDomain] = useState("");
+  const [surfaceAuthDefault, setSurfaceAuthDefault] = useState("password");
+  const [surfaceAuthAvailable, setSurfaceAuthAvailable] = useState(false);
+  const [surfaceAuthReason, setSurfaceAuthReason] = useState("Sign-in availability could not be checked.");
   const [exposeByDefault, setExposeByDefault] = useState(false);
   const [hostTouched, setHostTouched] = useState(NO_HOSTS_TOUCHED);
   // Which surfaces the user wants a generated default hostname for
@@ -574,10 +577,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .then((s) => {
         setDomain(s.domain || "");
         setExposeByDefault(!!s.exposeByDefault);
+        setSurfaceAuthDefault(s.surfaceAuthDefault || "password");
+        setSurfaceAuthAvailable(s.surfaceAuthAvailable === true);
+        setSurfaceAuthReason(s.surfaceAuthReason || "");
       })
       .catch(() => {
         setDomain("");
         setExposeByDefault(false);
+        setSurfaceAuthDefault("password");
+        setSurfaceAuthAvailable(false);
+        setSurfaceAuthReason("Sign-in availability could not be checked.");
       });
     api
       .getUserFieldGatingSettings()
@@ -2144,6 +2153,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     hideHostFields={!!templateMode}
                     templateOwner={isAdmin && instance?.spec?.owner && instance.spec.owner !== user?.subject ? instance.spec.owner : undefined}
                     domain={domain}
+                    surfaceAuthDefault={surfaceAuthDefault}
+                    surfaceAuthAvailable={surfaceAuthAvailable}
+                    surfaceAuthReason={surfaceAuthReason}
                   />
                   {Object.hasOwn(capabilities, "k8s-sandbox") && <SandboxPermissionSetPicker value={capabilities["k8s-sandbox"]?.permissionSets || []} onChange={(permissionSets) => setCapabilities((current) => ({ ...current, "k8s-sandbox": { ...(current["k8s-sandbox"] || {}), permissionSets } }))} />}
                   </>

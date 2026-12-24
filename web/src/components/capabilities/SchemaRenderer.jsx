@@ -19,7 +19,7 @@ function FieldBadge({ children }) {
   return <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{children}</span>;
 }
 
-export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = false, showDefaults = false, credentials = [], showPullCredential = false, onNavigate, hideHostFields = false }) {
+export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = false, showDefaults = false, credentials = [], showPullCredential = false, onNavigate, hideHostFields = false, capabilityId = "", onSurfaceAuthDefault = "password", surfaceAuthAvailable = false, surfaceAuthReason = "" }) {
   function update(key, value) {
     onChange?.(key, value);
   }
@@ -139,14 +139,22 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
         // never returns a stored password (write-only), only passwordSet.
         if (setting.type === "surface") {
           const surface = value || {};
+          const authSupported = (capabilityId === "terminal" && setting.key === "tty") || (capabilityId === "browser" && setting.key === "web");
+          const authValue = surface.auth || "password";
           return (
             <div key={setting.key} className="rounded-md border border-border p-3">
               <label className="flex items-center gap-2 text-sm font-medium">
-                <Checkbox checked={surface.external === true} disabled={fieldDisabled} onCheckedChange={(checked) => update(setting.key, { ...surface, external: checked === true })} />
+                <Checkbox checked={surface.external === true} disabled={fieldDisabled} onCheckedChange={(checked) => update(setting.key, { ...surface, external: checked === true, ...(!surface.auth && checked === true ? { auth: surfaceAuthAvailable ? onSurfaceAuthDefault : "password" } : {}) })} />
                 {label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}
               </label>
               {surface.external && <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 {!hideHostFields && <Field label="Host" hint={setting.hostAdminOnly ? "Host overrides are restricted by admin settings." : [hint, setting.hostSuffix ? `Leave empty for hive-<id>-${setting.hostSuffix}.<domain>.` : ""].filter(Boolean).join(" ")}><Input value={surface.host || ""} disabled={fieldDisabled || setting.hostAdminOnly} onChange={(event) => update(setting.key, { ...surface, host: event.target.value })} /></Field>}
+                {authSupported && <Field label="Protected by" hint={!surfaceAuthAvailable ? surfaceAuthReason : "Scripts need Password mode; AgentHive sign-in is for browsers."}>
+                  <Select value={surfaceAuthAvailable ? authValue : "password"} disabled={fieldDisabled || !surfaceAuthAvailable} onValueChange={(auth) => update(setting.key, { ...surface, auth })}>
+                    <SelectTrigger aria-label={`Protected by: ${label}`}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="agenthive">AgentHive sign-in</SelectItem><SelectItem value="password">Password</SelectItem></SelectContent>
+                  </Select>
+                </Field>}
                 {setting.password && <Field label="Password"><Input type="password" autoComplete="new-password" value={typeof surface.password === "string" ? surface.password : ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...surface, password: event.target.value })} /></Field>}
               </div>}
             </div>

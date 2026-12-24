@@ -2162,9 +2162,11 @@ func (s *Server) handleSetNPMRegistry(w http.ResponseWriter, r *http.Request) {
 }
 
 type domainSettings struct {
-	Domain             string `json:"domain"`
-	ExposeByDefault    bool   `json:"exposeByDefault"`
-	SurfaceAuthDefault string `json:"surfaceAuthDefault"`
+	Domain               string `json:"domain"`
+	ExposeByDefault      bool   `json:"exposeByDefault"`
+	SurfaceAuthDefault   string `json:"surfaceAuthDefault"`
+	SurfaceAuthAvailable bool   `json:"surfaceAuthAvailable"`
+	SurfaceAuthReason    string `json:"surfaceAuthReason,omitempty"`
 }
 
 func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request) {
@@ -2183,7 +2185,14 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, domainSettings{Domain: domain, ExposeByDefault: exposeByDefault, SurfaceAuthDefault: surfaceAuthDefault})
+	available := s.authMode != AuthModeNone && s.publicURL != ""
+	reason := ""
+	if s.authMode == AuthModeNone {
+		reason = "AgentHive sign-in requires an authentication mode."
+	} else if s.publicURL == "" {
+		reason = "Set AgentHive's public URL before using sign-in on agent URLs."
+	}
+	writeJSON(w, http.StatusOK, domainSettings{Domain: domain, ExposeByDefault: exposeByDefault, SurfaceAuthDefault: surfaceAuthDefault, SurfaceAuthAvailable: available, SurfaceAuthReason: reason})
 }
 
 // handleSetDomainSettings saves the fleet-wide default domain and

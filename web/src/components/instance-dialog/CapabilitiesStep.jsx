@@ -65,6 +65,9 @@ export function CapabilitiesStep({
   hideHostFields = false,
   templateOwner,
   domain = "",
+  surfaceAuthDefault = "password",
+  surfaceAuthAvailable = false,
+  surfaceAuthReason = "",
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   // The row whose settings are open (mockup: Configure / Done).
@@ -263,7 +266,7 @@ export function CapabilitiesStep({
               {isOpen && (
                 <div className="border-t border-border px-3.5 pb-1 pt-3">
                   {custom || <>
-                    <SchemaRenderer schema={capability.settings?.filter((setting) => setting.key !== "children" && (setting.key !== "inheritAgentConfig" || ["claude", "codex", "pi", "opencode"].includes(agentType)))} values={selected[capability.id] || {}} showDefaults credentials={credentials} hideHostFields={hideHostFields} disabled={!capability.available || (capability.requires?.adminOnly && !isAdmin)} onChange={(key, value) => updateSettings(capability.id, key, value)} />
+                    <SchemaRenderer schema={capability.settings?.filter((setting) => setting.key !== "children" && (setting.key !== "inheritAgentConfig" || ["claude", "codex", "pi", "opencode"].includes(agentType)))} values={selected[capability.id] || {}} onSurfaceAuthDefault={surfaceAuthDefault} surfaceAuthAvailable={surfaceAuthAvailable} surfaceAuthReason={surfaceAuthReason} capabilityId={capability.id} showDefaults credentials={credentials} hideHostFields={hideHostFields} disabled={!capability.available || (capability.requires?.adminOnly && !isAdmin)} onChange={(key, value) => updateSettings(capability.id, key, value)} />
                     {capability.id === "code-server" && selected[capability.id]?.inheritAgentConfig === true && <p className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">IDE users can access the agent’s credentials and configuration. Keep the IDE password private.</p>}
                     {capability.id === "agenthive-access" && <AgentHiveChildrenSettings values={selected[capability.id] || {}} disabled={!capability.available} owner={templateOwner} onChange={(key, value) => updateSettings(capability.id, key, value)} />}
                   </>}
