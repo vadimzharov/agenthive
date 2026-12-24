@@ -43,13 +43,25 @@ export function APIKeysPage({ user, authMode }) {
   }, []);
 
   useEffect(() => {
-    if (isAdmin) {
-      api.getAPIKeyExpirySettings().then(setExpiry).catch((err) => setError(`Failed to load expiry settings: ${err.message}`)).finally(() => setExpiryLoading(false));
-    } else {
-      setExpiry({ defaultExpiryDays: DEFAULT_EXPIRY_DAYS, maxExpiryDays: MAX_EXPIRY_DAYS });
-      setExpiryLoading(false);
+    let active = true;
+    api.getAPIKeyExpirySettings().then((settings) => {
+      if (active) setExpiry(settings);
+    }).catch((err) => {
+      if (active) {
+        setExpiry({ defaultExpiryDays: DEFAULT_EXPIRY_DAYS, maxExpiryDays: MAX_EXPIRY_DAYS });
+        setError(`Failed to load expiry settings: ${err.message}`);
+      }
+    }).finally(() => {
+      if (active) setExpiryLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (createOpen && !expiryLoading) {
+      setForm((value) => ({ ...value, expiryDays: expiry.defaultExpiryDays || DEFAULT_EXPIRY_DAYS }));
     }
-  }, [isAdmin]);
+  }, [createOpen, expiry, expiryLoading]);
 
   async function refresh() {
     try {
@@ -63,7 +75,7 @@ export function APIKeysPage({ user, authMode }) {
   }
 
   function openCreate() {
-    setForm({ name: "", scope: "read-only", expiryDays: expiry.defaultExpiryDays || DEFAULT_EXPIRY_DAYS });
+    setForm({ name: "", scope: "read-only", expiryDays: expiryLoading ? "" : expiry.defaultExpiryDays || DEFAULT_EXPIRY_DAYS });
     setFormError("");
     setCreateOpen(true);
   }
