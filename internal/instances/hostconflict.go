@@ -495,7 +495,7 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 				continue
 			}
 			for _, ref := range refs {
-				if ref.Namespace == excludeNS || ref.Instance == spec.Name {
+				if ref.Namespace == excludeNS || (spec.ID != "" && ref.InstanceID == spec.ID) {
 					continue
 				}
 				k := conflictKey{h.field, h.host, ref.Kind, ref.Namespace, ref.Name}

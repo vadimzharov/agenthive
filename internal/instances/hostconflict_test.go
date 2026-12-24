@@ -1069,6 +1069,28 @@ func TestCheckHostConflictsUsesInstanceIDInsteadOfName(t *testing.T) {
 	}
 }
 
+func TestCheckHostConflictsWildcardUsesInstanceIDInsteadOfName(t *testing.T) {
+	ctx := context.Background()
+	k8sClient := fake.NewSimpleClientset()
+	store := NewStore(k8sClient, newFakeDynamicWithHTTPRoutes(), storeTestNS)
+	peer := StoredSpec{Name: "same-name", ID: "cdfghjklmnpq", Namespace: "hive-cdfghjklmnpq", AgentType: AgentClaude, Mode: "persistent", IngressHost: "*.wild.example.com"}
+	if err := store.Reserve(ctx, peer, "req-peer"); err != nil {
+		t.Fatal(err)
+	}
+	ing := newTestIngress("peer-wildcard-route", peer.Namespace, peer.IngressHost)
+	ing.OwnerReferences = []metav1.OwnerReference{{APIVersion: v1alpha1.GroupVersion.String(), Kind: "AgentInstance", Name: peer.ID}}
+	if _, err := k8sClient.NetworkingV1().Ingresses(peer.Namespace).Create(ctx, ing, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: k8sClient, store: store}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	candidate := StoredSpec{Name: "same-name", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", IngressHost: "agent.wild.example.com"}
+	conflicts := p.checkHostConflicts(ctx, candidate)
+	if len(conflicts) == 0 || conflicts[0].ConflictsWith.Instance != peer.Name {
+		t.Fatalf("same-name wildcard different-ID conflict = %#v, want peer instance %q", conflicts, peer.Name)
+	}
+}
+
 func TestCheckHostConflictsDegradesBothDuplicateAgents(t *testing.T) {
 	ctx := context.Background()
 	k8sClient := fake.NewSimpleClientset()
