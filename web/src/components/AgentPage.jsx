@@ -68,6 +68,26 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     uploadAbortRef.current?.abort();
     uploadAbortRef.current = null;
   }, []);
+  const focusAvailableForRoute = ["terminal", "shell", "browser"].includes(tab || "terminal");
+  const focusModeActive = focusPreference && focusAvailableForRoute;
+  useEffect(() => { writeFocusMode(focusPreference); }, [focusPreference]);
+  useEffect(() => {
+    const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!query) return;
+    const update = () => setReducedMotion(query.matches);
+    update();
+    query.addEventListener?.("change", update);
+    return () => query.removeEventListener?.("change", update);
+  }, []);
+  useEffect(() => {
+    setFocusPillFaded(false);
+    if (!focusModeActive) return;
+    const startedAt = Date.now();
+    const timer = window.setTimeout(() => setFocusPillFaded(shouldFadeFocusPill(Date.now() - startedAt, reducedMotion)), FOCUS_PILL_FADE_DELAY_MS);
+    const pointer = (event) => setFocusPointerNear(event.clientX >= window.innerWidth - 180 && event.clientY <= 100);
+    window.addEventListener("pointermove", pointer);
+    return () => { window.clearTimeout(timer); window.removeEventListener("pointermove", pointer); };
+  }, [focusModeActive, reducedMotion]);
   // The Status tab's "Edit & retry" and "Delete" for a failed create
   // (issue #42), same dialogs as the Agents table's.
   const [editOpen, setEditOpen] = useState(false);
@@ -195,34 +215,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     if (t?.pod || effectiveTab === "terminal") effectiveTab = "status";
   }
   const activeTab = effectiveTab;
-  const focusAvailable = ["terminal", "shell", "browser"].includes(activeTab);
-  const focusModeActive = focusPreference && focusAvailable;
   const focusWarningText = [
     showOwnerBanner ? (effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`) : "",
     instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged" ? "BuildKit runs privileged" : "",
     instance.activeTask?.status === "Running" ? `Task running: ${instance.activeTask.preview || "untitled"}` : "",
     instance.phase === "Degraded" ? instance.message || "Agent is degraded" : "",
   ].filter(Boolean).join(" · ");
-  useEffect(() => {
-    writeFocusMode(focusPreference);
-  }, [focusPreference]);
-  useEffect(() => {
-    const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!query) return;
-    const update = () => setReducedMotion(query.matches);
-    update();
-    query.addEventListener?.("change", update);
-    return () => query.removeEventListener?.("change", update);
-  }, []);
-  useEffect(() => {
-    setFocusPillFaded(false);
-    if (!focusModeActive) return;
-    const startedAt = Date.now();
-    const timer = window.setTimeout(() => setFocusPillFaded(shouldFadeFocusPill(Date.now() - startedAt, reducedMotion)), FOCUS_PILL_FADE_DELAY_MS);
-    const pointer = (event) => setFocusPointerNear(event.clientX >= window.innerWidth - 180 && event.clientY <= 100);
-    window.addEventListener("pointermove", pointer);
-    return () => { window.clearTimeout(timer); window.removeEventListener("pointermove", pointer); };
-  }, [focusModeActive, reducedMotion]);
   const podSecurityLevel = instance.podSecurityLevel || "restricted";
   const podSecurityReasons = instance.podSecurityReasons || [];
   const securityTone = podSecurityLevel === "privileged"
@@ -459,7 +457,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {!restoreOnHold && instance.skillsOutdated && instance.skillsOutdated.length > 0 && (
               <SkillsOutdatedBadge outdated={instance.skillsOutdated} onSkillsOutdated={() => setUpdateOpen(true)} />
             )}
-            {focusAvailable && <Button variant="ghost" size="sm" aria-label="Enter focus mode" title="Enter focus mode" onClick={() => setFocusPreference(true)}><Maximize2 className="h-3.5 w-3.5" /><span className="sr-only">Focus</span></Button>}
+            {focusAvailableForRoute && <Button variant="ghost" size="sm" aria-label="Enter focus mode" title="Enter focus mode" onClick={() => setFocusPreference(true)}><Maximize2 className="h-3.5 w-3.5" /><span className="sr-only">Focus</span></Button>}
             {headerRight}
             <InstanceMenu
               instance={instance}
