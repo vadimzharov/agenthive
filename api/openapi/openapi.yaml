@@ -10405,6 +10405,19 @@ components:
         backup:
           type: string
           description: The value in the backup (display-safe).
+    AgentImageChange:
+      type: object
+      required: [from, to]
+      properties:
+        from: { type: string }
+        to: { type: string }
+        warning:
+          type: object
+          required: [code]
+          properties:
+            code: { type: string, enum: [opencode-v1-to-v2, opencode-version-unknown] }
+            fromVersion: { type: string }
+            toVersion: { type: string }
     Instance:
       type: object
       description: >
@@ -10414,6 +10427,8 @@ components:
         identifies the parent. `childCount` is the number of direct children
         visible to the caller.
       properties:
+        agentImageChange:
+          $ref: "#/components/schemas/AgentImageChange"
         effectiveEgressPresets:
           type: array
           items: { type: string }

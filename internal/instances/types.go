@@ -1006,6 +1006,7 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
+	AgentImageChange       *AgentImageChange         `json:"agentImageChange,omitempty"`
 	WebhookID              string                    `json:"webhookId,omitempty"`
 	EffectiveEgressPresets []string                  `json:"effectiveEgressPresets,omitempty"`
 	TaskHandoff            *TaskModeHandoffSummary   `json:"taskHandoff,omitempty"`

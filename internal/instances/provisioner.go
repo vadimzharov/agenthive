@@ -3702,6 +3702,20 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil && !spec.restoreHeld() {
 		inst.UpdateAvailable = ua
 	}
+	if spec.AgentType == AgentOpenCode && firstNonEmpty(spec.Mode, "persistent") == "persistent" {
+		toRepo, toTag, toDigest, imageErr := p.effectiveAgentImage(ctx, spec, inputs.agentDefinitionSettings)
+		fromRepo, fromTag := spec.ImageRepository, spec.ImageTag
+		if fromRepo == "" && inst.UpdateAvailable != nil {
+			fromRepo, fromTag = "ghcr.io/anomalyco/opencode", "1.19.6"
+		}
+		if imageErr == nil {
+			toImage := toRepo + ":" + toTag
+			if toDigest != "" {
+				toImage = toRepo + "@" + toDigest
+			}
+			inst.AgentImageChange = ComputeAgentImageChange(spec.AgentType, spec.Mode, fromRepo+":"+fromTag, toImage)
+		}
+	}
 	if spec.Mode != "task" && p.k8s != nil && !spec.restoreHeld() {
 		if sts, err := readClient.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{}); err == nil && len(sts.Spec.VolumeClaimTemplates) > 0 {
 			if inst.UpdateAvailable == nil {
