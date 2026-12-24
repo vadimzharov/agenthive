@@ -419,7 +419,7 @@ func (s *Server) SetWebhookPublicHost(host string) { s.webhookPublicHost = strin
 // SetSurfacePublicURL configures AgentHive's public origin for host-conflict
 // checks and sign-in redirects.
 func (s *Server) SetSurfacePublicURL(raw string) {
-	if parsed, err := url.Parse(strings.TrimSpace(raw)); err == nil && parsed.IsAbs() && parsed.Host != "" {
+	if parsed, err := url.Parse(strings.TrimSpace(raw)); err == nil && parsed.IsAbs() && strings.EqualFold(parsed.Scheme, "https") && parsed.Host != "" {
 		s.publicURLHost = parsed.Host
 		s.publicURL = strings.TrimRight(parsed.Scheme+"://"+parsed.Host, "/")
 	}
