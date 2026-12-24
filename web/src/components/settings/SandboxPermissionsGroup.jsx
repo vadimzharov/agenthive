@@ -59,7 +59,7 @@ export function SandboxPermissionsGroup({ isAdmin }) {
   };
 
   return <div className="space-y-4">
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {error && !formOpen && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {savedMessage && <p role="status" className="text-sm text-emerald-400">{savedMessage}</p>}
     {isAdmin && !formOpen && <div><Button onClick={() => { const initial = { name: "", description: "", rules: [emptyRule()] }; setName(initial.name); setDescription(initial.description); setRules(initial.rules); setBaseline(initial); setFormOpen(true); setEditing(false); setSavedMessage(""); }}><Plus className="h-4 w-4" /> New permission set</Button></div>}
     {sets.map((set) => <Card key={set.name} className="p-4">
@@ -85,6 +85,7 @@ export function SandboxPermissionsGroup({ isAdmin }) {
         </div>
         <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" size="sm" onClick={() => setRules((all) => [...all, emptyRule()])}><Plus className="h-4 w-4" /> Add rule</Button></div>
         <p className="text-xs text-muted-foreground">Changes take effect immediately for attached agents. Only namespaced Role permissions are granted.</p>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={reset}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
       </form>
     </Card>}
