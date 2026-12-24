@@ -155,9 +155,9 @@ Any signed-in user can create personal API keys on the **API keys** page.
 
 **What admins control.** Every key expires. Out of the box, the default
 lifetime is 30 days and the longest a user can choose is 90. Change both under
-**Settings → Users and access**; see
-[API key lifetime](settings.md#api-key-lifetime). Each user can have up to 10
-active keys.
+**Settings → Users and access**; the current values appear in every user's
+**Create API key** dialog. See [API key lifetime](settings.md#api-key-lifetime).
+Each user can have up to 10 active keys.
 
 **What admins see.** The page lists everyone's keys with their owner, and an
 admin can revoke any of them. Other users see and revoke only their own.

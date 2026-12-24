@@ -250,6 +250,15 @@ Harness page. A missing or empty list means AgentHive skips capability
 command checks for that image. The catalog may be empty; otherwise exactly
 one entry must have `isDefault: true`.
 
+## API key expiry settings
+
+`GET /api/settings/api-key-expiry` returns the configured default and maximum
+expiry in days. Any signed-in user can call it, including with a read-only API
+key, so the **Create API key** dialog can show the current limits. `PUT /api/settings/api-key-expiry` updates both values and requires administrator
+access; a read-only API key cannot call it. Without an explicit setting, the
+default is 30 days and the maximum is 90 days. See the [API reference](../index.md)
+for the request and response schemas.
+
 ## Image recipes and build target
 
 Administrators manage image build recipes with `GET`/`POST /api/images/recipes`,

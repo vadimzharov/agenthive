@@ -21,8 +21,8 @@ key, which reaches only the agents it creates.
       or a script that only checks on your agents.
     - **Full access** can do what you can do, including creating and deleting
       agents. You need it to start work from a script or from a coding agent.
-4. Set **Expiry** in days. Every key expires. The usual default is 30 days and
-   the longest is 90, but your admin can change both.
+4. Set **Expiry** in days. Every key expires. The dialog shows the current
+   default and maximum set by your admin.
 5. Click **Create key**, then **Copy**.
 
 **Copy the key before you close the window.** AgentHive shows it only once and
