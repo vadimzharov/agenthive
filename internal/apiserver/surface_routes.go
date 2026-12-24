@@ -96,7 +96,7 @@ func (s *Server) reconcileSurfaceRoutes(ctx context.Context) error {
 			return err
 		}
 	}
-	return s.pruneSurfaceRoutes(ctx, desired)
+	return s.pruneSurfaceRoutes(ctx, desired, settings.Type)
 }
 
 func surfaceRouteName(id, part string) string { return "surface-" + strings.Trim(id, "-") + "-" + part }
@@ -236,14 +236,14 @@ func nonEmptyString(value string) *string {
 	return &value
 }
 
-func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desiredSurfaceRoute) error {
+func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desiredSurfaceRoute, routeType instances.RouteType) error {
 	kube := s.provisioner.KubernetesClient()
 	ingresses, err := kube.NetworkingV1().Ingresses(s.definitionNS).List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
 	if err != nil {
 		return err
 	}
 	for _, ing := range ingresses.Items {
-		if _, ok := desired[ing.Name]; ok {
+		if _, ok := desired[ing.Name]; ok && routeType == instances.RouteTypeIngress {
 			continue
 		}
 		if err := kube.NetworkingV1().Ingresses(s.definitionNS).Delete(ctx, ing.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
@@ -261,7 +261,7 @@ func (s *Server) pruneSurfaceRoutes(ctx context.Context, desired map[string]desi
 		return err
 	}
 	for _, route := range routes.Items {
-		if _, ok := desired[route.GetName()]; ok {
+		if _, ok := desired[route.GetName()]; ok && routeType == instances.RouteTypeHTTPRoute {
 			continue
 		}
 		if err := s.dynamicRoutes().Delete(ctx, route.GetName(), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
