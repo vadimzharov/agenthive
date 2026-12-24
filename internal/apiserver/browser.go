@@ -177,7 +177,7 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		log.Printf("browser proxy for %q: %v", idParam, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's browser -- it may still be starting up"))
 	}
-	proxy.ServeHTTP(w, r)
+	s.serveSurfaceProxy(w, r, claims, proxy)
 }
 
 // browserSessionByID returns the cached browser auth entry for id,

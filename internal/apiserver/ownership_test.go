@@ -237,11 +237,11 @@ func TestTokenOwnerCheck(t *testing.T) {
 			s.routes()
 
 			x := addInstanceToStore(t, store, "x", "bcdfghjklmnp", alice.subject)
-			mint := func(w who, instanceID string) string {
+			mint := func(w who, instanceID, part string) string {
 				if mode == "proxy" {
-					return mintTokenForMode(s.proxyTokenKey, "proxy", instanceID, w.subject, w.role)
+					return mintTokenForSurface(s.proxyTokenKey, "proxy", instanceID, w.subject, w.role, false, part)
 				}
-				return mintTokenForMode(s.proxyTokenKey, "local", instanceID, w.subject, "")
+				return mintTokenForSurface(s.proxyTokenKey, "local", instanceID, w.subject, "", true, part)
 			}
 			do := func(sub, id, tok string) (int, string) {
 				rec := httptest.NewRecorder()
@@ -251,20 +251,20 @@ func TestTokenOwnerCheck(t *testing.T) {
 			const unknownID = "zzzzzzzzzzzz"
 
 			for _, sub := range []string{"terminal", "browser"} {
-				_, unknownBody := do(sub, unknownID, mint(bob, unknownID))
+				_, unknownBody := do(sub, unknownID, mint(bob, unknownID, sub))
 
 				// The owner gets past the ownership check (the fake cluster has
 				// no pod, so the upstream lookup fails with 400/502 -- not 404).
-				if c, _ := do(sub, x.ID, mint(alice, x.ID)); c == http.StatusNotFound || c == http.StatusUnauthorized || c == http.StatusForbidden {
+				if c, _ := do(sub, x.ID, mint(alice, x.ID, sub)); c == http.StatusNotFound || c == http.StatusUnauthorized || c == http.StatusForbidden {
 					t.Errorf("%s: owner's token: status %d, want past the ownership check", sub, c)
 				}
 				// Another user's token bound to X: 404 identical to an unknown ID.
-				if c, body := do(sub, x.ID, mint(bob, x.ID)); c != http.StatusNotFound || body != unknownBody {
+				if c, body := do(sub, x.ID, mint(bob, x.ID, sub)); c != http.StatusNotFound || body != unknownBody {
 					t.Errorf("%s: other user's token: status %d body %q, want 404 %q", sub, c, body, unknownBody)
 				}
 				// Admin: allowed, audited as cross-user.
 				buf.Reset()
-				if c, _ := do(sub, x.ID, mint(admin, x.ID)); c == http.StatusNotFound || c == http.StatusForbidden {
+				if c, _ := do(sub, x.ID, mint(admin, x.ID, sub)); c == http.StatusNotFound || c == http.StatusForbidden {
 					t.Errorf("%s: admin token: status %d", sub, c)
 				}
 				var rec AuditRecord
@@ -278,12 +278,12 @@ func TestTokenOwnerCheck(t *testing.T) {
 
 			// A token for X can't be replayed on another instance.
 			y := addInstanceToStore(t, store, "y", "qrstvwxz2456", alice.subject)
-			if c, _ := do("terminal", y.ID, mint(alice, x.ID)); c != http.StatusForbidden && c != http.StatusUnauthorized {
+			if c, _ := do("terminal", y.ID, mint(alice, x.ID, "terminal")); c != http.StatusForbidden && c != http.StatusUnauthorized {
 				t.Errorf("token for X used on Y: status %d, want 403/401", c)
 			}
 
 			// Transfer X to bob: alice's outstanding token stops working, bob's works.
-			aliceTok, bobTok := mint(alice, x.ID), mint(bob, x.ID)
+			aliceTok, bobTok := mint(alice, x.ID, "terminal"), mint(bob, x.ID, "terminal")
 			if _, err := prov.TransferOwner(context.Background(), x.ID, bob.subject); err != nil {
 				t.Fatalf("transfer: %v", err)
 			}

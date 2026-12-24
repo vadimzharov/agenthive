@@ -102,11 +102,13 @@ type Server struct {
 	// agenthive-proxy-token-key Secret so tokens survive restarts.
 	// Used to sign tokens for the sandboxed terminal and browser
 	// proxy iframes.
-	proxyTokenKey     []byte
-	openAPISpecJSON   string
-	internalTLSStatus func(context.Context) map[string]interface{}
-	internalTLSRotate func(context.Context) (map[string]interface{}, string, error)
-	internalTLSRetire func(context.Context) (map[string]interface{}, string, error)
+	proxyTokenKey            []byte
+	proxyAccessCheckInterval time.Duration
+	proxyAccessCheckTimeout  time.Duration
+	openAPISpecJSON          string
+	internalTLSStatus        func(context.Context) map[string]interface{}
+	internalTLSRotate        func(context.Context) (map[string]interface{}, string, error)
+	internalTLSRetire        func(context.Context) (map[string]interface{}, string, error)
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.

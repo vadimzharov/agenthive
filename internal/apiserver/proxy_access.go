@@ -1,0 +1,131 @@
+package apiserver
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+const (
+	defaultProxyAccessCheckInterval = time.Minute
+	defaultProxyAccessCheckTimeout  = 5 * time.Second
+	proxyAccessTransientErrorLimit  = 3
+)
+
+// proxyAccessWriter records the client connection after ReverseProxy upgrades
+// it, so an authorization check can close an already-open WebSocket.
+type proxyAccessWriter struct {
+	http.ResponseWriter
+	conn chan net.Conn
+}
+
+func (w *proxyAccessWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *proxyAccessWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("response writer does not support hijacking")
+	}
+	c, rw, err := h.Hijack()
+	if err == nil {
+		select {
+		case w.conn <- c:
+		default:
+			_ = c.Close()
+		}
+	}
+	return c, rw, err
+}
+
+// serveSurfaceProxy starts the periodic check only for upgraded requests.
+func (s *Server) serveSurfaceProxy(w http.ResponseWriter, r *http.Request, claims ProxyTokenClaims, proxy http.Handler) {
+	if !isWebSocketUpgrade(r) {
+		proxy.ServeHTTP(w, r)
+		return
+	}
+	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1)}
+	go s.monitorProxyAccess(r.Context(), claims, tracked.conn)
+	proxy.ServeHTTP(tracked, r)
+}
+
+func (s *Server) monitorProxyAccess(ctx context.Context, claims ProxyTokenClaims, upgraded <-chan net.Conn) {
+	monitorProxyAccessWithCheck(ctx, upgraded, s.proxyAccessCheckInterval, s.proxyAccessCheckTimeout, func(checkCtx context.Context) (bool, error) {
+		return s.proxyAccessAllowed(checkCtx, claims)
+	})
+}
+
+func monitorProxyAccessWithCheck(ctx context.Context, upgraded <-chan net.Conn, interval, timeout time.Duration, check func(context.Context) (bool, error)) {
+	var conn net.Conn
+	select {
+	case conn = <-upgraded:
+	case <-ctx.Done():
+		return
+	}
+	defer conn.Close()
+	if interval <= 0 {
+		interval = defaultProxyAccessCheckInterval
+	}
+	if timeout <= 0 {
+		timeout = defaultProxyAccessCheckTimeout
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	transientFailures := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			checkCtx, cancel := context.WithTimeout(ctx, timeout)
+			allowed, err := check(checkCtx)
+			cancel()
+			if err == nil {
+				transientFailures = 0
+				if !allowed {
+					return
+				}
+				continue
+			}
+			transientFailures++
+			// Three consecutive timed checks tolerate a short API outage; a
+			// longer outage closes the socket rather than keeping stale access.
+			if transientFailures >= proxyAccessTransientErrorLimit {
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) proxyAccessAllowed(ctx context.Context, claims ProxyTokenClaims) (bool, error) {
+	spec, err := s.provisioner.GetStoredSpecByID(ctx, claims.InstanceID)
+	if errors.Is(err, instances.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	role := claims.Role
+	if strings.HasPrefix(claims.Subject, "local:") {
+		if s.localAuth == nil {
+			return false, nil
+		}
+		var known bool
+		role, known = s.localAuth.RoleForSubject(claims.Subject)
+		if !known {
+			return false, nil
+		}
+	}
+	if role == "" {
+		role = roleFor(Identity{Subject: claims.Subject}, s.authMode)
+	}
+	if role == "admin" || instances.EffectiveOwner(spec.Owner) == instances.EffectiveOwner(claims.Subject) {
+		return true, nil
+	}
+	return false, nil
+}
