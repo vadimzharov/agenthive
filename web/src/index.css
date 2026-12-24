@@ -339,3 +339,35 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .agent-focus-pill { transition: none !important; }
 }
+
+@media (max-width: 767px) {
+  .agent-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .agent-header > div:first-child {
+    order: 1;
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  .agent-header .agent-tabs {
+    order: 2;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .agent-header > div:last-child {
+    order: 3;
+    flex: 1 1 100%;
+    max-width: 100%;
+    justify-content: flex-end;
+    overflow-x: auto;
+  }
+}
