@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -218,8 +219,9 @@ func TestTokenOwnerCheck(t *testing.T) {
 				browserAuth:   map[string]browserAuthEntry{},
 			}
 			alice, bob, admin := who{"local:alice", "user"}, who{"local:bob", "user"}, who{"local:admin", "admin"}
+			var la *LocalAuthenticator
 			if mode == "local" {
-				la := &LocalAuthenticator{
+				la = &LocalAuthenticator{
 					dummyHash:   hash,
 					sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
 					rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
@@ -237,6 +239,10 @@ func TestTokenOwnerCheck(t *testing.T) {
 			s.routes()
 
 			x := addInstanceToStore(t, store, "x", "bcdfghjklmnp", alice.subject)
+			ownerClaims := ProxyTokenClaims{InstanceID: x.ID, Subject: alice.subject, Role: alice.role, Part: "terminal"}
+			if allowed, err := s.proxyAccessAllowed(context.Background(), ownerClaims); err != nil || !allowed {
+				t.Fatalf("owner access check = %v, %v; want allowed", allowed, err)
+			}
 			mint := func(w who, instanceID, part string) string {
 				if mode == "proxy" {
 					return mintTokenForSurface(s.proxyTokenKey, "proxy", instanceID, w.subject, w.role, false, part)
@@ -287,11 +293,30 @@ func TestTokenOwnerCheck(t *testing.T) {
 			if _, err := prov.TransferOwner(context.Background(), x.ID, bob.subject); err != nil {
 				t.Fatalf("transfer: %v", err)
 			}
+			if allowed, err := s.proxyAccessAllowed(context.Background(), ownerClaims); err != nil || allowed {
+				t.Errorf("former owner's re-check = %v, %v; want denied", allowed, err)
+			}
+			bobClaims := ProxyTokenClaims{InstanceID: x.ID, Subject: bob.subject, Role: bob.role, Part: "terminal"}
+			if allowed, err := s.proxyAccessAllowed(context.Background(), bobClaims); err != nil || !allowed {
+				t.Errorf("new owner's re-check = %v, %v; want allowed", allowed, err)
+			}
 			if c, _ := do("terminal", x.ID, aliceTok); c != http.StatusNotFound {
 				t.Errorf("old owner's token after transfer: status %d, want 404", c)
 			}
 			if c, _ := do("terminal", x.ID, bobTok); c == http.StatusNotFound {
 				t.Errorf("new owner's token after transfer: status 404")
+			}
+			if la != nil {
+				la.store.Store(&userStore{users: map[string][]byte{"admin": hash}, adminUsers: map[string]struct{}{"admin": {}}})
+				if allowed, err := s.proxyAccessAllowed(context.Background(), bobClaims); err != nil || allowed {
+					t.Errorf("removed user's re-check = %v, %v; want denied", allowed, err)
+				}
+			}
+			if err := dyn.Resource(agentInstanceGVRForTest).Namespace(ownershipTestNS).Delete(context.Background(), x.ID, metav1.DeleteOptions{}); err != nil {
+				t.Fatalf("delete instance for access re-check: %v", err)
+			}
+			if allowed, err := s.proxyAccessAllowed(context.Background(), bobClaims); err != nil || allowed {
+				t.Errorf("deleted agent re-check = %v, %v; want denied", allowed, err)
 			}
 		})
 	}
