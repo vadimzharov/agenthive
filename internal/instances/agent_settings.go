@@ -1342,9 +1342,9 @@ const (
 	defaultBrowserHeadlessRepository = "ghcr.io/vadimzharov/agenthive-browser-headless"
 	defaultBrowserHeadlessTag        = "v0.1.1"
 	defaultToolboxMinimalRepository  = "ghcr.io/vadimzharov/agenthive-agent-tools-minimal"
-	defaultToolboxMinimalTag         = "v0.2.0"
+	defaultToolboxMinimalTag         = "v0.2.1"
 	defaultToolboxK8sRepository      = "ghcr.io/vadimzharov/agenthive-agent-tools-k8s"
-	defaultToolboxK8sTag             = "v0.2.0"
+	defaultToolboxK8sTag             = "v0.2.1"
 )
 
 const harnessToolboxShippedSeededKey = "harness.toolImages.shippedSeeded"

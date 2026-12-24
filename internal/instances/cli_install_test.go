@@ -21,7 +21,7 @@ func TestCLIInstallInitContainer(t *testing.T) {
 		version string
 		bin     string
 	}{
-		{AgentClaude, "@anthropic-ai/claude-code", "2.1.357", "claude"},
+		{AgentClaude, "@anthropic-ai/claude-code", "2.1.358", "claude"},
 		{AgentCodex, "@openai/codex", "0.180.0", "codex"},
 		{AgentOpenCode, "", "", ""},
 	}
