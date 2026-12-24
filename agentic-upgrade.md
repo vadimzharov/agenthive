@@ -120,7 +120,10 @@ the OpenCode image on the Harness page to
 existing persistent agent moves when it is updated, edited and saved, started
 from a stopped state, or re-rendered and then restarted. Make a full agent backup first: 2.x migrates session data in place,
 and sessions created on 2.x are unavailable if the agent later returns to 1.x.
-To go back, pin the agent to 1.19.6 and restore the 1.x backup as a new agent.
+To go back, first set the Harness OpenCode image to
+`ghcr.io/anomalyco/opencode:1.19.6`, then create a new agent from the 1.x
+backup file. New agents follow the Harness default; setting the image on the
+old agent would not pin the restored one.
 
 An admin-edited OpenCode definition keeps its command through an upgrade. If
 it still uses `opencode web`, change it to `opencode serve` or reset the
