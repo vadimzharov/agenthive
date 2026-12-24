@@ -183,7 +183,7 @@ test("buildEditDiffRows: sandbox permission set selection is listed as a capabil
     baseline: { capabilities: { "k8s-sandbox": { permissionSets: ["reader"] } } },
     current: { capabilities: { "k8s-sandbox": { permissionSets: ["reader", "deployments"] } }, agentType: "codex" },
     labels: {},
-    capabilityCatalog: [{ id: "k8s-sandbox", displayName: "Kubernetes sandbox", settings: [{ key: "permissionSets", label: "Sandbox permissions" }] }],
+    capabilityCatalog: [{ id: "k8s-sandbox", displayName: "Kubernetes sandbox", settings: [] }],
   });
   assert.deepEqual(rows, [{ step: "capabilities", stepLabel: "Capabilities", label: "Kubernetes sandbox · Sandbox permissions", before: "reader", after: "reader, deployments", kind: "changed" }]);
 });

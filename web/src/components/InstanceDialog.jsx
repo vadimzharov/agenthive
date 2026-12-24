@@ -1570,7 +1570,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         },
                         ...(allowNodeScheduling ? [{ label: "Node selector", value: Object.keys(nodeSchedulingPayload(true, form.nodeSelectorRows, []).nodeSelector).length ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, []).nodeSelector) : "None", step: 0, advanced: true }, { label: "Tolerations", value: form.tolerations.length ? `${form.tolerations.length} configured` : "None", step: 0, advanced: true }] : []),
                         { label: "Capabilities", chips: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
-                        { label: "Sandbox permissions", chips: capabilities["k8s-sandbox"]?.permissionSets || [], step: 2 },
+                        ...(Object.hasOwn(capabilities, "k8s-sandbox") ? [{ label: "Sandbox permissions", chips: capabilities["k8s-sandbox"]?.permissionSets || [], step: 2 }] : []),
                         {
                           label: "Skills",
                           chips: [...form.customSkills, ...builtInSkills(capabilities, catalog).map((skill) => `${skill.name} (with ${skill.capability})`)],
