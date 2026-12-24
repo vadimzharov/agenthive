@@ -16,3 +16,20 @@ test("custom image versions use the unknown-version warning", () => {
   assert.equal(change.warning.code, "opencode-version-unknown");
   assert.match(opencodeUpgradeWarningText(change), /version is unknown/);
 });
+
+test("clearing an OpenCode 1.x pin targets the loaded 2.x definition", () => {
+  const instance = { spec: { mode: "persistent", imageRepository: "ghcr.io/anomalyco/opencode", imageTag: "1.19.6" } };
+  const change = opencodeEditImageChange(instance, "", "", "ghcr.io/anomalyco/opencode:2.6.7");
+  assert.equal(change.warning.code, "opencode-v1-to-v2");
+});
+
+test("keeping an OpenCode 1.x pin does not warn", () => {
+  const instance = { spec: { mode: "persistent", imageRepository: "ghcr.io/anomalyco/opencode", imageTag: "1.19.6" } };
+  assert.equal(opencodeEditImageChange(instance, "ghcr.io/anomalyco/opencode", "1.19.6", "ghcr.io/anomalyco/opencode:2.6.7"), null);
+});
+
+test("typing an OpenCode 2.x image warns", () => {
+  const instance = { spec: { mode: "persistent", imageRepository: "ghcr.io/anomalyco/opencode", imageTag: "1.19.6" } };
+  const change = opencodeEditImageChange(instance, "ghcr.io/anomalyco/opencode", "2.7.0", "ghcr.io/anomalyco/opencode:2.6.7");
+  assert.equal(change.warning.code, "opencode-v1-to-v2");
+});

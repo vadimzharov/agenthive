@@ -1,8 +1,8 @@
-export function opencodeEditImageChange(instance, imageRepository, imageTag) {
+export function opencodeEditImageChange(instance, imageRepository, imageTag, definitionImage) {
   if (!instance || instance.spec?.mode === "task") return null;
   const existing = instance.agentImageChange;
-  const from = existing?.from || (instance.spec?.imageRepository && instance.spec?.imageTag ? `${instance.spec.imageRepository}:${instance.spec.imageTag}` : "ghcr.io/anomalyco/opencode:1.19.6");
-  const to = imageRepository && imageTag ? `${imageRepository}:${imageTag}` : existing?.to || "ghcr.io/anomalyco/opencode:2.6.7";
+  const from = existing?.from || (instance.spec?.imageRepository && instance.spec?.imageTag ? `${instance.spec.imageRepository}:${instance.spec.imageTag}` : "");
+  const to = imageRepository && imageTag ? `${imageRepository}:${imageTag}` : definitionImage || "";
   if (!from || !to || from === to) return null;
   const version = (ref) => {
     if (ref.includes("@")) return null;

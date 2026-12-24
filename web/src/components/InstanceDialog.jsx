@@ -1500,8 +1500,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </Callout>
                     )}
                     {unsharedRefs.length > 0 && <Callout tone="info">No longer shared with you: {unsharedRefs.join(", ")}. These credentials stay attached; remove them to detach.</Callout>}
-                    {editingName && form.agentType === "opencode" && opencodeEditImageChange(instance, form.imageRepository, form.imageTag) && (
-                      <OpencodeUpgradeWarning change={opencodeEditImageChange(instance, form.imageRepository, form.imageTag)} onBackUp={() => setUpgradeBackupOpen(true)} />
+                    {editingName && form.agentType === "opencode" && opencodeEditImageChange(instance, form.imageRepository, form.imageTag, activeDefinition?.install?.image) && (
+                      <OpencodeUpgradeWarning change={opencodeEditImageChange(instance, form.imageRepository, form.imageTag, activeDefinition?.install?.image)} onBackUp={() => setUpgradeBackupOpen(true)} />
                     )}
                     {instance?.updateAvailable && (
                       <Callout tone="info">
