@@ -872,6 +872,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return nil, err
 	}
+	if err := p.validateSurfaceAuthAvailability(ctx, spec, nil); err != nil {
+		return nil, err
+	}
 	if err := p.validateCapabilityRequirements(ctx, &spec, extensions); err != nil {
 		return nil, err
 	}
@@ -3375,7 +3378,7 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 		if existed && oldPart.External == part.External && oldPart.Host == part.Host {
 			continue
 		}
-		if !part.External || part.Host == "" {
+		if !part.External {
 			continue
 		}
 		if p.cfg.AuthMode == "none" {
@@ -3383,6 +3386,9 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 		}
 		if p.cfg.SurfacePublicHost == "" {
 			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive's public URL is not configured", part.Capability, part.Key)
+		}
+		if part.Host == "" {
+			continue
 		}
 		if strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.SurfacePublicHost, ".")) || strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.WebhookPublicHost, ".")) {
 			return fmt.Errorf("capabilities.%s.%s.auth: the host is reserved for AgentHive", part.Capability, part.Key)

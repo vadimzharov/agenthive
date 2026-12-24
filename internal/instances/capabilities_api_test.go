@@ -106,6 +106,12 @@ func TestSurfaceAuthRejectsUnavailableAndClaimedHosts(t *testing.T) {
 	if err := missingURL.validateSurfaceAuthAvailability(context.Background(), protected, nil); err == nil || !strings.Contains(err.Error(), "public URL is not configured") {
 		t.Fatalf("missing public URL error = %v", err)
 	}
+	generated := protected
+	generated.Capabilities = map[string]json.RawMessage{"terminal": json.RawMessage(`{"tty":{"external":true,"auth":"agenthive"}}`)}
+	noAuth := &Provisioner{cfg: ProvisionerConfig{AuthMode: "none", SurfacePublicHost: "hive.example"}}
+	if err := noAuth.validateSurfaceAuthAvailability(context.Background(), generated, nil); err == nil || !strings.Contains(err.Error(), "requires an authentication mode") {
+		t.Fatalf("generated host with auth mode none error = %v", err)
+	}
 	reserved := &Provisioner{cfg: ProvisionerConfig{AuthMode: "local", SurfacePublicHost: "tty.example"}}
 	if err := reserved.validateSurfaceAuthAvailability(context.Background(), protected, nil); err == nil || !strings.Contains(err.Error(), "reserved for AgentHive") {
 		t.Fatalf("reserved host error = %v", err)
