@@ -37,6 +37,41 @@ FAILURES=0
 RESULTS=()
 CREATE_FAILURE_DETAIL=""
 CREATE_FAILURE_FILE=""
+
+# Canonical row names (taken from run_row dispatch).
+# Keep this list in sync with the case statement in run_row().
+VALID_ROWS=(
+    create-opencode-browser-off create-opencode-browser-on
+    create-claude-browser-off create-claude-browser-on
+    create-codex-browser-off create-codex-browser-on
+    create-pi-browser-off create-pi-browser-on
+    create-opencode-headless-on
+    create-claude-headless-on
+    create-codex-headless-on
+    create-buildkit
+    create-sandbox
+    create-codeserver
+    create-terminal
+    create-registry
+    create-web-share
+    create-telegram
+    create-opencode-all-caps
+    create-claude-all-caps
+    create-codex-all-caps
+    create-task
+    edit-restart
+    stop-start
+    create-empty-settings
+    restricted-no-presets
+    upgrade-rerender
+    update-all
+    auth-none
+    auth-local
+    delete
+)
+
+# Summary rows: appended after all selected rows, never selectable with --rows.
+SUMMARY_ROWS=(controller-panics controller-rbac)
 CONTROLLER_PANIC_COUNT=0
 declare -A CONTROLLER_PANIC_IDS=()
 CONTROLLER_RBAC_COUNT=0
@@ -46,7 +81,10 @@ usage() {
     printf '%s\n' \
         'Usage: release-smoke.sh --kubeconfig FILE --cluster-name NAME [options]' \
         '  --namespace NS          AgentHive namespace (default: agenthive)' \
-        '  --rows LIST             Comma-separated row names or all (default: all)' \
+        '  --rows LIST             Comma-separated row names or all (default: all). Names are' \
+        '                          validated before any cluster call. Summary rows' \
+        '                          (controller-panics, controller-rbac) are always added and' \
+        '                          cannot be selected with --rows.' \
         '  --prefix PREFIX         Explicit unique instance-name prefix' \
         '  --phase PHASE           all, pre-upgrade, post-upgrade, or cleanup (default: all)' \
         '  --state FILE            State file from pre-upgrade (required for post-upgrade/cleanup)' \
@@ -93,6 +131,74 @@ skip_row() {
 render_results() {
     printf '\n| row | result | duration | detail |\n|---|---|---:|---|\n'
     printf '%s\n' "${RESULTS[@]}"
+}
+
+# die prints an error and exits. If at least one row has finished (RESULTS is
+# non-empty), it prints the results table before exiting so partial results
+# are not lost. Cleanup and settings restore still run via the EXIT trap.
+die() {
+    if ((${#RESULTS[@]} > 0)); then
+        render_results
+    fi
+    printf 'ERROR: %s\n' "$*" >&2
+    exit 1
+}
+
+# validate_rows checks --rows names against VALID_ROWS and SUMMARY_ROWS.
+# Called after argument parsing, before any cluster call.
+# Returns 0 on success, 1 on error (prints to stderr).
+validate_rows() {
+    [[ "$ROWS" == all ]] && return 0
+
+    local -a selected=()
+    local -a bad_names=()
+    local -a summary_hits=()
+
+    IFS=, read -r -a selected <<<"$ROWS"
+
+    local i name
+    for i in "${!selected[@]}"; do
+        name="${selected[$i]}"
+        if [[ -z "$name" ]]; then
+            bad_names+=("(empty name at position $((i + 1)))")
+            continue
+        fi
+        local is_summary=false
+        for sr in "${SUMMARY_ROWS[@]}"; do
+            if [[ "$name" == "$sr" ]]; then
+                summary_hits+=("$name")
+                is_summary=true
+                break
+            fi
+        done
+        if $is_summary; then
+            continue
+        fi
+        local found=false
+        for vr in "${VALID_ROWS[@]}"; do
+            if [[ "$name" == "$vr" ]]; then
+                found=true
+                break
+            fi
+        done
+        if ! $found; then
+            bad_names+=("$name")
+        fi
+    done
+
+    local errors=""
+    if ((${#summary_hits[@]} > 0)); then
+        errors+="summary row(s) not selectable with --rows (always added automatically): $(IFS=,; echo "${summary_hits[*]}")\n"
+    fi
+    if ((${#bad_names[@]} > 0)); then
+        errors+="unknown row name(s): $(IFS=,; echo "${bad_names[*]}")\n"
+    fi
+    if [[ -n "$errors" ]]; then
+        printf 'ERROR:\n%s\nValid row names: %s\n' \
+            "$(printf '%s' "$errors")" \
+            "$(IFS=,; echo "${VALID_ROWS[*]}")" >&2
+        return 1
+    fi
 }
 
 # prune_difference prints lines in $1 that are not in $2 (both sorted).
@@ -3561,6 +3667,131 @@ v0.5.2")
     STATE_PATH=""
     CURRENT_ROW=""
 
+    # ---- Row name validation self-tests ----
+
+    # Test: valid row name passes
+    ROWS=create-buildkit
+    RESULTS=()
+    validate_rows && owned=yes || owned=no
+    assert_eq 'validate_rows: single valid row' yes "$owned"
+
+    # Test: valid list passes
+    ROWS=create-buildkit,create-sandbox,delete
+    validate_rows && owned=yes || owned=no
+    assert_eq 'validate_rows: valid list' yes "$owned"
+
+    # Test: all passes
+    ROWS=all
+    validate_rows && owned=yes || owned=no
+    assert_eq 'validate_rows: all is valid' yes "$owned"
+
+    # Test: unknown row name fails
+    ROWS=unknown-row
+    if validate_rows 2>/tmp/st-rows-err; then
+        selftest_fail 'validate_rows should reject unknown row name'
+    else
+        printf 'PASS validate_rows rejects unknown row name\n'
+        count=$((count + 1))
+    fi
+
+    # Test: several unknown names reported at once
+    ROWS=foo,bar
+    if validate_rows 2>/tmp/st-rows-err; then
+        selftest_fail 'validate_rows should reject multiple unknown row names'
+    else
+        grep -q 'foo' /tmp/st-rows-err && grep -q 'bar' /tmp/st-rows-err && {
+            printf 'PASS validate_rows reports all unknown names at once\n'
+            count=$((count + 1))
+        } || selftest_fail 'validate_rows should list both unknown names'
+    fi
+    rm -f /tmp/st-rows-err
+
+    # Test: summary row name rejected
+    ROWS=controller-panics
+    if validate_rows 2>/tmp/st-rows-err; then
+        selftest_fail 'validate_rows should reject summary row name'
+    else
+        grep -q 'summary' /tmp/st-rows-err && {
+            printf 'PASS validate_rows rejects summary row with message\n'
+            count=$((count + 1))
+        } || selftest_fail 'validate_rows summary row message missing'
+    fi
+    rm -f /tmp/st-rows-err
+
+    # Test: second summary row name rejected
+    ROWS=controller-rbac
+    if validate_rows 2>/tmp/st-rows-err; then
+        selftest_fail 'validate_rows should reject controller-rbac'
+    else
+        printf 'PASS validate_rows rejects controller-rbac\n'
+        count=$((count + 1))
+    fi
+    rm -f /tmp/st-rows-err
+
+    # Test: empty name in list rejected
+    ROWS=a,,b
+    if validate_rows 2>/tmp/st-rows-err; then
+        selftest_fail 'validate_rows should reject empty name'
+    else
+        printf 'PASS validate_rows rejects empty name in list\n'
+        count=$((count + 1))
+    fi
+    rm -f /tmp/st-rows-err
+
+    # Test: mixed valid + summary + unknown
+    ROWS=create-buildkit,controller-panics,unknown-row
+    if validate_rows 2>/tmp/st-rows-err; then
+        selftest_fail 'validate_rows should reject mixed valid+summary+unknown'
+    else
+        grep -q 'summary' /tmp/st-rows-err && grep -q 'unknown' /tmp/st-rows-err && {
+            printf 'PASS validate_rows reports both summary and unknown errors\n'
+            count=$((count + 1))
+        } || selftest_fail 'validate_rows mixed errors incomplete'
+    fi
+    rm -f /tmp/st-rows-err
+
+    # Test: VALID_ROWS matches run_row dispatch (coverage guard).
+    # Extract case labels from run_row's case statement.
+    local _dispatch_rows _valid_sorted
+    _dispatch_rows=$(sed -n '/^run_row/,/^\s*\*.*die.*unknown row/p' "$0" \
+        | sed -n '/case.*row_name.*in/,/\*)/p' \
+        | tr '|' '\n' \
+        | sed 's/^[[:space:]]*//;s/).*//' \
+        | grep -v '^case' \
+        | grep -E '^[a-z]' \
+        | sort -u)
+    _valid_sorted=$(printf '%s\n' "${VALID_ROWS[@]}" | sort -u)
+    if [[ "$_dispatch_rows" == "$_valid_sorted" ]]; then
+        printf 'PASS VALID_ROWS matches run_row dispatch\n'
+        count=$((count + 1))
+    else
+        selftest_fail 'VALID_ROWS does not match run_row dispatch'
+    fi
+
+    # Test: die prints results table when RESULTS is non-empty
+    RESULTS=()
+    pass_row test-row 1s 'detail'
+    local _die_output
+    _die_output=$(die 'test error' 2>&1) || true
+    [[ "$_die_output" == *'| test-row | PASS |'* ]] && {
+        printf 'PASS die prints results table before error\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'die should print results table when rows finished'
+    }
+    RESULTS=()
+
+    # Test: die does NOT print table when RESULTS is empty
+    RESULTS=()
+    _die_output=$(die 'test error' 2>&1) || true
+    [[ "$_die_output" != *'| row |'* ]] && {
+        printf 'PASS die omits table when no rows finished\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'die should not print table when no rows finished'
+    }
+    RESULTS=()
+
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
     (( _st_fails == 0 )) || return 1
 }
@@ -3617,6 +3848,7 @@ parse_args() {
 
 main() {
     parse_args "$@"
+    validate_rows || die 'invalid --rows; see above'
     if [[ -n "${KUBERNETES_SERVICE_HOST:-}" && -z "$KUBECONFIG_PATH" ]]; then
         die 'KUBERNETES_SERVICE_HOST is set and --kubeconfig was not given; refusing in-cluster credentials'
     fi

@@ -63,6 +63,14 @@ The script:
 4. Cleans up every instance it created (tracked by ID in a state file).
 
 Use `--rows create-opencode-browser-off,auth-none` to exercise a subset.
+Row names are validated before any cluster call: unknown names, empty names
+(`a,,b`), and summary rows (`controller-panics`, `controller-rbac`) are
+rejected immediately with the list of valid names. The summary rows are
+always appended after the selected rows and cannot be selected with `--rows`.
+
+If a row fails with an unrecoverable error after earlier rows have completed,
+the script prints the results table of finished rows before exiting, so
+partial results are not lost. Cleanup and settings restore still run.
 
 ## Test matrix
 
@@ -246,7 +254,7 @@ The release-lab cluster stays on releases only. At each rc:
 | `--kubeconfig FILE` | Kubeconfig for the target cluster (required). |
 | `--cluster-name NAME` | Must match the marker ConfigMap (required). |
 | `--namespace NS` | AgentHive namespace (default: `agenthive`). |
-| `--rows LIST` | Comma-separated row names (default: all). |
+| `--rows LIST` | Comma-separated row names (default: all). Names are validated before any cluster call; summary rows (`controller-panics`, `controller-rbac`) cannot be selected. |
 | `--phase PHASE` | `all`, `pre-upgrade`, `post-upgrade`, or `cleanup`. |
 | `--state FILE` | State file from `pre-upgrade` (required for `post-upgrade`/`cleanup`). |
 | `--recover-timeout SECS` | Timeout for post-upgrade recovery (default: 600). |
