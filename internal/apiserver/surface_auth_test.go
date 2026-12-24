@@ -100,7 +100,7 @@ func TestSurfaceProxyResponseHeadersAreFiltered(t *testing.T) {
 		t.Fatal(err)
 	}
 	policies := response.Header.Values("Content-Security-Policy")
-	if len(policies) != 2 || policies[0] != "default-src 'self'; frame-ancestors 'none'" || policies[1] != "script-src 'none'; frame-ancestors 'none'" {
+	if len(policies) != 3 || policies[0] != "default-src 'self'" || policies[1] != "script-src 'none'" || policies[2] != "frame-ancestors 'none'" {
 		t.Fatalf("CSP policies = %#v", policies)
 	}
 	if response.Header.Get("Access-Control-Allow-Origin") != "" {

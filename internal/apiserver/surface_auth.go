@@ -322,14 +322,7 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 
 func modifySurfaceProxyResponse(resp *http.Response) error {
 	resp.Header.Del("Access-Control-Allow-Origin")
-	policies := resp.Header.Values("Content-Security-Policy")
-	resp.Header.Del("Content-Security-Policy")
-	for _, policy := range policies {
-		resp.Header.Add("Content-Security-Policy", policy+"; frame-ancestors 'none'")
-	}
-	if len(policies) == 0 {
-		resp.Header.Set("Content-Security-Policy", "frame-ancestors 'none'")
-	}
+	resp.Header.Add("Content-Security-Policy", "frame-ancestors 'none'")
 	cookies := resp.Header.Values("Set-Cookie")
 	resp.Header.Del("Set-Cookie")
 	for _, cookie := range cookies {
