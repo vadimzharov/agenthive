@@ -12,9 +12,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 import { ownerLabel } from "../lib/owner";
 import { modeHasUsers } from "../lib/authModes";
-
-const DEFAULT_EXPIRY_DAYS = 30;
-const MAX_EXPIRY_DAYS = 90;
+import { DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, resolveAPIKeyExpiry, validateAPIKeyExpiry } from "../lib/apiKeyExpiry";
 
 function formatDate(value) {
   if (!value) return "—";
@@ -25,6 +23,7 @@ function formatDate(value) {
 export function APIKeysPage({ user, authMode }) {
   const [keys, setKeys] = useState([]);
   const [error, setError] = useState("");
+  const [expiryError, setExpiryError] = useState("");
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({ name: "", scope: "read-only", expiryDays: DEFAULT_EXPIRY_DAYS });
@@ -43,13 +42,28 @@ export function APIKeysPage({ user, authMode }) {
   }, []);
 
   useEffect(() => {
-    if (isAdmin) {
-      api.getAPIKeyExpirySettings().then(setExpiry).catch((err) => setError(`Failed to load expiry settings: ${err.message}`)).finally(() => setExpiryLoading(false));
-    } else {
-      setExpiry({ defaultExpiryDays: DEFAULT_EXPIRY_DAYS, maxExpiryDays: MAX_EXPIRY_DAYS });
-      setExpiryLoading(false);
+    let active = true;
+    api.getAPIKeyExpirySettings().then((settings) => {
+      if (active) {
+        setExpiry(resolveAPIKeyExpiry(settings));
+        setExpiryError("");
+      }
+    }).catch((err) => {
+      if (active) {
+        setExpiry({ defaultExpiryDays: DEFAULT_EXPIRY_DAYS, maxExpiryDays: MAX_EXPIRY_DAYS });
+        setExpiryError(`Failed to load expiry settings: ${err.message}`);
+      }
+    }).finally(() => {
+      if (active) setExpiryLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (createOpen && !expiryLoading) {
+      setForm((value) => ({ ...value, expiryDays: expiry.defaultExpiryDays || DEFAULT_EXPIRY_DAYS }));
     }
-  }, [isAdmin]);
+  }, [createOpen, expiry, expiryLoading]);
 
   async function refresh() {
     try {
@@ -63,7 +77,7 @@ export function APIKeysPage({ user, authMode }) {
   }
 
   function openCreate() {
-    setForm({ name: "", scope: "read-only", expiryDays: expiry.defaultExpiryDays || DEFAULT_EXPIRY_DAYS });
+    setForm({ name: "", scope: "read-only", expiryDays: expiryLoading ? "" : expiry.defaultExpiryDays || DEFAULT_EXPIRY_DAYS });
     setFormError("");
     setCreateOpen(true);
   }
@@ -73,8 +87,9 @@ export function APIKeysPage({ user, authMode }) {
     setFormError("");
     const days = Number(form.expiryDays);
     const maxDays = Number(expiry.maxExpiryDays) || MAX_EXPIRY_DAYS;
-    if (!Number.isInteger(days) || days < 1 || days > maxDays) {
-      setFormError(`Expiry must be between 1 and ${maxDays} days.`);
+    const validationError = validateAPIKeyExpiry(form.expiryDays, maxDays);
+    if (validationError) {
+      setFormError(validationError);
       return;
     }
     setSaving(true);
@@ -115,6 +130,7 @@ export function APIKeysPage({ user, authMode }) {
     <div>
       <PageHeader title="API keys" subtitle="Create and revoke bearer keys for programmatic access. Key values are shown only once." actions={<Button onClick={openCreate} className="shrink-0"><Plus className="h-4 w-4" /> Create key</Button>} />
       {error && <p className="text-sm text-destructive mb-4">{error}</p>}
+      {expiryError && <p className="text-sm text-destructive mb-4">{expiryError}</p>}
       <Card className="overflow-hidden">
         <Table>
           <Thead><Tr><Th>Name</Th><Th>Scope</Th>{isAdmin && <Th>Owner</Th>}<Th>Created</Th><Th>Expires</Th><Th title="Last used (updated at most once per hour)">Last used</Th><Th>Status</Th><Th></Th></Tr></Thead>

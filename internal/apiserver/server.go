@@ -427,7 +427,7 @@ func (s *Server) routes() {
 	s.route("GET /api/auth/keys", user, s.handleListAPIKeys)
 	s.route("POST /api/auth/keys", user, s.handleCreateAPIKey)
 	s.route("DELETE /api/auth/keys/{id}", user, s.handleRevokeAPIKey)
-	s.route("GET /api/settings/api-key-expiry", admin, s.handleGetAPIKeyExpirySettings)
+	s.route("GET /api/settings/api-key-expiry", user, s.handleGetAPIKeyExpirySettings)
 	s.route("PUT /api/settings/api-key-expiry", admin, s.handleSetAPIKeyExpirySettings)
 	s.route("GET /api/settings/internal-tls-status", admin, s.handleGetInternalTLSStatus)
 	s.route("POST /api/settings/internal-tls/rotate", admin, s.handleRotateInternalTLS)
