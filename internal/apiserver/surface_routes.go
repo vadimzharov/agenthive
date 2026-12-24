@@ -283,6 +283,9 @@ func (s *Server) ensureSurfaceIngress(ctx context.Context, name, host string, se
 		if err != nil {
 			return err
 		}
+		if settings.IngressClassName == "" && current.Spec.IngressClassName != nil {
+			obj.Spec.IngressClassName = current.Spec.IngressClassName
+		}
 		if reflect.DeepEqual(current.Spec, obj.Spec) && managedMetadataMatches(current.Labels, labels) && managedMetadataMatches(current.Annotations, annotations) && reflect.DeepEqual(current.OwnerReferences, obj.OwnerReferences) {
 			return nil
 		}

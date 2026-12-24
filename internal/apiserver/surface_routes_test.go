@@ -50,6 +50,34 @@ func TestDynamicRoutesReturnsUnavailableClientError(t *testing.T) {
 	}
 }
 
+func TestSurfaceIngressKeepsDefaultedClassWhenSettingIsEmpty(t *testing.T) {
+	const namespace = "agenthive"
+	k8s := fake.NewSimpleClientset()
+	provisioner := instances.NewProvisioner(k8s, nil, nil, nil, nil, nil, nil, nil, instances.DefaultConfig(), nil)
+	server := &Server{provisioner: provisioner, definitionNS: namespace}
+	owner := metav1.OwnerReference{APIVersion: "agenthive.io/v1alpha1", Kind: "AgentInstance", Name: "agent-one", UID: types.UID("uid-one")}
+	settings := instances.RoutingSettings{Type: instances.RouteTypeIngress}
+	current := buildSurfaceIngress("surface-agent-one-terminal", namespace, "tty.example.com", settings, nil, nil, owner)
+	className := "cluster-default"
+	current.Spec.IngressClassName = &className
+	if _, err := k8s.NetworkingV1().Ingresses(namespace).Create(context.Background(), current, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	k8s.ClearActions()
+	if err := server.ensureSurfaceIngress(context.Background(), current.Name, "tty.example.com", settings, nil, nil, owner); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range k8s.Actions() {
+		if action.GetVerb() == "update" {
+			t.Fatal("Ingress with a defaulted class was rewritten when Agent routes had no class")
+		}
+	}
+	got, err := k8s.NetworkingV1().Ingresses(namespace).Get(context.Background(), current.Name, metav1.GetOptions{})
+	if err != nil || got.Spec.IngressClassName == nil || *got.Spec.IngressClassName != className {
+		t.Fatalf("IngressClassName = %v, err %v; want %q", got.Spec.IngressClassName, err, className)
+	}
+}
+
 func TestSurfaceRouteComparisonsIgnoreDefaultsAndForeignMetadata(t *testing.T) {
 	owner := metav1.OwnerReference{APIVersion: "agenthive.io/v1alpha1", Kind: "AgentInstance", Name: "agent-one", UID: types.UID("uid-one")}
 	settings := instances.RoutingSettings{Type: instances.RouteTypeHTTPRoute, ParentRefs: []instances.GatewayParentRef{{Name: "public-gateway", Namespace: "gateway-system", SectionName: "https"}}}
