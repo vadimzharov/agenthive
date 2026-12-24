@@ -2,6 +2,8 @@ package instances
 
 import (
 	"encoding/json"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -29,16 +31,16 @@ func TestUpdateCapabilityMapMerge(t *testing.T) {
 	}
 }
 
-func TestSurfaceAuthRequestIsRejectedButStoredValueSurvivesUnrelatedUpdate(t *testing.T) {
+func TestSurfaceAuthRequestAndStoredValue(t *testing.T) {
 	protected := json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`)
 	create := CreateRequest{Capabilities: map[string]json.RawMessage{"terminal": protected}}
-	if _, _, err := translateCreateFlatToCapabilities(&create, &StoredSpec{AgentType: AgentOpenCode}); err == nil {
-		t.Fatal("create accepted auth: agenthive before the UI/API contract is available")
+	if _, _, err := translateCreateFlatToCapabilities(&create, &StoredSpec{AgentType: AgentOpenCode}); err != nil {
+		t.Fatalf("create rejected supported surface auth: %v", err)
 	}
 	existing := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"terminal": protected}}
 	update := UpdateRequest{Capabilities: map[string]json.RawMessage{"terminal": protected}}
-	if _, _, _, err := translateUpdateFlatToCapabilities(&update, &existing); err == nil {
-		t.Fatal("update accepted auth: agenthive before the UI/API contract is available")
+	if _, _, _, err := translateUpdateFlatToCapabilities(&update, &existing); err != nil {
+		t.Fatalf("update rejected supported surface auth: %v", err)
 	}
 	// An unrelated update has no capability map. Preserve any value already
 	// stored by the server so an edit cannot silently reopen the URL.
@@ -47,8 +49,49 @@ func TestSurfaceAuthRequestIsRejectedButStoredValueSurvivesUnrelatedUpdate(t *te
 		t.Fatal(err)
 	}
 	normalizeCapabilities(&existing)
-	if string(existing.Capabilities["terminal"]) != string(protected) {
+	var got, want map[string]interface{}
+	_ = json.Unmarshal(existing.Capabilities["terminal"], &got)
+	_ = json.Unmarshal(protected, &want)
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("stored protected capability changed during unrelated update: %s", existing.Capabilities["terminal"])
+	}
+}
+
+func TestSurfaceAuthValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name, id, raw, wantErr string
+	}{
+		{"terminal sign-in", "terminal", `{"tty":{"auth":"agenthive"}}`, ""},
+		{"browser sign-in", "browser", `{"web":{"auth":"agenthive"}}`, ""},
+		{"extension surface", "code-server", `{"ide":{"auth":"agenthive"}}`, "supported only"},
+		{"invalid mode", "browser", `{"web":{"auth":"other"}}`, "must be password or agenthive"},
+		{"wrong type", "browser", `{"web":{"auth":true}}`, "must be a string"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := findCapabilityInfo(tc.id, nil)
+			if info == nil {
+				info = &CapabilityInfo{ID: tc.id, Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}
+			}
+			err := validateCapabilitySettingsFromInfo(tc.id, json.RawMessage(tc.raw), info)
+			if tc.wantErr == "" && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("error = %v, want substring %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestSurfaceAuthRequiresAuthModeButStoredValueAllowsUnrelatedUpdate(t *testing.T) {
+	protected := json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`)
+	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"terminal": protected}}
+	p := &Provisioner{cfg: ProvisionerConfig{AuthMode: "none"}}
+	if err := p.validateSurfaceAuthAvailability(spec, nil); err == nil || !strings.Contains(err.Error(), "requires an authentication mode") {
+		t.Fatalf("new protected URL validation error = %v", err)
+	}
+	if err := p.validateSurfaceAuthAvailability(spec, &spec); err != nil {
+		t.Fatalf("existing protected URL blocked an unrelated edit: %v", err)
 	}
 }
 

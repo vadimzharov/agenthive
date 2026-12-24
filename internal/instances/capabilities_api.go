@@ -190,9 +190,6 @@ func deepMergeSettings(existing, incoming map[string]any) {
 // map is valid JSON and references a known capability ID. null values are
 // allowed (used in updates to remove a capability).
 func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSets ...[]CapabilityInfo) error {
-	if err := rejectUnreleasedSurfaceAuth(capMap); err != nil {
-		return err
-	}
 	var extensions []CapabilityInfo
 	if len(extensionSets) > 0 {
 		extensions = extensionSets[0]
@@ -239,27 +236,6 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSe
 				}
 				return fmt.Errorf("capabilities.%s.%s: unknown setting key", id, key)
 			}
-		}
-	}
-	return nil
-}
-
-// rejectUnreleasedSurfaceAuth keeps the stored capability field ahead of the
-// UI/API contract until PR 3 exposes it. Existing stored values are left alone
-// by unrelated updates because this checks only request capability maps.
-func rejectUnreleasedSurfaceAuth(capabilities map[string]json.RawMessage) error {
-	for _, capability := range []struct{ id, key string }{{"terminal", "tty"}, {"browser", "web"}} {
-		var settings map[string]json.RawMessage
-		if json.Unmarshal(capabilities[capability.id], &settings) != nil {
-			continue
-		}
-		var surface map[string]json.RawMessage
-		if json.Unmarshal(settings[capability.key], &surface) != nil {
-			continue
-		}
-		var auth string
-		if json.Unmarshal(surface["auth"], &auth) == nil && auth == "agenthive" {
-			return fmt.Errorf("capabilities.%s.%s.auth is not available yet", capability.id, capability.key)
 		}
 	}
 	return nil
@@ -360,6 +336,12 @@ func validateCapabilitySettingsFromInfo(id string, raw json.RawMessage, info *Ca
 		if err := validateSettingValue(schema, val); err != nil {
 			return fmt.Errorf("capabilities.%s.%s: %s", id, key, err.Error())
 		}
+		if schema.Type == "surface" {
+			var surface map[string]json.RawMessage
+			if json.Unmarshal(val, &surface) == nil && len(surface["auth"]) > 0 && !((id == "terminal" && key == "tty") || (id == "browser" && key == "web")) {
+				return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in is supported only for terminal.tty and browser.web", id, key)
+			}
+		}
 	}
 
 	return nil
@@ -402,6 +384,14 @@ func validateSettingValue(schema SettingSchema, raw json.RawMessage) error {
 		for _, k := range slices.Sorted(maps.Keys(surface)) {
 			switch k {
 			case "external", "host", "password":
+			case "auth":
+				auth, ok := surface[k].(string)
+				if !ok {
+					return fmt.Errorf("must be a string")
+				}
+				if auth != "password" && auth != "agenthive" {
+					return fmt.Errorf("must be password or agenthive")
+				}
 			default:
 				return fmt.Errorf("unknown surface key %q", k)
 			}

@@ -3300,6 +3300,9 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return err
 	}
+	if err := p.validateSurfaceAuthAvailability(spec, nil); err != nil {
+		return err
+	}
 	return p.validateCapabilityRequirements(ctx, &spec, extensions, req.TemplateOpenEnvKeys...)
 }
 
@@ -3348,7 +3351,31 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
 		return err
 	}
+	if err := p.validateSurfaceAuthAvailability(proposed, existing); err != nil {
+		return err
+	}
 	return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, extensions)
+}
+
+func (p *Provisioner) validateSurfaceAuthAvailability(next StoredSpec, previous *StoredSpec) error {
+	if p.cfg.AuthMode != "none" {
+		return nil
+	}
+	var old map[string]bool
+	if previous != nil {
+		old = map[string]bool{}
+		for _, part := range AgentHiveProtectedSurfaces(*previous) {
+			old[part.Capability+"."+part.Key] = true
+		}
+	}
+	for _, part := range AgentHiveProtectedSurfaces(next) {
+		key := part.Capability + "." + part.Key
+		if old[key] {
+			continue
+		}
+		return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in requires an authentication mode other than none", part.Capability, part.Key)
+	}
+	return nil
 }
 
 // validateCapabilityRequirements checks what the enabled capabilities declare
