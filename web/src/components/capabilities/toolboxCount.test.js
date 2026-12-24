@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countAgentsWithToolboxImage, toolboxOn } from "./toolboxUsage.js";
+import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImages, toolboxOn } from "./toolboxUsage.js";
 
 const std = { repository: "ghcr.io/tools", tag: "v1", isDefault: true };
 const dev = { repository: "ghcr.io/tools-dev", tag: "v1", isDefault: false };
@@ -36,4 +36,15 @@ test("toolboxOn follows the capabilities map, then the legacy flag", () => {
   assert.equal(toolboxOn({ spec: { capabilities: {} } }), false);
   assert.equal(toolboxOn({ spec: {} }), true);
   assert.equal(toolboxOn({ spec: { toolboxDisabled: true } }), false);
+});
+
+test("matching agents are returned and missing catalog images are grouped", () => {
+  const first = { spec: { id: "a", toolsImageRepository: "old/tools", toolsImageTag: "v1" } };
+  const second = { spec: { id: "b", toolsImageRepository: "old/tools", toolsImageTag: "v1" } };
+  const defaulted = { spec: { id: "c" } };
+  const off = { spec: { id: "d", toolboxDisabled: true, toolsImageRepository: "gone", toolsImageTag: "v9" } };
+  assert.deepEqual(agentsWithToolboxImage(std, [first, defaulted]).map((agent) => agent.spec.id), ["c"]);
+  assert.deepEqual(missingToolboxImages([std], [first, second, defaulted, off]), [
+    { reference: "old/tools:v1", agents: [first, second] },
+  ]);
 });

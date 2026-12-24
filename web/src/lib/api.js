@@ -555,6 +555,12 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     }),
+  moveToolboxImage: (payload) =>
+    request("/api/instances/move-toolbox-image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
   stopInstance: (id) =>
     request(`/api/instances/${encodeURIComponent(id)}/stop`, {
       method: "POST",
