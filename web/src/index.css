@@ -320,6 +320,11 @@ body {
   display: none !important;
 }
 
+.agent-focus-mode .agent-upload-notice {
+  flex-wrap: wrap;
+  padding-right: 18rem;
+}
+
 /* The pill fades through --pill-opacity on its background and parts, not on
    the pill itself, so the warning dot stays fully visible. */
 .agent-focus-pill {
