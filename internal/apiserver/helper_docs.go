@@ -45,7 +45,9 @@ func (s *Server) helperDocsPage(reference string) (string, []helperDocPage, erro
 	if anchor != "" {
 		target = findHelperAnchor(doc, anchor)
 		if target == nil {
-			return "", nil, fmt.Errorf("documentation anchor was not found")
+			if main := findHelperMain(doc); main != nil {
+				target = main
+			}
 		}
 	} else if main := findHelperMain(doc); main != nil {
 		target = main

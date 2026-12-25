@@ -28,6 +28,10 @@ func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
 	if !strings.Contains(section, "Name\tValue") || !strings.Contains(section, "Guide\tTasks") || !strings.Contains(section, "first line\n  indented line") {
 		t.Fatalf("anchor section lost table or code formatting: %q", section)
 	}
+	wholePage, _, err := s.helperDocsPage("/docs/use/agents/#renamed-anchor")
+	if err != nil || !strings.Contains(wholePage, "Other section\nOther text.") || strings.Contains(wholePage, "Navigation") {
+		t.Fatalf("missing anchor page fallback = %q, %v", wholePage, err)
+	}
 	if len(pages) != 1 || pages[0].Title != "Agents" || pages[0].Path != "/docs/use/agents/" {
 		t.Fatalf("other docs = %#v", pages)
 	}
@@ -39,5 +43,8 @@ func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
 	}
 	if _, _, err := s.helperDocsPage("/docs/../../outside/"); err == nil {
 		t.Fatal("traversal path was accepted")
+	}
+	if _, _, err := s.helperDocsPage("/docs/use/missing/#tasks"); err == nil {
+		t.Fatal("missing page was accepted")
 	}
 }
