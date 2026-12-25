@@ -2373,6 +2373,23 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateSurfaceAuthAvailability(ctx, spec, &before); err != nil {
 		return nil, err
 	}
+	if selectedToolboxImageID == "" && spec.FollowedToolboxImageID != "" && !spec.ToolboxDisabled && capabilityMapEnables(spec.Capabilities, "toolbox") {
+		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		if catalogErr != nil {
+			return nil, fmt.Errorf("resolving followed toolbox image: %w", catalogErr)
+		}
+		for _, image := range images {
+			if image.ID != spec.FollowedToolboxImageID || (image.Repository == spec.ToolsImageRepository && image.Tag == spec.ToolsImageTag) {
+				continue
+			}
+			previousRepo, previousTag := spec.ToolsImageRepository, spec.ToolsImageTag
+			spec.ToolsImageRepository, spec.ToolsImageTag = image.Repository, image.Tag
+			if requirementErr := p.validateToolRequirements(ctx, &spec, extensions); requirementErr != nil {
+				spec.ToolsImageRepository, spec.ToolsImageTag = previousRepo, previousTag
+			}
+			break
+		}
+	}
 	if err := p.validateChangedCapabilityRequirements(ctx, &before, &spec, extensions); err != nil {
 		return nil, err
 	}
