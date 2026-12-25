@@ -43,7 +43,7 @@ type helperErrorResponse struct {
 func (s *Server) helperSessionOnly(w http.ResponseWriter, r *http.Request) bool {
 	id := identityFromContext(r.Context())
 	switch id.Via {
-	case "none", "local", "proxy", "oidc", "jwt":
+	case "none", "local", "header", "proxy", "oidc", "jwt":
 		return true
 	default:
 		writeJSON(w, http.StatusForbidden, helperErrorResponse{Code: "browser_session_required", Error: "browser sessions are required"})

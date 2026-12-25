@@ -60,13 +60,25 @@ func TestHelperQuestionErrorsAndTimeLimit(t *testing.T) {
 
 func TestHelperSessionOnlyRejectsKeysAndAgentTokens(t *testing.T) {
 	s := &Server{}
+	proxy := NewSharedSecretAuthenticator([]byte("test-secret"), "X-Auth", "X-User", "X-Email", "X-Groups", nil, nil)
+	proxyReq := httptest.NewRequest("GET", "/api/helper", nil)
+	proxyReq.Header.Set("X-Auth", "test-secret")
+	proxyReq.Header.Set("X-User", "alice")
+	proxyID, err := proxy.Auth(proxyReq)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name string
 		via  string
 		want bool
 	}{
+		{"none authenticator", mustAuthVia(t, &NoneAuthenticator{}), true},
 		{"local browser session", "local", true},
-		{"proxy browser session", "proxy", true},
+		{"shared-secret proxy authenticator", proxyID.Via, true},
+		{"oidc browser session", "oidc", true},
+		{"jwt browser session", "jwt", true},
+		{"webhook", "webhook", false},
 		{"api key", "api-key", false},
 		{"agent token", "proxy-token", false},
 	} {
@@ -82,6 +94,15 @@ func TestHelperSessionOnlyRejectsKeysAndAgentTokens(t *testing.T) {
 			}
 		})
 	}
+}
+
+func mustAuthVia(t *testing.T, auth Authenticator) string {
+	t.Helper()
+	id, err := auth.Auth(httptest.NewRequest("GET", "/api/helper", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id.Via
 }
 
 func wrapHelperOutput(agent instances.AgentType, answer string) string {
