@@ -31,7 +31,10 @@ export function connectionItems(inst) {
   }
 
   // Extension surfaces (code-server IDE, Web share, etc.)
+  // Skip proxy-only surfaces (no external URL) — they appear as tabs on
+  // the agent page, not as external connections.
   for (const surface of extensionSurfaces(inst)) {
+    if (!surface.url) continue;
     items.push({
       name: surface.label,
       url: surface.url,
