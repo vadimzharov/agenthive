@@ -140,6 +140,10 @@ sandbox. The **Review** step lists the selected sets.
 On a persistent agent you can add and remove capabilities later. See
 [all capabilities](capabilities/index.md).
 
+For an external Terminal or Browser URL, choose **Protected by** next to the
+host: **AgentHive sign-in** or **Password**. AgentHive sign-in needs a user
+session and access to the agent. Scripts need Password mode.
+
 ## Step 4: Skills {#step-4-skills}
 
 ![Skills step with two skills from the library added](../images/new-instance-skills.png)

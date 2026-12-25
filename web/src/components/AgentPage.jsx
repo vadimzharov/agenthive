@@ -23,7 +23,7 @@ import { ProcessRestartDialog } from "./ProcessRestartDialog";
 import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
-import { SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
+import { SURFACE_AUTH, surfaceAuthIssueLabel, surfaceUrls } from "../lib/surfaceAuth";
 import { instanceActions, instanceConditions, isRestoreOnHold } from "../lib/instanceActions";
 import { shouldShowRestartAfterSave } from "../lib/agentPage.js";
 import { TasksTab } from "./TasksTab";
@@ -287,7 +287,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     const publicHref = instance.url;
     headerRight = (
       <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-        <span className="shrink-0">user: {SURFACE_AUTH[publicSurface].username}</span>
+        {publicSurface === "tty" && publicUrls.terminal.auth === "agenthive"
+          ? <span className="shrink-0">Sign in with AgentHive</span>
+          : <span className="shrink-0">user: {SURFACE_AUTH[publicSurface].username}</span>}
         <a
           href={publicHref}
           target="_blank"
@@ -307,7 +309,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {copyError}
           </span>
         )}
-        {instance.browserUrl && (
+        {instance.browserUrl && publicUrls.browser.auth !== "agenthive" && (
           <>
             <button
               type="button"
@@ -323,7 +325,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
         {instance.browserUrl && (
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-            <span className="shrink-0">user: {SURFACE_AUTH.browser.username}</span>
+            {publicUrls.browser.auth === "agenthive"
+              ? <span className="shrink-0">Sign in with AgentHive</span>
+              : <span className="shrink-0">user: {SURFACE_AUTH.browser.username}</span>}
             <a
               href={instance.browserUrl}
               target="_blank"
@@ -455,6 +459,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </div>
         </div>
        </header>
+      {instance.surfaceAuthIssues?.length > 0 && <div className="mx-4 mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+        {instance.surfaceAuthIssues.map((issue) => <p key={`${issue.capability}.${issue.key}`}>{surfaceAuthIssueLabel(issue)}: {issue.reason}</p>)}
+      </div>}
       {(activeTab === "shell" || activeTab === "terminal") && uploadState && (
         <div className={cn("agent-upload-notice flex shrink-0 items-center gap-3 border-b border-border px-6 py-2 text-xs", uploadState.status === "error" ? "bg-red-500/10 text-red-300" : "bg-emerald-500/10 text-emerald-300")}>
           <span className="min-w-0 flex-1 truncate">

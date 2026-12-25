@@ -1026,7 +1026,11 @@ type Instance struct {
 	OpencodeTerminalURL    string                    `json:"opencodeTerminalUrl,omitempty"`
 	// SurfaceURLs lists the exposed surfaces of extension capabilities
 	// (code-server, web-share, ...), generically; see SurfaceURL.
-	SurfaceURLs []SurfaceURL `json:"surfaceUrls,omitempty"`
+	SurfaceURLs           []SurfaceURL       `json:"surfaceUrls,omitempty"`
+	SurfaceAuthIssues     []SurfaceAuthIssue `json:"surfaceAuthIssues,omitempty"`
+	SurfaceAuthAvailable  bool               `json:"surfaceAuthAvailable"`
+	SurfaceAuthReasonCode string             `json:"surfaceAuthReasonCode,omitempty"`
+	SurfaceAuthReason     string             `json:"surfaceAuthReason,omitempty"`
 
 	// TerminalEnabled says whether this instance has a ttyd+tmux
 	// terminal at all: always for agent types whose profile sets
@@ -1128,6 +1132,13 @@ type Instance struct {
 	// enabled. Computed by the same logic as checkChildLimit so the API,
 	// the UI, and the server enforcement can never drift.
 	EffectiveMaxChildren *int `json:"effectiveMaxChildren,omitempty"`
+}
+
+type SurfaceAuthIssue struct {
+	Capability string `json:"capability"`
+	Key        string `json:"key"`
+	Code       string `json:"code"`
+	Reason     string `json:"reason"`
 }
 
 // InstanceVolume is the observed state of one persistent volume claim.

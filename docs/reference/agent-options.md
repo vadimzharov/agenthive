@@ -405,6 +405,11 @@ put a real authenticating proxy in front of anything on a public URL. See
 [External URLs](../use/external-urls.md#sign-in-to-an-external-url) and the
 [security model](../concepts/security-model.md).
 
+Terminal and Browser URLs can instead use **AgentHive sign-in**. A user needs
+an AgentHive session and access to the agent. Scripts must use Password mode.
+The mode is stored with the URL, is carried by templates and backups, and is
+not changed by an unrelated edit.
+
 ### opencode.json (opencode only) {#opencode-json}
 
 Under **Advanced**, on create and edit. On **Create**, set the file and

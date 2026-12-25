@@ -421,7 +421,12 @@ func (s *Server) SurfaceHandler() http.Handler {
 }
 
 // SetWebhookPublicHost configures the externally reachable HTTPS hostname.
-func (s *Server) SetWebhookPublicHost(host string) { s.webhookPublicHost = strings.TrimSpace(host) }
+func (s *Server) SetWebhookPublicHost(host string) {
+	s.webhookPublicHost = strings.TrimSpace(host)
+	if s.provisioner != nil {
+		s.provisioner.SetSurfacePublicHosts(s.publicURLHost, s.webhookPublicHost)
+	}
+}
 
 // SetSurfacePublicURL configures AgentHive's public origin for host-conflict
 // checks and sign-in redirects.
@@ -429,6 +434,9 @@ func (s *Server) SetSurfacePublicURL(raw string) {
 	if parsed, err := url.Parse(strings.TrimSpace(raw)); err == nil && parsed.IsAbs() && strings.EqualFold(parsed.Scheme, "https") && parsed.Host != "" {
 		s.publicURLHost = parsed.Host
 		s.publicURL = strings.TrimRight(parsed.Scheme+"://"+parsed.Host, "/")
+	}
+	if s.provisioner != nil {
+		s.provisioner.SetSurfacePublicHosts(s.publicURLHost, s.webhookPublicHost)
 	}
 }
 

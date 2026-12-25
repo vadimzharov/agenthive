@@ -39,6 +39,81 @@ func TestHarnessToolImageSourceBuildRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSurfaceAuthDefaultInitializedOnce(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := s.EnsureSurfaceAuthDefault(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetSurfaceAuthDefault(ctx)
+	if err != nil || got != "password" {
+		t.Fatalf("existing install default = %q, %v", got, err)
+	}
+	if err := s.EnsureSurfaceAuthDefault(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetSurfaceAuthDefault(ctx)
+	if err != nil || got != "password" {
+		t.Fatalf("default changed on restart = %q, %v", got, err)
+	}
+	if err := s.SetSurfaceAuthDefault(ctx, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetSurfaceAuthDefault(ctx)
+	if err != nil || got != "agenthive" {
+		t.Fatalf("saved default = %q, %v", got, err)
+	}
+}
+
+func TestSurfaceAuthDefaultForFreshAndSettingsOnlyInstall(t *testing.T) {
+	ctx := context.Background()
+	fresh := NewAgentSettingsStore(fake.NewSimpleClientset(), "fresh")
+	hasSettings, err := fresh.HasStoredSettings(ctx)
+	if err != nil || hasSettings {
+		t.Fatalf("fresh settings detection = %v, %v", hasSettings, err)
+	}
+	if err := fresh.EnsureSurfaceAuthDefault(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := fresh.GetSurfaceAuthDefault(ctx); err != nil || got != "agenthive" {
+		t.Fatalf("fresh install default = %q, %v", got, err)
+	}
+
+	upgraded := NewAgentSettingsStore(fake.NewSimpleClientset(), "upgraded")
+	if err := upgraded.SetDomain(ctx, "saved.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	hasSettings, err = upgraded.HasStoredSettings(ctx)
+	if err != nil || !hasSettings {
+		t.Fatalf("settings-only install detection = %v, %v", hasSettings, err)
+	}
+	if err := upgraded.EnsureSurfaceAuthDefault(ctx, hasSettings); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := upgraded.GetSurfaceAuthDefault(ctx); err != nil || got != "password" {
+		t.Fatalf("settings-only upgrade default = %q, %v", got, err)
+	}
+}
+
+func TestSurfaceAuthDefaultInstallDataSignals(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		agents, settings, definitions bool
+		wantPassword                  bool
+	}{
+		{name: "fresh", wantPassword: false},
+		{name: "existing agent", agents: true, wantPassword: true},
+		{name: "stored setting", settings: true, wantPassword: true},
+		{name: "agent definition", definitions: true, wantPassword: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SurfaceAuthDefaultIsPassword(tc.agents, tc.settings, tc.definitions); got != tc.wantPassword {
+				t.Fatalf("SurfaceAuthDefaultIsPassword() = %v, want %v", got, tc.wantPassword)
+			}
+		})
+	}
+}
+
 func TestRemoveCapabilityFleetSettingsPreservesOtherKeys(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")

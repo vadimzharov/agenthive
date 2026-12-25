@@ -6155,7 +6155,7 @@ paths:
                     adds: {sidecars: [browser], namespaces: [], podSecurity: "", surfaces: [web]}
                     skill: {name: browser, content: "# Browser skill", edited: false, newerBuiltInAvailable: false}
                     settings:
-                      - {key: web, type: surface, label: Web UI, password: true, hostSuffix: browser}
+                      - {key: web, type: surface, label: Web UI, password: true, hostSuffix: browser, authModes: [password, agenthive]}
                     fleetSettings:
                       - {key: image, type: image, default: {repository: ghcr.io/vadimzharov/agenthive-browser, tag: v0.1.0}}
                       - {key: resources, type: resources, default: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 2Gi}}}
@@ -8465,6 +8465,10 @@ components:
         hostAdminOnly:
           type: boolean
           description: Whether only admins can set the host value.
+        authModes:
+          type: array
+          items: {type: string, enum: [password, agenthive]}
+          description: Protection modes accepted for this built-in surface.
         ui:
           $ref: "#/components/schemas/UIComponent"
       required:
@@ -10546,6 +10550,21 @@ components:
             The external URLs of the agent's extension capabilities
             (for example code-server's IDE and the web share), one entry
             per surface that has a host. Omitted when there are none.
+        surfaceAuthIssues:
+          type: array
+          items:
+            $ref: "#/components/schemas/SurfaceAuthIssue"
+          description: Why an AgentHive sign-in URL is currently unavailable.
+        surfaceAuthAvailable:
+          type: boolean
+          description: Whether AgentHive sign-in can currently be selected.
+        surfaceAuthReasonCode:
+          type: string
+          description: Stable code for why sign-in is unavailable, when applicable.
+          enum: [auth-mode-none, public-url-missing]
+        surfaceAuthReason:
+          type: string
+          description: Reason sign-in is unavailable, when applicable.
         cloneTargets:
           type: array
           items:
@@ -11466,6 +11485,17 @@ components:
             True when `GET /api/instances/{id}/password` returns this
             surface's password under `surfaces.<capability>.<key>`.
       required: [capability, key, label, url, password]
+
+    SurfaceAuthIssue:
+      type: object
+      properties:
+        capability: {type: string}
+        key: {type: string}
+        code:
+          type: string
+          enum: [auth-mode-none, public-url-missing, host-reserved, host-conflict]
+        reason: {type: string}
+      required: [capability, key, code, reason]
 
     AgentWebhookRequest:
       type: object
@@ -12905,9 +12935,25 @@ components:
           description: >
             When `true`, instances created without an explicit
             `ingressHost` will auto-generate a hostname. Default `false`.
+        surfaceAuthDefault:
+          type: string
+          enum: [password, agenthive]
+          description: Default protection for new Terminal and Browser URLs.
+        surfaceAuthAvailable:
+          type: boolean
+          description: Whether AgentHive sign-in can currently be selected.
+        surfaceAuthReasonCode:
+          type: string
+          enum: [auth-mode-none, public-url-missing]
+          description: Stable code for why sign-in is unavailable, when applicable.
+        surfaceAuthReason:
+          type: string
+          description: Reason sign-in is unavailable, when applicable.
       required:
         - domain
         - exposeByDefault
+        - surfaceAuthDefault
+        - surfaceAuthAvailable
 
     SetDomainRequest:
       type: object
@@ -12933,6 +12979,10 @@ components:
           description: >
             When present, replaces the current value. Omit to keep
             the existing setting.
+        surfaceAuthDefault:
+          type: [string, 'null']
+          enum: [password, agenthive, null]
+          description: Optional default protection for new Terminal and Browser URLs.
       required: []
 
     GatewayParentRef:
@@ -14283,18 +14333,23 @@ components:
       value:
         domain: ""
         exposeByDefault: false
+        surfaceAuthDefault: agenthive
+        surfaceAuthAvailable: true
 
     DomainSettingsConfigured:
       summary: Domain with exposeByDefault enabled
       value:
         domain: agents.example.com
         exposeByDefault: true
+        surfaceAuthDefault: password
+        surfaceAuthAvailable: true
 
     SetDomainRequestExample:
       summary: Set domain and enable exposeByDefault
       value:
         domain: agents.example.com
         exposeByDefault: true
+        surfaceAuthDefault: agenthive
 
     RoutingSettingsDefaultIngress:
       summary: Default Ingress mode (nothing saved yet)

@@ -8,6 +8,9 @@ created the agent with, filled in with its current settings.
 
 Task agents can't be edited. [Re-run](tasks.md#re-run) one, or create a new one.
 
+For an external Terminal or Browser URL, **Protected by** lets you switch
+between **AgentHive sign-in** and **Password**. Scripts need Password mode.
+
 ## What you can change {#what-you-can-change}
 
 | Setting | Can you change it? | When it applies |

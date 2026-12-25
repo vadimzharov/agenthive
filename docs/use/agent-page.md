@@ -322,7 +322,8 @@ in the [Agents table](agents.md#row-actions) do, without leaving the page.
   edit an agent if you own it, if you're an admin, or if sign-in is turned off.
   If a change needs a restart, you're asked to confirm it after you save.
 - **Connections** lists the agent's web addresses, with **Open**, **Copy URL**
-  and **Copy password** for each. See
+  and **Copy password** for password-protected addresses. AgentHive sign-in
+  addresses say **Sign in with AgentHive** and have no password action. See
   [Connections panel](agents.md#connections-panel).
 - **Restart agent** (opencode only) restarts opencode without replacing the
   pod, for example to apply a change to `opencode.json`. Your terminal tabs

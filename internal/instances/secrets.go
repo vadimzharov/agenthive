@@ -458,7 +458,14 @@ func (p *Provisioner) GetPasswords(ctx context.Context, id string) (InstancePass
 	// Only return passwords for externally exposed surfaces (non-empty host).
 	// The embedded terminal and browser proxies inject credentials server-side
 	// and never call this endpoint.
-	if spec.IngressHost != "" || spec.OpencodeTerminalHost != "" {
+	serverPasswordURL := spec.IngressHost != "" && !isTerminalAgent(spec.AgentType)
+	if isTerminalAgent(spec.AgentType) && spec.IngressHost != "" && !hasAgentHiveProtectedSurface(*spec, "terminal", "tty") {
+		serverPasswordURL = true
+	}
+	if spec.OpencodeTerminalHost != "" && !hasAgentHiveProtectedSurface(*spec, "terminal", "tty") {
+		serverPasswordURL = true
+	}
+	if serverPasswordURL {
 		if pw, ok := p.existingServerPassword(ctx, *spec); ok {
 			out.ServerPassword = pw
 		}
@@ -471,7 +478,7 @@ func (p *Provisioner) GetPasswords(ctx context.Context, id string) (InstancePass
 			}
 		}
 	}
-	if spec.BrowserEnabled && spec.BrowserHost != "" {
+	if spec.BrowserEnabled && spec.BrowserHost != "" && !hasAgentHiveProtectedSurface(*spec, "browser", "web") {
 		if pw, ok := p.existingBrowserPassword(ctx, spec.Namespace); ok {
 			out.BrowserPassword = pw
 		}

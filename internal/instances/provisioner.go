@@ -872,6 +872,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return nil, err
 	}
+	if err := p.validateSurfaceAuthAvailability(ctx, spec, nil); err != nil {
+		return nil, err
+	}
 	if err := p.validateCapabilityRequirements(ctx, &spec, extensions); err != nil {
 		return nil, err
 	}
@@ -2319,14 +2322,14 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		if spec.Capabilities == nil {
 			spec.Capabilities = make(map[string]json.RawMessage)
 		}
-		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", host)
+		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", host, spec.Capabilities["terminal"])
 	}
 	if isTerminalAgent(spec.AgentType) {
 		if req.IngressHost != nil {
 			if spec.Capabilities == nil {
 				spec.Capabilities = make(map[string]json.RawMessage)
 			}
-			spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
+			spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost, spec.Capabilities["terminal"])
 		} else if req.Capabilities != nil {
 			if _, hasTerminal := req.Capabilities["terminal"]; hasTerminal {
 				if spec.Capabilities == nil {
@@ -2351,6 +2354,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	before := *existing
 	before.Capabilities = storedCapabilities
+	if err := p.validateSurfaceAuthAvailability(ctx, spec, &before); err != nil {
+		return nil, err
+	}
 	if err := p.validateChangedCapabilityRequirements(ctx, &before, &spec, extensions); err != nil {
 		return nil, err
 	}
@@ -3300,6 +3306,9 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return err
 	}
+	if err := p.validateSurfaceAuthAvailability(ctx, spec, nil); err != nil {
+		return err
+	}
 	return p.validateCapabilityRequirements(ctx, &spec, extensions, req.TemplateOpenEnvKeys...)
 }
 
@@ -3309,6 +3318,13 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
 		proposed := *existing
+		if req.IngressHost != nil && isTerminalAgent(proposed.AgentType) {
+			proposed.Capabilities = maps.Clone(existing.Capabilities)
+			if proposed.Capabilities == nil {
+				proposed.Capabilities = make(map[string]json.RawMessage)
+			}
+			proposed.Capabilities["terminal"] = marshalSurfaceCapability("tty", *req.IngressHost, proposed.Capabilities["terminal"])
+		}
 		proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
 		proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
 		if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
@@ -3316,6 +3332,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 			proposed.EnvCredentialNames = req.EnvCredentialNames
 		}
 		if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
+			return err
+		}
+		if err := p.validateSurfaceAuthAvailability(ctx, proposed, existing); err != nil {
 			return err
 		}
 		return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, p.loadExtensionEntries(ctx))
@@ -3348,7 +3367,64 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
 		return err
 	}
+	if err := p.validateSurfaceAuthAvailability(ctx, proposed, existing); err != nil {
+		return err
+	}
 	return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, extensions)
+}
+
+func (p *Provisioner) SetSurfacePublicHosts(public, webhook string) {
+	p.cfg.SurfacePublicHost = public
+	p.cfg.WebhookPublicHost = webhook
+}
+
+func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next StoredSpec, previous *StoredSpec) error {
+	var old map[string]SurfaceAuthPart
+	if previous != nil {
+		old = map[string]SurfaceAuthPart{}
+		for _, part := range AgentHiveProtectedSurfaces(*previous) {
+			old[part.Capability+"."+part.Key] = part
+		}
+	}
+	for _, part := range AgentHiveProtectedSurfaces(next) {
+		oldPart, existed := old[part.Capability+"."+part.Key]
+		if existed && oldPart.External == part.External && oldPart.Host == part.Host {
+			continue
+		}
+		if !part.External {
+			continue
+		}
+		if p.cfg.AuthMode == "none" {
+			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in requires an authentication mode other than none", part.Capability, part.Key)
+		}
+		if p.cfg.SurfacePublicHost == "" {
+			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive's public URL is not configured", part.Capability, part.Key)
+		}
+		if part.Host == "" {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.SurfacePublicHost, ".")) || strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.WebhookPublicHost, ".")) {
+			return fmt.Errorf("capabilities.%s.%s.auth: the host is reserved for AgentHive", part.Capability, part.Key)
+		}
+		if p.store == nil {
+			continue
+		}
+		specs, err := p.store.List(ctx)
+		if err != nil {
+			return fmt.Errorf("checking protected URL host conflicts: %w", err)
+		}
+		for _, other := range specs {
+			if previous != nil && other.ID == previous.ID {
+				continue
+			}
+			for _, host := range ExposedHostNames(other) {
+				if strings.EqualFold(strings.TrimSuffix(host, "."), strings.TrimSuffix(part.Host, ".")) {
+					return fmt.Errorf("capabilities.%s.%s.auth: host %q is already used by another agent", part.Capability, part.Key, part.Host)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // validateCapabilityRequirements checks what the enabled capabilities declare

@@ -259,6 +259,22 @@ not treat OIDC access restrictions as applying to them.
   for the configured `sessionTTL` (12 hours by default). There are no
   refresh tokens.
 
+### AgentHive sign-in on agent URLs
+
+Terminal and Browser URLs can use AgentHive sign-in. Their hostnames route
+through the dedicated listener, which checks the user's access on each
+request and forwards the upstream surface password. Each hostname receives a
+host-only `__Host-agenthive-surface` cookie; the main session cookie is never
+shared with agent hostnames. Cookies and caller credentials are removed
+before forwarding. Missing or invalid sessions are redirected to the main
+AgentHive sign-in flow for page loads; WebSocket and non-GET requests require
+a valid session and matching `Origin`.
+
+Sessions last one hour. Signing out on the main URL does not revoke an
+already issued agent-host session immediately; access ends within an hour.
+Open WebSockets are rechecked every minute and end within 12 hours. Restarting
+AgentHive closes open connections.
+
 ### API keys {#api-key-threat-model}
 
 API keys provide a token-based authentication alternative to session

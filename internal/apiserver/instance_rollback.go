@@ -143,7 +143,7 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 		writeRollbackError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, inst)
+	s.writeInstance(w, r, http.StatusOK, inst)
 }
 
 func writeRollbackError(w http.ResponseWriter, err error) {

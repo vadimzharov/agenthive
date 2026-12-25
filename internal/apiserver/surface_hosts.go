@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"net"
+	"net/http"
 	"strings"
 	"time"
 
@@ -19,6 +20,65 @@ type surfaceHostTarget struct {
 type surfaceHostCacheEntry struct {
 	Target surfaceHostTarget
 	Claims int
+}
+
+// writeInstance writes one agent with its URL protection details, so every
+// response that returns an agent reports them the same way.
+func (s *Server) writeInstance(w http.ResponseWriter, r *http.Request, status int, inst *instances.Instance) {
+	s.addSurfaceAuthIssues(r.Context(), inst)
+	writeJSON(w, status, inst)
+}
+
+func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Instance) {
+	if inst == nil {
+		return
+	}
+	instances.DefaultSurfaceAuthModes(&inst.Spec)
+	inst.Capabilities = inst.Spec.Capabilities
+	inst.SurfaceAuthIssues = nil
+	inst.SurfaceAuthAvailable = s.authMode != AuthModeNone && s.publicURL != ""
+	if s.authMode == AuthModeNone {
+		inst.SurfaceAuthReasonCode = "auth-mode-none"
+		inst.SurfaceAuthReason = "AgentHive sign-in is unavailable because authentication is disabled."
+	} else if s.publicURL == "" {
+		inst.SurfaceAuthReasonCode = "public-url-missing"
+		inst.SurfaceAuthReason = "AgentHive sign-in is unavailable because the public URL is not configured."
+	} else {
+		inst.SurfaceAuthReasonCode = ""
+		inst.SurfaceAuthReason = ""
+	}
+	for _, part := range instances.AgentHiveProtectedSurfaces(inst.Spec) {
+		if !part.External || part.Host == "" {
+			continue
+		}
+		code, reason := "", ""
+		switch {
+		case s.authMode == AuthModeNone:
+			code = "auth-mode-none"
+			reason = "AgentHive sign-in is unavailable because authentication is disabled."
+		case s.publicURL == "":
+			code = "public-url-missing"
+			reason = "AgentHive sign-in is unavailable because the public URL is not configured."
+		case normalizeSurfaceHost(part.Host) == normalizeSurfaceHost(s.publicURLHost):
+			code = "host-reserved"
+			reason = "This host is AgentHive's own URL."
+		case normalizeSurfaceHost(part.Host) == normalizeSurfaceHost(s.webhookPublicHost):
+			code = "host-reserved"
+			reason = "This host is reserved for webhooks."
+		default:
+			target, ok, err := s.surfaceTargetForHost(ctx, part.Host)
+			if err != nil {
+				code = "host-conflict"
+				reason = "AgentHive could not verify this host."
+			} else if !ok || target.Spec.ID != inst.Spec.ID || string(target.Part) != surfacePartName(part) {
+				code = "host-conflict"
+				reason = "This host is used by more than one agent or part."
+			}
+		}
+		if reason != "" {
+			inst.SurfaceAuthIssues = append(inst.SurfaceAuthIssues, instances.SurfaceAuthIssue{Capability: part.Capability, Key: part.Key, Code: code, Reason: reason})
+		}
+	}
 }
 
 const surfaceHostCacheTTL = 5 * time.Second

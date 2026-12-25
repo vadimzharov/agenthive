@@ -468,6 +468,13 @@ the agent. Use the returned content to show or inspect a diff, then call
 
 ### External URLs of extension capabilities
 
+Terminal and Browser built-in URLs also accept `auth: "agenthive"` or
+`auth: "password"` in their surface settings. Omission means `password`.
+AgentHive sign-in is rejected for other capabilities, auth mode `none`, or
+when the public URL is unavailable. The instance capability map reports each
+URL's selected mode. Password responses omit passwords for AgentHive sign-in
+URLs. Scripts must use Password mode.
+
 Extension capabilities with a web interface, such as `code-server` and
 `web-share`, are configured through their surface setting in the
 capabilities map. `{"external": true}` with no `host` gets the default
@@ -491,6 +498,14 @@ returns the value under `surfaces.<capability>.<key>`, for example
 fetched only on request and only for surfaces that have an external URL.
 The agent sees the URL as `AGENTHIVE_SHARE_URL` after its next restart
 (`restartPending` is set).
+
+For built-in Terminal and Browser URLs, `spec.capabilities` and the top-level
+`capabilities` map return an explicit `auth` mode, including `password` when
+the stored setting was omitted. The instance response also includes
+`surfaceAuthAvailable` and `surfaceAuthReason`; `surfaceAuthIssues` identifies
+each protected URL that cannot currently be served. `surfaceAuthReasonCode`
+and each issue's `code` provide stable values for handling these cases:
+`auth-mode-none`, `public-url-missing`, `host-reserved`, and `host-conflict`.
 
 ## Stop and start a persistent agent
 

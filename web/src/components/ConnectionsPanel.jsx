@@ -112,6 +112,7 @@ function ConnectionRow({ item, inst }) {
     <div className="flex items-center justify-between gap-1">
       <span className="text-xs truncate" title={item.name}>{item.name}</span>
       <div className="flex items-center gap-0.5 shrink-0">
+        {item.signIn && <span className="mr-1 text-xs text-muted-foreground">Sign in with AgentHive</span>}
         <a
           href={item.url}
           target="_blank"

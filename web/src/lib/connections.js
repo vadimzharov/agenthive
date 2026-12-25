@@ -20,11 +20,13 @@ export function connectionItems(inst) {
     const url = urls[key];
     if (!url || !url.href) continue;
     const auth = SURFACE_AUTH[url.surface];
+    const signIn = url.auth === "agenthive";
     items.push({
       name: label,
       url: url.href,
-      username: auth?.username || null,
-      passwordKey: auth?.passwordKey || null,
+      username: signIn ? null : auth?.username || null,
+      passwordKey: signIn ? null : auth?.passwordKey || null,
+      signIn,
     });
   }
 

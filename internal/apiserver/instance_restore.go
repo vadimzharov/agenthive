@@ -149,7 +149,7 @@ func (s *Server) handleRestoreNewAgent(w http.ResponseWriter, r *http.Request) {
 		writeAgentRestoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, inst)
+	s.writeInstance(w, r, http.StatusCreated, inst)
 }
 
 func writeAgentRestoreError(w http.ResponseWriter, err error) {

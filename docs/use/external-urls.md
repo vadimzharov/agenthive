@@ -72,9 +72,21 @@ when creating.)
 
 ## Sign in to an external URL
 
-Each address asks for a password; the Agents table's **Copy … password**
+Terminal and Browser addresses can use either **Password** or **AgentHive
+sign-in**. The create and edit dialogs show **Protected by** beside each
+host. AgentHive sign-in requires an AgentHive session and access to that
+agent. The Connections menu says **Sign in with AgentHive** and does not
+offer a password for those addresses. Scripts cannot use this sign-in flow;
+choose Password when a script needs the address.
+
+Other addresses use a password. The Agents table's **Copy … password**
 buttons fetch it, and show the username to use. See
 [Row actions](agents.md#row-actions).
+
+AgentHive checks access on every request. Signing out on AgentHive ends
+access to an agent address within an hour. An already open terminal
+connection can last up to 12 hours. Restarting AgentHive closes open
+connections; the terminal reconnects while its sign-in is still valid.
 
 These passwords are a convenience, not real protection for something on
 the internet. If an address can be reached from outside your network, put
@@ -94,6 +106,10 @@ decides what an untouched field gets when someone creates an agent:
 - **Off** (the default): no address unless the user asks for one.
 - **On**: a generated address for every part of the agent that can have
   one, as before v0.6.
+
+**Protection for new URLs** chooses AgentHive sign-in or Password for new
+terminal and browser addresses. Existing addresses keep their saved mode.
+When sign-in is unavailable, the dialog uses Password and explains why.
 
 Changing either setting doesn't change existing agents: each agent keeps
 the addresses it has. With the switch on, though, an edit that turns on a

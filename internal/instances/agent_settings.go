@@ -859,6 +859,49 @@ func (s *AgentSettingsStore) SetNPMRegistry(ctx context.Context, registry string
 // hostname. When false (default), omitting a host produces no hostname.
 // Only affects create; existing instances are unaffected.
 const domainExposeByDefaultKey = "global.domainExposeByDefault"
+const surfaceAuthDefaultKey = "global.surfaceAuthDefault"
+
+// EnsureSurfaceAuthDefault decides the first-install default once. Existing
+// installs with agents retain password URLs; a fresh install starts with sign-in.
+func (s *AgentSettingsStore) EnsureSurfaceAuthDefault(ctx context.Context, hasAgents bool) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		if data[surfaceAuthDefaultKey] != "" {
+			return
+		}
+		data[surfaceAuthDefaultKey] = "agenthive"
+		if hasAgents {
+			data[surfaceAuthDefaultKey] = "password"
+		}
+	})
+}
+
+// HasStoredSettings reports whether this install already had any persisted
+// fleet settings before startup initializes new defaults.
+func (s *AgentSettingsStore) HasStoredSettings(ctx context.Context) (bool, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return false, err
+	}
+	return len(data) > 0, nil
+}
+
+func (s *AgentSettingsStore) GetSurfaceAuthDefault(ctx context.Context) (string, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return "", err
+	}
+	if data[surfaceAuthDefaultKey] != "agenthive" {
+		return "password", nil
+	}
+	return "agenthive", nil
+}
+
+func (s *AgentSettingsStore) SetSurfaceAuthDefault(ctx context.Context, value string) error {
+	if value != "agenthive" && value != "password" {
+		return fmt.Errorf("surface auth default must be agenthive or password")
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) { data[surfaceAuthDefaultKey] = value })
+}
 
 // GetDomain returns the fleet-wide default domain, or "" if none is
 // saved. Unlike GetStorageClassName/GetToolsImage, this is never read by

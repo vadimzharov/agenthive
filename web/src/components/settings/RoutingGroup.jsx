@@ -22,15 +22,21 @@ export function RoutingGroup({ onOpenNetwork }) {
 // The domain is a form convenience (AgentSettingsStore.GetDomain): saving it
 // changes what the create dialog suggests, never an existing agent.
 function DomainCard() {
-  const form = useSettingForm({ domain: "", exposeByDefault: false });
-  useEffect(() => { form.load(api.getDomainSettings().then((s) => ({ domain: s.domain || "", exposeByDefault: !!s.exposeByDefault }))); }, []);
-  const save = () => form.save(async (v) => { const s = await api.setDomainSettings(v.domain.trim(), v.exposeByDefault); return { domain: s.domain || "", exposeByDefault: !!s.exposeByDefault }; });
+  const form = useSettingForm({ domain: "", exposeByDefault: false, surfaceAuthDefault: "password" });
+  useEffect(() => { form.load(api.getDomainSettings().then((s) => ({ domain: s.domain || "", exposeByDefault: !!s.exposeByDefault, surfaceAuthDefault: s.surfaceAuthDefault || "password" }))); }, []);
+  const save = () => form.save(async (v) => { const s = await api.setDomainSettings(v.domain.trim(), v.exposeByDefault, v.surfaceAuthDefault); return { domain: s.domain || "", exposeByDefault: !!s.exposeByDefault, surfaceAuthDefault: s.surfaceAuthDefault || "password" }; });
   return <SettingCard id="domain" title="Domain" form={form} onSave={save}>
     <SettingRow label="Domain" htmlFor="settings-domain" help={<>Generated hostnames are <code>hive-&lt;id&gt;-&lt;surface&gt;.&lt;domain&gt;</code>. Leave it blank to type hostnames by hand.</>}>
       <Input id="settings-domain" className="max-w-sm" placeholder="apps.example.com" value={form.value.domain} onChange={(e) => { const domain = e.target.value; form.update((v) => ({ ...v, domain })); }} />
     </SettingRow>
     <SettingRow label="Public hostname by default" help="New agents get a generated hostname unless the create form turns it off. When off, the create form chooses which surfaces get one.">
       <Switch aria-label="Public hostname by default" checked={form.value.exposeByDefault} onCheckedChange={(exposeByDefault) => form.update((v) => ({ ...v, exposeByDefault }))} stateLabels={["Off", "On"]} />
+    </SettingRow>
+    <SettingRow label="Protection for new URLs" help="The create form uses this for new terminal and browser URLs. Existing agents do not change.">
+      <Select value={form.value.surfaceAuthDefault} onValueChange={(surfaceAuthDefault) => form.update((v) => ({ ...v, surfaceAuthDefault }))}>
+        <SelectTrigger className="max-w-sm" aria-label="Protection for new URLs"><SelectValue /></SelectTrigger>
+        <SelectContent><SelectItem value="agenthive">AgentHive sign-in</SelectItem><SelectItem value="password">Password</SelectItem></SelectContent>
+      </Select>
     </SettingRow>
   </SettingCard>;
 }

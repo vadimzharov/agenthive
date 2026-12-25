@@ -68,6 +68,10 @@ ingress, agent egress and egress presets are on the **Network** page; see
   type hostnames by hand. **Public hostname by default**: when on, new
   agents get a generated hostname unless the create form turns it off; when
   off, the create form chooses which surfaces get one.
+- **Protection for new URLs**: the default for new Terminal and Browser
+  addresses, **AgentHive sign-in** or **Password**. It does not change
+  existing agents. When sign-in cannot work, the create and edit dialogs use
+  Password and show the reason.
 - **Agent routes**: the **Route type**, Gateway API HTTPRoute or Ingress.
   For HTTPRoute, the **Gateway parentRefs** every agent's route attaches to
   (at least one); for Ingress, the **Ingress class** (blank keeps the
