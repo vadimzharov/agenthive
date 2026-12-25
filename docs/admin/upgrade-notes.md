@@ -14,9 +14,12 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 ## v0.10.0: OpenCode 2.x and session backups {#v0100-opencode}
 
 The built-in OpenCode definition now uses 2.6.7. New persistent agents use
-`opencode serve` for the web UI. Existing agents show **Update available**;
-Update, saving an edit, or starting a stopped agent applies the new image;
-Restart starts an updated agent.
+`opencode serve` for the web UI. An existing agent can show **Update
+available** when its definition renders a new image. Update, saving an edit,
+or starting a stopped agent applies that image.
+If a 1.x agent is stopped before that change is applied, **Start**, **Edit**
+and **Update** keep warning about the move until a 2.x agent container has
+actually started. Restart starts an updated agent.
 
 OpenCode 2.x keeps existing 1.x sessions and migrates its session data in
 place. The migration is one way: if you later return to 1.x, sessions created
