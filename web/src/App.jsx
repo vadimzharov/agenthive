@@ -22,7 +22,7 @@ import { OIDCLoginPage } from "./components/OIDCLoginPage";
 import { Button } from "./components/ui/button";
 import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
-import { parseLocation, pathForView, resolveTab, createRouter } from "./lib/router";
+import { parseLocation, pathForView, resolveTab, createRouter, buildAvailableTabs } from "./lib/router";
 import { postLoginView } from "./lib/postLoginView.js";
 import { logoutRedirect, signInOptions, surfaceAuthReturnPath } from "./lib/signIn.js";
 import { readSidebarCollapsed, writeSidebarCollapsed } from "./lib/sidebarPreference";
@@ -332,8 +332,7 @@ export default function App() {
     if (!router) return;
     const instance = instances.find((i) => i.spec.id === view.id);
     if (!instance) return;
-    const hasBrowser = instance.spec.capabilities?.browser != null;
-    const availableTabs = ["terminal", "shell", ...(instance.spec.mode === "persistent" ? ["files"] : []), ...(hasBrowser ? ["browser"] : []), ...(instance.spec.mode !== "task" ? ["tasks"] : []), "status", "metrics", "network"];
+    const availableTabs = buildAvailableTabs(instance);
     const isFinishedTask = instance.spec.mode === "task" && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
     const resolved = resolveTab(view, availableTabs, instance.spec.mode === "task", isFinishedTask);
     if (resolved.tab !== view.tab) {
@@ -371,8 +370,7 @@ export default function App() {
   } else if (activeView.type === "agent") {
     const instance = instances.find((i) => i.spec.id === activeView.id);
     // Resolve tab: unknown tab or unavailable tab (e.g. browser off) → default.
-    const hasBrowser = instance?.spec.capabilities?.browser != null;
-    const availableTabs = ["terminal", "shell", ...(instance?.spec.mode === "persistent" ? ["files"] : []), ...(hasBrowser ? ["browser"] : []), ...(instance?.spec.mode !== "task" ? ["tasks"] : []), "status", "metrics", "network"];
+    const availableTabs = buildAvailableTabs(instance);
     const resolved = resolveTab(activeView, availableTabs, instance?.spec.mode === "task", instance?.taskStatus === "Succeeded" || instance?.taskStatus === "Failed");
     page = (
       <AgentPage

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseLocation, pathForView, resolveTab, createRouter } from "./router.js";
+import { parseLocation, pathForView, resolveTab, createRouter, buildAvailableTabs } from "./router.js";
 
 // --- parseLocation tests ---
 
@@ -290,6 +290,63 @@ test("resolveTab: a finished task keeps its workspace tab (#294)", () => {
 test("resolveTab: workspace tab falls back while a task runs or for a persistent agent (#294)", () => {
   assert.equal(resolveTab({ type: "agent", id: "x", tab: "workspace" }, ["terminal", "shell", "status"], true, false).tab, "output");
   assert.equal(resolveTab({ type: "agent", id: "x", tab: "workspace" }, ["terminal", "shell", "status"], false, false).tab, "terminal");
+});
+
+// --- buildAvailableTabs tests ---
+
+test("buildAvailableTabs: persistent agent with browser", () => {
+  const instance = { spec: { mode: "persistent", capabilities: { browser: {} } } };
+  const tabs = buildAvailableTabs(instance);
+  assert.ok(tabs.includes("terminal"));
+  assert.ok(tabs.includes("files"));
+  assert.ok(tabs.includes("browser"));
+  assert.ok(tabs.includes("tasks"));
+  assert.ok(tabs.includes("status"));
+});
+
+test("buildAvailableTabs: task agent without browser", () => {
+  const instance = { spec: { mode: "task" } };
+  const tabs = buildAvailableTabs(instance);
+  assert.ok(!tabs.includes("files"));
+  assert.ok(!tabs.includes("browser"));
+  assert.ok(!tabs.includes("tasks"));
+  assert.ok(tabs.includes("terminal"));
+  assert.ok(tabs.includes("status"));
+});
+
+test("buildAvailableTabs: proxied surface is kept", () => {
+  const instance = {
+    spec: { mode: "persistent" },
+    surfaceUrls: [{ capability: "web-share", key: "share", proxy: true }],
+  };
+  const tabs = buildAvailableTabs(instance);
+  assert.ok(tabs.includes("surface:web-share:share"));
+});
+
+test("buildAvailableTabs: non-proxy surface is excluded", () => {
+  const instance = {
+    spec: { mode: "persistent" },
+    surfaceUrls: [{ capability: "web-share", key: "share", proxy: false }],
+  };
+  const tabs = buildAvailableTabs(instance);
+  assert.ok(!tabs.includes("surface:web-share:share"));
+});
+
+test("buildAvailableTabs: surface deep link resolved (tab kept when in list)", () => {
+  const instance = {
+    spec: { mode: "persistent" },
+    surfaceUrls: [{ capability: "web-share", key: "share", proxy: true }],
+  };
+  const tabs = buildAvailableTabs(instance);
+  const resolved = resolveTab({ type: "agent", id: "x", tab: "surface:web-share:share" }, tabs, false);
+  assert.equal(resolved.tab, "surface:web-share:share");
+});
+
+test("buildAvailableTabs: agent without surface falls back to default tab", () => {
+  const instance = { spec: { mode: "persistent" } };
+  const tabs = buildAvailableTabs(instance);
+  const resolved = resolveTab({ type: "agent", id: "x", tab: "surface:web-share:share" }, tabs, false);
+  assert.equal(resolved.tab, "terminal");
 });
 
 // --- createRouter: login redirect tests ---
