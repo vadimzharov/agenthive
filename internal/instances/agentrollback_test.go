@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -207,5 +208,18 @@ func TestCopyRollbackSettingsKeepsName(t *testing.T) {
 	}
 	if len(dst.Tags) != 1 || dst.Tags[0] != "new" {
 		t.Errorf("settings not copied: tags %v", dst.Tags)
+	}
+}
+
+func TestCopyRollbackSettingsCopiesLabels(t *testing.T) {
+	dst := StoredSpec{Labels: map[string]string{"team": "current"}}
+	src := StoredSpec{Labels: map[string]string{"team": "payments", "cost-center": "1234"}}
+	copyRollbackSettings(&dst, src, &AgentRestorePlan{}, nil)
+	if !reflect.DeepEqual(dst.Labels, src.Labels) {
+		t.Fatalf("rollback labels = %v, want %v", dst.Labels, src.Labels)
+	}
+	dst.Labels["team"] = "mutated"
+	if src.Labels["team"] != "payments" {
+		t.Fatal("rollback labels share the source map")
 	}
 }
