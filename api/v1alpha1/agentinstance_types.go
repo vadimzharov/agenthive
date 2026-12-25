@@ -176,6 +176,9 @@ type AgentInstanceSpec struct {
 	// Empty keeps the rendered tools image pinned.
 	// +optional
 	FollowedToolboxImageID string `json:"followedToolboxImageId,omitempty"`
+	// FollowedToolboxImageName is the display name for the stable catalog reference.
+	// +optional
+	FollowedToolboxImageName string `json:"followedToolboxImageName,omitempty"`
 	// ToolsDeliveryMode is how the toolbox reaches the pod. Empty means
 	// "copy".
 	// +optional

@@ -331,6 +331,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // form.toolsImageRepository/Tag in sync), since there's no separate
   // free-text fallback to type into anymore.
   const [selectedHarnessImage, setSelectedHarnessImage] = useState("");
+  const [toolboxPinned, setToolboxPinned] = useState(false);
   // Picker/view state for toolbox image, skills, env secrets
   const [toolboxPickerOpen, setToolboxPickerOpen] = useState(false);
   const [toolboxViewOpen, setToolboxViewOpen] = useState(false);
@@ -607,11 +608,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         if (instance) {
           const s = instance.spec;
           const match = imgs.find((img) => img.repository === s.toolsImageRepository && img.tag === s.toolsImageTag);
-          const namedMatch = templateMode ? toolboxForTemplate(s, imgs) : imgs.find((img) => img.name === s.capabilities?.toolbox?.image);
+          const followedMatch = imgs.find((img) => img.id && img.id === s.followedToolboxImageId);
+          const namedMatch = templateMode ? toolboxForTemplate(s, imgs) : (followedMatch || imgs.find((img) => img.name === s.capabilities?.toolbox?.image));
+          setToolboxPinned(!s.followedToolboxImageId);
           setSelectedHarnessImage(
             namedMatch?.name || (match ? match.name : s.toolsImageRepository || s.toolsImageTag ? CUSTOM_HARNESS_IMAGE : "")
           );
         } else {
+          setToolboxPinned(false);
           const def = imgs.find((img) => img.isDefault);
           setSelectedHarnessImage(def ? def.name : "");
           if (def) setForm((f) => ({ ...f, toolsImageRepository: def.repository, toolsImageTag: def.tag }));
@@ -812,6 +816,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   function handleHarnessImageSelect(value) {
     setSelectedHarnessImage(value);
+    setToolboxPinned(false);
     if (value === CUSTOM_HARNESS_IMAGE) return;
     const match = harnessToolImages.find((img) => img.name === value);
     if (!match) return;
@@ -913,6 +918,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.mode);
     } else {
       payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.agentType);
+    }
+    const chosenToolboxImage = harnessToolImages.find((image) => image.name === selectedHarnessImage);
+    if (capabilities.toolbox && !toolboxPinned && chosenToolboxImage) {
+      payload.capabilities = { ...(payload.capabilities || {}), toolbox: { ...(payload.capabilities?.toolbox || {}), image: chosenToolboxImage.name } };
+      payload.toolsImageRepository = "";
+      payload.toolsImageTag = "";
+    } else if (!forCreate && toolboxPinned) {
+      payload.pinToolsImage = true;
     }
     // Egress presets (#885): only sent when agent egress is Restricted.
     // buildEgressPresets and childEgressPresets go into the capabilities
@@ -1405,6 +1418,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           {harnessToolImages.length > 0 && <Button type="button" variant="link" size="sm" onClick={() => setToolboxPickerOpen(true)}>Choose</Button>}
         </p>
       )}
+      {currentToolboxImage && <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
+        <span>{toolboxPinned ? "Pinned to this exact version" : "Following this catalog image"}</span>
+        {toolboxPinned
+          ? <Button type="button" variant="link" size="sm" onClick={() => setToolboxPinned(false)}>Follow catalog image</Button>
+          : <Button type="button" variant="link" size="sm" onClick={() => setToolboxPinned(true)}>Pin this exact version</Button>}
+      </div>}
       <div className="mt-3.5 max-w-[340px]">
         <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">Delivery <HintButton tip="delivery" /></div>
         <select

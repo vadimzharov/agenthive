@@ -8579,6 +8579,9 @@ components:
         When the catalog is non-empty, exactly one entry has `isDefault: true`;
         an empty catalog is also valid.
       properties:
+        id:
+          type: string
+          description: Stable catalog image ID; clients should round-trip it when saving the catalog.
         name:
           type: string
           description: Human-readable label for the image entry.
@@ -9765,6 +9768,9 @@ components:
         toolsImageTag:
           type: string
           description: Agent-tools toolbox image tag.
+        pinToolsImage:
+          type: boolean
+          description: Explicitly pin the currently rendered toolbox image version instead of following its catalog entry.
         storageConfigSize:
           type: string
           description: PVC size for config volume.
@@ -10905,6 +10911,12 @@ components:
           type: string
         toolsImageTag:
           type: string
+        followedToolboxImageId:
+          type: string
+          description: Stable toolbox catalog ID followed by this agent; absent or empty means the rendered version is pinned.
+        followedToolboxImageName:
+          type: string
+          description: Current display name of the followed catalog entry, populated in responses.
         storageConfigSize:
           type: string
         storageDataSize:

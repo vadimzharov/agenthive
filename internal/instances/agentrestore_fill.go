@@ -136,7 +136,7 @@ func (p *Provisioner) RestoreNewAgent(ctx context.Context, b *AgentBackup, plan 
 			return nil, fmt.Errorf("%w: resolving followed toolbox image: %v", ErrRestoreRefused, err)
 		}
 		for _, image := range images {
-			if image.ID == b.Spec.FollowedToolboxImageID {
+			if image.ID == b.Spec.FollowedToolboxImageID || (b.Spec.FollowedToolboxImageName != "" && image.Name == b.Spec.FollowedToolboxImageName) {
 				req.FollowedToolboxImageID = image.ID
 				req.ToolsImageRepository, req.ToolsImageTag = image.Repository, image.Tag
 				break

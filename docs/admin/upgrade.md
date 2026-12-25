@@ -68,6 +68,13 @@ the chart doesn't change the tools image of an existing install. If the release
 notes recommend a newer agent-tools release, add it on the Harness page
 (Toolbox tab) and make it the default.
 
+Agents created with v0.10.2 or later follow the selected catalog image (or the
+default chosen at creation). Editing that image makes followers eligible for
+**Update**. Existing agents stay pinned when upgrading; use **Move agents to
+another toolbox image** to switch them to following. Choose **Pin this exact
+version** when an agent must remain on its current tag. Rollbacks pin the
+restored version.
+
 To move existing agents after adding or changing a toolbox image, use the
 **Used by** list on the Harness page's **Toolbox** tab. Select the agents and
 target catalog image, then decide whether to restart them immediately. You

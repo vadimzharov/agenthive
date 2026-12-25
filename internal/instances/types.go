@@ -139,6 +139,8 @@ type StoredSpec struct {
 	ToolsImageTag        string `json:"toolsImageTag"`
 	// FollowedToolboxImageID is empty for pinned and pre-follow agents.
 	FollowedToolboxImageID string `json:"followedToolboxImageId,omitempty"`
+	// FollowedToolboxImageName is populated on API responses from the current catalog.
+	FollowedToolboxImageName string `json:"followedToolboxImageName,omitempty"`
 
 	// ToolsDeliveryMode picks how the agent-tools image's contents reach
 	// the main agent container: "" / "copy" (the default, and the only

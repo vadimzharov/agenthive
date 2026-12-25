@@ -248,7 +248,20 @@ fields non-admin callers may set.
 `tools` field is an array of command names shown as **Tools provided** on the
 Harness page. A missing or empty list means AgentHive skips capability
 command checks for that image. The catalog may be empty; otherwise exactly
-one entry must have `isDefault: true`.
+one entry must have `isDefault: true`. Each entry has a stable `id`; send it
+back when editing or renaming the entry. Older clients may omit IDs and are
+matched by name. New entries should omit the ID so AgentHive can assign one.
+
+An agent response includes `spec.followedToolboxImageId` when it follows a
+catalog entry. An absent or empty value means the rendered `toolsImageRepository`
+and `toolsImageTag` are pinned. Create requests follow a named catalog entry
+through `capabilities.toolbox.image`, or follow the current default when the
+toolbox is enabled and no explicit image fields are sent. Explicit
+`toolsImageRepository` and `toolsImageTag` remain pinned. Update requests keep
+the current mode when image fields are omitted or equal to the stored values;
+send `pinToolsImage: true` to pin the current version. Selecting a catalog
+image through `capabilities.toolbox.image` switches the agent to following it.
+Removing an entry with followers returns `409` and reports the visible agents.
 
 `POST /api/instances/move-toolbox-image` moves selected agents to a named
 catalog image. It requires an administrator session or a full-scope API key;

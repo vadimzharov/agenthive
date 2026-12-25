@@ -47,6 +47,11 @@ Each entry can declare its commands. Capabilities declare the commands they
 need, and AgentHive checks a selected image against those requirements when
 the entry has a command list.
 
+New agents follow the selected catalog entry, or the current default. The
+agent keeps the rendered repository and tag until **Update** applies a newer
+catalog version. Agents can instead pin the exact version. Existing agents
+remain pinned when upgrading to a release that introduces catalog following.
+
 Admins can build custom toolbox images on the [Images page](../admin/images.md)
 and add them to the [Harness toolbox catalog](../admin/harness-page.md#toolbox).
 

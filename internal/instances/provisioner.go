@@ -3768,6 +3768,12 @@ func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]Credent
 }
 
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
+	for _, image := range inputs.toolboxImages {
+		if image.ID == spec.FollowedToolboxImageID {
+			spec.FollowedToolboxImageName = image.Name
+			break
+		}
+	}
 	reader := p.liveStateReader
 	if reader == nil {
 		reader = directLiveStateReader{client: p.k8s}

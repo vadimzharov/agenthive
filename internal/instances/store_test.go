@@ -60,6 +60,7 @@ func fullSpec() StoredSpec {
 		NodeSelector: map[string]string{"workload": "agents"}, Tolerations: []Toleration{{Key: "workload", Operator: "Equal", Value: "agents", Effect: "NoSchedule"}},
 		ImageRepository: "repo/img", ImageTag: "v1",
 		ToolsImageRepository: "repo/tools", ToolsImageTag: "v2", ToolsDeliveryMode: "image-volume",
+		FollowedToolboxImageID: "toolbox-id", FollowedToolboxImageName: "Developer",
 		ToolboxDisabled:   true,
 		StorageConfigSize: "1Gi", StorageDataSize: "2Gi", StorageWorkspaceSize: "3Gi", WorkspaceVolume: "ephemeral", StorageClassName: "fast",
 		VolumeRetentionPolicy: "retain",

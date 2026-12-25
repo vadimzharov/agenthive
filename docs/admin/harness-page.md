@@ -198,6 +198,11 @@ reference and long descriptions or tool lists are truncated in the row; hover
 over them to see the full value. A key icon marks an image with a pull credential.
 Choose **Edit** to change an image or **Add image** to create one. Both open a
 dialog with the image fields, and **Save** applies the change immediately. The
+dialog also shows how many agents follow that entry. Renaming an entry keeps
+its followers. Deletion is disabled while any agent follows the entry; switch
+those agents to another image or pin their current version first. Editing a
+followed image makes **Update available** appear for its agents. They keep
+their current image until updated.
 shipped entries are **Developer**, **Minimal**, and **Kubernetes**. A new
 install starts with all three and **Developer** as the default. An existing
 install gets **Minimal** and **Kubernetes** added once; its current default
@@ -226,9 +231,10 @@ agent, so waiting chart and Harness settings changes are applied too. Leave
 **Restart now** off to keep the running agent available; it shows **Restart
 pending** and gets the new toolbox after a later restart. Restarting ends the
 agent's live terminal session. Agents that are stopped receive the image
-change but stay stopped. If an image's repository or tag changes, or the
-default changes, the page offers to move agents that still use the previous
-image. Each agent's result is shown as the move runs, and you can stop after
+change but stay stopped. If an image's repository or tag changes, the page
+offers to move pinned agents that still use the previous image. Agents
+following it show **Update available** instead. Changing the default only
+affects new agents. Each agent's result is shown as the move runs, and you can stop after
 the current agent finishes.
 
 ![Move dialog with three selected agents, an opencode 2.x warning for one of them, and the target image](../images/harness-toolbox-move.png)
