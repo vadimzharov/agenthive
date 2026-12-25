@@ -16,7 +16,7 @@ import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
 import { SandboxPermissionSetPicker } from "./SandboxPermissionSetPicker";
 import { missingToolReason } from "./instance-dialog/toolboxCompatibility.js";
-import { shouldSendToolboxFollowChoice, toolboxFollowModeChanged } from "./instance-dialog/toolboxFollowPayload.js";
+import { shouldSendToolboxFollowChoice, shouldShowToolboxFollowMode, toolboxFollowModeChanged } from "./instance-dialog/toolboxFollowPayload.js";
 import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload, dropBuiltInCapabilities } from "./instance-dialog/capabilityPayload";
 import { pruneCapabilities } from "./instance-dialog/capabilityCompat";
@@ -921,11 +921,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.agentType);
     }
     const chosenToolboxImage = harnessToolImages.find((image) => image.name === selectedHarnessImage);
-    if (capabilities.toolbox && chosenToolboxImage && shouldSendToolboxFollowChoice({ forCreate, pinned: toolboxPinned, selectedImageId: chosenToolboxImage.id, followedImageId: instance?.spec?.followedToolboxImageId })) {
+    if (capabilities.toolbox && chosenToolboxImage && shouldSendToolboxFollowChoice({ forCreate, pinned: toolboxPinned, selectedImageId: chosenToolboxImage.id, followedImageId: instance?.spec?.followedToolboxImageId, templateMode: !!templateMode })) {
       payload.capabilities = { ...(payload.capabilities || {}), toolbox: { ...(payload.capabilities?.toolbox || {}), image: chosenToolboxImage.name } };
       payload.toolsImageRepository = "";
       payload.toolsImageTag = "";
-    } else if (!forCreate && toolboxPinned) {
+    } else if (!templateMode && !forCreate && toolboxPinned) {
       payload.pinToolsImage = true;
     }
     // Egress presets (#885): only sent when agent egress is Restricted.
@@ -1419,7 +1419,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           {harnessToolImages.length > 0 && <Button type="button" variant="link" size="sm" onClick={() => setToolboxPickerOpen(true)}>Choose</Button>}
         </p>
       )}
-      {currentToolboxImage && <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
+      {shouldShowToolboxFollowMode(templateMode) && currentToolboxImage && <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
         <span>{toolboxPinned ? "Pinned to this exact version" : "Following this catalog image"}</span>
         {toolboxPinned
           ? <Button type="button" variant="link" size="sm" onClick={() => setToolboxPinned(false)}>Follow catalog image</Button>
