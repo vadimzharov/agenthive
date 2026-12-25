@@ -51,7 +51,31 @@ func (s *Server) helperDocsPage(reference string) (string, []helperDocPage, erro
 		target = main
 	}
 	section := strings.TrimSpace(helperHTMLText(target))
+	if anchor != "" && isHelperHeading(target) {
+		section = helperHTMLHeadingSection(target)
+	}
 	return section, s.helperOtherDocs(), nil
+}
+
+func isHelperHeading(n *html.Node) bool {
+	return n != nil && n.Type == html.ElementNode && len(n.Data) == 2 && n.Data[0] == 'h' && n.Data[1] >= '1' && n.Data[1] <= '6'
+}
+
+func helperHTMLHeadingSection(heading *html.Node) string {
+	level := heading.Data[1]
+	var b strings.Builder
+	for node := heading; node != nil; node = node.NextSibling {
+		if node != heading && isHelperHeading(node) && node.Data[1] <= level {
+			break
+		}
+		if text := strings.TrimSpace(helperHTMLText(node)); text != "" {
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(text)
+		}
+	}
+	return b.String()
 }
 
 func parseHelperDocsReference(reference string) (string, string, bool) {
@@ -124,10 +148,16 @@ func helperHTMLText(n *html.Node) string {
 		if node.Type == html.TextNode {
 			text := strings.TrimSpace(node.Data)
 			if text != "" {
-				if b.Len() > 0 {
+				if b.Len() > 0 && b.String()[b.Len()-1] != '\n' {
 					b.WriteByte(' ')
 				}
 				b.WriteString(text)
+			}
+		}
+		if node.Type == html.ElementNode && (node.Data == "p" || node.Data == "li" || node.Data == "tr" || node.Data == "pre" || node.Data == "h1" || node.Data == "h2" || node.Data == "h3" || node.Data == "h4" || node.Data == "h5" || node.Data == "h6") && b.Len() > 0 {
+			last := b.String()[b.Len()-1]
+			if last != '\n' {
+				b.WriteByte('\n')
 			}
 		}
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
