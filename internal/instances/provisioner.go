@@ -2635,13 +2635,17 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if err != nil {
 		return nil, err
 	}
+	requestWritten := false
 	if followedToolboxChanged || nodeSchedulingChanged {
-		if err := p.store.SaveSpec(ctx, *spec, ""); err != nil {
+		if err := p.store.SaveSpec(ctx, *spec, reqID); err != nil {
 			return nil, fmt.Errorf("saving update settings: %w", err)
 		}
+		requestWritten = true
 	}
-	if err := p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
-		return nil, fmt.Errorf("requesting update: %w", err)
+	if !requestWritten {
+		if err := p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
+			return nil, fmt.Errorf("requesting update: %w", err)
+		}
 	}
 
 	inst, err := p.finishRequest(ctx, *spec, reqID, true)

@@ -12,6 +12,8 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
@@ -42,6 +44,8 @@ func TestUpdateInstanceAppliesChangedFollowedToolboxImage(t *testing.T) {
 	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"}}}); err != nil {
 		t.Fatal(err)
 	}
+	dyn := p.store.dyn.(*dynamicfake.FakeDynamicClient)
+	patchesBefore := countPatchActions(dyn.Actions())
 	updateCtx, cancel := context.WithTimeout(ctx, time.Millisecond)
 	defer cancel()
 	if _, err := p.UpdateInstance(updateCtx, spec.ID, false); err == nil {
@@ -54,6 +58,24 @@ func TestUpdateInstanceAppliesChangedFollowedToolboxImage(t *testing.T) {
 	if got.ToolsImageRepository != "repo/tools" || got.ToolsImageTag != "v2" || got.FollowedToolboxImageID != "stable-id" || got.RequestID == spec.RequestID {
 		t.Fatalf("followed update = %s:%s follow=%q request=%q", got.ToolsImageRepository, got.ToolsImageTag, got.FollowedToolboxImageID, got.RequestID)
 	}
+	patches := patchActions(dyn.Actions())[patchesBefore:]
+	if len(patches) != 1 || !strings.Contains(string(patches[0].GetPatch()), `"path":"/spec"`) || !strings.Contains(string(patches[0].GetPatch()), strings.ReplaceAll(requestAnnotation, "/", "~1")) {
+		t.Fatalf("followed image and request weren't saved together: %d patches", len(patches))
+	}
+}
+
+func patchActions(actions []k8stesting.Action) []k8stesting.PatchAction {
+	var patches []k8stesting.PatchAction
+	for _, action := range actions {
+		if patch, ok := action.(k8stesting.PatchAction); ok {
+			patches = append(patches, patch)
+		}
+	}
+	return patches
+}
+
+func countPatchActions(actions []k8stesting.Action) int {
+	return len(patchActions(actions))
 }
 
 func TestUpdateFollowingThereAndBackStoresNameAndPinClearsBoth(t *testing.T) {
