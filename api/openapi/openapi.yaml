@@ -6135,7 +6135,10 @@ paths:
         (the default for new instances); an empty catalog is valid. Duplicate
         `name` values are rejected with `400`. Each entry requires `name`,
         `repository`, and `tag`. The `description` and `isDefault` fields
-        are optional. Returns the updated catalog on success.
+        are optional. Agents following an existing catalog entry keep their
+        current toolbox until updated; a changed image is reported as Update
+        available. An image with followers cannot be removed (`409`). Returns
+        the updated catalog on success.
       tags:
         - Settings
       security:
@@ -6170,6 +6173,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
