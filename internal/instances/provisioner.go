@@ -431,6 +431,10 @@ var ErrDeleting = fmt.Errorf("instance is being deleted")
 // create that failed can be edited, to fix it.
 var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait for it to finish (if creating it fails, you can edit it to fix it)")
 
+// ErrFollowedToolboxImageRequirements means an updated followed toolbox image
+// no longer provides tools required by the instance's enabled capabilities.
+var ErrFollowedToolboxImageRequirements = errors.New("followed toolbox image cannot be applied")
+
 // Create validates a brand new instance, reserves its name and record,
 // and waits for the controller to provision it (issue #140):
 //
@@ -2622,7 +2626,7 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 			spec.ToolsImageRepository, spec.ToolsImageTag = image.Repository, image.Tag
 			if err := p.validateToolRequirements(ctx, spec, p.loadExtensionEntries(ctx)); err != nil {
 				spec.ToolsImageRepository, spec.ToolsImageTag = previousRepo, previousTag
-				return nil, fmt.Errorf("followed toolbox image cannot be applied: %w", err)
+				return nil, fmt.Errorf("%w: %w", ErrFollowedToolboxImageRequirements, err)
 			}
 			if previousRepo != image.Repository || previousTag != image.Tag {
 				followedToolboxChanged = true

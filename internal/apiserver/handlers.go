@@ -850,6 +850,8 @@ func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, instances.ErrProvisioning):
 		writeError(w, http.StatusConflict, err)
+	case errors.Is(err, instances.ErrFollowedToolboxImageRequirements):
+		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:

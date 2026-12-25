@@ -2921,7 +2921,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Rerender an instance
-      description: Re-applies the instance using current chart and fleet settings without changing its stored spec.
+      description: Re-applies the instance using current chart and fleet settings without changing its stored spec. Returns 409 if a followed toolbox image no longer provides a tool required by an enabled capability.
       tags: [Instances]
       security:
         - cookieAuth: []
