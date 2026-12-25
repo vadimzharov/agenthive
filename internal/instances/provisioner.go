@@ -4157,6 +4157,7 @@ func followedToolboxImageUpdateReason(spec StoredSpec, images []HarnessToolImage
 			for _, tool := range image.Tools {
 				provided[tool] = true
 			}
+			var missingRequirements []string
 			for _, id := range slices.Sorted(maps.Keys(spec.Capabilities)) {
 				info := findCapabilityInfo(id, capabilities)
 				if info == nil || info.Requires == nil || !capabilityMapEnables(spec.Capabilities, id) {
@@ -4164,9 +4165,12 @@ func followedToolboxImageUpdateReason(spec StoredSpec, images []HarnessToolImage
 				}
 				for _, tool := range info.Requires.Tools {
 					if !provided[tool] {
-						return fmt.Sprintf("%s (missing %s required by %s)", reason, tool, id)
+						missingRequirements = append(missingRequirements, fmt.Sprintf("%s required by %s", tool, id))
 					}
 				}
+			}
+			if len(missingRequirements) > 0 {
+				return fmt.Sprintf("%s (missing %s)", reason, strings.Join(missingRequirements, ", "))
 			}
 			return reason
 		}
