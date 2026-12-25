@@ -39,6 +39,18 @@ func TestMutatingHandlerTimeoutExceedsHelmHookTimeout(t *testing.T) {
 	}
 }
 
+func TestRejectChildPodLabelsForAgentHiveAccess(t *testing.T) {
+	labels := instances.CreateRequest{Labels: map[string]string{"team": "payments"}}
+	allowed := httptest.NewRecorder()
+	if !rejectChildPodLabels(allowed, Identity{APIKeyScope: "user"}, labels) {
+		t.Fatal("user API key unexpectedly rejected labels")
+	}
+	rejected := httptest.NewRecorder()
+	if rejectChildPodLabels(rejected, Identity{APIKeyScope: "instance"}, labels) || rejected.Code != http.StatusBadRequest || !strings.Contains(rejected.Body.String(), "not supported") {
+		t.Fatalf("AgentHive access labels response status=%d body=%s", rejected.Code, rejected.Body.String())
+	}
+}
+
 func TestRejectDuplicateEnvKeys(t *testing.T) {
 	if err := rejectDuplicateEnvKeys([]byte(`{"envValues":{"TOKEN":"one","TOKEN":"two"}}`)); err == nil {
 		t.Fatal("duplicate env key accepted")

@@ -34,6 +34,7 @@ func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
 		{"task requires instructions", `{"name":"x","instance":{"mode":"task"}}`},
 		{"optional task parameter is insufficient", `{"name":"x","instance":{"mode":"task"},"parameters":[{"field":"taskInstructions"}]}`},
 		{"server password", `{"name":"x","instance":{"agentType":"claude","serverPassword":"not-stored"}}`},
+		{"custom labels out of scope", `{"name":"x","instance":{"agentType":"claude","labels":{"team":"payments"}}}`},
 		{"surface password", `{"name":"x","instance":{"agentType":"claude","capabilities":{"browser":{"web":{"password":"not-stored"}}}}}`},
 		{"ingress host", `{"name":"x","instance":{"agentType":"claude","ingressHost":"agent.example.com"}}`},
 		{"surface host", `{"name":"x","instance":{"agentType":"claude","capabilities":{"browser":{"web":{"host":"agent.example.com"}}}}}`},
@@ -57,6 +58,16 @@ func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/api/templates", strings.NewReader(`{"name":"x","instance":{"mode":"task"},"parameters":[{"field":"taskInstructions","required":true}]}`))
 	if _, ok := (&Server{}).decodeTemplateRequest(w, r); !ok {
 		t.Fatalf("required task parameter rejected: %s", w.Body.String())
+	}
+}
+
+func TestSaveAsTemplateDropsCustomLabels(t *testing.T) {
+	create, err := createRequestFromStored(instances.StoredSpec{AgentType: instances.AgentClaude, Labels: map[string]string{"team": "payments"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(create.Labels) != 0 {
+		t.Fatalf("save-as-template copied labels: %v", create.Labels)
 	}
 }
 
