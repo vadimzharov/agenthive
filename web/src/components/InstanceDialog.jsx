@@ -400,6 +400,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Default presets are only pre-filled on create when the user hasn't
   // touched the step yet.
   const networkStepTouched = useRef(false);
+  useEffect(() => {
+    if (!open) waitAbort.current?.abort();
+    if (open) {
+      setAllowNodeScheduling(false);
+      setAllowCustomPodLabels(false);
+      loadAgentDefinitions().then(setAgentDefinitions).catch(() => setAgentDefinitions([]));
+      api.getNodeSchedulingSettings().then((settings) => setAllowNodeScheduling(settings.allowNodeScheduling === true)).catch(() => setAllowNodeScheduling(false));
+      api.getCustomPodLabelsSettings().then((settings) => setAllowCustomPodLabels(settings.allowCustomPodLabels === true)).catch(() => setAllowCustomPodLabels(false));
+    }
+  }, [open]);
   // The opencode.json seed stored when this agent was created.
   const [originalOpencodeJson, setOriginalOpencodeJson] = useState("");
   // Fleet-wide default domain (Settings panel) -- only used to preview
@@ -426,16 +436,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [allowNodeScheduling, setAllowNodeScheduling] = useState(false);
   const [allowCustomPodLabels, setAllowCustomPodLabels] = useState(false);
   const [modeAgentNotice, setModeAgentNotice] = useState("");
-  useEffect(() => {
-    if (!open) waitAbort.current?.abort();
-    if (open) {
-      setAllowNodeScheduling(false);
-      setAllowCustomPodLabels(false);
-      loadAgentDefinitions().then(setAgentDefinitions).catch(() => setAgentDefinitions([]));
-      api.getNodeSchedulingSettings().then((settings) => setAllowNodeScheduling(settings.allowNodeScheduling === true)).catch(() => setAllowNodeScheduling(false));
-      api.getCustomPodLabelsSettings().then((settings) => setAllowCustomPodLabels(settings.allowCustomPodLabels === true)).catch(() => setAllowCustomPodLabels(false));
-    }
-  }, [open]);
   const isAdmin = user?.role === "admin";
   // Gating: compute derived values for the UI controls. When
   // gatingSettings hasn't loaded yet (null), defer to isAdmin so the
@@ -444,15 +444,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const allowBuildkit = isAdmin || (gatingSettings && gatingSettings.allowBuildkit);
   const allowSandbox = isAdmin || (gatingSettings && gatingSettings.allowK8sSandbox);
   const templateBlockedReason = templateUseReason(selectedTemplate, { user, gatingSettings, toolboxImages: harnessToolImages });
-
-  let llmChoice;
-  let opencodeJsonError;
-  let STEPS;
-  let dialogName;
-  let blocked;
-  let firstStep;
-  let blockingTarget;
-  let blockingMessage;
 
   useEffect(() => {
     if (open && !instance && !templateMode) api.listTemplates().then(setAvailableTemplates).catch(() => setAvailableTemplates([]));
@@ -1168,7 +1159,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   const showOpencodeOnly = activeDefinition?.adapter === "opencode";
-  llmChoice = selectedEndpoint !== CUSTOM_ENDPOINT
+  const llmChoice = selectedEndpoint !== CUSTOM_ENDPOINT
     ? selectedEndpoint
     : (llmCustomOpen || form.llmBaseUrl.trim() || form.llmModels.trim()) ? CUSTOM_ENDPOINT : "none";
   const toolboxOff = !Object.hasOwn(capabilities, "toolbox");
@@ -1210,7 +1201,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Field/Fieldset/CollapsibleFieldset in the old single scrolling form.
   // "visible" mirrors exactly the conditions those elements used to be
   // shown/hidden under; a hidden section simply doesn't appear in the nav.
-  opencodeJsonError =
+  const opencodeJsonError =
     activeDefinition?.adapter === "opencode" ? validateOpencodeJson(form.opencodeConfigJson) : null;
   const opencodeReadOnly = opencodeIsReadOnly(!!editingName, activeDefinition?.adapter);
   const opencodeConfigPath = opencodeConfigDisplayPath(activeDefinition);
@@ -1231,7 +1222,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "customSkills", label: "Custom skills", visible: !(editingName && form.mode === "task") },
   ];
   const visibleSections = sectionDefs.filter((s) => s.visible);
-  STEPS = [
+  const STEPS = [
     { id: "agent", label: "Agent", sub: "type, mode, LLM", sections: ["basics", "llm", "image", "storage", "opencodeJson"], stepperId: "agent" },
     { id: "repos", label: "Repositories", sub: "cloned at creation", sections: ["repo"], stepperId: "repos" },
     { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [], stepperId: "caps" },
@@ -1265,7 +1256,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
-    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (allowCustomPodLabels && !!validateCustomPodLabelRows(form.customPodLabelRows)) || (form.mode === "task" && !form.taskInstructions.trim() && !(templateMode && parameterModes.taskInstructions?.mode === "required")) || (!editingName && !form.agentType);
+    if (step.id === "agent" && allowCustomPodLabels && validateCustomPodLabelRows(form.customPodLabelRows)) return true;
+    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim() && !(templateMode && parameterModes.taskInstructions?.mode === "required")) || (!editingName && !form.agentType);
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || missingRequiredEnvKeys.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
@@ -1279,7 +1271,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!instance) return false;
     const spec = instance.spec;
     const step = STEPS[index];
-    if (step.id === "agent") return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || (allowCustomPodLabels && customPodLabelsChanged(form.customPodLabelRows, spec.labels || {})) || tagsChanged(form.tags, spec.tags || []) || deletionProtectionChanged(form, spec) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
+    if (step.id === "agent" && allowCustomPodLabels && customPodLabelsChanged(form.customPodLabelRows, spec.labels || {})) return true;
+    if (step.id === "agent") return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || deletionProtectionChanged(form, spec) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
     if (step.id === "repos") return false;
     if (step.id === "caps") return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (step.id === "skills") return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1289,7 +1282,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
 
-  dialogName = templateMode ? templateDetails.name : form.name;
+  const dialogName = templateMode ? templateDetails.name : form.name;
   const nameErrors = [
     !dialogName.trim() ? "Name is required" : !templateMode && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(dialogName) ? "Name: lowercase letters, digits and '-'" : "",
     // A precheck collision (name, existing instance, namespace) shows
@@ -1307,12 +1300,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
     return "";
   });
-  ({ blocked, firstStep, target: blockingTarget, message: blockingMessage } = computeBlockingState(
+  const { blocked, firstStep, target: blockingTarget, message: blockingMessage } = computeBlockingState(
     STEPS,
     blockingStepStatuses,
     nameErrors,
     !!editingName,
-  ));
+  );
 
   useEffect(() => {
     // Steps rendered by their own component (Capabilities, Review) have no
