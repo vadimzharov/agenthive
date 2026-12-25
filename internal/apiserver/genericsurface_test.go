@@ -408,14 +408,15 @@ func TestInstanceSurfaceProxy_HandlerRoutes(t *testing.T) {
 		if loc == "" {
 			t.Fatal("no redirect Location")
 		}
-		// The tokenized path should return 502 (no upstream) but NOT 404.
+		// Every check passes and only the connection fails: the Service's
+		// cluster DNS name doesn't exist here. The proxying itself is tested
+		// with real upstreams above.
 		tokenPath := strings.TrimSuffix(loc, "/") + "/test-file.txt"
 		rec2 := httptest.NewRecorder()
 		req2 := httptest.NewRequest("GET", tokenPath, nil)
 		s.mux.ServeHTTP(rec2, req2)
-		// 502 is expected (no real upstream), 404 would mean ownership/capability check failed.
-		if rec2.Code == http.StatusNotFound {
-			t.Errorf("tokenized path: status = 404, want 502 (no upstream) or 500")
+		if rec2.Code != http.StatusBadGateway || !strings.Contains(rec2.Body.String(), "couldn't reach this surface") {
+			t.Errorf("tokenized path: status = %d body = %q, want 502 from the proxy", rec2.Code, rec2.Body.String())
 		}
 	})
 

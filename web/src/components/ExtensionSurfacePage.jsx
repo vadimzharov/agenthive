@@ -28,13 +28,11 @@ export function ExtensionSurfacePage({ instance, surface }) {
   const probeService = React.useCallback(() => {
     fetch(proxyUrl, { method: "HEAD" })
       .then((r) => {
-        if (r.status !== 502) {
-          // Service is reachable — clear the hint and force iframe reload.
-          setServiceMissing(false);
-          setIframeKey((k) => k + 1);
-        }
+        // The iframe is only mounted while the hint is off, so clearing the
+        // hint loads the page again.
+        setServiceMissing(r.status === 502);
       })
-      .catch(() => { /* network error — keep hint visible */ });
+      .catch(() => { /* network error — keep what is shown */ });
   }, [proxyUrl]);
 
   // Initial probe on mount.
