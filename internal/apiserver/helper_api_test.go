@@ -155,6 +155,23 @@ func TestHelperStartResponseKeepsIDWhenQueueLookupFails(t *testing.T) {
 	}
 }
 
+func TestHelperAuditIncludesClientAndAuthVia(t *testing.T) {
+	var output bytes.Buffer
+	server := &Server{auditLogger: NewAuditLogger(&output)}
+	req := httptest.NewRequest(http.MethodPost, "/api/helper/questions", nil)
+	req.RemoteAddr = "192.0.2.1:1234"
+	id := Identity{Subject: "local:alice", Role: "user", Via: "local"}
+	req = req.WithContext(withIdentity(req.Context(), id, "user"))
+	server.auditHelper(req, "helper.question.start", "question-id", "agent-page", http.StatusAccepted)
+	var record AuditRecord
+	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record.Client != req.RemoteAddr || record.Actor.Via != id.Via {
+		t.Fatalf("audit client/via = (%q, %q), want (%q, %q)", record.Client, record.Actor.Via, req.RemoteAddr, id.Via)
+	}
+}
+
 func TestValidateHelperQuestionPlaceUsesRestrictedIdentifier(t *testing.T) {
 	for _, tc := range []struct {
 		place string

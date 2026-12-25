@@ -365,10 +365,12 @@ func (s *Server) auditHelper(r *http.Request, action, questionID, place string, 
 	}
 	var record AuditRecord
 	record.RequestID = requestIDFromContext(r.Context())
+	record.Client = r.RemoteAddr
 	record.Action = action
 	record.Status = status
 	record.Actor.Subject = actor.From(r.Context())
 	record.Actor.Role = actor.RoleFrom(r.Context())
+	record.Actor.Via = identityFromContext(r.Context()).Via
 	record.Target.Kind = "helper-question"
 	record.Target.ID = questionID
 	record.Target.Name = place
