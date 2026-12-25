@@ -97,7 +97,7 @@ tokenized URL into a shared browser or use `curl -v` on it.
 
 ### Extension surface proxy {#extension-surface-proxy}
 
-AgentHive can proxy extension surfaces (web share, code-server, and any
+AgentHive can proxy extension surfaces (web share, and any other
 capability with `proxy: true` on its surface definition) through its own URL
 at `GET /api/instances/{id}/surfaces/{capability}/{key}/`. The bare path
 redirects to a short-lived tokenized form, the same way the terminal and

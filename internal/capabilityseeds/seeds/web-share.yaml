@@ -148,15 +148,15 @@ spec:
          the folder has an `index.html`, so link to a site's page itself
          (`$AGENTHIVE_SHARE_URL/site/index.html`).
       3. If `$AGENTHIVE_SHARE_URL` is empty, the web share is only available
-          through AgentHive itself. Tell the user to open the **Share** tab
+          through AgentHive itself. Tell the user to open the **Web share** tab
           on the agent page in AgentHive -- it needs no password and shows
           the same files. The user can also turn on an external URL by
           editing the agent if they need a direct link.
 
       The external URL link asks for a username and password: the username
-      is `share`, and the password is under the agent's **Copy share
+      is `share`, and the password is under the agent's **Copy Web share
       password** button in AgentHive. Never print or guess the password
-      yourself. The Share tab inside AgentHive does not need a password.
+      yourself. The Web share tab inside AgentHive does not need a password.
 
       ## Rules
 

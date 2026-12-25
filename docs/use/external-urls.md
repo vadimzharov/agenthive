@@ -27,7 +27,7 @@ Each part of an agent that has a web interface can get its own address:
 A few things only work through an external URL: opencode's web UI and the
 code-server IDE have no tab inside AgentHive. The terminal, the browser and
 the web share work both ways (the web share's tab is on the agent's page;
-see [Share tab](#share-tab)).
+see [Web share tab](#share-tab)).
 
 Task agents never get external URLs.
 
@@ -146,9 +146,9 @@ only. If the agent gets the URL after it has started, restart it so it
 learns the address. Until the URL is on, the agent tells you where it saved
 the file.
 
-### Share tab {#share-tab}
+### Web share tab {#share-tab}
 
-Even without an external URL, the web share is available as a **Share** tab
+Even without an external URL, the web share is available as a **Web share** tab
 on the [agent's page](agent-page.md). The tab shows the share's content in a
 sandboxed iframe proxied through AgentHive, so no password is needed — access
 follows AgentHive's own authorization. Pages that use absolute links
@@ -156,8 +156,9 @@ follows AgentHive's own authorization. Pages that use absolute links
 those. Browser storage (cookies, `localStorage`) is also unavailable in the
 tab.
 
-If an agent that already has the web share shows **needs an Update** in the
-tab, run **Update** first: the new Service for the proxy doesn't exist yet.
+If the agent is running but its proxy Service doesn't exist yet (for example,
+after an upgrade that adds proxy support), the tab shows a message asking you
+to run **Update** first.
 
 An info icon appears on the tab when no external URL is configured, with a
 tooltip explaining that absolute links and browser storage need the external

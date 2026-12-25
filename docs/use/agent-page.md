@@ -18,7 +18,7 @@ The tabs across the top show different views of the same agent:
 | [**Files**](#files) | Upload files to the agent's workspace, config or other folders. |
 | [**Browser**](#browser) | Watch and use the browser the agent drives, when the Browser capability is on. |
 | **Tasks** | Queue work for the agent and read the results. See [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents). |
-| **Share** | View pages and files the agent has shared. See [Share pages and files](external-urls.md#share-pages-and-files). Appears when the Web share capability is on. |
+| **Web share** | View pages and files the agent has shared. See [Share pages and files](external-urls.md#share-pages-and-files). Appears when the Web share capability is on. |
 | [**Status**](#status) | See what's going on with the agent, and why if something is wrong. |
 | [**Metrics**](#metrics) | See CPU and memory history, when an admin has turned metrics on. |
 | [**Network**](#network) | See where the agent can connect. |
