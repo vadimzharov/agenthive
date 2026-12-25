@@ -25,18 +25,31 @@ export function ExtensionSurfacePage({ instance, surface }) {
   // Probe the proxy to detect whether the upstream Service exists yet.
   // An agent that was created before proxy support (or hasn't been Updated)
   // may be running but still lack the Service — the proxy returns 502.
-  React.useEffect(() => {
-    if (!isRunning) return;
-    let cancelled = false;
+  const probeService = React.useCallback(() => {
     fetch(proxyUrl, { method: "HEAD" })
       .then((r) => {
-        if (!cancelled && r.status === 502) {
-          setServiceMissing(true);
+        if (r.status !== 502) {
+          // Service is reachable — clear the hint and force iframe reload.
+          setServiceMissing(false);
+          setIframeKey((k) => k + 1);
         }
       })
-      .catch(() => { /* network error — iframe will handle it */ });
-    return () => { cancelled = true; };
-  }, [isRunning, proxyUrl]);
+      .catch(() => { /* network error — keep hint visible */ });
+  }, [proxyUrl]);
+
+  // Initial probe on mount.
+  React.useEffect(() => {
+    if (!isRunning) return;
+    probeService();
+  }, [isRunning, probeService]);
+
+  // While the hint is shown, poll every 5 seconds to check if the
+  // Service has appeared (e.g. after the user runs Update).
+  React.useEffect(() => {
+    if (!serviceMissing || !isRunning) return;
+    const id = setInterval(probeService, 5000);
+    return () => clearInterval(id);
+  }, [serviceMissing, isRunning, probeService]);
 
   if (!isRunning) {
     return (
@@ -57,8 +70,17 @@ export function ExtensionSurfacePage({ instance, surface }) {
     return (
       <div className="max-w-xl mx-auto px-8 py-8">
         <p className="text-sm text-muted-foreground">
-          This surface is not available yet. Run <strong>Update</strong> to create the required Service.
+          This page isn't reachable yet. If the agent was created before AgentHive v0.10.2, run{" "}
+          <strong>Update</strong>. Otherwise it may still be starting.
         </p>
+        <button
+          type="button"
+          onClick={probeService}
+          className="mt-3 inline-flex items-center gap-1 rounded-md bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-sm ring-1 ring-input hover:text-foreground"
+        >
+          <RotateCw className="h-3 w-3" />
+          Check again
+        </button>
       </div>
     );
   }
