@@ -60,6 +60,7 @@ export function deleteToolboxImage(images, index) {
 export function toolboxImagePayload(image) {
   const normalized = normalizeToolboxImage(image);
   const payload = {
+    ...(normalized.id ? { id: normalized.id } : {}),
     name: normalized.name,
     repository: normalized.repository,
     tag: normalized.tag,

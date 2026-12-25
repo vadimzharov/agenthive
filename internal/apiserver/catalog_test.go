@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -820,6 +821,81 @@ func TestHarnessToolImageToolsAPI(t *testing.T) {
 		}
 	}
 	t.Fatalf("tools-test missing from returned catalog: %#v", got)
+}
+
+func TestHarnessToolImageStableIDs(t *testing.T) {
+	s := newCatalogTestServer(t)
+	put := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.Server.mux.ServeHTTP(rec, req)
+		return rec
+	}
+	first := put(`[{"name":"Default","repository":"tools","tag":"v1","isDefault":true}]`)
+	if first.Code != http.StatusOK {
+		t.Fatalf("initial PUT status = %d: %s", first.Code, first.Body.String())
+	}
+	var initial []instances.HarnessToolImage
+	if err := json.NewDecoder(first.Body).Decode(&initial); err != nil || len(initial) != 1 || initial[0].ID == "" {
+		t.Fatalf("initial response = %#v, decode error %v", initial, err)
+	}
+	// An old client omits ID; matching by name must preserve the stable ID.
+	second := put(`[{"name":"Default","repository":"tools","tag":"v2","isDefault":true}]`)
+	var updated []instances.HarnessToolImage
+	if second.Code != http.StatusOK || json.NewDecoder(second.Body).Decode(&updated) != nil || updated[0].ID != initial[0].ID {
+		t.Fatalf("old-client save status=%d images=%#v body=%s", second.Code, updated, second.Body.String())
+	}
+	renameAndAdd := fmt.Sprintf(`[{"id":%q,"name":"Renamed","repository":"tools","tag":"v2","isDefault":true},{"name":"Default","repository":"new-tools","tag":"v1"}]`, initial[0].ID)
+	combined := put(renameAndAdd)
+	var combinedImages []instances.HarnessToolImage
+	if combined.Code != http.StatusOK || json.NewDecoder(combined.Body).Decode(&combinedImages) != nil || len(combinedImages) < 2 {
+		t.Fatalf("rename plus add status=%d body=%s images=%#v", combined.Code, combined.Body.String(), combinedImages)
+	}
+	var addedID string
+	for _, image := range combinedImages {
+		if image.Name == "Default" {
+			addedID = image.ID
+		}
+	}
+	if addedID == "" || addedID == initial[0].ID {
+		t.Fatalf("new entry reused renamed ID: %#v", combinedImages)
+	}
+	if got := put(`[{"id":"unknown","name":"Other","repository":"tools","tag":"v1","isDefault":true}]`); got.Code != http.StatusBadRequest {
+		t.Errorf("unknown ID status = %d, want 400", got.Code)
+	}
+	dup := fmt.Sprintf(`[{"id":%q,"name":"Default","repository":"tools","tag":"v2","isDefault":true},{"id":%q,"name":"Other","repository":"tools","tag":"v1"}]`, initial[0].ID, initial[0].ID)
+	if got := put(dup); got.Code != http.StatusBadRequest {
+		t.Errorf("duplicate ID status = %d, want 400", got.Code)
+	}
+}
+
+func TestHarnessToolImageRemovalBlockedForFollowers(t *testing.T) {
+	s := newCatalogTestServer(t)
+	image := instances.HarnessToolImage{Name: "Default", Repository: "tools", Tag: "v1", IsDefault: true}
+	if err := s.agentSettings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{image}); err != nil {
+		t.Fatal(err)
+	}
+	images, err := s.agentSettings.GetHarnessToolImages(context.Background())
+	if err != nil {
+		t.Fatalf("catalog = %#v, error %v", images, err)
+	}
+	var defaultID string
+	for _, entry := range images {
+		if entry.Name == "Default" {
+			defaultID = entry.ID
+		}
+	}
+	if defaultID == "" {
+		t.Fatalf("default catalog entry missing ID: %#v", images)
+	}
+	if err := s.store.Reserve(context.Background(), instances.StoredSpec{Name: "follower", ID: "abc123", Namespace: "hive-abc123", FollowedToolboxImageID: defaultID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	rec := doCatalogRequest(s, http.MethodPut, "/api/settings/harness-tool-images", []instances.HarnessToolImage{})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "1 agents still follow") || !strings.Contains(rec.Body.String(), "follower") {
+		t.Fatalf("remove status=%d body=%s", rec.Code, rec.Body.String())
+	}
 }
 
 // ---------- Multiple capabilities written sequentially ----------

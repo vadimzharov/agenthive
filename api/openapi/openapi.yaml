@@ -2921,7 +2921,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Rerender an instance
-      description: Re-applies the instance using current chart and fleet settings without changing its stored spec.
+      description: Re-applies the instance using current chart and fleet settings without changing its stored spec. Returns 409 if a followed toolbox image no longer provides a tool required by an enabled capability.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -6135,7 +6135,10 @@ paths:
         (the default for new instances); an empty catalog is valid. Duplicate
         `name` values are rejected with `400`. Each entry requires `name`,
         `repository`, and `tag`. The `description` and `isDefault` fields
-        are optional. Returns the updated catalog on success.
+        are optional. Agents following an existing catalog entry keep their
+        current toolbox until updated; a changed image is reported as Update
+        available. An image with followers cannot be removed (`409`). Returns
+        the updated catalog on success.
       tags:
         - Settings
       security:
@@ -6170,6 +6173,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
@@ -8643,6 +8648,9 @@ components:
         When the catalog is non-empty, exactly one entry has `isDefault: true`;
         an empty catalog is also valid.
       properties:
+        id:
+          type: string
+          description: Stable catalog image ID; clients should round-trip it when saving the catalog.
         name:
           type: string
           description: Human-readable label for the image entry.
@@ -9862,6 +9870,9 @@ components:
         toolsImageTag:
           type: string
           description: Agent-tools toolbox image tag.
+        pinToolsImage:
+          type: boolean
+          description: Explicitly pin the currently rendered toolbox image version instead of following its catalog entry.
         storageConfigSize:
           type: string
           description: PVC size for config volume.
@@ -11008,6 +11019,12 @@ components:
           type: string
         toolsImageTag:
           type: string
+        followedToolboxImageId:
+          type: string
+          description: Stable toolbox catalog ID followed by this agent; absent or empty means the rendered version is pinned.
+        followedToolboxImageName:
+          type: string
+          description: Current display name of the followed catalog entry, populated in responses.
         storageConfigSize:
           type: string
         storageDataSize:

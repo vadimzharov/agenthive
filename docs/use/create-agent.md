@@ -129,6 +129,12 @@ The **Toolbox** is on by default. It holds `git`, `ssh` and other command-line
 tools, and many capabilities need it, so keep it unless the agent should only
 chat and edit files.
 
+When you create an agent, its toolbox follows the selected Harness catalog
+image, or the current default when you leave the selection unchanged. To keep
+one exact version, choose **Pin this exact version** in the Toolbox image
+card. Following an image means a later catalog update appears as **Update
+available**; it does not change a running agent until you update it.
+
 | If you want the agent to | Add |
 |---|---|
 | Open web pages and check its own work | [Browser](capabilities/browser.md) |

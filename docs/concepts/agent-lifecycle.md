@@ -80,6 +80,12 @@ the move and remains stopped. The API operation is
 `POST /api/instances/move-toolbox-image`; it is admin-only and returns a result
 for every requested agent, including failures and skipped agents.
 
+Agents created from a catalog image follow its stable catalog entry. Changing
+that entry marks its followers **Update available**; the running pod keeps its
+current toolbox until **Update** or **Update all** applies the change. Pinned
+agents stay on their exact version until an admin moves them to a catalog
+image. Restarting or stopping an agent does not resolve a newer catalog image.
+
 In v0.7.0, the first Update of a persistent agent migrates its volumes to
 standalone claims managed by that agent's Helm release. Existing PVCs and
 data are adopted without stopping the running pod. After migration, the

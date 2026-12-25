@@ -393,6 +393,27 @@ func TestToolboxPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
 	}
 }
 
+func TestFollowedToolboxCatalogImageUpdateReason(t *testing.T) {
+	spec := StoredSpec{FollowedToolboxImageID: "catalog-id", ToolsImageRepository: "tools", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`), "agenthive-docs": json.RawMessage(`{}`)}}
+	images := []HarnessToolImage{{ID: "catalog-id", Name: "Developer", Repository: "new-tools", Tag: "v1", Tools: []string{"git"}}}
+	requires := []CapabilityInfo{
+		{ID: "buildkit", Requires: &CapabilityRequires{Tools: []string{"buildctl", "jq"}}},
+		{ID: "agenthive-docs", Requires: &CapabilityRequires{Tools: []string{"curl"}}},
+	}
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "toolbox image changed: tools:v1 to new-tools:v1 (missing curl required by agenthive-docs, jq required by agenthive-docs, buildctl required by buildkit)" {
+		t.Fatalf("reason = %q", got)
+	}
+	spec.ToolboxDisabled = true
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "" {
+		t.Fatalf("toolbox-off reason = %q", got)
+	}
+	spec.ToolboxDisabled = false
+	spec.FollowedToolboxImageID = ""
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "" {
+		t.Fatalf("pinned reason = %q", got)
+	}
+}
+
 func TestRuntimeAndExtensionPullCredentialChangesMakeUpdateAvailable(t *testing.T) {
 	spec := StoredSpec{ID: "abc123", Name: "dev", Namespace: "hive-abc123", AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"web-share": json.RawMessage(`{}`)}}
 	tests := []struct {

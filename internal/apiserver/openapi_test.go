@@ -294,7 +294,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/saved-configs/{id}/edit-session/save": {"200", "400", "404", "409", "415"},
 		// Harness tool images
 		"GET /api/settings/harness-tool-images": {"200", "401", "403", "500"},
-		"PUT /api/settings/harness-tool-images": {"200", "400", "401", "403", "415"},
+		"PUT /api/settings/harness-tool-images": {"200", "400", "401", "403", "409", "415"},
 		"GET /api/settings/task-handoff":        {"200", "401", "403", "500"},
 		"PUT /api/settings/task-handoff":        {"200", "400", "401", "403"},
 		// Capability fleet settings

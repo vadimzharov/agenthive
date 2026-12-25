@@ -16,6 +16,7 @@ import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
 import { SandboxPermissionSetPicker } from "./SandboxPermissionSetPicker";
 import { missingToolReason } from "./instance-dialog/toolboxCompatibility.js";
+import { shouldSendToolboxFollowChoice, shouldShowToolboxFollowMode, toolboxFollowModeChanged } from "./instance-dialog/toolboxFollowPayload.js";
 import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload, dropBuiltInCapabilities } from "./instance-dialog/capabilityPayload";
 import { pruneCapabilities } from "./instance-dialog/capabilityCompat";
@@ -334,6 +335,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // form.toolsImageRepository/Tag in sync), since there's no separate
   // free-text fallback to type into anymore.
   const [selectedHarnessImage, setSelectedHarnessImage] = useState("");
+  const [toolboxPinned, setToolboxPinned] = useState(false);
   // Picker/view state for toolbox image, skills, env secrets
   const [toolboxPickerOpen, setToolboxPickerOpen] = useState(false);
   const [toolboxViewOpen, setToolboxViewOpen] = useState(false);
@@ -395,6 +397,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [resourceDefaults, setResourceDefaults] = useState([]);
   const [capabilities, setCapabilities] = useState({});
   const [capabilitiesBaseline, setCapabilitiesBaseline] = useState({});
+  const [allowNodeScheduling, setAllowNodeScheduling] = useState(false);
+  const [allowCustomPodLabels, setAllowCustomPodLabels] = useState(false);
   const waitAbort = useRef(null);
   // Tracks whether the user has visited/touched the Network step.
   // Default presets are only pre-filled on create when the user hasn't
@@ -433,8 +437,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // User-field-gating settings (issue #228) -- fetched on open so the
   // dialog can hide/disable controls for non-admin users.
   const [gatingSettings, setGatingSettings] = useState(null);
-  const [allowNodeScheduling, setAllowNodeScheduling] = useState(false);
-  const [allowCustomPodLabels, setAllowCustomPodLabels] = useState(false);
   const [modeAgentNotice, setModeAgentNotice] = useState("");
   const isAdmin = user?.role === "admin";
   // Gating: compute derived values for the UI controls. When
@@ -613,11 +615,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         if (instance) {
           const s = instance.spec;
           const match = imgs.find((img) => img.repository === s.toolsImageRepository && img.tag === s.toolsImageTag);
-          const namedMatch = templateMode ? toolboxForTemplate(s, imgs) : imgs.find((img) => img.name === s.capabilities?.toolbox?.image);
+          const followedMatch = imgs.find((img) => img.id && img.id === s.followedToolboxImageId);
+          const namedMatch = templateMode ? toolboxForTemplate(s, imgs) : (followedMatch || imgs.find((img) => img.name === s.capabilities?.toolbox?.image));
+          setToolboxPinned(!s.followedToolboxImageId);
           setSelectedHarnessImage(
             namedMatch?.name || (match ? match.name : s.toolsImageRepository || s.toolsImageTag ? CUSTOM_HARNESS_IMAGE : "")
           );
         } else {
+          setToolboxPinned(false);
           const def = imgs.find((img) => img.isDefault);
           setSelectedHarnessImage(def ? def.name : "");
           if (def) setForm((f) => ({ ...f, toolsImageRepository: def.repository, toolsImageTag: def.tag }));
@@ -818,6 +823,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   function handleHarnessImageSelect(value) {
     setSelectedHarnessImage(value);
+    setToolboxPinned(false);
     if (value === CUSTOM_HARNESS_IMAGE) return;
     const match = harnessToolImages.find((img) => img.name === value);
     if (!match) return;
@@ -920,6 +926,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.mode);
     } else {
       payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.agentType);
+    }
+    const chosenToolboxImage = harnessToolImages.find((image) => image.name === selectedHarnessImage);
+    if (capabilities.toolbox && chosenToolboxImage && shouldSendToolboxFollowChoice({ forCreate, pinned: toolboxPinned, selectedImageId: chosenToolboxImage.id, followedImageId: instance?.spec?.followedToolboxImageId, templateMode: !!templateMode })) {
+      payload.capabilities = { ...(payload.capabilities || {}), toolbox: { ...(payload.capabilities?.toolbox || {}), image: chosenToolboxImage.name } };
+      payload.toolsImageRepository = "";
+      payload.toolsImageTag = "";
+    } else if (!templateMode && !forCreate && toolboxPinned) {
+      payload.pinToolsImage = true;
     }
     // Egress presets (#885): only sent when agent egress is Restricted.
     // buildEgressPresets and childEgressPresets go into the capabilities
@@ -1272,7 +1286,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     const spec = instance.spec;
     const step = STEPS[index];
     if (step.id === "agent" && allowCustomPodLabels && customPodLabelsChanged(form.customPodLabelRows, spec.labels || {})) return true;
-    if (step.id === "agent") return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || deletionProtectionChanged(form, spec) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
+    if (step.id === "agent") return toolboxFollowModeChanged({ templateMode, pinned: toolboxPinned, followedImageId: spec.followedToolboxImageId }) || (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || deletionProtectionChanged(form, spec) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
     if (step.id === "repos") return false;
     if (step.id === "caps") return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (step.id === "skills") return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1421,6 +1435,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           {harnessToolImages.length > 0 && <Button type="button" variant="link" size="sm" onClick={() => setToolboxPickerOpen(true)}>Choose</Button>}
         </p>
       )}
+      {shouldShowToolboxFollowMode(templateMode) && currentToolboxImage && <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
+        <span>{toolboxPinned ? "Pinned to this exact version" : "Following this catalog image"}</span>
+        {toolboxPinned
+          ? <Button type="button" variant="link" size="sm" onClick={() => setToolboxPinned(false)}>Follow catalog image</Button>
+          : <Button type="button" variant="link" size="sm" onClick={() => setToolboxPinned(true)}>Pin this exact version</Button>}
+      </div>}
       <div className="mt-3.5 max-w-[340px]">
         <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">Delivery <HintButton tip="delivery" /></div>
         <select

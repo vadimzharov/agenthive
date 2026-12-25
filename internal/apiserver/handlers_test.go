@@ -1267,6 +1267,41 @@ func TestHandleRestartStoppedIsConflict(t *testing.T) {
 	}
 }
 
+func TestHandleUpdateFollowedToolboxMissingRequirementIsConflict(t *testing.T) {
+	s := newTestServer(t)
+	settings := instances.NewAgentSettingsStore(s.k8s, testNS)
+	s.provisioner.SetAgentSettings(settings)
+	if err := settings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{{
+		ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	spec := instances.StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: instances.AgentOpenCode,
+		Owner: "local:alice", Mode: "persistent", ToolsImageRepository: "repo/tools", ToolsImageTag: "v1",
+		FollowedToolboxImageID: "stable-id", FollowedToolboxImageName: "Developer",
+		Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)},
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.UpdateStatus(context.Background(), spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Provisioning = false
+		status.ObservedRequest = "req1"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/update", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleUpdateInstance(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "followed toolbox image cannot be applied") {
+		t.Fatalf("update response = %d %s; want 409 with followed-image refusal", rec.Code, rec.Body.String())
+	}
+}
+
 func TestHandleResetBuildCacheConfirmation(t *testing.T) {
 	s := newTestServer(t)
 	spec := instances.StoredSpec{Name: "dev", ID: "bcdfghjklmnq", Namespace: "hive-bcdfghjklmnq", AgentType: instances.AgentOpenCode, Owner: "local:alice", BuildkitEnabled: true}

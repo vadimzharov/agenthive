@@ -26,12 +26,18 @@ between **AgentHive sign-in** and **Password**. Scripts need Password mode.
 | Skills you add or remove | Yes | After a restart |
 | Credentials, environment variables, files | Yes | After a restart |
 | Runtime class, agent image, resources, read-only root filesystem | Yes | After a restart |
+| Toolbox image | Yes | Following the catalog makes later image changes available through **Update**; **Pin this exact version** keeps the current version |
 | Storage | You can make volumes larger, not smaller | Some storage systems need a restart to finish |
 | LLM gateway | Yes for Claude Code, Codex and pi. For opencode, edit `opencode.json` in its terminal instead. | After a restart |
 
 An admin can [limit some of these](../admin/users-and-access.md#field-gating-for-non-admin-users)
 for non-admin users. [All agent options](../reference/agent-options.md) explains
 each setting.
+
+The Toolbox card shows whether the agent follows its Harness catalog image or
+is pinned to the exact version. A catalog image you select becomes the
+followed image. Use **Pin this exact version** to keep the currently rendered
+repository and tag, including when the catalog entry changes later.
 
 ## Save and restart {#edit-mode}
 
