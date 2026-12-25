@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agentCountLabel, selectedAgentImageWarnings, toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
+import { agentCountLabel, selectedAgentImageWarnings, toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMovePrompt, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 test("move summary counts updated, skipped and failed agents", () => {
   assert.equal(toolboxMoveSummary([
@@ -50,10 +50,18 @@ test("task and restored-but-not-deployed agents are not selectable", () => {
   assert.equal(toolboxAgentSelectable({ spec: { mode: "persistent" } }), true);
 });
 
-test("only selected agents with an image warning are returned", () => {
-  const affected = { spec: { id: "a" }, agentImageChange: { warning: { code: "opencode-v1-to-v2" } } };
-  const unaffected = { spec: { id: "b" } };
-  assert.deepEqual(selectedAgentImageWarnings([affected, unaffected], new Set(["b"])), []);
-  assert.deepEqual(selectedAgentImageWarnings([affected, unaffected], new Set(["a", "b"])), [affected]);
-  assert.deepEqual(selectedAgentImageWarnings([affected], new Set()), []);
+test("image warnings follow the selection and group agents by version change", () => {
+  const agent = (id, warning) => ({ spec: { id, name: `agent-${id}` }, agentImageChange: warning ? { warning } : undefined });
+  const v1 = (fromVersion) => ({ code: "opencode-v1-to-v2", fromVersion, toVersion: "2.6.7" });
+  const agents = [agent("a", v1("1.19.6")), agent("b"), agent("c", v1("1.19.6")), agent("d", v1("1.19.4"))];
+  const names = (ids) => selectedAgentImageWarnings(agents, new Set(ids)).map((group) => group.names);
+  assert.deepEqual(names(["b"]), []);
+  assert.deepEqual(names([]), []);
+  assert.deepEqual(names(["a", "b"]), [["agent-a"]]);
+  assert.deepEqual(names(["a", "b", "c", "d"]), [["agent-a", "agent-c"], ["agent-d"]]);
+});
+
+test("move prompt matches the number of agents", () => {
+  assert.equal(toolboxMovePrompt(1, "tools:v1"), "1 agent still uses tools:v1. Move it?");
+  assert.equal(toolboxMovePrompt(3, "tools:v1"), "3 agents still use tools:v1. Move them?");
 });

@@ -9,7 +9,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from ".
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImages } from "./toolboxUsage.js";
 import { MoveToolboxImageDialog } from "./MoveToolboxImageDialog";
-import { agentCountLabel } from "./toolboxMoveLogic.js";
+import { agentCountLabel, toolboxMovePrompt } from "./toolboxMoveLogic.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
 import { addToolboxImage, deleteToolboxImage, normalizeToolboxImage, replaceToolboxImage, setDefaultToolboxImage, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
 
@@ -82,7 +82,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     const next = editing?.index == null ? addToolboxImage(images, image) : replaceToolboxImage(images, editing.index, image);
     await saveList(next);
     if (previous && (previous.repository !== image.repository || previous.tag !== image.tag) && previousAgents.length) {
-      setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: `${agentCountLabel(previousAgents.length)} still use ${previous.repository}:${previous.tag}. Move them?` });
+      setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, `${previous.repository}:${previous.tag}`) });
     }
   }
 
@@ -91,7 +91,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     const previousAgents = previous && previous.name !== images[index]?.name ? agentsWithToolboxImage(previous, currentInstances) : [];
     try {
       await saveList(setDefaultToolboxImage(images, index));
-      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: `${agentCountLabel(previousAgents.length)} still use the previous default image. Move them?` });
+      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, "the previous default image") });
     } catch (err) { setError(err.message); }
   }
 

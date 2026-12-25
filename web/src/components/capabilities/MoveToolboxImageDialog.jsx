@@ -5,7 +5,7 @@ import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
 import { OpencodeUpgradeWarning } from "../OpencodeUpgradeWarning.jsx";
-import { selectedAgentImageWarnings, toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
+import { agentCountLabel, selectedAgentImageWarnings, toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceReference, prompt, onClose, onMoved }) {
   const [selected, setSelected] = useState(() => new Set(agents.filter(toolboxAgentSelectable).map((agent) => agent.spec.id)));
@@ -57,10 +57,11 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
     <DialogContent size="lg">
       <DialogHeader title="Move agents to another toolbox image" description={[prompt, "Moving an agent also applies waiting chart and Harness settings changes. Restarting ends its live terminal session."].filter(Boolean).join(" ")} />
       <DialogBody className="space-y-4">
-        {imageWarnings.length > 0 && <div className="space-y-2">
-          {imageWarnings.map((agent) => <div key={agent.spec.id}>
-            <OpencodeUpgradeWarning change={agent.agentImageChange} />
-            <p className="mt-1 text-xs text-muted-foreground">Without restarting now, the new image takes effect at the agent's next start.</p>
+        {results.length === 0 && imageWarnings.length > 0 && <div className="space-y-2">
+          {imageWarnings.map(({ key, change, names }) => <div key={key} className="space-y-1">
+            <p className="text-sm font-semibold">Affects {agentCountLabel(names.length)}: {names.join(", ")}</p>
+            <OpencodeUpgradeWarning change={change} />
+            <p className="text-xs text-muted-foreground">Without restarting now, this happens at the agent's next start.</p>
           </div>)}
         </div>}
         {results.length > 0 && <p className="text-sm font-semibold">{toolboxMoveSummary(results, notMoved)}</p>}

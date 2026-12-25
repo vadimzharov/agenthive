@@ -16,6 +16,10 @@ export function agentCountLabel(count) {
   return `${count} agent${count === 1 ? "" : "s"}`;
 }
 
+export function toolboxMovePrompt(count, image) {
+  return count === 1 ? `1 agent still uses ${image}. Move it?` : `${agentCountLabel(count)} still use ${image}. Move them?`;
+}
+
 export function toolboxMoveResultText(result, agent) {
   if (result.skipped) return `Skipped (${result.reason})`;
   if (result.updated && result.error) return `Moved, but the restart failed: ${result.error}`;
@@ -37,7 +41,17 @@ export function toolboxAgentSelectable(agent) {
   return !toolboxAgentSkipReason(agent);
 }
 
+// One entry per image change among the selected agents, with the names of the
+// agents it applies to, so a large fleet doesn't get one warning per agent.
 export function selectedAgentImageWarnings(agents, selectedIDs) {
   const selected = selectedIDs instanceof Set ? selectedIDs : new Set(selectedIDs || []);
-  return (agents || []).filter((agent) => selected.has(agent.spec.id) && agent.agentImageChange?.warning);
+  const groups = new Map();
+  for (const agent of agents || []) {
+    const change = agent.agentImageChange;
+    if (!selected.has(agent.spec.id) || !change?.warning) continue;
+    const key = `${change.warning.code}:${change.warning.fromVersion}>${change.warning.toVersion}`;
+    if (!groups.has(key)) groups.set(key, { key, change, names: [] });
+    groups.get(key).names.push(agent.spec.name);
+  }
+  return [...groups.values()];
 }
