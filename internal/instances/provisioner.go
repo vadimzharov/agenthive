@@ -2530,6 +2530,29 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if err := p.checkRestoredChange(ctx, *spec); err != nil {
 		return nil, err
 	}
+	if spec.FollowedToolboxImageID != "" && capabilityMapEnables(spec.Capabilities, "toolbox") && !spec.ToolboxDisabled {
+		images, err := p.agentSettings.GetHarnessToolImages(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("resolving followed toolbox image: %w", err)
+		}
+		for _, image := range images {
+			if image.ID != spec.FollowedToolboxImageID {
+				continue
+			}
+			previousRepo, previousTag := spec.ToolsImageRepository, spec.ToolsImageTag
+			spec.ToolsImageRepository, spec.ToolsImageTag = image.Repository, image.Tag
+			if err := p.validateToolRequirements(ctx, spec, p.loadExtensionEntries(ctx)); err != nil {
+				spec.ToolsImageRepository, spec.ToolsImageTag = previousRepo, previousTag
+				return nil, fmt.Errorf("followed toolbox image cannot be applied: %w", err)
+			}
+			if previousRepo != image.Repository || previousTag != image.Tag {
+				if err := p.store.SaveSpec(ctx, *spec, ""); err != nil {
+					return nil, fmt.Errorf("saving followed toolbox image: %w", err)
+				}
+			}
+			break
+		}
+	}
 
 	if restart {
 		if err := p.cancelActiveTask(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
