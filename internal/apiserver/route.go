@@ -151,22 +151,19 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return true
 	}
-	// Terminal and browser proxy subtrees: only the page itself and
-	// WebSocket upgrades, never the many static assets (ttyd's token/CSS,
-	// noVNC's JS) each page load pulls through the same route. Checked
-	// before the sensitive flag, which both routes carry. Tokenized paths
+	// Terminal, browser and extension surface proxy subtrees: only the page
+	// itself and WebSocket upgrades, never the many static assets (ttyd's
+	// token/CSS, noVNC's JS) each page load pulls through the same route.
+	// Match by route position so a shared folder named "terminal" or
+	// "browser" isn't confused with the built-in tabs. Tokenized paths
 	// (/terminal/t/<token>/…) are handled the same way.
-	if strings.Contains(r.URL.Path, "/terminal/") {
+	if isTerminalProxySubtree(r.URL.Path) {
 		return isTerminalPage(r) || isWebSocketUpgrade(r)
 	}
-	if strings.Contains(r.URL.Path, "/browser/") {
+	if isBrowserProxySubtree(r.URL.Path) {
 		return isBrowserPage(r) || isWebSocketUpgrade(r)
 	}
-	// Extension surface proxy: audit only the page itself and WebSocket
-	// upgrades. Match by route position (/api/instances/{id}/surfaces/…)
-	// so a file or folder named "terminal" in the share content isn't
-	// treated as the terminal tab.
-	if strings.Contains(r.URL.Path, "/surfaces/") {
+	if isSurfaceProxySubtree(r.URL.Path) {
 		return isSurfacePage(r) || isWebSocketUpgrade(r)
 	}
 	// Other sensitive routes (password, shell, logs, edit-session shell)
@@ -619,6 +616,55 @@ func isWebSocketUpgrade(r *http.Request) bool {
 		strings.ToLower(r.Header.Get("Upgrade")) == "websocket"
 }
 
+// isTerminalProxySubtree reports whether the path is within the terminal
+// proxy subtree, matched by route position: /api/instances/{id}/terminal/…
+// A shared folder named "terminal" is not matched.
+func isTerminalProxySubtree(path string) bool {
+	idx := strings.Index(path, "/instances/")
+	if idx < 0 {
+		return false
+	}
+	rest := path[idx+len("/instances/"):]
+	// After /instances/ the next segment is the ID, then /terminal/.
+	if slashIdx := strings.Index(rest, "/terminal/"); slashIdx >= 0 {
+		// The segment before /terminal/ must be the ID (no slashes).
+		before := rest[:slashIdx]
+		return !strings.Contains(before, "/")
+	}
+	return false
+}
+
+// isBrowserProxySubtree reports whether the path is within the browser
+// proxy subtree, matched by route position: /api/instances/{id}/browser/…
+func isBrowserProxySubtree(path string) bool {
+	idx := strings.Index(path, "/instances/")
+	if idx < 0 {
+		return false
+	}
+	rest := path[idx+len("/instances/"):]
+	if slashIdx := strings.Index(rest, "/browser/"); slashIdx >= 0 {
+		before := rest[:slashIdx]
+		return !strings.Contains(before, "/")
+	}
+	return false
+}
+
+// isSurfaceProxySubtree reports whether the path is within the extension
+// surface proxy subtree, matched by route position:
+// /api/instances/{id}/surfaces/{capability}/{key}/…
+func isSurfaceProxySubtree(path string) bool {
+	idx := strings.Index(path, "/instances/")
+	if idx < 0 {
+		return false
+	}
+	rest := path[idx+len("/instances/"):]
+	if slashIdx := strings.Index(rest, "/surfaces/"); slashIdx >= 0 {
+		before := rest[:slashIdx]
+		return !strings.Contains(before, "/")
+	}
+	return false
+}
+
 // isTerminalPage reports whether the request is for the terminal page itself
 // (exact path …/terminal/ or …/terminal/t/<token>/) rather than a ttyd asset.
 func isTerminalPage(r *http.Request) bool {
@@ -652,8 +698,13 @@ func isSurfacePage(r *http.Request) bool {
 				return true
 			}
 			// Tokenized page: /surfaces/{capability}/{key}/t/{token}/
-			if strings.HasPrefix(afterKey, "/t/") {
-				tokenRest := afterKey[3:]
+			// After SplitN, the leading / is consumed, so afterKey starts with "t/".
+			if strings.HasPrefix(afterKey, "t/") || strings.HasPrefix(afterKey, "/t/") {
+				tokenPrefix := afterKey
+				if strings.HasPrefix(tokenPrefix, "/") {
+					tokenPrefix = tokenPrefix[1:]
+				}
+				tokenRest := tokenPrefix[2:] // skip "t/"
 				slashIdx := strings.Index(tokenRest, "/")
 				if slashIdx < 0 || tokenRest[slashIdx:] == "/" {
 					return true

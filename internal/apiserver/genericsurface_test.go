@@ -241,3 +241,47 @@ func TestSurfaceProxy_TokenPaths(t *testing.T) {
 		t.Errorf("redirect for a capability named terminal = %q", got)
 	}
 }
+
+// --- Reviewer tests (round 2, points 1 and 2) ---
+
+func TestShouldAudit_ProxySubtrees(t *testing.T) {
+	for p, want := range map[string]bool{
+		"/api/instances/a/surfaces/web-share/share/":               true,
+		"/api/instances/a/surfaces/web-share/share/t/tok/":         true,
+		"/api/instances/a/surfaces/web-share/share/t/tok/style.css": false,
+		"/api/instances/a/terminal/t/tok/":                         true,
+		"/api/instances/a/terminal/t/tok/app.js":                   false,
+		"/api/instances/a/browser/t/tok/app/ui.js":                 false,
+		"/api/instances/a/password":                                true,
+		// A folder named "terminal" in the share content must not be
+		// confused with the terminal tab (route position match).
+		"/api/instances/a/surfaces/web-share/share/t/tok/terminal/x.js": false,
+	} {
+		if got := shouldAudit(httptest.NewRequest("GET", p, nil), true, 200); got != want {
+			t.Errorf("audit %s = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func TestSurfaceProxy_Location(t *testing.T) {
+	for in, want := range map[string]string{
+		"/dir/":                  "/P/dir/",
+		"/dir/?sort=name":        "/P/dir/?sort=name",
+		"/a%2Fb/":                "/P/a%2Fb/",
+		"sub/":                   "sub/",
+		"https://evil.example/x": "",
+		"//evil.example/x":       "",
+	} {
+		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", in)
+			w.WriteHeader(302)
+		}))
+		u, _ := url.Parse(up.URL)
+		rec := httptest.NewRecorder()
+		newSurfaceProxy(u, "/P", "").ServeHTTP(rec, httptest.NewRequest("GET", "/P/x", nil))
+		if got := rec.Header().Get("Location"); got != want {
+			t.Errorf("Location %q -> %q, want %q", in, got, want)
+		}
+		up.Close()
+	}
+}

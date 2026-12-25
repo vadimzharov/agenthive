@@ -338,16 +338,41 @@ func newSurfaceProxy(
 		// Rewrite Location headers on redirects so they stay under the
 		// tokenized prefix. The share may redirect /dir to /dir/; we need
 		// that to become <prefix>/dir/ instead of /dir/ (which would leave
-		// the tab). Absolute paths and upstream-host redirects are rewritten;
-		// redirects to any other host are dropped (302 → 200 to prefix).
+		// the tab). Absolute paths (starting with /) and upstream-host
+		// redirects are rewritten; relative paths are left alone; redirects
+		// to any other host (including protocol-relative //host/…) are
+		// dropped.
 		if location := resp.Header.Get("Location"); location != "" {
 			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 				if u, err := url.Parse(location); err == nil {
-					if u.Host == "" || u.Host == upstream.Host {
-						// Absolute path or upstream host: rewrite to prefix + path.
-						resp.Header.Set("Location", prefix+u.Path)
+					if u.Host == "" && strings.HasPrefix(location, "/") {
+						// Absolute path (no host, starts with /): rewrite to prefix + path.
+						// Preserve the query string and the original escaping.
+						locationPath := u.Path
+						if u.RawPath != "" {
+							locationPath = u.RawPath
+						}
+						newLoc := prefix + locationPath
+						if u.RawQuery != "" {
+							newLoc += "?" + u.RawQuery
+						}
+						resp.Header.Set("Location", newLoc)
+					} else if u.Host == upstream.Host {
+						// Upstream host: rewrite to prefix + path.
+						locationPath := u.Path
+						if u.RawPath != "" {
+							locationPath = u.RawPath
+						}
+						newLoc := prefix + locationPath
+						if u.RawQuery != "" {
+							newLoc += "?" + u.RawQuery
+						}
+						resp.Header.Set("Location", newLoc)
+					} else if strings.HasPrefix(location, "//") || (u.Host != "" && u.Scheme != "") {
+						// Other host or protocol-relative URL: drop Location entirely.
+						resp.Header.Del("Location")
 					}
-					// Other host: drop the redirect, keep the response body.
+					// Relative paths (no leading /, no host) are left as-is.
 				}
 			}
 		}

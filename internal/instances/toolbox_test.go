@@ -114,7 +114,7 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	if !strings.Contains(string(capabilities["toolbox"]), `"image":"Developer"`) {
 		t.Fatalf("resolver modified caller capability map: %s", capabilities["toolbox"])
 	}
-	if !capabilityMapEnables(got, "toolbox") {
+	if !CapabilityMapEnables(got, "toolbox") {
 		t.Fatal("image-only toolbox selection disabled the toolbox")
 	}
 	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Missing"}`)}, "", ""); err == nil || !strings.Contains(err.Error(), "Developer") {

@@ -613,7 +613,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		if req.IngressHost != nil && *req.IngressHost != "" {
 			return nil, fmt.Errorf(`ingressHost is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
-		if capabilityMapEnables(req.Capabilities, "code-server") {
+		if CapabilityMapEnables(req.Capabilities, "code-server") {
 			return nil, fmt.Errorf(`codeServerEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
 		if capabilitySurfaceHost(req.Capabilities, "browser", "web") != "" {
@@ -624,7 +624,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		// older clusters the field is silently dropped, so the Job would
 		// hang in Init:0/N forever — exactly the failure this issue
 		// exists to avoid. Check here so the dialog gets a fast rejection.
-		if capabilityMapEnables(req.Capabilities, "browser") {
+		if CapabilityMapEnables(req.Capabilities, "browser") {
 			supported, err := p.nativeSidecarsSupported(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err)
@@ -634,7 +634,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 				return nil, fmt.Errorf(`browserEnabled requires Kubernetes >= 1.29 for task mode (native sidecars); your cluster runs %s`, v.String())
 			}
 		}
-		if capabilityMapEnables(req.Capabilities, "terminal") {
+		if CapabilityMapEnables(req.Capabilities, "terminal") {
 			return nil, fmt.Errorf(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
 
@@ -654,7 +654,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 	// Every pod boots from the agent-runtime image; the toolbox image is
 	// only needed when the toolbox is on (issue #102).
-	toolboxDisabled := !capabilityMapEnables(req.Capabilities, "toolbox")
+	toolboxDisabled := !CapabilityMapEnables(req.Capabilities, "toolbox")
 	if !toolboxDisabled {
 		if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository), firstNonEmpty(req.ToolsImageTag, defaultToolsTag)); err != nil {
 			return nil, err
@@ -1483,9 +1483,9 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 		ResourceLimitsMemory:   req.ResourceLimitsMemory,
 		ResourceLimitsCPU:      req.ResourceLimitsCPU,
 	}
-	envCheckSpec.BrowserEnabled = capabilityMapEnables(req.Capabilities, "browser")
-	envCheckSpec.BrowserHeadlessEnabled = capabilityMapEnables(req.Capabilities, "browser-headless")
-	envCheckSpec.BuildkitEnabled = capabilityMapEnables(req.Capabilities, "buildkit")
+	envCheckSpec.BrowserEnabled = CapabilityMapEnables(req.Capabilities, "browser")
+	envCheckSpec.BrowserHeadlessEnabled = CapabilityMapEnables(req.Capabilities, "browser-headless")
+	envCheckSpec.BuildkitEnabled = CapabilityMapEnables(req.Capabilities, "buildkit")
 	if err := p.validateAgentEnvNames(ctx, envCheckSpec); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1550,7 +1550,7 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	// Task-mode browser precheck: same native-sidecar version gate as
 	// Create, so the dialog gets a fast rejection before closing.
 	mode := firstNonEmpty(req.Mode, "persistent")
-	if mode == "task" && capabilityMapEnables(req.Capabilities, "browser") {
+	if mode == "task" && CapabilityMapEnables(req.Capabilities, "browser") {
 		supported, err := p.nativeSidecarsSupported(ctx)
 		if err != nil {
 			return checkCreateWarnings{}, fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err)
@@ -3291,7 +3291,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 		EnvCredentialIDs:     req.EnvCredentialIDs,
 		EnvCredentialNames:   req.EnvCredentialNames,
 	}
-	toolboxDisabled := !capabilityMapEnables(req.Capabilities, "toolbox")
+	toolboxDisabled := !CapabilityMapEnables(req.Capabilities, "toolbox")
 	spec.ToolboxDisabled = toolboxDisabled
 	// Report conflicts and type errors here too, so the dialog's precheck
 	// (POST /api/instances/check) catches them before it closes.
@@ -3448,7 +3448,7 @@ func (p *Provisioner) validateCapabilityRequirements(ctx context.Context, spec *
 func (p *Provisioner) validateChangedCapabilityRequirements(ctx context.Context, old, next *StoredSpec, extensions []CapabilityInfo) error {
 	added := false
 	for id := range next.Capabilities {
-		if capabilityMapEnables(next.Capabilities, id) && !capabilityMapEnables(old.Capabilities, id) {
+		if CapabilityMapEnables(next.Capabilities, id) && !CapabilityMapEnables(old.Capabilities, id) {
 			added = true
 			break
 		}
@@ -3497,7 +3497,7 @@ func (p *Provisioner) validateToolRequirements(ctx context.Context, spec *Stored
 	}
 	for _, id := range slices.Sorted(maps.Keys(spec.Capabilities)) {
 		info := findCapabilityInfo(id, extensions)
-		if info == nil || info.Requires == nil || !capabilityMapEnables(spec.Capabilities, id) {
+		if info == nil || info.Requires == nil || !CapabilityMapEnables(spec.Capabilities, id) {
 			continue
 		}
 		var missing []string
@@ -3523,7 +3523,7 @@ func requiredEnvCredentialsChanged(old, next *StoredSpec) bool {
 		return true
 	}
 	for id := range next.Capabilities {
-		if capabilityMapEnables(next.Capabilities, id) && !capabilityMapEnables(old.Capabilities, id) {
+		if CapabilityMapEnables(next.Capabilities, id) && !CapabilityMapEnables(old.Capabilities, id) {
 			return true
 		}
 	}
@@ -3537,7 +3537,7 @@ func requiredEnvCredentialsChanged(old, next *StoredSpec) bool {
 func (p *Provisioner) validateRequiredEnvCredentials(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo, templateOpenKeys ...string) error {
 	required := map[string][]string{}
 	for id := range spec.Capabilities {
-		if !capabilityMapEnables(spec.Capabilities, id) {
+		if !CapabilityMapEnables(spec.Capabilities, id) {
 			continue
 		}
 		if info := findCapabilityInfo(id, extensions); info != nil && info.Requires != nil && len(info.Requires.EnvCredentialKeys) > 0 {
