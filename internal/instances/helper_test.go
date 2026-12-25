@@ -25,7 +25,9 @@ func TestHelperAgentReason(t *testing.T) {
 		{"custom", withAgentType(base, AgentType("custom")), "unsupported_agent_type"},
 		{"task", withMode(base, "task"), "not_persistent"},
 		{"docs_missing", StoredSpec{AgentType: AgentCodex}, "agenthive_docs_required"},
+		{"docs_null", StoredSpec{AgentType: AgentCodex, Capabilities: map[string]json.RawMessage{"agenthive-docs": json.RawMessage(`null`)}}, "agenthive_docs_required"},
 		{"access", withCapability(base, "agenthive-access"), "agenthive_access_enabled"},
+		{"access_null", withCapabilityRaw(base, "agenthive-access", `null`), ""},
 		{"sandbox", withSandbox(base), "kubernetes_sandbox_enabled"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -34,6 +36,16 @@ func TestHelperAgentReason(t *testing.T) {
 			}
 		})
 	}
+}
+
+func withCapabilityRaw(spec StoredSpec, name, raw string) StoredSpec {
+	capabilities := make(map[string]json.RawMessage, len(spec.Capabilities)+1)
+	for key, value := range spec.Capabilities {
+		capabilities[key] = value
+	}
+	capabilities[name] = json.RawMessage(raw)
+	spec.Capabilities = capabilities
+	return spec
 }
 
 func withAgentType(spec StoredSpec, typ AgentType) StoredSpec { spec.AgentType = typ; return spec }

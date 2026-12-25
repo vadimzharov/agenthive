@@ -137,10 +137,10 @@ func HelperAgentReason(spec StoredSpec) string {
 	if spec.Mode == "task" {
 		return "not_persistent"
 	}
-	if _, ok := spec.Capabilities["agenthive-docs"]; !ok {
+	if !capabilityMapEnables(spec.Capabilities, "agenthive-docs") {
 		return "agenthive_docs_required"
 	}
-	if _, ok := spec.Capabilities["agenthive-access"]; ok {
+	if capabilityMapEnables(spec.Capabilities, "agenthive-access") {
 		return "agenthive_access_enabled"
 	}
 	if spec.K8sSandboxEnabled {
