@@ -460,6 +460,17 @@ func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	unique("sidecar", sidecars)
 	unique("volume", volumes)
 	unique("surface", surfaces)
+	// Proxy is only allowed when the capability has exactly one surface,
+	// so the proxy path /api/instances/{id}/surfaces/{cap}/{key}/ is
+	// unambiguous and the Service name (shared across all surfaces of
+	// a capability) can be reached.
+	if len(spec.Agent.Surfaces) > 1 {
+		for _, surface := range spec.Agent.Surfaces {
+			if surface.Proxy {
+				errs = append(errs, "proxy is not allowed when the capability has more than one surface")
+			}
+		}
+	}
 	validateAgentTemplates(spec.Agent, &errs)
 	return errs
 }

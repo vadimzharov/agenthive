@@ -697,6 +697,14 @@ type SurfaceSpec struct {
 	// login only asks for a password (code-server).
 	// +optional
 	Username string `json:"username,omitempty"`
+
+	// Proxy indicates whether AgentHive proxies this surface through
+	// its own URL at /api/instances/{id}/surfaces/{capability}/{key}/.
+	// When true, the Service is always created even without an external
+	// URL. Only one surface per capability may have Proxy set, and only
+	// when the capability defines exactly one surface.
+	// +optional
+	Proxy bool `json:"proxy,omitempty"`
 }
 
 // SkillSpec describes the skill for the agent.

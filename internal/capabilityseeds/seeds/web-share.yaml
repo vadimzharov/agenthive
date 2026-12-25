@@ -124,6 +124,7 @@ spec:
         port: 8081
         portName: web-share
         username: share
+        proxy: true
     podSecurity: restricted
   skill:
     name: web-share

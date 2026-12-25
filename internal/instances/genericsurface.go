@@ -36,6 +36,21 @@ func BuildSurfaceObjects(
 	for _, surface := range cap.Spec.Agent.Surfaces {
 		name := surfaceName(capID, surface)
 		host, enabled := getSurfaceHost(settings, surface.Key)
+
+		// When proxy is enabled, the Service is always created so
+		// AgentHive can proxy the surface through its own URL, even
+		// without an external host. The route (Ingress/HTTPRoute) is
+		// still only created when there is an external host.
+		if surface.Proxy {
+			svc := buildSurfaceService(name, namespace, surface, workloadSelectorLabels)
+			objects = append(objects, svc)
+			if enabled && host != "" {
+				route := buildSurfaceRoute(name, namespace, routeType, host, parentRefs, ingressClassName, labels, annotations)
+				objects = append(objects, route)
+			}
+			continue
+		}
+
 		if !enabled || host == "" {
 			continue
 		}
