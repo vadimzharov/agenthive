@@ -74,3 +74,16 @@ func TestFilterUpdateAllSpecsByOwner(t *testing.T) {
 		t.Fatalf("user got %#v, want own instance", got)
 	}
 }
+
+func TestRunUpdateAllCanSkipOpenCodeMajorUpgrade(t *testing.T) {
+	specs := []*instances.StoredSpec{{ID: "move", Name: "move", Mode: "persistent"}, {ID: "keep", Name: "keep", Mode: "persistent"}}
+	changes := map[string]*instances.AgentImageChange{"move": {From: "opencode:1.19.6", To: "opencode:2.6.7", Warning: &instances.AgentImageChangeWarning{Code: "opencode-v1-to-v2"}}}
+	called := []string{}
+	response := runUpdateAllWithImageChangeSkip(context.Background(), specs, false, true, changes, func(_ context.Context, id string, _ bool) (*instances.Instance, error) {
+		called = append(called, id)
+		return &instances.Instance{Spec: instances.StoredSpec{Name: id}}, nil
+	})
+	if !reflect.DeepEqual(called, []string{"keep"}) || response.Updated != 1 || response.Skipped != 1 || response.Results[0].Reason != "OpenCode 1.x to 2.x" {
+		t.Fatalf("calls=%v response=%#v", called, response)
+	}
+}

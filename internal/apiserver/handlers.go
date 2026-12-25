@@ -941,6 +941,7 @@ func (s *Server) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
 	actor := instances.ActorFrom(ctx)
 	role := roleFromContext(ctx)
 	var outdated []*instances.StoredSpec
+	imageChanges := make(map[string]*instances.AgentImageChange)
 	for _, inst := range specs {
 		if inst.UpdateAvailable == nil && len(inst.SkillsOutdated) == 0 {
 			continue
@@ -950,9 +951,11 @@ func (s *Server) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		outdated = append(outdated, stored)
+		imageChanges[stored.ID] = inst.AgentImageChange
 	}
 	outdated = filterUpdateAllSpecs(outdated, role, actor)
-	response := runUpdateAll(ctx, outdated, r.URL.Query().Get("restart") == "true", s.provisioner.UpdateInstance)
+	skipOpenCodeUpgrade := r.URL.Query().Get("skipOpencodeV1ToV2") == "true"
+	response := runUpdateAllWithImageChangeSkip(ctx, outdated, r.URL.Query().Get("restart") == "true", skipOpenCodeUpgrade, imageChanges, s.provisioner.UpdateInstance)
 	writeJSON(w, http.StatusOK, response)
 }
 
@@ -970,8 +973,17 @@ func filterUpdateAllSpecs(specs []*instances.StoredSpec, role, actor string) []*
 }
 
 func runUpdateAll(ctx context.Context, specs []*instances.StoredSpec, restart bool, update func(context.Context, string, bool) (*instances.Instance, error)) UpdateAllResponse {
+	return runUpdateAllWithImageChangeSkip(ctx, specs, restart, false, nil, update)
+}
+
+func runUpdateAllWithImageChangeSkip(ctx context.Context, specs []*instances.StoredSpec, restart, skipOpenCodeUpgrade bool, changes map[string]*instances.AgentImageChange, update func(context.Context, string, bool) (*instances.Instance, error)) UpdateAllResponse {
 	response := UpdateAllResponse{Results: make([]UpdateAllResult, 0, len(specs))}
 	for _, spec := range specs {
+		if skipOpenCodeUpgrade && changes[spec.ID] != nil && changes[spec.ID].Warning != nil && changes[spec.ID].Warning.Code == "opencode-v1-to-v2" {
+			response.Skipped++
+			response.Results = append(response.Results, UpdateAllResult{ID: spec.ID, Name: spec.Name, Skipped: true, Reason: "OpenCode 1.x to 2.x"})
+			continue
+		}
 		if spec.Mode == "task" || spec.Deleting || spec.Provisioning {
 			response.Skipped++
 			reason := "task mode"

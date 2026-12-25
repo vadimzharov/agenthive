@@ -7,6 +7,7 @@ import { formatBackupBytes } from "../lib/agentBackup.js";
 import { generatePassphrase } from "../lib/backupPassphrase.js";
 
 function backupVolumes(instance) {
+  if (!instance?.spec) return [];
   const spec = instance.spec;
   return [
     { role: "config", label: "Config", size: spec.storageConfigSize, detail: "Sign-in, sessions and settings" },
@@ -45,6 +46,8 @@ export function AgentBackupDialog({ instance, open, onOpenChange }) {
       window.location.assign(result.downloadUrl);
     } catch (err) { setError(err.message); setBusy(false); }
   }
+  if (!instance) return null;
+
   return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent>
     <DialogHeader title={`Back up ${instance.spec.name}`} description="Downloads one encrypted file with this agent’s settings and selected volume files. AgentHive keeps no copy." />
     <form onSubmit={download}><DialogBody className="space-y-4">

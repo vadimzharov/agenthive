@@ -42,6 +42,7 @@ import { ChildrenBadge, Tip, WarningBadge } from "./agent/HeaderBadges.jsx";
 import { InstanceMenu } from "./InstanceMenu.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
+import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
 import { focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
@@ -116,6 +117,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [stopStartAction, setStopStartAction] = useState(null);
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const [rollbackMode, setRollbackMode] = useState("rollback");
+  const [upgradeBackupOpen, setUpgradeBackupOpen] = useState(false);
   // Stable identity: TaskOutputPage re-publishes its header controls whenever
   // onRerun changes, and that sets state here; a new arrow function on every
   // render made that an endless render loop.
@@ -563,6 +565,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onOpenChange={setUpdateOpen}
         instance={instance}
         onUpdated={() => onRefresh?.()}
+        onBackUp={() => setUpgradeBackupOpen(true)}
       />
       <RerunDialog
         instance={instance}
@@ -576,9 +579,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         instance={stopStartTarget}
         action={stopStartAction}
         onNavigate={onNavigate}
+        onBackUp={() => setUpgradeBackupOpen(true)}
         onFillFromBackup={() => { setStopStartTarget(null); setRollbackMode("fill"); setRollbackOpen(true); }}
         onDone={() => { setStopStartTarget(null); onRefresh?.(); }}
       />
+      <AgentBackupDialog instance={instance} open={upgradeBackupOpen} onOpenChange={setUpgradeBackupOpen} />
       <AgentRollbackDialog
         instance={instance}
         mode={rollbackMode}
@@ -599,6 +604,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onOpenChange={(v) => { !v && setRestartTarget(null); setRestartFallbackReason(null); }}
         onRestarted={() => { setRestartTarget(null); setRestartFallbackReason(null); onRefresh?.(); }}
         fallbackReason={restartFallbackReason}
+        onBackUp={() => setUpgradeBackupOpen(true)}
       />
       <ProcessRestartDialog
         instance={processRestartTarget}

@@ -3818,6 +3818,29 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil && !spec.restoreHeld() {
 		inst.UpdateAvailable = ua
 	}
+	if spec.AgentType == AgentOpenCode && firstNonEmpty(spec.Mode, "persistent") == "persistent" {
+		toRepo, toTag, toDigest, imageErr := p.effectiveAgentImage(ctx, spec, inputs.agentDefinitionSettings)
+		fromRepo, fromTag := spec.ImageRepository, spec.ImageTag
+		fromDigest := ""
+		currentAgentImage := spec.LastRunAgentImageCR
+		if currentAgentImage == "" {
+			currentAgentImage = inst.RestartState.currentAgentImage
+		}
+		if currentAgentImage != "" {
+			fromRepo, fromTag, fromDigest = splitDigestImageReference(currentAgentImage)
+		}
+		if imageErr == nil && fromRepo != "" && (fromTag != "" || fromDigest != "") {
+			toImage := toRepo + ":" + toTag
+			if toDigest != "" {
+				toImage = toRepo + "@" + toDigest
+			}
+			fromImage := fromRepo + ":" + fromTag
+			if fromDigest != "" {
+				fromImage = fromRepo + "@" + fromDigest
+			}
+			inst.AgentImageChange = ComputeAgentImageChange(spec.AgentType, spec.Mode, fromImage, toImage)
+		}
+	}
 	if spec.Mode != "task" && p.k8s != nil && !spec.restoreHeld() {
 		if sts, err := readClient.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{}); err == nil && len(sts.Spec.VolumeClaimTemplates) > 0 {
 			if inst.UpdateAvailable == nil {

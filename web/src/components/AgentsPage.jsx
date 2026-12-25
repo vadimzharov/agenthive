@@ -11,6 +11,7 @@ import { RestartDialog } from "./RestartDialog";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Checkbox } from "./ui/checkbox";
 import { UpdateDialog } from "./UpdateDialog";
+import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
 import { StopStartDialog } from "./StopStartDialog";
 import { api } from "../lib/api";
 import { quotaLabel } from "../lib/agentQuota.js";
@@ -133,6 +134,7 @@ export function AgentsPage({
   const [showUpdateFilter, setShowUpdateFilter] = useState(false);
   const [updateAllOpen, setUpdateAllOpen] = useState(false);
   const [updateAllRestart, setUpdateAllRestart] = useState(false);
+  const [includeOpencodeV1ToV2, setIncludeOpencodeV1ToV2] = useState(false);
   const [updateAllPending, setUpdateAllPending] = useState(false);
   const [updateAllResults, setUpdateAllResults] = useState(null);
   const [updateAllSnapshot, setUpdateAllSnapshot] = useState([]);
@@ -237,11 +239,12 @@ export function AgentsPage({
 
   // Update handlers (issue #240)
   const [singleUpdateTarget, setSingleUpdateTarget] = useState(null);
+  const [upgradeBackupTarget, setUpgradeBackupTarget] = useState(null);
   async function handleUpdateAll() {
     setUpdateAllPending(true);
     setUpdateAllResults(null);
     try {
-      const res = await api.triggerUpdateAll(updateAllRestart);
+      const res = await api.triggerUpdateAll(updateAllRestart, !includeOpencodeV1ToV2);
       setUpdateAllResults(res);
       await onRefresh();
     } catch (err) {
@@ -366,7 +369,7 @@ export function AgentsPage({
             />
             Show only outdated
           </label>
-          <Button variant="secondary" size="sm" onClick={() => { setUpdateAllSnapshot(outdatedInstances); setUpdateAllOpen(true); setUpdateAllRestart(false); setUpdateAllResults(null); }}>
+          <Button variant="secondary" size="sm" onClick={() => { setUpdateAllSnapshot(outdatedInstances); setUpdateAllOpen(true); setUpdateAllRestart(false); setIncludeOpencodeV1ToV2(false); setUpdateAllResults(null); }}>
             <ArrowDownCircle className="h-3.5 w-3.5" /> Update all
           </Button>
         </div>
@@ -443,6 +446,7 @@ export function AgentsPage({
         instance={restartTarget}
         onOpenChange={(v) => !v && setRestartTarget(null)}
         onRestarted={handleRestarted}
+        onBackUp={() => setUpgradeBackupTarget(restartTarget)}
       />
 
       {/* Update all confirmation dialog (issue #240) */}
@@ -465,16 +469,25 @@ export function AgentsPage({
               </>
             ) : (
               <>
-                <p className="text-sm mb-2">
-                  The following {updateAllSnapshot.length} agents have updates available:
-                </p>
-                <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground max-h-40 overflow-y-auto">
-                  {updateAllSnapshot.map((i) => (
-                    <li key={i.spec.id} className="py-0.5">
-                      <span className="font-medium">{i.spec.name}</span>: {[...(i.updateAvailable?.reasons || []), ...(i.skillsOutdated?.length ? [`Skills: ${i.skillsOutdated.join(", ")}`] : [])].join(", ")}
-                    </li>
-                  ))}
-                </ul>
+                {(() => {
+                  const moving = updateAllSnapshot.filter((i) => i.agentImageChange?.warning?.code === "opencode-v1-to-v2");
+                  const staying = updateAllSnapshot.filter((i) => i.agentImageChange?.warning?.code !== "opencode-v1-to-v2");
+                  return <>
+                    {staying.length > 0 && <>
+                      <p className="text-sm mb-2">The following {staying.length} agents have updates available:</p>
+                      <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground max-h-32 overflow-y-auto">
+                        {staying.map((i) => {
+                          const reasons = [...(i.updateAvailable?.reasons || []), ...(i.skillsOutdated?.length ? [`Skills: ${i.skillsOutdated.join(", ")}`] : []), ...(i.agentImageChange?.warning?.code === "opencode-version-unknown" ? ["OpenCode version can't be determined"] : [])];
+                          return <li key={i.spec.id} className="py-0.5"><span className="font-medium">{i.spec.name}</span>: {reasons.join(", ") || "Update available"}</li>;
+                        })}
+                      </ul>
+                    </>}
+                    {moving.length > 0 && <>
+                      <ul className="mb-2 list-disc pl-5 text-xs text-muted-foreground">{moving.map((i) => <li key={i.spec.id}>{i.spec.name}</li>)}</ul>
+                      <label className="flex items-center gap-2 text-sm mb-2"><Checkbox checked={includeOpencodeV1ToV2} onCheckedChange={(v) => setIncludeOpencodeV1ToV2(v === true)} />Also move these {moving.length} agent{moving.length === 1 ? "" : "s"} to opencode 2.x</label>
+                    </>}
+                  </>;
+                })()}
                 <p className="text-xs text-amber-300 mb-2">
                   <AlertTriangle className="h-3.5 w-3.5 inline mr-1" />
                   Agent pods keep running their current version until restarted (they will show Restart pending).
@@ -509,13 +522,16 @@ export function AgentsPage({
         onOpenChange={(v) => !v && setSingleUpdateTarget(null)}
         instance={singleUpdateTarget}
         onUpdated={() => { setSingleUpdateTarget(null); onRefresh(); }}
+        onBackUp={() => setUpgradeBackupTarget(singleUpdateTarget)}
       />
+      <AgentBackupDialog instance={upgradeBackupTarget} open={!!upgradeBackupTarget} onOpenChange={(v) => !v && setUpgradeBackupTarget(null)} />
       <StopStartDialog
         open={!!stopStartTarget}
         onOpenChange={(v) => !v && setStopStartTarget(null)}
         instance={stopStartTarget}
         action={stopStartAction}
         onNavigate={onNavigate}
+        onBackUp={() => setUpgradeBackupTarget(stopStartTarget)}
         onDone={() => { setStopStartTarget(null); onRefresh(); }}
       />
     </div>

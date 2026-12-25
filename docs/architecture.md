@@ -648,8 +648,8 @@ needed); with ttyd's `?arg=<name>` it attaches that session instead, which
 is how the UI's terminal tabs work. `POST /api/instances/{id}/sessions` runs
 the same script through `exec` with `AGENTHIVE_SESSION_DETACH=1` to create
 a detached session, and `DELETE` runs `tmux kill-session`. The launcher
-starts the agent's CLI in the session (`opencode attach` against the
-agent's own opencode server for opencode), so every tab shares the
+starts the agent's CLI in the session (`opencode attach` on v1 or
+`opencode --server` on v2, selected from `opencode --version`), so every tab shares the
 workspace, the container and its memory limit.
 
 `agentType` is create-only, like `cloneRepo`'s fields -- no
@@ -1562,7 +1562,7 @@ adding a terminal for opencode too needed no new image, no second
 container, nothing beyond wiring up a background process. When
 `opencodeTerminal.enabled` is set, the generic entrypoint starts
 `ttyd --writable -p 7681 ... tmux new-session -A -s agent opencode`
-(the bare TUI, not `opencode web`) before `exec`ing into the actual web
+(the bare TUI, not the `opencode serve` web server) before `exec`ing into the actual web
 server -- backgrounded, not another `exec`, specifically so the web
 server stays this script's real foreground process and the chart's
 existing readiness/liveness probes (TCP-only, checking the `http` port)
@@ -1581,7 +1581,7 @@ to render (rather than silently no-op) if this is set for
 the pod's only UI; AgentHive's `Provisioner.Create`/`Update` reject
 the same combination before Helm is even invoked, for a cleaner API
 error. Verified live: a real opencode instance with this enabled came
-up with both `opencode web --port 4096` (uid 1000) and
+up with both `opencode serve --port 4096` (uid 1000) and
 `ttyd ... tmux new-session -A -s agent opencode` (same uid) running
 side by side, both Services independently reachable, each enforcing
 its own Basic-auth credential correctly (401 without, 200 with) --
@@ -1726,11 +1726,8 @@ Restore precedence follows each agent's config layering: Codex's restored
 settings; Claude's attached `ANTHROPIC_API_KEY` overrides the restored login.
 For OpenCode, a saved `opencode.json` on the config PVC takes precedence over
 the seed staged at startup; when the file is absent or empty, the seed is
-copied into place. In a tested OpenCode 1.19.6 configuration, a
-synthetic same-field value in global `opencode.jsonc` overrides the staged
-global `opencode.json`.
-Other configuration sources may affect effective values; precedence can vary
-with OpenCode version and configuration.
+copied into place. Other configuration sources may affect effective values;
+precedence can vary with OpenCode version and configuration.
 Claude Code, Codex and pi saved login state can be stale if it expires or is
 rotated after the snapshot. OpenCode snapshots restore provider configuration only;
 tasks still need the provider's required environment credential or another

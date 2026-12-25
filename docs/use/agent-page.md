@@ -96,8 +96,10 @@ tab and is always there: if it's ended, it's re-created the next time you
 connect. Click **+** to add another tab, each running its own copy of the
 agent in the same workspace; **+** is disabled at four tabs. Closing a tab
 (**×**) asks for confirmation, then ends the agent running in it. For
-opencode, every tab runs `opencode attach` against the agent's own opencode
-server, so the tabs share its sessions with the web UI.
+opencode, every tab uses the server connection syntax for the agent's CLI
+version (`opencode attach` on v1 or `opencode --server` on v2, selected at
+startup), so the tabs share sessions with the web UI. Unknown version output
+uses the v2 command.
 
 The agent page remembers which terminal tab was open **per agent**. When you
 return to an agent, it opens the tab you left on. If that tab no longer

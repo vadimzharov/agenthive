@@ -24,6 +24,37 @@ than `none`. Sessions last one hour. Signing out ends agent URL access within
 an hour; an open terminal connection can last up to 12 hours. Restarting
 AgentHive closes open connections.
 
+## v0.10.0: OpenCode 2.x and session backups {#v0100-opencode}
+
+The built-in OpenCode definition now uses 2.6.7. New persistent agents use
+`opencode serve` for the web UI. An existing agent can show **Update
+available** when its definition renders a new image. Update, saving an edit,
+or starting a stopped agent applies that image.
+If a 1.x agent is stopped before that change is applied, **Start**, **Edit**
+and **Update** keep warning about the move until a 2.x agent container has
+actually started. Restart starts an updated agent.
+
+OpenCode 2.x keeps existing 1.x sessions and migrates its session data in
+place. The migration is one way: if you later return to 1.x, sessions created
+on 2.x are unavailable there. Make a full agent backup before crossing from
+1.x to 2.x. To stay on 1.x, set the OpenCode image on **Harness → Agents** to
+`ghcr.io/anomalyco/opencode:1.19.6` before updating agents. To go back after a
+move, temporarily set the Harness OpenCode image to
+`ghcr.io/anomalyco/opencode:1.19.6`, create a new agent from the 1.x full-agent
+backup, set that restored agent's **Agent image** repository and tag to
+`ghcr.io/anomalyco/opencode:1.19.6`, then immediately restore the Harness
+default to 2.6.7. While the Harness default is 1.19.6, any other agent that
+follows the default and is re-rendered and restarted can move to 1.x; schedule
+the restore for a quiet window and avoid updating, saving edits to, or starting
+those agents until the default is back at 2.6.7. Agents with their own image
+pin are unaffected. After the default is restored, only the new agent stays on
+1.19.6.
+
+An OpenCode definition edited by an admin keeps its own command when built-in
+definitions are upgraded. If it still starts `opencode web`, edit it to use
+`opencode serve` or reset it to the built-in definition before moving agents
+to 2.x. OpenCode 1.x also supports `opencode serve`.
+
 ## v0.9.6: AGENTHIVE_API_KEY removed from agent pods {#v096}
 
 Agent pods no longer receive `AGENTHIVE_API_KEY`. Prompts and scripts in an agent

@@ -514,13 +514,14 @@ type StoredSpec struct {
 	ReplacedStuckPods []StuckPodReplacement `json:"-"`
 	// WorkloadPhase/Message, Steps and Conditions are the controller's
 	// view (status), for the API's instance view (issue #141).
-	WorkloadPhase   string                       `json:"-"`
-	StatusPhase     string                       `json:"-"`
-	WorkloadMessage string                       `json:"-"`
-	Steps           []v1alpha1.Step              `json:"-"`
-	StepsRequest    string                       `json:"-"`
-	Conditions      []metav1.Condition           `json:"-"`
-	HostConflicts   []v1alpha1.HostConflictEntry `json:"-"`
+	WorkloadPhase       string                       `json:"-"`
+	StatusPhase         string                       `json:"-"`
+	WorkloadMessage     string                       `json:"-"`
+	LastRunAgentImageCR string                       `json:"-"`
+	Steps               []v1alpha1.Step              `json:"-"`
+	StepsRequest        string                       `json:"-"`
+	Conditions          []metav1.Condition           `json:"-"`
+	HostConflicts       []v1alpha1.HostConflictEntry `json:"-"`
 	// RenderedWithCR is the fingerprint from the CR status, populated
 	// by crToSpec, used for update-available detection (#240).
 	RenderedWithCR *v1alpha1.RenderedWithStatus `json:"-"`
@@ -1006,6 +1007,7 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
+	AgentImageChange       *AgentImageChange         `json:"agentImageChange,omitempty"`
 	WebhookID              string                    `json:"webhookId,omitempty"`
 	EffectiveEgressPresets []string                  `json:"effectiveEgressPresets,omitempty"`
 	TaskHandoff            *TaskModeHandoffSummary   `json:"taskHandoff,omitempty"`

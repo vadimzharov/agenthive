@@ -513,6 +513,7 @@ func TestSchemaDrift_Instance(t *testing.T) {
 		"conditions":         true, // []metav1.Condition → array of $ref
 		"hostConflicts":      true, // []v1alpha1.HostConflictEntry → array of $ref
 		"updateAvailable":    true, // $ref → UpdateAvailable
+		"agentImageChange":   true, // $ref → AgentImageChange
 		"capabilitiesStatus": true, // map → additionalProperties: $ref
 		"capabilities":       true, // map → additionalProperties
 		"pendingReasons":     true, // []string, but spec may use $ref

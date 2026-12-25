@@ -158,8 +158,23 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A fake opencode that prints its arguments.
-	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `echo "args: $*"`+"\n")
+	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "opencode 1.19.6"; else echo "args: $*"; fi`+"\n")
 	env := []string{"PATH=/usr/bin:/bin", "OPENCODE_IDE_DIR=" + dir, "AGENTHIVE_OPENCODE_URL=http://127.0.0.1:4096"}
+	for _, version := range []string{"opencode 1.19.6", "v1.19.6"} {
+		writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "`+version+`"; else echo "args: $*"; fi`+"\n")
+		out, code := runSh(t, opencodeIDEWrapperScript, env, "run", "fix the tests")
+		if code != 0 || out != "args: run --attach http://127.0.0.1:4096 fix the tests\n" {
+			t.Errorf("v1 output %q: exit %d, %q", version, code, out)
+		}
+	}
+	for _, version := range []string{"opencode 2.1.0", "opencode 2.11.3", "2.1.0", "2.11.3"} {
+		writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "`+version+`"; else echo "args: $*"; fi`+"\n")
+		out, code := runSh(t, opencodeIDEWrapperScript, env, "run", "fix the tests")
+		if code != 0 || out != "args: run --server http://127.0.0.1:4096 fix the tests\n" {
+			t.Errorf("v2 output %q: exit %d, %q", version, code, out)
+		}
+	}
+	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "opencode 1.19.6"; else echo "args: $*"; fi`+"\n")
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -168,10 +183,11 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 		{nil, "args: attach http://127.0.0.1:4096\n", 0},
 		{[]string{"attach"}, "args: attach http://127.0.0.1:4096\n", 0},
 		{[]string{"attach", "--session", "ses_1"}, "args: attach http://127.0.0.1:4096 --session ses_1\n", 0},
+		{[]string{"attach", "--continue"}, "args: attach http://127.0.0.1:4096 --continue\n", 0},
 		{[]string{"attach", "http://other:1"}, "args: attach http://other:1\n", 0},
 		{[]string{"run", "fix the tests"}, "args: run --attach http://127.0.0.1:4096 fix the tests\n", 0},
 		{[]string{"run", "--attach=http://x:1", "hi"}, "args: run --attach=http://x:1 hi\n", 0},
-		{[]string{"--version"}, "args: --version\n", 0},
+		{[]string{"--version"}, "opencode 1.19.6\n", 0},
 		{[]string{"session", "list"}, "args: session list\n", 0},
 		{[]string{"models"}, "args: models\n", 0},
 		{[]string{"serve"}, "", 2},
@@ -185,6 +201,31 @@ func TestOpencodeIDEWrapperMapsSubcommands(t *testing.T) {
 		}
 		if tc.code == 2 && !strings.Contains(out, "second opencode server") {
 			t.Errorf("opencode %q: refusal message missing: %q", tc.args, out)
+		}
+	}
+	for _, version := range []string{"opencode v2.6.7", "unknown"} {
+		body := `if [ "$1" = "--version" ]; then echo "` + version + `"; else echo "args: $*"; fi` + "\n"
+		writeScript(t, filepath.Join(dir, "bin", "opencode-real"), body)
+		out, code := runSh(t, opencodeIDEWrapperScript, env)
+		if code != 0 || out != "args: --server http://127.0.0.1:4096\n" {
+			t.Errorf("version %q: exit %d, output %q", version, code, out)
+		}
+	}
+	writeScript(t, filepath.Join(dir, "bin", "opencode-real"), `if [ "$1" = "--version" ]; then echo "opencode 2.6.7"; else echo "args: $*"; fi`+"\n")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "args: --server http://127.0.0.1:4096\n"},
+		{[]string{"attach", "http://other:1"}, "args: --server http://other:1\n"},
+		{[]string{"attach", "--session", "ses_1"}, "args: --server http://127.0.0.1:4096 --session ses_1\n"},
+		{[]string{"attach", "--continue"}, "args: --server http://127.0.0.1:4096 --continue\n"},
+		{[]string{"run", "fix the tests"}, "args: run --server http://127.0.0.1:4096 fix the tests\n"},
+		{[]string{"run", "--server", "http://other:1", "hi"}, "args: run --server http://other:1 hi\n"},
+	} {
+		out, code := runSh(t, opencodeIDEWrapperScript, env, tc.args...)
+		if code != 0 || out != tc.want {
+			t.Errorf("v2 opencode %q: exit %d, output %q; want %q", tc.args, code, out, tc.want)
 		}
 	}
 }

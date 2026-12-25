@@ -550,11 +550,16 @@ export const api = {
     }),
   getSkillsOutdated: (id) =>
     request(`/api/instances/${encodeURIComponent(id)}/skills/outdated`),
-  triggerUpdateAll: (restart) =>
-    request(`/api/instances/update-all${restart ? "?restart=true" : ""}`, {
+  triggerUpdateAll: (restart, skipOpencodeV1ToV2 = false) => {
+    const params = new URLSearchParams();
+    if (restart) params.set("restart", "true");
+    if (skipOpencodeV1ToV2) params.set("skipOpencodeV1ToV2", "true");
+    const query = params.toString();
+    return request(`/api/instances/update-all${query ? `?${query}` : ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-    }),
+    });
+  },
   stopInstance: (id) =>
     request(`/api/instances/${encodeURIComponent(id)}/stop`, {
       method: "POST",
