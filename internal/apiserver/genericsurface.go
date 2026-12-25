@@ -25,12 +25,12 @@ type surfaceResolver interface {
 
 // getCapabilityCR reads the AgentCapability CR by ID from the cluster.
 // Returns instances.ErrNotFound when the client is nil (e.g. in tests).
-func getCapabilityCR(ctx context.Context, cc capabilityClient, id string) (*v1alpha1.AgentCapability, error) {
+func getCapabilityCR(ctx context.Context, cc capabilityClient, ns, id string) (*v1alpha1.AgentCapability, error) {
 	if cc == nil {
 		return nil, instances.ErrNotFound
 	}
 	var cap v1alpha1.AgentCapability
-	if err := cc.Get(ctx, types.NamespacedName{Name: id}, &cap); err != nil {
+	if err := cc.Get(ctx, types.NamespacedName{Namespace: ns, Name: id}, &cap); err != nil {
 		return nil, err
 	}
 	return &cap, nil
@@ -119,7 +119,7 @@ func (s *Server) handleInstanceSurface(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Resolve the capability and check proxy is enabled.
-	cap, err := getCapabilityCR(r.Context(), s.capabilityClient, capability)
+	cap, err := getCapabilityCR(r.Context(), s.capabilityClient, s.agentSettings.Namespace(), capability)
 	if err != nil {
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return
@@ -181,7 +181,7 @@ func (s *Server) handleTokenizedSurface(w http.ResponseWriter, r *http.Request, 
 	}
 
 	// Resolve the capability and verify proxy is enabled.
-	cap, err := getCapabilityCR(r.Context(), s.capabilityClient, capability)
+	cap, err := getCapabilityCR(r.Context(), s.capabilityClient, s.agentSettings.Namespace(), capability)
 	if err != nil {
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return
