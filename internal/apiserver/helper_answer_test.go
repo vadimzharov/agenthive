@@ -54,6 +54,17 @@ func TestHelperCodexAnswerOnRecordedLiveOutput(t *testing.T) {
 	}
 }
 
+func TestHelperPiAnswerOnRecordedLiveOutput(t *testing.T) {
+	output, err := os.ReadFile("testdata/helper-pi-live.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "An agent is a coding environment managed by AgentHive.\n\n*Source: /docs/concepts/agents/ (Agents)*"
+	if got := helperAnswer(instances.AgentType("pi"), string(output)); got != want {
+		t.Fatalf("recorded live answer = %q, want %q", got, want)
+	}
+}
+
 func TestHelperAnswersPreserveTokensUsedText(t *testing.T) {
 	for _, agent := range []instances.AgentType{instances.AgentCodex, instances.AgentType("pi")} {
 		output := "tokens used as the explanation's first words"
