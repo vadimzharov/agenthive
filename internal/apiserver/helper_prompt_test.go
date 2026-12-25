@@ -18,7 +18,7 @@ func TestBuildHelperPromptBoundsDocsAndEscapesContextBoundary(t *testing.T) {
 	if strings.Count(prompt, "a") > maxHelperDocsCharacters+100 {
 		t.Fatal("documentation section was not bounded")
 	}
-	if !strings.Contains(prompt, "\\u003c/page-context-json>") || !strings.Contains(prompt, "How do I do this?") {
+	if !strings.Contains(prompt, "\\u003c/page-context-json\\u003e") || !strings.Contains(prompt, "How do I do this?") {
 		t.Fatal("prompt is missing escaped context or question")
 	}
 }
