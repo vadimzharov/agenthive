@@ -222,21 +222,4 @@ func TestProxyTokenRedirectPath(t *testing.T) {
 	}
 }
 
-func TestStripTokenFromPath(t *testing.T) {
-	tests := []struct {
-		path string
-		want string
-	}{
-		{"/api/instances/foo/terminal/t/abc123/", "/api/instances/foo/terminal/"},
-		{"/api/instances/foo/terminal/t/abc123/app/tokens", "/api/instances/foo/terminal/app/tokens"},
-		{"/api/instances/foo/browser/t/xyz789/", "/api/instances/foo/browser/"},
-		{"/api/instances/foo/browser/t/xyz789/app/ui.js", "/api/instances/foo/browser/app/ui.js"},
-		{"/api/instances/foo/terminal/", "/api/instances/foo/terminal/"},
-	}
-	for _, tt := range tests {
-		got := stripTokenFromPath(tt.path)
-		if got != tt.want {
-			t.Errorf("stripTokenFromPath(%q) = %q, want %q", tt.path, got, tt.want)
-		}
-	}
-}
+

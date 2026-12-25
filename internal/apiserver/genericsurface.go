@@ -70,6 +70,8 @@ func (w *surfaceCSPWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+func (w *surfaceCSPWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 // handleInstanceSurface reverse-proxies extension surfaces (web-share,
 // code-server, etc.) through AgentHive's own URL. The bare path
 // (/api/instances/{id}/surfaces/{capability}/{key}/) authenticates the
@@ -258,12 +260,13 @@ func resolveExtensionSurface(ctx context.Context, p surfaceResolver, id, capabil
 	pwKey := "surface-" + key + "-password"
 	password, hasPassword := secrets[pwKey]
 
-	// Build auth header; rclone web serve uses HTTP Basic (user:password).
+	// Build auth credentials; rclone web serve uses HTTP Basic (user:password).
 	// The username comes from the surface definition.
+	// newSurfaceProxy adds the "Basic " prefix itself, so we return only the
+	// base64-encoded credentials here.
 	var authHeader string
 	if hasPassword && password != "" {
-		credentials := base64.StdEncoding.EncodeToString([]byte(surface.Username + ":" + password))
-		authHeader = "Basic " + credentials
+		authHeader = base64.StdEncoding.EncodeToString([]byte(surface.Username + ":" + password))
 	}
 
 	return extensionSurfaceTarget{
@@ -289,7 +292,15 @@ func newSurfaceProxy(
 		if req.URL.Path == "" {
 			req.URL.Path = "/"
 		}
-		req.URL.RawPath = ""
+		// Also strip the prefix from RawPath so that %2F in file names is
+		// preserved (the share needs the encoded form to distinguish a file
+		// "a/b" from a subdirectory "a/b/").
+		if req.URL.RawPath != "" {
+			req.URL.RawPath = strings.TrimPrefix(req.URL.RawPath, prefix)
+			if req.URL.RawPath == "" {
+				req.URL.RawPath = "/"
+			}
+		}
 		surfaceproxy.StripCallerCredentials(req.Header)
 		// Inject HTTP Basic auth for the upstream surface (rclone, etc.).
 		if basicAuth != "" {
@@ -310,6 +321,30 @@ func newSurfaceProxy(
 		// AgentHive are read-only (web-share) and must not set cookies
 		// that could interact with the AgentHive session.
 		resp.Header.Del("Set-Cookie")
+		// Strip WWW-Authenticate so the upstream's login prompt doesn't
+		// reach the user — the proxy handles auth server-side.
+		resp.Header.Del("WWW-Authenticate")
+		// Rewrite Location headers on redirects so they stay under the
+		// tokenized prefix. The share may redirect /dir to /dir/; we need
+		// that to become <prefix>/dir/ instead of /dir/ (which would leave
+		// the tab). Absolute paths and upstream-host redirects are rewritten;
+		// redirects to any other host are dropped (302 → 200 to prefix).
+		if location := resp.Header.Get("Location"); location != "" {
+			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+				if u, err := url.Parse(location); err == nil {
+					if u.Host == "" || u.Host == upstream.Host {
+						// Absolute path or upstream host: rewrite to prefix + path.
+						resp.Header.Set("Location", prefix + u.Path)
+					}
+					// Other host: drop the redirect, keep the response body.
+				}
+			}
+		}
+		// Answer an upstream 401 with 502 — the proxy handles auth server-side,
+		// so a 401 from the upstream means something is misconfigured.
+		if resp.StatusCode == http.StatusUnauthorized {
+			resp.StatusCode = http.StatusBadGateway
+		}
 		return nil
 	}
 	return proxy

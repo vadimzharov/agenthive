@@ -157,14 +157,26 @@ func extractProxyTokenPath(path string) (part, token, subpath string, ok bool) {
 // /api/instances/{name}/terminal/ to /api/instances/{name}/terminal/t/<token>/,
 // or /api/instances/{name}/surfaces/{capability}/{key}/ to
 // /api/instances/{name}/surfaces/{capability}/{key}/t/<token>/.
+// It matches by position (after /api/instances/{id}/), not by substring,
+// so a capability named "terminal" under /surfaces/ is not confused with
+// the built-in terminal tab.
 func ProxyTokenRedirectPath(barePath, token string) string {
-	for _, kind := range []string{"/terminal/", "/browser/"} {
-		idx := strings.Index(barePath, kind)
-		if idx < 0 {
-			continue
+	// Core surfaces: /api/instances/{id}/terminal/ or /browser/
+	// Match by position: the segment after /api/instances/{id}/ must be
+	// exactly "terminal" or "browser".
+	if idx := strings.Index(barePath, "/api/instances/"); idx >= 0 {
+		rest := barePath[idx+len("/api/instances/"):]
+		slash1 := strings.Index(rest, "/")
+		if slash1 >= 0 {
+			id := rest[:slash1]
+			afterID := rest[slash1+1:]
+			for _, kind := range []string{"terminal/", "browser/"} {
+				if strings.HasPrefix(afterID, kind) {
+					prefix := barePath[:idx+len("/api/instances/")-1+len(id)+1+len(kind)-1]
+					return prefix + "/t/" + token + "/"
+				}
+			}
 		}
-		prefix := barePath[:idx+len(kind)-1] // strip trailing slash
-		return prefix + "/t/" + token + "/"
 	}
 	// Extension surfaces: /api/instances/{id}/surfaces/{capability}/{key}/
 	if idx := strings.Index(barePath, "/surfaces/"); idx >= 0 {
@@ -196,50 +208,4 @@ const ProxyTokenInvalidBody = "Invalid proxy token."
 // is valid but not bound to this instance (403).
 const ProxyTokenWrongInstanceBody = "Proxy token is not valid for this instance."
 
-// stripTokenFromPath removes the /t/<token> segment from a tokenized path,
-// returning the bare path for forwarding to the upstream.
-func stripTokenFromPath(path string) string {
-	for _, kind := range []string{"/terminal/t/", "/browser/t/"} {
-		idx := strings.Index(path, kind)
-		if idx < 0 {
-			continue
-		}
-		// bareKind is "/terminal/" or "/browser/" (len(kind)-2 chars)
-		bareKind := kind[:len(kind)-2]
-		before := path[:idx] + bareKind
-		rest := path[idx+len(kind):]
-		slashIdx := strings.Index(rest, "/")
-		if slashIdx < 0 {
-			return before
-		}
-		// rest[slashIdx] is '/' — skip it to avoid double slash
-		return before + rest[slashIdx+1:]
-	}
-	// Extension surfaces: /surfaces/{capability}/{key}/t/<token>/…
-	if idx := strings.Index(path, "/surfaces/"); idx >= 0 {
-		rest := path[idx+len("/surfaces/"):]
-		// rest = "<capability>/<key>/t/<token>/<subpath>"
-		slash1 := strings.Index(rest, "/")
-		if slash1 < 0 {
-			return path
-		}
-		capability := rest[:slash1]
-		slash2 := strings.Index(rest[slash1+1:], "/")
-		if slash2 < 0 {
-			return path
-		}
-		key := rest[slash1+1 : slash1+1+slash2]
-		afterKey := rest[slash1+1+slash2+1:]
-		if !strings.HasPrefix(afterKey, "t/") {
-			return path
-		}
-		afterT := afterKey[2:] // "<token>/<subpath>"
-		slashToken := strings.Index(afterT, "/")
-		prefix := path[:idx+len("/surfaces/")+len(capability)+1+len(key)]
-		if slashToken < 0 {
-			return prefix + "/"
-		}
-		return prefix + "/" + afterT[slashToken+1:]
-	}
-	return path
-}
+
