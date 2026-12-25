@@ -206,8 +206,11 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	if np.Name == "" {
 		t.Fatal("networkpolicy.yaml not rendered")
 	}
-	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[1].From) != 3 {
+	if len(np.Spec.Ingress) != 3 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[2].From) != 3 {
 		t.Fatalf("want ingress source and AgentHive-access rules, got %+v", np.Spec.Ingress)
+	}
+	if len(np.Spec.Ingress[1].Ports) != 1 || np.Spec.Ingress[1].Ports[0].Port.IntValue() != 8091 || *np.Spec.Ingress[1].Ports[0].Protocol != corev1.ProtocolTCP {
+		t.Fatalf("surface listener ingress rule = %+v", np.Spec.Ingress[1])
 	}
 	p := np.Spec.Ingress[0].From[0]
 	if p.NamespaceSelector == nil || p.PodSelector == nil {
@@ -217,12 +220,12 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 		*np.Spec.Ingress[0].Ports[0].Protocol != corev1.ProtocolTCP || *np.Spec.Ingress[0].Ports[1].Protocol != corev1.ProtocolTCP {
 		t.Fatalf("ports = %+v, want 8080/TCP and 8443/TCP", np.Spec.Ingress[0].Ports)
 	}
-	accessPeer := np.Spec.Ingress[1].From[0]
-	docsPeer := np.Spec.Ingress[1].From[1]
+	accessPeer := np.Spec.Ingress[2].From[0]
+	docsPeer := np.Spec.Ingress[2].From[1]
 	if accessPeer.NamespaceSelector == nil || accessPeer.NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"] != "true" ||
 		docsPeer.NamespaceSelector == nil || docsPeer.NamespaceSelector.MatchLabels["agenthive.io/agenthive-docs"] != "true" ||
-		len(np.Spec.Ingress[1].Ports) != 1 || np.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
-		t.Fatalf("AgentHive capability ingress rule = %+v", np.Spec.Ingress[1])
+		len(np.Spec.Ingress[2].Ports) != 1 || np.Spec.Ingress[2].Ports[0].Port.IntValue() != 8443 {
+		t.Fatalf("AgentHive capability ingress rule = %+v", np.Spec.Ingress[2])
 	}
 	if np.Spec.PodSelector.MatchLabels["app"] != "agenthive" {
 		t.Fatalf("podSelector = %+v", np.Spec.PodSelector)
@@ -262,17 +265,17 @@ func TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly(t *testing.T) {
 		"proxy":         map[string]any{"trust": "jwt", "jwt": map[string]any{"issuerURL": "https://idp.example", "audience": "agenthive"}, "adminUsers": []any{"admin@example.com"}},
 		"networkPolicy": map[string]any{"enabled": true, "from": from},
 	})
-	if len(proxy.Spec.Ingress) != 2 || len(proxy.Spec.Ingress[1].From) != 3 || len(proxy.Spec.Ingress[1].Ports) != 1 || proxy.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
+	if len(proxy.Spec.Ingress) != 3 || len(proxy.Spec.Ingress[2].From) != 3 || len(proxy.Spec.Ingress[2].Ports) != 1 || proxy.Spec.Ingress[2].Ports[0].Port.IntValue() != 8443 {
 		t.Fatalf("proxy-mode ingress = %+v, want configured peers and capability peers on 8443", proxy.Spec.Ingress)
 	}
-	if got := proxy.Spec.Ingress[1].From[0].NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"]; got != "true" {
+	if got := proxy.Spec.Ingress[2].From[0].NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"]; got != "true" {
 		t.Fatalf("agenthive-access peer selector = %q", got)
 	}
-	if got := proxy.Spec.Ingress[1].From[1].NamespaceSelector.MatchLabels["agenthive.io/agenthive-docs"]; got != "true" {
+	if got := proxy.Spec.Ingress[2].From[1].NamespaceSelector.MatchLabels["agenthive.io/agenthive-docs"]; got != "true" {
 		t.Fatalf("agenthive-docs peer selector = %q", got)
 	}
 	// Backup helper pods in agent namespaces upload over 8443 (#1076).
-	transfer := proxy.Spec.Ingress[1].From[2]
+	transfer := proxy.Spec.Ingress[2].From[2]
 	if transfer.NamespaceSelector.MatchLabels["app.kubernetes.io/managed-by"] != "agenthive" || transfer.PodSelector == nil || transfer.PodSelector.MatchLabels["agenthive.io/transfer"] != "true" {
 		t.Fatalf("backup transfer peer = %+v", transfer)
 	}

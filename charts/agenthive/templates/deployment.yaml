@@ -7,6 +7,18 @@
 {{- $webhookRoute := $webhooks.httpRoute | default dict -}}
 {{- $webhookIngress := $webhooks.ingress | default dict -}}
 {{- $webhookEnabled := or $webhookRoute.enabled $webhookIngress.enabled -}}
+{{- $publicURL := .Values.publicURL | default "" -}}
+{{- $oidcRedirectURL := (((.Values.auth | default dict).oidc | default dict).redirectURL | default "") -}}
+{{- $parsedOIDCRedirect := urlParse $oidcRedirectURL -}}
+{{- if and (empty $publicURL) (get $parsedOIDCRedirect "host") -}}
+{{- $publicURL = printf "%s://%s" (get $parsedOIDCRedirect "scheme") (get $parsedOIDCRedirect "host") -}}
+{{- end -}}
+{{- if and (empty $publicURL) .Values.httpRoute.enabled .Values.httpRoute.host -}}
+{{- $publicURL = printf "https://%s" .Values.httpRoute.host -}}
+{{- end -}}
+{{- if and (empty $publicURL) .Values.ingress.enabled .Values.ingress.host -}}
+{{- $publicURL = printf "https://%s" .Values.ingress.host -}}
+{{- end -}}
 {{- $metricsSource := $metrics.source | default "metrics-server" -}}
 {{- if ne $metricsSource "metrics-server" -}}
 {{- fail "metrics.source must be metrics-server" -}}
@@ -93,6 +105,8 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: surfaces
+              containerPort: 8091
             {{- if eq (include "agenthive.internalTLSEnabled" .) "true" }}
             - name: https
               containerPort: 8443
@@ -102,6 +116,8 @@ spec:
               containerPort: 8090
             {{- end }}
           env:
+            - name: AGENTHIVE_PUBLIC_URL
+              value: {{ $publicURL | quote }}
             {{- if $webhookEnabled }}
             - name: AGENTHIVE_WEBHOOK_LISTEN
               value: ":8090"

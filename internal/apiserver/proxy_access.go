@@ -62,12 +62,12 @@ func (s *Server) serveSurfaceProxy(w http.ResponseWriter, r *http.Request, claim
 }
 
 func (s *Server) monitorProxyAccess(ctx context.Context, claims ProxyTokenClaims, upgraded <-chan net.Conn) {
-	monitorProxyAccessWithCheck(ctx, upgraded, s.proxyAccessCheckInterval, s.proxyAccessCheckTimeout, func(checkCtx context.Context) (bool, error) {
+	monitorProxyAccessWithCheck(ctx, upgraded, s.proxyAccessCheckInterval, s.proxyAccessCheckTimeout, 0, func(checkCtx context.Context) (bool, error) {
 		return s.proxyAccessAllowed(checkCtx, claims)
 	})
 }
 
-func monitorProxyAccessWithCheck(ctx context.Context, upgraded <-chan net.Conn, interval, timeout time.Duration, check func(context.Context) (bool, error)) {
+func monitorProxyAccessWithCheck(ctx context.Context, upgraded <-chan net.Conn, interval, timeout, lifetime time.Duration, check func(context.Context) (bool, error)) {
 	var conn net.Conn
 	select {
 	case conn = <-upgraded:
@@ -83,10 +83,19 @@ func monitorProxyAccessWithCheck(ctx context.Context, upgraded <-chan net.Conn, 
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var deadline <-chan time.Time
+	var timer *time.Timer
+	if lifetime > 0 {
+		timer = time.NewTimer(lifetime)
+		deadline = timer.C
+		defer timer.Stop()
+	}
 	transientFailures := 0
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-deadline:
 			return
 		case <-ticker.C:
 			checkCtx, cancel := context.WithTimeout(ctx, timeout)

@@ -1045,6 +1045,78 @@ func TestCheckHostConflictsRealConflictStillReported(t *testing.T) {
 	}
 }
 
+func TestCheckHostConflictsUsesInstanceIDInsteadOfName(t *testing.T) {
+	ctx := context.Background()
+	const host = "owned-by-other.example.com"
+	k8sClient := fake.NewSimpleClientset()
+	dyn := newFakeDynamicWithHTTPRoutes()
+	store := NewStore(k8sClient, dyn, storeTestNS)
+	peer := StoredSpec{Name: "same-name", ID: "cdfghjklmnpq", Namespace: "hive-cdfghjklmnpq", AgentType: AgentClaude, Mode: "persistent", IngressHost: host}
+	if err := store.Reserve(ctx, peer, "req-peer"); err != nil {
+		t.Fatal(err)
+	}
+	ing := newTestIngress("peer-route", peer.Namespace, host)
+	ing.OwnerReferences = []metav1.OwnerReference{{APIVersion: v1alpha1.GroupVersion.String(), Kind: "AgentInstance", Name: peer.ID}}
+	if _, err := k8sClient.NetworkingV1().Ingresses(peer.Namespace).Create(ctx, ing, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: k8sClient, store: store}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	candidate := StoredSpec{Name: "same-name", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", IngressHost: host}
+	conflicts := p.checkHostConflicts(ctx, candidate)
+	if len(conflicts) == 0 || conflicts[0].ConflictsWith.Instance != peer.Name {
+		t.Fatalf("same-name different-ID conflict = %#v, want peer instance %q", conflicts, peer.Name)
+	}
+}
+
+func TestCheckHostConflictsWildcardUsesInstanceIDInsteadOfName(t *testing.T) {
+	ctx := context.Background()
+	k8sClient := fake.NewSimpleClientset()
+	store := NewStore(k8sClient, newFakeDynamicWithHTTPRoutes(), storeTestNS)
+	peer := StoredSpec{Name: "same-name", ID: "cdfghjklmnpq", Namespace: "hive-cdfghjklmnpq", AgentType: AgentClaude, Mode: "persistent", IngressHost: "*.wild.example.com"}
+	if err := store.Reserve(ctx, peer, "req-peer"); err != nil {
+		t.Fatal(err)
+	}
+	ing := newTestIngress("peer-wildcard-route", peer.Namespace, peer.IngressHost)
+	ing.OwnerReferences = []metav1.OwnerReference{{APIVersion: v1alpha1.GroupVersion.String(), Kind: "AgentInstance", Name: peer.ID}}
+	if _, err := k8sClient.NetworkingV1().Ingresses(peer.Namespace).Create(ctx, ing, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: k8sClient, store: store}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	candidate := StoredSpec{Name: "same-name", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", IngressHost: "agent.wild.example.com"}
+	conflicts := p.checkHostConflicts(ctx, candidate)
+	if len(conflicts) == 0 || conflicts[0].ConflictsWith.Instance != peer.Name {
+		t.Fatalf("same-name wildcard different-ID conflict = %#v, want peer instance %q", conflicts, peer.Name)
+	}
+}
+
+func TestCheckHostConflictsDegradesBothDuplicateAgents(t *testing.T) {
+	ctx := context.Background()
+	k8sClient := fake.NewSimpleClientset()
+	store := NewStore(k8sClient, newFakeDynamicWithHTTPRoutes(), storeTestNS)
+	first := StoredSpec{Name: "same-host-one", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", IngressHost: "shared.example"}
+	second := StoredSpec{Name: "same-host-two", ID: "cdfghjklmnpqr", Namespace: "hive-cdfghjklmnpqr", AgentType: AgentClaude, Mode: "persistent", IngressHost: "shared.example"}
+	if err := store.Reserve(ctx, first, "req-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Reserve(ctx, second, "req-2"); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: k8sClient, store: store}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	for _, spec := range []StoredSpec{first, second} {
+		conflicts := p.updateHostConflictCondition(ctx, spec.ID, &spec)
+		if len(conflicts) == 0 {
+			t.Fatalf("agent %q has no duplicate host conflict", spec.Name)
+		}
+		phase, _ := phaseFor(spec, PhaseRunning, "")
+		if phase != PhaseDegraded {
+			t.Fatalf("agent %q phase = %s, want Degraded", spec.Name, phase)
+		}
+	}
+}
+
 func TestBuildHostIndexHTTPRouteNotFound(t *testing.T) {
 	ctx := context.Background()
 

@@ -24,7 +24,7 @@ import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
 import { parseLocation, pathForView, resolveTab, createRouter } from "./lib/router";
 import { postLoginView } from "./lib/postLoginView.js";
-import { logoutRedirect, signInOptions } from "./lib/signIn.js";
+import { logoutRedirect, signInOptions, surfaceAuthReturnPath } from "./lib/signIn.js";
 import { readSidebarCollapsed, writeSidebarCollapsed } from "./lib/sidebarPreference";
 
 // Instance list lives here, not inside AgentsPage, now that two things
@@ -79,6 +79,24 @@ export default function App() {
   const [oidcDisplayName, setOidcDisplayName] = useState("");
   const [localEnabled, setLocalEnabled] = useState(false);
   const [oidcErrorCode] = useState(() => new URLSearchParams(window.location.search).get("signin_error") || "");
+  const routerRef = useRef(null);
+  const viewRef = useRef(view);
+  const leaveGuardRef = useRef(null);
+  const refreshInstancesRef = useRef(null);
+  viewRef.current = view;
+  leaveGuardRef.current = leaveGuard;
+
+  const navigate = useCallback((next, { force = false, replace = false } = {}) => {
+    if (!force) {
+      const guard = leaveGuardRef.current;
+      if (guard && !guard()) return;
+    }
+    setPermissionError("");
+    setAgentNotFound("");
+    const router = routerRef.current;
+    if (router) router.navigate(next, { force: true, replace });
+    else setView(next);
+  }, []);
 
   // Check auth on mount (issues #224, #225).
   useEffect(() => {
@@ -101,6 +119,10 @@ export default function App() {
         const router = routerRef.current;
         if (router && viewRef.current?.type === "login") {
           const redirect = router.getLoginRedirect();
+          if (redirect?.startsWith("/api/surface-auth/start?")) {
+            window.location.assign(redirect);
+            return;
+          }
           const target = postLoginView(redirect, null);
           router.navigate(target, { force: true, replace: true });
         }
@@ -154,6 +176,10 @@ export default function App() {
       const router = routerRef.current;
       if (router) {
         const redirect = router.getLoginRedirect();
+        if (redirect?.startsWith("/api/surface-auth/start?")) {
+          window.location.assign(redirect);
+          return;
+        }
         const target = postLoginView(redirect, null);
         router.navigate(target, { force: true, replace: true });
         return;
@@ -165,10 +191,6 @@ export default function App() {
   }, []);
 
   // Router integration (issue #252).
-  const routerRef = useRef(null);
-  const viewRef = useRef(view);
-  viewRef.current = view;
-
   // Initialize router and wire popstate on mount.
   useEffect(() => {
     const router = createRouter({
@@ -191,7 +213,9 @@ export default function App() {
     } else {
       // Store the initial URL as the login redirect target, so if auth
       // fails we show login and then restore this path after success.
-      router.setLoginRedirect();
+      const requestedReturn = surfaceAuthReturnPath(window.location);
+      if (requestedReturn) router.setLoginRedirect(requestedReturn);
+      else if (window.location.pathname !== "/login") router.setLoginRedirect();
     }
 
     window.addEventListener("popstate", router.onPopState);
@@ -200,29 +224,6 @@ export default function App() {
 
   // leaveGuard needs to be accessible from the router (which is created
   // in the mount effect and doesn't re-run when leaveGuard changes).
-  const leaveGuardRef = useRef(null);
-  leaveGuardRef.current = leaveGuard;
-
-  const navigate = useCallback(
-    (next, { force = false, replace = false } = {}) => {
-      if (!force) {
-        const guard = leaveGuardRef.current;
-        if (guard && !guard()) return;
-      }
-      // Clear permission error on any successful navigation so the user
-      // can reach other pages after being blocked from an admin-only one.
-      setPermissionError("");
-      setAgentNotFound("");
-      const router = routerRef.current;
-      if (router) {
-        router.navigate(next, { force: true, replace });
-      } else {
-        setView(next);
-      }
-    },
-    []
-  );
-
   const handleLogout = useCallback(async () => {
     const result = await api.logout();
     setUser(null);
@@ -261,7 +262,6 @@ export default function App() {
   );
   // Ref so handleLogin (declared before refreshInstances) can call it
   // without a TDZ error (issue #252).
-  const refreshInstancesRef = useRef(null);
   refreshInstancesRef.current = refreshInstances;
 
   // The dialog closes once the fast pre-flight passes (InstanceDialog's

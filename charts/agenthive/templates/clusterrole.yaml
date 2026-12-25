@@ -62,10 +62,11 @@ rules:
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 
   # cert-manager's Certificate is read-only input to the internal TLS
-  # controller; the chart owns its lifecycle.
+  # controller; the chart owns its lifecycle. "list" lets the route
+  # reconciler see whether a leftover agent-host TLS Secret is still managed.
   - apiGroups: ["cert-manager.io"]
     resources: ["certificates"]
-    verbs: ["get"]
+    verbs: ["get", "list"]
 
   - apiGroups: [""]
     resources: ["services"]

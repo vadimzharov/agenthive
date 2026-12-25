@@ -57,6 +57,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/auth/me":                                    true,
 	"GET /api/auth/config":                                false,
 	"GET /api/auth/oidc/login":                            false,
+	"GET /api/surface-auth/start":                         false,
 	"GET /api/auth/oidc/callback":                         false,
 	"POST /api/auth/login":                                false,
 	"POST /api/auth/logout":                               false,

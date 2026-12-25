@@ -341,3 +341,16 @@ test("createRouter: getLoginRedirect returns and clears (#729)", () => {
     cleanup();
   }
 });
+
+test("createRouter: validates an explicit login return path", () => {
+  const cleanup = mockWindow({ pathname: "/login", search: "" });
+  try {
+    const router = createRouter({ setView() {} });
+    router.setLoginRedirect("/api/surface-auth/start?state=ok");
+    assert.equal(router.getLoginRedirect(), "/api/surface-auth/start?state=ok");
+    router.setLoginRedirect("//outside.example/");
+    assert.equal(router.getLoginRedirect(), null);
+  } finally {
+    cleanup();
+  }
+});

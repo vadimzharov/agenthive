@@ -582,6 +582,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/surface-auth/start:
+    get:
+      operationId: startSurfaceSignIn
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Start sign-in for a protected agent URL
+      description: >
+        Starts a short-lived sign-in handoff for an agent hostname. The
+        browser must already have the host-scoped state cookie; API keys are
+        not accepted. The host and return path are checked against current
+        agent settings and access before a one-time callback code is issued.
+      tags: [Auth]
+      security: []
+      parameters:
+        - name: host
+          in: query
+          required: true
+          schema: {type: string}
+        - name: path
+          in: query
+          required: true
+          schema: {type: string}
+        - name: state
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        "302":
+          description: Redirect to sign-in or the agent-host callback.
+          headers:
+            Location:
+              schema: {type: string, format: uri}
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/auth/oidc/login:
     get:
       operationId: startOIDCLogin

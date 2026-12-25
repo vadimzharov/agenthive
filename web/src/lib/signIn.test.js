@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { logoutRedirect, oidcLoginURL, oidcReturnPath, oidcSignInError, signInOptions, signInPageType } from "./signIn.js";
+import { logoutRedirect, oidcLoginURL, oidcReturnPath, oidcSignInError, signInOptions, signInPageType, surfaceAuthReturnPath } from "./signIn.js";
 
 test("signInPageType selects the signed-out page for each auth mode", () => {
   assert.equal(signInPageType(null, true, "agents"), "loading");
@@ -20,6 +20,12 @@ test("OIDC return path removes only signin_error from path and search", () => {
 
 test("OIDC sign-in error messages use fixed safe copy", () => {
   assert.equal(oidcSignInError("unavailable"), "The identity provider can't be reached right now. Try again in a moment.");
+});
+
+test("surface auth return is read only on login and accepts only the start route", () => {
+  assert.equal(surfaceAuthReturnPath({ pathname: "/agents", search: "?return=%2Fapi%2Fsurface-auth%2Fstart%3Fhost%3Da" }), null);
+  assert.equal(surfaceAuthReturnPath({ pathname: "/login", search: "?return=%2Fagents%2Fone" }), null);
+  assert.equal(surfaceAuthReturnPath({ pathname: "/login", search: "?return=%2Fapi%2Fsurface-auth%2Fstart%3Fhost%3Da" }), "/api/surface-auth/start?host=a");
 });
 
 test("sign-in controls follow auth config, including older servers", () => {

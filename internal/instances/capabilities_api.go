@@ -190,6 +190,9 @@ func deepMergeSettings(existing, incoming map[string]any) {
 // map is valid JSON and references a known capability ID. null values are
 // allowed (used in updates to remove a capability).
 func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSets ...[]CapabilityInfo) error {
+	if err := rejectUnreleasedSurfaceAuth(capMap); err != nil {
+		return err
+	}
 	var extensions []CapabilityInfo
 	if len(extensionSets) > 0 {
 		extensions = extensionSets[0]
@@ -236,6 +239,27 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSe
 				}
 				return fmt.Errorf("capabilities.%s.%s: unknown setting key", id, key)
 			}
+		}
+	}
+	return nil
+}
+
+// rejectUnreleasedSurfaceAuth keeps the stored capability field ahead of the
+// UI/API contract until PR 3 exposes it. Existing stored values are left alone
+// by unrelated updates because this checks only request capability maps.
+func rejectUnreleasedSurfaceAuth(capabilities map[string]json.RawMessage) error {
+	for _, capability := range []struct{ id, key string }{{"terminal", "tty"}, {"browser", "web"}} {
+		var settings map[string]json.RawMessage
+		if json.Unmarshal(capabilities[capability.id], &settings) != nil {
+			continue
+		}
+		var surface map[string]json.RawMessage
+		if json.Unmarshal(settings[capability.key], &surface) != nil {
+			continue
+		}
+		var auth string
+		if json.Unmarshal(surface["auth"], &auth) == nil && auth == "agenthive" {
+			return fmt.Errorf("capabilities.%s.%s.auth is not available yet", capability.id, capability.key)
 		}
 	}
 	return nil

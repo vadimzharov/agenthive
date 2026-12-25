@@ -29,6 +29,29 @@ func TestUpdateCapabilityMapMerge(t *testing.T) {
 	}
 }
 
+func TestSurfaceAuthRequestIsRejectedButStoredValueSurvivesUnrelatedUpdate(t *testing.T) {
+	protected := json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`)
+	create := CreateRequest{Capabilities: map[string]json.RawMessage{"terminal": protected}}
+	if _, _, err := translateCreateFlatToCapabilities(&create, &StoredSpec{AgentType: AgentOpenCode}); err == nil {
+		t.Fatal("create accepted auth: agenthive before the UI/API contract is available")
+	}
+	existing := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"terminal": protected}}
+	update := UpdateRequest{Capabilities: map[string]json.RawMessage{"terminal": protected}}
+	if _, _, _, err := translateUpdateFlatToCapabilities(&update, &existing); err == nil {
+		t.Fatal("update accepted auth: agenthive before the UI/API contract is available")
+	}
+	// An unrelated update has no capability map. Preserve any value already
+	// stored by the server so an edit cannot silently reopen the URL.
+	unrelated := UpdateRequest{}
+	if _, _, _, err := translateUpdateFlatToCapabilities(&unrelated, &existing); err != nil {
+		t.Fatal(err)
+	}
+	normalizeCapabilities(&existing)
+	if string(existing.Capabilities["terminal"]) != string(protected) {
+		t.Fatalf("stored protected capability changed during unrelated update: %s", existing.Capabilities["terminal"])
+	}
+}
+
 func TestClaudeTerminalCapabilityDefaultHost(t *testing.T) {
 	req := CreateRequest{Capabilities: map[string]json.RawMessage{"terminal": json.RawMessage(`{"tty":{"external":true}}`)}}
 	var ingress *string
