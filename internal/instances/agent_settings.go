@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -979,6 +980,7 @@ const toolsImageTagKey = "global.toolsImage.tag"
 // SetHarnessToolImages); that's the one new instances get when they don't
 // pick a different one, and the one GetToolsImage resolves to.
 type HarnessToolImage struct {
+	ID             string   `json:"id"`
 	Name           string   `json:"name"`
 	Repository     string   `json:"repository"`
 	Tag            string   `json:"tag"`
@@ -998,6 +1000,7 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		val = h.Comment
 	}
 	type Plain struct {
+		ID             string   `json:"id"`
 		Name           string   `json:"name"`
 		Repository     string   `json:"repository"`
 		Tag            string   `json:"tag"`
@@ -1008,6 +1011,7 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		Tools          []string `json:"tools,omitempty"`
 	}
 	return json.Marshal(Plain{
+		ID:             h.ID,
 		Name:           h.Name,
 		Repository:     h.Repository,
 		Tag:            h.Tag,
@@ -1034,7 +1038,7 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "pullCredential": true, "comment": true, "description": true, "isDefault": true, "sourceBuild": true, "tools": true}
+	allowed := map[string]bool{"id": true, "name": true, "repository": true, "tag": true, "pullCredential": true, "comment": true, "description": true, "isDefault": true, "sourceBuild": true, "tools": true}
 	for key := range raw {
 		if !allowed[key] {
 			return fmt.Errorf("json: unknown field %q", key)
@@ -1116,6 +1120,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		if err := json.Unmarshal([]byte(raw), &images); err != nil {
 			return nil, fmt.Errorf("decoding saved harness tool images: %w", err)
 		}
+		assignLegacyToolImageIDs(images)
 		return s.seedShippedToolboxEntries(ctx, images)
 	}
 	if raw, ok := data[legacyHarnessToolImagesKey]; ok && raw != "" {
@@ -1123,6 +1128,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		if err := json.Unmarshal([]byte(raw), &images); err != nil {
 			return nil, fmt.Errorf("decoding saved agent tools images: %w", err)
 		}
+		assignLegacyToolImageIDs(images)
 		if err := s.SetHarnessToolImages(ctx, images); err != nil {
 			return nil, fmt.Errorf("migrating agent tools images to the harness catalog: %w", err)
 		}
@@ -1263,6 +1269,14 @@ func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []
 	seen := map[string]bool{}
 	defaults := 0
 	for i, img := range images {
+		if img.ID == "" {
+			id, err := newHarnessToolImageID()
+			if err != nil {
+				return fmt.Errorf("image %q: generating ID: %w", img.Name, err)
+			}
+			images[i].ID = id
+			img.ID = id
+		}
 		name := strings.TrimSpace(img.Name)
 		if name == "" {
 			return fmt.Errorf("image %d: name is required", i+1)
@@ -1306,6 +1320,26 @@ func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []
 		return fmt.Errorf("encoding harness tool images: %w", err)
 	}
 	return s.setJSONKey(ctx, harnessToolImagesKey, string(raw))
+}
+
+// assignLegacyToolImageIDs gives entries from catalogs written before IDs
+// existed a stable identity without requiring a write during a read.
+func assignLegacyToolImageIDs(images []HarnessToolImage) {
+	for i := range images {
+		if images[i].ID != "" {
+			continue
+		}
+		sum := sha256.Sum256([]byte(strings.TrimSpace(images[i].Name)))
+		images[i].ID = "legacy-" + hex.EncodeToString(sum[:12])
+	}
+}
+
+func newHarnessToolImageID() (string, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(id[:]), nil
 }
 
 // GetToolsImage returns the effective fleet-wide agent-tools image -- the

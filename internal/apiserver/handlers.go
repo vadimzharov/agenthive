@@ -1858,6 +1858,7 @@ func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Requ
 // failure.
 func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Request) {
 	var req []struct {
+		ID             string   `json:"id,omitempty"`
 		Name           string   `json:"name"`
 		Repository     string   `json:"repository"`
 		Tag            string   `json:"tag"`
@@ -1877,18 +1878,39 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	oldCredentials := map[string]string{}
+	byID := map[string]instances.HarnessToolImage{}
+	byName := map[string]instances.HarnessToolImage{}
 	for _, image := range existing {
 		oldCredentials[image.Name] = image.PullCredential
+		byID[image.ID] = image
+		byName[image.Name] = image
 	}
+	seenIDs := map[string]bool{}
 	images := make([]instances.HarnessToolImage, len(req))
 	for i, image := range req {
+		id := image.ID
+		if id == "" {
+			if previous, ok := byName[image.Name]; ok {
+				id = previous.ID
+			}
+		} else if _, ok := byID[id]; !ok {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("unknown toolbox image ID %q", id))
+			return
+		}
+		if id != "" && seenIDs[id] {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("duplicate toolbox image ID %q", id))
+			return
+		}
+		if id != "" {
+			seenIDs[id] = true
+		}
 		if image.PullCredential != oldCredentials[image.Name] {
 			if err := s.adminOwnedPullCredential(r.Context(), image.PullCredential); err != nil {
 				writeError(w, http.StatusBadRequest, err)
 				return
 			}
 		}
-		images[i] = instances.HarnessToolImage{Name: image.Name, Repository: image.Repository, Tag: image.Tag, PullCredential: image.PullCredential, Description: image.Description, IsDefault: image.IsDefault, SourceBuild: image.SourceBuild, Tools: image.Tools}
+		images[i] = instances.HarnessToolImage{ID: id, Name: image.Name, Repository: image.Repository, Tag: image.Tag, PullCredential: image.PullCredential, Description: image.Description, IsDefault: image.IsDefault, SourceBuild: image.SourceBuild, Tools: image.Tools}
 	}
 	if err := s.agentSettings.SetHarnessToolImages(r.Context(), images); err != nil {
 		writeError(w, http.StatusBadRequest, err)

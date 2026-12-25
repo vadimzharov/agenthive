@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -820,6 +821,38 @@ func TestHarnessToolImageToolsAPI(t *testing.T) {
 		}
 	}
 	t.Fatalf("tools-test missing from returned catalog: %#v", got)
+}
+
+func TestHarnessToolImageStableIDs(t *testing.T) {
+	s := newCatalogTestServer(t)
+	put := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.Server.mux.ServeHTTP(rec, req)
+		return rec
+	}
+	first := put(`[{"name":"Default","repository":"tools","tag":"v1","isDefault":true}]`)
+	if first.Code != http.StatusOK {
+		t.Fatalf("initial PUT status = %d: %s", first.Code, first.Body.String())
+	}
+	var initial []instances.HarnessToolImage
+	if err := json.NewDecoder(first.Body).Decode(&initial); err != nil || len(initial) != 1 || initial[0].ID == "" {
+		t.Fatalf("initial response = %#v, decode error %v", initial, err)
+	}
+	// An old client omits ID; matching by name must preserve the stable ID.
+	second := put(`[{"name":"Default","repository":"tools","tag":"v2","isDefault":true}]`)
+	var updated []instances.HarnessToolImage
+	if second.Code != http.StatusOK || json.NewDecoder(second.Body).Decode(&updated) != nil || updated[0].ID != initial[0].ID {
+		t.Fatalf("old-client save status=%d images=%#v body=%s", second.Code, updated, second.Body.String())
+	}
+	if got := put(`[{"id":"unknown","name":"Other","repository":"tools","tag":"v1","isDefault":true}]`); got.Code != http.StatusBadRequest {
+		t.Errorf("unknown ID status = %d, want 400", got.Code)
+	}
+	dup := fmt.Sprintf(`[{"id":%q,"name":"Default","repository":"tools","tag":"v2","isDefault":true},{"id":%q,"name":"Other","repository":"tools","tag":"v1"}]`, initial[0].ID, initial[0].ID)
+	if got := put(dup); got.Code != http.StatusBadRequest {
+		t.Errorf("duplicate ID status = %d, want 400", got.Code)
+	}
 }
 
 // ---------- Multiple capabilities written sequentially ----------
