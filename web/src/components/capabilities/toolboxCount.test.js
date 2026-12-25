@@ -4,7 +4,7 @@ import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImag
 
 const std = { repository: "ghcr.io/tools", tag: "v1", isDefault: true };
 const dev = { repository: "ghcr.io/tools-dev", tag: "v1", isDefault: false };
-const withImage = (repo, tag, extra = {}) => ({ spec: { toolsImageRepository: repo, toolsImageTag: tag, ...extra } });
+const withImage = (repo, tag, extra = {}) => ({ spec: { capabilities: { toolbox: {} }, toolsImageRepository: repo, toolsImageTag: tag, ...extra } });
 
 test("an explicit image counts for its own row only", () => {
   const instances = [withImage("ghcr.io/tools-dev", "v1"), withImage("ghcr.io/tools-dev", "v1")];
@@ -13,7 +13,7 @@ test("an explicit image counts for its own row only", () => {
 });
 
 test("no image of its own counts for the default row", () => {
-  const instances = [{ spec: {} }, { spec: { toolsImageRepository: "", toolsImageTag: "" } }];
+  const instances = [{ spec: { capabilities: { toolbox: {} } } }, withImage("", "")];
   assert.equal(countAgentsWithToolboxImage(std, instances), 2);
   assert.equal(countAgentsWithToolboxImage(dev, instances), 0);
 });
@@ -25,24 +25,23 @@ test("a different tag of the same repository doesn't count", () => {
 test("agents with the Toolbox off are not counted", () => {
   const instances = [
     { spec: { capabilities: { browser: {} } } },
-    { spec: { toolboxDisabled: true } },
+    { spec: { toolsImageRepository: std.repository, toolsImageTag: std.tag } },
     { spec: { capabilities: { toolbox: { delivery: "copy" } } } },
   ];
   assert.equal(countAgentsWithToolboxImage(std, instances), 1);
 });
 
-test("toolboxOn follows the capabilities map, then the legacy flag", () => {
+test("toolboxOn follows the capabilities map; a missing map means off", () => {
   assert.equal(toolboxOn({ spec: { capabilities: { toolbox: {} } } }), true);
   assert.equal(toolboxOn({ spec: { capabilities: {} } }), false);
-  assert.equal(toolboxOn({ spec: {} }), true);
-  assert.equal(toolboxOn({ spec: { toolboxDisabled: true } }), false);
+  assert.equal(toolboxOn({ spec: {} }), false);
 });
 
 test("matching agents are returned and missing catalog images are grouped", () => {
-  const first = { spec: { id: "a", toolsImageRepository: "old/tools", toolsImageTag: "v1" } };
-  const second = { spec: { id: "b", toolsImageRepository: "old/tools", toolsImageTag: "v1" } };
-  const defaulted = { spec: { id: "c" } };
-  const off = { spec: { id: "d", toolboxDisabled: true, toolsImageRepository: "gone", toolsImageTag: "v9" } };
+  const first = withImage("old/tools", "v1", { id: "a" });
+  const second = withImage("old/tools", "v1", { id: "b" });
+  const defaulted = withImage("", "", { id: "c" });
+  const off = withImage("gone", "v9", { id: "d", capabilities: undefined });
   assert.deepEqual(agentsWithToolboxImage(std, [first, defaulted]).map((agent) => agent.spec.id), ["c"]);
   assert.deepEqual(missingToolboxImages([std], [first, second, defaulted, off]), [
     { reference: "old/tools:v1", agents: [first, second] },

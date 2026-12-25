@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { ownerLabel } from "../../lib/owner";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
@@ -75,7 +76,7 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
                 return next;
               })} />
               <span className="min-w-0 flex-1 truncate">{agent.spec.name}</span>
-              <span className="text-xs text-muted-foreground">{agent.spec.owner || "Unowned"} · {agent.phase || "Unknown"}{reason ? ` · ${reason}` : ""}</span>
+              <span className="text-xs text-muted-foreground">{ownerLabel(agent.spec.owner)} · {agent.phase || "Unknown"}{reason ? ` · ${reason}` : ""}</span>
             </label>;
           })}
         </div> : <div className="space-y-2 text-sm">
@@ -83,7 +84,7 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
         </div>}
         {current && <p role="status" className="text-sm text-muted-foreground">Moving {current}…</p>}
         {results.length === 0 && <>
-          <label className="grid gap-1 text-sm font-medium">Target image<select className="h-9 rounded-md border border-input bg-background px-3" value={target} onChange={(event) => setTarget(event.target.value)} disabled={busy}><option value="">Choose an image</option>{targetState.options.map((image) => <option key={image.name} value={image.name}>{image.name} · {image.repository}:{image.tag}</option>)}</select></label>
+          <label className="block space-y-1 text-sm font-medium"><span>Target image</span><select className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3" value={target} onChange={(event) => setTarget(event.target.value)} disabled={busy}><option value="">Choose an image</option>{targetState.options.map((image) => <option key={image.name} value={image.name}>{image.name} · {image.repository}:{image.tag}</option>)}</select></label>
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={restart} onCheckedChange={setRestart} disabled={busy} /> Restart now</label>
         </>}
       </DialogBody>
