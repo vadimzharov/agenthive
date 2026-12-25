@@ -95,11 +95,18 @@ func TestBackupRestoreCreateKeepsLabelsWhenToggleOff(t *testing.T) {
 	p, _ := newReconcileTestProvisioner(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	labels := map[string]string{"team": "payments"}
+	if err := p.agentSettings.SetAllowCustomPodLabels(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	on, err := p.Create(ctx, CreateRequest{Name: "restore-labels-on", AgentType: "claude", Labels: labels, backupFill: "restore-test"}, false)
+	if err != nil || !reflect.DeepEqual(on.Spec.Labels, labels) {
+		t.Fatalf("restore create with setting on: instance=%v err=%v", on, err)
+	}
 	if err := p.agentSettings.SetAllowCustomPodLabels(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	labels := map[string]string{"team": "payments"}
-	inst, err := p.Create(ctx, CreateRequest{Name: "restore-labels", AgentType: "claude", Labels: labels, backupFill: "restore-test"}, false)
+	inst, err := p.Create(ctx, CreateRequest{Name: "restore-labels-off", AgentType: "claude", Labels: labels, backupFill: "restore-test"}, false)
 	if err != nil {
 		t.Fatalf("restore create with labels while toggle is off: %v", err)
 	}
