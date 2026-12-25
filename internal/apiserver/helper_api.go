@@ -248,7 +248,12 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditHelper(r, "helper.question.start", questionID, request.Place, http.StatusAccepted)
-	writeJSON(w, http.StatusAccepted, helperQuestionResponse{ID: questionID, Status: record.Status, QueuedAhead: max(record.QueuedCount-1, 0)})
+	queuedAhead, err := s.helperQueuedAhead(r.Context(), agentID, record)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, helperQuestionResponse{ID: questionID, Status: record.Status, QueuedAhead: queuedAhead})
 }
 
 func (s *Server) ownedHelperQuestion(ctx context.Context, id, owner string) (instances.HelperQuestion, error) {
@@ -345,7 +350,11 @@ func (s *Server) helperQuestionState(ctx context.Context, question instances.Hel
 	if err != nil && !errors.Is(err, instances.ErrTaskOutputNotFound) {
 		return helperQuestionResponse{}, false, err
 	}
-	result := helperQuestionResponse{ID: question.ID, Status: record.Status, Answer: helperAnswer(spec.AgentType, output), QueuedAhead: max(record.QueuedCount-1, 0)}
+	queuedAhead, err := s.helperQueuedAhead(ctx, question.AgentID, record)
+	if err != nil {
+		return helperQuestionResponse{}, false, err
+	}
+	result := helperQuestionResponse{ID: question.ID, Status: record.Status, Answer: helperAnswer(spec.AgentType, output), QueuedAhead: queuedAhead}
 	terminal := record.Status == "Succeeded" || record.Status == "Failed" || record.Status == "Cancelled"
 	if terminal {
 		if err := s.agentSettings.CloseHelperQuestion(ctx, question.ID); err != nil {
@@ -354,6 +363,30 @@ func (s *Server) helperQuestionState(ctx context.Context, question instances.Hel
 	}
 	result.ErrorCode = helperQuestionErrorCode(record)
 	return result, terminal, nil
+}
+
+func (s *Server) helperQueuedAhead(ctx context.Context, agentID string, target instances.TaskRecord) (int, error) {
+	if target.Status != "Queued" || target.CreatedAt == nil {
+		return 0, nil
+	}
+	records, err := s.provisioner.TaskRecords(ctx, agentID)
+	if err != nil {
+		return 0, err
+	}
+	return helperQueuedAhead(target, records), nil
+}
+
+func helperQueuedAhead(target instances.TaskRecord, records []instances.TaskRecord) int {
+	if target.Status != "Queued" || target.CreatedAt == nil {
+		return 0
+	}
+	ahead := 0
+	for _, record := range records {
+		if record.ID != target.ID && record.Status == "Queued" && record.CreatedAt != nil && record.CreatedAt.Before(*target.CreatedAt) {
+			ahead++
+		}
+	}
+	return ahead
 }
 
 func helperQuestionErrorCode(record instances.TaskRecord) string {

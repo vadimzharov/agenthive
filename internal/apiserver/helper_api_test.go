@@ -109,6 +109,25 @@ func TestHelperQuestionReservationExpiresWithoutTaskID(t *testing.T) {
 	}
 }
 
+func TestHelperQueuedAheadCountsOnlyEarlierQueuedTasks(t *testing.T) {
+	start := time.Unix(100, 0)
+	target := instances.TaskRecord{ID: "target", Status: "Queued", CreatedAt: &[]time.Time{start.Add(3 * time.Second)}[0], QueuedCount: 9}
+	records := []instances.TaskRecord{
+		{ID: "later", Status: "Queued", CreatedAt: &[]time.Time{start.Add(4 * time.Second)}[0]},
+		{ID: "running", Status: "Running", CreatedAt: &[]time.Time{start}[0]},
+		{ID: "earlier-1", Status: "Queued", CreatedAt: &[]time.Time{start}[0]},
+		{ID: "target", Status: "Queued", CreatedAt: target.CreatedAt},
+		{ID: "earlier-2", Status: "Queued", CreatedAt: &[]time.Time{start.Add(time.Second)}[0]},
+	}
+	if got := helperQueuedAhead(target, records); got != 2 {
+		t.Fatalf("queued ahead = %d, want 2", got)
+	}
+	target.Status = "Running"
+	if got := helperQueuedAhead(target, records); got != 0 {
+		t.Fatalf("running queued ahead = %d, want 0", got)
+	}
+}
+
 func TestHelperAskOwnershipCancelAndTaskContract(t *testing.T) {
 	server, _, ctx := newHelperAPITestServer(t)
 	const owner = "local:alice"
