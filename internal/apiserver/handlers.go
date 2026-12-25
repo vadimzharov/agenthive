@@ -549,7 +549,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, acceptedOr(r, http.StatusCreated), inst)
+		s.writeInstance(w, r, acceptedOr(r, http.StatusCreated), inst)
 	}
 }
 
@@ -710,7 +710,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, acceptedOr(r, http.StatusOK), inst)
+		s.writeInstance(w, r, acceptedOr(r, http.StatusOK), inst)
 	}
 }
 
