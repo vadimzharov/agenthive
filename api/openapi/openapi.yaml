@@ -11628,7 +11628,7 @@ components:
           description: The capability's display name.
         url:
           type: string
-          description: The surface's external URL (`https://<host>`).
+          description: The surface's external URL (`https://<host>`), empty when proxy-only.
         username:
           type: string
           description: >
@@ -11639,7 +11639,12 @@ components:
           description: >
             True when `GET /api/instances/{id}/password` returns this
             surface's password under `surfaces.<capability>.<key>`.
-      required: [capability, key, label, url, password]
+        proxy:
+          type: boolean
+          description: >
+            True when AgentHive proxies this surface through its own URL
+            at `/api/instances/{id}/surfaces/{capability}/{key}/`.
+      required: [capability, key, label, password, proxy]
 
     SurfaceAuthIssue:
       type: object

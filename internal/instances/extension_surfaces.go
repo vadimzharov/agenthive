@@ -187,7 +187,7 @@ type SurfaceURL struct {
 	Key string `json:"key"`
 	// Label is the capability's display name.
 	Label string `json:"label"`
-	// URL is https://<host>.
+	// URL is https://<host>, empty when the surface is proxy-only.
 	URL string `json:"url"`
 	// Username is the HTTP Basic username the surface's login asks for;
 	// empty when it only asks for a password.
@@ -195,6 +195,8 @@ type SurfaceURL struct {
 	// Password says GET /api/instances/{id}/password returns this
 	// surface's password under surfaces.<capability>.<key>.
 	Password bool `json:"password"`
+	// Proxy means AgentHive proxies this surface through its own URL.
+	Proxy bool `json:"proxy"`
 }
 
 // extensionSurfaceURLs lists spec's exposed extension surfaces, sorted by
@@ -230,16 +232,21 @@ func (p *Provisioner) extensionSurfaceURLs(ctx context.Context, spec StoredSpec)
 		}
 		for _, surface := range cap.Spec.Agent.Surfaces {
 			host, _ := getSurfaceHost(settings, surface.Key)
-			if host == "" {
+			if host == "" && !surface.Proxy {
 				continue
+			}
+			url := ""
+			if host != "" {
+				url = "https://" + host
 			}
 			out = append(out, SurfaceURL{
 				Capability: id,
 				Key:        surface.Key,
 				Label:      firstNonEmpty(cap.Spec.DisplayName, id),
-				URL:        "https://" + host,
+				URL:        url,
 				Username:   surface.Username,
 				Password:   passwords[surface.Key],
+				Proxy:      surface.Proxy,
 			})
 		}
 	}
