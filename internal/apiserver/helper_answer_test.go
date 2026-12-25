@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -68,6 +69,11 @@ func TestHelperQuestionErrorsAndTimeLimit(t *testing.T) {
 	}
 	if got := helperQuestionErrorCode(instances.TaskRecord{Status: "Failed", Reason: "timed out"}); got != "time_limit" {
 		t.Fatalf("time limit code = %q", got)
+	}
+	started := time.Now().UTC()
+	completed := started.Add(helperQuestionTimeoutSeconds * time.Second)
+	if got := helperQuestionErrorCode(instances.TaskRecord{Status: "Failed", TimeoutSeconds: helperQuestionTimeoutSeconds, StartedAt: &started, CompletedAt: &completed}); got != "time_limit" {
+		t.Fatalf("deadline-exceeded task code = %q", got)
 	}
 	if got := helperQuestionErrorCode(instances.TaskRecord{Status: "Failed", Reason: "CLI exited"}); got != "task_failed" {
 		t.Fatalf("failed run code = %q", got)

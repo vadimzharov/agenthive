@@ -396,7 +396,7 @@ func helperQueuedAhead(target instances.TaskRecord, records []instances.TaskReco
 
 func helperQuestionErrorCode(record instances.TaskRecord) string {
 	if record.Status == "Failed" {
-		if record.Reason == "timed out" {
+		if record.Reason == "timed out" || record.TimeoutSeconds > 0 && record.StartedAt != nil && record.CompletedAt != nil && record.CompletedAt.Sub(*record.StartedAt) >= time.Duration(record.TimeoutSeconds)*time.Second {
 			return "time_limit"
 		}
 		return "task_failed"
