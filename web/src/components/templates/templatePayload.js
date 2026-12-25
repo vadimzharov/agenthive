@@ -1,5 +1,5 @@
 const PARAMETER_FIELDS = ["taskInstructions", "repos", "tags"];
-const FORBIDDEN_KEYS = /^(serverPassword|password|host|ingressHost|codeServerHost|browserHost|terminalHost|sshCredentialName|envCredentialNames|fileCredentialNames|dockerConfigCredentialNames|registryCredentialNames|restoreConfigFrom)$/i;
+const FORBIDDEN_KEYS = /^(serverPassword|password|host|ingressHost|codeServerHost|browserHost|terminalHost|sshCredentialName|envCredentialNames|fileCredentialNames|dockerConfigCredentialNames|registryCredentialNames|restoreConfigFrom|labels)$/i;
 
 function clean(value, topLevel = false, shared = false) {
   if (Array.isArray(value)) return value.map((child) => clean(child, false, shared));
