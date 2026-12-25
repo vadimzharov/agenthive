@@ -14,7 +14,14 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestExtractProxyTokenPath_Surfaces(t *testing.T) {
@@ -284,4 +291,198 @@ func TestSurfaceProxy_Location(t *testing.T) {
 		}
 		up.Close()
 	}
+}
+
+// --- Reviewer tests (round 3, point 2): handler tests through real routes ---
+
+type surfaceTestServer struct {
+	*Server
+	store *instances.Store
+}
+
+func newSurfaceTestServer(t *testing.T) *surfaceTestServer {
+	t.Helper()
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, ownershipTestNS)
+	agentSettings := instances.NewAgentSettingsStore(k8s, ownershipTestNS)
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, agentSettings, nil, instances.ProvisionerConfig{}, nil)
+
+	// Seed the capability catalog (web-share, etc.)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	cc := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentCapability{}).Build()
+	ctx := context.Background()
+	if err := capabilityseeds.SeedCapabilities(ctx, cc, ownershipTestNS); err != nil {
+		t.Fatal(err)
+	}
+	var all v1alpha1.AgentCapabilityList
+	if err := cc.List(ctx, &all); err != nil {
+		t.Fatal(err)
+	}
+	for i := range all.Items {
+		cap := &all.Items[i]
+		apimeta.SetStatusCondition(&cap.Status.Conditions, capabilityseeds.ValidateCapability(cap, all.Items))
+		if err := cc.Status().Update(ctx, cap); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s := &Server{
+		provisioner:      prov,
+		capabilityClient: cc,
+		agentSettings:    agentSettings,
+		mux:              http.NewServeMux(),
+		authenticator:    &NoneAuthenticator{},
+		authMode:         AuthModeNone,
+		auditLogger:      nil,
+		proxyTokenKey:    []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:      map[string]browserAuthEntry{},
+	}
+	s.routes()
+	return &surfaceTestServer{Server: s, store: store}
+}
+
+func (s *surfaceTestServer) addInstance(t *testing.T, name, id, mode string, capabilities map[string]json.RawMessage) instances.StoredSpec {
+	t.Helper()
+	spec := instances.StoredSpec{
+		Name:         name,
+		ID:           id,
+		Namespace:    "hive-" + id,
+		Mode:         mode,
+		AgentType:    instances.AgentOpenCode,
+		Owner:        "none:",
+		Capabilities: capabilities,
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	return spec
+}
+
+func TestInstanceSurfaceProxy_HandlerRoutes(t *testing.T) {
+	s := newSurfaceTestServer(t)
+
+	// Create an instance with web-share enabled.
+	spec := s.addInstance(t, "test-agent", "bcdfghjklmnp", "persistent", map[string]json.RawMessage{
+		"web-share": json.RawMessage(`{}`),
+	})
+
+	// Create a task-mode instance for task-agent tests.
+	taskSpec := s.addInstance(t, "task-agent", "qrstvwxz2456", "task", map[string]json.RawMessage{
+		"web-share": json.RawMessage(`{}`),
+	})
+
+	// Create an instance with web-share disabled (null capability value).
+	nullSpec := s.addInstance(t, "null-agent", "0123456789ab", "persistent", map[string]json.RawMessage{
+		"web-share": json.RawMessage(`null`),
+	})
+
+	barePath := "/api/instances/" + spec.ID + "/surfaces/web-share/share/"
+
+	t.Run("bare path redirects to tokenized form", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", barePath, nil)
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusFound {
+			t.Errorf("bare path: status = %d, want 302", rec.Code)
+		}
+		loc := rec.Header().Get("Location")
+		if loc == "" {
+			t.Error("bare path: missing Location header")
+			return
+		}
+		// Should redirect to tokenized form.
+		if !strings.Contains(loc, "/t/") {
+			t.Errorf("bare path Location doesn't contain token: %q", loc)
+		}
+	})
+
+	t.Run("tokenized path reaches upstream", func(t *testing.T) {
+		// First get a token by following the bare path redirect.
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", barePath, nil)
+		s.mux.ServeHTTP(rec, req)
+		loc := rec.Header().Get("Location")
+		if loc == "" {
+			t.Fatal("no redirect Location")
+		}
+		// The tokenized path should return 502 (no upstream) but NOT 404.
+		tokenPath := strings.TrimSuffix(loc, "/") + "/test-file.txt"
+		rec2 := httptest.NewRecorder()
+		req2 := httptest.NewRequest("GET", tokenPath, nil)
+		s.mux.ServeHTTP(rec2, req2)
+		// 502 is expected (no real upstream), 404 would mean ownership/capability check failed.
+		if rec2.Code == http.StatusNotFound {
+			t.Errorf("tokenized path: status = 404, want 502 (no upstream) or 500")
+		}
+	})
+
+	t.Run("null capability returns 404 on bare path", func(t *testing.T) {
+		path := "/api/instances/" + nullSpec.ID + "/surfaces/web-share/share/"
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", path, nil)
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("null capability bare path: status = %d, want 404", rec.Code)
+		}
+	})
+
+	t.Run("null capability returns 404 on tokenized path", func(t *testing.T) {
+		// Mint a token for the null agent.
+		token := mintTokenForSurface(s.proxyTokenKey, string(s.authMode), nullSpec.ID, "none:", "", false, "surfaces:web-share:share")
+		path := "/api/instances/" + nullSpec.ID + "/surfaces/web-share/share/t/" + token + "/"
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", path, nil)
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("null capability tokenized path: status = %d, want 404", rec.Code)
+		}
+	})
+
+	t.Run("unknown key returns 404", func(t *testing.T) {
+		path := "/api/instances/" + spec.ID + "/surfaces/web-share/nonexistent/"
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", path, nil)
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("unknown key: status = %d, want 404", rec.Code)
+		}
+	})
+
+	t.Run("no proxy:true returns 404", func(t *testing.T) {
+		// Use a capability that doesn't have proxy surfaces (e.g., terminal).
+		path := "/api/instances/" + spec.ID + "/surfaces/terminal/ttyserv/"
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", path, nil)
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("no proxy:true: status = %d, want 404", rec.Code)
+		}
+	})
+
+	t.Run("task agent returns 404", func(t *testing.T) {
+		path := "/api/instances/" + taskSpec.ID + "/surfaces/web-share/share/"
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", path, nil)
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("task agent: status = %d, want 404", rec.Code)
+		}
+	})
+
+	t.Run("foreign user returns 404", func(t *testing.T) {
+		s.authMode = AuthModeLocal
+		s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Via: "local"}}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", barePath, nil)
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("foreign user: status = %d, want 404", rec.Code)
+		}
+		// Reset auth.
+		s.authMode = AuthModeNone
+		s.authenticator = &NoneAuthenticator{}
+	})
 }

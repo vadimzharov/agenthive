@@ -13,13 +13,17 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -32,17 +36,42 @@ func newOwnershipTestServer(t *testing.T) *ownershipTestServer {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 	store := instances.NewStore(k8s, dyn, ownershipTestNS)
-	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+	agentSettings := instances.NewAgentSettingsStore(k8s, ownershipTestNS)
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, agentSettings, nil, instances.ProvisionerConfig{}, nil)
+
+	// Seed the capability catalog so the surface proxy route can resolve
+	// AgentCapability CRs (issue #736, round 3 point 2).
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	cc := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentCapability{}).Build()
+	ctx := context.Background()
+	if err := capabilityseeds.SeedCapabilities(ctx, cc, ownershipTestNS); err != nil {
+		t.Fatal(err)
+	}
+	var all v1alpha1.AgentCapabilityList
+	if err := cc.List(ctx, &all); err != nil {
+		t.Fatal(err)
+	}
+	for i := range all.Items {
+		cap := &all.Items[i]
+		apimeta.SetStatusCondition(&cap.Status.Conditions, capabilityseeds.ValidateCapability(cap, all.Items))
+		if err := cc.Status().Update(ctx, cap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prov.SetCapabilityClient(cc, ownershipTestNS)
+
 	s := &Server{
-		provisioner:   prov,
-		creds:         credentials.NewManager(k8s, ownershipTestNS),
-		agentSettings: instances.NewAgentSettingsStore(k8s, ownershipTestNS),
-		mux:           http.NewServeMux(),
-		authenticator: &NoneAuthenticator{},
-		authMode:      AuthModeNone,
-		auditLogger:   nil,
-		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
-		browserAuth:   map[string]browserAuthEntry{},
+		provisioner:      prov,
+		capabilityClient: cc,
+		creds:            credentials.NewManager(k8s, ownershipTestNS),
+		agentSettings:    agentSettings,
+		mux:              http.NewServeMux(),
+		authenticator:    &NoneAuthenticator{},
+		authMode:         AuthModeNone,
+		auditLogger:      nil,
+		proxyTokenKey:    []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:      map[string]browserAuthEntry{},
 	}
 	s.routes()
 	return &ownershipTestServer{
@@ -72,6 +101,9 @@ func addInstanceToStore(t *testing.T, store *instances.Store, name, id, owner st
 		Mode:      "persistent",
 		AgentType: instances.AgentOpenCode,
 		Owner:     owner,
+		Capabilities: map[string]json.RawMessage{
+			"web-share": json.RawMessage(`{}`),
+		},
 	}
 	if err := store.Reserve(context.Background(), spec, "req1"); err != nil {
 		t.Fatalf("reserve %q: %v", name, err)
@@ -119,6 +151,8 @@ func TestOwnerRoutesHideForeignInstances(t *testing.T) {
 		t.Run(ri.method+" "+ri.path, func(t *testing.T) {
 			pathA := strings.ReplaceAll(ri.path, "{id}", specA.ID)
 			pathA = strings.ReplaceAll(pathA, "{taskId}", ownerTestTaskID)
+			pathA = strings.ReplaceAll(pathA, "{capability}", "web-share")
+			pathA = strings.ReplaceAll(pathA, "{key}", "share")
 
 			// User B requests A's instance -> 404.
 			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Via: "local"}}
@@ -171,11 +205,6 @@ func TestOwnerRoutesHideForeignInstances(t *testing.T) {
 				if !strings.Contains(recA.Body.String(), "persistent instances") {
 					t.Errorf("persistent instance response = %q, want a clear task-mode-only message", recA.Body.String())
 				}
-				return
-			}
-			if ri.path == "/api/instances/{id}/surfaces/{capability}/{key}/" {
-				// Extension surface proxy needs capabilityClient (absent in the test fixture)
-				// to resolve the capability CR. Without it, every request returns 404.
 				return
 			}
 			if recA.Code == http.StatusNotFound {
