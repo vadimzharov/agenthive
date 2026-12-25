@@ -140,31 +140,47 @@ func findHelperMain(n *html.Node) *html.Node {
 
 func helperHTMLText(n *html.Node) string {
 	var b strings.Builder
-	var walk func(*html.Node)
-	walk = func(node *html.Node) {
+	var walk func(*html.Node, bool)
+	walk = func(node *html.Node, inPre bool) {
 		if node.Type == html.ElementNode && (node.Data == "script" || node.Data == "style" || node.Data == "nav") {
 			return
 		}
 		if node.Type == html.TextNode {
-			text := strings.TrimSpace(node.Data)
+			text := node.Data
+			if !inPre {
+				text = strings.TrimSpace(text)
+			}
 			if text != "" {
-				if b.Len() > 0 && b.String()[b.Len()-1] != '\n' {
+				if !inPre && b.Len() > 0 && b.String()[b.Len()-1] != '\n' && b.String()[b.Len()-1] != '\t' {
 					b.WriteByte(' ')
 				}
 				b.WriteString(text)
 			}
 		}
-		if node.Type == html.ElementNode && (node.Data == "p" || node.Data == "li" || node.Data == "tr" || node.Data == "pre" || node.Data == "h1" || node.Data == "h2" || node.Data == "h3" || node.Data == "h4" || node.Data == "h5" || node.Data == "h6") && b.Len() > 0 {
+		if node.Type == html.ElementNode && (node.Data == "p" || node.Data == "li" || node.Data == "tr" || node.Data == "pre" || strings.HasPrefix(node.Data, "h") && len(node.Data) == 2) && b.Len() > 0 {
 			last := b.String()[b.Len()-1]
 			if last != '\n' {
 				b.WriteByte('\n')
 			}
 		}
+		if node.Type == html.ElementNode && (node.Data == "td" || node.Data == "th") && b.Len() > 0 {
+			last := b.String()[b.Len()-1]
+			if last != '\n' {
+				b.WriteByte('\t')
+			}
+		}
+		if node.Type == html.ElementNode && node.Data == "br" {
+			b.WriteByte('\n')
+		}
+		childInPre := inPre || node.Type == html.ElementNode && node.Data == "pre"
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
-			walk(child)
+			walk(child, childInPre)
+		}
+		if node.Type == html.ElementNode && (node.Data == "p" || node.Data == "li" || node.Data == "tr" || node.Data == "pre") && b.Len() > 0 && b.String()[b.Len()-1] != '\n' {
+			b.WriteByte('\n')
 		}
 	}
-	walk(n)
+	walk(n, false)
 	return b.String()
 }
 

@@ -13,7 +13,7 @@ func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
 	if err := os.MkdirAll(pageDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	page := `<html><head><title>Agents</title></head><body><nav>Navigation</nav><main><h1>Agents</h1><h2 id="tasks">Tasks</h2><p>Built-in text.</p><ul><li>First task</li><li>Second task</li></ul><h2 id="other">Other section</h2><p>Other text.</p></main></body></html>`
+	page := `<html><head><title>Agents</title></head><body><nav>Navigation</nav><main><h1>Agents</h1><h2 id="tasks">Tasks</h2><p>Built-in text.</p><ul><li>First task</li><li>Second task</li></ul><table><tbody><tr><th>Name</th><th>Value</th></tr><tr><td>Guide</td><td>Tasks</td></tr></tbody></table><pre><code>first line<br/>  indented line</code></pre><h2 id="other">Other section</h2><p>Other text.</p></main></body></html>`
 	if err := os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(page), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -24,6 +24,9 @@ func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
 	}
 	if !strings.Contains(section, "Tasks\nBuilt-in text.\nFirst task\nSecond task") || strings.Contains(section, "Other section") || strings.Contains(section, "Navigation") {
 		t.Fatalf("anchor section = %q", section)
+	}
+	if !strings.Contains(section, "Name\tValue") || !strings.Contains(section, "Guide\tTasks") || !strings.Contains(section, "first line\n  indented line") {
+		t.Fatalf("anchor section lost table or code formatting: %q", section)
 	}
 	if len(pages) != 1 || pages[0].Title != "Agents" || pages[0].Path != "/docs/use/agents/" {
 		t.Fatalf("other docs = %#v", pages)
