@@ -138,7 +138,16 @@ func (p *Provisioner) RestoreNewAgent(ctx context.Context, b *AgentBackup, plan 
 		if image := matchFollowedToolboxImage(b.Spec, images); image != nil {
 			req.FollowedToolboxImageID = image.ID
 			req.FollowedToolboxImageName = image.Name
-			req.ToolsImageRepository, req.ToolsImageTag = image.Repository, image.Tag
+			candidate := StoredSpec{
+				AgentType:            AgentType(req.AgentType),
+				ToolboxDisabled:      !capabilityMapEnables(req.Capabilities, "toolbox"),
+				ToolsImageRepository: image.Repository,
+				ToolsImageTag:        image.Tag,
+				Capabilities:         req.Capabilities,
+			}
+			if err := p.validateToolRequirements(ctx, &candidate, p.loadExtensionEntries(ctx)); err == nil {
+				req.ToolsImageRepository, req.ToolsImageTag = image.Repository, image.Tag
+			}
 		}
 	}
 	token, fill := p.fills.add()
