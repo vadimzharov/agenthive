@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/role"
@@ -197,6 +199,40 @@ func TestCreatePreservesPreResolvedFollowedToolboxImage(t *testing.T) {
 	}
 	if created.Spec.FollowedToolboxImageID != "stable-id" || created.Spec.FollowedToolboxImageName != "Renamed" {
 		t.Fatalf("followed toolbox = %q / %q", created.Spec.FollowedToolboxImageID, created.Spec.FollowedToolboxImageName)
+	}
+}
+
+func TestMetadataOnlyEditDoesNotApplyWaitingToolboxImage(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v1", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := p.Create(ctx, CreateRequest{Name: "metadata-only", AgentType: "opencode", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := p.store.GetByID(ctx, created.Spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored.Provisioning = false
+	stored.ReconcileError = "test instance ready"
+	if err := p.store.SaveSpec(ctx, *stored, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.UpdateStatus(ctx, created.Spec.ID, func(status *v1alpha1.AgentInstanceStatus) { status.Provisioning = false }); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := p.Update(ctx, created.Spec.ID, UpdateRequest{Tags: []string{"team:docs"}, Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Developer"}`)}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Spec.ToolsImageTag != "v1" || updated.Spec.RequestID != "" {
+		t.Fatalf("metadata-only edit applied waiting image or rendered: tag=%q request=%q", updated.Spec.ToolsImageTag, updated.Spec.RequestID)
 	}
 }
 
