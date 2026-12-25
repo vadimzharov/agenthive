@@ -1,5 +1,5 @@
 import React from "react";
-import { RotateCw } from "lucide-react";
+import { RotateCw, Info } from "lucide-react";
 import { agentReadyState } from "../lib/agentReady.js";
 
 // Embeds an extension surface (web-share, etc.) proxied through AgentHive
@@ -14,6 +14,7 @@ export function ExtensionSurfacePage({ instance, surface }) {
   const id = instance.spec.id;
   const readiness = agentReadyState(instance);
   const isRunning = readiness.ready;
+  const needsUpdate = instance.updateAvailable != null;
   const [iframeKey, setIframeKey] = React.useState(0);
 
   // The proxy URL is always available for proxy surfaces, regardless of
@@ -26,13 +27,26 @@ export function ExtensionSurfacePage({ instance, surface }) {
         <p className="text-sm text-muted-foreground">
           {readiness.message}
         </p>
+        {needsUpdate && (
+          <p className="text-sm text-muted-foreground mt-2">
+            This surface needs an <strong>Update</strong> to work.
+          </p>
+        )}
       </div>
     );
   }
 
   return (
     <div className="relative w-full h-full">
-      <div className="absolute top-2 right-2 z-10 flex gap-1">
+      <div className="absolute top-2 right-2 z-10 flex gap-1 items-center">
+        {!surface.url ? (
+          <span
+            className="flex items-center gap-1 rounded-md bg-background/80 px-2 py-1 text-xs font-medium text-muted-foreground shadow-sm ring-1 ring-input"
+            title="Absolute links and browser storage need the external URL (Connections menu)."
+          >
+            <Info className="h-3 w-3" />
+          </span>
+        ) : null}
         <button
           type="button"
           onClick={() => setIframeKey((k) => k + 1)}
