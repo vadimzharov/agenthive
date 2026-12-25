@@ -182,6 +182,48 @@ func TestSeedOpencodeConfig(t *testing.T) {
 	}
 }
 
+// OpenCode 2.x starts on its public free model when "model" is missing, so the
+// seed names a configured provider's model.
+func TestSeedOpencodeConfigStartsOnConfiguredProvider(t *testing.T) {
+	const custom = `"zeta":{"models":{"z":{}}},"mine":{"models":{"b":{},"a":{}}}`
+	tests := []struct {
+		name, json, baseURL string
+		models              []string
+		setDefault          bool
+		want                interface{}
+	}{
+		{name: "custom provider", json: `{"provider":{` + custom + `}}`, want: "mine/a"},
+		{name: "2.x providers key", json: `{"providers":{` + custom + `}}`, want: "mine/a"},
+		{name: "user model wins", json: `{"model":"zeta/z","provider":{` + custom + `}}`, want: "zeta/z"},
+		{name: "disabled provider skipped", json: `{"disabled_providers":["mine"],"provider":{` + custom + `}}`, want: "zeta/z"},
+		{name: "enabled list respected", json: `{"enabled_providers":["zeta"],"provider":{` + custom + `}}`, want: "zeta/z"},
+		{name: "provider without models", json: `{"provider":{"anthropic":{"options":{}}}}`},
+		{name: "no provider", json: `{"theme":"dark"}`},
+		{name: "gateway without default", baseURL: "https://gw", models: []string{"org/fast", "slow"}, want: "llm/org/fast"},
+		{name: "own provider before gateway", json: `{"provider":{` + custom + `}}`, baseURL: "https://gw", models: []string{"fast"}, want: "mine/a"},
+		{name: "gateway as default", json: `{"provider":{` + custom + `}}`, baseURL: "https://gw", models: []string{"fast"}, setDefault: true, want: "llm/fast"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := StoredSpec{OpencodeConfigJSON: tc.json, LLMBaseURL: tc.baseURL, LLMModels: tc.models, LLMSetDefault: tc.setDefault}
+			out, err := seedOpencodeConfig(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := decodeOpencodeConfig(t, out)["model"]; got != tc.want {
+				t.Fatalf("model = %v, want %v", got, tc.want)
+			}
+			if tc.json == "" {
+				return
+			}
+			spec.OpencodeConfigJSON = out
+			if err := validateOpencodeSeedUpdate(spec, UpdateRequest{OpencodeConfigJSON: &tc.json}); err != nil {
+				t.Errorf("resending the create-time JSON was rejected: %v", err)
+			}
+		})
+	}
+}
+
 func TestBuildOpencodeConfigJSONAdminModelWins(t *testing.T) {
 	// Saving the effective file back from the editor with a changed
 	// "model" must keep that model, not reset it to the gateway default.
