@@ -4099,7 +4099,7 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 	}
 	currentHarnessHashes := renderHashes(spec, inputs)
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
-	if reason := followedToolboxImageUpdateReason(spec, inputs.toolboxImages); reason != "" {
+	if reason := followedToolboxImageUpdateReason(spec, inputs.toolboxImages, inputs.capabilityEntries); reason != "" {
 		reasons = append(reasons, reason)
 	}
 	// Buildkit cert expiry check (stored in status, no Secret reads).
@@ -4118,13 +4118,32 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 	}
 }
 
-func followedToolboxImageUpdateReason(spec StoredSpec, images []HarnessToolImage) string {
+func followedToolboxImageUpdateReason(spec StoredSpec, images []HarnessToolImage, capabilities []CapabilityInfo) string {
 	if spec.FollowedToolboxImageID == "" || spec.ToolboxDisabled || !capabilityMapEnables(spec.Capabilities, "toolbox") {
 		return ""
 	}
 	for _, image := range images {
 		if image.ID == spec.FollowedToolboxImageID && (image.Repository != spec.ToolsImageRepository || image.Tag != spec.ToolsImageTag) {
-			return fmt.Sprintf("toolbox image changed: %s to %s", spec.ToolsImageTag, image.Tag)
+			reason := fmt.Sprintf("toolbox image changed: %s to %s", spec.ToolsImageTag, image.Tag)
+			if len(image.Tools) == 0 {
+				return reason
+			}
+			provided := make(map[string]bool, len(image.Tools))
+			for _, tool := range image.Tools {
+				provided[tool] = true
+			}
+			for _, id := range slices.Sorted(maps.Keys(spec.Capabilities)) {
+				info := findCapabilityInfo(id, capabilities)
+				if info == nil || info.Requires == nil || !capabilityMapEnables(spec.Capabilities, id) {
+					continue
+				}
+				for _, tool := range info.Requires.Tools {
+					if !provided[tool] {
+						return fmt.Sprintf("%s (missing %s required by %s)", reason, tool, id)
+					}
+				}
+			}
+			return reason
 		}
 	}
 	return ""

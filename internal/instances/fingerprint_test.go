@@ -394,18 +394,19 @@ func TestToolboxPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
 }
 
 func TestFollowedToolboxCatalogImageUpdateReason(t *testing.T) {
-	spec := StoredSpec{FollowedToolboxImageID: "catalog-id", ToolsImageRepository: "tools", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)}}
-	images := []HarnessToolImage{{ID: "catalog-id", Name: "Developer", Repository: "tools", Tag: "v2"}}
-	if got := followedToolboxImageUpdateReason(spec, images); got != "toolbox image changed: v1 to v2" {
+	spec := StoredSpec{FollowedToolboxImageID: "catalog-id", ToolsImageRepository: "tools", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)}}
+	images := []HarnessToolImage{{ID: "catalog-id", Name: "Developer", Repository: "tools", Tag: "v2", Tools: []string{"git"}}}
+	requires := []CapabilityInfo{{ID: "buildkit", Requires: &CapabilityRequires{Tools: []string{"buildctl"}}}}
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "toolbox image changed: v1 to v2 (missing buildctl required by buildkit)" {
 		t.Fatalf("reason = %q", got)
 	}
 	spec.ToolboxDisabled = true
-	if got := followedToolboxImageUpdateReason(spec, images); got != "" {
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "" {
 		t.Fatalf("toolbox-off reason = %q", got)
 	}
 	spec.ToolboxDisabled = false
 	spec.FollowedToolboxImageID = ""
-	if got := followedToolboxImageUpdateReason(spec, images); got != "" {
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "" {
 		t.Fatalf("pinned reason = %q", got)
 	}
 }

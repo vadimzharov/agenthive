@@ -479,6 +479,7 @@ type renderInputs struct {
 	credentialStamps         map[string]string
 	toolboxPullCredentials   map[string]string
 	toolboxImages            []HarnessToolImage
+	capabilityEntries        []CapabilityInfo
 	agentPullCredential      string
 	extensionPullCredentials map[string][]string
 	// npmRegistry is the fleet-wide npm registry for agent CLI installs (#640).
@@ -498,6 +499,7 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 		return renderInputs{}, fmt.Errorf("agent settings are unavailable")
 	}
 	var inputs renderInputs
+	inputs.capabilityEntries = p.loadExtensionEntries(ctx)
 	var err error
 	if inputs.harness, err = p.agentSettings.GetHarnessCapabilityImages(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving harness capability images: %w", err)
