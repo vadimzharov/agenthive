@@ -686,9 +686,10 @@ type CreateRequest struct {
 	// for this instance specifically -- the init-container-copied toolbox
 	// (see agents/agent-tools/Dockerfile), not the main agent image above.
 	// Empty means "use the fleet-wide default".
-	ToolsImageRepository   string `json:"toolsImageRepository"`
-	ToolsImageTag          string `json:"toolsImageTag"`
-	FollowedToolboxImageID string `json:"-"`
+	ToolsImageRepository     string `json:"toolsImageRepository"`
+	ToolsImageTag            string `json:"toolsImageTag"`
+	FollowedToolboxImageID   string `json:"-"`
+	FollowedToolboxImageName string `json:"-"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`

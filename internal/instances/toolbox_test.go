@@ -180,6 +180,26 @@ func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
 	}
 }
 
+func TestCreatePreservesPreResolvedFollowedToolboxImage(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Renamed", Repository: "repo/tools", Tag: "v2", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := p.Create(ctx, CreateRequest{
+		Name: "restored-follow", AgentType: "opencode",
+		Capabilities:         map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)},
+		ToolsImageRepository: "repo/tools", ToolsImageTag: "v2",
+		FollowedToolboxImageID: "stable-id", FollowedToolboxImageName: "Renamed",
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Spec.FollowedToolboxImageID != "stable-id" || created.Spec.FollowedToolboxImageName != "Renamed" {
+		t.Fatalf("followed toolbox = %q / %q", created.Spec.FollowedToolboxImageID, created.Spec.FollowedToolboxImageName)
+	}
+}
+
 func TestToolRequirementsRunOnCreateCheckAndUpdate(t *testing.T) {
 	ctx := role.With(context.Background(), "admin")
 	p := newTestProvisionerWithVersion(t, "v1.31.0")

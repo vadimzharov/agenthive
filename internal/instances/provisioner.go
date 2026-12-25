@@ -450,9 +450,13 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
 	var err error
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, req.FollowedToolboxImageID, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	var selectedToolboxImageID string
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, selectedToolboxImageID, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return nil, err
+	}
+	if selectedToolboxImageID != "" {
+		req.FollowedToolboxImageID = selectedToolboxImageID
 	}
 	if _, toolboxEnabled := req.Capabilities["toolbox"]; toolboxEnabled && req.FollowedToolboxImageID == "" && req.ToolsImageRepository == "" && req.ToolsImageTag == "" {
 		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
@@ -462,7 +466,20 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		for _, image := range images {
 			if image.IsDefault {
 				req.FollowedToolboxImageID = image.ID
+				req.FollowedToolboxImageName = image.Name
 				req.ToolsImageRepository, req.ToolsImageTag = image.Repository, image.Tag
+				break
+			}
+		}
+	}
+	if req.FollowedToolboxImageID != "" && req.FollowedToolboxImageName == "" {
+		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		if catalogErr != nil {
+			return nil, fmt.Errorf("reading toolbox catalog: %w", catalogErr)
+		}
+		for _, image := range images {
+			if image.ID == req.FollowedToolboxImageID {
+				req.FollowedToolboxImageName = image.Name
 				break
 			}
 		}
@@ -752,6 +769,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
 		FollowedToolboxImageID:      req.FollowedToolboxImageID,
+		FollowedToolboxImageName:    req.FollowedToolboxImageName,
 		ToolsDeliveryMode:           toolsDeliveryMode,
 		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, nil),
 		StorageConfigSize:           storageSizes.StorageConfigSize,
