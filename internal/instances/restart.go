@@ -60,7 +60,8 @@ type RestartState struct {
 	RestartPending bool `json:"restartPending"`
 	// PendingReasons says what changed, e.g. "Env credentials changed",
 	// "Agent pod configuration changed". Names only, never values.
-	PendingReasons []string `json:"pendingReasons,omitempty"`
+	PendingReasons    []string `json:"pendingReasons,omitempty"`
+	currentAgentImage string
 	// Restarting: a rollout of one of this instance's workloads is in
 	// progress (typically one Restart started).
 	Restarting bool `json:"restarting"`
@@ -110,10 +111,11 @@ func (p *Provisioner) computeRestartStateWithPVCsUsing(ctx context.Context, spec
 	if spec.Mode == "task" {
 		return state
 	}
-	workloads, err := p.workloadRestartStatesUsing(ctx, spec, k8s)
+	workloads, currentAgentImage, err := p.workloadRestartStatesUsing(ctx, spec, k8s)
 	if err != nil {
 		return state
 	}
+	state.currentAgentImage = currentAgentImage
 	seen := map[string]bool{}
 	for _, w := range workloads {
 		if w.restarting {
@@ -158,10 +160,11 @@ func (p *Provisioner) computeRestartStateWithPVCsUsing(ctx context.Context, spec
 // instance, so listing it is the full set without a per-capability list
 // to keep in sync.
 func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec) ([]workloadRestartState, error) {
-	return p.workloadRestartStatesUsing(ctx, spec, p.k8s)
+	workloads, _, err := p.workloadRestartStatesUsing(ctx, spec, p.k8s)
+	return workloads, err
 }
 
-func (p *Provisioner) workloadRestartStatesUsing(ctx context.Context, spec StoredSpec, k8s kubernetes.Interface) ([]workloadRestartState, error) {
+func (p *Provisioner) workloadRestartStatesUsing(ctx context.Context, spec StoredSpec, k8s kubernetes.Interface) ([]workloadRestartState, string, error) {
 	ns := spec.Namespace
 	changed := map[objectRef]time.Time{}
 	var out []workloadRestartState
@@ -169,18 +172,19 @@ func (p *Provisioner) workloadRestartStatesUsing(ctx context.Context, spec Store
 	// Process the instance namespace.
 	stsList, err := k8s.AppsV1().StatefulSets(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("listing StatefulSets: %w", err)
+		return nil, "", fmt.Errorf("listing StatefulSets: %w", err)
 	}
 	deployList, err := k8s.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("listing Deployments: %w", err)
+		return nil, "", fmt.Errorf("listing Deployments: %w", err)
 	}
 	pods, err := k8s.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("listing pods: %w", err)
+		return nil, "", fmt.Errorf("listing pods: %w", err)
 	}
 	lastChanged := lastChangedForNS(ctx, k8s, ns, changed)
 	out = appendWorkloads(out, stsList.Items, deployList.Items, pods.Items, spec, lastChanged)
+	currentAgentImage := currentAgentContainerImage(spec, stsList.Items, pods.Items)
 
 	// Also process the build namespace when buildkit is enabled, so
 	// buildkitd's consumed Secrets (e.g. docker-config) are tracked.
@@ -188,21 +192,51 @@ func (p *Provisioner) workloadRestartStatesUsing(ctx context.Context, spec Store
 		buildNS := spec.buildNamespace()
 		buildSTS, err := k8s.AppsV1().StatefulSets(buildNS).List(ctx, metav1.ListOptions{})
 		if err != nil {
-			return nil, fmt.Errorf("listing StatefulSets in build namespace: %w", err)
+			return nil, "", fmt.Errorf("listing StatefulSets in build namespace: %w", err)
 		}
 		buildDeploys, err := k8s.AppsV1().Deployments(buildNS).List(ctx, metav1.ListOptions{})
 		if err != nil {
-			return nil, fmt.Errorf("listing Deployments in build namespace: %w", err)
+			return nil, "", fmt.Errorf("listing Deployments in build namespace: %w", err)
 		}
 		buildPods, err := k8s.CoreV1().Pods(buildNS).List(ctx, metav1.ListOptions{})
 		if err != nil {
-			return nil, fmt.Errorf("listing pods in build namespace: %w", err)
+			return nil, "", fmt.Errorf("listing pods in build namespace: %w", err)
 		}
 		buildLastChanged := lastChangedForNS(ctx, k8s, buildNS, changed)
 		out = appendWorkloads(out, buildSTS.Items, buildDeploys.Items, buildPods.Items, spec, buildLastChanged)
 	}
 
-	return out, nil
+	return out, currentAgentImage, nil
+}
+
+func currentAgentContainerImage(spec StoredSpec, statefulSets []appsv1.StatefulSet, pods []corev1.Pod) string {
+	workload := spec.workloadName()
+	var templateImage string
+	for i := range statefulSets {
+		sts := &statefulSets[i]
+		if sts.Name != workload {
+			continue
+		}
+		for _, container := range sts.Spec.Template.Spec.Containers {
+			if container.Name == "agent" {
+				templateImage = container.Image
+				break
+			}
+		}
+	}
+	podName := workload + "-0"
+	for i := range pods {
+		pod := &pods[i]
+		if pod.Name != podName || pod.DeletionTimestamp != nil {
+			continue
+		}
+		for _, container := range pod.Spec.Containers {
+			if container.Name == "agent" && container.Image != "" {
+				return container.Image
+			}
+		}
+	}
+	return templateImage
 }
 
 // lastChangedForNS returns a closure that looks up the last modification

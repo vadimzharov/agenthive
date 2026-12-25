@@ -159,12 +159,21 @@ func TestCRConversionRoundTrip(t *testing.T) {
 		f := v.Type().Field(i).Name
 		switch f {
 		case "TaskOutput", "RepoURL", "RepoRef", "ReconcileError", "Deleting", "Backup", "BackupFill", "Restored", "RequestID", "ObservedRequest", "ReplacedStuckPods", "OpencodeTerminalEnabled", "OpencodeTerminalHost",
-			"WorkloadPhase", "WorkloadMessage", "Steps", "StepsRequest", "Conditions", "HostConflicts", "UpdatedBy", "RenderedWithCR", "BuildkitCertExpiresCR", "BuildkitIsolationCR", "ObservedTaskRun", "CapabilitiesStatus", "Stopped", "TaskEndedBy":
+			"WorkloadPhase", "WorkloadMessage", "LastRunAgentImageCR", "Steps", "StepsRequest", "Conditions", "HostConflicts", "UpdatedBy", "RenderedWithCR", "BuildkitCertExpiresCR", "BuildkitIsolationCR", "ObservedTaskRun", "CapabilitiesStatus", "Stopped", "TaskEndedBy":
 			continue
 		}
 		if v.Field(i).IsZero() {
 			t.Errorf("fullSpec leaves %s unset -- set it and map it in specToCR/crToSpec", f)
 		}
+	}
+}
+
+func TestCRToSpecIncludesLastRunAgentImageStatus(t *testing.T) {
+	cr := specToCR(fullSpec(), storeTestNS)
+	cr.Status.LastRunAgentImage = "ghcr.io/anomalyco/opencode:1.19.6"
+	got := crToSpec(cr)
+	if got.LastRunAgentImageCR != cr.Status.LastRunAgentImage {
+		t.Fatalf("last-run image = %q, want %q", got.LastRunAgentImageCR, cr.Status.LastRunAgentImage)
 	}
 }
 

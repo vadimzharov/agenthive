@@ -18,7 +18,7 @@
 FROM alpine:3.24 AS minimal-static
 RUN apk add --no-cache curl
 RUN mkdir -p /opt/agent-tools/bin
-# xdg-open stub -- vendor opencode image has no xdg-open and opencode web
+# xdg-open stub -- vendor opencode image has no xdg-open and opencode serve
 # otherwise spams the log with ENOENT.
 RUN printf '#!/bin/sh\nexit 0\n' > /opt/agent-tools/bin/xdg-open \
     && chmod +x /opt/agent-tools/bin/xdg-open

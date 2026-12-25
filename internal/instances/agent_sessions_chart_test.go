@@ -35,8 +35,13 @@ func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
 			}
 			// Each tab runs the definition's terminal command (#639).
 			commands := renderedEntrypointFiles(t, AgentType(agent), "persistent")["agent-commands.sh"]
-			want := map[string]string{"claude": `exec "claude" "--add-dir" "$AGENTHIVE_UPLOADS_DIR"`, "codex": `exec "codex"`, "opencode": `exec "opencode" "attach" "http://127.0.0.1:4096"`}[agent]
-			foundAgentEnv := strings.Contains(commands, "agent_terminal() {") && strings.Contains(commands, want)
+			foundAgentEnv := strings.Contains(commands, "agent_terminal() {")
+			if agent == "opencode" {
+				foundAgentEnv = foundAgentEnv && strings.Contains(commands, "opencode --version") && strings.Contains(commands, "opencode attach http://127.0.0.1:4096") && strings.Contains(commands, "opencode --server http://127.0.0.1:4096")
+			} else {
+				want := map[string]string{"claude": `exec "claude" "--add-dir" "$AGENTHIVE_UPLOADS_DIR"`, "codex": `exec "codex"`}[agent]
+				foundAgentEnv = foundAgentEnv && strings.Contains(commands, want)
+			}
 			if !foundAgentEnv || !foundLauncherMount {
 				t.Fatalf("session command/mount missing: command=%v mount=%v\n%s", foundAgentEnv, foundLauncherMount, commands)
 			}

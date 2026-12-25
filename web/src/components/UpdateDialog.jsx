@@ -6,12 +6,13 @@ import { AlertTriangle } from "lucide-react";
 import { api } from "../lib/api";
 import { describeUpdate } from "../lib/utils";
 import { lineDiff } from "../lib/lineDiff";
+import { OpencodeUpgradeWarning } from "./OpencodeUpgradeWarning.jsx";
 
 // Shared single-agent update confirmation dialog used by both AgentPage
 // and AgentsPage (InstanceTable). Contains the full warning text about
 // pod restart behavior and buildkitd/registry immediate restart.
 // Also shows skill diffs when the instance has outdated custom skills.
-export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
+export function UpdateDialog({ open, onOpenChange, instance, onUpdated, onBackUp }) {
   const [pending, setPending] = useState(false);
   const [restart, setRestart] = useState(false);
   const [error, setError] = useState("");
@@ -56,6 +57,7 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
       <DialogContent>
         <DialogHeader title={`Update "${instance.spec.name}"?`} />
         <DialogBody>
+          <OpencodeUpgradeWarning change={instance.agentImageChange} onBackUp={onBackUp} />
           {ua && (
             <>
               <p className="text-sm mb-2">
