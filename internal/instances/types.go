@@ -118,6 +118,8 @@ type StoredSpec struct {
 	// typo'd StorageClassName would.
 	RuntimeClassName       string `json:"runtimeClassName,omitempty"`
 	ReadOnlyRootFilesystem bool   `json:"readOnlyRootFilesystem,omitempty"`
+	// Labels are custom labels for agent pods (issue #1099).
+	Labels map[string]string `json:"labels,omitempty"`
 
 	// NodeSelector and Tolerations control pod scheduling (issue #793).
 	// Only rendered when the admin setting allowNodeScheduling is true.
@@ -668,6 +670,8 @@ type CreateRequest struct {
 	// doesn't touch anything immutable.
 	RuntimeClassName       string `json:"runtimeClassName,omitempty"`
 	ReadOnlyRootFilesystem bool   `json:"readOnlyRootFilesystem,omitempty"`
+	// Labels are custom labels for agent pods (issue #1099).
+	Labels map[string]string `json:"labels,omitempty"`
 
 	// NodeSelector and Tolerations control pod scheduling (issue #793).
 	// Rejected by the API when allowNodeScheduling is false.
@@ -860,6 +864,8 @@ type UpdateRequest struct {
 	// StoredSpec.RuntimeClassName's doc comment.
 	RuntimeClassName       string `json:"runtimeClassName"`
 	ReadOnlyRootFilesystem *bool  `json:"readOnlyRootFilesystem,omitempty"`
+	// nil keeps existing labels; non-nil replaces them, including an empty map.
+	Labels *map[string]string `json:"labels,omitempty"`
 
 	// NodeSelector: nil means "leave as-is"; non-nil replaces (nil map
 	// keeps, empty map clears). Tolerations: nil means "leave as-is";

@@ -90,3 +90,36 @@ func TestNodeSchedulingCreateUpdateLifecycle(t *testing.T) {
 		t.Fatalf("after Update action while disabled: nodeSelector=%v tolerations=%v, want both cleared", stored.NodeSelector, stored.Tolerations)
 	}
 }
+
+func TestCustomLabelsCreateAndUpdatePresence(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	go fakeController(ctx, p.store)
+
+	labels := map[string]string{"team": "payments"}
+	inst, err := p.Create(ctx, CreateRequest{Name: "labels", AgentType: "claude", Labels: labels}, true)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if !reflect.DeepEqual(inst.Spec.Labels, labels) {
+		t.Fatalf("created labels = %v, want %v", inst.Spec.Labels, labels)
+	}
+
+	kept, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{}, true)
+	if err != nil {
+		t.Fatalf("Update with labels omitted: %v", err)
+	}
+	if !reflect.DeepEqual(kept.Spec.Labels, labels) {
+		t.Fatalf("omitted labels = %v, want %v", kept.Spec.Labels, labels)
+	}
+
+	empty := map[string]string{}
+	cleared, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{Labels: &empty}, true)
+	if err != nil {
+		t.Fatalf("Update with empty labels: %v", err)
+	}
+	if len(cleared.Spec.Labels) != 0 {
+		t.Fatalf("empty labels update left %v", cleared.Spec.Labels)
+	}
+}

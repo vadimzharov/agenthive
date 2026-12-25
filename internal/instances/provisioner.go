@@ -729,6 +729,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		WorkloadName:           agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:       firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
 		ReadOnlyRootFilesystem: req.ReadOnlyRootFilesystem,
+		Labels:                 cloneStringMap(req.Labels),
 		NodeSelector:           cloneStringMap(req.NodeSelector),
 		Tolerations:            append([]Toleration(nil), req.Tolerations...),
 		// Only an explicitly requested image is stored (an override);
@@ -2132,6 +2133,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.RuntimeClassName = firstNonEmpty(req.RuntimeClassName, spec.RuntimeClassName)
 	if req.ReadOnlyRootFilesystem != nil {
 		spec.ReadOnlyRootFilesystem = *req.ReadOnlyRootFilesystem
+	}
+	if req.Labels != nil {
+		spec.Labels = cloneStringMap(*req.Labels)
 	}
 	// Node scheduling (issue #793): clear stored values when setting is off,
 	// apply request values when setting is on.
