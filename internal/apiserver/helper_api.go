@@ -430,7 +430,7 @@ func (s *Server) handleGetHelperQuestion(w http.ResponseWriter, r *http.Request)
 			return
 		case <-deadline.C:
 			seconds = 0
-		case <-time.After(250 * time.Millisecond):
+		case <-time.After(time.Second):
 			result, terminal, err = s.helperQuestionState(r.Context(), question)
 			if err != nil {
 				writeJSON(w, http.StatusNotFound, helperErrorResponse{Code: "question_not_found", Error: "question not found"})
