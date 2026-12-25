@@ -106,8 +106,13 @@ func decodeHelperQuestion(w http.ResponseWriter, r *http.Request) (helperQuestio
 }
 
 func validateHelperQuestionRequest(request helperQuestionRequest) error {
-	if strings.TrimSpace(request.Place) == "" || len(request.Place) > 100 {
+	if len(request.Place) == 0 || len(request.Place) > 100 {
 		return fmt.Errorf("place must be between 1 and 100 characters")
+	}
+	for _, r := range request.Place {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '/') {
+			return fmt.Errorf("place may contain only lowercase letters, digits, hyphens, and slashes")
+		}
 	}
 	if strings.TrimSpace(request.Question) == "" || !utf8.ValidString(request.Question) || strings.ContainsRune(request.Question, 0) || len(request.Question) > 4096 {
 		return fmt.Errorf("question must be valid text between 1 byte and 4 KiB")

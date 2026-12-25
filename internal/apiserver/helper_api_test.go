@@ -109,6 +109,28 @@ func TestHelperQuestionReservationExpiresWithoutTaskID(t *testing.T) {
 	}
 }
 
+func TestValidateHelperQuestionPlaceUsesRestrictedIdentifier(t *testing.T) {
+	for _, tc := range []struct {
+		place string
+		valid bool
+	}{
+		{"agents/edit-agent", true},
+		{"a1-b2", true},
+		{"", false},
+		{"Agents", false},
+		{"agent page", false},
+		{"agents\nedit", false},
+		{"agents?tab=edit", false},
+	} {
+		t.Run(tc.place, func(t *testing.T) {
+			err := validateHelperQuestionRequest(helperQuestionRequest{Place: tc.place, DocsPage: "/docs/use/agents/", Question: "help"})
+			if (err == nil) != tc.valid {
+				t.Fatalf("place %q valid = %v, err = %v", tc.place, err == nil, err)
+			}
+		})
+	}
+}
+
 func TestHelperQueuedAheadCountsOnlyEarlierQueuedTasks(t *testing.T) {
 	start := time.Unix(100, 0)
 	target := instances.TaskRecord{ID: "target", Status: "Queued", CreatedAt: &[]time.Time{start.Add(3 * time.Second)}[0], QueuedCount: 9}
