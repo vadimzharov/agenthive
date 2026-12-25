@@ -55,6 +55,14 @@ definitions are upgraded. If it still starts `opencode web`, edit it to use
 `opencode serve` or reset it to the built-in definition before moving agents
 to 2.x. OpenCode 1.x also supports `opencode serve`.
 
+OpenCode 2.x picks the starting model differently. When `opencode.json` has no
+`model`, 1.x started on a provider configured in that file; 2.x continues with
+the last session's model and, without one, can start on OpenCode's public free
+models. AgentHive now adds a `model` for new agents that configure a provider
+with a model list. It doesn't change the file of existing agents or in saved
+configs and backups. Before you move such an agent to 2.x, or create one from a
+saved config, set `"model": "<provider>/<model>"` in its `opencode.json`.
+
 ## v0.9.6: AGENTHIVE_API_KEY removed from agent pods {#v096}
 
 Agent pods no longer receive `AGENTHIVE_API_KEY`. Prompts and scripts in an agent

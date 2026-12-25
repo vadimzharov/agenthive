@@ -9532,7 +9532,9 @@ components:
         opencodeConfigJson:
           type: string
           description: >
-            opencode only: raw `opencode.json` content.
+            opencode only: raw `opencode.json` content. When it configures a
+            provider with a `models` list but no `model`, the server adds
+            `model` to the stored seed.
         llmBaseUrl:
           type: string
           description: LLM gateway URL (OpenAI/Anthropic-compatible); custom definitions can use it to render CLI-specific settings.
@@ -9546,6 +9548,9 @@ components:
           description: >
             Create-only. opencode: start sessions on `llm/<first model>`.
             Go type is `*bool`; nil (absent or `null`) defaults to false.
+            When false and `opencodeConfigJson` sets no `model`, sessions
+            start on a model of a provider configured there, or else on
+            `llm/<first model>`.
         litellmBaseUrl:
           type: string
           description: >
