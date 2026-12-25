@@ -6,9 +6,15 @@ import (
 	"errors"
 	"sort"
 	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 )
 
-const helperQuestionsKey = "helper.questions"
+const helperQuestionsConfigMapName = "agent-helper-questions"
+const helperQuestionsKey = "questions"
 
 var ErrHelperQuestionBusy = errors.New("caller already has an open helper question")
 
@@ -26,12 +32,15 @@ type HelperQuestion struct {
 
 // ListHelperQuestions returns the stored question routing records.
 func (s *AgentSettingsStore) ListHelperQuestions(ctx context.Context) ([]HelperQuestion, error) {
-	data, err := s.rawOverrides(ctx)
+	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, helperQuestionsConfigMapName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	var questions []HelperQuestion
-	if raw := data[helperQuestionsKey]; raw != "" {
+	if raw := cm.Data[helperQuestionsKey]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &questions); err != nil {
 			return nil, err
 		}
@@ -42,86 +51,110 @@ func (s *AgentSettingsStore) ListHelperQuestions(ctx context.Context) ([]HelperQ
 // SaveHelperQuestion creates or replaces durable question routing metadata.
 func (s *AgentSettingsStore) SaveHelperQuestion(ctx context.Context, question HelperQuestion) error {
 	question.Open = true
-	return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
-		var questions []HelperQuestion
-		if raw := data[helperQuestionsKey]; raw != "" {
-			if err := json.Unmarshal([]byte(raw), &questions); err != nil {
-				return err
-			}
-		}
+	return s.updateHelperQuestions(ctx, func(questions []HelperQuestion) ([]HelperQuestion, error) {
 		for i := range questions {
 			if questions[i].ID == question.ID {
 				if questions[i].Owner != question.Owner || questions[i].AgentID != question.AgentID {
-					return ErrHelperQuestionBusy
+					return nil, ErrHelperQuestionBusy
 				}
 				for j, existing := range questions {
 					if j != i && existing.Owner == question.Owner && existing.Open {
-						return ErrHelperQuestionBusy
+						return nil, ErrHelperQuestionBusy
 					}
 				}
 				questions[i] = question
-				return encodeHelperQuestions(data, questions)
+				return questions, nil
 			}
 		}
 		for _, existing := range questions {
 			if existing.Owner == question.Owner && existing.Open {
-				return ErrHelperQuestionBusy
+				return nil, ErrHelperQuestionBusy
 			}
 		}
 		questions = append(questions, question)
-		if len(questions) > 200 {
-			sort.Slice(questions, func(i, j int) bool { return questions[i].CreatedAt.Before(questions[j].CreatedAt) })
-			questions = questions[len(questions)-200:]
-		}
-		return encodeHelperQuestions(data, questions)
+		return pruneHelperQuestions(questions), nil
 	})
 }
 
 // CloseHelperQuestion releases the caller's open-question slot after its task
 // reaches a terminal state.
 func (s *AgentSettingsStore) CloseHelperQuestion(ctx context.Context, id string) error {
-	return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
-		var questions []HelperQuestion
-		if raw := data[helperQuestionsKey]; raw != "" {
-			if err := json.Unmarshal([]byte(raw), &questions); err != nil {
-				return err
-			}
-		}
+	return s.updateHelperQuestions(ctx, func(questions []HelperQuestion) ([]HelperQuestion, error) {
 		for i := range questions {
 			if questions[i].ID == id {
 				questions[i].Open = false
 				break
 			}
 		}
-		return encodeHelperQuestions(data, questions)
+		return pruneHelperQuestions(questions), nil
 	})
 }
 
-func encodeHelperQuestions(data map[string]string, questions []HelperQuestion) error {
-	raw, err := json.Marshal(questions)
-	if err != nil {
-		return err
+func pruneHelperQuestions(questions []HelperQuestion) []HelperQuestion {
+	if len(questions) <= 200 {
+		return questions
 	}
-	data[helperQuestionsKey] = string(raw)
-	return nil
+	sort.SliceStable(questions, func(i, j int) bool { return questions[i].CreatedAt.Before(questions[j].CreatedAt) })
+	for len(questions) > 200 {
+		closed := -1
+		for i := range questions {
+			if !questions[i].Open {
+				closed = i
+				break
+			}
+		}
+		if closed < 0 {
+			break
+		}
+		questions = append(questions[:closed], questions[closed+1:]...)
+	}
+	return questions
 }
 
 // DeleteHelperQuestion removes one routing record.
 func (s *AgentSettingsStore) DeleteHelperQuestion(ctx context.Context, id string) error {
-	return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
-		var questions []HelperQuestion
-		if raw := data[helperQuestionsKey]; raw != "" {
-			if err := json.Unmarshal([]byte(raw), &questions); err != nil {
-				return err
-			}
-		}
+	return s.updateHelperQuestions(ctx, func(questions []HelperQuestion) ([]HelperQuestion, error) {
 		kept := questions[:0]
 		for _, question := range questions {
 			if question.ID != id {
 				kept = append(kept, question)
 			}
 		}
-		return encodeHelperQuestions(data, kept)
+		return kept, nil
+	})
+}
+
+func (s *AgentSettingsStore) updateHelperQuestions(ctx context.Context, mutate func([]HelperQuestion) ([]HelperQuestion, error)) error {
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, helperQuestionsConfigMapName, metav1.GetOptions{})
+		create := false
+		if apierrors.IsNotFound(err) {
+			cm = &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: helperQuestionsConfigMapName, Namespace: s.namespace}, Data: map[string]string{}}
+			create = true
+		} else if err != nil {
+			return err
+		}
+		var questions []HelperQuestion
+		if raw := cm.Data[helperQuestionsKey]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &questions); err != nil {
+				return err
+			}
+		}
+		questions, err = mutate(questions)
+		if err != nil {
+			return err
+		}
+		raw, err := json.Marshal(questions)
+		if err != nil {
+			return err
+		}
+		cm.Data[helperQuestionsKey] = string(raw)
+		if create {
+			_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
+			return err
+		}
+		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
+		return err
 	})
 }
 

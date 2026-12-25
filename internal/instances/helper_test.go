@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -94,12 +97,13 @@ func TestHelperQuestionMetadataPersistsWithoutQuestionText(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0] != question {
 		t.Fatalf("persisted questions = %#v, %v", got, err)
 	}
-	data, err := restartedSettings.rawOverrides(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	settingsCM, err := client.CoreV1().ConfigMaps("settings-test").Get(context.Background(), agentSettingsConfigMapName, metav1.GetOptions{})
+	if err == nil && settingsCM.Data[helperQuestionsKey] != "" {
+		t.Fatalf("question metadata was written to shared settings ConfigMap: %#v, %v", settingsCM, err)
 	}
-	if strings.Contains(data[helperQuestionsKey], "question text") || strings.Contains(data[helperQuestionsKey], "answer text") {
-		t.Fatal("question routing metadata contains question or answer text")
+	questionCM, err := client.CoreV1().ConfigMaps("settings-test").Get(context.Background(), helperQuestionsConfigMapName, metav1.GetOptions{})
+	if err != nil || strings.Contains(questionCM.Data[helperQuestionsKey], "question text") || strings.Contains(questionCM.Data[helperQuestionsKey], "answer text") {
+		t.Fatalf("question metadata ConfigMap = %#v, %v", questionCM, err)
 	}
 	if err := restartedSettings.SaveHelperQuestion(context.Background(), HelperQuestion{ID: "q2", AgentID: "agent1", Owner: question.Owner, Place: "images", CreatedAt: time.Unix(11, 0).UTC()}); !errors.Is(err, ErrHelperQuestionBusy) {
 		t.Fatalf("second open question error = %v, want ErrHelperQuestionBusy", err)
@@ -111,4 +115,31 @@ func TestHelperQuestionMetadataPersistsWithoutQuestionText(t *testing.T) {
 	if err != nil || len(got) != 0 {
 		t.Fatalf("deleted question metadata = %#v, %v", got, err)
 	}
+}
+
+func TestSaveHelperQuestionRetentionPreservesOpenQuestions(t *testing.T) {
+	ctx := context.Background()
+	questions := make([]HelperQuestion, 200)
+	for i := range questions {
+		questions[i] = HelperQuestion{ID: fmt.Sprintf("q-%03d", i), AgentID: "agent", Owner: fmt.Sprintf("local:user-%03d", i), CreatedAt: time.Unix(int64(i), 0), Open: i == 0}
+	}
+	raw, err := json.Marshal(questions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: helperQuestionsConfigMapName, Namespace: "settings-test"}, Data: map[string]string{helperQuestionsKey: string(raw)}})
+	settings := NewAgentSettingsStore(client, "settings-test")
+	if err := settings.SaveHelperQuestion(ctx, HelperQuestion{ID: "new", AgentID: "agent", Owner: "local:new", CreatedAt: time.Unix(300, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := settings.ListHelperQuestions(ctx)
+	if err != nil || len(got) != 200 {
+		t.Fatalf("retained questions = %d, err = %v; want 200", len(got), err)
+	}
+	for _, question := range got {
+		if question.ID == "q-000" && question.Open {
+			return
+		}
+	}
+	t.Fatal("oldest open question was evicted")
 }
