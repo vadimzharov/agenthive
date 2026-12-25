@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -203,8 +204,34 @@ func TestHelperAskOwnershipCancelAndTaskContract(t *testing.T) {
 	}
 }
 
+func TestHelperAuthNoneUsesGlobalOpenQuestionLimit(t *testing.T) {
+	server, _, _ := newHelperAPITestServer(t)
+	body := `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"Question"}`
+	request := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/helper/questions", strings.NewReader(body))
+		ctx := withIdentity(req.Context(), Identity{Subject: "none:", Via: "none"}, "admin")
+		ctx = actor.With(ctx, "none:")
+		ctx = actor.WithRole(ctx, "admin")
+		req = req.WithContext(ctx)
+		rec := httptest.NewRecorder()
+		server.handleAskHelper(rec, req)
+		return rec
+	}
+	if first := request(); first.Code != http.StatusAccepted {
+		t.Fatalf("first auth-none question = %d %s", first.Code, first.Body.String())
+	}
+	if second := request(); second.Code != http.StatusConflict || !strings.Contains(second.Body.String(), `"code":"user_busy"`) {
+		t.Fatalf("second auth-none question = %d %s", second.Code, second.Body.String())
+	}
+}
+
 func TestHelperContinueAndTimedOutPartialAnswer(t *testing.T) {
 	server, store, ctx := newHelperAPITestServer(t)
+	previousLogOutput := log.Writer()
+	var logOutput bytes.Buffer
+	log.SetOutput(&logOutput)
+	defer log.SetOutput(previousLogOutput)
+	restarted := *server
 	const owner = "local:alice"
 	body := `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"What happens?"}`
 	accepted := helperRequest(server, http.MethodPost, "/api/helper/questions", body, owner)
@@ -228,8 +255,12 @@ func TestHelperContinueAndTimedOutPartialAnswer(t *testing.T) {
 	if err := store.SaveTaskRecord(ctx, questions[0].AgentID, initial, "Initial answer"); err != nil {
 		t.Fatal(err)
 	}
+	otherContinue := helperRequest(&restarted, http.MethodPost, "/api/helper/questions", `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"No access","continue":"`+first.ID+`"}`, "local:bob")
+	if otherContinue.Code != http.StatusNotFound {
+		t.Fatalf("other owner continue = %d %s", otherContinue.Code, otherContinue.Body.String())
+	}
 	continuedBody := `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"Can you explain the next step?","continue":"` + first.ID + `"}`
-	continued := helperRequest(server, http.MethodPost, "/api/helper/questions", continuedBody, owner)
+	continued := helperRequest(&restarted, http.MethodPost, "/api/helper/questions", continuedBody, owner)
 	if continued.Code != http.StatusAccepted {
 		t.Fatalf("continue status = %d, body = %s", continued.Code, continued.Body.String())
 	}
@@ -260,6 +291,26 @@ func TestHelperContinueAndTimedOutPartialAnswer(t *testing.T) {
 	audit := server.auditLogger.out.(*bytes.Buffer).String()
 	if strings.Contains(audit, "What happens?") || strings.Contains(audit, "Can you explain the next step?") || strings.Contains(audit, "Initial answer") || strings.Contains(audit, "Partial answer") {
 		t.Fatal("audit log contains question or answer text")
+	}
+	if strings.Contains(logOutput.String(), "What happens?") || strings.Contains(logOutput.String(), "Can you explain the next step?") || strings.Contains(logOutput.String(), "Initial answer") || strings.Contains(logOutput.String(), "Partial answer") {
+		t.Fatalf("process log contains question or answer text: %q", logOutput.String())
+	}
+	newHelper := instances.StoredSpec{Name: "replacement-helper", ID: "cdefghjklmnp", Namespace: "hive-cdefghjklmnp", AgentType: instances.AgentOpenCode, Capabilities: map[string]json.RawMessage{"agenthive-docs": json.RawMessage(`{}`)}}
+	if err := store.Reserve(ctx, newHelper, "test-replacement"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, newHelper.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Phase = string(instances.PhaseRunning)
+		status.WorkloadPhase = string(instances.PhaseRunning)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.agentSettings.SetHelperAgentID(ctx, newHelper.ID); err != nil {
+		t.Fatal(err)
+	}
+	changedHelperContinue := helperRequest(&restarted, http.MethodPost, "/api/helper/questions", continuedBody, owner)
+	if changedHelperContinue.Code != http.StatusNotFound {
+		t.Fatalf("continue after helper change = %d %s", changedHelperContinue.Code, changedHelperContinue.Body.String())
 	}
 }
 
