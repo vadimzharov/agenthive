@@ -662,6 +662,8 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/harness-tool-images", user, s.handleListHarnessToolImages)
 	s.route("GET /api/settings/task-handoff", user, s.handleGetTaskHandoffSettings)
 	s.route("PUT /api/settings/task-handoff", admin, s.handleSetTaskHandoffSettings)
+	s.route("GET /api/settings/helper", admin, s.handleGetHelperSettings)
+	s.route("PUT /api/settings/helper", admin, s.handleSetHelperSettings)
 	s.route("PUT /api/settings/harness-tool-images", admin, s.handleSetHarnessToolImages)
 	s.route("GET /api/settings/harness-runtime-image", admin, s.handleGetHarnessRuntimeImage)
 	s.route("PUT /api/settings/harness-runtime-image", admin, s.handleSetHarnessRuntimeImage)
