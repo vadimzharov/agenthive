@@ -111,15 +111,16 @@ func (s *Server) handleInstanceSurface(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Check the capability is actually enabled on this instance (null value
+	// means the capability is off).
+	if _, enabled := spec.Capabilities[capability]; !enabled {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return
+	}
+
 	// Resolve the capability and check proxy is enabled.
 	cap, err := getCapabilityCR(r.Context(), s.capabilityClient, capability)
 	if err != nil {
-		if errors.Is(err, instances.ErrNotFound) && s.capabilityClient == nil {
-			// Test fixture without a capability client: return 502 so the
-			// ownership test (which checks A-on-A is NOT 404) still passes.
-			writeError(w, http.StatusBadGateway, errors.New("capability client unavailable"))
-			return
-		}
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return
 	}
@@ -161,17 +162,27 @@ func (s *Server) handleTokenizedSurface(w http.ResponseWriter, r *http.Request, 
 
 	// Existence, token binding and ownership first -- before resolving the
 	// upstream -- so a foreign or unknown ID gets the same 404.
-	if _, ok := s.tokenizedInstanceFor(w, r, idParam, claims); !ok {
+	spec, ok := s.tokenizedInstanceFor(w, r, idParam, claims)
+	if !ok {
+		return
+	}
+
+	// Task agents have no surfaces.
+	if spec.Mode == "task" {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return
+	}
+
+	// Check the capability is actually enabled on this instance (null value
+	// means the capability is off).
+	if _, enabled := spec.Capabilities[capability]; !enabled {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return
 	}
 
 	// Resolve the capability and verify proxy is enabled.
 	cap, err := getCapabilityCR(r.Context(), s.capabilityClient, capability)
 	if err != nil {
-		if errors.Is(err, instances.ErrNotFound) && s.capabilityClient == nil {
-			writeError(w, http.StatusBadGateway, errors.New("capability client unavailable"))
-			return
-		}
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return
 	}
