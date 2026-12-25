@@ -16,10 +16,27 @@ export function ExtensionSurfacePage({ instance, surface }) {
   const isRunning = readiness.ready;
   const needsUpdate = instance.updateAvailable != null;
   const [iframeKey, setIframeKey] = React.useState(0);
+  const [serviceMissing, setServiceMissing] = React.useState(false);
 
   // The proxy URL is always available for proxy surfaces, regardless of
   // whether there's an external URL.
   const proxyUrl = `/api/instances/${encodeURIComponent(id)}/surfaces/${encodeURIComponent(surface.capability)}/${encodeURIComponent(surface.key)}/`;
+
+  // Probe the proxy to detect whether the upstream Service exists yet.
+  // An agent that was created before proxy support (or hasn't been Updated)
+  // may be running but still lack the Service — the proxy returns 502.
+  React.useEffect(() => {
+    if (!isRunning) return;
+    let cancelled = false;
+    fetch(proxyUrl, { method: "HEAD" })
+      .then((r) => {
+        if (!cancelled && r.status === 502) {
+          setServiceMissing(true);
+        }
+      })
+      .catch(() => { /* network error — iframe will handle it */ });
+    return () => { cancelled = true; };
+  }, [isRunning, proxyUrl]);
 
   if (!isRunning) {
     return (
@@ -32,6 +49,16 @@ export function ExtensionSurfacePage({ instance, surface }) {
             This surface needs an <strong>Update</strong> to work.
           </p>
         )}
+      </div>
+    );
+  }
+
+  if (serviceMissing) {
+    return (
+      <div className="max-w-xl mx-auto px-8 py-8">
+        <p className="text-sm text-muted-foreground">
+          This surface is not available yet. Run <strong>Update</strong> to create the required Service.
+        </p>
       </div>
     );
   }

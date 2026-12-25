@@ -113,7 +113,7 @@ func (s *Server) handleInstanceSurface(w http.ResponseWriter, r *http.Request) {
 
 	// Check the capability is actually enabled on this instance (null value
 	// means the capability is off).
-	if _, enabled := spec.Capabilities[capability]; !enabled {
+	if !instances.CapabilityMapEnables(spec.Capabilities, capability) {
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return
 	}
@@ -175,7 +175,7 @@ func (s *Server) handleTokenizedSurface(w http.ResponseWriter, r *http.Request, 
 
 	// Check the capability is actually enabled on this instance (null value
 	// means the capability is off).
-	if _, enabled := spec.Capabilities[capability]; !enabled {
+	if !instances.CapabilityMapEnables(spec.Capabilities, capability) {
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return
 	}
@@ -254,8 +254,9 @@ func resolveExtensionSurface(ctx context.Context, p surfaceResolver, id, capabil
 		return extensionSurfaceTarget{}, err
 	}
 
-	// Check the capability is actually enabled on this instance.
-	if _, ok := spec.Capabilities[capability]; !ok {
+	// Check the capability is actually enabled on this instance (null value
+	// means the capability is off).
+	if !instances.CapabilityMapEnables(spec.Capabilities, capability) {
 		return extensionSurfaceTarget{}, instances.ErrNoSurface
 	}
 
