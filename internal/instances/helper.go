@@ -90,6 +90,21 @@ func (s *AgentSettingsStore) CloseHelperQuestion(ctx context.Context, id string)
 	})
 }
 
+// CloseHelperQuestionForTask closes a question only if the task that reached
+// a terminal state is still its current task. A follow-up may have replaced it
+// while an earlier poll was finishing.
+func (s *AgentSettingsStore) CloseHelperQuestionForTask(ctx context.Context, id, taskID string) error {
+	return s.updateHelperQuestions(ctx, func(questions []HelperQuestion) ([]HelperQuestion, error) {
+		for i := range questions {
+			if questions[i].ID == id && questions[i].TaskID == taskID {
+				questions[i].Open = false
+				break
+			}
+		}
+		return pruneHelperQuestions(questions), nil
+	})
+}
+
 func pruneHelperQuestions(questions []HelperQuestion) []HelperQuestion {
 	if len(questions) <= 200 {
 		return questions

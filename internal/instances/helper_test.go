@@ -164,6 +164,26 @@ func TestCloseHelperQuestionSkipsWriteWhenAlreadyClosed(t *testing.T) {
 	}
 }
 
+func TestCloseHelperQuestionForOldTaskKeepsFollowUpOpen(t *testing.T) {
+	ctx := context.Background()
+	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "settings-test")
+	question := HelperQuestion{ID: "q", AgentID: "a", Owner: "u", TaskID: "t1"}
+	if err := settings.SaveHelperQuestion(ctx, question); err != nil {
+		t.Fatal(err)
+	}
+	question.TaskID = "t2"
+	if err := settings.SaveHelperQuestion(ctx, question); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.CloseHelperQuestionForTask(ctx, "q", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	questions, err := settings.ListHelperQuestions(ctx)
+	if err != nil || len(questions) != 1 || !questions[0].Open {
+		t.Fatalf("old task closed follow-up: questions=%+v err=%v", questions, err)
+	}
+}
+
 func countHelperQuestionUpdates(actions []ktesting.Action) int {
 	count := 0
 	for _, action := range actions {
