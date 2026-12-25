@@ -402,7 +402,7 @@ credential values into the prompt.
 ```json
 {
   "place": "agent-page",
-  "docsPage": "/docs/use/agent-page/#tasks",
+  "docsPage": "/docs/use/agent-page/#status",
   "fields": [{"label": "Agent status", "value": "Running"}],
   "question": "How can I see this task's output?"
 }

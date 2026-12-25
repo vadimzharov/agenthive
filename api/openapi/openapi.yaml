@@ -11364,6 +11364,7 @@ components:
           type: string
           maxLength: 256
           description: Built-in `/docs/` page path with an optional anchor.
+          example: /docs/use/agent-page/#status
         fields:
           type: array
           maxItems: 16
