@@ -507,16 +507,7 @@ from cluster operators.
   cannot add repositories; children use the repositories configured by their
   template. Continuations, handoff requests, workdirs and timeouts remain
   available.
-- **Helper questions are not private.** The question API accepts browser
-  sessions only; API keys and agent tokens are refused. Each question belongs
-  to its caller, and another user gets the same `404` as an unknown ID. The
-  API does not reveal the helper's identity, owner or task list. Questions run
-  as tasks in the selected helper's workspace, so the helper's owner and
-  administrators may be able to read them. The audit event records who asked,
-  the UI place and the result, but never the question or answer text. Page
-  context is marked as data, bounded, and read from the built-in docs site;
-  secret credential values are not read into the prompt. See the
-  [question API guide](../api/guides/tasks.md#ask-the-documentation-helper).
+- **Helper questions are not private.** See [Helper questions](#helper-questions).
 - **Personal and shared resources follow the authenticated subject.** In
   `auth.mode=local`, `auth.mode=oidc` or `auth.mode=proxy`, credentials and
   saved repositories are personal by default and are visible only to their
