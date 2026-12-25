@@ -28,6 +28,12 @@ func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
 	if len(pages) != 1 || pages[0].Title != "Agents" || pages[0].Path != "/docs/use/agents/" {
 		t.Fatalf("other docs = %#v", pages)
 	}
+	if err := os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(`<html><head><title>Changed</title></head><body><main>Changed</main></body></html>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if cached := s.helperOtherDocs(); len(cached) != 1 || cached[0].Title != "Agents" {
+		t.Fatalf("cached docs pages = %#v; want original title", cached)
+	}
 	if _, _, err := s.helperDocsPage("/docs/../../outside/"); err == nil {
 		t.Fatal("traversal path was accepted")
 	}

@@ -169,6 +169,13 @@ func helperHTMLText(n *html.Node) string {
 }
 
 func (s *Server) helperOtherDocs() []helperDocPage {
+	s.helperDocsPagesOnce.Do(func() {
+		s.helperDocsPages = s.loadHelperOtherDocs()
+	})
+	return append([]helperDocPage(nil), s.helperDocsPages...)
+}
+
+func (s *Server) loadHelperOtherDocs() []helperDocPage {
 	var pages []helperDocPage
 	_ = filepath.WalkDir(s.docsDir, func(file string, entry os.DirEntry, err error) error {
 		if err != nil || len(pages) >= 500 {
