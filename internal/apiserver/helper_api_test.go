@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
@@ -82,6 +83,30 @@ func helperRequest(server *Server, method, path, body, owner string) *httptest.R
 		server.handleGetHelper(rec, req)
 	}
 	return rec
+}
+
+func TestHelperQuestionReservationExpiresWithoutTaskID(t *testing.T) {
+	server, _, ctx := newHelperAPITestServer(t)
+	stale := instances.HelperQuestion{ID: "stale-reservation", AgentID: "helper", Owner: "local:alice", CreatedAt: time.Now().Add(-helperQuestionReservationTimeout - time.Second)}
+	if err := server.agentSettings.SaveHelperQuestion(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+	busy, err := server.hasOpenHelperQuestion(ctx, stale.Owner)
+	if err != nil || busy {
+		t.Fatalf("stale reservation busy = %v, err = %v", busy, err)
+	}
+	questions, err := server.agentSettings.ListHelperQuestions(ctx)
+	if err != nil || len(questions) != 1 || questions[0].Open {
+		t.Fatalf("stale reservation = %#v, err = %v; want closed", questions, err)
+	}
+	fresh := instances.HelperQuestion{ID: "fresh-reservation", AgentID: "helper", Owner: "local:bob", CreatedAt: time.Now()}
+	if err := server.agentSettings.SaveHelperQuestion(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	busy, err = server.hasOpenHelperQuestion(ctx, fresh.Owner)
+	if err != nil || !busy {
+		t.Fatalf("fresh reservation busy = %v, err = %v; want busy", busy, err)
+	}
 }
 
 func TestHelperAskOwnershipCancelAndTaskContract(t *testing.T) {

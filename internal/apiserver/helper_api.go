@@ -18,6 +18,7 @@ import (
 )
 
 const helperQuestionTimeoutSeconds = 60
+const helperQuestionReservationTimeout = 30 * time.Second
 
 type helperQuestionRequest struct {
 	Place    string               `json:"place"`
@@ -277,6 +278,12 @@ func (s *Server) hasOpenHelperQuestion(ctx context.Context, owner string) (bool,
 			continue
 		}
 		if question.TaskID == "" {
+			if time.Since(question.CreatedAt) >= helperQuestionReservationTimeout {
+				if err := s.agentSettings.CloseHelperQuestion(ctx, question.ID); err != nil {
+					return false, err
+				}
+				continue
+			}
 			return true, nil
 		}
 		record, taskErr := s.provisioner.TaskRecord(ctx, question.AgentID, question.TaskID)
