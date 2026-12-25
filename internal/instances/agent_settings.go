@@ -1161,6 +1161,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 	}); err != nil {
 		log.Printf("warning: seeding initial harness tool catalog: %v", err)
 	}
+	assignLegacyToolImageIDs(seeded)
 	return seeded, nil
 }
 
