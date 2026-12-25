@@ -32,7 +32,7 @@ function ImageDialog({ image, followerCount = 0, onClose, onSave, onNavigate }) 
   }
   return <Dialog open onOpenChange={(open) => !open && onClose()}>
     <DialogContent size="lg"><form onSubmit={save}>
-      <DialogHeader title={image ? "Edit toolbox image" : "Add toolbox image"} description={`Configure the image and the tools it provides.${image ? ` ${agentCountLabel(followerCount)} follow this image.` : ""}`} />
+      <DialogHeader title={image ? "Edit toolbox image" : "Add toolbox image"} description={`Configure the image and the tools it provides.${image ? ` ${agentCountLabel(followerCount)} ${followerCount === 1 ? "follows" : "follow"} this image.` : ""}`} />
       <DialogBody className="grid gap-4 pt-3">
         <label className="grid gap-1 text-sm font-medium">Name<Input className="font-sans" value={form.name} onChange={(e) => update("name", e.target.value)} autoFocus /></label>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -124,7 +124,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
               <Td className="align-top text-center"><input type="radio" name="default-harness-tool-image" checked={!!image.isDefault} onChange={() => setDefault(index)} title="Use as the default agent tools image" /></Td>
               <Td className="align-top text-right whitespace-nowrap">
                 <Button variant="ghost" size="icon" onClick={() => setEditing({ index, image })} title={`Edit ${image.name}`}><Pencil className="h-3.5 w-3.5" /></Button>
-                <Button variant="ghost" size="icon" onClick={() => setDeleting(index)} disabled={followersOfToolboxImage(image, currentInstances).length > 0} title={followersOfToolboxImage(image, currentInstances).length > 0 ? `Can't delete: ${agentCountLabel(followersOfToolboxImage(image, currentInstances).length)} follow this image` : `Delete ${image.name}`}><Trash2 className="h-3.5 w-3.5" /></Button>
+                <Button variant="ghost" size="icon" onClick={() => setDeleting(index)} disabled={followersOfToolboxImage(image, currentInstances).length > 0} title={followersOfToolboxImage(image, currentInstances).length > 0 ? `Can't delete: ${agentCountLabel(followersOfToolboxImage(image, currentInstances).length)} ${followersOfToolboxImage(image, currentInstances).length === 1 ? "follows" : "follow"} this image` : `Delete ${image.name}`}><Trash2 className="h-3.5 w-3.5" /></Button>
               </Td>
             </Tr>;
           })}
