@@ -2187,6 +2187,22 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, spec.ToolsImageRepository, defaultToolsRepository)
 	spec.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, spec.ToolsImageTag, defaultToolsTag)
 	spec.FollowedToolboxImageID = updateFollowedToolboxImageID(existing, req, selectedToolboxImageID)
+	spec.FollowedToolboxImageName = ""
+	if spec.FollowedToolboxImageID != "" {
+		spec.FollowedToolboxImageName = existing.FollowedToolboxImageName
+		if selectedToolboxImageID != "" {
+			images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+			if catalogErr != nil {
+				return nil, fmt.Errorf("resolving followed toolbox image name: %w", catalogErr)
+			}
+			for _, image := range images {
+				if image.ID == selectedToolboxImageID {
+					spec.FollowedToolboxImageName = image.Name
+					break
+				}
+			}
+		}
+	}
 	// firstNonEmpty's third fallback backfills instances created before
 	// this field existed, same reasoning as ToolsImageRepository/Tag
 	// above -- their stored spec has "" (not "deliberately copy"), and

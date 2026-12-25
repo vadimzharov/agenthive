@@ -56,6 +56,47 @@ func TestUpdateInstanceAppliesChangedFollowedToolboxImage(t *testing.T) {
 	}
 }
 
+func TestUpdateFollowingThereAndBackStoresNameAndPinClearsBoth(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p, spec := followedToolboxFixture(t, map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)})
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v1", IsDefault: true}, {ID: "small-id", Name: "Small", Repository: "repo/small", Tag: "v1"}}); err != nil {
+		t.Fatal(err)
+	}
+	pick := func(name string) UpdateRequest {
+		return UpdateRequest{Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"` + name + `"}`)}}
+	}
+	if _, err := p.Update(ctx, spec.ID, pick("Small"), false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.FollowedToolboxImageID != "small-id" || got.FollowedToolboxImageName != "Small" {
+		t.Fatalf("after Developer -> Small: follow=%q name=%q", got.FollowedToolboxImageID, got.FollowedToolboxImageName)
+	}
+	if _, err := p.Update(ctx, spec.ID, pick("Developer"), false); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.FollowedToolboxImageID != "stable-id" || got.FollowedToolboxImageName != "Developer" || got.ToolsImageRepository != "repo/tools" {
+		t.Fatalf("after Small -> Developer: follow=%q name=%q image=%s", got.FollowedToolboxImageID, got.FollowedToolboxImageName, got.ToolsImageRepository)
+	}
+	if _, err := p.Update(ctx, spec.ID, UpdateRequest{PinToolsImage: true}, false); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.FollowedToolboxImageID != "" || got.FollowedToolboxImageName != "" {
+		t.Fatalf("pin retained followed identity: %q / %q", got.FollowedToolboxImageID, got.FollowedToolboxImageName)
+	}
+}
+
 func TestUpdateInstanceRefusesChangedFollowedToolboxMissingRequiredTool(t *testing.T) {
 	ctx := context.Background()
 	p, spec := followedToolboxFixture(t, map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)})
