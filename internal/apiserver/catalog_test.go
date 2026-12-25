@@ -846,6 +846,21 @@ func TestHarnessToolImageStableIDs(t *testing.T) {
 	if second.Code != http.StatusOK || json.NewDecoder(second.Body).Decode(&updated) != nil || updated[0].ID != initial[0].ID {
 		t.Fatalf("old-client save status=%d images=%#v body=%s", second.Code, updated, second.Body.String())
 	}
+	renameAndAdd := fmt.Sprintf(`[{"id":%q,"name":"Renamed","repository":"tools","tag":"v2","isDefault":true},{"name":"Default","repository":"new-tools","tag":"v1"}]`, initial[0].ID)
+	combined := put(renameAndAdd)
+	var combinedImages []instances.HarnessToolImage
+	if combined.Code != http.StatusOK || json.NewDecoder(combined.Body).Decode(&combinedImages) != nil || len(combinedImages) < 2 {
+		t.Fatalf("rename plus add status=%d body=%s images=%#v", combined.Code, combined.Body.String(), combinedImages)
+	}
+	var addedID string
+	for _, image := range combinedImages {
+		if image.Name == "Default" {
+			addedID = image.ID
+		}
+	}
+	if addedID == "" || addedID == initial[0].ID {
+		t.Fatalf("new entry reused renamed ID: %#v", combinedImages)
+	}
 	if got := put(`[{"id":"unknown","name":"Other","repository":"tools","tag":"v1","isDefault":true}]`); got.Code != http.StatusBadRequest {
 		t.Errorf("unknown ID status = %d, want 400", got.Code)
 	}

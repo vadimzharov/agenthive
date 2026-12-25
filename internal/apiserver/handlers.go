@@ -1886,24 +1886,34 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 		byName[image.Name] = image
 	}
 	seenIDs := map[string]bool{}
+	requestIDs := make([]string, len(req))
+	for i, image := range req {
+		if image.ID == "" {
+			continue
+		}
+		if _, ok := byID[image.ID]; !ok {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("unknown toolbox image ID %q", image.ID))
+			return
+		}
+		if seenIDs[image.ID] {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("duplicate toolbox image ID %q", image.ID))
+			return
+		}
+		seenIDs[image.ID] = true
+		requestIDs[i] = image.ID
+	}
+	for i, image := range req {
+		if requestIDs[i] != "" {
+			continue
+		}
+		if previous, ok := byName[image.Name]; ok && !seenIDs[previous.ID] {
+			requestIDs[i] = previous.ID
+			seenIDs[previous.ID] = true
+		}
+	}
 	images := make([]instances.HarnessToolImage, len(req))
 	for i, image := range req {
-		id := image.ID
-		if id == "" {
-			if previous, ok := byName[image.Name]; ok {
-				id = previous.ID
-			}
-		} else if _, ok := byID[id]; !ok {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("unknown toolbox image ID %q", id))
-			return
-		}
-		if id != "" && seenIDs[id] {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("duplicate toolbox image ID %q", id))
-			return
-		}
-		if id != "" {
-			seenIDs[id] = true
-		}
+		id := requestIDs[i]
 		if image.PullCredential != oldCredentials[image.Name] {
 			if err := s.adminOwnedPullCredential(r.Context(), image.PullCredential); err != nil {
 				writeError(w, http.StatusBadRequest, err)
