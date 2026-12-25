@@ -156,11 +156,21 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 	// noVNC's JS) each page load pulls through the same route. Checked
 	// before the sensitive flag, which both routes carry. Tokenized paths
 	// (/terminal/t/<token>/…) are handled the same way.
-	if strings.Contains(r.URL.Path, "/terminal/") {
-		return isTerminalPage(r) || isWebSocketUpgrade(r)
+	if isTerminalPage(r) {
+		return true
 	}
-	if strings.Contains(r.URL.Path, "/browser/") {
-		return isBrowserPage(r) || isWebSocketUpgrade(r)
+	if isBrowserPage(r) {
+		return true
+	}
+	// Extension surface proxy: audit only the page itself and WebSocket
+	// upgrades. Match by route position (/api/instances/{id}/surfaces/…)
+	// so a file or folder named "terminal" in the share content isn't
+	// treated as the terminal tab.
+	if isSurfacePage(r) {
+		return true
+	}
+	if isWebSocketUpgrade(r) {
+		return true
 	}
 	// Other sensitive routes (password, shell, logs, edit-session shell)
 	// are always audited.
@@ -626,6 +636,35 @@ func isBrowserPage(r *http.Request) bool {
 	path := r.URL.Path
 	return strings.HasSuffix(path, "/browser/") ||
 		isTokenizedPage(path, "/browser/t/")
+}
+
+// isSurfacePage reports whether the request is for an extension surface page
+// itself (exact path …/surfaces/{capability}/{key}/ or its tokenized form)
+// rather than a file within the share. It matches by route position so that
+// a folder named "terminal" in the share content isn't confused with the
+// terminal tab.
+func isSurfacePage(r *http.Request) bool {
+	path := r.URL.Path
+	// Bare path: /api/instances/{id}/surfaces/{capability}/{key}/
+	if idx := strings.Index(path, "/surfaces/"); idx >= 0 {
+		rest := path[idx+len("/surfaces/"):]
+		parts := strings.SplitN(rest, "/", 3)
+		if len(parts) >= 3 && parts[0] != "" && parts[1] != "" {
+			afterKey := parts[2]
+			if afterKey == "" || afterKey == "/" {
+				return true
+			}
+			// Tokenized page: /surfaces/{capability}/{key}/t/{token}/
+			if strings.HasPrefix(afterKey, "/t/") {
+				tokenRest := afterKey[3:]
+				slashIdx := strings.Index(tokenRest, "/")
+				if slashIdx < 0 || tokenRest[slashIdx:] == "/" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // isTokenizedPage reports whether the path is the page request for a
