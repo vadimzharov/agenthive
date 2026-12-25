@@ -135,6 +135,29 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	}
 }
 
+func TestUpdateFollowedToolboxImageID(t *testing.T) {
+	current := &StoredSpec{ToolsImageRepository: "tools", ToolsImageTag: "v1", FollowedToolboxImageID: "catalog-id"}
+	cases := []struct {
+		name       string
+		req        UpdateRequest
+		selectedID string
+		want       string
+	}{
+		{name: "omitted image preserves follow", want: "catalog-id"},
+		{name: "same image preserves follow", req: UpdateRequest{ToolsImageRepository: "tools", ToolsImageTag: "v1"}, want: "catalog-id"},
+		{name: "changed explicit image pins", req: UpdateRequest{ToolsImageRepository: "tools", ToolsImageTag: "v2"}},
+		{name: "explicit pin pins current", req: UpdateRequest{PinToolsImage: true}},
+		{name: "catalog selection follows", selectedID: "next-id", want: "next-id"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := updateFollowedToolboxImageID(current, tc.req, tc.selectedID); got != tc.want {
+				t.Fatalf("followed ID = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
 	ctx := role.With(context.Background(), "admin")
 	p := newTestProvisionerWithVersion(t, "v1.31.0")

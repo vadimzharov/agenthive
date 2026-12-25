@@ -881,6 +881,8 @@ type UpdateRequest struct {
 	// "use the fleet-wide default".
 	ToolsImageRepository string `json:"toolsImageRepository"`
 	ToolsImageTag        string `json:"toolsImageTag"`
+	// PinToolsImage explicitly pins the currently rendered version.
+	PinToolsImage bool `json:"pinToolsImage,omitempty"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`

@@ -1997,7 +1997,8 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, _, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	var selectedToolboxImageID string
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, selectedToolboxImageID, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return nil, err
 	}
@@ -2164,6 +2165,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
 	spec.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, spec.ToolsImageRepository, defaultToolsRepository)
 	spec.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, spec.ToolsImageTag, defaultToolsTag)
+	spec.FollowedToolboxImageID = updateFollowedToolboxImageID(existing, req, selectedToolboxImageID)
 	// firstNonEmpty's third fallback backfills instances created before
 	// this field existed, same reasoning as ToolsImageRepository/Tag
 	// above -- their stored spec has "" (not "deliberately copy"), and
@@ -2464,6 +2466,16 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	inst, err := p.finishRequest(ctx, spec, reqID, wait)
 	return inst, err
+}
+
+func updateFollowedToolboxImageID(existing *StoredSpec, req UpdateRequest, selectedID string) string {
+	if selectedID != "" {
+		return selectedID
+	}
+	if req.PinToolsImage || (req.ToolsImageRepository != "" && req.ToolsImageRepository != existing.ToolsImageRepository) || (req.ToolsImageTag != "" && req.ToolsImageTag != existing.ToolsImageTag) {
+		return ""
+	}
+	return existing.FollowedToolboxImageID
 }
 
 // preserveLiveVolumeRequests prevents a chart re-render from asking Kubernetes
