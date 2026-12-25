@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,17 @@ func TestHelperCodexAnswerUsesRepeatedFinalMessageAfterToolBlocks(t *testing.T) 
 	output := "startup\ncodex\nexec\nfirst tool output\ncodex\nexec\nsecond tool output\ntokens used\n123\nThe final answer is here."
 	if got := helperAnswer(instances.AgentCodex, output); got != "The final answer is here." {
 		t.Fatalf("answer = %q, want repeated final message", got)
+	}
+}
+
+func TestHelperCodexAnswerOnRecordedLiveOutput(t *testing.T) {
+	output, err := os.ReadFile("testdata/helper-codex-live.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "The page describes an agent as a persistent agent or one-shot task, each running in its own Kubernetes namespace. Documentation page: “Agents and the Hive view” (`/docs/use/agents/`)."
+	if got := helperAnswer(instances.AgentCodex, string(output)); got != want {
+		t.Fatalf("recorded live answer = %q, want %q", got, want)
 	}
 }
 

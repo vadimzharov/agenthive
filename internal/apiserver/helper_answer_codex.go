@@ -22,7 +22,7 @@ func helperCodexAnswer(output string) string {
 		if !strings.EqualFold(strings.TrimSpace(line), "tokens used") || i+1 >= len(answer) {
 			continue
 		}
-		if _, err := strconv.ParseUint(strings.TrimSpace(answer[i+1]), 10, 64); err == nil && i+2 < len(answer) {
+		if helperCodexTokenCount(answer[i+1]) && i+2 < len(answer) {
 			return strings.TrimSpace(strings.Join(answer[i+2:], "\n"))
 		}
 	}
@@ -41,6 +41,10 @@ func helperCodexTokenSummary(line string) bool {
 	if len(fields) != 3 || fields[0] != "tokens" || fields[1] != "used" {
 		return false
 	}
-	_, err := strconv.ParseUint(fields[2], 10, 64)
+	return helperCodexTokenCount(fields[2])
+}
+
+func helperCodexTokenCount(value string) bool {
+	_, err := strconv.ParseUint(strings.ReplaceAll(strings.TrimSpace(value), ",", ""), 10, 64)
 	return err == nil
 }
