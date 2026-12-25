@@ -54,14 +54,9 @@ func (s *Server) handleMoveToolboxImage(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, errors.New("unknown toolbox image"))
 		return
 	}
-	defaultRepository, defaultTag, err := s.agentSettings.GetToolsImage(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
-	response := runMoveToolboxImage(ctx, req.IDs, *target, req.Restart, defaultRepository, defaultTag,
+	response := runMoveToolboxImage(ctx, req.IDs, *target, req.Restart,
 		s.provisioner.GetStoredSpecByID,
 		func(ctx context.Context, spec *instances.StoredSpec, target instances.HarnessToolImage) (*instances.Instance, error) {
 			return s.provisioner.Update(ctx, spec.ID, instances.UpdateRequest{ToolsImageRepository: target.Repository, ToolsImageTag: target.Tag}, true)
@@ -87,7 +82,6 @@ func (s *Server) handleMoveToolboxImage(w http.ResponseWriter, r *http.Request) 
 }
 
 func runMoveToolboxImage(ctx context.Context, ids []string, target instances.HarnessToolImage, restart bool,
-	defaultRepository, defaultTag string,
 	read func(context.Context, string) (*instances.StoredSpec, error),
 	update func(context.Context, *instances.StoredSpec, instances.HarnessToolImage) (*instances.Instance, error),
 	restartAgent func(context.Context, string) (*instances.Instance, error),
@@ -113,7 +107,7 @@ func runMoveToolboxImage(ctx context.Context, ids []string, target instances.Har
 			reason = "restored but not deployed"
 		case spec.ToolboxDisabled:
 			reason = "toolbox off"
-		case effectiveToolboxImage(spec, defaultRepository, defaultTag) == target.Repository+":"+target.Tag:
+		case spec.ToolsImageRepository == target.Repository && spec.ToolsImageTag == target.Tag:
 			reason = "already on image"
 		}
 		if reason != "" {
@@ -145,17 +139,6 @@ func runMoveToolboxImage(ctx context.Context, ids []string, target instances.Har
 		response.Results = append(response.Results, result)
 	}
 	return response
-}
-
-func effectiveToolboxImage(spec *instances.StoredSpec, defaultRepository, defaultTag string) string {
-	repository, tag := spec.ToolsImageRepository, spec.ToolsImageTag
-	if repository == "" {
-		repository = defaultRepository
-	}
-	if tag == "" {
-		tag = defaultTag
-	}
-	return repository + ":" + tag
 }
 
 func toolboxUpdateErrorStatus(err error) int {
