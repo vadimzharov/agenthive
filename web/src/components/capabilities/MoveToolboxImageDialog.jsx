@@ -55,7 +55,7 @@ export function MoveToolboxImageDialog({ agents, images, initialTarget, sourceRe
 
   return <Dialog open onOpenChange={(open) => !open && requestClose()}>
     <DialogContent size="lg">
-      <DialogHeader title="Move agents to another toolbox image" description={[prompt, "Moving an agent also applies waiting chart and Harness settings changes. Restarting ends its live terminal session."].filter(Boolean).join(" ")} />
+      <DialogHeader title="Move agents to another toolbox image" description={[prompt, "Moved agents follow the selected image: later changes to it show as Update available.", "Moving an agent also applies waiting chart and Harness settings changes. Restarting ends its live terminal session."].filter(Boolean).join(" ")} />
       <DialogBody className="space-y-4">
         {results.length === 0 && imageWarnings.length > 0 && <div className="space-y-2">
           {imageWarnings.map(({ key, change, names }) => <div key={key} className="space-y-1">
