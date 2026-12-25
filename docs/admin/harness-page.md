@@ -219,8 +219,8 @@ push credential is separate. See
 [Credentials](../use/credentials.md#credentials) for registry credential
 management.
 
-Use **Move agents to another image** from a **Used by** list to select agents
-and move them to a catalog image in one action. Task-mode, provisioning and
+Select a **Used by** count to open **Move agents to another toolbox image**,
+where you select agents and move them to a catalog image in one action. Task-mode, provisioning and
 deleting agents are disabled in the list. A move re-renders each selected
 agent, so waiting chart and Harness settings changes are applied too. Leave
 **Restart now** off to keep the running agent available; it shows **Restart
@@ -230,6 +230,12 @@ change but stay stopped. If an image's repository or tag changes, or the
 default changes, the page offers to move agents that still use the previous
 image. Each agent's result is shown as the move runs, and you can stop after
 the current agent finishes.
+
+![Move dialog with three selected agents, an opencode 2.x warning for one of them, and the target image](../images/harness-toolbox-move.png)
+
+When the move also takes an agent from opencode 1.x to 2.x, the dialog names
+the agent and suggests a backup first. See
+[OpenCode 2.x and session backups](upgrade-notes.md#v0100-opencode).
 
 Below the table, **Agent runtime** sets the image every agent pod runs
 from (tini, tmux, ttyd, and the CLIs), toolbox or not, and the label of
