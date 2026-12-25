@@ -246,13 +246,13 @@ func TestSurfaceProxy_TokenPaths(t *testing.T) {
 
 func TestShouldAudit_ProxySubtrees(t *testing.T) {
 	for p, want := range map[string]bool{
-		"/api/instances/a/surfaces/web-share/share/":               true,
-		"/api/instances/a/surfaces/web-share/share/t/tok/":         true,
+		"/api/instances/a/surfaces/web-share/share/":                true,
+		"/api/instances/a/surfaces/web-share/share/t/tok/":          true,
 		"/api/instances/a/surfaces/web-share/share/t/tok/style.css": false,
-		"/api/instances/a/terminal/t/tok/":                         true,
-		"/api/instances/a/terminal/t/tok/app.js":                   false,
-		"/api/instances/a/browser/t/tok/app/ui.js":                 false,
-		"/api/instances/a/password":                                true,
+		"/api/instances/a/terminal/t/tok/":                          true,
+		"/api/instances/a/terminal/t/tok/app.js":                    false,
+		"/api/instances/a/browser/t/tok/app/ui.js":                  false,
+		"/api/instances/a/password":                                 true,
 		// A folder named "terminal" in the share content must not be
 		// confused with the terminal tab (route position match).
 		"/api/instances/a/surfaces/web-share/share/t/tok/terminal/x.js": false,
