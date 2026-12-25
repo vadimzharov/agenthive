@@ -644,13 +644,14 @@ func isTokenizedPage(path, prefix string) bool {
 	return rest[slashIdx:] == "/"
 }
 
-// isProxySubtreePattern reports whether pattern is one of the two proxy
-// subtree routes (terminal, browser) whose tokenized paths are
+// isProxySubtreePattern reports whether pattern is one of the proxy
+// subtree routes (terminal, browser, surfaces) whose tokenized paths are
 // authenticated by the path token alone. Every other route ignores a
 // "/terminal/t/" or "/browser/t/" segment in its path.
 func isProxySubtreePattern(pattern string) bool {
 	return pattern == "GET /api/instances/{id}/terminal/" ||
-		pattern == "GET /api/instances/{id}/browser/"
+		pattern == "GET /api/instances/{id}/browser/" ||
+		pattern == "GET /api/instances/{id}/surfaces/{capability}/{key}/"
 }
 
 // subjectRoleResolver is implemented by authenticators that can compute a

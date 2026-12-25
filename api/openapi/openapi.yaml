@@ -3869,6 +3869,65 @@ paths:
         "502":
           description: Browser upstream unavailable.
 
+  /api/instances/{id}/surfaces/{capability}/{key}/:
+    get:
+      operationId: proxyInstanceSurface
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Proxy to extension surface
+      description: >
+        Reverse proxy to an extension surface (web-share, code-server,
+        etc.) through AgentHive's own URL. The surface must have
+        `proxy: true` in its capability definition. Proxied responses
+        set `Content-Security-Policy: sandbox allow-scripts
+        allow-downloads; frame-ancestors 'self'` to give the iframe
+        an opaque origin. The bare path authenticates the caller and
+        redirects (302) to a short-lived tokenized iframe URL. The
+        tokenized path uses the token as its sole credential. A surface
+        without `proxy: true`, a disabled capability, a task agent,
+        or an unknown key/capability returns 404. Upstream not ready
+        returns 502.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID.
+        - name: capability
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Capability ID (e.g. "web-share").
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Surface key (e.g. "share").
+      responses:
+        "200":
+          description: Proxied surface response or page.
+        "302":
+          description: Redirect to tokenized iframe URL.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          description: Surface upstream unavailable.
+
   /api/instances/{id}/shell:
     get:
       operationId: openInstanceShell

@@ -116,25 +116,47 @@ func hmacSHA256(key, msg []byte) []byte {
 }
 
 // extractProxyTokenPath finds the part and token in a path like
-// /api/instances/{name}/terminal/t/<token>/… or
-// /api/instances/{name}/browser/t/<token>/….
-// Returns the part, token and remaining subpath after stripping it.
+// /api/instances/{name}/terminal/t/<token>/…,
+// /api/instances/{name}/browser/t/<token>/…, or
+// /api/instances/{name}/surfaces/<capability>/<key>/t/<token>/….
+// Returns the part (e.g. "terminal", "browser", "surfaces:cap:key"),
+// token and remaining subpath after stripping it.
 func extractProxyTokenPath(path string) (part, token, subpath string, ok bool) {
 	segments := strings.Split(path, "/")
 	if len(segments) < 7 || segments[1] != "api" || segments[2] != "instances" ||
-		segments[3] == "" || (segments[4] != "terminal" && segments[4] != "browser") ||
-		segments[5] != "t" || segments[6] == "" {
+		segments[3] == "" {
 		return "", "", "", false
 	}
-	part, token = segments[4], segments[6]
-	if len(segments) == 7 {
-		return part, token, "/", true
+
+	// Core surfaces: /api/instances/{id}/terminal/t/{token}/… or /browser/…
+	if (segments[4] == "terminal" || segments[4] == "browser") &&
+		segments[5] == "t" && segments[6] != "" {
+		part, token = segments[4], segments[6]
+		if len(segments) == 7 {
+			return part, token, "/", true
+		}
+		return part, token, "/" + strings.Join(segments[7:], "/"), true
 	}
-	return part, token, "/" + strings.Join(segments[7:], "/"), true
+
+	// Extension surfaces: /api/instances/{id}/surfaces/{capability}/{key}/t/{token}/…
+	if len(segments) >= 9 && segments[4] == "surfaces" &&
+		segments[5] != "" && segments[6] != "" &&
+		segments[7] == "t" && segments[8] != "" {
+		part = "surfaces:" + segments[5] + ":" + segments[6]
+		token = segments[8]
+		if len(segments) == 9 {
+			return part, token, "/", true
+		}
+		return part, token, "/" + strings.Join(segments[9:], "/"), true
+	}
+
+	return "", "", "", false
 }
 
 // ProxyTokenRedirectPath builds the 302 redirect URL from a bare path like
-// /api/instances/{name}/terminal/ to /api/instances/{name}/terminal/t/<token>/.
+// /api/instances/{name}/terminal/ to /api/instances/{name}/terminal/t/<token>/,
+// or /api/instances/{name}/surfaces/{capability}/{key}/ to
+// /api/instances/{name}/surfaces/{capability}/{key}/t/<token>/.
 func ProxyTokenRedirectPath(barePath, token string) string {
 	for _, kind := range []string{"/terminal/", "/browser/"} {
 		idx := strings.Index(barePath, kind)
@@ -143,6 +165,16 @@ func ProxyTokenRedirectPath(barePath, token string) string {
 		}
 		prefix := barePath[:idx+len(kind)-1] // strip trailing slash
 		return prefix + "/t/" + token + "/"
+	}
+	// Extension surfaces: /api/instances/{id}/surfaces/{capability}/{key}/
+	if idx := strings.Index(barePath, "/surfaces/"); idx >= 0 {
+		// Verify the pattern: /surfaces/<capability>/<key>/
+		rest := barePath[idx+len("/surfaces/"):]
+		parts := strings.SplitN(rest, "/", 3)
+		if len(parts) >= 3 && parts[0] != "" && parts[1] != "" {
+			prefix := barePath[:idx+len("/surfaces/") + len(parts[0]) + 1 + len(parts[1])]
+			return prefix + "/t/" + token + "/"
+		}
 	}
 	return ""
 }
@@ -182,6 +214,32 @@ func stripTokenFromPath(path string) string {
 		}
 		// rest[slashIdx] is '/' — skip it to avoid double slash
 		return before + rest[slashIdx+1:]
+	}
+	// Extension surfaces: /surfaces/{capability}/{key}/t/<token>/…
+	if idx := strings.Index(path, "/surfaces/"); idx >= 0 {
+		rest := path[idx+len("/surfaces/"):]
+		// rest = "<capability>/<key>/t/<token>/<subpath>"
+		slash1 := strings.Index(rest, "/")
+		if slash1 < 0 {
+			return path
+		}
+		capability := rest[:slash1]
+		slash2 := strings.Index(rest[slash1+1:], "/")
+		if slash2 < 0 {
+			return path
+		}
+		key := rest[slash1+1 : slash1+1+slash2]
+		afterKey := rest[slash1+1+slash2+1:]
+		if !strings.HasPrefix(afterKey, "t/") {
+			return path
+		}
+		afterT := afterKey[2:] // "<token>/<subpath>"
+		slashToken := strings.Index(afterT, "/")
+		prefix := path[:idx+len("/surfaces/") + len(capability) + 1 + len(key)]
+		if slashToken < 0 {
+			return prefix + "/"
+		}
+		return prefix + "/" + afterT[slashToken+1:]
 	}
 	return path
 }

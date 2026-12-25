@@ -558,6 +558,8 @@ func (s *Server) routes() {
 	// websocket, all path-relative) -- see browser.go for the webauth
 	// login the proxy performs on the admin's behalf.
 	s.routeSensitive("GET /api/instances/{id}/browser/", owner, s.handleInstanceBrowser)
+	// Extension surface proxy: /api/instances/{id}/surfaces/{capability}/{key}/
+	s.routeSensitive("GET /api/instances/{id}/surfaces/{capability}/{key}/", owner, s.handleInstanceSurface)
 	s.routeSensitive("GET /api/instances/{id}/password", owner, s.handleGetInstancePasswords)
 	s.route("GET /api/instances/{id}/skills/outdated", owner, s.handleGetSkillsOutdated)
 	// Exact path, not a subtree like the terminal route above: this is
