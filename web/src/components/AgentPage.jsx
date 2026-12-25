@@ -285,7 +285,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     const publicHref = instance.url;
     headerRight = (
       <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-        <span className="shrink-0">user: {SURFACE_AUTH[publicSurface].username}</span>
+        {publicSurface === "tty" && publicUrls.terminal.auth === "agenthive"
+          ? <span className="shrink-0">Sign in with AgentHive</span>
+          : <span className="shrink-0">user: {SURFACE_AUTH[publicSurface].username}</span>}
         <a
           href={publicHref}
           target="_blank"
@@ -319,9 +321,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             </button>
           </>
         )}
-        {instance.browserUrl && publicUrls.browser.auth !== "agenthive" && (
+        {instance.browserUrl && (
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-            <span className="shrink-0">user: {SURFACE_AUTH.browser.username}</span>
+            {publicUrls.browser.auth === "agenthive"
+              ? <span className="shrink-0">Sign in with AgentHive</span>
+              : <span className="shrink-0">user: {SURFACE_AUTH.browser.username}</span>}
             <a
               href={instance.browserUrl}
               target="_blank"
