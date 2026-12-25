@@ -41,6 +41,15 @@ test("template payload omits custom pod labels when labels are empty or entered"
   }
 });
 
+test("template payload preserves nested capability fields named labels", () => {
+  const payload = buildTemplatePayload({
+    name: "Setup",
+    instance: { labels: { team: "payments" }, capabilities: { "my-cap": { labels: { display: "compact" } } } },
+  });
+  assert.equal(Object.hasOwn(payload.instance, "labels"), false);
+  assert.deepEqual(payload.instance.capabilities["my-cap"].labels, { display: "compact" });
+});
+
 test("template form mapper round-trips all supported ordinary form fields", () => {
   const form = {
     agentType: "claude", mode: "task", tags: ["team"], taskInstructions: "Do work", repos: [{ key: "r", url: "git@example.com:a/b", ref: "main" }], cloneIntoSubdir: true,
