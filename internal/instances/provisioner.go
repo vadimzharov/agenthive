@@ -470,7 +470,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
 		return nil, err
 	}
-	if err := p.validateCreateCustomPodLabels(ctx, req.Labels); err != nil {
+	if req.backupFill != "" {
+		// A restore preserves the labels from its validated backup even when
+		// the setting is off. They remain stored and are omitted from renders.
+		if err := validateCustomPodLabels(req.Labels); err != nil {
+			return nil, err
+		}
+	} else if err := p.validateCreateCustomPodLabels(ctx, req.Labels); err != nil {
 		return nil, err
 	}
 	tags, err := ValidateTags(req.Tags)
