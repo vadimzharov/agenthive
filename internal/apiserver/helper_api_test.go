@@ -1,0 +1,252 @@
+package apiserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/instances"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+)
+
+func newHelperAPITestServer(t *testing.T) (*Server, *instances.Store, context.Context) {
+	t.Helper()
+	ctx := context.Background()
+	const namespace = "helper-api-test"
+	k8s := kubefake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}: "AgentInstanceList",
+	})
+	settings := instances.NewAgentSettingsStore(k8s, namespace)
+	store := instances.NewStore(k8s, dyn, namespace)
+	credentialsStore := credentials.NewManager(k8s, namespace)
+	customSkills := instances.NewCustomSkillManager(k8s, namespace)
+	const helperID = "bcdfghjklmnp"
+	spec := instances.StoredSpec{Name: "test-helper", ID: helperID, Namespace: "hive-" + helperID, AgentType: instances.AgentOpenCode, Capabilities: map[string]json.RawMessage{"agenthive-docs": json.RawMessage(`{}`)}}
+	if err := store.Reserve(ctx, spec, "test-create"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, helperID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Phase = string(instances.PhaseRunning)
+		status.WorkloadPhase = string(instances.PhaseRunning)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	provisioner := instances.NewProvisioner(k8s, dyn, nil, nil, store, credentialsStore, settings, nil, instances.DefaultConfig(), customSkills)
+	if err := settings.SetHelperAgentID(ctx, helperID); err != nil {
+		t.Fatal(err)
+	}
+	docs := filepath.Join(t.TempDir(), "docs")
+	if err := os.MkdirAll(filepath.Join(docs, "use", "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(docs, "use", "agents", "index.html"), []byte(`<html><head><title>Agents</title></head><body><main><h1>Agents</h1><p>Built-in docs.</p></main></body></html>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{provisioner: provisioner, agentSettings: settings, docsDir: docs, auditLogger: NewAuditLogger(&bytes.Buffer{})}
+	return server, store, ctx
+}
+
+func helperRequest(server *Server, method, path, body, owner string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	id := Identity{Subject: owner, Via: "local"}
+	ctx := withIdentity(req.Context(), id, "user")
+	ctx = actor.With(ctx, owner)
+	ctx = actor.WithRole(ctx, "user")
+	req = req.WithContext(ctx)
+	if strings.Contains(path, "/questions/") {
+		req.SetPathValue("id", strings.TrimPrefix(path[strings.LastIndex(path, "/questions/")+len("/questions/"):], "/"))
+	}
+	rec := httptest.NewRecorder()
+	switch {
+	case method == http.MethodPost && path == "/api/helper/questions":
+		server.handleAskHelper(rec, req)
+	case method == http.MethodGet && strings.HasPrefix(path, "/api/helper/questions/"):
+		server.handleGetHelperQuestion(rec, req)
+	case method == http.MethodDelete:
+		server.handleCancelHelperQuestion(rec, req)
+	case method == http.MethodGet && path == "/api/helper":
+		server.handleGetHelper(rec, req)
+	}
+	return rec
+}
+
+func TestHelperAskOwnershipCancelAndTaskContract(t *testing.T) {
+	server, _, ctx := newHelperAPITestServer(t)
+	const owner = "local:alice"
+	body := `{"place":"agent-page","docsPage":"/docs/use/agents/","fields":[{"label":"Status","value":"Running"}],"question":"How do I inspect this?"}`
+	availability := helperRequest(server, http.MethodGet, "/api/helper", "", owner)
+	if availability.Code != http.StatusOK || strings.Contains(availability.Body.String(), "bcdfghjklmnp") || strings.Contains(availability.Body.String(), "test-helper") {
+		t.Fatalf("availability response exposes helper or failed: %d %s", availability.Code, availability.Body.String())
+	}
+	accepted := helperRequest(server, http.MethodPost, "/api/helper/questions", body, owner)
+	if accepted.Code != http.StatusAccepted {
+		t.Fatalf("ask status = %d, body = %s", accepted.Code, accepted.Body.String())
+	}
+	var response helperQuestionResponse
+	if err := json.Unmarshal(accepted.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.ID == "" || response.Status != "Queued" || strings.Contains(accepted.Body.String(), "bcdfghjklmnp") {
+		t.Fatalf("ask response = %#v", response)
+	}
+	questions, err := server.agentSettings.ListHelperQuestions(ctx)
+	if err != nil || len(questions) != 1 || questions[0].Owner != owner || questions[0].TaskID == "" || !questions[0].Open {
+		t.Fatalf("durable question metadata = %#v, %v", questions, err)
+	}
+	record, err := server.provisioner.TaskRecord(ctx, questions[0].AgentID, questions[0].TaskID)
+	if err != nil || record.TimeoutSeconds != helperQuestionTimeoutSeconds {
+		t.Fatalf("question task = %#v, %v", record, err)
+	}
+	requests, err := server.provisioner.TaskRecords(ctx, questions[0].AgentID)
+	if err != nil || len(requests) != 1 || requests[0].Handoff == nil || requests[0].Handoff.State != instances.TaskHandoffDisabled {
+		t.Fatalf("task handoff contract = %#v, %v", requests, err)
+	}
+	second := helperRequest(server, http.MethodPost, "/api/helper/questions", body, owner)
+	if second.Code != http.StatusConflict || !strings.Contains(second.Body.String(), `"code":"user_busy"`) {
+		t.Fatalf("second open question = %d %s", second.Code, second.Body.String())
+	}
+	otherRead := helperRequest(server, http.MethodGet, "/api/helper/questions/"+response.ID, "", "local:bob")
+	unknownRead := helperRequest(server, http.MethodGet, "/api/helper/questions/00000000000000000000000000000000", "", "local:bob")
+	if otherRead.Code != http.StatusNotFound || unknownRead.Code != http.StatusNotFound || otherRead.Body.String() != unknownRead.Body.String() {
+		t.Fatalf("other/unknown question responses differ: %d %s / %d %s", otherRead.Code, otherRead.Body.String(), unknownRead.Code, unknownRead.Body.String())
+	}
+	read := helperRequest(server, http.MethodGet, "/api/helper/questions/"+response.ID, "", owner)
+	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), `"status":"Queued"`) {
+		t.Fatalf("question read = %d %s", read.Code, read.Body.String())
+	}
+	cancel := helperRequest(server, http.MethodDelete, "/api/helper/questions/"+response.ID, "", owner)
+	if cancel.Code != http.StatusAccepted || !strings.Contains(cancel.Body.String(), `"status":"Cancelling"`) {
+		t.Fatalf("question cancel = %d %s", cancel.Code, cancel.Body.String())
+	}
+	if strings.Contains(server.auditLogger.out.(*bytes.Buffer).String(), "How do I inspect this?") {
+		t.Fatal("audit log contains question text")
+	}
+}
+
+func TestHelperContinueAndTimedOutPartialAnswer(t *testing.T) {
+	server, store, ctx := newHelperAPITestServer(t)
+	const owner = "local:alice"
+	body := `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"What happens?"}`
+	accepted := helperRequest(server, http.MethodPost, "/api/helper/questions", body, owner)
+	if accepted.Code != http.StatusAccepted {
+		t.Fatalf("ask status = %d, body = %s", accepted.Code, accepted.Body.String())
+	}
+	var first helperQuestionResponse
+	if err := json.Unmarshal(accepted.Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	questions, err := server.agentSettings.ListHelperQuestions(ctx)
+	if err != nil || len(questions) != 1 {
+		t.Fatalf("question metadata = %#v, %v", questions, err)
+	}
+	initial, err := server.provisioner.TaskRecord(ctx, questions[0].AgentID, questions[0].TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial.Status = "Succeeded"
+	initial.SessionID = "session-1"
+	if err := store.SaveTaskRecord(ctx, questions[0].AgentID, initial, "Initial answer"); err != nil {
+		t.Fatal(err)
+	}
+	continuedBody := `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"Can you explain the next step?","continue":"` + first.ID + `"}`
+	continued := helperRequest(server, http.MethodPost, "/api/helper/questions", continuedBody, owner)
+	if continued.Code != http.StatusAccepted {
+		t.Fatalf("continue status = %d, body = %s", continued.Code, continued.Body.String())
+	}
+	var second helperQuestionResponse
+	if err := json.Unmarshal(continued.Body.Bytes(), &second); err != nil {
+		t.Fatal(err)
+	}
+	if second.ID != first.ID {
+		t.Fatalf("continue changed question ID: %q -> %q", first.ID, second.ID)
+	}
+	questions, err = server.agentSettings.ListHelperQuestions(ctx)
+	if err != nil || len(questions) != 1 || questions[0].TaskID == initial.ID {
+		t.Fatalf("continued question metadata = %#v, %v", questions, err)
+	}
+	partial, err := server.provisioner.TaskRecord(ctx, questions[0].AgentID, questions[0].TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	partial.Status = "Failed"
+	partial.Reason = "timed out"
+	if err := store.SaveTaskRecord(ctx, questions[0].AgentID, partial, "Partial answer"); err != nil {
+		t.Fatal(err)
+	}
+	read := helperRequest(server, http.MethodGet, "/api/helper/questions/"+first.ID, "", owner)
+	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), `"answer":"Partial answer"`) || !strings.Contains(read.Body.String(), `"errorCode":"time_limit"`) {
+		t.Fatalf("timed out partial answer = %d %s", read.Code, read.Body.String())
+	}
+	audit := server.auditLogger.out.(*bytes.Buffer).String()
+	if strings.Contains(audit, "What happens?") || strings.Contains(audit, "Can you explain the next step?") || strings.Contains(audit, "Initial answer") || strings.Contains(audit, "Partial answer") {
+		t.Fatal("audit log contains question or answer text")
+	}
+}
+
+func TestHelperQueueFullAndStoppedErrors(t *testing.T) {
+	server, store, ctx := newHelperAPITestServer(t)
+	const owner = "local:alice"
+	const helperID = "bcdfghjklmnp"
+	for i := 0; i < 10; i++ {
+		if _, err := store.CreateTaskRequest(ctx, helperID, instances.TaskRequest{Instructions: "occupied"}, "local:bob"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"Question"}`
+	full := helperRequest(server, http.MethodPost, "/api/helper/questions", body, owner)
+	if full.Code != http.StatusTooManyRequests || !strings.Contains(full.Body.String(), `"code":"queue_full"`) {
+		t.Fatalf("full queue = %d %s", full.Code, full.Body.String())
+	}
+	spec, err := store.GetByID(ctx, helperID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Stopped = true
+	if err := store.SaveSpec(ctx, *spec, "test-stop"); err != nil {
+		t.Fatal(err)
+	}
+	stopped := helperRequest(server, http.MethodPost, "/api/helper/questions", body, "local:carol")
+	if stopped.Code != http.StatusConflict || !strings.Contains(stopped.Body.String(), `"code":"helper_stopped"`) {
+		t.Fatalf("stopped helper = %d %s", stopped.Code, stopped.Body.String())
+	}
+}
+
+func TestHelperSimultaneousQuestionsLeaveOnlyOneOpen(t *testing.T) {
+	server, _, _ := newHelperAPITestServer(t)
+	body := `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"Question"}`
+	start := make(chan struct{})
+	statuses := make(chan int, 2)
+	var wait sync.WaitGroup
+	for range 2 {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			<-start
+			statuses <- helperRequest(server, http.MethodPost, "/api/helper/questions", body, "local:alice").Code
+		}()
+	}
+	close(start)
+	wait.Wait()
+	close(statuses)
+	count := map[int]int{}
+	for status := range statuses {
+		count[status]++
+	}
+	if count[http.StatusAccepted] != 1 || count[http.StatusConflict] != 1 {
+		t.Fatalf("simultaneous ask statuses = %#v", count)
+	}
+}

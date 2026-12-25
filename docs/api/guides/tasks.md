@@ -383,6 +383,50 @@ for example `timed out waiting for buildkitd after 300s`. Check the
 instance's details for the workload's own failure, such as an image pull
 error.
 
+## Ask the documentation helper
+
+When an administrator has selected a helper agent, a signed-in browser
+session can ask about the current page through `GET /api/helper` and
+`POST /api/helper/questions`. The helper must be a persistent built-in agent
+with the AgentHive docs capability and without AgentHive access or the
+Kubernetes sandbox. API keys and agent tokens cannot use these routes.
+
+The ask body contains `place`, a built-in `docsPage` path (optionally with an
+anchor), a `question`, and up to 16 labelled `fields`. Labels and values are
+bounded; labels that name credentials or secret fields are refused. The
+server reads the requested page from its own built-in docs site and adds up to
+10,000 characters, plus other page titles and paths, to the task prompt. The
+server treats page context and documentation as data. It does not read
+credential values into the prompt.
+
+```json
+{
+  "place": "agent-page",
+  "docsPage": "/docs/use/agent-page/#tasks",
+  "fields": [{"label": "Agent status", "value": "Running"}],
+  "question": "How can I see this task's output?"
+}
+```
+
+The accepted response contains an opaque question `id` and task `status`.
+Poll `GET /api/helper/questions/{id}` to read answer text so far; add
+`?wait=55` to wait for an update. Use `DELETE` on the same route to cancel a
+queued or running question. Send a later `POST /api/helper/questions` with
+`continue` set to your question ID to continue that conversation. Another
+user's question and any ordinary task return the same `404` response.
+
+Only one question can be open per user. In auth mode `none`, that limit is
+shared across the install. The queue holds at most 10 waiting tasks, and each
+question gets 60 seconds after it starts running. The error response `code`
+values `user_busy`, `queue_full`, `helper_stopped`, and `helper_busy` identify
+these refusals.
+Answer speed depends on the helper's model and whether its gateway is busy.
+
+Questions are shared data, not private conversations. They run in the
+configured helper's workspace and may be readable by that agent's owner and
+admins. The audit log records the caller, UI place and result, never question
+or answer text. See [the security reference](../../reference/security.md#helper-questions).
+
 ## Task handoffs
 
 Task-mode runs and persistent-agent tasks receive a handoff contract by

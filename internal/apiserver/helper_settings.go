@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 
@@ -47,7 +48,7 @@ func (s *Server) handleGetHelperSettings(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleSetHelperSettings(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		AgentID string `json:"agentId"`
+		AgentID *string `json:"agentId"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	decoder := json.NewDecoder(r.Body)
@@ -56,9 +57,17 @@ func (s *Server) handleSetHelperSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	request.AgentID = strings.TrimSpace(request.AgentID)
-	if request.AgentID != "" {
-		result, err := s.helperSetting(r.Context(), request.AgentID)
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_settings", Error: "request body must contain one JSON object"})
+		return
+	}
+	if request.AgentID == nil {
+		writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_settings", Error: "agentId is required"})
+		return
+	}
+	agentID := strings.TrimSpace(*request.AgentID)
+	if agentID != "" {
+		result, err := s.helperSetting(r.Context(), agentID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
@@ -68,10 +77,10 @@ func (s *Server) handleSetHelperSettings(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if err := s.agentSettings.SetHelperAgentID(r.Context(), request.AgentID); err != nil {
+	if err := s.agentSettings.SetHelperAgentID(r.Context(), agentID); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	result, _ := s.helperSetting(r.Context(), request.AgentID)
+	result, _ := s.helperSetting(r.Context(), agentID)
 	writeJSON(w, http.StatusOK, result)
 }

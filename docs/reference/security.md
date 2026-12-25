@@ -409,6 +409,18 @@ When the proxy-only `auth.networkPolicy` is enabled, the policy admits
 AgentHive access agents on port 8443 through their marked namespaces in
 addition to the configured proxy peers; arbitrary agents remain blocked.
 
+## Helper questions {#helper-questions}
+
+Questions submitted to the documentation helper are shared data, not private
+conversations. The helper runs in one persistent agent workspace, so its owner
+and administrators may be able to read task prompts and output left there.
+The question routes enforce per-caller ownership and return the same `404`
+for another user's question and an unknown ID. They reveal no helper identity
+or task list and refuse API keys and agent tokens. The audit log records the
+caller, UI place and result without question or answer text. The server reads
+only built-in documentation pages and labelled page fields; it does not read
+stored credential values into a question prompt.
+
 ## Agent-host listener
 
 The `agenthive-surfaces` Service exposes the dedicated listener on port
@@ -495,6 +507,16 @@ from cluster operators.
   cannot add repositories; children use the repositories configured by their
   template. Continuations, handoff requests, workdirs and timeouts remain
   available.
+- **Helper questions are not private.** The question API accepts browser
+  sessions only; API keys and agent tokens are refused. Each question belongs
+  to its caller, and another user gets the same `404` as an unknown ID. The
+  API does not reveal the helper's identity, owner or task list. Questions run
+  as tasks in the selected helper's workspace, so the helper's owner and
+  administrators may be able to read them. The audit event records who asked,
+  the UI place and the result, but never the question or answer text. Page
+  context is marked as data, bounded, and read from the built-in docs site;
+  secret credential values are not read into the prompt. See the
+  [question API guide](../api/guides/tasks.md#ask-the-documentation-helper).
 - **Personal and shared resources follow the authenticated subject.** In
   `auth.mode=local`, `auth.mode=oidc` or `auth.mode=proxy`, credentials and
   saved repositories are personal by default and are visible only to their

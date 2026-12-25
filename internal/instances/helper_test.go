@@ -3,7 +3,10 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -63,5 +66,37 @@ func TestHelperAgentIDSetting(t *testing.T) {
 	}
 	if got, err := settings.GetHelperAgentID(ctx); err != nil || got != "" {
 		t.Fatalf("disabled helper ID = %q, %v", got, err)
+	}
+}
+
+func TestHelperQuestionMetadataPersistsWithoutQuestionText(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	settings := NewAgentSettingsStore(client, "settings-test")
+	question := HelperQuestion{ID: "q1", AgentID: "agent1", TaskID: "task1", Owner: "local:alice", Place: "images", CreatedAt: time.Unix(10, 0).UTC()}
+	if err := settings.SaveHelperQuestion(context.Background(), question); err != nil {
+		t.Fatal(err)
+	}
+	question.Open = true
+	restartedSettings := NewAgentSettingsStore(client, "settings-test")
+	got, err := restartedSettings.ListHelperQuestions(context.Background())
+	if err != nil || len(got) != 1 || got[0] != question {
+		t.Fatalf("persisted questions = %#v, %v", got, err)
+	}
+	data, err := restartedSettings.rawOverrides(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(data[helperQuestionsKey], "question text") || strings.Contains(data[helperQuestionsKey], "answer text") {
+		t.Fatal("question routing metadata contains question or answer text")
+	}
+	if err := restartedSettings.SaveHelperQuestion(context.Background(), HelperQuestion{ID: "q2", AgentID: "agent1", Owner: question.Owner, Place: "images", CreatedAt: time.Unix(11, 0).UTC()}); !errors.Is(err, ErrHelperQuestionBusy) {
+		t.Fatalf("second open question error = %v, want ErrHelperQuestionBusy", err)
+	}
+	if err := restartedSettings.DeleteHelperQuestion(context.Background(), "q1"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = restartedSettings.ListHelperQuestions(context.Background())
+	if err != nil || len(got) != 0 {
+		t.Fatalf("deleted question metadata = %#v, %v", got, err)
 	}
 }

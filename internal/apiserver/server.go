@@ -54,6 +54,7 @@ type Server struct {
 	backupTransfers          *backupTransferStore
 	restoreTransfers         *restoreTransferStore
 	restoreOnce              sync.Once
+	helperMu                 sync.Mutex
 	restores                 *restoreAPIState
 	webDir                   string
 	docsDir                  string
@@ -664,6 +665,10 @@ func (s *Server) routes() {
 	s.route("PUT /api/settings/task-handoff", admin, s.handleSetTaskHandoffSettings)
 	s.route("GET /api/settings/helper", admin, s.handleGetHelperSettings)
 	s.route("PUT /api/settings/helper", admin, s.handleSetHelperSettings)
+	s.route("GET /api/helper", user, s.handleGetHelper)
+	s.route("POST /api/helper/questions", user, s.handleAskHelper)
+	s.route("GET /api/helper/questions/{id}", user, s.handleGetHelperQuestion)
+	s.route("DELETE /api/helper/questions/{id}", user, s.handleCancelHelperQuestion)
 	s.route("PUT /api/settings/harness-tool-images", admin, s.handleSetHarnessToolImages)
 	s.route("GET /api/settings/harness-runtime-image", admin, s.handleGetHarnessRuntimeImage)
 	s.route("PUT /api/settings/harness-runtime-image", admin, s.handleSetHarnessRuntimeImage)
