@@ -9,7 +9,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from ".
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImages, followersOfToolboxImage, pinnedAgentsWithToolboxImage } from "./toolboxUsage.js";
 import { MoveToolboxImageDialog } from "./MoveToolboxImageDialog";
-import { agentCountLabel, toolboxMovePrompt } from "./toolboxMoveLogic.js";
+import { agentCountLabel, defaultImageChangePrompt, toolboxMovePrompt } from "./toolboxMoveLogic.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
 import { addToolboxImage, deleteToolboxImage, normalizeToolboxImage, replaceToolboxImage, setDefaultToolboxImage, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
 
@@ -90,10 +90,9 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
   async function setDefault(index) {
     const previous = images.find((image) => image.isDefault);
     const previousAgents = previous && previous.name !== images[index]?.name ? pinnedAgentsWithToolboxImage(previous, currentInstances) : [];
-    const followers = previous && previous.name !== images[index]?.name ? followersOfToolboxImage(previous, currentInstances).length : 0;
     try {
       await saveList(setDefaultToolboxImage(images, index));
-      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, "the previous default image", followers) });
+      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: defaultImageChangePrompt(previousAgents.length) });
     } catch (err) { setError(err.message); }
   }
 

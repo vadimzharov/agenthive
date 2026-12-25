@@ -21,6 +21,10 @@ export function toolboxMovePrompt(count, image, followers = 0) {
   return followers ? `${move} ${agentCountLabel(followers)} following this image will show Update available.` : move;
 }
 
+export function defaultImageChangePrompt(count) {
+  return toolboxMovePrompt(count, "the previous default image");
+}
+
 export function toolboxMoveResultText(result, agent) {
   if (result.skipped) return `Skipped (${result.reason})`;
   if (result.updated && result.error) return `Moved, but the restart failed: ${result.error}`;

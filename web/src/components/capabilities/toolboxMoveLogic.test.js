@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agentCountLabel, selectedAgentImageWarnings, toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMovePrompt, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
+import { agentCountLabel, defaultImageChangePrompt, selectedAgentImageWarnings, toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMovePrompt, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 test("move summary counts updated, skipped and failed agents", () => {
   assert.equal(toolboxMoveSummary([
@@ -65,4 +65,8 @@ test("move prompt matches the number of agents", () => {
   assert.equal(toolboxMovePrompt(1, "tools:v1"), "1 pinned agent still uses tools:v1. Move it?");
   assert.equal(toolboxMovePrompt(3, "tools:v1"), "3 pinned agents still use tools:v1. Move them?");
   assert.equal(toolboxMovePrompt(1, "tools:v1", 2), "1 pinned agent still uses tools:v1. Move it? 2 agents following this image will show Update available.");
+});
+
+test("changing the default image prompt does not promise updates to followers", () => {
+  assert.equal(defaultImageChangePrompt(2), "2 pinned agents still use the previous default image. Move them?");
 });
