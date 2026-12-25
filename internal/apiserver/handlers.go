@@ -2301,6 +2301,36 @@ func (s *Server) handleSetNodeSchedulingSettings(w http.ResponseWriter, r *http.
 	s.handleGetNodeSchedulingSettings(w, r)
 }
 
+type customPodLabelsSettings struct {
+	AllowCustomPodLabels bool `json:"allowCustomPodLabels"`
+}
+
+func (s *Server) handleGetCustomPodLabelsSettings(w http.ResponseWriter, r *http.Request) {
+	enabled, err := s.agentSettings.GetAllowCustomPodLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, customPodLabelsSettings{AllowCustomPodLabels: enabled})
+}
+
+func (s *Server) handleSetCustomPodLabelsSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AllowCustomPodLabels *bool `json:"allowCustomPodLabels"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.AllowCustomPodLabels != nil {
+		if err := s.agentSettings.SetAllowCustomPodLabels(r.Context(), *req.AllowCustomPodLabels); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	s.handleGetCustomPodLabelsSettings(w, r)
+}
+
 // handleGetRoutingSettings returns the fleet-wide Ingress-vs-HTTPRoute
 // choice (Settings -> Routing, issue #19) -- the saved one, or
 // ProvisionerConfig's defaults with isDefault set if none is saved yet.

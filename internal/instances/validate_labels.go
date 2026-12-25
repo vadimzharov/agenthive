@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -47,4 +48,29 @@ func validateCustomPodLabels(labels map[string]string) error {
 		}
 	}
 	return nil
+}
+
+func (p *Provisioner) validateCreateCustomPodLabels(ctx context.Context, labels map[string]string) error {
+	allowed, err := p.agentSettings.GetAllowCustomPodLabels(ctx)
+	if err != nil {
+		return err
+	}
+	if !allowed && len(labels) > 0 {
+		return fmt.Errorf("labels are not allowed (disabled in Settings)")
+	}
+	return validateCustomPodLabels(labels)
+}
+
+func (p *Provisioner) validateUpdateCustomPodLabels(ctx context.Context, labels *map[string]string) error {
+	if labels == nil {
+		return nil
+	}
+	allowed, err := p.agentSettings.GetAllowCustomPodLabels(ctx)
+	if err != nil {
+		return err
+	}
+	if !allowed && len(*labels) > 0 {
+		return fmt.Errorf("labels are not allowed (disabled in Settings)")
+	}
+	return validateCustomPodLabels(*labels)
 }
