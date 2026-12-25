@@ -110,6 +110,13 @@ func TestHelperAnswersPreserveTokensUsedText(t *testing.T) {
 	}
 }
 
+func TestHelperAnswerMentionsTokensUsed(t *testing.T) {
+	answer := "The Metrics tab shows:\ntokens used 500\nand memory."
+	if got := helperPiAnswer("<think>x</think>\n" + answer); got != answer {
+		t.Errorf("pi answer = %q, want %q", got, answer)
+	}
+}
+
 func TestHelperQuestionErrorsAndTimeLimit(t *testing.T) {
 	for _, tc := range []struct {
 		err    error
