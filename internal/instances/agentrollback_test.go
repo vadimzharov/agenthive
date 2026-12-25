@@ -223,3 +223,17 @@ func TestCopyRollbackSettingsCopiesLabels(t *testing.T) {
 		t.Fatal("rollback labels share the source map")
 	}
 }
+
+func TestRollbackCopiesLabelsWhenToggleOff(t *testing.T) {
+	p, _, _ := newBackupTestProvisioner(t)
+	p.agentSettings = NewAgentSettingsStore(fake.NewSimpleClientset(), storeTestNS)
+	if err := p.agentSettings.SetAllowCustomPodLabels(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	dst := StoredSpec{}
+	src := StoredSpec{Labels: map[string]string{"team": "payments"}}
+	copyRollbackSettings(&dst, src, &AgentRestorePlan{}, nil)
+	if !reflect.DeepEqual(dst.Labels, src.Labels) {
+		t.Fatalf("rollback labels = %v, want %v with setting off", dst.Labels, src.Labels)
+	}
+}
