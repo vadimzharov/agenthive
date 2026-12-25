@@ -65,6 +65,28 @@ func TestHelperPiAnswerOnRecordedLiveOutput(t *testing.T) {
 	}
 }
 
+func TestHelperClaudeAnswerOnRecordedLiveOutput(t *testing.T) {
+	output, err := os.ReadFile("testdata/helper-claude-live.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "An agent is an isolated worker running in its own Kubernetes namespace, either persistently or for a one-shot task. — **Agents and the Hive view** (/docs/use/agents/)"
+	if got := helperAnswer(instances.AgentClaude, string(output)); got != want {
+		t.Fatalf("recorded live answer = %q, want %q", got, want)
+	}
+}
+
+func TestHelperOpenCodeAnswerOnRecordedLiveOutput(t *testing.T) {
+	output, err := os.ReadFile("testdata/helper-opencode-live.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "An agent is an instance that runs in its own Kubernetes namespace. **Page:** “Agents and the Hive view.”"
+	if got := helperAnswer(instances.AgentOpenCode, string(output)); got != want {
+		t.Fatalf("recorded live answer = %q, want %q", got, want)
+	}
+}
+
 func TestHelperAnswersPreserveTokensUsedText(t *testing.T) {
 	for _, agent := range []instances.AgentType{instances.AgentCodex, instances.AgentType("pi")} {
 		output := "tokens used as the explanation's first words"
