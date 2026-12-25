@@ -4291,8 +4291,12 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	runtimeImage := inputs.runtimeImage
 	var nodeSelector map[string]string
 	var tolerations []Toleration
+	var customPodLabels map[string]string
 	if inputs.allowNodeScheduling {
 		nodeSelector, tolerations = spec.NodeSelector, spec.Tolerations
+	}
+	if inputs.allowCustomPodLabels {
+		customPodLabels = spec.Labels
 	}
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
@@ -4376,6 +4380,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		// the admin setting is off) so the render and fingerprint agree.
 		"nodeSelector": nodeSelector,
 		"tolerations":  tolerations,
+		"customLabels": customPodLabels,
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},

@@ -92,6 +92,38 @@ new name).
 {{- end -}}
 {{- end -}}
 
+{{- define "agenthive-instance.podLabels" -}}
+{{- $labels := deepCopy (.Values.customLabels | default dict) -}}
+{{- $_ := set $labels "app" (include "agenthive-instance.agentName" .) -}}
+{{- if .Values.instanceId -}}
+{{- $_ := set $labels "agenthive.io/instance-id" .Values.instanceId -}}
+{{- else -}}
+{{- $_ := unset $labels "agenthive.io/instance-id" -}}
+{{- end -}}
+{{- if .Values.buildkit.enabled -}}
+{{- $_ := set $labels "agenthive.io/buildkit-client" "true" -}}
+{{- else -}}
+{{- $_ := unset $labels "agenthive.io/buildkit-client" -}}
+{{- end -}}
+{{- toYaml $labels -}}
+{{- end -}}
+
+{{- define "agenthive-instance.taskPodLabels" -}}
+{{- $labels := deepCopy (.Values.customLabels | default dict) -}}
+{{- $_ := set $labels "app" (include "agenthive-instance.taskJobName" .) -}}
+{{- if .Values.instanceId -}}
+{{- $_ := set $labels "agenthive.io/instance-id" .Values.instanceId -}}
+{{- else -}}
+{{- $_ := unset $labels "agenthive.io/instance-id" -}}
+{{- end -}}
+{{- if .Values.buildkit.enabled -}}
+{{- $_ := set $labels "agenthive.io/buildkit-client" "true" -}}
+{{- else -}}
+{{- $_ := unset $labels "agenthive.io/buildkit-client" -}}
+{{- end -}}
+{{- toYaml $labels -}}
+{{- end -}}
+
 {{/*
 agenthive-instance.agentWorkdir is where the claude/codex terminal (and
 task-mode run) starts (issue #46). The vendor node:22-alpine image has no

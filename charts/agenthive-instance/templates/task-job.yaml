@@ -46,13 +46,7 @@ spec:
         agenthive.io/task-run: {{ .Values.task.run | default 1 | quote }}
         kubectl.kubernetes.io/default-container: agent
       labels:
-        app: {{ include "agenthive-instance.taskJobName" . }}
-        {{- with .Values.instanceId }}
-        agenthive.io/instance-id: {{ . | quote }}
-        {{- end }}
-        {{- if .Values.buildkit.enabled }}
-        agenthive.io/buildkit-client: "true"
-        {{- end }}
+        {{- include "agenthive-instance.taskPodLabels" . | nindent 8 }}
     spec:
       restartPolicy: Never
       serviceAccountName: agent-sa
