@@ -1,8 +1,15 @@
 # Design note: AgentHive sign-in for external URLs, and extension pages inside AgentHive
 
-Status: **agreed** with the maintainer on 2026-12-24 (#1217, #736). No
-code exists yet. The choices made explicitly are under
+Status: **Part 1 implemented** in v0.10.0 (#1217, AgentHive sign-in for
+Terminal and Browser URLs). **Part 2 implemented** in v0.10.2 (#736,
+extension surfaces inside AgentHive). The choices made explicitly are under
 [Decisions](#decisions).
+
+**Part 2 result:** The web share works well in the sandbox proxy.
+code-server does not: it requires session cookies (for login),
+`localStorage` (for state), and potentially service workers — all blocked
+by the sandbox with an opaque origin. code-server gets no tab under
+AgentHive's URL and stays on its own hostname.
 
 **Conclusion:** an agent's external URL can be protected by **AgentHive
 sign-in** instead of only a generated password. Its hostname then routes to
