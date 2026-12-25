@@ -86,6 +86,10 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 		writeError(w, http.StatusBadRequest, errors.New("templates never store passwords; each agent gets its own"))
 		return req, false
 	}
+	if _, ok := fields["labels"]; ok {
+		writeError(w, http.StatusBadRequest, errors.New("labels are not supported in Agent Templates yet"))
+		return req, false
+	}
 	var create instances.CreateRequest
 	d = json.NewDecoder(bytes.NewReader(req.Instance))
 	d.DisallowUnknownFields()
@@ -1026,6 +1030,8 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 		writeError(w, 500, err)
 		return
 	}
+	create.FollowedToolboxImageID = spec.FollowedToolboxImageID
+	create.FollowedToolboxImageName = spec.FollowedToolboxImageName
 	if raw, ok := create.Capabilities["toolbox"]; ok {
 		var settings map[string]json.RawMessage
 		if json.Unmarshal(raw, &settings) != nil {
@@ -1109,7 +1115,7 @@ func createRequestFromStored(spec instances.StoredSpec, defaults map[string]stri
 	if err = json.Unmarshal(b, &fields); err != nil {
 		return instances.CreateRequest{}, err
 	}
-	for _, key := range []string{"name", "id", "namespace", "owner", "parentId", "template", "provisioning", "stopped", "workloadName", "taskRecords", "taskStatus", "taskOutput", "taskCompletedAt", "serverPassword", "ingressHost"} {
+	for _, key := range []string{"name", "id", "namespace", "owner", "parentId", "template", "provisioning", "stopped", "workloadName", "taskRecords", "taskStatus", "taskOutput", "taskCompletedAt", "serverPassword", "ingressHost", "labels"} {
 		delete(fields, key)
 	}
 	delete(fields, "restoredConfigFrom")
@@ -1357,6 +1363,23 @@ func normalizeTemplateToolbox(create *instances.CreateRequest, images []instance
 	}
 	var match *instances.HarnessToolImage
 	for _, image := range images {
+		if create.FollowedToolboxImageID != "" && image.ID == create.FollowedToolboxImageID {
+			match = &image
+			break
+		}
+	}
+	if match == nil {
+		for _, image := range images {
+			if create.FollowedToolboxImageName != "" && image.Name == create.FollowedToolboxImageName {
+				match = &image
+				break
+			}
+		}
+	}
+	for _, image := range images {
+		if match != nil {
+			break
+		}
 		if image.Repository == create.ToolsImageRepository && image.Tag == create.ToolsImageTag || create.ToolsImageRepository == "" && create.ToolsImageTag == "" && image.IsDefault {
 			match = &image
 			break

@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,17 @@ import (
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
+
+func TestRestoreCreateRequestPreservesCustomLabels(t *testing.T) {
+	want := map[string]string{"team": "payments"}
+	req, err := restoreCreateRequestFromStored(instances.StoredSpec{AgentType: instances.AgentClaude, Labels: want})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(req.Labels, want) {
+		t.Fatalf("labels = %#v, want %#v", req.Labels, want)
+	}
+}
 
 const agentRestorePass = "an agent backup passphrase"
 

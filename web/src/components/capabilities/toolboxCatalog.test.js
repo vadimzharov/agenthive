@@ -23,7 +23,8 @@ test("validation matches required catalog constraints", () => {
 });
 
 test("payload keeps only the API fields", () => {
-  const payload = toolboxImagePayload({ ...first, toolsText: "git, jq", comment: "old", usedBy: 3, sourceBuild: "b1" });
-  assert.deepEqual(Object.keys(payload).sort(), ["description", "isDefault", "name", "pullCredential", "repository", "sourceBuild", "tag", "tools"]);
+  const payload = toolboxImagePayload({ ...first, id: "stable-id", toolsText: "git, jq", comment: "old", usedBy: 3, sourceBuild: "b1" });
+  assert.deepEqual(Object.keys(payload).sort(), ["description", "id", "isDefault", "name", "pullCredential", "repository", "sourceBuild", "tag", "tools"]);
+  assert.equal(payload.id, "stable-id");
   assert.equal(Object.hasOwn(toolboxImagePayload(first), "sourceBuild"), false);
 });

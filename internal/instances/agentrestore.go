@@ -46,6 +46,22 @@ type AgentBackup struct {
 	Spec     StoredSpec
 }
 
+// matchFollowedToolboxImage uses the immutable ID first. The saved name is a
+// fallback for restores into an install whose catalog IDs differ.
+func matchFollowedToolboxImage(spec StoredSpec, images []HarnessToolImage) *HarnessToolImage {
+	for i := range images {
+		if spec.FollowedToolboxImageID != "" && images[i].ID == spec.FollowedToolboxImageID {
+			return &images[i]
+		}
+	}
+	for i := range images {
+		if spec.FollowedToolboxImageName != "" && images[i].Name == spec.FollowedToolboxImageName {
+			return &images[i]
+		}
+	}
+	return nil
+}
+
 // ReadAgentBackup reads the record that follows the manifest. r is then
 // at the first volume entry.
 func ReadAgentBackup(r *archive.Reader) (*AgentBackup, error) {

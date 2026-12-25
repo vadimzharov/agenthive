@@ -1537,6 +1537,67 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/settings/custom-pod-labels:
+    get:
+      operationId: getCustomPodLabelsSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get custom pod label settings
+      description: >
+        Returns whether users can set custom labels on agent pods. The
+        setting is off by default. Turning it off leaves stored labels alone,
+        omits them from renders, and makes labeled agents show Update available.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: The custom pod label setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomPodLabelsSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setCustomPodLabelsSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set custom pod label settings
+      description: >
+        Enables or disables custom labels on agent pods. Omitting
+        `allowCustomPodLabels` leaves the setting unchanged.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomPodLabelsSettings"
+      responses:
+        "200":
+          description: The saved setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomPodLabelsSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/settings/api-key-expiry:
     get:
       operationId: getAPIKeyExpirySettings
@@ -1710,6 +1771,9 @@ paths:
         (409), and receive 409 when the parent's concurrent-child limit is
         full. An instance key cannot enable `agenthive-access` on a child
         (400), so lineage is limited to one child level.
+        Instance keys also cannot set custom `labels` on child agents (400).
+        Agent Template definitions cannot include `labels`; template writes
+        that include the field are rejected.
         Enabled capability sidecars cannot declare a container port already
         used by another enabled capability sidecar or an AgentHive pod
         container; such collisions return 400. The agent definition's
@@ -2857,7 +2921,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Rerender an instance
-      description: Re-applies the instance using current chart and fleet settings without changing its stored spec.
+      description: Re-applies the instance using current chart and fleet settings without changing its stored spec. Returns 409 if a followed toolbox image no longer provides a tool required by an enabled capability.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -6225,7 +6289,10 @@ paths:
         (the default for new instances); an empty catalog is valid. Duplicate
         `name` values are rejected with `400`. Each entry requires `name`,
         `repository`, and `tag`. The `description` and `isDefault` fields
-        are optional. Returns the updated catalog on success.
+        are optional. Agents following an existing catalog entry keep their
+        current toolbox until updated; a changed image is reported as Update
+        available. An image with followers cannot be removed (`409`). Returns
+        the updated catalog on success.
       tags:
         - Settings
       security:
@@ -6260,6 +6327,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
@@ -8733,6 +8802,9 @@ components:
         When the catalog is non-empty, exactly one entry has `isDefault: true`;
         an empty catalog is also valid.
       properties:
+        id:
+          type: string
+          description: Stable catalog image ID; clients should round-trip it when saving the catalog.
         name:
           type: string
           description: Human-readable label for the image entry.
@@ -9510,6 +9582,17 @@ components:
             When true, agents can set nodeSelector and tolerations. When
             false (default), non-empty values are rejected and existing
             values are cleared on edit.
+    CustomPodLabelsSettings:
+      type: object
+      description: Controls whether users can set custom labels on agent pods.
+      required: [allowCustomPodLabels]
+      properties:
+        allowCustomPodLabels:
+          type: boolean
+          description: >
+            When true, users can set up to 20 Kubernetes pod labels. When
+            false (default), non-empty label values are rejected and existing
+            labels are omitted from renders until labels are enabled again.
     Toleration:
       type: object
       description: >
@@ -9647,6 +9730,19 @@ components:
             accepted when `allowNodeScheduling` is enabled in Settings.
             At most 20 entries; keys must be valid qualified names, values
             must be valid label values.
+        labels:
+          type: object
+          maxProperties: 20
+          additionalProperties:
+            type: string
+          description: >
+            Custom labels for agent pod templates, applied at the next
+            restart. Only accepted when `allowCustomPodLabels` is enabled
+            in Settings. Keys and values must follow Kubernetes label
+            syntax. Reserved keys are `app`, `job-name`, `controller-uid`,
+            `controller-revision-hash`, and keys under `agenthive.io/`,
+            `tag.agenthive.io/`, `kubernetes.io/`, or `k8s.io/`, including
+            their subdomains.
         tolerations:
           type: array
           items:
@@ -9891,6 +9987,15 @@ components:
             Kubernetes node selector labels. Nil (omitted) keeps existing
             value; non-nil replaces (empty object clears). Only accepted
             when `allowNodeScheduling` is enabled in Settings.
+        labels:
+          type: [object, 'null']
+          maxProperties: 20
+          additionalProperties:
+            type: string
+          description: >
+            Custom labels for agent pod templates. Nil (omitted) keeps
+            existing values; non-nil replaces them (empty object clears).
+            Only accepted when `allowCustomPodLabels` is enabled in Settings.
         tolerations:
           type: array
           items:
@@ -9919,6 +10024,9 @@ components:
         toolsImageTag:
           type: string
           description: Agent-tools toolbox image tag.
+        pinToolsImage:
+          type: boolean
+          description: Explicitly pin the currently rendered toolbox image version instead of following its catalog entry.
         storageConfigSize:
           type: string
           description: PVC size for config volume.
@@ -11041,6 +11149,12 @@ components:
         readOnlyRootFilesystem:
           type: boolean
           description: Whether supported agent containers use a read-only root filesystem.
+        labels:
+          type: object
+          maxProperties: 20
+          additionalProperties:
+            type: string
+          description: Custom Kubernetes labels stored for agent pod templates.
         nodeSelector:
           type: object
           additionalProperties:
@@ -11059,6 +11173,12 @@ components:
           type: string
         toolsImageTag:
           type: string
+        followedToolboxImageId:
+          type: string
+          description: Stable toolbox catalog ID followed by this agent; absent or empty means the rendered version is pinned.
+        followedToolboxImageName:
+          type: string
+          description: Current display name of the followed catalog entry, populated in responses.
         storageConfigSize:
           type: string
         storageDataSize:

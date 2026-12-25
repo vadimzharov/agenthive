@@ -84,12 +84,18 @@ it when you want to:
 | To | Use |
 |---|---|
 | Group agents so they're easy to filter | [Tags](../reference/agent-options.md#tags) |
+| Add labels for Kubernetes selectors and policy rules | **Labels**, if an admin enabled custom pod labels |
 | Give the agent more disk, memory or CPU | [Storage](../reference/agent-options.md#storage), [Resources](../reference/agent-options.md#resources) |
 | Keep its volumes after you delete it | [Volume retention](../reference/agent-options.md#volume-retention) |
 | Isolate it more strongly, with gVisor or Kata Containers | [Runtime class](../reference/agent-options.md#runtime-class) |
 | Change opencode's own configuration | [opencode.json](../reference/agent-options.md#opencode-json) |
 
 [All agent options](../reference/agent-options.md) has the rest.
+
+**Labels** are separate from Tags: Tags filter agents in AgentHive; custom
+labels are added to the agent's pod. Saving them changes the pod template, so
+a persistent agent shows **Restart pending** until its next restart. For a
+task agent, the next run gets the labels.
 
 ## Step 2: Repositories {#step-2-repositories}
 
@@ -122,6 +128,12 @@ them and links to a setup guide when one is available.
 The **Toolbox** is on by default. It holds `git`, `ssh` and other command-line
 tools, and many capabilities need it, so keep it unless the agent should only
 chat and edit files.
+
+When you create an agent, its toolbox follows the selected Harness catalog
+image, or the current default when you leave the selection unchanged. To keep
+one exact version, choose **Pin this exact version** in the Toolbox image
+card. Following an image means a later catalog update appears as **Update
+available**; it does not change a running agent until you update it.
 
 | If you want the agent to | Add |
 |---|---|

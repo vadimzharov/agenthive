@@ -39,6 +39,18 @@ func TestMutatingHandlerTimeoutExceedsHelmHookTimeout(t *testing.T) {
 	}
 }
 
+func TestRejectChildPodLabelsForAgentHiveAccess(t *testing.T) {
+	labels := instances.CreateRequest{Labels: map[string]string{"team": "payments"}}
+	allowed := httptest.NewRecorder()
+	if !rejectChildPodLabels(allowed, Identity{APIKeyScope: "user"}, labels) {
+		t.Fatal("user API key unexpectedly rejected labels")
+	}
+	rejected := httptest.NewRecorder()
+	if rejectChildPodLabels(rejected, Identity{APIKeyScope: "instance"}, labels) || rejected.Code != http.StatusBadRequest || !strings.Contains(rejected.Body.String(), "not supported") {
+		t.Fatalf("AgentHive access labels response status=%d body=%s", rejected.Code, rejected.Body.String())
+	}
+}
+
 func TestRejectDuplicateEnvKeys(t *testing.T) {
 	if err := rejectDuplicateEnvKeys([]byte(`{"envValues":{"TOKEN":"one","TOKEN":"two"}}`)); err == nil {
 		t.Fatal("duplicate env key accepted")
@@ -1252,6 +1264,41 @@ func TestHandleRestartStoppedIsConflict(t *testing.T) {
 	s.handleRestart(rec, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "stopped") {
 		t.Fatalf("restart stopped: status = %d body %q, want 409 mentioning stopped", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandleUpdateFollowedToolboxMissingRequirementIsConflict(t *testing.T) {
+	s := newTestServer(t)
+	settings := instances.NewAgentSettingsStore(s.k8s, testNS)
+	s.provisioner.SetAgentSettings(settings)
+	if err := settings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{{
+		ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	spec := instances.StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: instances.AgentOpenCode,
+		Owner: "local:alice", Mode: "persistent", ToolsImageRepository: "repo/tools", ToolsImageTag: "v1",
+		FollowedToolboxImageID: "stable-id", FollowedToolboxImageName: "Developer",
+		Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)},
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.UpdateStatus(context.Background(), spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Provisioning = false
+		status.ObservedRequest = "req1"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/update", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleUpdateInstance(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "followed toolbox image cannot be applied") {
+		t.Fatalf("update response = %d %s; want 409 with followed-image refusal", rec.Code, rec.Body.String())
 	}
 }
 

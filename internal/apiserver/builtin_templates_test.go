@@ -161,6 +161,23 @@ func TestNormalizeTemplateToolboxCatalogDefaultCustomAndUnknown(t *testing.T) {
 	}
 }
 
+func TestNormalizeTemplateToolboxUsesFollowedIDAfterCatalogUpdate(t *testing.T) {
+	create := instances.CreateRequest{
+		FollowedToolboxImageID: "stable-id", FollowedToolboxImageName: "Developer",
+		ToolsImageRepository: "tools", ToolsImageTag: "old",
+		Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy"}`)},
+	}
+	images := []instances.HarnessToolImage{{ID: "stable-id", Name: "Renamed Developer", Repository: "tools", Tag: "new"}}
+	normalizeTemplateToolbox(&create, images)
+	var settings map[string]any
+	if err := json.Unmarshal(create.Capabilities["toolbox"], &settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings["image"] != "Renamed Developer" || create.ToolsImageRepository != "" || create.ToolsImageTag != "" {
+		t.Fatalf("template did not keep the followed catalog name: request=%+v settings=%v", create, settings)
+	}
+}
+
 func TestBuiltInEditPermissionsAndResetAPI(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = v1alpha1.AddToScheme(scheme)

@@ -1,8 +1,11 @@
 // Convert an instance spec into the editable InstanceDialog form model.
+import { customPodLabelRows } from "./customPodLabels.js";
+
 export function specToForm(s, emptyForm, none = "__none__") {
   return {
     ...emptyForm,
     tags: s.tags || [],
+    customPodLabelRows: customPodLabelRows(s.labels || {}),
     name: s.name,
     deletionProtection: s.deletionProtection === true,
     agentType: s.agentType || "opencode",

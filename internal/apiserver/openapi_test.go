@@ -277,6 +277,8 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"PUT /api/settings/domain":                  {"200", "400", "401", "403", "415", "500"},
 		"GET /api/settings/node-scheduling":         {"200", "401"},
 		"PUT /api/settings/node-scheduling":         {"200", "400", "401", "403", "415", "500"},
+		"GET /api/settings/custom-pod-labels":       {"200", "401"},
+		"PUT /api/settings/custom-pod-labels":       {"200", "400", "401", "403", "415", "500"},
 		"GET /api/settings/routing":                 {"200", "401", "403", "500"},
 		"PUT /api/settings/routing":                 {"200", "400", "401", "403", "415", "500"},
 		"GET /api/settings/network-policy":          {"200", "401", "403", "500"},
@@ -298,7 +300,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/saved-configs/{id}/edit-session/save": {"200", "400", "404", "409", "415"},
 		// Harness tool images
 		"GET /api/settings/harness-tool-images": {"200", "401", "403", "500"},
-		"PUT /api/settings/harness-tool-images": {"200", "400", "401", "403", "415"},
+		"PUT /api/settings/harness-tool-images": {"200", "400", "401", "403", "409", "415"},
 		"GET /api/settings/task-handoff":        {"200", "401", "403", "500"},
 		"PUT /api/settings/task-handoff":        {"200", "400", "401", "403"},
 		// Capability fleet settings
@@ -430,6 +432,8 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"put", "/api/settings/domain", "200", "DomainSettings"},
 		{"get", "/api/settings/node-scheduling", "200", "NodeSchedulingSettings"},
 		{"put", "/api/settings/node-scheduling", "200", "NodeSchedulingSettings"},
+		{"get", "/api/settings/custom-pod-labels", "200", "CustomPodLabelsSettings"},
+		{"put", "/api/settings/custom-pod-labels", "200", "CustomPodLabelsSettings"},
 		{"get", "/api/settings/routing", "200", "RoutingSettings"},
 		{"put", "/api/settings/routing", "200", "RoutingSettings"},
 		{"get", "/api/settings/network-policy", "200", "NetworkPolicySettings"},
@@ -485,6 +489,8 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"put", "/api/settings/domain", "200", "DomainSettings"},
 		{"get", "/api/settings/node-scheduling", "200", "NodeSchedulingSettings"},
 		{"put", "/api/settings/node-scheduling", "200", "NodeSchedulingSettings"},
+		{"get", "/api/settings/custom-pod-labels", "200", "CustomPodLabelsSettings"},
+		{"put", "/api/settings/custom-pod-labels", "200", "CustomPodLabelsSettings"},
 		{"get", "/api/settings/routing", "200", "RoutingSettings"},
 		{"put", "/api/settings/routing", "200", "RoutingSettings"},
 		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating

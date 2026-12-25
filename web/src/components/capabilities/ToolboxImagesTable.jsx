@@ -7,15 +7,15 @@ import { Input, Textarea } from "../ui/input";
 import { Button } from "../ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImages } from "./toolboxUsage.js";
+import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImages, followersOfToolboxImage, pinnedAgentsWithToolboxImage } from "./toolboxUsage.js";
 import { MoveToolboxImageDialog } from "./MoveToolboxImageDialog";
-import { agentCountLabel, toolboxMovePrompt } from "./toolboxMoveLogic.js";
+import { agentCountLabel, defaultImageChangePrompt, toolboxMovePrompt } from "./toolboxMoveLogic.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
 import { addToolboxImage, deleteToolboxImage, normalizeToolboxImage, replaceToolboxImage, setDefaultToolboxImage, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
 
 const EMPTY_IMAGE = { name: "", repository: "", tag: "", description: "", pullCredential: "", tools: [], isDefault: false };
 
-function ImageDialog({ image, onClose, onSave, onNavigate }) {
+function ImageDialog({ image, followerCount = 0, onClose, onSave, onNavigate }) {
   const [form, setForm] = useState(() => image ? { ...image, toolsText: (image.tools || []).join(", ") } : { ...EMPTY_IMAGE, toolsText: "" });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -32,7 +32,7 @@ function ImageDialog({ image, onClose, onSave, onNavigate }) {
   }
   return <Dialog open onOpenChange={(open) => !open && onClose()}>
     <DialogContent size="lg"><form onSubmit={save}>
-      <DialogHeader title={image ? "Edit toolbox image" : "Add toolbox image"} description="Configure the image and the tools it provides." />
+      <DialogHeader title={image ? "Edit toolbox image" : "Add toolbox image"} description={`Configure the image and the tools it provides.${image ? ` ${agentCountLabel(followerCount)} ${followerCount === 1 ? "follows" : "follow"} this image.` : ""}`} />
       <DialogBody className="grid gap-4 pt-3">
         <label className="grid gap-1 text-sm font-medium">Name<Input className="font-sans" value={form.name} onChange={(e) => update("name", e.target.value)} autoFocus /></label>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -78,20 +78,21 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
 
   async function saveImage(image) {
     const previous = editing?.index == null ? null : images[editing.index];
-    const previousAgents = previous ? agentsWithToolboxImage(previous, currentInstances) : [];
+    const previousAgents = previous ? pinnedAgentsWithToolboxImage(previous, currentInstances) : [];
+    const followers = previous ? followersOfToolboxImage(previous, currentInstances).length : 0;
     const next = editing?.index == null ? addToolboxImage(images, image) : replaceToolboxImage(images, editing.index, image);
     await saveList(next);
     if (previous && (previous.repository !== image.repository || previous.tag !== image.tag) && previousAgents.length) {
-      setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, `${previous.repository}:${previous.tag}`) });
+      setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, `${previous.repository}:${previous.tag}`, followers) });
     }
   }
 
   async function setDefault(index) {
     const previous = images.find((image) => image.isDefault);
-    const previousAgents = previous && previous.name !== images[index]?.name ? agentsWithToolboxImage(previous, currentInstances) : [];
+    const previousAgents = previous && previous.name !== images[index]?.name ? pinnedAgentsWithToolboxImage(previous, currentInstances) : [];
     try {
       await saveList(setDefaultToolboxImage(images, index));
-      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, "the previous default image") });
+      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: defaultImageChangePrompt(previousAgents.length) });
     } catch (err) { setError(err.message); }
   }
 
@@ -123,7 +124,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
               <Td className="align-top text-center"><input type="radio" name="default-harness-tool-image" checked={!!image.isDefault} onChange={() => setDefault(index)} title="Use as the default agent tools image" /></Td>
               <Td className="align-top text-right whitespace-nowrap">
                 <Button variant="ghost" size="icon" onClick={() => setEditing({ index, image })} title={`Edit ${image.name}`}><Pencil className="h-3.5 w-3.5" /></Button>
-                <Button variant="ghost" size="icon" onClick={() => setDeleting(index)} title={`Delete ${image.name}`}><Trash2 className="h-3.5 w-3.5" /></Button>
+                <Button variant="ghost" size="icon" onClick={() => setDeleting(index)} disabled={followersOfToolboxImage(image, currentInstances).length > 0} title={followersOfToolboxImage(image, currentInstances).length > 0 ? `Can't delete: ${agentCountLabel(followersOfToolboxImage(image, currentInstances).length)} ${followersOfToolboxImage(image, currentInstances).length === 1 ? "follows" : "follow"} this image` : `Delete ${image.name}`}><Trash2 className="h-3.5 w-3.5" /></Button>
               </Td>
             </Tr>;
           })}
@@ -140,10 +141,10 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
       </Table>
       <div className="border-t border-border bg-muted/40 p-3"><Button variant="secondary" onClick={() => setEditing({ index: null, image: null })}><Plus className="h-4 w-4" /> Add image</Button></div>
     </Card>}
-    {editing && <ImageDialog image={editing.image} onClose={() => setEditing(null)} onSave={saveImage} onNavigate={onNavigate} />}
+    {editing && <ImageDialog image={editing.image} followerCount={editing.image ? followersOfToolboxImage(editing.image, currentInstances).length : 0} onClose={() => setEditing(null)} onSave={saveImage} onNavigate={onNavigate} />}
     {moving && <MoveToolboxImageDialog agents={moving.agents} images={images} initialTarget={moving.target} sourceReference={moving.sourceReference} prompt={moving.prompt} onClose={() => setMoving(null)} onMoved={() => {
       api.listInstances().then(setCurrentInstances).catch(() => {});
     }} />}
-    <ConfirmDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)} title="Delete toolbox image" description="Agents using this image keep their current image. New agents will use the remaining default image." confirmLabel="Delete image" onConfirm={confirmDelete} />
+    <ConfirmDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)} title="Delete toolbox image" description="New agents will use the remaining default image. Agents must stop following this image before it can be deleted." confirmLabel="Delete image" onConfirm={confirmDelete} />
   </div>;
 }

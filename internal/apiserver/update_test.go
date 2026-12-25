@@ -2,11 +2,19 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
+	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic/fake"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 )
 
 func TestRunUpdateAllIsSequentialAndContinuesAfterFailure(t *testing.T) {
@@ -85,5 +93,62 @@ func TestRunUpdateAllCanSkipOpenCodeMajorUpgrade(t *testing.T) {
 	})
 	if !reflect.DeepEqual(called, []string{"keep"}) || response.Updated != 1 || response.Skipped != 1 || response.Results[0].Reason != "OpenCode 1.x to 2.x" {
 		t.Fatalf("calls=%v response=%#v", called, response)
+	}
+}
+
+func TestRunUpdateAllAppliesChangedFollowedToolboxAndContinuesAfterRefusal(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	k8s := k8sfake.NewSimpleClientset()
+	gvr := schema.GroupVersionResource{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}
+	dyn := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, "agenthive")
+	settings := instances.NewAgentSettingsStore(k8s, "agenthive")
+	if err := settings.SetHarnessToolImages(ctx, []instances.HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v1", IsDefault: true, Tools: []string{"git", "buildctl"}}}); err != nil {
+		t.Fatal(err)
+	}
+	p := instances.NewProvisioner(k8s, dyn, nil, nil, store, nil, settings, nil, instances.DefaultConfig(), nil)
+	base := func(id, name string, capabilities map[string]json.RawMessage) instances.StoredSpec {
+		return instances.StoredSpec{Name: name, ID: id, Namespace: "hive-" + id, AgentType: "opencode", Mode: "persistent", Owner: "none:", ToolsImageRepository: "repo/tools", ToolsImageTag: "v1", FollowedToolboxImageID: "stable-id", FollowedToolboxImageName: "Developer", Capabilities: capabilities, RequestID: "initial"}
+	}
+	safe := base("bcdfghjklmnp", "safe", map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)})
+	refused := base("cdefghjklmnpq", "refused", map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)})
+	for _, spec := range []instances.StoredSpec{safe, refused} {
+		if err := store.Reserve(ctx, spec, spec.RequestID); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+			status.Provisioning = false
+			status.ObservedRequest = spec.RequestID
+			status.ObservedGeneration = 1
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := settings.SetHarnessToolImages(ctx, []instances.HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"}}}); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for ctx.Err() == nil {
+			for _, id := range []string{safe.ID, refused.ID} {
+				cr, err := store.GetCR(ctx, id)
+				if err == nil && cr.Annotations["agenthive.io/request"] != cr.Status.ObservedRequest {
+					req := cr.Annotations["agenthive.io/request"]
+					_ = store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) { status.ObservedRequest = req; status.Provisioning = false })
+				}
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	response := runUpdateAll(ctx, []*instances.StoredSpec{&safe, &refused}, false, p.UpdateInstance)
+	if response.Updated != 1 || response.Errors != 1 || response.Results[0].ID != safe.ID || response.Results[1].ID != refused.ID || !strings.Contains(response.Results[1].Error, "needs buildctl") {
+		t.Fatalf("update-all response = %#v", response)
+	}
+	got, err := store.GetByID(ctx, safe.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ToolsImageTag != "v2" || got.FollowedToolboxImageID != "stable-id" {
+		t.Fatalf("accepted follower image = %s:%s follow=%q", got.ToolsImageRepository, got.ToolsImageTag, got.FollowedToolboxImageID)
 	}
 }

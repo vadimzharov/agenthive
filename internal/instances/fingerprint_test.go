@@ -393,6 +393,27 @@ func TestToolboxPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
 	}
 }
 
+func TestFollowedToolboxCatalogImageUpdateReason(t *testing.T) {
+	spec := StoredSpec{FollowedToolboxImageID: "catalog-id", ToolsImageRepository: "tools", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`), "agenthive-docs": json.RawMessage(`{}`)}}
+	images := []HarnessToolImage{{ID: "catalog-id", Name: "Developer", Repository: "new-tools", Tag: "v1", Tools: []string{"git"}}}
+	requires := []CapabilityInfo{
+		{ID: "buildkit", Requires: &CapabilityRequires{Tools: []string{"buildctl", "jq"}}},
+		{ID: "agenthive-docs", Requires: &CapabilityRequires{Tools: []string{"curl"}}},
+	}
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "toolbox image changed: tools:v1 to new-tools:v1 (missing curl required by agenthive-docs, jq required by agenthive-docs, buildctl required by buildkit)" {
+		t.Fatalf("reason = %q", got)
+	}
+	spec.ToolboxDisabled = true
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "" {
+		t.Fatalf("toolbox-off reason = %q", got)
+	}
+	spec.ToolboxDisabled = false
+	spec.FollowedToolboxImageID = ""
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "" {
+		t.Fatalf("pinned reason = %q", got)
+	}
+}
+
 func TestRuntimeAndExtensionPullCredentialChangesMakeUpdateAvailable(t *testing.T) {
 	spec := StoredSpec{ID: "abc123", Name: "dev", Namespace: "hive-abc123", AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"web-share": json.RawMessage(`{}`)}}
 	tests := []struct {
@@ -514,6 +535,20 @@ func TestNodeSchedulingUpdateAvailableRoundTrip(t *testing.T) {
 	}
 	if ua := computeUpdateAvailable(spec, on, nil, rendered.ChartHash); ua != nil {
 		t.Fatalf("setting back on: update available %v, want none", ua.Reasons)
+	}
+}
+
+func TestCustomPodLabelsToggleUpdateAvailableReason(t *testing.T) {
+	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Labels: map[string]string{"team": "payments"}}
+	on := renderInputs{allowCustomPodLabels: true}
+	rendered := computeRenderedWith(spec, on)
+	spec.RenderedWithCR = &v1alpha1.RenderedWithStatus{AgentHiveVersion: rendered.AgentHiveVersion, ChartHash: rendered.ChartHash, HarnessHashes: rendered.HarnessHashes}
+	if ua := computeUpdateAvailable(spec, on, nil, rendered.ChartHash); ua != nil {
+		t.Fatalf("setting on, values unchanged: update available %v, want none", ua.Reasons)
+	}
+	ua := computeUpdateAvailable(spec, renderInputs{allowCustomPodLabels: false}, nil, rendered.ChartHash)
+	if ua == nil || !contains(ua.Reasons, "custom pod labels") {
+		t.Fatalf("setting off: update available = %+v, want custom pod labels reason", ua)
 	}
 }
 
