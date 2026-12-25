@@ -140,6 +140,21 @@ func TestHelperLookupErrorsDistinguishMissingFromTemporary(t *testing.T) {
 	}
 }
 
+func TestHelperDeletedAgentDoesNotLockUser(t *testing.T) {
+	server, _, ctx := newHelperAPITestServer(t)
+	question := instances.HelperQuestion{ID: "0123456789abcdef0123456789abcdef", AgentID: "deletedagent", TaskID: "0123456789abcdef", Owner: "local:alice"}
+	if err := server.agentSettings.SaveHelperQuestion(ctx, question); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.provisioner.TaskRecord(ctx, question.AgentID, question.TaskID); err == nil {
+		t.Fatal("expected deleted helper lookup to fail")
+	}
+	busy, err := server.hasOpenHelperQuestion(ctx, "local:alice")
+	if busy || err != nil {
+		t.Errorf("busy=%v err=%v, want free", busy, err)
+	}
+}
+
 func TestHelperStartResponseKeepsIDWhenQueueLookupFails(t *testing.T) {
 	record := instances.TaskRecord{ID: "task", Status: "Queued"}
 	response := helperAcceptedQuestionResponse("question", record, 3, errors.New("queue lookup failed"))

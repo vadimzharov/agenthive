@@ -337,7 +337,7 @@ func (s *Server) hasOpenHelperQuestion(ctx context.Context, owner string) (bool,
 }
 
 func (s *Server) closeMissingHelperTask(ctx context.Context, question instances.HelperQuestion, taskErr error) (bool, error) {
-	if !errors.Is(taskErr, instances.ErrTaskNotFound) {
+	if !errors.Is(taskErr, instances.ErrTaskNotFound) && !errors.Is(taskErr, instances.ErrNotFound) {
 		return false, nil
 	}
 	if err := s.agentSettings.CloseHelperQuestion(ctx, question.ID); err != nil {
