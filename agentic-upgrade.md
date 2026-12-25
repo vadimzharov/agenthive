@@ -464,6 +464,13 @@ Post-upgrade actions agreed in step 4:
   read `GET /api/settings/harness-tool-images`, append the new entry with
   `isDefault: true` (set the old one to `false`), and `PUT` the whole list
   back.
+- **Move existing agents to that image:** after the catalog is updated, use
+  **Used by** on the Toolbox tab to select agents and move them to the new
+  image. This also applies waiting chart and Harness settings changes. Keep
+  **Restart now** off to leave active agents available; they show **Restart
+  pending** until restarted. A stopped agent receives the move but stays
+  stopped. The admin API can do the same with
+  `POST /api/instances/move-toolbox-image` and the target catalog image name.
 - **Toolbox catalog entries (v0.8.3):** new installs get Developer,
   Minimal and Kubernetes, with Developer as the default. Existing installs
   get Minimal and Kubernetes added once, keeping the current default; an

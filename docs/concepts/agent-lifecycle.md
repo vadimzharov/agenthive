@@ -69,6 +69,17 @@ Upgrading the AgentHive Helm release updates the control plane binary and the em
 
 Use **Update** for one persistent agent, or **Update all** for outdated agents in scope. The API equivalents are `POST /api/instances/{id}/update` and `POST /api/instances/update-all`; `?restart=true` asks for a restart after successful apply. Update all runs sequentially, continues after errors and reports skipped entries (for example, provisioning, deleting or task-mode agents). Agents with outdated custom skills (`skillsOutdated`) are included alongside agents with `updateAvailable` (`internal/apiserver/handlers.go`).
 
+Admins can also move selected agents to a toolbox image from the Harness
+catalog. The Harness page shows which agents use each catalog image and lists
+images that agents still use after their catalog entry is removed. A move
+re-renders each agent, applying waiting chart and settings changes as well as
+the new toolbox. Without an immediate restart, a running agent stays available
+and shows **Restart pending**. With an immediate restart, its live terminal
+session ends and any active task is cancelled first. A stopped agent receives
+the move and remains stopped. The API operation is
+`POST /api/instances/move-toolbox-image`; it is admin-only and returns a result
+for every requested agent, including failures and skipped agents.
+
 In v0.7.0, the first Update of a persistent agent migrates its volumes to
 standalone claims managed by that agent's Helm release. Existing PVCs and
 data are adopted without stopping the running pod. After migration, the

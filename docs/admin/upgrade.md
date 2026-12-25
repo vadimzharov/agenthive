@@ -68,6 +68,15 @@ the chart doesn't change the tools image of an existing install. If the release
 notes recommend a newer agent-tools release, add it on the Harness page
 (Toolbox tab) and make it the default.
 
+To move existing agents after adding or changing a toolbox image, use the
+**Used by** list on the Harness page's **Toolbox** tab. Select the agents and
+target catalog image, then decide whether to restart them immediately. You
+can also start from a **not in catalog** row if agents still use an image that
+was removed from the catalog. The move re-renders the agents and applies
+waiting chart and Harness settings changes too. Without an immediate restart,
+running agents stay available and show **Restart pending**; a stopped agent
+receives the image change and stays stopped.
+
 **Agent-runtime image.** Unlike the toolbox, `instanceDefaults.runtimeImage`
 is read on every start, so a newer chart default takes effect by itself.
 A runtime image saved on the Harness page (Toolbox tab → **Agent

@@ -320,6 +320,7 @@ var goldenRoutes = []struct {
 	{"POST /api/instances/{id}/start", owner, false},
 	{"GET /api/instances/{id}/stop-preview", owner, false},
 	{"POST /api/instances/update-all", userFiltered, false},
+	{"POST /api/instances/move-toolbox-image", admin, false},
 	{"GET /api/instances/{id}/terminal/", owner, true},
 	{"GET /api/instances/{id}/terminal-history", owner, true},
 	{"GET /api/instances/{id}/browser/", owner, true},

@@ -3115,6 +3115,54 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/instances/move-toolbox-image:
+    post:
+      operationId: moveInstancesToToolboxImage
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Move selected instances to a toolbox image
+      description: >
+        Resolves the named target from the Harness toolbox catalog, then
+        updates each selected instance sequentially. The current spec is read
+        again immediately before each update. Task-mode, provisioning,
+        deleting, toolbox-disabled and already-matching instances are skipped.
+        Individual failures do not stop later updates. A successful move
+        rerenders the instance, applying waiting chart and settings changes.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveToolboxImageRequest"
+      responses:
+        "200":
+          description: Per-instance move results.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoveToolboxImageResponse"
+              examples:
+                moveToolboxImageResults:
+                  value:
+                    results:
+                      - {id: "agent-id-1", name: "agent-one", updated: true, restarted: true}
+                      - {id: "agent-id-2", name: "agent-two", updated: false, skipped: true, reason: "task mode"}
+                    updated: 1
+                    skipped: 1
+                    errors: 0
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/instances/{id}/password:
     get:
       operationId: getInstancePasswords
@@ -10198,6 +10246,45 @@ components:
           type: string
         error:
           type: string
+      required: [id, name, updated]
+
+    MoveToolboxImageRequest:
+      type: object
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          items: {type: string}
+        image:
+          type: string
+          description: Name of the target image in the Harness toolbox catalog.
+        restart:
+          type: boolean
+          default: false
+      required: [ids, image]
+
+    MoveToolboxImageResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/MoveToolboxImageResult"
+        updated: {type: integer}
+        skipped: {type: integer}
+        errors: {type: integer}
+      required: [results, updated, skipped, errors]
+
+    MoveToolboxImageResult:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        updated: {type: boolean}
+        skipped: {type: boolean}
+        reason: {type: string}
+        error: {type: string}
+        restarted: {type: boolean}
       required: [id, name, updated]
 
     RepoSpec:
