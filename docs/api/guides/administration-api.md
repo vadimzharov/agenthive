@@ -241,6 +241,13 @@ any edit or update. Runtime classes describe available cluster execution
 environments; the user field gating settings control which optional instance
 fields non-admin callers may set.
 
+`GET /api/settings/custom-pod-labels` (user) and
+`PUT /api/settings/custom-pod-labels` (`{"allowCustomPodLabels": true}`,
+admin) control custom labels on agent pods. The setting is off by default.
+While off, the API rejects non-empty `labels` values and omits stored labels
+from renders; it does not change running agents. Labeled agents show **Update
+available** until the next **Update** removes the labels from the pod template.
+
 ## Toolbox catalog
 
 `GET /api/settings/harness-tool-images` returns the toolbox catalog, and

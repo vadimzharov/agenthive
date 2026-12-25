@@ -165,6 +165,33 @@ Changing only `tags` updates the AgentInstance metadata labels without
 changing the agent's pod template, restarting it, or creating a Helm
 revision.
 
+### Custom pod labels
+
+Create and update requests accept a `labels` object, and instance responses
+return it under `spec.labels`. For example, `{"labels":{"team":"payments"}}`
+adds `team=payments` to the agent pod template. These Kubernetes labels are
+separate from `tags`: tags filter AgentHive instances, while labels are
+visible to Kubernetes selectors and policies. Labels are applied only to the
+agent's Kubernetes StatefulSet or task's Kubernetes Job pod template, never
+to workload metadata or selectors.
+
+An admin must enable custom pod labels in Settings. Keys and values follow
+Kubernetes label syntax, there can be at most 20 entries, and reserved keys
+are rejected: `app`, `job-name`, `controller-uid`,
+`controller-revision-hash`, and keys under `agenthive.io/`,
+`tag.agenthive.io/`, `kubernetes.io/`, or `k8s.io/`, including their
+subdomains. `POST /api/instances/check` applies the same validation as Create.
+
+For Update, omitting `labels` keeps the current values; sending an empty
+object clears them. Saving a change updates the pod template and shows
+**Restart pending** for a persistent agent. The running pod keeps its current
+labels until restart. A task agent's next run gets the new labels. When an
+admin turns the setting off, stored values remain in the AgentInstance, but
+they are omitted from renders; agents show **Update available** until an
+Update removes the labels from the template.
+Agent Template definitions and child-agent creates made with an AgentHive
+access key cannot set `labels`; the API rejects those requests.
+
 ### Egress presets
 
 When the agent egress switch is **Restricted**, agents are limited to
