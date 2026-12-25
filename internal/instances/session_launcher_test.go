@@ -79,4 +79,3 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 		t.Fatalf("tab-2 refused while tab-23 exists (prefix match): %v", err)
 	}
 }
-
