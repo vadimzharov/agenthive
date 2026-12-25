@@ -311,6 +311,12 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	if err != nil {
 		return "", err
 	}
+	if agent == AgentOpenCode && req.OpenCodeTitle != "" {
+		at := len(cli) - 2
+		cli = append(cli, "", "")
+		copy(cli[at+2:], cli[at:len(cli)-2])
+		cli[at], cli[at+1] = "--title", req.OpenCodeTitle
+	}
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
 	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport TASK_DIR AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")

@@ -232,7 +232,7 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 	}
 	prompt := buildHelperPrompt(helperPromptInput{Place: request.Place, DocsPage: request.DocsPage, Fields: request.Fields, DocsSection: docs, OtherPages: pages, Question: request.Question})
 	disabled := false
-	taskRequest := instances.TaskRequest{Instructions: prompt, TimeoutSeconds: helperQuestionTimeoutSeconds, Handoff: &instances.TaskHandoffRequest{Enabled: &disabled}}
+	taskRequest := instances.TaskRequest{Instructions: prompt, TimeoutSeconds: helperQuestionTimeoutSeconds, Handoff: &instances.TaskHandoffRequest{Enabled: &disabled}, OpenCodeTitle: "AgentHive helper question"}
 	if request.Continue != "" {
 		taskRequest.ContinueTask = prior.TaskID
 	}
