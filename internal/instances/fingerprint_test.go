@@ -393,6 +393,23 @@ func TestToolboxPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
 	}
 }
 
+func TestFollowedToolboxCatalogImageUpdateReason(t *testing.T) {
+	spec := StoredSpec{FollowedToolboxImageID: "catalog-id", ToolsImageRepository: "tools", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)}}
+	images := []HarnessToolImage{{ID: "catalog-id", Name: "Developer", Repository: "tools", Tag: "v2"}}
+	if got := followedToolboxImageUpdateReason(spec, images); got != "toolbox image changed: v1 to v2" {
+		t.Fatalf("reason = %q", got)
+	}
+	spec.ToolboxDisabled = true
+	if got := followedToolboxImageUpdateReason(spec, images); got != "" {
+		t.Fatalf("toolbox-off reason = %q", got)
+	}
+	spec.ToolboxDisabled = false
+	spec.FollowedToolboxImageID = ""
+	if got := followedToolboxImageUpdateReason(spec, images); got != "" {
+		t.Fatalf("pinned reason = %q", got)
+	}
+}
+
 func TestRuntimeAndExtensionPullCredentialChangesMakeUpdateAvailable(t *testing.T) {
 	spec := StoredSpec{ID: "abc123", Name: "dev", Namespace: "hive-abc123", AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"web-share": json.RawMessage(`{}`)}}
 	tests := []struct {

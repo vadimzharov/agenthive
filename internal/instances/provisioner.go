@@ -4007,6 +4007,9 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 	}
 	currentHarnessHashes := renderHashes(spec, inputs)
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
+	if reason := followedToolboxImageUpdateReason(spec, inputs.toolboxImages); reason != "" {
+		reasons = append(reasons, reason)
+	}
 	// Buildkit cert expiry check (stored in status, no Secret reads).
 	if spec.BuildkitEnabled && spec.BuildkitCertExpiresCR != nil {
 		if time.Until(spec.BuildkitCertExpiresCR.Time) < 30*24*time.Hour {
@@ -4021,6 +4024,18 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 		Current:    ahversion.Version,
 		Reasons:    reasons,
 	}
+}
+
+func followedToolboxImageUpdateReason(spec StoredSpec, images []HarnessToolImage) string {
+	if spec.FollowedToolboxImageID == "" || spec.ToolboxDisabled || !capabilityMapEnables(spec.Capabilities, "toolbox") {
+		return ""
+	}
+	for _, image := range images {
+		if image.ID == spec.FollowedToolboxImageID && (image.Repository != spec.ToolsImageRepository || image.Tag != spec.ToolsImageTag) {
+			return fmt.Sprintf("toolbox image changed: %s to %s", spec.ToolsImageTag, image.Tag)
+		}
+	}
+	return ""
 }
 
 func isSkillOutdated(spec StoredSpec, library map[string]string, skillName string) bool {

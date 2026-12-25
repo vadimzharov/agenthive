@@ -478,6 +478,7 @@ type renderInputs struct {
 	capabilityHashes         map[string]string
 	credentialStamps         map[string]string
 	toolboxPullCredentials   map[string]string
+	toolboxImages            []HarnessToolImage
 	agentPullCredential      string
 	extensionPullCredentials map[string][]string
 	// npmRegistry is the fleet-wide npm registry for agent CLI installs (#640).
@@ -518,6 +519,7 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 		return renderInputs{}, fmt.Errorf("resolving toolbox images: %w", err)
 	}
 	inputs.toolboxPullCredentials = make(map[string]string, len(toolboxImages))
+	inputs.toolboxImages = toolboxImages
 	for _, image := range toolboxImages {
 		inputs.toolboxPullCredentials[image.Repository+":"+image.Tag] = image.PullCredential
 	}
