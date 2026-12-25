@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { restartTaskWarning } from "../lib/taskHelpers";
+import { OpencodeUpgradeWarning } from "./OpencodeUpgradeWarning.jsx";
 
 // Issue #48: an edit that only changes what a pod reads at startup
 // (credentials, passwords, configs) doesn't restart it -- the server
@@ -52,7 +53,7 @@ export function RestartBadge({ inst, onRestart, compact = false }) {
 // and the button that triggers POST /api/instances/<name>/restart.
 // fallbackReason: human-readable explanation when falling back from a
 // process restart (e.g. "This agent needs one full restart to get quick restarts.").
-export function RestartDialog({ instance, onOpenChange, onRestarted, fallbackReason }) {
+export function RestartDialog({ instance, onOpenChange, onRestarted, fallbackReason, onBackUp }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const open = !!instance;
@@ -81,6 +82,7 @@ export function RestartDialog({ instance, onOpenChange, onRestarted, fallbackRea
       <DialogContent>
         <DialogHeader title={instance ? `Restart "${instance.spec.name}"?` : ""} />
         <DialogBody>
+          <OpencodeUpgradeWarning change={instance?.agentImageChange} onBackUp={onBackUp} />
           {fallbackReason && (
             <p className="text-sm text-muted-foreground mb-2">{fallbackReason}</p>
           )}

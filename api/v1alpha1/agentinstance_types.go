@@ -397,6 +397,12 @@ type AgentInstanceStatus struct {
 	WorkloadPhase string `json:"workloadPhase,omitempty"`
 	// +optional
 	WorkloadMessage string `json:"workloadMessage,omitempty"`
+	// LastRunAgentImage is the agent container image from the latest pod
+	// whose agent container actually started. Unlike the StatefulSet
+	// template, this remains the source image while a stopped agent is
+	// awaiting a new start. Empty for older records until observed.
+	// +optional
+	LastRunAgentImage string `json:"lastRunAgentImage,omitempty"`
 
 	// Steps are the progress of the latest apply, in order (#141, #42).
 	// +optional

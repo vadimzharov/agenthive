@@ -3092,6 +3092,12 @@ paths:
           schema:
             type: boolean
           description: Also restart each instance after a successful apply.
+        - name: skipOpencodeV1ToV2
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: Skip existing OpenCode agents whose update moves them from 1.x to 2.x.
       responses:
         "200":
           description: Per-instance bulk update results.
@@ -10442,6 +10448,19 @@ components:
         backup:
           type: string
           description: The value in the backup (display-safe).
+    AgentImageChange:
+      type: object
+      required: [from, to]
+      properties:
+        from: { type: string }
+        to: { type: string }
+        warning:
+          type: object
+          required: [code]
+          properties:
+            code: { type: string, enum: [opencode-v1-to-v2, opencode-version-unknown] }
+            fromVersion: { type: string }
+            toVersion: { type: string }
     Instance:
       type: object
       description: >
@@ -10451,6 +10470,8 @@ components:
         identifies the parent. `childCount` is the number of direct children
         visible to the caller.
       properties:
+        agentImageChange:
+          $ref: "#/components/schemas/AgentImageChange"
         effectiveEgressPresets:
           type: array
           items: { type: string }
@@ -14050,7 +14071,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: ghcr.io/anomalyco/opencode
-          tag: "1.19.6"
+          tag: "2.6.7"
         - agentType: claude
           displayName: Claude Code
           repository: node
@@ -14079,7 +14100,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: ghcr.io/anomalyco/opencode
-          tag: "1.19.6"
+          tag: "2.6.7"
         - agentType: claude
           displayName: Claude Code
           repository: node
@@ -14169,7 +14190,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: your-registry/opencode
-          tag: "1.19.6"
+          tag: "2.6.7"
         - agentType: claude
           displayName: Claude Code
           repository: node

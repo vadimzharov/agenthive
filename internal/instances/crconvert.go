@@ -287,6 +287,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		WorkloadPhase:               st.WorkloadPhase,
 		StatusPhase:                 st.Phase,
 		WorkloadMessage:             st.WorkloadMessage,
+		LastRunAgentImageCR:         st.LastRunAgentImage,
 		Steps:                       st.Steps,
 		StepsRequest:                st.StepsRequest,
 		Conditions:                  st.Conditions,

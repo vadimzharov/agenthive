@@ -26,7 +26,7 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 		excludes                      []string
 		terminal                      bool
 	}{
-		"opencode": {"opencode", "ghcr.io/anomalyco/opencode", "1.19.6", "/home/opencode/.config/opencode", "opencode", []string{"./node_modules", "./lost+found"}, false},
+		"opencode": {"opencode", "ghcr.io/anomalyco/opencode", "2.6.7", "/home/opencode/.config/opencode", "opencode", []string{"./node_modules", "./lost+found"}, false},
 		"claude":   {"Claude Code", "node", "22-alpine", "/home/claude/.claude", "claude", []string{"./lost+found", "./backups"}, true},
 		"codex":    {"Codex CLI", "node", "22-alpine", "/home/codex/.codex", "codex", []string{"./lost+found", "./app-server-control", "./app-server-daemon"}, true},
 		"pi":       {"pi", "node", "24-alpine", "/home/pi/.pi/agent", "pi", []string{"./lost+found"}, true},
@@ -233,7 +233,7 @@ func TestInstallOverrideReconciliationCases(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			next := Seed{ID: old.ID, YAML: strings.Replace(old.YAML, "ghcr.io/anomalyco/opencode:1.19.6", "ghcr.io/anomalyco/opencode:1.20.0", 1)}
+			next := Seed{ID: old.ID, YAML: strings.Replace(old.YAML, "ghcr.io/anomalyco/opencode:2.6.7", "ghcr.io/anomalyco/opencode:1.20.0", 1)}
 			if err := seedOne(ctx, c, "agenthive", next); err != nil {
 				t.Fatal(err)
 			}
@@ -244,7 +244,7 @@ func TestInstallOverrideReconciliationCases(t *testing.T) {
 			if tc.pin || tc.edit {
 				wantImage = "admin/image:pinned"
 				if tc.edit && !tc.pin {
-					wantImage = "ghcr.io/anomalyco/opencode:1.19.6"
+					wantImage = "ghcr.io/anomalyco/opencode:2.6.7"
 				}
 			}
 			if live.Spec.Install.Image != wantImage || live.Status.NewerBuiltInAvailable != tc.wantNewer || live.Status.VersionPinnedByAdmin != tc.wantPinned {

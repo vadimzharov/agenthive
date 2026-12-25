@@ -46,12 +46,29 @@ has_url() {
 	return 1
 }
 
+is_v1() {
+	case "$(real --version 2>/dev/null)" in
+	1.* | v1.* | "opencode 1."* | "opencode v1."*) return 0 ;;
+	esac
+	return 1
+}
+
 case "${1-}" in
 "")
+	if ! is_v1; then
+		real --server "$URL"
+	fi
 	real attach "$URL"
 	;;
 attach)
 	shift
+	if ! is_v1; then
+		server=$URL
+		case "${1-}" in
+		http://* | https://*) server=$1; shift ;;
+		esac
+		real --server "$server" "$@"
+	fi
 	if has_url "$@"; then
 		real attach "$@"
 	fi
@@ -59,6 +76,14 @@ attach)
 	;;
 run)
 	shift
+	if ! is_v1; then
+		for a in "$@"; do
+			case "$a" in
+			--server | --server=*) real run "$@" ;;
+			esac
+		done
+		real run --server "$URL" "$@"
+	fi
 	for a in "$@"; do
 		case "$a" in
 		--attach | --attach=*) real run "$@" ;;

@@ -185,6 +185,9 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 			}
 		})
 	}
+	if err := p.recordLastRunAgentImage(ctx, cr); err != nil {
+		return reconcile.Result{}, fmt.Errorf("recording last-run agent image: %w", err)
+	}
 	if !st.Provisioning && request == st.ObservedRequest && cr.Generation == st.ObservedGeneration && st.ReconcileError == "" {
 		// Nothing to apply; a watched workload (or the CR) changed.
 		taskHandled, taskResult, taskErr := r.reconcileTasks(ctx, cr)
@@ -268,6 +271,58 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		log.Printf("controller: instance %q: removing applied pending credentials: %v", spec.Name, err)
 	}
 	return p.observeResult(ctx, cr.Name)
+}
+
+// recordLastRunAgentImage captures the image from a pod whose agent container
+// has actually started before a requested render can replace or scale it down.
+// A StatefulSet template alone is not evidence that its image ever ran.
+func (p *Provisioner) recordLastRunAgentImage(ctx context.Context, cr *v1alpha1.AgentInstance) error {
+	if cr.Spec.AgentType != string(AgentOpenCode) || firstNonEmpty(cr.Spec.Mode, "persistent") != "persistent" {
+		return nil
+	}
+	podName := cr.Spec.WorkloadName + "-0"
+	pod, err := p.k8s.CoreV1().Pods(cr.Spec.Namespace).Get(ctx, podName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	image := startedAgentContainerImage(pod)
+	if image == "" || image == cr.Status.LastRunAgentImage {
+		return nil
+	}
+	return p.store.UpdateStatus(ctx, cr.Name, func(status *v1alpha1.AgentInstanceStatus) {
+		status.LastRunAgentImage = image
+	})
+}
+
+func startedAgentContainerImage(pod *corev1.Pod) string {
+	var image string
+	for _, container := range pod.Spec.Containers {
+		if container.Name == "agent" {
+			image = container.Image
+			break
+		}
+	}
+	if image == "" {
+		return ""
+	}
+	for _, status := range pod.Status.ContainerStatuses {
+		if status.Name != "agent" {
+			continue
+		}
+		if status.State.Running != nil && !status.State.Running.StartedAt.IsZero() {
+			return image
+		}
+		if status.State.Terminated != nil && !status.State.Terminated.StartedAt.IsZero() {
+			return image
+		}
+		if status.LastTerminationState.Terminated != nil && !status.LastTerminationState.Terminated.StartedAt.IsZero() {
+			return image
+		}
+	}
+	return ""
 }
 
 // finalize tears the instance down, waits for all namespaces to disappear,

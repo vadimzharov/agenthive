@@ -1006,7 +1006,21 @@ check_loaded_skills() {
             return 0
             ;;
         opencode)
-            output=$(kubectl "${exec_args[@]}" -- opencode debug skill 2>&1) || { printf 'opencode debug skill failed: %s' "$(tail -n 3 <<<"$output" | tr '\n' ' ' | cut -c1-300)"; return 1; }
+            local version
+            version=$(kubectl "${exec_args[@]}" -- opencode --version 2>/dev/null || true)
+            case "$version" in
+                2.* | v2.* | "opencode 2."* | "opencode v2."*)
+                    for _ in 1 2 3 4 5; do
+                        output=$(kubectl "${exec_args[@]}" -- sh -c 'auth=$(printf "opencode:%s" "$OPENCODE_SERVER_PASSWORD" | base64 | tr -d "\n"); opencode api --server http://127.0.0.1:4096 --header "Authorization: Basic $auth" skill.list' 2>&1) || { printf 'opencode api skill.list failed: %s' "$(tail -n 3 <<<"$output" | tr '\n' ' ' | cut -c1-300)"; return 1; }
+                        actual=$(parse_opencode_skills "$output")
+                        [[ -n "$actual" ]] && break
+                        sleep 2
+                    done
+                    ;;
+                *)
+                    output=$(kubectl "${exec_args[@]}" -- opencode debug skill 2>&1) || { printf 'opencode debug skill failed: %s' "$(tail -n 3 <<<"$output" | tr '\n' ' ' | cut -c1-300)"; return 1; }
+                    ;;
+            esac
             actual=$(parse_opencode_skills "$output")
             ;;
         *) printf 'unsupported agent %s' "$agent"; return 1 ;;
@@ -3001,7 +3015,10 @@ run_self_test() {
     assert_eq 'captured Codex prompt-input without mounted skills fails expected-set comparison' $'AgentHive uploads\nsmoke-custom' "$skill_missing"
     opencode_capture='[{"name":"AgentHive uploads","location":"/home/opencode/.config/opencode/skills/uploads/SKILL.md"},{"name":"smoke-custom","location":"/home/opencode/.config/opencode/skills/smoke-custom/SKILL.md"},{"name":"customize-opencode","location":"<built-in>"}]'
     opencode_actual=$(parse_opencode_skills "$opencode_capture")
-    assert_eq 'opencode debug skill JSON parser extracts registered names' $'AgentHive uploads\nsmoke-custom' "$opencode_actual"
+    assert_eq 'OpenCode v1 debug skill parser extracts registered names' $'AgentHive uploads\nsmoke-custom' "$opencode_actual"
+    opencode_v2_capture='{"data":[{"id":"uploads","name":"AgentHive uploads","path":"/home/opencode/.config/opencode/skills/uploads/SKILL.md","content":""},{"id":"smoke-custom","name":"smoke-custom","path":"/home/opencode/.config/opencode/skills/smoke-custom/SKILL.md","content":""},{"id":"customize-opencode","name":"customize-opencode","path":"<built-in>","content":""}]}'
+    opencode_actual=$(parse_opencode_skills "$opencode_v2_capture")
+    assert_eq 'OpenCode v2 skill.list parser extracts mounted skill names' $'AgentHive uploads\nsmoke-custom' "$opencode_actual"
     skill_missing=$(prune_difference $'AgentHive uploads\nsmoke-custom\nunexpected' "$opencode_actual")
     assert_eq 'expected-vs-actual comparison detects unexpected CLI names' unexpected "$skill_missing"
     opencode_actual=$(parse_opencode_skills 'not-json')
