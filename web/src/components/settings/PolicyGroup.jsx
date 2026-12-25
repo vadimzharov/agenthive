@@ -11,6 +11,7 @@ export function PolicyGroup({ authMode }) {
     {authMode === "none" && <p className="rounded-lg border border-border bg-muted/30 px-5 py-3 text-sm text-muted-foreground">Sign-in is off (<code>auth.mode: none</code>), so everyone is an admin and these limits have no effect.</p>}
     <UserFieldsCard />
     <NodeSchedulingCard />
+    <CustomPodLabelsCard />
   </>;
 }
 
@@ -67,6 +68,17 @@ function NodeSchedulingCard() {
   return <SettingCard id="node-scheduling" title="Node scheduling" form={form} onSave={save}>
     <SettingRow label="Node selectors and tolerations" help="Let agents be placed on selected or tainted nodes. Turning this off marks agents that have them Update available; updating an agent removes them.">
       <Switch aria-label="Node selectors and tolerations" checked={form.value} onCheckedChange={form.update} stateLabels={["Off", "Allowed"]} />
+    </SettingRow>
+  </SettingCard>;
+}
+
+function CustomPodLabelsCard() {
+  const form = useSettingForm(false);
+  useEffect(() => { form.load(api.getCustomPodLabelsSettings().then((s) => s.allowCustomPodLabels === true)); }, []);
+  const save = () => form.save(async (allowed) => (await api.setCustomPodLabelsSettings(allowed)).allowCustomPodLabels === true);
+  return <SettingCard id="custom-pod-labels" title="Custom pod labels" form={form} onSave={save}>
+    <SettingRow label="Allow custom labels" help="Let users add Kubernetes labels to agent pods. Labels can affect selectors and policy rules, so this is off by default. Turning it off marks labeled agents Update available; updating an agent removes the pod labels.">
+      <Switch aria-label="Allow custom pod labels" checked={form.value} onCheckedChange={form.update} stateLabels={["Off", "Allowed"]} />
     </SettingRow>
   </SettingCard>;
 }
