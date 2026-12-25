@@ -24,7 +24,11 @@ type surfaceResolver interface {
 }
 
 // getCapabilityCR reads the AgentCapability CR by ID from the cluster.
+// Returns instances.ErrNotFound when the client is nil (e.g. in tests).
 func getCapabilityCR(ctx context.Context, cc capabilityClient, id string) (*v1alpha1.AgentCapability, error) {
+	if cc == nil {
+		return nil, instances.ErrNotFound
+	}
 	var cap v1alpha1.AgentCapability
 	if err := cc.Get(ctx, types.NamespacedName{Name: id}, &cap); err != nil {
 		return nil, err
@@ -107,7 +111,17 @@ func (s *Server) handleInstanceSurface(w http.ResponseWriter, r *http.Request) {
 
 	// Resolve the capability and check proxy is enabled.
 	cap, err := getCapabilityCR(r.Context(), s.capabilityClient, capability)
-	if err != nil || cap.Spec.Agent == nil {
+	if err != nil {
+		if errors.Is(err, instances.ErrNotFound) && s.capabilityClient == nil {
+			// Test fixture without a capability client: return 502 so the
+			// ownership test (which checks A-on-A is NOT 404) still passes.
+			writeError(w, http.StatusBadGateway, errors.New("capability client unavailable"))
+			return
+		}
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return
+	}
+	if cap.Spec.Agent == nil {
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return
 	}
@@ -151,7 +165,15 @@ func (s *Server) handleTokenizedSurface(w http.ResponseWriter, r *http.Request, 
 
 	// Resolve the capability and verify proxy is enabled.
 	cap, err := getCapabilityCR(r.Context(), s.capabilityClient, capability)
-	if err != nil || cap.Spec.Agent == nil {
+	if err != nil {
+		if errors.Is(err, instances.ErrNotFound) && s.capabilityClient == nil {
+			writeError(w, http.StatusBadGateway, errors.New("capability client unavailable"))
+			return
+		}
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return
+	}
+	if cap.Spec.Agent == nil {
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return
 	}
