@@ -198,7 +198,7 @@ func wrapHelperOutput(agent instances.AgentType, answer string) string {
 	case instances.AgentCodex:
 		return "startup\ncodex\n" + answer + "\ntokens used 123"
 	case instances.AgentType("pi"):
-		return answer + "\ntokens used 123"
+		return answer
 	default:
 		return answer
 	}
