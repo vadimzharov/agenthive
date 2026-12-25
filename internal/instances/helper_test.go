@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 )
 
 func TestHelperAgentReason(t *testing.T) {
@@ -142,4 +143,33 @@ func TestSaveHelperQuestionRetentionPreservesOpenQuestions(t *testing.T) {
 		}
 	}
 	t.Fatal("oldest open question was evicted")
+}
+
+func TestCloseHelperQuestionSkipsWriteWhenAlreadyClosed(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	settings := NewAgentSettingsStore(client, "settings-test")
+	question := HelperQuestion{ID: "q1", AgentID: "agent", Owner: "local:alice", CreatedAt: time.Now()}
+	if err := settings.SaveHelperQuestion(context.Background(), question); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.CloseHelperQuestion(context.Background(), question.ID); err != nil {
+		t.Fatal(err)
+	}
+	updates := countHelperQuestionUpdates(client.Actions())
+	if err := settings.CloseHelperQuestion(context.Background(), question.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := countHelperQuestionUpdates(client.Actions()); got != updates {
+		t.Fatalf("update count after repeated close = %d, want unchanged at %d", got, updates)
+	}
+}
+
+func countHelperQuestionUpdates(actions []ktesting.Action) int {
+	count := 0
+	for _, action := range actions {
+		if action.GetVerb() == "update" && action.GetResource().Resource == "configmaps" {
+			count++
+		}
+	}
+	return count
 }

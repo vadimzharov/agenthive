@@ -135,8 +135,9 @@ func (s *AgentSettingsStore) updateHelperQuestions(ctx context.Context, mutate f
 			return err
 		}
 		var questions []HelperQuestion
-		if raw := cm.Data[helperQuestionsKey]; raw != "" {
-			if err := json.Unmarshal([]byte(raw), &questions); err != nil {
+		original := cm.Data[helperQuestionsKey]
+		if original != "" {
+			if err := json.Unmarshal([]byte(original), &questions); err != nil {
 				return err
 			}
 		}
@@ -147,6 +148,9 @@ func (s *AgentSettingsStore) updateHelperQuestions(ctx context.Context, mutate f
 		raw, err := json.Marshal(questions)
 		if err != nil {
 			return err
+		}
+		if string(raw) == original {
+			return nil
 		}
 		cm.Data[helperQuestionsKey] = string(raw)
 		if create {
