@@ -2,6 +2,7 @@ package instances
 
 import (
 	"encoding/json"
+	"maps"
 )
 
 // SurfaceAuthPart describes a built-in external surface protected by
@@ -22,10 +23,14 @@ func SurfaceAuthDefaultIsPassword(hasAgents, hasSettings, hasDefinitions bool) b
 
 // DefaultSurfaceAuthModes makes the implicit Password mode explicit on API
 // responses for built-in URLs, without changing stored capability settings.
+// Instances from List can share their Capabilities map with concurrent
+// requests, so the defaults go into a copy: writing to a shared map aborts
+// the whole process (#1273).
 func DefaultSurfaceAuthModes(spec *StoredSpec) {
 	if spec == nil || spec.Capabilities == nil {
 		return
 	}
+	copied := false
 	for _, capability := range []struct{ id, key string }{{"terminal", "tty"}, {"browser", "web"}} {
 		var settings map[string]json.RawMessage
 		if json.Unmarshal(spec.Capabilities[capability.id], &settings) != nil {
@@ -40,6 +45,10 @@ func DefaultSurfaceAuthModes(spec *StoredSpec) {
 			continue
 		}
 		if len(surface["auth"]) == 0 {
+			if !copied {
+				spec.Capabilities = maps.Clone(spec.Capabilities)
+				copied = true
+			}
 			surface["auth"] = json.RawMessage(`"password"`)
 			settings[capability.key], _ = json.Marshal(surface)
 			spec.Capabilities[capability.id], _ = json.Marshal(settings)

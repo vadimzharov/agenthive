@@ -3001,6 +3001,9 @@ func cloneInstances(in []*Instance) []*Instance {
 	for i, inst := range in {
 		if inst != nil {
 			clone := *inst
+			// Callers may replace entries for their own response. A shallow
+			// copy is enough: the raw values are never edited in place.
+			clone.Spec.Capabilities = maps.Clone(inst.Spec.Capabilities)
 			out[i] = &clone
 		}
 	}
