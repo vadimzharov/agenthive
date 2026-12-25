@@ -2596,6 +2596,7 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if err := p.checkRestoredChange(ctx, *spec); err != nil {
 		return nil, err
 	}
+	followedToolboxChanged := false
 	if spec.FollowedToolboxImageID != "" && capabilityMapEnables(spec.Capabilities, "toolbox") && !spec.ToolboxDisabled {
 		images, err := p.agentSettings.GetHarnessToolImages(ctx)
 		if err != nil {
@@ -2612,9 +2613,7 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 				return nil, fmt.Errorf("followed toolbox image cannot be applied: %w", err)
 			}
 			if previousRepo != image.Repository || previousTag != image.Tag {
-				if err := p.store.SaveSpec(ctx, *spec, ""); err != nil {
-					return nil, fmt.Errorf("saving followed toolbox image: %w", err)
-				}
+				followedToolboxChanged = true
 			}
 			break
 		}
@@ -2631,12 +2630,10 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if err != nil {
 		return nil, fmt.Errorf("resolving node scheduling setting: %w", err)
 	}
-	if !allowed && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {
+	nodeSchedulingChanged := !allowed && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0)
+	if nodeSchedulingChanged {
 		spec.NodeSelector = nil
 		spec.Tolerations = nil
-		if err := p.store.SaveSpec(ctx, *spec, ""); err != nil {
-			return nil, fmt.Errorf("clearing node scheduling values: %w", err)
-		}
 	}
 
 	// Trigger a fresh apply with a new request annotation. The controller
@@ -2644,6 +2641,11 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	reqID, err := newRequestID()
 	if err != nil {
 		return nil, err
+	}
+	if followedToolboxChanged || nodeSchedulingChanged {
+		if err := p.store.SaveSpec(ctx, *spec, ""); err != nil {
+			return nil, fmt.Errorf("saving update settings: %w", err)
+		}
 	}
 	if err := p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
 		return nil, fmt.Errorf("requesting update: %w", err)
@@ -4127,7 +4129,7 @@ func followedToolboxImageUpdateReason(spec StoredSpec, images []HarnessToolImage
 	}
 	for _, image := range images {
 		if image.ID == spec.FollowedToolboxImageID && (image.Repository != spec.ToolsImageRepository || image.Tag != spec.ToolsImageTag) {
-			reason := fmt.Sprintf("toolbox image changed: %s to %s", spec.ToolsImageTag, image.Tag)
+			reason := fmt.Sprintf("toolbox image changed: %s:%s to %s:%s", spec.ToolsImageRepository, spec.ToolsImageTag, image.Repository, image.Tag)
 			if len(image.Tools) == 0 {
 				return reason
 			}

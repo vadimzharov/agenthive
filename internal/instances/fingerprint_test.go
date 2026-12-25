@@ -395,9 +395,9 @@ func TestToolboxPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
 
 func TestFollowedToolboxCatalogImageUpdateReason(t *testing.T) {
 	spec := StoredSpec{FollowedToolboxImageID: "catalog-id", ToolsImageRepository: "tools", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)}}
-	images := []HarnessToolImage{{ID: "catalog-id", Name: "Developer", Repository: "tools", Tag: "v2", Tools: []string{"git"}}}
+	images := []HarnessToolImage{{ID: "catalog-id", Name: "Developer", Repository: "new-tools", Tag: "v1", Tools: []string{"git"}}}
 	requires := []CapabilityInfo{{ID: "buildkit", Requires: &CapabilityRequires{Tools: []string{"buildctl"}}}}
-	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "toolbox image changed: v1 to v2 (missing buildctl required by buildkit)" {
+	if got := followedToolboxImageUpdateReason(spec, images, requires); got != "toolbox image changed: tools:v1 to new-tools:v1 (missing buildctl required by buildkit)" {
 		t.Fatalf("reason = %q", got)
 	}
 	spec.ToolboxDisabled = true
