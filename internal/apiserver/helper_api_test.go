@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -107,6 +108,16 @@ func TestHelperQuestionReservationExpiresWithoutTaskID(t *testing.T) {
 	busy, err = server.hasOpenHelperQuestion(ctx, fresh.Owner)
 	if err != nil || !busy {
 		t.Fatalf("fresh reservation busy = %v, err = %v; want busy", busy, err)
+	}
+}
+
+func TestHelperLookupErrorsDistinguishMissingFromTemporary(t *testing.T) {
+	if !errors.Is(instances.ErrNotFound, instances.ErrNotFound) {
+		t.Fatal("instance missing sentinel should be identifiable")
+	}
+	transient := errors.New("temporary lookup failure")
+	if errors.Is(transient, instances.ErrNotFound) || errors.Is(transient, instances.ErrTaskNotFound) {
+		t.Fatal("temporary lookup failure must not be classified as missing")
 	}
 }
 

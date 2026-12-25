@@ -62,7 +62,10 @@ func (s *Server) helperAvailability(ctx context.Context) (bool, string, string, 
 	}
 	spec, err := s.provisioner.GetStoredSpecByID(ctx, id)
 	if err != nil {
-		return false, "", "agent_not_found", nil
+		if errors.Is(err, instances.ErrNotFound) {
+			return false, "", "agent_not_found", nil
+		}
+		return false, "", "", err
 	}
 	if reason := instances.HelperAgentReason(*spec); reason != "" {
 		return false, "", reason, nil
@@ -298,10 +301,13 @@ func (s *Server) hasOpenHelperQuestion(ctx context.Context, owner string) (bool,
 		}
 		record, taskErr := s.provisioner.TaskRecord(ctx, question.AgentID, question.TaskID)
 		if taskErr != nil {
-			if err := s.agentSettings.CloseHelperQuestion(ctx, question.ID); err != nil {
-				return false, err
+			if errors.Is(taskErr, instances.ErrTaskNotFound) {
+				if err := s.agentSettings.CloseHelperQuestion(ctx, question.ID); err != nil {
+					return false, err
+				}
+				continue
 			}
-			continue
+			return false, taskErr
 		}
 		if record.RequestedBy == owner && (record.Status == "Queued" || record.Status == "Running") {
 			return true, nil
