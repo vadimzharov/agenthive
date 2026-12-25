@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -29,7 +30,13 @@ func validateCustomPodLabels(labels map[string]string) error {
 	if len(labels) > maxCustomPodLabels {
 		return fmt.Errorf("labels has %d entries (maximum %d)", len(labels), maxCustomPodLabels)
 	}
-	for key, value := range labels {
+	keys := make([]string, 0, len(labels))
+	for key := range labels {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		value := labels[key]
 		if _, reserved := reservedPodLabelNames[key]; reserved {
 			return fmt.Errorf("label key %q is reserved by Kubernetes or AgentHive", key)
 		}

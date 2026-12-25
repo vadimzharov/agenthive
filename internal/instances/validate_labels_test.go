@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -31,5 +32,18 @@ func TestValidateCustomPodLabels(t *testing.T) {
 				t.Fatalf("validateCustomPodLabels() error = %v, want substring %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestValidateCustomPodLabelsUsesSortedKeys(t *testing.T) {
+	labels := map[string]string{"z bad": "x", "a bad": "x"}
+	first := validateCustomPodLabels(labels)
+	if first == nil || !strings.Contains(first.Error(), `label key "a bad"`) {
+		t.Fatalf("error = %v, want the lexically first key", first)
+	}
+	for i := 0; i < 50; i++ {
+		if err := validateCustomPodLabels(labels); err == nil || !errors.Is(err, first) && err.Error() != first.Error() {
+			t.Fatalf("validation error changed: %v, want %v", err, first)
+		}
 	}
 }
