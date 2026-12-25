@@ -10,7 +10,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
-func TestHelperAnswerRulesOnRecordedOutputFixtures(t *testing.T) {
+func TestHelperAnswerRulesOnSyntheticOutputFixtures(t *testing.T) {
 	types := []instances.AgentType{instances.AgentClaude, instances.AgentCodex, instances.AgentOpenCode, instances.AgentType("pi")}
 	for _, agent := range types {
 		t.Run(string(agent), func(t *testing.T) {
@@ -31,6 +31,22 @@ func TestHelperAnswerRulesOnRecordedOutputFixtures(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestHelperCodexAnswerUsesRepeatedFinalMessageAfterToolBlocks(t *testing.T) {
+	output := "startup\ncodex\nexec\nfirst tool output\ncodex\nexec\nsecond tool output\ntokens used\n123\nThe final answer is here."
+	if got := helperAnswer(instances.AgentCodex, output); got != "The final answer is here." {
+		t.Fatalf("answer = %q, want repeated final message", got)
+	}
+}
+
+func TestHelperAnswersPreserveTokensUsedText(t *testing.T) {
+	for _, agent := range []instances.AgentType{instances.AgentCodex, instances.AgentType("pi")} {
+		output := "tokens used as the explanation's first words"
+		if got := helperAnswer(agent, output); got != output {
+			t.Errorf("%s answer = %q, want %q", agent, got, output)
+		}
 	}
 }
 
