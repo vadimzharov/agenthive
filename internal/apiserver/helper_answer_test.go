@@ -43,6 +43,20 @@ func TestHelperCodexAnswerUsesRepeatedFinalMessageAfterToolBlocks(t *testing.T) 
 	}
 }
 
+func TestHelperCodexAnswerWithCodexLine(t *testing.T) {
+	answer := "Run this in the terminal:\n\ncodex login\n\nThen restart the agent."
+	for name, output := range map[string]string{
+		"complete": "user\nhow?\ncodex\n" + answer + "\ntokens used\n1,234\n" + answer + "\n",
+		"partial":  "user\nhow?\ncodex\n" + answer,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := helperCodexAnswer(output); got != answer {
+				t.Errorf("answer = %q, want %q", got, answer)
+			}
+		})
+	}
+}
+
 func TestHelperCodexAnswerOnRecordedLiveOutput(t *testing.T) {
 	output, err := os.ReadFile("testdata/helper-codex-live.txt")
 	if err != nil {

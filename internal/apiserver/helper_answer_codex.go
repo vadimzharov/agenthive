@@ -10,7 +10,7 @@ func helperCodexAnswer(output string) string {
 	start := -1
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "codex" || strings.HasPrefix(trimmed, "codex ") {
+		if trimmed == "codex" {
 			start = i + 1
 		}
 	}
