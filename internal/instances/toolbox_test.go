@@ -104,7 +104,7 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 		t.Fatal(err)
 	}
 	capabilities := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"Developer"}`)}
-	got, repo, tag, err := settings.resolveToolboxCatalogName(ctx, capabilities, "", "")
+	got, repo, tag, _, err := settings.resolveToolboxCatalogName(ctx, capabilities, "", "")
 	if err != nil || repo != "repo/dev" || tag != "v1" {
 		t.Fatalf("resolved %s:%s err=%v", repo, tag, err)
 	}
@@ -117,10 +117,10 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	if !capabilityMapEnables(got, "toolbox") {
 		t.Fatal("image-only toolbox selection disabled the toolbox")
 	}
-	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Missing"}`)}, "", ""); err == nil || !strings.Contains(err.Error(), "Developer") {
+	if _, _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Missing"}`)}, "", ""); err == nil || !strings.Contains(err.Error(), "Developer") {
 		t.Fatalf("unknown name error = %v", err)
 	}
-	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Developer"}`)}, "repo/other", "v1"); err == nil {
+	if _, _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Developer"}`)}, "repo/other", "v1"); err == nil {
 		t.Fatal("conflicting toolbox image was accepted")
 	}
 	legacy := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"ignored"}`)}
@@ -129,7 +129,7 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 		t.Fatalf("legacy image was not stripped: %s", legacy["toolbox"])
 	}
 	var absent map[string]json.RawMessage
-	resolved, _, _, err := settings.resolveToolboxCatalogName(ctx, absent, "", "")
+	resolved, _, _, _, err := settings.resolveToolboxCatalogName(ctx, absent, "", "")
 	if err != nil || resolved != nil {
 		t.Fatalf("nil capability map became non-nil: %#v err=%v", resolved, err)
 	}
@@ -145,8 +145,12 @@ func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
 	if !strings.Contains(string(req.Capabilities["toolbox"]), `"image":"Developer"`) {
 		t.Fatalf("check mutated template capability name: %s", req.Capabilities["toolbox"])
 	}
-	if _, err := p.Create(ctx, req, false); err != nil {
+	created, err := p.Create(ctx, req, false)
+	if err != nil {
 		t.Fatalf("create: %v", err)
+	}
+	if created.Spec.FollowedToolboxImageID == "" {
+		t.Fatal("created instance did not retain the followed catalog ID")
 	}
 	if !strings.Contains(string(req.Capabilities["toolbox"]), `"image":"Developer"`) {
 		t.Fatalf("create mutated template capability name: %s", req.Capabilities["toolbox"])

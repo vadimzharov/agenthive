@@ -450,9 +450,22 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
 	var err error
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, req.FollowedToolboxImageID, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return nil, err
+	}
+	if _, toolboxEnabled := req.Capabilities["toolbox"]; toolboxEnabled && req.FollowedToolboxImageID == "" && req.ToolsImageRepository == "" && req.ToolsImageTag == "" {
+		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		if catalogErr != nil {
+			return nil, fmt.Errorf("reading toolbox catalog: %w", catalogErr)
+		}
+		for _, image := range images {
+			if image.IsDefault {
+				req.FollowedToolboxImageID = image.ID
+				req.ToolsImageRepository, req.ToolsImageTag = image.Repository, image.Tag
+				break
+			}
+		}
 	}
 	owner := EffectiveOwner(ActorFrom(ctx))
 	quotaRelease := func() {}
@@ -738,6 +751,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		ImageTag:                    req.ImageTag,
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
+		FollowedToolboxImageID:      req.FollowedToolboxImageID,
 		ToolsDeliveryMode:           toolsDeliveryMode,
 		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, nil),
 		StorageConfigSize:           storageSizes.StorageConfigSize,
@@ -1370,7 +1384,7 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 		}
 	}
 	var err error
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, _, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1983,7 +1997,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, _, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return nil, err
 	}
@@ -3343,7 +3357,7 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, p.loadExtensionEntries(ctx))
 	}
 	var err error
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, _, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return err
 	}
