@@ -961,6 +961,22 @@ func (s *AgentSettingsStore) SetAllowNodeScheduling(ctx context.Context, enabled
 	})
 }
 
+const customPodLabelsKey = "global.allowCustomPodLabels"
+
+func (s *AgentSettingsStore) GetAllowCustomPodLabels(ctx context.Context) (bool, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return false, err
+	}
+	return data[customPodLabelsKey] == "true", nil
+}
+
+func (s *AgentSettingsStore) SetAllowCustomPodLabels(ctx context.Context, enabled bool) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[customPodLabelsKey] = strconv.FormatBool(enabled)
+	})
+}
+
 // toolsImageRepositoryKey/toolsImageTagKey hold the fleet-wide
 // "agent-tools" image (see agents/agent-tools/Dockerfile) -- a shared
 // toolbox copied into every agent pod by an init container

@@ -158,6 +158,10 @@ type AgentInstanceSpec struct {
 	// ReadOnlyRootFilesystem makes supported agent and init containers read-only.
 	// +optional
 	ReadOnlyRootFilesystem bool `json:"readOnlyRootFilesystem"`
+	// Labels are custom labels for agent pods (issue #1099).
+	// +optional
+	// +kubebuilder:validation:MaxProperties=20
+	Labels map[string]string `json:"labels,omitempty"`
 	// NodeSelector controls pod scheduling (issue #793).
 	// +optional
 	NodeSelector map[string]string `json:"nodeSelector,omitempty"`

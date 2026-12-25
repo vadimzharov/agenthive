@@ -4,7 +4,7 @@ const FORBIDDEN_KEYS = /^(serverPassword|password|host|ingressHost|codeServerHos
 function clean(value, topLevel = false, shared = false) {
   if (Array.isArray(value)) return value.map((child) => clean(child, false, shared));
   if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !(topLevel && key === "name") && !FORBIDDEN_KEYS.test(key) && !(shared && key === "restoreConfigFromId")).map(([key, child]) => [key, clean(child, false, shared)]));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !(topLevel && (key === "name" || key === "labels")) && !FORBIDDEN_KEYS.test(key) && !(shared && key === "restoreConfigFromId")).map(([key, child]) => [key, clean(child, false, shared)]));
 }
 
 export function templateParametersFromModes(modes = {}, repoRows = [], { credentialNeeds = [], gatewayOpen = false } = {}) {

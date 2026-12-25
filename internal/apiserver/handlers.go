@@ -115,6 +115,14 @@ func decodeInstanceRequest(r *http.Request, v any) error {
 	return decodeJSON(r, v)
 }
 
+func rejectChildPodLabels(w http.ResponseWriter, id Identity, req instances.CreateRequest) bool {
+	if id.APIKeyScope != "instance" || len(req.Labels) == 0 {
+		return true
+	}
+	writeError(w, http.StatusBadRequest, errors.New("custom pod labels are not supported when creating child agents through AgentHive access"))
+	return false
+}
+
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	list, err := s.provisioner.List(r.Context())
 	if err != nil {
@@ -506,6 +514,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
+		if !rejectChildPodLabels(w, id, req) {
+			return
+		}
 		req.ParentID = id.Instance
 		if !s.applyChildEgressPolicy(w, r, &req) {
 			return
@@ -587,6 +598,9 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
+		if !rejectChildPodLabels(w, id, req) {
+			return
+		}
 		req.ParentID = id.Instance
 		if !s.applyChildEgressPolicy(w, r, &req) {
 			return
@@ -2369,6 +2383,36 @@ func (s *Server) handleSetNodeSchedulingSettings(w http.ResponseWriter, r *http.
 		}
 	}
 	s.handleGetNodeSchedulingSettings(w, r)
+}
+
+type customPodLabelsSettings struct {
+	AllowCustomPodLabels bool `json:"allowCustomPodLabels"`
+}
+
+func (s *Server) handleGetCustomPodLabelsSettings(w http.ResponseWriter, r *http.Request) {
+	enabled, err := s.agentSettings.GetAllowCustomPodLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, customPodLabelsSettings{AllowCustomPodLabels: enabled})
+}
+
+func (s *Server) handleSetCustomPodLabelsSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AllowCustomPodLabels *bool `json:"allowCustomPodLabels"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.AllowCustomPodLabels != nil {
+		if err := s.agentSettings.SetAllowCustomPodLabels(r.Context(), *req.AllowCustomPodLabels); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	s.handleGetCustomPodLabelsSettings(w, r)
 }
 
 // handleGetRoutingSettings returns the fleet-wide Ingress-vs-HTTPRoute

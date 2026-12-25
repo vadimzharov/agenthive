@@ -86,6 +86,10 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 		writeError(w, http.StatusBadRequest, errors.New("templates never store passwords; each agent gets its own"))
 		return req, false
 	}
+	if _, ok := fields["labels"]; ok {
+		writeError(w, http.StatusBadRequest, errors.New("labels are not supported in Agent Templates yet"))
+		return req, false
+	}
 	var create instances.CreateRequest
 	d = json.NewDecoder(bytes.NewReader(req.Instance))
 	d.DisallowUnknownFields()
@@ -1111,7 +1115,7 @@ func createRequestFromStored(spec instances.StoredSpec, defaults map[string]stri
 	if err = json.Unmarshal(b, &fields); err != nil {
 		return instances.CreateRequest{}, err
 	}
-	for _, key := range []string{"name", "id", "namespace", "owner", "parentId", "template", "provisioning", "stopped", "workloadName", "taskRecords", "taskStatus", "taskOutput", "taskCompletedAt", "serverPassword", "ingressHost"} {
+	for _, key := range []string{"name", "id", "namespace", "owner", "parentId", "template", "provisioning", "stopped", "workloadName", "taskRecords", "taskStatus", "taskOutput", "taskCompletedAt", "serverPassword", "ingressHost", "labels"} {
 		delete(fields, key)
 	}
 	delete(fields, "restoredConfigFrom")

@@ -263,6 +263,11 @@ func hashNodeScheduling(nodeSelector map[string]string, tolerations []Toleration
 	return harnessHashOf(data)
 }
 
+func hashCustomPodLabels(labels map[string]string) string {
+	b, _ := json.Marshal(labels)
+	return harnessHashOf(b)
+}
+
 func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
 	// Collect skill contents for all rendered built-in skills.
 	// SkillProvider capabilities that are enabled, plus managed-config
@@ -430,6 +435,8 @@ func hashKeyToReason(key string) string {
 		return "agent resources"
 	case key == "nodeScheduling":
 		return "node scheduling"
+	case key == "customPodLabels":
+		return "custom pod labels"
 	case strings.HasPrefix(key, "capability."):
 		parts := strings.SplitN(key, ".", 3)
 		if len(parts) == 3 {
@@ -487,6 +494,7 @@ type renderInputs struct {
 	// allowNodeScheduling controls whether nodeSelector/tolerations are
 	// rendered (issue #793). When false, effective values are empty.
 	allowNodeScheduling     bool
+	allowCustomPodLabels    bool
 	agentDefinitionSettings map[string]AgentDefinitionSettings
 	// defaultMaxChildren is the fleet agenthive-access child limit, read
 	// once per list for the API's effectiveMaxChildren field (#1151);
@@ -538,6 +546,9 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	if inputs.allowNodeScheduling, err = p.agentSettings.GetAllowNodeScheduling(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving node scheduling setting: %w", err)
 	}
+	if inputs.allowCustomPodLabels, err = p.agentSettings.GetAllowCustomPodLabels(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving custom pod labels setting: %w", err)
+	}
 	return inputs, nil
 }
 
@@ -587,6 +598,9 @@ func renderHashes(spec StoredSpec, inputs renderInputs) map[string]string {
 	// Node scheduling (issue #793): hash effective values (empty when setting is off).
 	if inputs.allowNodeScheduling && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {
 		hashes["nodeScheduling"] = hashNodeScheduling(spec.NodeSelector, spec.Tolerations)
+	}
+	if inputs.allowCustomPodLabels && len(spec.Labels) > 0 {
+		hashes["customPodLabels"] = hashCustomPodLabels(spec.Labels)
 	}
 	return hashes
 }

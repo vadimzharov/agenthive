@@ -154,6 +154,14 @@ marked `agenthive.io/role: agent`. No extensions are attached yet in this
 release, but the always-on renderer validates the chart marker and `agent`
 container contract before returning the unchanged manifest.
 
+Custom pod labels live in `AgentInstance.spec.labels`. When the fleet setting
+allows them, AgentHive passes them only to the agent's Kubernetes StatefulSet or task's Kubernetes Job
+pod template; they never enter workload metadata or selectors. The StatefulSet
+uses `OnDelete`, so editing labels changes its template and records
+`RestartPending`; the running pod keeps its labels until restart. Disabling
+the setting omits stored labels from the next render, and the next Update
+removes them from the template.
+
 **It keeps the phase current** by watching the agents' StatefulSets and
 task Jobs (labelled `agenthive.io/instance-id` on the object, not the pod
 template). Every change re-observes the instance: `status.workloadPhase`,

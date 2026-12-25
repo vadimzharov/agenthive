@@ -19,6 +19,9 @@ instanceId: ""
 # of its own.
 agentType: opencode
 
+# Custom labels are applied only to the agent pod template (issue #1099).
+customLabels: {}
+
 # Workload naming (issue #38) -- see templates/_helpers.tpl's
 # agenthive-instance.agentName. The StatefulSet, its pod/PVCs, Service,
 # Ingress/HTTPRoute, server-auth Secret and `app` label are all named

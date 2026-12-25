@@ -53,6 +53,7 @@ var rollbackFieldDesc = []rollbackField{
 	{name: "dockerConfigCredentials", display: func(s StoredSpec) string { return joinRollbackStrings(s.DockerConfigCredentialNames) }},
 	{name: "envVars", display: func(s StoredSpec) string { return envVarNames(s.Env) }},
 	{name: "tags", display: func(s StoredSpec) string { return joinRollbackStrings(s.Tags) }},
+	{name: "labels", display: func(s StoredSpec) string { return podLabelsDisplay(s.Labels) }},
 	{name: "capabilities", display: func(s StoredSpec) string { return capabilityIDs(s.Capabilities) }},
 	{name: "customSkills", display: func(s StoredSpec) string { return joinRollbackStrings(s.CustomSkills) }},
 	{name: "repos", display: func(s StoredSpec) string { return repoDisplay(s) }},
@@ -120,6 +121,7 @@ func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePla
 	dst.LLMBaseURL = src.LLMBaseURL
 	dst.LLMModels = append([]string(nil), src.LLMModels...)
 	dst.Tags = append([]string(nil), src.Tags...)
+	dst.Labels = cloneStringMap(src.Labels)
 	dst.VolumeRetentionPolicy = src.VolumeRetentionPolicy
 
 	// Credentials: apply replacements.
@@ -163,6 +165,22 @@ func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePla
 	dst.Repos = make([]RepoSpec, len(src.Repos))
 	copy(dst.Repos, src.Repos)
 	dst.CloneIntoSubdir = src.CloneIntoSubdir
+}
+
+func podLabelsDisplay(labels map[string]string) string {
+	if len(labels) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(labels))
+	for key := range labels {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, key+"="+labels[key])
+	}
+	return strings.Join(parts, ", ")
 }
 
 func replaceIDs(ids []string, replacements map[string]string) []string {

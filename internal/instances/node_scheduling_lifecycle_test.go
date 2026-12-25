@@ -90,3 +90,99 @@ func TestNodeSchedulingCreateUpdateLifecycle(t *testing.T) {
 		t.Fatalf("after Update action while disabled: nodeSelector=%v tolerations=%v, want both cleared", stored.NodeSelector, stored.Tolerations)
 	}
 }
+
+func TestBackupRestoreCreateKeepsLabelsWhenToggleOff(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	labels := map[string]string{"team": "payments"}
+	if err := p.agentSettings.SetAllowCustomPodLabels(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	on, err := p.Create(ctx, CreateRequest{Name: "restore-labels-on", AgentType: "claude", Labels: labels, backupFill: "restore-test"}, false)
+	if err != nil || !reflect.DeepEqual(on.Spec.Labels, labels) {
+		t.Fatalf("restore create with setting on: instance=%v err=%v", on, err)
+	}
+	if err := p.agentSettings.SetAllowCustomPodLabels(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := p.Create(ctx, CreateRequest{Name: "restore-labels-off", AgentType: "claude", Labels: labels, backupFill: "restore-test"}, false)
+	if err != nil {
+		t.Fatalf("restore create with labels while toggle is off: %v", err)
+	}
+	if !reflect.DeepEqual(inst.Spec.Labels, labels) {
+		t.Fatalf("stored labels = %v, want %v", inst.Spec.Labels, labels)
+	}
+	_, err = p.Create(ctx, CreateRequest{Name: "restore-reserved", AgentType: "claude", Labels: map[string]string{"x.kubernetes.io/team": "payments"}, backupFill: "restore-test"}, false)
+	if err == nil || !strings.Contains(err.Error(), "reserved domain") {
+		t.Fatalf("reserved restore label error = %v", err)
+	}
+}
+
+func TestCustomLabelsCreateAndUpdatePresence(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	go fakeController(ctx, p.store)
+	if err := p.agentSettings.SetAllowCustomPodLabels(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+
+	labels := map[string]string{"team": "payments"}
+	inst, err := p.Create(ctx, CreateRequest{Name: "labels", AgentType: "claude", Labels: labels}, true)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if !reflect.DeepEqual(inst.Spec.Labels, labels) {
+		t.Fatalf("created labels = %v, want %v", inst.Spec.Labels, labels)
+	}
+
+	kept, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{}, true)
+	if err != nil {
+		t.Fatalf("Update with labels omitted: %v", err)
+	}
+	if !reflect.DeepEqual(kept.Spec.Labels, labels) {
+		t.Fatalf("omitted labels = %v, want %v", kept.Spec.Labels, labels)
+	}
+
+	empty := map[string]string{}
+	cleared, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{Labels: &empty}, true)
+	if err != nil {
+		t.Fatalf("Update with empty labels: %v", err)
+	}
+	if len(cleared.Spec.Labels) != 0 {
+		t.Fatalf("empty labels update left %v", cleared.Spec.Labels)
+	}
+}
+
+func TestCustomLabelsTogglePreservesStoredLabelsOnUnrelatedEdit(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	go fakeController(ctx, p.store)
+
+	labels := map[string]string{"team": "payments"}
+	if err := p.agentSettings.SetAllowCustomPodLabels(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := p.Create(ctx, CreateRequest{Name: "labels-toggle", AgentType: "claude", Labels: labels}, true)
+	if err != nil {
+		t.Fatalf("Create with setting on: %v", err)
+	}
+	if err := p.agentSettings.SetAllowCustomPodLabels(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Create(ctx, CreateRequest{Name: "labels-disabled", AgentType: "claude", Labels: labels}, true); err == nil || !strings.Contains(err.Error(), "disabled in Settings") {
+		t.Fatalf("Create with setting off: err=%v, want disabled error", err)
+	}
+	if _, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{Labels: &labels}, true); err == nil || !strings.Contains(err.Error(), "disabled in Settings") {
+		t.Fatalf("Update with non-empty labels while off: err=%v, want disabled error", err)
+	}
+	updated, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{Tags: []string{"edited"}}, true)
+	if err != nil {
+		t.Fatalf("unrelated edit while setting off: %v", err)
+	}
+	if !reflect.DeepEqual(updated.Spec.Labels, labels) {
+		t.Fatalf("unrelated edit changed stored labels to %v", updated.Spec.Labels)
+	}
+}

@@ -677,6 +677,8 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/agent-egress", user, s.handleGetAgentEgressSettings)
 	s.route("GET /api/settings/node-scheduling", user, s.handleGetNodeSchedulingSettings)
 	s.route("PUT /api/settings/node-scheduling", admin, s.handleSetNodeSchedulingSettings)
+	s.route("GET /api/settings/custom-pod-labels", user, s.handleGetCustomPodLabelsSettings)
+	s.route("PUT /api/settings/custom-pod-labels", admin, s.handleSetCustomPodLabelsSettings)
 
 	s.route("GET /api/settings/routing", admin, s.handleGetRoutingSettings)
 	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)

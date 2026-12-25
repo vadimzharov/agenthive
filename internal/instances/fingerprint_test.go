@@ -535,6 +535,20 @@ func TestNodeSchedulingUpdateAvailableRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCustomPodLabelsToggleUpdateAvailableReason(t *testing.T) {
+	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Labels: map[string]string{"team": "payments"}}
+	on := renderInputs{allowCustomPodLabels: true}
+	rendered := computeRenderedWith(spec, on)
+	spec.RenderedWithCR = &v1alpha1.RenderedWithStatus{AgentHiveVersion: rendered.AgentHiveVersion, ChartHash: rendered.ChartHash, HarnessHashes: rendered.HarnessHashes}
+	if ua := computeUpdateAvailable(spec, on, nil, rendered.ChartHash); ua != nil {
+		t.Fatalf("setting on, values unchanged: update available %v, want none", ua.Reasons)
+	}
+	ua := computeUpdateAvailable(spec, renderInputs{allowCustomPodLabels: false}, nil, rendered.ChartHash)
+	if ua == nil || !contains(ua.Reasons, "custom pod labels") {
+		t.Fatalf("setting off: update available = %+v, want custom pod labels reason", ua)
+	}
+}
+
 func TestAgentEgressPresetSelectionDoesNotAffectFingerprint(t *testing.T) {
 	base := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"buildEgressPresets":[]}`)}}
 	selected := base

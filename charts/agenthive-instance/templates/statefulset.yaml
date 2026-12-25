@@ -45,13 +45,7 @@ spec:
       annotations:
         kubectl.kubernetes.io/default-container: agent
       labels:
-        app: {{ include "agenthive-instance.agentName" . }}
-        {{- with .Values.instanceId }}
-        agenthive.io/instance-id: {{ . | quote }}
-        {{- end }}
-        {{- if .Values.buildkit.enabled }}
-        agenthive.io/buildkit-client: "true"
-        {{- end }}
+        {{- include "agenthive-instance.podLabels" . | nindent 8 }}
     spec:
       # Dedicated identity for just this pod (templates/agent-
       # serviceaccount.yaml) -- never "default", so granting it anything

@@ -19,6 +19,7 @@ between **AgentHive sign-in** and **Password**. Scripts need Password mode.
 | Repositories | No. Clone more yourself from the agent's terminal. | |
 | Saved config it started from | No | |
 | Tags | Yes | Right away |
+| Labels, if enabled by an admin | Yes | After a restart |
 | Volume retention, deletion protection | Yes | Right away |
 | Network presets | Yes | Right away |
 | Capabilities | Yes | Usually after a restart |
@@ -52,6 +53,10 @@ repository and tag, including when the catalog entry changes later.
 with the old settings until you restart it. Restarting ends that session, but
 keeps your files. See [Restart pending](agents.md#restart-pending). If the agent
 never managed to start, AgentHive restarts it for you with the fixed settings.
+
+Custom **Labels** are separate from Tags. They appear under **Advanced** when
+an admin enables them, and apply to the agent pod at its next restart. A task
+agent uses the new labels on its next run.
 
 There is one exception: changing Docker build or Container registry settings can
 restart that service right away, which stops a build that's running.
