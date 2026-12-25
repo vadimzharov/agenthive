@@ -23,15 +23,14 @@ func SurfaceAuthDefaultIsPassword(hasAgents, hasSettings, hasDefinitions bool) b
 
 // DefaultSurfaceAuthModes makes the implicit Password mode explicit on API
 // responses for built-in URLs, without changing stored capability settings.
-// It never writes into the map it was given: list results share this map
-// across concurrent callers, and in-place writes cause concurrent map write
-// crashes. Instead it copies the map once (when a change is needed), modifies
-// the copy, and replaces spec.Capabilities with the copy.
+// Instances from List can share their Capabilities map with concurrent
+// requests, so the defaults go into a copy: writing to a shared map aborts
+// the whole process (#1273).
 func DefaultSurfaceAuthModes(spec *StoredSpec) {
 	if spec == nil || spec.Capabilities == nil {
 		return
 	}
-	var needsCopy bool
+	copied := false
 	for _, capability := range []struct{ id, key string }{{"terminal", "tty"}, {"browser", "web"}} {
 		var settings map[string]json.RawMessage
 		if json.Unmarshal(spec.Capabilities[capability.id], &settings) != nil {
@@ -46,28 +45,10 @@ func DefaultSurfaceAuthModes(spec *StoredSpec) {
 			continue
 		}
 		if len(surface["auth"]) == 0 {
-			needsCopy = true
-			break
-		}
-	}
-	if !needsCopy {
-		return
-	}
-	spec.Capabilities = maps.Clone(spec.Capabilities)
-	for _, capability := range []struct{ id, key string }{{"terminal", "tty"}, {"browser", "web"}} {
-		var settings map[string]json.RawMessage
-		if json.Unmarshal(spec.Capabilities[capability.id], &settings) != nil {
-			continue
-		}
-		var surface map[string]json.RawMessage
-		if json.Unmarshal(settings[capability.key], &surface) != nil {
-			continue
-		}
-		var external bool
-		if json.Unmarshal(surface["external"], &external) != nil || !external {
-			continue
-		}
-		if len(surface["auth"]) == 0 {
+			if !copied {
+				spec.Capabilities = maps.Clone(spec.Capabilities)
+				copied = true
+			}
 			surface["auth"] = json.RawMessage(`"password"`)
 			settings[capability.key], _ = json.Marshal(surface)
 			spec.Capabilities[capability.id], _ = json.Marshal(settings)
