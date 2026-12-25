@@ -147,6 +147,15 @@ spec:
                 items:
                   type: string
                 type: array
+              followedToolboxImageId:
+                description: |-
+                  FollowedToolboxImageID links this agent to a stable toolbox catalog entry.
+                  Empty keeps the rendered tools image pinned.
+                type: string
+              followedToolboxImageName:
+                description: FollowedToolboxImageName is the display name for the
+                  stable catalog reference.
+                type: string
               id:
                 description: ID is the instance's immutable random ID, and this object's
                   name.
@@ -346,10 +355,6 @@ spec:
               toolsImageRepository:
                 type: string
               toolsImageTag:
-                type: string
-              followedToolboxImageId:
-                type: string
-              followedToolboxImageName:
                 type: string
               volumeClaimNames:
                 additionalProperties:
