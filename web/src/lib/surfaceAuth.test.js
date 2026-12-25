@@ -53,6 +53,11 @@ test("an extension surface without a password gets no button", () => {
   assert.deepEqual(passwordButtons(instance({ agentType: "codex" }, { surfaceUrls: [{ ...share, password: false }] })), []);
 });
 
+test("proxy-only extension surface with empty url gets no password button", () => {
+  const proxyOnly = { capability: "web-share", key: "share", label: "Web share", url: "", proxy: true, password: true, username: "share" };
+  assert.deepEqual(passwordButtons(instance({ agentType: "codex" }, { surfaceUrls: [proxyOnly] })), []);
+});
+
 test("passwordFor reads top-level and per-surface passwords", () => {
   const pw = { serverPassword: "s", surfaces: { "web-share": { share: "w" } } };
   assert.equal(passwordFor(pw, "serverPassword"), "s");
