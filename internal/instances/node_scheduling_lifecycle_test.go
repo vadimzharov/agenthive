@@ -91,6 +91,27 @@ func TestNodeSchedulingCreateUpdateLifecycle(t *testing.T) {
 	}
 }
 
+func TestBackupRestoreCreateKeepsLabelsWhenToggleOff(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := p.agentSettings.SetAllowCustomPodLabels(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{"team": "payments"}
+	inst, err := p.Create(ctx, CreateRequest{Name: "restore-labels", AgentType: "claude", Labels: labels, backupFill: "restore-test"}, false)
+	if err != nil {
+		t.Fatalf("restore create with labels while toggle is off: %v", err)
+	}
+	if !reflect.DeepEqual(inst.Spec.Labels, labels) {
+		t.Fatalf("stored labels = %v, want %v", inst.Spec.Labels, labels)
+	}
+	_, err = p.Create(ctx, CreateRequest{Name: "restore-reserved", AgentType: "claude", Labels: map[string]string{"x.kubernetes.io/team": "payments"}, backupFill: "restore-test"}, false)
+	if err == nil || !strings.Contains(err.Error(), "reserved domain") {
+		t.Fatalf("reserved restore label error = %v", err)
+	}
+}
+
 func TestCustomLabelsCreateAndUpdatePresence(t *testing.T) {
 	p, _ := newReconcileTestProvisioner(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
