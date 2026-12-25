@@ -112,12 +112,31 @@ func TestHelperQuestionReservationExpiresWithoutTaskID(t *testing.T) {
 }
 
 func TestHelperLookupErrorsDistinguishMissingFromTemporary(t *testing.T) {
-	if !errors.Is(instances.ErrNotFound, instances.ErrNotFound) {
-		t.Fatal("instance missing sentinel should be identifiable")
+	if reason, err := helperAvailabilityLookupError(instances.ErrNotFound); reason != "agent_not_found" || err != nil {
+		t.Fatalf("missing helper result = (%q, %v)", reason, err)
 	}
 	transient := errors.New("temporary lookup failure")
-	if errors.Is(transient, instances.ErrNotFound) || errors.Is(transient, instances.ErrTaskNotFound) {
-		t.Fatal("temporary lookup failure must not be classified as missing")
+	if reason, err := helperAvailabilityLookupError(transient); reason != "" || !errors.Is(err, transient) {
+		t.Fatalf("temporary helper result = (%q, %v)", reason, err)
+	}
+	server, _, ctx := newHelperAPITestServer(t)
+	question := instances.HelperQuestion{ID: "lookup-question", AgentID: "helper", Owner: "local:alice", TaskID: "missing-task", CreatedAt: time.Now()}
+	if err := server.agentSettings.SaveHelperQuestion(ctx, question); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := server.closeMissingHelperTask(ctx, question, transient); gone || err != nil {
+		t.Fatalf("temporary task result = (%v, %v), want retained", gone, err)
+	}
+	questions, err := server.agentSettings.ListHelperQuestions(ctx)
+	if err != nil || len(questions) != 1 || !questions[0].Open {
+		t.Fatalf("temporary failure changed question state: %#v, %v", questions, err)
+	}
+	if gone, err := server.closeMissingHelperTask(ctx, question, instances.ErrTaskNotFound); !gone || err != nil {
+		t.Fatalf("missing task result = (%v, %v), want closed", gone, err)
+	}
+	questions, err = server.agentSettings.ListHelperQuestions(ctx)
+	if err != nil || len(questions) != 1 || questions[0].Open {
+		t.Fatalf("missing task did not close question: %#v, %v", questions, err)
 	}
 }
 

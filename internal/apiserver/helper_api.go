@@ -62,10 +62,11 @@ func (s *Server) helperAvailability(ctx context.Context) (bool, string, string, 
 	}
 	spec, err := s.provisioner.GetStoredSpecByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, instances.ErrNotFound) {
-			return false, "", "agent_not_found", nil
+		reason, lookupErr := helperAvailabilityLookupError(err)
+		if lookupErr != nil {
+			return false, "", "", lookupErr
 		}
-		return false, "", "", err
+		return false, "", reason, nil
 	}
 	if reason := instances.HelperAgentReason(*spec); reason != "" {
 		return false, "", reason, nil
@@ -74,6 +75,13 @@ func (s *Server) helperAvailability(ctx context.Context) (bool, string, string, 
 		return false, "", "helper_stopped", nil
 	}
 	return true, id, "", nil
+}
+
+func helperAvailabilityLookupError(err error) (string, error) {
+	if errors.Is(err, instances.ErrNotFound) {
+		return "agent_not_found", nil
+	}
+	return "", err
 }
 
 func (s *Server) handleGetHelper(w http.ResponseWriter, r *http.Request) {
@@ -309,10 +317,11 @@ func (s *Server) hasOpenHelperQuestion(ctx context.Context, owner string) (bool,
 		}
 		record, taskErr := s.provisioner.TaskRecord(ctx, question.AgentID, question.TaskID)
 		if taskErr != nil {
-			if errors.Is(taskErr, instances.ErrTaskNotFound) {
-				if err := s.agentSettings.CloseHelperQuestion(ctx, question.ID); err != nil {
-					return false, err
-				}
+			gone, err := s.closeMissingHelperTask(ctx, question, taskErr)
+			if err != nil {
+				return false, err
+			}
+			if gone {
 				continue
 			}
 			return false, taskErr
@@ -325,6 +334,16 @@ func (s *Server) hasOpenHelperQuestion(ctx context.Context, owner string) (bool,
 		}
 	}
 	return false, nil
+}
+
+func (s *Server) closeMissingHelperTask(ctx context.Context, question instances.HelperQuestion, taskErr error) (bool, error) {
+	if !errors.Is(taskErr, instances.ErrTaskNotFound) {
+		return false, nil
+	}
+	if err := s.agentSettings.CloseHelperQuestion(ctx, question.ID); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func helperTaskStartError(err error) (int, string) {
