@@ -2015,9 +2015,6 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
-	if shouldIgnoreRepeatedFollowChoice(existing, req) {
-		req.Capabilities = nil
-	}
 	var selectedToolboxImageID string
 	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, selectedToolboxImageID, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
@@ -2525,31 +2522,6 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	inst, err := p.finishRequest(ctx, spec, reqID, wait)
 	return inst, err
-}
-
-func shouldIgnoreRepeatedFollowChoice(existing *StoredSpec, req UpdateRequest) bool {
-	if existing.FollowedToolboxImageID == "" || existing.FollowedToolboxImageName == "" || req.Capabilities == nil {
-		return false
-	}
-	other := req
-	other.Tags = nil
-	other.DeletionProtection = nil
-	other.Capabilities = nil
-	if !reflect.ValueOf(other).IsZero() {
-		return false
-	}
-	if len(req.Capabilities) != 1 {
-		return false
-	}
-	var settings map[string]json.RawMessage
-	if err := json.Unmarshal(req.Capabilities["toolbox"], &settings); err != nil || len(settings) != 1 {
-		return false
-	}
-	var name string
-	if err := json.Unmarshal(settings["image"], &name); err != nil {
-		return false
-	}
-	return name == existing.FollowedToolboxImageName
 }
 
 func updateFollowedToolboxImageID(existing *StoredSpec, req UpdateRequest, selectedID string) string {

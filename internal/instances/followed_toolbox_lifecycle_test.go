@@ -131,6 +131,9 @@ func TestEditWithMissingFollowedToolKeepsCurrentImageUntilSelected(t *testing.T)
 	if got.ToolsImageTag != "v1" || got.FollowedToolboxImageID != "stable-id" || !strings.Contains(followedToolboxImageUpdateReason(*got, []HarnessToolImage{{ID: "stable-id", Repository: "repo/tools", Tag: "v2", Tools: []string{"git"}}}, []CapabilityInfo{{ID: "buildkit", Requires: &CapabilityRequires{Tools: []string{"buildctl"}}}}), "missing buildctl required by buildkit") {
 		t.Fatalf("unrelated edit lost current image or missing-tool reason: tag=%q follow=%q", got.ToolsImageTag, got.FollowedToolboxImageID)
 	}
+	if _, err := p.Update(ctx, spec.ID, UpdateRequest{Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Developer"}`)}}, false); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("explicitly selecting followed image with missing tool error = %v", err)
+	}
 	if _, err := p.Update(ctx, spec.ID, UpdateRequest{Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Small"}`)}}, false); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
 		t.Fatalf("explicitly selecting missing-tool image error = %v", err)
 	}

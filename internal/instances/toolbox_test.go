@@ -256,7 +256,7 @@ func TestMetadataOnlyEditDoesNotApplyWaitingToolboxImage(t *testing.T) {
 	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true}}); err != nil {
 		t.Fatal(err)
 	}
-	updated, err := p.Update(ctx, created.Spec.ID, UpdateRequest{Tags: []string{"team:docs"}, Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Developer"}`)}}, false)
+	updated, err := p.Update(ctx, created.Spec.ID, UpdateRequest{Tags: []string{"team:docs"}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
