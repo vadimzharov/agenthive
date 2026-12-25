@@ -102,11 +102,14 @@ type Server struct {
 	// agenthive-proxy-token-key Secret so tokens survive restarts.
 	// Used to sign tokens for the sandboxed terminal and browser
 	// proxy iframes.
-	proxyTokenKey     []byte
-	openAPISpecJSON   string
-	internalTLSStatus func(context.Context) map[string]interface{}
-	internalTLSRotate func(context.Context) (map[string]interface{}, string, error)
-	internalTLSRetire func(context.Context) (map[string]interface{}, string, error)
+	proxyTokenKey            []byte
+	proxyAccessCheckInterval time.Duration
+	proxyAccessCheckTimeout  time.Duration
+	proxyAccessMonitorWG     sync.WaitGroup
+	openAPISpecJSON          string
+	internalTLSStatus        func(context.Context) map[string]interface{}
+	internalTLSRotate        func(context.Context) (map[string]interface{}, string, error)
+	internalTLSRetire        func(context.Context) (map[string]interface{}, string, error)
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
@@ -1437,7 +1440,7 @@ func loggedPath(path string) string {
 	if strings.HasPrefix(path, "/internal/transfers/") {
 		return "/internal/transfers/<id>"
 	}
-	if token, _, ok := ExtractTokenFromPath(path); ok && token != "" {
+	if _, token, _, ok := extractProxyTokenPath(path); ok && token != "" {
 		return strings.Replace(path, "/t/"+token, "/t/<token>", 1)
 	}
 	return path

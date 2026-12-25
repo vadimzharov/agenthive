@@ -36,3 +36,8 @@ export function toolboxAgentSkipReason(agent) {
 export function toolboxAgentSelectable(agent) {
   return !toolboxAgentSkipReason(agent);
 }
+
+export function selectedAgentImageWarnings(agents, selectedIDs) {
+  const selected = selectedIDs instanceof Set ? selectedIDs : new Set(selectedIDs || []);
+  return (agents || []).filter((agent) => selected.has(agent.spec.id) && agent.agentImageChange?.warning);
+}

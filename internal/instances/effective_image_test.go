@@ -15,8 +15,8 @@ func TestEffectiveAgentImageFollowsDefinition(t *testing.T) {
 		repo, tag                  string
 		wantRepo, want, wantDigest string
 	}{
-		{AgentOpenCode, "", "", "ghcr.io/anomalyco/opencode", "1.19.6", ""},
-		{AgentOpenCode, "ghcr.io/anomalyco/opencode", "latest", "ghcr.io/anomalyco/opencode", "1.19.6", ""},
+		{AgentOpenCode, "", "", "ghcr.io/anomalyco/opencode", "2.6.7", ""},
+		{AgentOpenCode, "ghcr.io/anomalyco/opencode", "latest", "ghcr.io/anomalyco/opencode", "2.6.7", ""},
 		{AgentClaude, "node", "22-alpine", "node", "22-alpine", ""},
 		{AgentOpenCode, "registry.example/opencode", "custom", "registry.example/opencode", "custom", ""},
 		{AgentCodex, "registry.example/node", "22", "registry.example/node", "22", ""},

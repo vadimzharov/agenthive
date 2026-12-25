@@ -896,7 +896,7 @@ func TestProxyTokenRoleResolvedInLocalMode(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	do := func(subject string) int {
-		tok := MintProxyToken(s.proxyTokenKey, "inst", subject)
+		tok := mintProxyToken(s.proxyTokenKey, "inst", subject, "", ProxyTokenLifetime, "terminal")
 		rec := httptest.NewRecorder()
 		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+tok+"/", nil))
 		return rec.Code

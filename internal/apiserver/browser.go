@@ -3,7 +3,6 @@ package apiserver
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"io"
 	"log"
@@ -14,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
 )
 
 // browserPrefix must match exactly what handleInstanceBrowser strips
@@ -48,7 +48,7 @@ func newBrowserProxy(
 			req.URL.Path = "/"
 		}
 		req.URL.RawPath = ""
-		stripCallerCredentials(req.Header)
+		surfaceproxy.StripCallerCredentials(req.Header)
 		// Inject HTTP Basic auth for websockify's --web-auth.
 		req.Header.Set("Authorization", "Basic "+basicAuth)
 		req.Header.Del("Referer")
@@ -103,7 +103,7 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check for tokenized path.
-	if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok {
+	if _, tokenStr, _, ok := extractProxyTokenPath(r.URL.Path); ok {
 		s.handleTokenizedBrowser(w, r, idParam, tokenStr)
 		return
 	}
@@ -115,7 +115,7 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := identityFromContext(r.Context())
-	token := mintTokenForIdentity(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()), s.localAuth != nil)
+	token := mintTokenForSurface(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()), s.localAuth != nil, "browser")
 	// Redirect to the ID form even when the caller used the deprecated
 	// name form (/api/instances/<name>/...): the tokenized handler
 	// resolves instances by ID only, so keeping the name in the path
@@ -128,7 +128,7 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 	// Token already validated in the middleware; re-extract claims for
 	// the instance-ID binding check.
 	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
-	if err != nil {
+	if err != nil || claims.Part != "browser" {
 		// Should not reach here (middleware already rejected), but
 		// defend against direct calls.
 		http.Error(w, ProxyTokenInvalidBody, http.StatusUnauthorized)
@@ -177,7 +177,7 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		log.Printf("browser proxy for %q: %v", idParam, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's browser -- it may still be starting up"))
 	}
-	proxy.ServeHTTP(w, r)
+	s.serveSurfaceProxy(w, r, claims, proxy)
 }
 
 // browserSessionByID returns the cached browser auth entry for id,
@@ -191,18 +191,14 @@ func (s *Server) browserSessionByID(ctx context.Context, id string) (entry brows
 		return cached, nil
 	}
 
-	target, err := s.provisioner.ResolveBrowserTargetByID(ctx, id)
+	target, err := surfaceproxy.Resolve(ctx, s.provisioner, id, surfaceproxy.Browser)
 	if err != nil {
 		return browserAuthEntry{}, err
 	}
 
-	// Build the Basic auth string: base64(username:password).
-	credentials := target.Username + ":" + target.Password
-	basicAuth := base64.StdEncoding.EncodeToString([]byte(credentials))
-
 	entry = browserAuthEntry{
 		namespace: target.Namespace,
-		basicAuth: basicAuth,
+		basicAuth: strings.TrimPrefix(target.AuthHeader, "Basic "),
 	}
 	s.browserAuthMu.Lock()
 	s.browserAuth[id] = entry

@@ -47,11 +47,16 @@ Inherited mode uses the separate **Inherited resources** fleet setting (3Gi memo
 
 ### OpenCode in the IDE
 
-With **Use the agent's configuration** on an OpenCode agent, `opencode` in the IDE's terminal is the agent image's own binary, the same version as the agent's server. An init container copies it, with the libraries it needs, when the pod starts. A small `opencode` wrapper comes first on the IDE's `PATH`. It connects to the agent's running server (`opencode web`) with the agent's server password, so the IDE and the agent's web UI share sessions, and the IDE never starts a second server on the agent's data:
+With **Use the agent's configuration** on an OpenCode agent, `opencode` in the IDE's terminal is the agent image's own binary, the same version as the agent's server. An init container copies it, with the libraries it needs, when the pod starts. A small `opencode` wrapper comes first on the IDE's `PATH`. It selects the server connection syntax for that binary version and connects to the agent's running server, so the IDE and web UI share sessions and the IDE never starts a second server on the agent's data:
 
-- `opencode` with no arguments attaches to the agent's server (`opencode attach http://127.0.0.1:4096`);
-- `opencode attach` without a URL gets the same address, and its options such as `--session <id>` or `--continue` work;
-- `opencode run "<prompt>"` runs through the agent's server (`--attach` is added);
+- OpenCode v1 uses `opencode attach http://127.0.0.1:4096`;
+- OpenCode v2 uses `opencode --server http://127.0.0.1:4096`.
+- On v1, `opencode attach --session <id>` and `opencode attach --continue` connect to an existing session on the agent's server.
+- On v2, the wrapper maps `opencode attach --session <id>` and `opencode attach --continue` to `opencode --server http://127.0.0.1:4096` with the same session option.
+- `opencode run "<prompt>"` uses the same server, adding `--attach` for v1 or `--server` for v2;
+- the wrapper detects versions with or without a leading `v`; unknown output uses the v2 command;
+- an explicit URL passed to `opencode attach <url>` is used as the v2 `--server` URL;
+- explicit `--server` options on v2 are passed through;
 - `opencode serve`, `web`, `acp` and `pr`, and a new TUI with arguments (a directory, `--model` and so on) are refused with a message, because each starts its own server;
 - read-only and management commands pass through: `--version`, `--help`, `models`, `stats`, `session`, `export`, `import`, `providers`/`auth`, `mcp`, `agent`, `plugin`, `debug`, `db`, `generate`, `github`, `console`, `upgrade`, `uninstall`.
 

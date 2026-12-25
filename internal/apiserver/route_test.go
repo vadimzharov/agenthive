@@ -1265,7 +1265,7 @@ func TestTokenizedPathMiddlewareAuth(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	token := MintProxyToken(key, "inst-test", "none:")
+	token := mintProxyToken(key, "inst-test", "none:", "", ProxyTokenLifetime, "terminal")
 	rec := httptest.NewRecorder()
 	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/t/"+token+"/", nil))
 	// Should reach the handler (200), not 401.
@@ -1288,6 +1288,29 @@ func TestTokenizedPathInvalidToken(t *testing.T) {
 	}
 }
 
+func TestTokenizedPathRequiresExactPart(t *testing.T) {
+	s := newAuthTestServer()
+	called := false
+	for _, part := range []string{"terminal", "browser"} {
+		s.routeSensitive("GET /api/instances/{id}/"+part+"/", owner, func(w http.ResponseWriter, _ *http.Request) {
+			called = true
+			w.WriteHeader(http.StatusOK)
+		})
+	}
+	for _, tc := range []struct{ tokenPart, pathPart string }{
+		{"browser", "terminal"}, {"terminal", "browser"}, {"", "terminal"}, {"", "browser"},
+	} {
+		called = false
+		token := mintProxyToken(s.proxyTokenKey, "inst-test", "none:", "", ProxyTokenLifetime, tc.tokenPart)
+		rec := httptest.NewRecorder()
+		path := "/api/instances/x/" + tc.pathPart + "/t/" + token + "/"
+		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusUnauthorized || called {
+			t.Errorf("token part %q on %s: status %d, handler called %v; want invalid-token 401", tc.tokenPart, tc.pathPart, rec.Code, called)
+		}
+	}
+}
+
 func TestTokenizedProxyRoleClaimSurvivesAPIKeyWiring(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	s := newAuthTestServer()
@@ -1295,7 +1318,7 @@ func TestTokenizedProxyRoleClaimSurvivesAPIKeyWiring(t *testing.T) {
 	s.SetAPIKeyAuth(apikeys.NewStore(client, "test"), nil)
 	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 
-	token := MintProxyTokenWithRole(s.proxyTokenKey, "inst-test", "header:alice", "admin", ProxyTokenLifetimeProxyMode)
+	token := mintProxyToken(s.proxyTokenKey, "inst-test", "header:alice", "admin", ProxyTokenLifetimeProxyMode, "terminal")
 	req := httptest.NewRequest(http.MethodGet, "/api/instances/x/terminal/t/"+token+"/", nil)
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
@@ -1320,7 +1343,7 @@ func TestTokenizedTerminalResolvesCurrentLocalUserAfterAPIKeyWiring(t *testing.T
 	s.SetAPIKeyAuth(apikeys.NewStore(client, "test"), []string{"alice"})
 	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 
-	token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+	token := mintProxyToken(s.proxyTokenKey, "inst-test", "local:alice", "", ProxyTokenLifetime, "terminal")
 	request := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+token+"/", nil))
@@ -1339,17 +1362,22 @@ func TestTokenizedAudit(t *testing.T) {
 	// Tokenized paths: one audit line for the page, one per WebSocket,
 	// none for assets (token endpoint, CSS, JS).
 	key := []byte("test-key-must-be-32-bytes-long!!")
-	token := MintProxyToken(key, "inst-test", "none:")
 	for _, tc := range []struct {
 		path string
 		want int
 	}{
-		{"/api/instances/x/terminal/t/" + token + "/", 1},
-		{"/api/instances/x/terminal/t/" + token + "/token", 0},
-		{"/api/instances/x/terminal/t/" + token + "/css/app.css", 0},
-		{"/api/instances/x/browser/t/" + token + "/", 1},
-		{"/api/instances/x/browser/t/" + token + "/app/ui.js", 0},
+		{"/api/instances/x/terminal/t/TOKEN/", 1},
+		{"/api/instances/x/terminal/t/TOKEN/token", 0},
+		{"/api/instances/x/terminal/t/TOKEN/css/app.css", 0},
+		{"/api/instances/x/browser/t/TOKEN/", 1},
+		{"/api/instances/x/browser/t/TOKEN/app/ui.js", 0},
 	} {
+		part := "terminal"
+		if strings.Contains(tc.path, "/browser/") {
+			part = "browser"
+		}
+		token := mintProxyToken(key, "inst-test", "none:", "", ProxyTokenLifetime, part)
+		tc.path = strings.ReplaceAll(tc.path, "TOKEN", token)
 		buf := &syncBuffer{}
 		s := newAuthTestServer()
 		s.auditLogger = NewAuditLogger(buf)
@@ -1367,7 +1395,7 @@ func TestTokenizedAudit(t *testing.T) {
 func TestTokenizedAuditWebSocket(t *testing.T) {
 	// WebSocket upgrade on tokenized path should be audited.
 	key := []byte("test-key-must-be-32-bytes-long!!")
-	token := MintProxyToken(key, "inst-test", "none:")
+	token := mintProxyToken(key, "inst-test", "none:", "", ProxyTokenLifetime, "terminal")
 	buf := &syncBuffer{}
 	s := newAuthTestServer()
 	s.auditLogger = NewAuditLogger(buf)
@@ -1419,7 +1447,7 @@ func TestTokenizedPathIgnoresCallerAuthenticator(t *testing.T) {
 		got = identityFromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
-	token := MintProxyToken(s.proxyTokenKey, "inst-test", "none:")
+	token := mintProxyToken(s.proxyTokenKey, "inst-test", "none:", "", ProxyTokenLifetime, "terminal")
 
 	rec := httptest.NewRecorder()
 	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/t/"+token+"/token", nil))
@@ -1449,7 +1477,7 @@ func TestLocalTokenRejectedAndAuditedWhenLocalAuthDisabled(t *testing.T) {
 			buf := &syncBuffer{}
 			s.auditLogger = NewAuditLogger(buf)
 			s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, _ *http.Request) { t.Error("handler must not run") })
-			token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+			token := mintProxyToken(s.proxyTokenKey, "inst-test", "local:alice", "", ProxyTokenLifetime, "terminal")
 			rec := httptest.NewRecorder()
 			s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+token+"/", nil))
 			if rec.Code != http.StatusUnauthorized {

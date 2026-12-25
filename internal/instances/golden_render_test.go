@@ -539,7 +539,7 @@ func normalizeAgentContainerOrder(object map[string]interface{}) {
 			for _, c := range cs {
 				cm := c.(map[string]interface{})
 				switch cm["image"] {
-				case ":", "node:22-alpine", "ghcr.io/anomalyco/opencode:1.19.6":
+				case ":", "node:22-alpine", "ghcr.io/anomalyco/opencode:1.19.6", "ghcr.io/anomalyco/opencode:2.6.7":
 					cm["image"] = "<agent-image>"
 				}
 			}

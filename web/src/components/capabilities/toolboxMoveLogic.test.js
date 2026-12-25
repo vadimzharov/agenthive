@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agentCountLabel, toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
+import { agentCountLabel, selectedAgentImageWarnings, toolboxAgentSelectable, toolboxAgentSkipReason, toolboxMoveResultText, toolboxMoveSummary, toolboxMoveTargetState } from "./toolboxMoveLogic.js";
 
 test("move summary counts updated, skipped and failed agents", () => {
   assert.equal(toolboxMoveSummary([
@@ -48,4 +48,12 @@ test("task and restored-but-not-deployed agents are not selectable", () => {
   assert.equal(toolboxAgentSkipReason({ spec: { restored: "not-deployed" } }), "Restored but not deployed");
   assert.equal(toolboxAgentSkipReason({ phase: "NotDeployed", spec: {} }), "Restored but not deployed");
   assert.equal(toolboxAgentSelectable({ spec: { mode: "persistent" } }), true);
+});
+
+test("only selected agents with an image warning are returned", () => {
+  const affected = { spec: { id: "a" }, agentImageChange: { warning: { code: "opencode-v1-to-v2" } } };
+  const unaffected = { spec: { id: "b" } };
+  assert.deepEqual(selectedAgentImageWarnings([affected, unaffected], new Set(["b"])), []);
+  assert.deepEqual(selectedAgentImageWarnings([affected, unaffected], new Set(["a", "b"])), [affected]);
+  assert.deepEqual(selectedAgentImageWarnings([affected], new Set()), []);
 });
