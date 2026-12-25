@@ -27,8 +27,12 @@ type restClientGetter struct {
 	namespace string
 }
 
+// ToRESTConfig returns a copy: Helm's client factory sets GroupVersion and
+// APIPath on it for every resource. With a shared config, two actions running
+// at the same time can send each other's requests to the wrong API group
+// ("persistentvolumeclaims.apps ... is forbidden").
 func (g *restClientGetter) ToRESTConfig() (*rest.Config, error) {
-	return g.cfg, nil
+	return rest.CopyConfig(g.cfg), nil
 }
 
 func (g *restClientGetter) ToDiscoveryClient() (discovery.CachedDiscoveryInterface, error) {
