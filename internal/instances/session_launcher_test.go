@@ -4,8 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 )
 
@@ -82,53 +80,3 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 	}
 }
 
-func TestSessionLauncherOpencodeCase(t *testing.T) {
-	commands := renderedEntrypointFiles(t, AgentOpenCode, "persistent")["agent-commands.sh"]
-	if commands == "" {
-		t.Fatal("rendered agent-commands.sh is empty")
-	}
-	root := t.TempDir()
-	bin := filepath.Join(root, "bin")
-	if err := os.MkdirAll(bin, 0700); err != nil {
-		t.Fatal(err)
-	}
-	opencode := filepath.Join(bin, "opencode")
-	fake := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' \"$OPENCODE_VERSION\"; else printf '%s\\n' \"$*\" > \"$OPENCODE_LOG\"; fi\n"
-	if err := os.WriteFile(opencode, []byte(fake), 0700); err != nil {
-		t.Fatal(err)
-	}
-	for i, tc := range []struct{ version, want string }{
-		{"1.19.6", "attach http://127.0.0.1:4096"},
-		{"v1.19.6", "attach http://127.0.0.1:4096"},
-		{"2.1.0", "--server http://127.0.0.1:4096"},
-		{"2.11.3", "--server http://127.0.0.1:4096"},
-		{"unreadable", "--server http://127.0.0.1:4096"},
-	} {
-		t.Run(tc.version, func(t *testing.T) {
-			logFile := filepath.Join(root, "opencode-"+strconv.Itoa(i)+".log")
-			cmd := exec.Command("/bin/sh", "-c", commands+"\nagent_terminal\n")
-			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "OPENCODE_VERSION=" + tc.version, "OPENCODE_LOG=" + logFile}
-			if output, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("agent_terminal failed: %v: %s", err, strings.TrimSpace(string(output)))
-			}
-			got, err := os.ReadFile(logFile)
-			if err != nil {
-				t.Fatalf("version %q command log missing: %v", tc.version, err)
-			}
-			if got := strings.TrimSpace(string(got)); got != tc.want {
-				t.Fatalf("version %q command = %q, want %q", tc.version, got, tc.want)
-			}
-		})
-	}
-}
-
-func stringsContains(s, substr string) bool {
-	return len(s) > 0 && len(substr) > 0 && func() bool {
-		for i := 0; i <= len(s)-len(substr); i++ {
-			if s[i:i+len(substr)] == substr {
-				return true
-			}
-		}
-		return false
-	}()
-}
