@@ -135,6 +135,9 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		role = "user"
 	}
 	list = s.filterInstances(list, id, role)
+	for _, inst := range list {
+		s.addSurfaceAuthIssues(r.Context(), inst)
+	}
 	s.addCredentialRefs(r.Context(), list)
 	childCounts := map[string]int{}
 	for _, inst := range list {
@@ -280,7 +283,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.addCredentialRefs(r.Context(), []*instances.Instance{inst})
-	writeJSON(w, http.StatusOK, inst)
+	s.writeInstance(w, r, http.StatusOK, inst)
 }
 
 // handleDetails serves the live pod, container, volume and event view
@@ -546,7 +549,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, acceptedOr(r, http.StatusCreated), inst)
+		s.writeInstance(w, r, acceptedOr(r, http.StatusCreated), inst)
 	}
 }
 
@@ -707,7 +710,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, acceptedOr(r, http.StatusOK), inst)
+		s.writeInstance(w, r, acceptedOr(r, http.StatusOK), inst)
 	}
 }
 
@@ -728,7 +731,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusOK, inst)
+		s.writeInstance(w, r, http.StatusOK, inst)
 	}
 }
 
@@ -752,7 +755,7 @@ func (s *Server) handleResetBuildCache(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -770,7 +773,7 @@ func (s *Server) handleRestartProcess(w http.ResponseWriter, r *http.Request) {
 	inst, err := s.provisioner.RestartProcess(ctx, spec.ID)
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, inst)
+		s.writeInstance(w, r, http.StatusOK, inst)
 	default:
 		var prun *instances.ProcessRestartUnavailable
 		if errors.As(err, &prun) {
@@ -810,7 +813,7 @@ func (s *Server) handleRerun(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -836,7 +839,7 @@ func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusOK, inst)
+		s.writeInstance(w, r, http.StatusOK, inst)
 	}
 }
 
@@ -862,7 +865,7 @@ func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -888,7 +891,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -1076,7 +1079,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	case waitRequested(r) || inst == nil:
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeJSON(w, http.StatusAccepted, inst)
+		s.writeInstance(w, r, http.StatusAccepted, inst)
 	}
 }
 
@@ -1117,7 +1120,7 @@ func (s *Server) handleSetDeletionProtection(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, inst)
+	s.writeInstance(w, r, http.StatusOK, inst)
 }
 
 // handleSaveConfig execs into a running instance and saves its config
@@ -1186,7 +1189,7 @@ func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, http.StatusOK, inst)
+		s.writeInstance(w, r, http.StatusOK, inst)
 	}
 }
 
@@ -2174,8 +2177,12 @@ func (s *Server) handleSetNPMRegistry(w http.ResponseWriter, r *http.Request) {
 }
 
 type domainSettings struct {
-	Domain          string `json:"domain"`
-	ExposeByDefault bool   `json:"exposeByDefault"`
+	Domain                string `json:"domain"`
+	ExposeByDefault       bool   `json:"exposeByDefault"`
+	SurfaceAuthDefault    string `json:"surfaceAuthDefault"`
+	SurfaceAuthAvailable  bool   `json:"surfaceAuthAvailable"`
+	SurfaceAuthReasonCode string `json:"surfaceAuthReasonCode,omitempty"`
+	SurfaceAuthReason     string `json:"surfaceAuthReason,omitempty"`
 }
 
 func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request) {
@@ -2189,7 +2196,21 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, domainSettings{Domain: domain, ExposeByDefault: exposeByDefault})
+	surfaceAuthDefault, err := s.agentSettings.GetSurfaceAuthDefault(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	available := s.authMode != AuthModeNone && s.publicURL != ""
+	code, reason := "", ""
+	if s.authMode == AuthModeNone {
+		code = "auth-mode-none"
+		reason = "AgentHive sign-in is unavailable because authentication is disabled."
+	} else if s.publicURL == "" {
+		code = "public-url-missing"
+		reason = "AgentHive sign-in is unavailable because the public URL is not configured."
+	}
+	writeJSON(w, http.StatusOK, domainSettings{Domain: domain, ExposeByDefault: exposeByDefault, SurfaceAuthDefault: surfaceAuthDefault, SurfaceAuthAvailable: available, SurfaceAuthReasonCode: code, SurfaceAuthReason: reason})
 }
 
 // handleSetDomainSettings saves the fleet-wide default domain and
@@ -2198,11 +2219,16 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 // exposed surface may use the current domain to generate its hostname.
 func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Domain          string `json:"domain"`
-		ExposeByDefault *bool  `json:"exposeByDefault"`
+		Domain             string  `json:"domain"`
+		ExposeByDefault    *bool   `json:"exposeByDefault"`
+		SurfaceAuthDefault *string `json:"surfaceAuthDefault"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.SurfaceAuthDefault != nil && *req.SurfaceAuthDefault != "agenthive" && *req.SurfaceAuthDefault != "password" {
+		writeError(w, http.StatusBadRequest, errors.New("surface auth default must be agenthive or password"))
 		return
 	}
 	if err := s.agentSettings.SetDomain(r.Context(), req.Domain); err != nil {
@@ -2212,6 +2238,12 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 	if req.ExposeByDefault != nil {
 		if err := s.agentSettings.SetDomainExposeByDefault(r.Context(), *req.ExposeByDefault); err != nil {
 			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	if req.SurfaceAuthDefault != nil {
+		if err := s.agentSettings.SetSurfaceAuthDefault(r.Context(), *req.SurfaceAuthDefault); err != nil {
+			writeError(w, http.StatusBadRequest, err)
 			return
 		}
 	}

@@ -574,3 +574,52 @@ func TestCustomEnvCRRoundTrip(t *testing.T) {
 		t.Fatalf("env = %#v, want %#v", got.Env, in.Env)
 	}
 }
+
+func TestMarshalSurfaceCapabilityKeepsAuthWhenHostChanges(t *testing.T) {
+	for _, tc := range []struct {
+		key, previous, host string
+	}{
+		{"tty", `{"tty":{"external":true,"host":"old.example","auth":"agenthive"}}`, "new.example"},
+		{"web", `{"web":{"external":true,"host":"old.example","auth":"password"}}`, ""},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			got := marshalSurfaceCapability(tc.key, tc.host, json.RawMessage(tc.previous))
+			var capability map[string]json.RawMessage
+			var surface map[string]json.RawMessage
+			_ = json.Unmarshal(got, &capability)
+			_ = json.Unmarshal(capability[tc.key], &surface)
+			var auth, host string
+			var external bool
+			_ = json.Unmarshal(surface["auth"], &auth)
+			_ = json.Unmarshal(surface["host"], &host)
+			_ = json.Unmarshal(surface["external"], &external)
+			wantAuth := "agenthive"
+			if tc.key == "web" {
+				wantAuth = "password"
+			}
+			if auth != wantAuth || host != tc.host || external != (tc.host != "") {
+				t.Fatalf("surface = auth %q host %q external %v", auth, host, external)
+			}
+		})
+	}
+}
+
+func TestSurfaceAuthSurvivesAgentInstanceRoundTrip(t *testing.T) {
+	in := StoredSpec{ID: "bcdfghjklmnp", Name: "agent", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{
+		"terminal": json.RawMessage(`{"tty":{"external":false,"auth":"agenthive"}}`),
+		"browser":  json.RawMessage(`{"web":{"external":true,"host":"browser.example","auth":"password"}}`),
+	}}
+	out := crToSpec(specToCR(in, storeTestNS))
+	if !hasAgentHiveProtectedSurface(out, "terminal", "tty") {
+		t.Fatalf("terminal auth lost in CR round trip: %s", out.Capabilities["terminal"])
+	}
+	var browser map[string]json.RawMessage
+	var web map[string]json.RawMessage
+	_ = json.Unmarshal(out.Capabilities["browser"], &browser)
+	_ = json.Unmarshal(browser["web"], &web)
+	var auth string
+	_ = json.Unmarshal(web["auth"], &auth)
+	if auth != "password" {
+		t.Fatalf("browser auth = %q, want password", auth)
+	}
+}

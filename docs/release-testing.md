@@ -113,6 +113,23 @@ unless `--rows` selects a subset.
 | `controller-panics` | Summary row: scan full controller log for panics. | 0 panics | — | instant |
 | `controller-rbac` | Summary row: scan full controller log for `Failed to watch`/`Failed to list` with `is forbidden`. | 0 forbidden watch/list errors | — | instant |
 
+## Manual security checks
+
+`hack/release-smoke.sh` does not run these browser and WebSocket checks.
+Exercise both an AgentHive-protected Terminal URL routed through Ingress and a
+Browser URL routed through HTTPRoute:
+
+1. Open each URL while signed out. A page load redirects to AgentHive sign-in
+   and returns to the requested agent path after login.
+2. Sign in as a different user who cannot access the agent. The request is
+   denied; it must not reach the terminal or browser upstream.
+3. Sign in as an allowed user and open the terminal WebSocket. Send input and
+   confirm the terminal works. Leave it quiet for more than two minutes, then
+   send input again and confirm the session remains connected.
+4. Open the Browser URL as the allowed user and verify browser traffic works.
+5. Verify the instance password response omits the Terminal or Browser
+   password while its URL uses AgentHive sign-in.
+
 ## Upgrade path: re-render row
 
 The `upgrade-rerender` row exercises the upgrade path without requiring a

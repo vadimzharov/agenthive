@@ -11,6 +11,19 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.10.0: AgentHive sign-in for Terminal and Browser URLs {#v0100}
+
+Existing URLs keep Password mode. New installs default new Terminal and
+Browser URLs to AgentHive sign-in; upgraded installs default to Password.
+Admins can change the default in **Settings → Hostnames and routing →
+Protection for new URLs**. Users who need to access an address from scripts
+must leave that URL in Password mode.
+
+AgentHive sign-in needs a public HTTPS URL and an authentication mode other
+than `none`. Sessions last one hour. Signing out ends agent URL access within
+an hour; an open terminal connection can last up to 12 hours. Restarting
+AgentHive closes open connections.
+
 ## v0.10.0: OpenCode 2.x and session backups {#v0100-opencode}
 
 The built-in OpenCode definition now uses 2.6.7. New persistent agents use

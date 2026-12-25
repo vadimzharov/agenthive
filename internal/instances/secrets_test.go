@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -43,6 +44,13 @@ func TestGetPasswordsReturnsOnlyPasswordsForExposedHosts(t *testing.T) {
 			name: "enabled capabilities without hosts are hidden",
 			spec: StoredSpec{CodeServerEnabled: true, BrowserEnabled: true},
 		},
+		{
+			name: "AgentHive sign-in URLs do not return their passwords",
+			spec: StoredSpec{AgentType: AgentClaude, IngressHost: "tty.example.com", BrowserEnabled: true, BrowserHost: "browser.example.com", Capabilities: map[string]json.RawMessage{
+				"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example.com","auth":"agenthive"}}`),
+				"browser":  json.RawMessage(`{"web":{"external":true,"host":"browser.example.com","auth":"agenthive"}}`),
+			}},
+		},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,9 +62,18 @@ func TestGetPasswordsReturnsOnlyPasswordsForExposedHosts(t *testing.T) {
 			store := NewStore(client, newFakeDynamic(), storeTestNS)
 			spec := tt.spec
 			spec.Name, spec.ID, spec.Namespace = "agent", "bcdfghjklmnp", "hive-bcdfghjklmnp"
-			spec.AgentType, spec.WorkloadName = AgentOpenCode, "agent"
+			if spec.AgentType == "" {
+				spec.AgentType = AgentOpenCode
+			}
+			spec.WorkloadName = "agent"
 			if err := store.Reserve(ctx, spec, "request"); err != nil {
 				t.Fatal(err)
+			}
+			if tt.name == "AgentHive sign-in URLs do not return their passwords" {
+				stored, err := store.GetByID(ctx, spec.ID)
+				if err != nil || !hasAgentHiveProtectedSurface(*stored, "terminal", "tty") || !hasAgentHiveProtectedSurface(*stored, "browser", "web") {
+					t.Fatalf("stored protected settings were lost: stored=%+v err=%v", stored.Capabilities, err)
+				}
 			}
 			p := &Provisioner{k8s: client, store: store}
 			got, err := p.GetPasswords(ctx, spec.ID)
@@ -64,7 +81,8 @@ func TestGetPasswordsReturnsOnlyPasswordsForExposedHosts(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got.ServerPassword != tt.wantServer || got.CodeServerPassword != tt.wantCode || got.BrowserPassword != tt.wantBrowser {
-				t.Fatalf("GetPasswords() = %+v, want server=%q code=%q browser=%q", got, tt.wantServer, tt.wantCode, tt.wantBrowser)
+				stored, _ := store.GetByID(ctx, spec.ID)
+				t.Fatalf("GetPasswords() = %+v, want server=%q code=%q browser=%q (type=%q terminal=%v protected=%v)", got, tt.wantServer, tt.wantCode, tt.wantBrowser, stored.AgentType, isTerminalAgent(stored.AgentType), hasAgentHiveProtectedSurface(*stored, "terminal", "tty"))
 			}
 		})
 	}

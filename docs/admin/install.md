@@ -87,6 +87,14 @@ definition ID on first initialization. After initialization, values saved in
 **Settings → Agent defaults → Agent resources** are authoritative and chart upgrades do not
 replace them.
 
+`publicURL` sets AgentHive's public HTTPS URL for sign-in flows that return
+from an agent's hostname. When it is empty, the chart uses the origin of
+`auth.oidc.redirectURL`, then the hostname from the enabled AgentHive
+HTTPRoute or Ingress. The chart also creates the `agenthive-surfaces`
+Service on port `8091` for the dedicated agent-host listener.
+AgentHive sign-in for terminal and browser URLs is unavailable when the
+authentication mode is `none` or `publicURL` cannot be resolved.
+
 ### Optional dedicated webhook hostname
 
 The chart can publish webhooks through a separate hostname while the UI

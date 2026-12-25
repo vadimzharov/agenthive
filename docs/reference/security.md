@@ -259,6 +259,22 @@ not treat OIDC access restrictions as applying to them.
   for the configured `sessionTTL` (12 hours by default). There are no
   refresh tokens.
 
+### AgentHive sign-in on agent URLs
+
+Terminal and Browser URLs can use AgentHive sign-in. Their hostnames route
+through the dedicated listener, which checks the user's access on each
+request and forwards the upstream surface password. Each hostname receives a
+host-only `__Host-agenthive-surface` cookie; the main session cookie is never
+shared with agent hostnames. Cookies and caller credentials are removed
+before forwarding. Missing or invalid sessions are redirected to the main
+AgentHive sign-in flow for page loads; WebSocket and non-GET requests require
+a valid session and matching `Origin`.
+
+Sessions last one hour. Signing out on the main URL does not revoke an
+already issued agent-host session immediately; access ends within an hour.
+Open WebSockets are rechecked every minute and end within 12 hours. Restarting
+AgentHive closes open connections.
+
 ### API keys {#api-key-threat-model}
 
 API keys provide a token-based authentication alternative to session
@@ -392,6 +408,17 @@ listener, using `AGENTHIVE_URL` and the CA file at `AGENTHIVE_CA_FILE`.
 When the proxy-only `auth.networkPolicy` is enabled, the policy admits
 AgentHive access agents on port 8443 through their marked namespaces in
 addition to the configured proxy peers; arbitrary agents remain blocked.
+
+## Agent-host listener
+
+The `agenthive-surfaces` Service exposes the dedicated listener on port
+`8091`. It uses a separate HTTP handler, so agent hostnames cannot reach the
+admin API or static UI through this listener. Host lookup uses the request's
+`Host` header and returns the same not-found response for an unknown or
+ambiguous host. The listener reserves `/.agenthive/` for AgentHive and does
+not forward other paths under that prefix. Configure `publicURL` as described
+in the [installation guide](../admin/install.md) when the chart's fallback
+URL does not match the public AgentHive URL.
 
 ## Webhook definitions {#webhook-definitions}
 

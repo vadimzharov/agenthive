@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"golang.org/x/crypto/bcrypt"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -185,6 +186,22 @@ func run() error {
 		return fmt.Errorf("migrating OpenCode config seeds: %w", err)
 	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
+	storedAgents, err := store.List(context.Background())
+	if err != nil {
+		return fmt.Errorf("checking existing agents for surface auth defaults: %w", err)
+	}
+	hasStoredSettings, err := agentSettings.HasStoredSettings(context.Background())
+	if err != nil {
+		return fmt.Errorf("checking existing settings for surface auth defaults: %w", err)
+	}
+	definitions, err := dyn.Resource(v1alpha1.GroupVersion.WithResource("agentdefinitions")).Namespace(storeNamespace).List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("checking existing agent definitions for surface auth defaults: %w", err)
+	}
+	hasExistingInstallData := instances.SurfaceAuthDefaultIsPassword(len(storedAgents) > 0, hasStoredSettings, len(definitions.Items) > 0)
+	if err := agentSettings.EnsureSurfaceAuthDefault(context.Background(), hasExistingInstallData); err != nil {
+		return fmt.Errorf("initializing surface auth default: %w", err)
+	}
 	imageRecipes := imagebuilds.NewStore(clientset, storeNamespace)
 	if err := imageRecipes.Seed(context.Background()); err != nil {
 		log.Printf("warning: seeding image recipes: %v", err)
@@ -358,6 +375,7 @@ func run() error {
 		return err
 	}
 	srv.SetWebhookPublicHost(os.Getenv("AGENTHIVE_WEBHOOK_PUBLIC_HOST"))
+	srv.SetSurfacePublicURL(os.Getenv("AGENTHIVE_PUBLIC_URL"))
 	metricsEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_METRICS_ENABLED"), "true")
 	metricsInterval := time.Minute
 	if raw := os.Getenv("AGENTHIVE_METRICS_INTERVAL"); raw != "" {
@@ -577,7 +595,8 @@ func run() error {
 		}
 	}()
 
-	errCh := make(chan error, 3)
+	errCh := make(chan error, 4)
+	go srv.RunSurfaceRouteReconciler(ctx)
 	go func() {
 		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
 		errCh <- httpServer.ListenAndServe()
@@ -588,6 +607,11 @@ func run() error {
 			errCh <- webhookServer.ListenAndServe()
 		}()
 	}
+	surfaceServer := &http.Server{Addr: ":8091", Handler: srv.SurfaceHandler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		log.Printf("AgentHive surface listener on :8091")
+		errCh <- surfaceServer.ListenAndServe()
+	}()
 	go func() {
 		if err := seedDefinitionsUntilAvailable(ctx, seedClient, storeNamespace); err != nil {
 			log.Printf("agent definition seeding stopped: %v", err)
@@ -658,6 +682,9 @@ func run() error {
 			if err := webhookServer.Shutdown(shutdownCtx); httpErr == nil {
 				httpErr = err
 			}
+		}
+		if err := surfaceServer.Shutdown(shutdownCtx); httpErr == nil {
+			httpErr = err
 		}
 		return httpErr
 	}

@@ -29,7 +29,7 @@ func TestMonitorProxyAccessClosesWhenAccessIsLost(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		monitorProxyAccessWithCheck(ctx, upgraded, time.Millisecond, time.Second, func(context.Context) (bool, error) {
+		monitorProxyAccessWithCheck(ctx, upgraded, time.Millisecond, time.Second, 0, func(context.Context) (bool, error) {
 			return false, nil
 		})
 	}()
@@ -55,7 +55,7 @@ func TestMonitorProxyAccessToleratesTemporaryErrors(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		monitorProxyAccessWithCheck(ctx, upgraded, time.Millisecond, time.Second, func(context.Context) (bool, error) {
+		monitorProxyAccessWithCheck(ctx, upgraded, time.Millisecond, time.Second, 0, func(context.Context) (bool, error) {
 			if calls.Add(1) <= 2 {
 				return false, errors.New("temporary lookup failure")
 			}
@@ -89,7 +89,7 @@ func TestMonitorProxyAccessClosesAfterRepeatedTemporaryErrors(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		monitorProxyAccessWithCheck(ctx, upgraded, time.Millisecond, time.Second, func(context.Context) (bool, error) {
+		monitorProxyAccessWithCheck(ctx, upgraded, time.Millisecond, time.Second, 0, func(context.Context) (bool, error) {
 			return false, errors.New("temporary lookup failure")
 		})
 	}()

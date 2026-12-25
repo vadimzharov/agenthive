@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceUrls } from "./surfaceAuth.js";
+import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, withDefaultSurfaceAuth } from "./surfaceAuth.js";
 import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -17,9 +17,9 @@ test("surface URLs match the Agents table and agent header fields", () => {
     { terminalEnabled: true, opencodeTerminalUrl: "https://tty", url: "https://ui", browserUrl: "https://browser", codeServerUrl: "https://ide" },
   ));
   assert.deepEqual(urls, {
-    terminal: { href: "https://tty", surface: "tty" },
+    terminal: { href: "https://tty", surface: "tty", auth: "password" },
     webUi: { href: "https://ui", surface: "ui" },
-    browser: { href: "https://browser", surface: "browser" },
+    browser: { href: "https://browser", surface: "browser", auth: "password" },
   });
 });
 
@@ -82,9 +82,9 @@ test("a web agent with the terminal capability keeps its main URL as the web UI"
       { agentType: "opencode", capabilities: { terminal: {} } },
       { url: "https://ui", opencodeTerminalUrl: "https://tty" },
     )), {
-      terminal: { href: "https://tty", surface: "tty" },
+      terminal: { href: "https://tty", surface: "tty", auth: "password" },
       webUi: { href: "https://ui", surface: "ui" },
-      browser: { href: undefined, surface: "browser" },
+      browser: { href: undefined, surface: "browser", auth: "password" },
     });
     assert.equal(surfaceUrls(instance({ agentType: "claude", capabilities: { terminal: {} } }, { url: "https://tty" })).terminal.href, "https://tty");
     // Before the definitions load, the terminal capability marks a TTY agent.
@@ -97,4 +97,51 @@ test("a web agent with the terminal capability keeps its main URL as the web UI"
       { agentType: "codex", interactive: { terminal: true } },
     ]);
   }
+});
+
+test("AgentHive sign-in URLs have no password button or username", async () => {
+  const { connectionItems } = await import("./connections.js");
+  const agent = instance({
+    agentType: "claude",
+    capabilities: { terminal: { tty: { auth: "agenthive" } }, browser: { web: { auth: "agenthive" } } },
+  }, { terminalEnabled: true, url: "https://tty", browserUrl: "https://browser" });
+  assert.deepEqual(passwordButtons(agent), []);
+  assert.deepEqual(connectionItems(agent).map(({ username, passwordKey, signIn }) => ({ username, passwordKey, signIn })), [
+    { username: null, passwordKey: null, signIn: true },
+    { username: null, passwordKey: null, signIn: true },
+  ]);
+});
+
+test("new external built-in URLs get the configured protection default", () => {
+  const original = { terminal: { tty: { external: true } }, browser: { web: { external: false } } };
+  const protectedCaps = withDefaultSurfaceAuth(original, "agenthive", true);
+  assert.equal(protectedCaps.terminal.tty.auth, "agenthive");
+  assert.equal(protectedCaps.browser.web.auth, undefined);
+  assert.equal(original.terminal.tty.auth, undefined);
+  const fallback = withDefaultSurfaceAuth({ browser: { web: { external: true } } }, "agenthive", false);
+  assert.equal(fallback.browser.web.auth, "password");
+});
+
+test("unavailable sign-in keeps the stored selection visible and permits switching to Password", () => {
+  assert.deepEqual(surfaceAuthSelectState({ auth: "agenthive" }, false, "Authentication is disabled."), {
+    value: "agenthive",
+    agentHiveDisabled: true,
+    hint: "Authentication is disabled.",
+    showPassword: false,
+  });
+  // A URL in Password mode says why sign-in can't be chosen, and keeps its
+  // password field.
+  assert.deepEqual(surfaceAuthSelectState({ auth: "password" }, false, "Authentication is disabled."), {
+    value: "password",
+    agentHiveDisabled: true,
+    hint: "Authentication is disabled.",
+    showPassword: true,
+  });
+  assert.equal(surfaceAuthSelectState({}, true).agentHiveDisabled, false);
+  assert.match(surfaceAuthSelectState({}, true).hint, /Scripts need Password mode/);
+});
+
+test("protected surface issue labels use Terminal and Browser", () => {
+  assert.equal(surfaceAuthIssueLabel({ capability: "terminal", key: "tty" }), "Terminal");
+  assert.equal(surfaceAuthIssueLabel({ capability: "browser", key: "web" }), "Browser");
 });

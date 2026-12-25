@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: agenthive-surfaces
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: agenthive
+  ports:
+    - name: surfaces
+      port: 8091
+      targetPort: surfaces

@@ -98,6 +98,12 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | `image.tag` | *(empty)* |
 | `image.pullPolicy` | `IfNotPresent` |
 
+### `publicURL`
+
+| Value | Default |
+|---|---|
+| `publicURL` | *(empty)* |
+
 ### `imagePullSecrets`
 
 | Value | Default |

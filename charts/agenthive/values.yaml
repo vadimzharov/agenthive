@@ -135,6 +135,11 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
+# Public HTTPS origin used to return users from sign-in on an agent URL.
+# When empty, the application falls back to the OIDC redirect URL, then the
+# configured AgentHive HTTPRoute or Ingress hostname.
+publicURL: ""
+
 # Names of existing kubernetes.io/dockerconfigjson Secrets in the release
 # namespace, for a private registry. Only covers pulling the AgentHive
 # image itself -- agent instances use their own per-instance registry

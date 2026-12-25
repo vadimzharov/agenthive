@@ -54,16 +54,19 @@ type claimedHostIndex struct {
 	refreshedAt time.Time
 	// namespaceToInstance maps namespace -> instance name, built from
 	// p.store.List once per refresh (no namespace list RBAC exists).
-	namespaceToInstance map[string]string
+	namespaceToInstance   map[string]string
+	namespaceToInstanceID map[string]string
+	ownerNameToInstance   map[string]string
 }
 
 // resourceRefWithInstance is a cluster resource that claims a hostname,
 // plus the AgentHive instance name if the resource belongs to one.
 type resourceRefWithInstance struct {
-	Kind      string // "Ingress" or "HTTPRoute"
-	Namespace string
-	Name      string
-	Instance  string // AgentHive instance name, empty if not managed by AgentHive
+	Kind       string // "Ingress" or "HTTPRoute"
+	Namespace  string
+	Name       string
+	Instance   string // AgentHive instance name, empty if not managed by AgentHive
+	InstanceID string // Stable AgentInstance ID used for ownership comparisons.
 }
 
 // hostnameCache is a shared, lazily-refreshed index of all Ingress and
@@ -123,8 +126,10 @@ func (c *hostnameCache) Force(ctx context.Context) claimedHostIndex {
 // index with zero refreshedAt so the caller knows it failed.
 func (p *Provisioner) buildHostIndex(ctx context.Context) claimedHostIndex {
 	idx := claimedHostIndex{
-		hosts:               make(map[string][]resourceRefWithInstance),
-		namespaceToInstance: make(map[string]string),
+		hosts:                 make(map[string][]resourceRefWithInstance),
+		namespaceToInstance:   make(map[string]string),
+		namespaceToInstanceID: make(map[string]string),
+		ownerNameToInstance:   make(map[string]string),
 	}
 
 	// Build namespace->instance map from store (item 3: no namespace list RBAC).
@@ -135,8 +140,11 @@ func (p *Provisioner) buildHostIndex(ctx context.Context) claimedHostIndex {
 	}
 	for _, s := range specs {
 		idx.namespaceToInstance[s.Namespace] = s.Name
+		idx.namespaceToInstanceID[s.Namespace] = s.ID
+		idx.ownerNameToInstance[s.ID] = s.Name
 		// Also map sandbox namespace.
 		idx.namespaceToInstance[s.sandboxNamespace()] = s.Name
+		idx.namespaceToInstanceID[s.sandboxNamespace()] = s.ID
 	}
 
 	// Ingresses: list cluster-wide.
@@ -173,10 +181,17 @@ func (p *Provisioner) listIngresses(ctx context.Context, idx *claimedHostIndex) 
 	for _, ing := range ingresses.Items {
 		ns := ing.Namespace
 		ref := resourceRefWithInstance{
-			Kind:      "Ingress",
-			Namespace: ns,
-			Name:      ing.Name,
-			Instance:  idx.namespaceToInstance[ns],
+			Kind:       "Ingress",
+			Namespace:  ns,
+			Name:       ing.Name,
+			Instance:   idx.namespaceToInstance[ns],
+			InstanceID: idx.namespaceToInstanceID[ns],
+		}
+		for _, owner := range ing.OwnerReferences {
+			if owner.Kind == "AgentInstance" {
+				ref.Instance = idx.ownerNameToInstance[owner.Name]
+				ref.InstanceID = owner.Name
+			}
 		}
 		for _, rule := range ing.Spec.Rules {
 			if rule.Host != "" {
@@ -211,10 +226,17 @@ func (p *Provisioner) listHTTPRoutes(ctx context.Context, idx *claimedHostIndex)
 			continue
 		}
 		ref := resourceRefWithInstance{
-			Kind:      "HTTPRoute",
-			Namespace: ns,
-			Name:      item.GetName(),
-			Instance:  idx.namespaceToInstance[ns],
+			Kind:       "HTTPRoute",
+			Namespace:  ns,
+			Name:       item.GetName(),
+			Instance:   idx.namespaceToInstance[ns],
+			InstanceID: idx.namespaceToInstanceID[ns],
+		}
+		for _, owner := range item.GetOwnerReferences() {
+			if owner.Kind == "AgentInstance" {
+				ref.Instance = idx.ownerNameToInstance[owner.Name]
+				ref.InstanceID = owner.Name
+			}
 		}
 		for _, hn := range hostnames {
 			if h, ok := hn.(string); ok {
@@ -246,6 +268,17 @@ func (p *Provisioner) listHTTPRoutes(ctx context.Context, idx *claimedHostIndex)
 type exposedHostEntry struct {
 	host  string
 	field string
+}
+
+// ExposedHostNames returns the hostnames currently rendered for this agent.
+// Flat aliases and their matching capability surfaces appear once.
+func ExposedHostNames(spec StoredSpec) []string {
+	entries := exposedHosts(spec)
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.host)
+	}
+	return names
 }
 
 // flatToCapability maps a flat hostname field to the (capability, surface)
@@ -378,6 +411,30 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 
 	idx := p.hostCache.Get(ctx)
 	var conflicts []v1alpha1.HostConflictEntry
+	// AgentInstance specs claim hosts before their rendered routes exist. This
+	// also catches ambiguous surface hosts, for which the route reconciler
+	// intentionally creates no route at all.
+	if peers, err := p.store.List(ctx); err == nil {
+		for _, peer := range peers {
+			if (spec.ID != "" && peer.ID == spec.ID) || (spec.ID == "" && peer.Namespace == spec.Namespace) {
+				continue
+			}
+			for _, ownHost := range hosts {
+				for _, peerHost := range exposedHosts(peer) {
+					if !strings.EqualFold(ownHost.host, peerHost.host) {
+						continue
+					}
+					conflicts = append(conflicts, v1alpha1.HostConflictEntry{
+						Field: ownHost.field,
+						Host:  ownHost.host,
+						ConflictsWith: v1alpha1.HostConflictResourceRef{
+							Kind: "AgentInstance", Namespace: peer.Namespace, Name: peer.Name, Instance: peer.Name,
+						},
+					})
+				}
+			}
+		}
+	}
 
 	// Check intra-instance duplicates first.
 	seen := make(map[string]string, len(hosts))
@@ -407,7 +464,7 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 	for _, h := range hosts {
 		lower := strings.ToLower(h.host)
 		for _, ref := range idx.hosts[lower] {
-			if ref.Namespace == excludeNS {
+			if ref.Namespace == excludeNS || (spec.ID != "" && ref.InstanceID == spec.ID) {
 				continue
 			}
 			k := conflictKey{h.field, h.host, ref.Kind, ref.Namespace, ref.Name}
@@ -438,7 +495,7 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 				continue
 			}
 			for _, ref := range refs {
-				if ref.Namespace == excludeNS {
+				if ref.Namespace == excludeNS || (spec.ID != "" && ref.InstanceID == spec.ID) {
 					continue
 				}
 				k := conflictKey{h.field, h.host, ref.Kind, ref.Namespace, ref.Name}

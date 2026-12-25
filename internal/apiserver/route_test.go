@@ -264,6 +264,7 @@ var goldenRoutes = []struct {
 	{"GET /api/openapi.json", public, false},
 	{"GET /api/auth/me", user, false},
 	{"GET /api/auth/config", public, false},
+	{"GET /api/surface-auth/start", public, false},
 	{"GET /api/auth/oidc/login", public, false},
 	{"GET /api/auth/oidc/callback", public, false},
 	{"POST /api/auth/login", public, false},

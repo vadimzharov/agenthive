@@ -191,6 +191,35 @@ func TestSetDomainSettingsOmittedDomainClearsSavedDomain(t *testing.T) {
 	}
 }
 
+func TestSetDomainSettingsInvalidSurfaceAuthDefaultWritesNothing(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	ctx := context.Background()
+	if err := s.agentSettings.SetDomain(ctx, "before.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.agentSettings.SetDomainExposeByDefault(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/domain", strings.NewReader(`{"domain":"after.example.com","exposeByDefault":false,"surfaceAuthDefault":"invalid"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body: %s", rec.Code, rec.Body.String())
+	}
+	domain, err := s.agentSettings.GetDomain(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expose, err := s.agentSettings.GetDomainExposeByDefault(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if domain != "before.example.com" || !expose {
+		t.Fatalf("invalid request partially wrote settings: domain=%q expose=%v", domain, expose)
+	}
+}
+
 func TestUpdateInstanceUsesCurrentDomainForNewSurfaceHostname(t *testing.T) {
 	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
 	ctx := context.Background()

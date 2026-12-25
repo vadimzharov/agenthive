@@ -32,6 +32,10 @@ spec:
         - port: 8090
           protocol: TCP
     {{- end }}
+    # The AgentHive-owned host routes target the isolated surface listener.
+    - ports:
+        - port: 8091
+          protocol: TCP
     {{- if eq (include "agenthive.internalTLSEnabled" .) "true" }}
     - from:
         - namespaceSelector:

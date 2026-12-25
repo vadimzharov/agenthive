@@ -366,11 +366,11 @@ export const api = {
       body: JSON.stringify(settings),
     }),
   getDomainSettings: () => request("/api/settings/domain"),
-  setDomainSettings: (domain, exposeByDefault) =>
+  setDomainSettings: (domain, exposeByDefault, surfaceAuthDefault) =>
     request("/api/settings/domain", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ domain, exposeByDefault }),
+      body: JSON.stringify({ domain, exposeByDefault, surfaceAuthDefault }),
     }),
 
 

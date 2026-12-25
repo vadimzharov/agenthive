@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,6 +202,45 @@ func TestHandleGetInstanceWaitAndPersistentImmediate(t *testing.T) {
 	s.handleGet(w, r)
 	if w.Code != http.StatusOK || time.Since(started) > time.Second {
 		t.Fatalf("persistent GET waited or failed: elapsed=%s status=%d body=%s", time.Since(started), w.Code, w.Body.String())
+	}
+}
+
+func TestHandleGetWaitEnrichesLatestSurfaceAuth(t *testing.T) {
+	s := newTestServer(t)
+	const id = "bcdfghjklmnp"
+	spec := instances.StoredSpec{
+		Name: "wait-protected", ID: id, Namespace: "hive-" + id, AgentType: instances.AgentOpenCode,
+		Mode: "task", TaskStatus: "Running", Owner: "local:alice",
+		Capabilities: map[string]json.RawMessage{"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`)},
+	}
+	if err := s.store.Reserve(context.Background(), spec, "wait-protected"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		r := readWaitRequest(http.MethodGet, "/api/instances/"+id+"?wait=5", false)
+		r.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		s.handleGet(w, r)
+		done <- w
+	}()
+	time.Sleep(50 * time.Millisecond)
+	spec.TaskStatus = "Succeeded"
+	if err := s.store.SaveTaskResult(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	w := <-done
+	var got struct {
+		SurfaceAuthAvailable  bool                         `json:"surfaceAuthAvailable"`
+		SurfaceAuthReasonCode string                       `json:"surfaceAuthReasonCode"`
+		SurfaceAuthIssues     []instances.SurfaceAuthIssue `json:"surfaceAuthIssues"`
+		Capabilities          map[string]json.RawMessage   `json:"capabilities"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("instance GET = %d %s", w.Code, w.Body.String())
+	}
+	if got.SurfaceAuthAvailable || got.SurfaceAuthReasonCode != "public-url-missing" || len(got.SurfaceAuthIssues) == 0 || got.SurfaceAuthIssues[0].Code != "public-url-missing" || !strings.Contains(string(got.Capabilities["terminal"]), `"auth":"agenthive"`) {
+		t.Fatalf("wait response lost surface auth enrichment: %+v", got)
 	}
 }
 
