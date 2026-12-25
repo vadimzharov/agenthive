@@ -4291,12 +4291,15 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	runtimeImage := inputs.runtimeImage
 	var nodeSelector map[string]string
 	var tolerations []Toleration
-	var customPodLabels map[string]string
+	var customPodLabels map[string]interface{}
 	if inputs.allowNodeScheduling {
 		nodeSelector, tolerations = spec.NodeSelector, spec.Tolerations
 	}
 	if inputs.allowCustomPodLabels {
-		customPodLabels = spec.Labels
+		customPodLabels = make(map[string]interface{}, len(spec.Labels))
+		for key, value := range spec.Labels {
+			customPodLabels[key] = value
+		}
 	}
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
