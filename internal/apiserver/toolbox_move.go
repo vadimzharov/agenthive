@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -59,7 +60,11 @@ func (s *Server) handleMoveToolboxImage(w http.ResponseWriter, r *http.Request) 
 	response := runMoveToolboxImage(ctx, req.IDs, *target, req.Restart,
 		s.provisioner.GetStoredSpecByID,
 		func(ctx context.Context, spec *instances.StoredSpec, target instances.HarnessToolImage) (*instances.Instance, error) {
-			return s.provisioner.Update(ctx, spec.ID, instances.UpdateRequest{ToolsImageRepository: target.Repository, ToolsImageTag: target.Tag}, true)
+			capability, err := json.Marshal(map[string]string{"image": target.Name})
+			if err != nil {
+				return nil, err
+			}
+			return s.provisioner.Update(ctx, spec.ID, instances.UpdateRequest{Capabilities: map[string]json.RawMessage{"toolbox": capability}}, true)
 		}, s.provisioner.Restart)
 	if s.auditLogger != nil {
 		identity := identityFromContext(ctx)
@@ -107,7 +112,7 @@ func runMoveToolboxImage(ctx context.Context, ids []string, target instances.Har
 			reason = "restored but not deployed"
 		case spec.ToolboxDisabled:
 			reason = "toolbox off"
-		case spec.ToolsImageRepository == target.Repository && spec.ToolsImageTag == target.Tag:
+		case target.ID != "" && spec.FollowedToolboxImageID == target.ID:
 			reason = "already on image"
 		}
 		if reason != "" {

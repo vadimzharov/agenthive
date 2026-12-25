@@ -1121,7 +1121,9 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 			return nil, fmt.Errorf("decoding saved harness tool images: %w", err)
 		}
 		assignLegacyToolImageIDs(images)
-		return s.seedShippedToolboxEntries(ctx, images)
+		seeded, err := s.seedShippedToolboxEntries(ctx, images)
+		assignLegacyToolImageIDs(seeded)
+		return seeded, err
 	}
 	if raw, ok := data[legacyHarnessToolImagesKey]; ok && raw != "" {
 		var images []HarnessToolImage
@@ -1132,7 +1134,9 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		if err := s.SetHarnessToolImages(ctx, images); err != nil {
 			return nil, fmt.Errorf("migrating agent tools images to the harness catalog: %w", err)
 		}
-		return s.seedShippedToolboxEntries(ctx, images)
+		seeded, err := s.seedShippedToolboxEntries(ctx, images)
+		assignLegacyToolImageIDs(seeded)
+		return seeded, err
 	}
 
 	repository, tag := s.defaultToolsRepository, s.defaultToolsTag

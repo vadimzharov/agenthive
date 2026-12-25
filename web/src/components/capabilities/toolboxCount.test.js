@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImages, toolboxOn } from "./toolboxUsage.js";
+import { agentsWithToolboxImage, countAgentsWithToolboxImage, followersOfToolboxImage, missingToolboxImages, pinnedAgentsWithToolboxImage, toolboxOn } from "./toolboxUsage.js";
 
 const std = { repository: "ghcr.io/tools", tag: "v1", isDefault: true };
 const dev = { repository: "ghcr.io/tools-dev", tag: "v1", isDefault: false };
@@ -46,4 +46,12 @@ test("matching agents are returned and missing catalog images are grouped", () =
   assert.deepEqual(missingToolboxImages([std], [first, second, defaulted, off]), [
     { reference: "old/tools:v1", agents: [first, second] },
   ]);
+});
+
+test("catalog moves separate pinned agents from followers", () => {
+  const image = { id: "stable", repository: "tools", tag: "v1" };
+  const pinned = { spec: { capabilities: { toolbox: {} }, toolsImageRepository: "tools", toolsImageTag: "v1" } };
+  const followed = { spec: { capabilities: { toolbox: {} }, followedToolboxImageId: "stable", toolsImageRepository: "tools", toolsImageTag: "v1" } };
+  assert.deepEqual(pinnedAgentsWithToolboxImage(image, [pinned, followed]), [pinned]);
+  assert.deepEqual(followersOfToolboxImage(image, [pinned, followed]), [followed]);
 });

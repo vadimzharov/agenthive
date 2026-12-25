@@ -15,7 +15,7 @@ import (
 
 func TestRunMoveToolboxImageRereadsAndContinues(t *testing.T) {
 	ids := []string{"first", "bad", "last", "stopped", "task", "provisioning", "deleting", "not-deployed", "off", "same"}
-	target := instances.HarnessToolImage{Name: "New", Repository: "tools", Tag: "v2"}
+	target := instances.HarnessToolImage{ID: "new-id", Name: "New", Repository: "tools", Tag: "v2"}
 	readIDs, updateIDs, restarted := []string{}, []string{}, []string{}
 	specs := map[string]*instances.StoredSpec{
 		"first": {ID: "first", Name: "First", Owner: "local:alice"}, "bad": {ID: "bad", Name: "Bad"},
@@ -49,13 +49,13 @@ func TestRunMoveToolboxImageRereadsAndContinues(t *testing.T) {
 	if !reflect.DeepEqual(readIDs, ids) {
 		t.Fatalf("read order = %v", readIDs)
 	}
-	if !reflect.DeepEqual(updateIDs, []string{"first", "bad", "last", "stopped"}) {
+	if !reflect.DeepEqual(updateIDs, []string{"first", "bad", "last", "stopped", "same"}) {
 		t.Fatalf("update order = %v", updateIDs)
 	}
-	if !reflect.DeepEqual(restarted, []string{"first", "last"}) {
+	if !reflect.DeepEqual(restarted, []string{"first", "last", "same"}) {
 		t.Fatalf("restart order = %v", restarted)
 	}
-	if response.Updated != 3 || response.Skipped != 6 || response.Errors != 1 {
+	if response.Updated != 4 || response.Skipped != 5 || response.Errors != 1 {
 		t.Fatalf("response = %#v", response)
 	}
 	if !response.Results[3].Updated || response.Results[3].Restarted {
@@ -68,7 +68,7 @@ func TestRunMoveToolboxImageRereadsAndContinues(t *testing.T) {
 
 func TestRunMoveToolboxImageRestartFailureKeepsUpdated(t *testing.T) {
 	spec := &instances.StoredSpec{ID: "agent", Name: "Agent"}
-	response := runMoveToolboxImage(context.Background(), []string{"agent"}, instances.HarnessToolImage{Repository: "tools", Tag: "v2"}, true,
+	response := runMoveToolboxImage(context.Background(), []string{"agent"}, instances.HarnessToolImage{ID: "target", Repository: "tools", Tag: "v2"}, true,
 		func(context.Context, string) (*instances.StoredSpec, error) { return spec, nil },
 		func(context.Context, *instances.StoredSpec, instances.HarnessToolImage) (*instances.Instance, error) {
 			return &instances.Instance{Spec: *spec}, nil
@@ -97,7 +97,7 @@ func TestRunMoveToolboxImageUnknownIDIsError(t *testing.T) {
 
 func TestRunMoveToolboxImageMovesAgentWithoutStoredImageToDefault(t *testing.T) {
 	spec := &instances.StoredSpec{ID: "defaulted", Name: "Defaulted"}
-	response := runMoveToolboxImage(context.Background(), []string{spec.ID}, instances.HarnessToolImage{Repository: "tools", Tag: "v2"}, false,
+	response := runMoveToolboxImage(context.Background(), []string{spec.ID}, instances.HarnessToolImage{ID: "target", Repository: "tools", Tag: "v2"}, false,
 		func(context.Context, string) (*instances.StoredSpec, error) { return spec, nil },
 		func(context.Context, *instances.StoredSpec, instances.HarnessToolImage) (*instances.Instance, error) {
 			return &instances.Instance{Spec: *spec}, nil

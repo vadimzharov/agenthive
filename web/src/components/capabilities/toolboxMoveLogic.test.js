@@ -62,6 +62,7 @@ test("image warnings follow the selection and group agents by version change", (
 });
 
 test("move prompt matches the number of agents", () => {
-  assert.equal(toolboxMovePrompt(1, "tools:v1"), "1 agent still uses tools:v1. Move it?");
-  assert.equal(toolboxMovePrompt(3, "tools:v1"), "3 agents still use tools:v1. Move them?");
+  assert.equal(toolboxMovePrompt(1, "tools:v1"), "1 pinned agent still uses tools:v1. Move it?");
+  assert.equal(toolboxMovePrompt(3, "tools:v1"), "3 pinned agents still use tools:v1. Move them?");
+  assert.equal(toolboxMovePrompt(1, "tools:v1", 2), "1 pinned agent still uses tools:v1. Move it? 2 agents following this image will show Update available.");
 });

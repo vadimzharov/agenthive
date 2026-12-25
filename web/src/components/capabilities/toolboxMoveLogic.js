@@ -16,8 +16,9 @@ export function agentCountLabel(count) {
   return `${count} agent${count === 1 ? "" : "s"}`;
 }
 
-export function toolboxMovePrompt(count, image) {
-  return count === 1 ? `1 agent still uses ${image}. Move it?` : `${agentCountLabel(count)} still use ${image}. Move them?`;
+export function toolboxMovePrompt(count, image, followers = 0) {
+  const move = count === 1 ? `1 pinned agent still uses ${image}. Move it?` : `${count} pinned agents still use ${image}. Move them?`;
+  return followers ? `${move} ${agentCountLabel(followers)} following this image will show Update available.` : move;
 }
 
 export function toolboxMoveResultText(result, agent) {

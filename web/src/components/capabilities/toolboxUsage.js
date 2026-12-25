@@ -23,6 +23,14 @@ export function agentsWithToolboxImage(image, instances) {
   });
 }
 
+export function pinnedAgentsWithToolboxImage(image, instances) {
+  return agentsWithToolboxImage(image, instances).filter((inst) => !inst?.spec?.followedToolboxImageId);
+}
+
+export function followersOfToolboxImage(image, instances) {
+  return (instances || []).filter((inst) => toolboxOn(inst) && inst?.spec?.followedToolboxImageId === image.id);
+}
+
 export function missingToolboxImages(images, instances) {
   const catalogRefs = new Set((images || []).map((image) => `${image.repository}:${image.tag}`));
   const groups = new Map();

@@ -7,7 +7,7 @@ import { Input, Textarea } from "../ui/input";
 import { Button } from "../ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImages } from "./toolboxUsage.js";
+import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImages, followersOfToolboxImage, pinnedAgentsWithToolboxImage } from "./toolboxUsage.js";
 import { MoveToolboxImageDialog } from "./MoveToolboxImageDialog";
 import { agentCountLabel, toolboxMovePrompt } from "./toolboxMoveLogic.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
@@ -78,20 +78,22 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
 
   async function saveImage(image) {
     const previous = editing?.index == null ? null : images[editing.index];
-    const previousAgents = previous ? agentsWithToolboxImage(previous, currentInstances) : [];
+    const previousAgents = previous ? pinnedAgentsWithToolboxImage(previous, currentInstances) : [];
+    const followers = previous ? followersOfToolboxImage(previous, currentInstances).length : 0;
     const next = editing?.index == null ? addToolboxImage(images, image) : replaceToolboxImage(images, editing.index, image);
     await saveList(next);
     if (previous && (previous.repository !== image.repository || previous.tag !== image.tag) && previousAgents.length) {
-      setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, `${previous.repository}:${previous.tag}`) });
+      setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, `${previous.repository}:${previous.tag}`, followers) });
     }
   }
 
   async function setDefault(index) {
     const previous = images.find((image) => image.isDefault);
-    const previousAgents = previous && previous.name !== images[index]?.name ? agentsWithToolboxImage(previous, currentInstances) : [];
+    const previousAgents = previous && previous.name !== images[index]?.name ? pinnedAgentsWithToolboxImage(previous, currentInstances) : [];
+    const followers = previous && previous.name !== images[index]?.name ? followersOfToolboxImage(previous, currentInstances).length : 0;
     try {
       await saveList(setDefaultToolboxImage(images, index));
-      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, "the previous default image") });
+      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, "the previous default image", followers) });
     } catch (err) { setError(err.message); }
   }
 
