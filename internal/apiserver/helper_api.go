@@ -258,10 +258,18 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 	s.auditHelper(r, "helper.question.start", questionID, request.Place, http.StatusAccepted)
 	queuedAhead, err := s.helperQueuedAhead(r.Context(), agentID, record)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		writeJSON(w, http.StatusAccepted, helperAcceptedQuestionResponse(questionID, record, 0, err))
 		return
 	}
-	writeJSON(w, http.StatusAccepted, helperQuestionResponse{ID: questionID, Status: record.Status, QueuedAhead: queuedAhead})
+	writeJSON(w, http.StatusAccepted, helperAcceptedQuestionResponse(questionID, record, queuedAhead, nil))
+}
+
+func helperAcceptedQuestionResponse(id string, record instances.TaskRecord, queuedAhead int, queueErr error) helperQuestionResponse {
+	response := helperQuestionResponse{ID: id, Status: record.Status}
+	if queueErr == nil {
+		response.QueuedAhead = queuedAhead
+	}
+	return response
 }
 
 func (s *Server) ownedHelperQuestion(ctx context.Context, id, owner string) (instances.HelperQuestion, error) {

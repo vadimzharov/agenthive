@@ -121,6 +121,21 @@ func TestHelperLookupErrorsDistinguishMissingFromTemporary(t *testing.T) {
 	}
 }
 
+func TestHelperStartResponseKeepsIDWhenQueueLookupFails(t *testing.T) {
+	record := instances.TaskRecord{ID: "task", Status: "Queued"}
+	response := helperAcceptedQuestionResponse("question", record, 3, errors.New("queue lookup failed"))
+	if response.ID != "question" || response.Status != "Queued" || response.QueuedAhead != 0 {
+		t.Fatalf("accepted response = %#v", response)
+	}
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "queuedAhead") {
+		t.Fatalf("response included unknown queue position: %s", encoded)
+	}
+}
+
 func TestValidateHelperQuestionPlaceUsesRestrictedIdentifier(t *testing.T) {
 	for _, tc := range []struct {
 		place string
