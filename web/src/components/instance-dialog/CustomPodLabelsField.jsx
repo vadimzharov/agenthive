@@ -7,7 +7,7 @@ import { customPodLabelErrors, MAX_CUSTOM_POD_LABELS } from "./customPodLabels.j
 
 export function CustomPodLabelsField({ rows = [], onChange }) {
   const errors = customPodLabelErrors(rows);
-  return <Field label="Labels" hint="Applied to the agent pod when you update it. Kubernetes labels are separate from Tags, which only filter agents in AgentHive.">
+  return <Field label="Labels" hint="Labels reach a running agent pod at its next restart, and a task agent on its next run. Kubernetes labels are separate from Tags, which only filter agents in AgentHive.">
     <div className="space-y-2">
       {rows.map((row, index) => <div key={`label-${index}`} className="grid gap-1 sm:grid-cols-[1fr_1fr_auto]">
         <Input aria-label={`Label ${index + 1} key`} placeholder="key" value={row.key} aria-invalid={!!errors[index]} onChange={(event) => onChange(rows.map((current, i) => i === index ? { ...current, key: event.target.value } : current))} />
