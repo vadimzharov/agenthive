@@ -112,7 +112,7 @@ func runMoveToolboxImage(ctx context.Context, ids []string, target instances.Har
 			reason = "restored but not deployed"
 		case spec.ToolboxDisabled:
 			reason = "toolbox off"
-		case target.ID != "" && spec.FollowedToolboxImageID == target.ID:
+		case target.ID != "" && spec.FollowedToolboxImageID == target.ID && spec.ToolsImageRepository == target.Repository && spec.ToolsImageTag == target.Tag:
 			reason = "already on image"
 		}
 		if reason != "" {

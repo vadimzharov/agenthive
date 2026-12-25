@@ -14,18 +14,19 @@ import (
 )
 
 func TestRunMoveToolboxImageRereadsAndContinues(t *testing.T) {
-	ids := []string{"first", "bad", "last", "stopped", "task", "provisioning", "deleting", "not-deployed", "off", "same"}
+	ids := []string{"first", "bad", "last", "stopped", "task", "provisioning", "deleting", "not-deployed", "off", "same", "already-following"}
 	target := instances.HarnessToolImage{ID: "new-id", Name: "New", Repository: "tools", Tag: "v2"}
 	readIDs, updateIDs, restarted := []string{}, []string{}, []string{}
 	specs := map[string]*instances.StoredSpec{
 		"first": {ID: "first", Name: "First", Owner: "local:alice"}, "bad": {ID: "bad", Name: "Bad"},
 		"last": {ID: "last", Name: "Last"}, "stopped": {ID: "stopped", Name: "Stopped", Stopped: true},
-		"task":         {ID: "task", Name: "Task", Mode: "task"},
-		"provisioning": {ID: "provisioning", Name: "Provisioning", Provisioning: true},
-		"deleting":     {ID: "deleting", Name: "Deleting", Deleting: true},
-		"not-deployed": {ID: "not-deployed", Name: "Not deployed", Restored: "not-deployed"},
-		"off":          {ID: "off", Name: "Off", ToolboxDisabled: true},
-		"same":         {ID: "same", Name: "Same", ToolsImageRepository: "tools", ToolsImageTag: "v2"},
+		"task":              {ID: "task", Name: "Task", Mode: "task"},
+		"provisioning":      {ID: "provisioning", Name: "Provisioning", Provisioning: true},
+		"deleting":          {ID: "deleting", Name: "Deleting", Deleting: true},
+		"not-deployed":      {ID: "not-deployed", Name: "Not deployed", Restored: "not-deployed"},
+		"off":               {ID: "off", Name: "Off", ToolboxDisabled: true},
+		"same":              {ID: "same", Name: "Same", ToolsImageRepository: "tools", ToolsImageTag: "v2"},
+		"already-following": {ID: "already-following", Name: "Already following", FollowedToolboxImageID: "new-id", ToolsImageRepository: "tools", ToolsImageTag: "v2"},
 	}
 	response := runMoveToolboxImage(context.Background(), ids, target, true,
 		func(_ context.Context, id string) (*instances.StoredSpec, error) {
@@ -55,7 +56,7 @@ func TestRunMoveToolboxImageRereadsAndContinues(t *testing.T) {
 	if !reflect.DeepEqual(restarted, []string{"first", "last", "same"}) {
 		t.Fatalf("restart order = %v", restarted)
 	}
-	if response.Updated != 4 || response.Skipped != 5 || response.Errors != 1 {
+	if response.Updated != 4 || response.Skipped != 6 || response.Errors != 1 {
 		t.Fatalf("response = %#v", response)
 	}
 	if !response.Results[3].Updated || response.Results[3].Restarted {

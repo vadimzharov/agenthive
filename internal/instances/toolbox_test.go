@@ -160,6 +160,34 @@ func TestUpdateFollowedToolboxImageID(t *testing.T) {
 	}
 }
 
+func TestSelectingToolboxImagePreservesDeliverySetting(t *testing.T) {
+	ctx := context.Background()
+	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "target", Name: "Target", Repository: "tools", Tag: "v2", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	caps := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Target"}`)}
+	resolved, repo, tag, id, err := settings.resolveToolboxCatalogName(ctx, caps, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := StoredSpec{AgentType: AgentOpenCode, Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"image-volume"}`)}}
+	req := UpdateRequest{Capabilities: resolved, ToolsImageRepository: repo, ToolsImageTag: tag}
+	if id != "target" {
+		t.Fatalf("selected ID = %q", id)
+	}
+	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &spec); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(spec.Capabilities["toolbox"], &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["delivery"] != "image-volume" {
+		t.Fatalf("toolbox settings = %v", got)
+	}
+}
+
 func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
 	ctx := role.With(context.Background(), "admin")
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
