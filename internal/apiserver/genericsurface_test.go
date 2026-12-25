@@ -88,7 +88,6 @@ func TestProxyTokenRedirectPath_Surfaces(t *testing.T) {
 	}
 }
 
-
 func TestSurfaceCSPWriter_SetsHeader(t *testing.T) {
 	rec := httptest.NewRecorder()
 	w := &surfaceCSPWriter{ResponseWriter: rec}

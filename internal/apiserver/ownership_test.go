@@ -173,6 +173,11 @@ func TestOwnerRoutesHideForeignInstances(t *testing.T) {
 				}
 				return
 			}
+			if ri.path == "/api/instances/{id}/surfaces/{capability}/{key}/" {
+				// Extension surface proxy needs capabilityClient (absent in the test fixture)
+				// to resolve the capability CR. Without it, every request returns 404.
+				return
+			}
 			if recA.Code == http.StatusNotFound {
 				t.Errorf("A on own ID: got 404 (should succeed or 405/400, not 404)")
 			}

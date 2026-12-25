@@ -345,7 +345,7 @@ func newSurfaceProxy(
 				if u, err := url.Parse(location); err == nil {
 					if u.Host == "" || u.Host == upstream.Host {
 						// Absolute path or upstream host: rewrite to prefix + path.
-						resp.Header.Set("Location", prefix + u.Path)
+						resp.Header.Set("Location", prefix+u.Path)
 					}
 					// Other host: drop the redirect, keep the response body.
 				}

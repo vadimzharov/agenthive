@@ -221,5 +221,3 @@ func TestProxyTokenRedirectPath(t *testing.T) {
 		}
 	}
 }
-
-

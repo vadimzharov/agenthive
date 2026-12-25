@@ -167,14 +167,14 @@ func ProxyTokenRedirectPath(barePath, token string) string {
 	if idx := strings.Index(barePath, "/api/instances/"); idx >= 0 {
 		rest := barePath[idx+len("/api/instances/"):]
 		slash1 := strings.Index(rest, "/")
-		if slash1 >= 0 {
-			id := rest[:slash1]
-			afterID := rest[slash1+1:]
-			for _, kind := range []string{"terminal/", "browser/"} {
-				if strings.HasPrefix(afterID, kind) {
-					prefix := barePath[:idx+len("/api/instances/")-1+len(id)+1+len(kind)-1]
-					return prefix + "/t/" + token + "/"
-				}
+		if slash1 < 0 {
+			return ""
+		}
+		afterID := rest[slash1+1:]
+		for _, kind := range []string{"terminal/", "browser/"} {
+			if strings.HasPrefix(afterID, kind) {
+				// Build: /api/instances/{id}/{kind}/t/{token}/
+				return barePath[:idx+len("/api/instances/")] + rest[:slash1+1] + kind[:len(kind)-1] + "/t/" + token + "/"
 			}
 		}
 	}
@@ -207,5 +207,3 @@ const ProxyTokenInvalidBody = "Invalid proxy token."
 // ProxyTokenWrongInstanceBody is the plain-text body returned when a token
 // is valid but not bound to this instance (403).
 const ProxyTokenWrongInstanceBody = "Proxy token is not valid for this instance."
-
-

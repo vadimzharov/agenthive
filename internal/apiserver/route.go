@@ -156,21 +156,18 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 	// noVNC's JS) each page load pulls through the same route. Checked
 	// before the sensitive flag, which both routes carry. Tokenized paths
 	// (/terminal/t/<token>/…) are handled the same way.
-	if isTerminalPage(r) {
-		return true
+	if strings.Contains(r.URL.Path, "/terminal/") {
+		return isTerminalPage(r) || isWebSocketUpgrade(r)
 	}
-	if isBrowserPage(r) {
-		return true
+	if strings.Contains(r.URL.Path, "/browser/") {
+		return isBrowserPage(r) || isWebSocketUpgrade(r)
 	}
 	// Extension surface proxy: audit only the page itself and WebSocket
 	// upgrades. Match by route position (/api/instances/{id}/surfaces/…)
 	// so a file or folder named "terminal" in the share content isn't
 	// treated as the terminal tab.
-	if isSurfacePage(r) {
-		return true
-	}
-	if isWebSocketUpgrade(r) {
-		return true
+	if strings.Contains(r.URL.Path, "/surfaces/") {
+		return isSurfacePage(r) || isWebSocketUpgrade(r)
 	}
 	// Other sensitive routes (password, shell, logs, edit-session shell)
 	// are always audited.
