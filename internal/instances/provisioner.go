@@ -2411,6 +2411,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 			break
 		}
 	}
+	if selectedToolboxImageID != "" && !spec.ToolboxDisabled && capabilityMapEnables(spec.Capabilities, "toolbox") {
+		if requirementErr := p.validateToolRequirements(ctx, &spec, extensions); requirementErr != nil {
+			return nil, requirementErr
+		}
+	}
 	if err := p.validateChangedCapabilityRequirements(ctx, &before, &spec, extensions); err != nil {
 		return nil, err
 	}
