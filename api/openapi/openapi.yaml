@@ -9074,6 +9074,10 @@ components:
           description: >
             The HTTP Basic username the surface's own login asks for.
             Empty when it only asks for a password.
+        proxy:
+          type: boolean
+          description: >
+            When true, AgentHive proxies this surface through its own URL.
       required: [key, port]
 
     SkillSpec:

@@ -172,7 +172,7 @@ func ProxyTokenRedirectPath(barePath, token string) string {
 		rest := barePath[idx+len("/surfaces/"):]
 		parts := strings.SplitN(rest, "/", 3)
 		if len(parts) >= 3 && parts[0] != "" && parts[1] != "" {
-			prefix := barePath[:idx+len("/surfaces/") + len(parts[0]) + 1 + len(parts[1])]
+			prefix := barePath[:idx+len("/surfaces/")+len(parts[0])+1+len(parts[1])]
 			return prefix + "/t/" + token + "/"
 		}
 	}
@@ -235,7 +235,7 @@ func stripTokenFromPath(path string) string {
 		}
 		afterT := afterKey[2:] // "<token>/<subpath>"
 		slashToken := strings.Index(afterT, "/")
-		prefix := path[:idx+len("/surfaces/") + len(capability) + 1 + len(key)]
+		prefix := path[:idx+len("/surfaces/")+len(capability)+1+len(key)]
 		if slashToken < 0 {
 			return prefix + "/"
 		}
