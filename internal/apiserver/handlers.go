@@ -1912,6 +1912,44 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 		}
 		images[i] = instances.HarnessToolImage{ID: id, Name: image.Name, Repository: image.Repository, Tag: image.Tag, PullCredential: image.PullCredential, Description: image.Description, IsDefault: image.IsDefault, SourceBuild: image.SourceBuild, Tools: image.Tools}
 	}
+	retainedIDs := make(map[string]bool, len(images))
+	for _, image := range images {
+		retainedIDs[image.ID] = true
+	}
+	removedIDs := map[string]instances.HarnessToolImage{}
+	for _, image := range existing {
+		if !retainedIDs[image.ID] {
+			removedIDs[image.ID] = image
+		}
+	}
+	if len(removedIDs) > 0 {
+		visible, err := s.provisioner.ListStoredSpecs(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		blocked := map[string][]string{}
+		for _, spec := range visible {
+			if spec.FollowedToolboxImageID == "" {
+				continue
+			}
+			if image, ok := removedIDs[spec.FollowedToolboxImageID]; ok {
+				blocked[image.Name] = append(blocked[image.Name], spec.Name)
+			}
+		}
+		if len(blocked) > 0 {
+			blockedNames := make([]string, 0, len(blocked))
+			count := 0
+			for name, agents := range blocked {
+				sort.Strings(agents)
+				blockedNames = append(blockedNames, fmt.Sprintf("%s (agents: %s)", name, strings.Join(agents, ", ")))
+				count += len(agents)
+			}
+			sort.Strings(blockedNames)
+			writeError(w, http.StatusConflict, fmt.Errorf("cannot remove toolbox image(s) %s: %d agents still follow them", strings.Join(blockedNames, "; "), count))
+			return
+		}
+	}
 	if err := s.agentSettings.SetHarnessToolImages(r.Context(), images); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

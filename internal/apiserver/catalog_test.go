@@ -855,6 +855,34 @@ func TestHarnessToolImageStableIDs(t *testing.T) {
 	}
 }
 
+func TestHarnessToolImageRemovalBlockedForFollowers(t *testing.T) {
+	s := newCatalogTestServer(t)
+	image := instances.HarnessToolImage{Name: "Default", Repository: "tools", Tag: "v1", IsDefault: true}
+	if err := s.agentSettings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{image}); err != nil {
+		t.Fatal(err)
+	}
+	images, err := s.agentSettings.GetHarnessToolImages(context.Background())
+	if err != nil {
+		t.Fatalf("catalog = %#v, error %v", images, err)
+	}
+	var defaultID string
+	for _, entry := range images {
+		if entry.Name == "Default" {
+			defaultID = entry.ID
+		}
+	}
+	if defaultID == "" {
+		t.Fatalf("default catalog entry missing ID: %#v", images)
+	}
+	if err := s.store.Reserve(context.Background(), instances.StoredSpec{Name: "follower", ID: "abc123", Namespace: "hive-abc123", FollowedToolboxImageID: defaultID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	rec := doCatalogRequest(s, http.MethodPut, "/api/settings/harness-tool-images", []instances.HarnessToolImage{})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "1 agents still follow") || !strings.Contains(rec.Body.String(), "follower") {
+		t.Fatalf("remove status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 // ---------- Multiple capabilities written sequentially ----------
 
 func TestFleetSettingsTwoCapabilitiesSequential(t *testing.T) {
