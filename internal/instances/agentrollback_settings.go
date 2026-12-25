@@ -108,6 +108,9 @@ func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePla
 	dst.ImageTag = src.ImageTag
 	dst.ToolsImageRepository = src.ToolsImageRepository
 	dst.ToolsImageTag = src.ToolsImageTag
+	// A rollback restores the exact image in the backup. Keep it pinned so a
+	// later catalog update cannot immediately undo the rollback.
+	dst.FollowedToolboxImageID = ""
 	dst.ResourceRequestsCPU = src.ResourceRequestsCPU
 	dst.ResourceRequestsMemory = src.ResourceRequestsMemory
 	dst.ResourceLimitsCPU = src.ResourceLimitsCPU
