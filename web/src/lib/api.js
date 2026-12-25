@@ -357,6 +357,13 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ allowNodeScheduling }),
     }),
+  getCustomPodLabelsSettings: () => request("/api/settings/custom-pod-labels"),
+  setCustomPodLabelsSettings: (allowCustomPodLabels) =>
+    request("/api/settings/custom-pod-labels", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allowCustomPodLabels }),
+    }),
 
   getRoutingSettings: () => request("/api/settings/routing"),
   setRoutingSettings: (settings) =>

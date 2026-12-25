@@ -470,6 +470,15 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
 		return nil, err
 	}
+	if req.backupFill != "" {
+		// A restore preserves the labels from its validated backup even when
+		// the setting is off. They remain stored and are omitted from renders.
+		if err := validateCustomPodLabels(req.Labels); err != nil {
+			return nil, err
+		}
+	} else if err := p.validateCreateCustomPodLabels(ctx, req.Labels); err != nil {
+		return nil, err
+	}
 	tags, err := ValidateTags(req.Tags)
 	if err != nil {
 		return nil, err
@@ -729,6 +738,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		WorkloadName:           agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:       firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
 		ReadOnlyRootFilesystem: req.ReadOnlyRootFilesystem,
+		Labels:                 cloneStringMap(req.Labels),
 		NodeSelector:           cloneStringMap(req.NodeSelector),
 		Tolerations:            append([]Toleration(nil), req.Tolerations...),
 		// Only an explicitly requested image is stored (an override);
@@ -1447,6 +1457,9 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateCreateCustomPodLabels(ctx, req.Labels); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	// Validate capabilities map against catalog (#324).
 	if err := p.validateCreateCapabilities(ctx, req); err != nil {
@@ -2029,6 +2042,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateUpdateNodeScheduling(ctx, req); err != nil {
 		return nil, err
 	}
+	if err := p.validateUpdateCustomPodLabels(ctx, req.Labels); err != nil {
+		return nil, err
+	}
 	allowedNodeScheduling, err := p.agentSettings.GetAllowNodeScheduling(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("resolving node scheduling setting: %w", err)
@@ -2132,6 +2148,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.RuntimeClassName = firstNonEmpty(req.RuntimeClassName, spec.RuntimeClassName)
 	if req.ReadOnlyRootFilesystem != nil {
 		spec.ReadOnlyRootFilesystem = *req.ReadOnlyRootFilesystem
+	}
+	if req.Labels != nil {
+		spec.Labels = cloneStringMap(*req.Labels)
 	}
 	// Node scheduling (issue #793): clear stored values when setting is off,
 	// apply request values when setting is on.
@@ -4278,8 +4297,15 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	runtimeImage := inputs.runtimeImage
 	var nodeSelector map[string]string
 	var tolerations []Toleration
+	var customPodLabels map[string]interface{}
 	if inputs.allowNodeScheduling {
 		nodeSelector, tolerations = spec.NodeSelector, spec.Tolerations
+	}
+	if inputs.allowCustomPodLabels {
+		customPodLabels = make(map[string]interface{}, len(spec.Labels))
+		for key, value := range spec.Labels {
+			customPodLabels[key] = value
+		}
 	}
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
@@ -4363,6 +4389,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		// the admin setting is off) so the render and fingerprint agree.
 		"nodeSelector": nodeSelector,
 		"tolerations":  tolerations,
+		"customLabels": customPodLabels,
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},

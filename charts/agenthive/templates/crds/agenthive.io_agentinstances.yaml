@@ -161,6 +161,12 @@ spec:
                 type: string
               ingressHost:
                 type: string
+              labels:
+                additionalProperties:
+                  type: string
+                description: 'Labels are custom labels for agent pods (issue #1099).'
+                maxProperties: 20
+                type: object
               llmBaseUrl:
                 type: string
               llmModels:

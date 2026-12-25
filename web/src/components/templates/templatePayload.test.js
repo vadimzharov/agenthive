@@ -34,6 +34,22 @@ test("toolbox images keep unknown custom images and do not pin the catalog defau
   assert.deepEqual(templateInstanceWithToolboxName(custom, { name: "Kubernetes", isDefault: false }), { capabilities: { toolbox: { delivery: "copy", image: "Kubernetes" } } });
 });
 
+test("template payload omits custom pod labels when labels are empty or entered", () => {
+  for (const labels of [{}, { team: "payments" }]) {
+    const payload = buildTemplatePayload({ name: "Setup", instance: { agentType: "claude", labels } });
+    assert.equal(Object.hasOwn(payload.instance, "labels"), false);
+  }
+});
+
+test("template payload preserves nested capability fields named labels", () => {
+  const payload = buildTemplatePayload({
+    name: "Setup",
+    instance: { labels: { team: "payments" }, capabilities: { "my-cap": { labels: { display: "compact" } } } },
+  });
+  assert.equal(Object.hasOwn(payload.instance, "labels"), false);
+  assert.deepEqual(payload.instance.capabilities["my-cap"].labels, { display: "compact" });
+});
+
 test("template form mapper round-trips all supported ordinary form fields", () => {
   const form = {
     agentType: "claude", mode: "task", tags: ["team"], taskInstructions: "Do work", repos: [{ key: "r", url: "git@example.com:a/b", ref: "main" }], cloneIntoSubdir: true,

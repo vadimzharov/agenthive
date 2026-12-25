@@ -25,6 +25,8 @@ import { customEnvPayload, validateCustomEnvRows } from "./instance-dialog/custo
 import { mergeAttachedCredentials } from "./instance-dialog/credentialPicker.js";
 import { nodeSchedulingPayload, validateNodeSchedulingRows } from "./instance-dialog/nodeScheduling.js";
 import { NodeSchedulingFields } from "./instance-dialog/NodeSchedulingFields.jsx";
+import { CustomPodLabelsField } from "./instance-dialog/CustomPodLabelsField.jsx";
+import { customPodLabelsPayload, customPodLabelsChanged, validateCustomPodLabelRows } from "./instance-dialog/customPodLabels.js";
 import { CustomEnvStep } from "./instance-dialog/CustomEnvStep.jsx";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
 import { missingEnvCredentialKeys, requiredEnvCredentialKeys } from "./instance-dialog/requiredEnvKeys.js";
@@ -287,6 +289,7 @@ const EMPTY_FORM = {
   fileCredentialIds: [],
   fileCredentialNames: [],
   customEnv: [],
+  customPodLabelRows: [],
   nodeSelectorRows: [],
   tolerations: [],
   customSkills: [],
@@ -401,8 +404,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!open) waitAbort.current?.abort();
     if (open) {
       setAllowNodeScheduling(false);
+      setAllowCustomPodLabels(false);
       loadAgentDefinitions().then(setAgentDefinitions).catch(() => setAgentDefinitions([]));
       api.getNodeSchedulingSettings().then((settings) => setAllowNodeScheduling(settings.allowNodeScheduling === true)).catch(() => setAllowNodeScheduling(false));
+      api.getCustomPodLabelsSettings().then((settings) => setAllowCustomPodLabels(settings.allowCustomPodLabels === true)).catch(() => setAllowCustomPodLabels(false));
     }
   }, [open]);
   // The opencode.json seed stored when this agent was created.
@@ -429,6 +434,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // dialog can hide/disable controls for non-admin users.
   const [gatingSettings, setGatingSettings] = useState(null);
   const [allowNodeScheduling, setAllowNodeScheduling] = useState(false);
+  const [allowCustomPodLabels, setAllowCustomPodLabels] = useState(false);
   const [modeAgentNotice, setModeAgentNotice] = useState("");
   const isAdmin = user?.role === "admin";
   // Gating: compute derived values for the UI controls. When
@@ -904,6 +910,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       fileCredentialNames: form.fileCredentialNames,
       ...customEnvPayload(form.customEnv, initialFormRef.current.customEnv || [], forCreate),
       ...nodeSchedulingPayload(allowNodeScheduling, form.nodeSelectorRows, form.tolerations),
+      ...customPodLabelsPayload(allowCustomPodLabels, form.customPodLabelRows),
       customSkills: form.customSkills,
     };
     if (!terminalOnly) {
@@ -1037,6 +1044,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (nodeSchedulingError) {
       setActiveStep(0);
       setError(nodeSchedulingError);
+      return;
+    }
+
+    const customPodLabelError = allowCustomPodLabels ? validateCustomPodLabelRows(form.customPodLabelRows) : "";
+    if (customPodLabelError) {
+      setActiveStep(0);
+      setError(customPodLabelError);
       return;
     }
 
@@ -1242,6 +1256,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
+    if (step.id === "agent" && allowCustomPodLabels && validateCustomPodLabelRows(form.customPodLabelRows)) return true;
     if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim() && !(templateMode && parameterModes.taskInstructions?.mode === "required")) || (!editingName && !form.agentType);
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || missingRequiredEnvKeys.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
@@ -1256,6 +1271,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!instance) return false;
     const spec = instance.spec;
     const step = STEPS[index];
+    if (step.id === "agent" && allowCustomPodLabels && customPodLabelsChanged(form.customPodLabelRows, spec.labels || {})) return true;
     if (step.id === "agent") return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || deletionProtectionChanged(form, spec) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
     if (step.id === "repos") return false;
     if (step.id === "caps") return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
@@ -2070,6 +2086,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </label>
 
                     <TagsField key={instance?.spec.id || "new"} value={form.tags} onChange={(tags) => setForm((f) => ({ ...f, tags }))} />
+                    {allowCustomPodLabels && !templateMode && <div className="mt-4"><CustomPodLabelsField rows={form.customPodLabelRows} onChange={(customPodLabelRows) => setForm((f) => ({ ...f, customPodLabelRows }))} /></div>}
 
                     {!templateMode && showPersistentOnly && (
                       <>
@@ -2432,7 +2449,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         </form>}
       </DialogContent>
       <AgentBackupDialog instance={instance} open={upgradeBackupOpen} onOpenChange={setUpgradeBackupOpen} />
-      <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} payload={() => buildTemplatePayload({ name: "Setup", instance: buildTemplateInstancePayload(), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
+      <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} labelsEntered={form.customPodLabelRows.some((row) => row.key.trim() || row.value.trim())} payload={() => buildTemplatePayload({ name: "Setup", instance: buildTemplateInstancePayload(), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
         if (openParameters) setCreatedTemplate(template);
       }}/>
       {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
