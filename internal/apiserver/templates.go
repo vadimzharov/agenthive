@@ -1026,6 +1026,8 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 		writeError(w, 500, err)
 		return
 	}
+	create.FollowedToolboxImageID = spec.FollowedToolboxImageID
+	create.FollowedToolboxImageName = spec.FollowedToolboxImageName
 	if raw, ok := create.Capabilities["toolbox"]; ok {
 		var settings map[string]json.RawMessage
 		if json.Unmarshal(raw, &settings) != nil {
@@ -1357,6 +1359,23 @@ func normalizeTemplateToolbox(create *instances.CreateRequest, images []instance
 	}
 	var match *instances.HarnessToolImage
 	for _, image := range images {
+		if create.FollowedToolboxImageID != "" && image.ID == create.FollowedToolboxImageID {
+			match = &image
+			break
+		}
+	}
+	if match == nil {
+		for _, image := range images {
+			if create.FollowedToolboxImageName != "" && image.Name == create.FollowedToolboxImageName {
+				match = &image
+				break
+			}
+		}
+	}
+	for _, image := range images {
+		if match != nil {
+			break
+		}
 		if image.Repository == create.ToolsImageRepository && image.Tag == create.ToolsImageTag || create.ToolsImageRepository == "" && create.ToolsImageTag == "" && image.IsDefault {
 			match = &image
 			break
