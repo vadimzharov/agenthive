@@ -612,6 +612,13 @@ spec:
                   type: object
                 type: array
                 x-kubernetes-list-type: atomic
+              lastRunAgentImage:
+                description: |-
+                  LastRunAgentImage is the agent container image from the latest pod
+                  whose agent container actually started. Unlike the StatefulSet
+                  template, this remains the source image while a stopped agent is
+                  awaiting a new start. Empty for older records until observed.
+                type: string
               message:
                 description: Message explains Phase, when there's something to say.
                 type: string

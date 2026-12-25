@@ -3706,8 +3706,12 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		toRepo, toTag, toDigest, imageErr := p.effectiveAgentImage(ctx, spec, inputs.agentDefinitionSettings)
 		fromRepo, fromTag := spec.ImageRepository, spec.ImageTag
 		fromDigest := ""
-		if inst.RestartState.currentAgentImage != "" {
-			fromRepo, fromTag, fromDigest = splitDigestImageReference(inst.RestartState.currentAgentImage)
+		currentAgentImage := spec.LastRunAgentImageCR
+		if currentAgentImage == "" {
+			currentAgentImage = inst.RestartState.currentAgentImage
+		}
+		if currentAgentImage != "" {
+			fromRepo, fromTag, fromDigest = splitDigestImageReference(currentAgentImage)
 		}
 		if imageErr == nil && fromRepo != "" && (fromTag != "" || fromDigest != "") {
 			toImage := toRepo + ":" + toTag
