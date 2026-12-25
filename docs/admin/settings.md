@@ -107,6 +107,15 @@ off doesn't restart agents: agents that still have these values show
 **Update available** and keep running until someone edits or updates
 them, which removes the values.
 
+### Custom pod labels
+
+**Allow custom labels** is off by default. Turn it on to let users add
+Kubernetes labels to agent pods. Labels can affect Kubernetes selectors and
+policy rules, so enable this only when users should be able to change which
+rules select their pods. Turning it off leaves existing pods running; labeled
+agents show **Update available**, and **Update** removes the labels from the
+pod template. The pod loses them at its next restart.
+
 ## Users and access
 
 ![Users and access settings](../images/settings-users.png)

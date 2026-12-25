@@ -118,6 +118,8 @@ type StoredSpec struct {
 	// typo'd StorageClassName would.
 	RuntimeClassName       string `json:"runtimeClassName,omitempty"`
 	ReadOnlyRootFilesystem bool   `json:"readOnlyRootFilesystem,omitempty"`
+	// Labels are custom labels for agent pods (issue #1099).
+	Labels map[string]string `json:"labels,omitempty"`
 
 	// NodeSelector and Tolerations control pod scheduling (issue #793).
 	// Only rendered when the admin setting allowNodeScheduling is true.
@@ -137,6 +139,10 @@ type StoredSpec struct {
 	// default".
 	ToolsImageRepository string `json:"toolsImageRepository"`
 	ToolsImageTag        string `json:"toolsImageTag"`
+	// FollowedToolboxImageID is empty for pinned and pre-follow agents.
+	FollowedToolboxImageID string `json:"followedToolboxImageId,omitempty"`
+	// FollowedToolboxImageName is populated on API responses from the current catalog.
+	FollowedToolboxImageName string `json:"followedToolboxImageName,omitempty"`
 
 	// ToolsDeliveryMode picks how the agent-tools image's contents reach
 	// the main agent container: "" / "copy" (the default, and the only
@@ -668,6 +674,8 @@ type CreateRequest struct {
 	// doesn't touch anything immutable.
 	RuntimeClassName       string `json:"runtimeClassName,omitempty"`
 	ReadOnlyRootFilesystem bool   `json:"readOnlyRootFilesystem,omitempty"`
+	// Labels are custom labels for agent pods (issue #1099).
+	Labels map[string]string `json:"labels,omitempty"`
 
 	// NodeSelector and Tolerations control pod scheduling (issue #793).
 	// Rejected by the API when allowNodeScheduling is false.
@@ -682,8 +690,10 @@ type CreateRequest struct {
 	// for this instance specifically -- the init-container-copied toolbox
 	// (see agents/agent-tools/Dockerfile), not the main agent image above.
 	// Empty means "use the fleet-wide default".
-	ToolsImageRepository string `json:"toolsImageRepository"`
-	ToolsImageTag        string `json:"toolsImageTag"`
+	ToolsImageRepository     string `json:"toolsImageRepository"`
+	ToolsImageTag            string `json:"toolsImageTag"`
+	FollowedToolboxImageID   string `json:"-"`
+	FollowedToolboxImageName string `json:"-"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
@@ -860,6 +870,8 @@ type UpdateRequest struct {
 	// StoredSpec.RuntimeClassName's doc comment.
 	RuntimeClassName       string `json:"runtimeClassName"`
 	ReadOnlyRootFilesystem *bool  `json:"readOnlyRootFilesystem,omitempty"`
+	// nil keeps existing labels; non-nil replaces them, including an empty map.
+	Labels *map[string]string `json:"labels,omitempty"`
 
 	// NodeSelector: nil means "leave as-is"; non-nil replaces (nil map
 	// keeps, empty map clears). Tolerations: nil means "leave as-is";
@@ -878,6 +890,8 @@ type UpdateRequest struct {
 	// "use the fleet-wide default".
 	ToolsImageRepository string `json:"toolsImageRepository"`
 	ToolsImageTag        string `json:"toolsImageTag"`
+	// PinToolsImage explicitly pins the currently rendered version.
+	PinToolsImage bool `json:"pinToolsImage,omitempty"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`

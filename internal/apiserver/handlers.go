@@ -115,6 +115,14 @@ func decodeInstanceRequest(r *http.Request, v any) error {
 	return decodeJSON(r, v)
 }
 
+func rejectChildPodLabels(w http.ResponseWriter, id Identity, req instances.CreateRequest) bool {
+	if id.APIKeyScope != "instance" || len(req.Labels) == 0 {
+		return true
+	}
+	writeError(w, http.StatusBadRequest, errors.New("custom pod labels are not supported when creating child agents through AgentHive access"))
+	return false
+}
+
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	list, err := s.provisioner.List(r.Context())
 	if err != nil {
@@ -506,6 +514,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
+		if !rejectChildPodLabels(w, id, req) {
+			return
+		}
 		req.ParentID = id.Instance
 		if !s.applyChildEgressPolicy(w, r, &req) {
 			return
@@ -587,6 +598,9 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
+		if !rejectChildPodLabels(w, id, req) {
+			return
+		}
 		req.ParentID = id.Instance
 		if !s.applyChildEgressPolicy(w, r, &req) {
 			return
@@ -835,6 +849,8 @@ func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, instances.ErrProvisioning):
+		writeError(w, http.StatusConflict, err)
+	case errors.Is(err, instances.ErrFollowedToolboxImageRequirements):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
@@ -1858,6 +1874,7 @@ func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Requ
 // failure.
 func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Request) {
 	var req []struct {
+		ID             string   `json:"id,omitempty"`
 		Name           string   `json:"name"`
 		Repository     string   `json:"repository"`
 		Tag            string   `json:"tag"`
@@ -1877,18 +1894,87 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	oldCredentials := map[string]string{}
+	byID := map[string]instances.HarnessToolImage{}
+	byName := map[string]instances.HarnessToolImage{}
 	for _, image := range existing {
 		oldCredentials[image.Name] = image.PullCredential
+		byID[image.ID] = image
+		byName[image.Name] = image
+	}
+	seenIDs := map[string]bool{}
+	requestIDs := make([]string, len(req))
+	for i, image := range req {
+		if image.ID == "" {
+			continue
+		}
+		if _, ok := byID[image.ID]; !ok {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("unknown toolbox image ID %q", image.ID))
+			return
+		}
+		if seenIDs[image.ID] {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("duplicate toolbox image ID %q", image.ID))
+			return
+		}
+		seenIDs[image.ID] = true
+		requestIDs[i] = image.ID
+	}
+	for i, image := range req {
+		if requestIDs[i] != "" {
+			continue
+		}
+		if previous, ok := byName[image.Name]; ok && !seenIDs[previous.ID] {
+			requestIDs[i] = previous.ID
+			seenIDs[previous.ID] = true
+		}
 	}
 	images := make([]instances.HarnessToolImage, len(req))
 	for i, image := range req {
+		id := requestIDs[i]
 		if image.PullCredential != oldCredentials[image.Name] {
 			if err := s.adminOwnedPullCredential(r.Context(), image.PullCredential); err != nil {
 				writeError(w, http.StatusBadRequest, err)
 				return
 			}
 		}
-		images[i] = instances.HarnessToolImage{Name: image.Name, Repository: image.Repository, Tag: image.Tag, PullCredential: image.PullCredential, Description: image.Description, IsDefault: image.IsDefault, SourceBuild: image.SourceBuild, Tools: image.Tools}
+		images[i] = instances.HarnessToolImage{ID: id, Name: image.Name, Repository: image.Repository, Tag: image.Tag, PullCredential: image.PullCredential, Description: image.Description, IsDefault: image.IsDefault, SourceBuild: image.SourceBuild, Tools: image.Tools}
+	}
+	retainedIDs := make(map[string]bool, len(images))
+	for _, image := range images {
+		retainedIDs[image.ID] = true
+	}
+	removedIDs := map[string]instances.HarnessToolImage{}
+	for _, image := range existing {
+		if !retainedIDs[image.ID] {
+			removedIDs[image.ID] = image
+		}
+	}
+	if len(removedIDs) > 0 {
+		visible, err := s.provisioner.ListStoredSpecs(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		blocked := map[string][]string{}
+		for _, spec := range visible {
+			if spec.FollowedToolboxImageID == "" {
+				continue
+			}
+			if image, ok := removedIDs[spec.FollowedToolboxImageID]; ok {
+				blocked[image.Name] = append(blocked[image.Name], spec.Name)
+			}
+		}
+		if len(blocked) > 0 {
+			blockedNames := make([]string, 0, len(blocked))
+			count := 0
+			for name, agents := range blocked {
+				sort.Strings(agents)
+				blockedNames = append(blockedNames, fmt.Sprintf("%s (agents: %s)", name, strings.Join(agents, ", ")))
+				count += len(agents)
+			}
+			sort.Strings(blockedNames)
+			writeError(w, http.StatusConflict, fmt.Errorf("cannot remove toolbox image(s) %s: %d agents still follow them", strings.Join(blockedNames, "; "), count))
+			return
+		}
 	}
 	if err := s.agentSettings.SetHarnessToolImages(r.Context(), images); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -2299,6 +2385,36 @@ func (s *Server) handleSetNodeSchedulingSettings(w http.ResponseWriter, r *http.
 		}
 	}
 	s.handleGetNodeSchedulingSettings(w, r)
+}
+
+type customPodLabelsSettings struct {
+	AllowCustomPodLabels bool `json:"allowCustomPodLabels"`
+}
+
+func (s *Server) handleGetCustomPodLabelsSettings(w http.ResponseWriter, r *http.Request) {
+	enabled, err := s.agentSettings.GetAllowCustomPodLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, customPodLabelsSettings{AllowCustomPodLabels: enabled})
+}
+
+func (s *Server) handleSetCustomPodLabelsSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AllowCustomPodLabels *bool `json:"allowCustomPodLabels"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.AllowCustomPodLabels != nil {
+		if err := s.agentSettings.SetAllowCustomPodLabels(r.Context(), *req.AllowCustomPodLabels); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	s.handleGetCustomPodLabelsSettings(w, r)
 }
 
 // handleGetRoutingSettings returns the fleet-wide Ingress-vs-HTTPRoute

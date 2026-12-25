@@ -207,6 +207,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/settings/domain":                            true,
 	"PUT /api/settings/domain":                            false,
 	"GET /api/settings/node-scheduling":                   true,
+	"GET /api/settings/custom-pod-labels":                 true,
+	"PUT /api/settings/custom-pod-labels":                 false,
 	"GET /api/settings/agent-egress":                      true,
 	"GET /api/settings/sandbox-permission-sets":           true,
 	"POST /api/settings/sandbox-permission-sets":          false,

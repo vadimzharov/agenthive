@@ -65,7 +65,7 @@ func (s *AgentSettingsStore) GetRuntimeImage(ctx context.Context) (RuntimeImage,
 // resolveToolboxCatalogName applies capabilities.toolbox.image to create or
 // update requests. The name is a template-friendly catalog reference; live
 // instance specs retain only the resolved repository and tag.
-func (s *AgentSettingsStore) resolveToolboxCatalogName(ctx context.Context, capabilities map[string]json.RawMessage, repository, tag string) (map[string]json.RawMessage, string, string, error) {
+func (s *AgentSettingsStore) resolveToolboxCatalogName(ctx context.Context, capabilities map[string]json.RawMessage, repository, tag string) (map[string]json.RawMessage, string, string, string, error) {
 	if capabilities != nil {
 		cloned := make(map[string]json.RawMessage, len(capabilities))
 		for key, value := range capabilities {
@@ -75,22 +75,22 @@ func (s *AgentSettingsStore) resolveToolboxCatalogName(ctx context.Context, capa
 	}
 	raw, ok := capabilities["toolbox"]
 	if !ok {
-		return capabilities, repository, tag, nil
+		return capabilities, repository, tag, "", nil
 	}
 	var settings map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &settings); err != nil {
-		return nil, "", "", fmt.Errorf("capabilities.toolbox: invalid settings")
+		return nil, "", "", "", fmt.Errorf("capabilities.toolbox: invalid settings")
 	}
 	if len(settings["image"]) == 0 || string(settings["image"]) == "null" {
-		return capabilities, repository, tag, nil
+		return capabilities, repository, tag, "", nil
 	}
 	var name string
 	if err := json.Unmarshal(settings["image"], &name); err != nil {
-		return nil, "", "", fmt.Errorf("capabilities.toolbox.image: must be a catalog entry name")
+		return nil, "", "", "", fmt.Errorf("capabilities.toolbox.image: must be a catalog entry name")
 	}
 	images, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("reading toolbox catalog: %w", err)
+		return nil, "", "", "", fmt.Errorf("reading toolbox catalog: %w", err)
 	}
 	var selected *HarnessToolImage
 	names := make([]string, 0, len(images))
@@ -105,18 +105,18 @@ func (s *AgentSettingsStore) resolveToolboxCatalogName(ctx context.Context, capa
 		if available == "" {
 			available = "none"
 		}
-		return nil, "", "", fmt.Errorf("unknown toolbox image %q; available names: %s", name, available)
+		return nil, "", "", "", fmt.Errorf("unknown toolbox image %q; available names: %s", name, available)
 	}
 	if (repository != "" && repository != selected.Repository) || (tag != "" && tag != selected.Tag) {
-		return nil, "", "", fmt.Errorf("capabilities.toolbox.image conflicts with toolsImageRepository/toolsImageTag")
+		return nil, "", "", "", fmt.Errorf("capabilities.toolbox.image conflicts with toolsImageRepository/toolsImageTag")
 	}
 	delete(settings, "image")
 	clean, err := json.Marshal(settings)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", "", err
 	}
 	capabilities["toolbox"] = clean
-	return capabilities, selected.Repository, selected.Tag, nil
+	return capabilities, selected.Repository, selected.Tag, selected.ID, nil
 }
 
 // SetRuntimeImage saves the fleet-wide agent-runtime image. Empty fields

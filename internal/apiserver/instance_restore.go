@@ -118,7 +118,7 @@ func (s *Server) handleRestoreNewAgent(w http.ResponseWriter, r *http.Request) {
 		writeAgentRestoreError(w, err)
 		return
 	}
-	create, err := createRequestFromStored(b.Spec, nil)
+	create, err := restoreCreateRequestFromStored(b.Spec)
 	if err != nil {
 		writeAgentRestoreError(w, fmt.Errorf("%w: %v", instances.ErrRestoreRefused, err))
 		return
@@ -150,6 +150,18 @@ func (s *Server) handleRestoreNewAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeInstance(w, r, http.StatusCreated, inst)
+}
+
+// restoreCreateRequestFromStored keeps labels in a backup restore. The
+// template conversion intentionally drops them because templates don't
+// support labels in phase 1.
+func restoreCreateRequestFromStored(spec instances.StoredSpec) (instances.CreateRequest, error) {
+	req, err := createRequestFromStored(spec, nil)
+	if err != nil {
+		return req, err
+	}
+	req.Labels = spec.Labels
+	return req, nil
 }
 
 func writeAgentRestoreError(w http.ResponseWriter, err error) {

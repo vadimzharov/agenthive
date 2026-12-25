@@ -44,3 +44,20 @@ func TestNodeSchedulingSettingsHandlers(t *testing.T) {
 		t.Fatal("GET did not return saved value")
 	}
 }
+
+func TestCustomPodLabelsSettingsHandlers(t *testing.T) {
+	settings := instances.NewAgentSettingsStore(fake.NewSimpleClientset(), testNS)
+	s := &Server{agentSettings: settings}
+	get := httptest.NewRecorder()
+	s.handleGetCustomPodLabelsSettings(get, httptest.NewRequest(http.MethodGet, "/api/settings/custom-pod-labels", nil))
+	if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), `"allowCustomPodLabels":false`) {
+		t.Fatalf("default GET status=%d body=%s", get.Code, get.Body.String())
+	}
+	put := httptest.NewRequest(http.MethodPut, "/api/settings/custom-pod-labels", strings.NewReader(`{"allowCustomPodLabels":true}`))
+	put = put.WithContext(context.Background())
+	updated := httptest.NewRecorder()
+	s.handleSetCustomPodLabelsSettings(updated, put)
+	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), `"allowCustomPodLabels":true`) {
+		t.Fatalf("PUT status=%d body=%s", updated.Code, updated.Body.String())
+	}
+}

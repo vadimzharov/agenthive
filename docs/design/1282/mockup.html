@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Network diagram mockup (#1282)</title>
+<style>
+:root{color-scheme:dark;--bg:hsl(240 4% 5%);--fg:hsl(240 5% 96%);--card:hsl(240 4% 9%);--bd:hsl(240 5% 17%);--mut:hsl(240 4% 12%);--mfg:hsl(240 5% 65%);--acc:hsl(43 96% 56%);
+--yes:hsl(158 64% 52%);--part:hsl(199 89% 64%);--no:hsl(240 5% 52%);--problem:hsl(28 96% 62%);--opt:hsl(265 80% 76%)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 Inter,-apple-system,"Segoe UI",sans-serif}
+button,select,textarea,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.mock{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:9px 16px;border-bottom:1px dashed var(--bd);background:hsl(240 4% 7%);font-size:12.5px}
+.mock b{margin-right:auto}.mock select{background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;max-width:330px}.mock label{display:flex;gap:6px;align-items:center;color:var(--mfg)}
+.app{display:flex;min-height:calc(100vh - 48px)}
+nav{width:200px;flex:none;border-right:1px solid var(--bd);padding:16px 10px;display:flex;flex-direction:column;gap:2px}
+nav strong{padding:0 10px 14px;font-size:15px}nav button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:6px;color:var(--mfg)}nav button.on{background:hsl(43 96% 56%/.13);color:var(--acc)}nav button:disabled{cursor:default;opacity:.6}
+main{flex:1;min-width:0;padding:22px 24px 60px;max-width:1240px}h1{font-size:21px;margin:0}h2{font-size:14px;margin:0}.sub{color:var(--mfg);margin:3px 0 18px;font-size:13px}
+.card{border:1px solid var(--bd);background:var(--card);border-radius:10px}.pad{padding:16px 18px}
+.btn{border:1px solid var(--bd);background:var(--mut);border-radius:7px;padding:6px 13px;font-weight:500}.btn.pri{background:var(--acc);border-color:var(--acc);color:#111}.btn:disabled{opacity:.4;cursor:default}
+.seg{display:inline-flex;border:1px solid var(--bd);border-radius:8px;padding:3px;gap:2px;flex-wrap:wrap}.seg button{border:0;background:none;border-radius:6px;padding:5px 12px;color:var(--mfg)}.seg button[aria-pressed=true]{background:var(--acc);color:#111;font-weight:600}.seg button:disabled{opacity:.4;cursor:not-allowed}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}.muted{color:var(--mfg);font-size:12.5px}
+textarea{width:100%;height:112px;background:var(--bg);border:1px solid var(--bd);border-radius:7px;padding:9px;font:12px/1.5 ui-monospace,Menlo,monospace;margin-top:6px}
+/* diagram */
+.dhead{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-start;padding:16px 18px 0}.say{flex:1;min-width:260px;font-size:17px;line-height:1.4;font-weight:600;margin:0}
+.chip{font-size:11.5px;border:1px solid var(--bd);border-radius:99px;padding:2px 10px;color:var(--mfg);white-space:nowrap}.chip.draft{border-color:var(--acc);color:var(--acc)}
+.dia{display:grid;grid-template-columns:minmax(0,1fr) 190px minmax(0,1fr);padding:16px 18px 18px}
+.col{display:flex;flex-direction:column;gap:7px}.col .row{margin-block:auto}.coltitle{font-size:12.5px;color:var(--mfg);padding-bottom:9px}.r{text-align:right}
+.row{display:flex;align-items:center;border:0;background:none;padding:0;text-align:left;width:100%;border-radius:9px;color:var(--c)}
+.yes{--c:var(--yes)}.part{--c:var(--part)}.no{--c:var(--no)}.problem{--c:var(--problem)}.opt{--c:var(--opt)}
+.node{flex:1;min-width:0;display:flex;gap:10px;align-items:center;border:1px solid var(--bd);border-radius:9px;background:var(--bg);padding:8px 11px;color:var(--fg)}
+.row:hover .node{background:var(--mut)}.row[aria-expanded=true] .node{border-color:var(--c);box-shadow:0 0 0 1px var(--c)}
+.node svg{flex:none;color:var(--c)}.node span{min-width:0;flex:1}.node b{display:block;font-size:13px;font-weight:600}.node small{display:block;font-size:12px;color:var(--c)}.no .node b{color:var(--mfg)}
+.was{font-style:normal;font-size:11px;color:var(--acc);border:1px solid hsl(43 96% 56%/.5);border-radius:5px;padding:1px 6px;flex:none}
+.wire{position:relative;width:84px;height:30px;flex:none}.wire:before,.wire:after{content:"";position:absolute;top:14px;height:2px;width:50%;background:var(--c)}.wire:before{left:0}.wire:after{right:0}
+.yes .wire:before,.yes .wire:after,.part .wire:before,.part .wire:after{background:repeating-linear-gradient(90deg,var(--c) 0 7px,transparent 7px 12px);background-size:12px 2px;animation:go .7s linear infinite}
+.part .wire:before,.part .wire:after{opacity:.85}.opt .wire:before,.opt .wire:after{background:repeating-linear-gradient(90deg,var(--c) 0 3px,transparent 3px 8px)}
+.no .wire:after,.problem .wire:after{background:repeating-linear-gradient(90deg,var(--c) 0 2px,transparent 2px 8px);opacity:.35}
+@keyframes go{to{background-position:12px 0}}@media(prefers-reduced-motion:reduce){.wire:before,.wire:after{animation:none!important}}
+.bad{position:absolute;z-index:1;left:50%;top:50%;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:50%;background:var(--card);border:2px solid var(--c);display:grid;place-items:center;font-size:12px;font-weight:800;line-height:1}
+.yes .bad,.part .bad{background:var(--c);color:#0b0b0c}
+.tip{position:absolute;right:-1px;top:10px;border:5px solid transparent;border-left:8px solid var(--c);border-right:0}.no .tip,.problem .tip{display:none}
+.hub{border:1.5px solid var(--acc);border-radius:14px;background:hsl(43 96% 56%/.05);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px 12px;text-align:center}
+.hub .hex{width:46px;height:52px;background:var(--acc);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);display:grid;place-items:center;color:#111}.hub strong{font-size:14.5px;overflow-wrap:anywhere}
+.hub .parts{display:grid;gap:5px;width:100%;margin-top:6px}.hub .parts button{border:1px solid var(--bd);background:var(--card);border-radius:7px;padding:6px;font-size:12.5px;color:var(--mfg)}.hub .parts button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);font-weight:600}
+.why{margin:0 18px 16px;border:1px solid var(--bd);border-left:0;border-right:0;padding:13px 2px;min-height:86px}.why h3{margin:0 0 3px;font-size:14px}.why p{margin:3px 0;max-width:86ch}.why code{font:12px ui-monospace,Menlo,monospace;background:var(--mut);padding:2px 6px;border-radius:4px}
+.foot{padding:0 18px 14px;color:var(--mfg);font-size:12.5px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 14px;border-top:1px solid var(--bd);font-size:13px}th{color:var(--mfg);font-weight:500;border:0}td select{background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:4px 7px}
+.bar{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}.bar .muted{margin-right:auto}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:12px 0 16px}.tabs span{padding:5px 11px;color:var(--mfg);font-size:13px}.tabs .on{background:var(--mut);border-radius:6px;color:var(--fg)}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px}.checks label{display:flex;gap:9px;align-items:flex-start;padding:5px 0}.checks input{accent-color:var(--acc);margin-top:3px}.checks small{display:block;color:var(--mfg)}
+details{margin-top:16px}summary{cursor:pointer;padding:12px 18px;font-weight:600}.rules{padding:0 18px 14px}.rules div{display:grid;grid-template-columns:200px 1fr;border-top:1px solid var(--bd);padding:7px 0;font-size:12.5px}
+.warn{color:var(--problem)}
+@media(max-width:900px){nav{display:none}.two,.checks{grid-template-columns:1fr}.dia{grid-template-columns:1fr;gap:12px}.hub{order:0}.r{text-align:left}.wire{width:40px}.L{flex-direction:row-reverse}main{padding:16px 12px 40px}.rules div{grid-template-columns:1fr}}
+</style></head><body>
+<div class="mock"><b>Mockup: network diagram (#1282)</b>
+<label>Scenario <select id="scn"></select></label>
+<label><input type="checkbox" id="cil"> Cilium</label><label><input type="checkbox" id="noauth"> Sign-in off (auth.mode: none)</label></div>
+<div class="app"><nav><strong>AgentHive</strong><button data-v="agent">Agents</button><button disabled>Templates</button><button disabled>Harness</button><button disabled>Images</button><button disabled>Credentials</button><button disabled>Settings</button><button data-v="fleet">Network</button></nav><main id="m"></main></div>
+<script>
+{
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),clone=o=>JSON.parse(JSON.stringify(o));
+const PEER=n=>`- namespaceSelector:\n    matchLabels:\n      kubernetes.io/metadata.name: ${n}\n`;
+const P={
+ 'internet-only':{n:'Internet only',rule:'0.0.0.0/0 and ::/0, except private ranges',d:'Public internet, but no private addresses'},
+ 'unrestricted':{n:'Unrestricted',rule:'0.0.0.0/0 and ::/0, no exceptions',d:'Any IP address'},
+ 'llm-gateway':{n:'LLM gateway',rule:'namespace litellm, TCP 4000',d:'One app in the cluster'},
+ 'company-git':{n:'Company Git',rule:'10.20.0.0/16, TCP 443',d:'One private address range'},
+ 'github':{n:'GitHub',rule:'github.com, *.github.com, TCP 443',d:'Two host names. Needs Cilium',cil:1}};
+const CAPS={sandbox:'Kubernetes sandbox',build:'Docker build',registry:'Container registry',access:'AgentHive access'};
+let S;
+const base=()=>({v:'fleet',cil:false,noauth:false,part:'agent',sel:null,edit:false,rules:false,
+ saved:{ing:'open',peers:'[]\n',eg:'open',at:{'internet-only':'default','unrestricted':'optional','llm-gateway':'optional','company-git':'optional','github':'optional'}},
+ agent:{pre:['internet-only'],caps:['sandbox','build','registry']}});
+const mk=f=>{const s=base();f(s);s.draft=s.draft||clone(s.saved);s.apre=s.apre||[...s.agent.pre];return s};
+const R=s=>{s.saved.ing='restricted';s.saved.peers=PEER('ingress-nginx');s.saved.eg='restricted'};
+const SC=[
+ ['net-open','Network page: everything open (default)',s=>{}],
+ ['net-preview','Network page: previewing Restricted',s=>{s.draft=clone(s.saved);s.draft.ing='restricted';s.draft.peers=PEER('ingress-nginx');s.draft.eg='restricted'}],
+ ['net-problem','Network page: ingress misconfigured',s=>{s.draft=clone(s.saved);s.draft.ing='restricted';s.sel='in:web'}],
+ ['net-restricted','Network page: Restricted, saved',R],
+ ['agent-open','Agent tab: open',s=>{s.v='agent'}],
+ ['agent-internet','Agent tab: internet only',s=>{R(s);s.v='agent';s.sel='out:lan'}],
+ ['agent-locked','Agent tab: no presets, locked down',s=>{R(s);s.v='agent';s.saved.at['internet-only']='optional';s.agent={pre:[],caps:['sandbox']};s.sel='out:net'}],
+ ['agent-partly','Agent tab: a few exact places',s=>{R(s);s.v='agent';s.cil=true;s.saved.at['internet-only']='optional';s.saved.at['llm-gateway']='required';s.agent={pre:['github','company-git'],caps:['sandbox','access']};s.sel='out:net'}],
+ ['agent-edit','Agent tab: editing presets',s=>{R(s);s.v='agent';s.edit=true;s.apre=['internet-only','company-git']}]];
+const I={globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',home:'<path d="M4 11l8-7 8 7v9H4z M10 20v-6h4v6"/>',cloud:'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.500 4.300 4.300 0 0 0 7 18z"/>',box:'<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z M4 7.500l8 4.500 8-4.500 M12 12v9"/>',cog:'<circle cx="12" cy="12" r="3.500"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.500 2.500M15.500 15.500L18 18M18 6l-2.500 2.500M8.500 15.500L6 18"/>',hex:'<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/>',link:'<path d="M9 15l6-6M10 6l2-2a4.500 4.500 0 0 1 6.500 6.500l-2 2M14 18l-2 2A4.500 4.500 0 0 1 5.500 13.500l2-2"/>',dns:'<path d="M4 5h16v5H4z M4 14h16v5H4z M8 7.500h.01M8 16.500h.01"/>',bot:'<path d="M5 9h14v10H5z M12 9V5M9 14h.01M15 14h.01"/>'};
+const ic=(k,z=18)=>`<svg width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+const BAD={yes:'✓',part:'~',no:'×',problem:'!',opt:'+'},WORD={yes:'Allowed',part:'Partly',no:'Blocked',problem:'Problem',opt:'Owner can add'};
+const peersOf=t=>[...t.matchAll(/metadata\.name:\s*([\w.-]+)/g)].map(m=>m[1]);
+
+function ingress(f,part){
+ if(part==='build')return[{id:'self',i:'bot',n:'This agent',st:'yes',t:'Allowed',w:'Only this agent can use its own build service.',r:'TCP 1234 from the agent'},{id:'others',i:'bot',n:'Everything else',st:'no',t:'Blocked',w:'Nobody else can reach the build service.',r:'default-deny-ingress'}];
+ const ps=peersOf(f.peers),m=S.noauth?'open':f.ing;
+ if(m==='open')return[
+  {id:'ah',i:'hex',n:'AgentHive',st:'yes',t:'Allowed',w:'AgentHive always reaches the agent. The terminal and browser tabs need this.',r:'agent ports, from anywhere'},
+  {id:'web',i:'link',n:'Public hostnames',st:'yes',t:'Allowed',w:'Your ingress or gateway can reach the agent, so its public address works.',r:'agent ports, from anywhere'},
+  {id:'agents',i:'bot',n:'Other agents',st:'yes',t:'Allowed',w:'Other users’ agents can open this agent’s web ports. The agent’s password is the only barrier.',r:'agent ports, from anywhere',f:'To keep agents apart, an admin sets Ingress to Restricted.'},
+  {id:'pods',i:'box',n:'Other apps in the cluster',st:'yes',t:'Allowed',w:'Any pod in the cluster can open the agent’s web ports.',r:'agent ports, from anywhere',f:'To limit this, an admin sets Ingress to Restricted.'}];
+ const c=m==='restricted-cilium',names=[...(c?['Cilium’s Gateway']:[]),...ps.map(p=>'namespace '+p)];
+ return[
+  {id:'ah',i:'hex',n:'AgentHive',st:'yes',t:'Allowed',w:'AgentHive always reaches the agent. The terminal and browser tabs need this.',r:'agent ports, from AgentHive’s namespace'},
+  names.length?{id:'web',i:'link',n:'Public hostnames',st:'part',t:'Only through '+names.join(', '),w:'Public addresses work only if your ingress or gateway runs in one of these places. AgentHive can’t check that for you.',r:'agent ports, from '+names.join(', ')}
+   :{id:'web',i:'link',n:'Public hostnames',st:'problem',t:'Will stop answering',w:'No ingress peer is set, so your ingress or gateway can’t reach any agent. Public addresses stop working.',r:'no matching rule',f:'Add the namespace your ingress controller or gateway runs in to Ingress peers.'},
+  {id:'agents',i:'bot',n:'Other agents',st:'no',t:'Blocked',w:'Other agents can’t open this agent’s ports.',r:'default-deny-ingress'},
+  {id:'pods',i:'box',n:'Other apps in the cluster',st:'no',t:'Blocked',w:'Pods outside the allowed places can’t open the agent’s ports.',r:'default-deny-ingress'}];
+}
+// What one preset opens: [state, text]
+function opens(p,d){
+ if(P[p].cil&&!S.cil)return null;
+ if(p==='internet-only')return d==='net'?['yes','Allowed']:null;
+ if(p==='unrestricted')return ['net','lan','meta'].includes(d)?['yes','Allowed']:(d==='apps'&&!S.cil?['yes','Allowed']:null);
+ if(p==='llm-gateway')return d==='apps'?['part','Only namespace litellm, port 4000']:null;
+ if(p==='company-git')return d==='lan'?['part','Only 10.20.0.0/16, port 443']:null;
+ if(p==='github')return d==='net'?['part','Only github.com, *.github.com']:null;
+}
+const D=[['net','globe','Internet','websites, GitHub, package registries, LLM providers'],['lan','home','Private network','servers on your LAN, VPN or cloud network'],['meta','cloud','Cloud metadata service','the address where cloud machines keep their own credentials'],['apps','box','Other apps in the cluster','databases, LLM gateways and other agents']];
+function egress(f,pre,caps,part,fleet){
+ const open=f.eg==='open',out=D.map(([id,i,n,ex])=>{
+  if(open)return{id,i,n,st:'yes',t:'Allowed',w:`AgentHive adds no limits here: ${ex}.`,r:'no egress policy',f:'To limit this, an admin sets Agent egress to Restricted.'};
+  const hit=pre.map(p=>[p,opens(p,id)]).filter(x=>x[1]),best=hit.find(x=>x[1][0]==='yes')||hit[0];
+  if(best){const full=best[1][0]==='yes',use=full?[best]:hit;return{id,i,n,st:best[1][0],t:full?'Allowed':use.map(x=>x[1][1]).join('; '),w:(full?`Allowed by the preset “${P[best[0]].n}”. `:`Only the places listed in ${use.map(x=>`“${P[x[0]].n}”`).join(' and ')} are open. Everything else here is blocked. `)+`This covers ${ex}.`,r:use.map(x=>P[x[0]].rule).join('; ')}}
+  const can=Object.keys(P).filter(p=>!pre.includes(p)&&f.at[p]!=='required'&&opens(p,id));
+  if(fleet&&can.length)return{id,i,n,st:'opt',t:'Owner can add “'+can.map(p=>P[p].n).join('” or “')+'”',w:`New agents start without this. An owner can open it with a preset. This covers ${ex}.`,r:can.map(p=>P[p].rule).join('; '),f:'To stop owners from opening it, delete the preset.'};
+  return{id,i,n,st:'no',t:'Blocked',w:`No preset on this agent opens this. It covers ${ex}.`,r:'default-deny-egress',f:part==='build'?'Choose a build egress preset that allows it.':can.length?`To open it, add the preset “${can.map(p=>P[p].n).join('” or “')}”.`:'No preset offers this. Ask your admin.'};
+ });
+ const own=[];
+ if(fleet)own.push({id:'own',i:'cog',n:'What its capabilities need',st:'yes',t:'Always allowed',w:'An agent always reaches its own build service, registry, sandbox and other parts its capabilities need. Presets can’t remove this.',r:'allow-egress-cap-*'});
+ else if(part==='agent'){
+  const h=[['build','build service'],['registry','registry'],['sandbox','sandbox']].filter(x=>caps.includes(x[0])).map(x=>x[1]);
+  if(h.length)own.push({id:'own',i:'cog',n:'Its own '+h.join(', '),st:'yes',t:open?'Allowed':'Always allowed',w:'These belong to this agent. Presets can’t remove them.',r:open?'no egress policy':'allow-egress-cap-*'});
+  if(caps.includes('sandbox'))own.push({id:'k8s',i:'cog',n:'Kubernetes API',st:'yes',t:open?'Allowed':'Allowed for the sandbox capability',w:'The agent needs it to deploy into its sandbox. What it may do there is limited by its Kubernetes permissions.',r:'TCP 6443'});
+  if(caps.includes('access'))own.push({id:'ah',i:'hex',n:'AgentHive API',st:'yes',t:open?'Allowed':'Allowed for the AgentHive access capability',w:'The agent can create and manage its child agents.',r:'AgentHive’s namespace'});
+ }else own.push({id:'own',i:'cog',n:part==='build'?'The agent’s registry':'Other pods in the sandbox',st:'yes',t:open?'Allowed':'Always allowed',w:part==='build'?'So finished images can be pushed.':'Apps the agent deploys can talk to each other.',r:part==='build'?'TCP 5000':'same namespace'});
+ own.push({id:'dns',i:'dns',n:'DNS (name lookups)',st:'yes',t:open?'Allowed':'Always allowed',w:'Without it no address could be looked up. It opens no other connection.',r:'cluster DNS, UDP/TCP 53'});
+ return out.concat(own);
+}
+const eff=(f,pre)=>[...new Set([...Object.keys(P).filter(p=>f.at[p]==='required'),...pre])];
+const fleetPre=f=>Object.keys(P).filter(p=>f.at[p]!=='optional');
+function say(o,i,fleet){
+ const g=Object.fromEntries(o.map(x=>[x.id,x])),who=fleet?'New agents':S.part==='agent'?'This agent':S.part==='build'?'Image builds':'Sandbox apps';
+ const nm={net:'the internet',lan:'your private network',apps:'other apps in the cluster'},j=a=>a.length<3?a.join(' or '):a.slice(0,-1).join(', ')+' or '+a.at(-1),J=a=>j(a).replace(' or ',' and ');
+ const k=Object.keys(nm),y=k.filter(x=>g[x].st==='yes').map(x=>nm[x]),p=k.filter(x=>g[x].st==='part').map(x=>nm[x]),n=k.filter(x=>['no','opt'].includes(g[x].st)).map(x=>nm[x]);
+ let s=y.length===3?`${who} can connect anywhere your cluster network allows.`:[y.length?`${who} can reach ${J(y)}`:'',p.length?`${y.length?'and':who+' can reach only'} a few places on ${J(p)}`:'',n.length?`${y.length||p.length?'but not':who+' can’t reach'} ${j(n)}`:''].filter(Boolean).join(', ').replace(', and',' and')+'.';
+ const w=i.find(x=>x.id==='web');if(w&&w.st==='problem')s+=' <span class="warn">Public hostnames will stop answering.</span>';
+ return s;
+}
+const row=(x,side,old)=>{const k=side+':'+x.id,o=old&&old.find(y=>y.id===x.id),ch=o&&o.st!==x.st?`<i class="was">was ${WORD[o.st].toLowerCase()}</i>`:'';
+ const node=`<span class="node">${ic(x.i)}<span><b>${esc(x.n)}</b><small>${esc(x.t)}</small></span>${ch}</span>`,wire=`<span class="wire"><i class="bad" style="font-style:normal">${BAD[x.st]}</i><i class="tip"></i></span>`;
+ return`<button class="row ${x.st} ${side==='in'?'L':''}" data-k="${k}" aria-expanded="${S.sel===k}">${side==='in'?node+wire:wire+node}</button>`};
+function diagram(i,o,oi,oo,hub,chip,fleet){
+ const all=[...i.map(x=>['in:'+x.id,x]),...o.map(x=>['out:'+x.id,x])],s=(all.find(x=>x[0]===S.sel)||[])[1];
+ return`<section class="card" aria-label="Network diagram"><div class="dhead"><p class="say" aria-live="polite">${say(o,i,fleet)}</p>${chip}</div>
+ <div class="dia"><div class="col"><div class="coltitle">Who can connect in</div>${i.map(x=>row(x,'in',oi)).join('')}</div><div class="hub">${hub}</div><div class="col"><div class="coltitle r">Where it can connect</div>${o.map(x=>row(x,'out',oo)).join('')}</div></div>
+ <div class="why">${s?`<h3>${esc(s.n)}: ${esc(s.t)}</h3><p>${esc(s.w)}</p>${s.f?`<p>${esc(s.f)}</p>`:''}<p class="muted">Rule: <code>${esc(s.r)}</code></p>`:'<p class="muted">Select any line to see why it’s allowed or blocked, and how to change it.</p>'}</div>
+ <div class="foot">Shows what AgentHive’s rules allow, not a connection test. ${S.cil?'Cilium detected.':'Rules work only if your cluster’s network plugin enforces NetworkPolicies.'}</div></section>`;
+}
+function fleet(){
+ const f=S.draft,d=JSON.stringify(f)!==JSON.stringify(S.saved),i=ingress(f,'agent'),o=egress(f,fleetPre(f),[],'agent',true);
+ const seg=(k,opts)=>`<div class="seg" role="group">${opts.map(([v,l,dis])=>`<button data-set="${k}" data-val="${v}" aria-pressed="${f[k]===v}" ${dis?'disabled title="Needs Cilium"':''}>${l}</button>`).join('')}</div>`;
+ return`<h1>Network</h1><p class="sub">Who can connect to agents, and where agents can connect.</p>
+ ${diagram(i,o,d?ingress(S.saved,'agent'):null,d?egress(S.saved,fleetPre(S.saved),[],'agent',true):null,`<div class="hex">${ic('bot',24)}</div><strong>A new agent</strong><span class="muted">with your Required and Default presets</span>`,`<span class="chip ${d?'draft':''}">${d?'Preview, not saved':'Saved settings'}</span>`,true)}
+ <div class="bar"><span class="muted">${d?'The diagram shows your unsaved changes. Agents aren’t affected until you save.':'Change a setting below to preview it here first.'}</span><button class="btn" id="discard" ${d?'':'disabled'}>Discard</button><button class="btn pri" id="save" ${d?'':'disabled'}>Review and save</button></div>
+ <div class="two"><div class="card pad"><h2>Ingress</h2><p class="muted">Who may connect to agents.</p>${seg('ing',[['open','Open'],['restricted','Restricted'],['restricted-cilium','Restricted with Cilium',!S.cil]])}
+ ${S.noauth?'<p class="warn">Sign-in is off, so AgentHive ignores Restricted and ingress stays open.</p>':''}
+ <p class="muted" style="margin-bottom:0">Ingress peers (YAML) <button class="btn" id="ex" style="padding:1px 8px;margin-left:8px">Insert example</button></p><textarea id="peers" aria-label="Ingress peers" spellcheck="false">${esc(f.peers)}</textarea></div>
+ <div class="card pad"><h2>Agent egress</h2><p class="muted">Where agents may connect.</p>${seg('eg',[['open','Open'],['restricted','Restricted']])}<p class="muted">${f.eg==='open'?'No limits from AgentHive. Presets are kept but not applied.':'Agents reach only what their capabilities need and what their presets allow.'}</p></div></div>
+ <div class="card" style="margin-top:16px"><div class="pad" style="padding-bottom:6px"><h2>Egress presets</h2></div><table><tr><th>Preset</th><th>Opens</th><th>Attach</th></tr>${Object.entries(P).map(([k,p])=>`<tr><td><b>${p.n}</b></td><td class="muted">${p.d}${p.cil&&!S.cil?' <span class="warn">(not detected)</span>':''}</td><td><select data-at="${k}" aria-label="Attach mode for ${p.n}" ${p.cil&&!S.cil?'disabled':''}>${['required','default','optional'].map(a=>`<option ${f.at[k]===a?'selected':''}>${a}</option>`)}</select></td></tr>`).join('')}</table></div>`;
+}
+function agent(){
+ const f=S.saved,a=S.agent,b=S.part==='build',cur=b?['internet-only']:eff(f,S.edit?S.apre:a.pre),old=b?cur:eff(f,a.pre),d=S.edit&&JSON.stringify([...S.apre].sort())!==JSON.stringify([...a.pre].sort());
+ let i=ingress(f,S.part);if(S.part==='sandbox'){const ps=peersOf(f.peers);i=[{id:'self',i:'bot',n:'This agent',st:'yes',t:'Allowed',w:'The agent can open the apps it deploys.',r:'from the agent’s namespace'},{id:'web',i:'link',n:'Public hostnames',st:ps.length?'part':'no',t:ps.length?'Only through '+ps.map(p=>'namespace '+p).join(', '):'Blocked',w:ps.length?'An app can get a public address if your ingress runs here.':'No ingress peer is set.',r:'ingress peers'}]}
+ const o=egress(f,cur,a.caps,S.part),oo=d?egress(f,old,a.caps,S.part):null;
+ const parts=[['agent','Agent'],...(a.caps.includes('sandbox')?[['sandbox','Sandbox']]:[]),...(a.caps.includes('build')?[['build','Build']]:[])];
+ const ed=f.eg==='restricted';
+ return`<h1>docs-writer</h1><div class="tabs"><span>TTY</span><span>Bash</span><span>Files</span><span>Tasks</span><span>Status</span><span>Metrics</span><span class="on">Network</span></div>
+ ${diagram(i,o,null,oo,`<div class="hex">${ic('bot',24)}</div><strong>docs-writer</strong>${parts.length>1?`<span class="muted">Show the rules for</span><div class="parts">${parts.map(([k,l])=>`<button data-part="${k}" aria-pressed="${S.part===k}">${l}</button>`).join('')}</div>`:''}`,`<span class="chip ${d?'draft':''}">${d?'Preview, not saved':'Rules applied'}</span>${ed&&!S.edit?'<button class="btn" id="edit">Edit presets</button>':''}`)}
+ ${S.edit?`<div class="card pad" style="margin-top:16px"><h2>Egress presets</h2><p class="muted">Tick a preset to see what it opens. Applies to the agent and its sandbox, with no restart.</p><div class="checks">${Object.entries(P).map(([k,p])=>{const rq=f.at[k]==='required',x=p.cil&&!S.cil;return`<label><input type="checkbox" data-pre="${k}" ${rq||S.apre.includes(k)?'checked':''} ${rq||x?'disabled':''}><span>${p.n}${rq?' (required by your admin)':''}<small>${p.d}${x?', not detected':''}</small></span></label>`}).join('')}</div><div class="bar"><button class="btn" id="acancel">Cancel</button><button class="btn pri" id="asave" ${d?'':'disabled'}>Save</button></div></div>`:''}
+ <details class="card" ${S.rules?'open':''} id="rules"><summary>Show rules</summary><div class="rules">${o.concat(i).map(x=>`<div><span>${esc(x.n)}</span><code>${esc(x.r)}</code></div>`).join('')}</div></details>`;
+}
+function draw(){
+ const a=document.activeElement,id=a&&a!==document.body?(['k','val','part','pre','at'].map(x=>a.dataset&&a.dataset[x]&&`[data-${x}="${a.dataset[x]}"]`).find(Boolean)||(a.id&&'#'+a.id)):0,pos=a&&a.id==='peers'?a.selectionStart:0;
+ $('#m').innerHTML=S.v==='fleet'?fleet():agent();$('#cil').checked=S.cil;$('#noauth').checked=S.noauth;
+ document.querySelectorAll('nav [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===S.v));
+ if(id){const e=$(id);if(e){e.focus({preventScroll:true});if(e.id==='peers')e.setSelectionRange(pos,pos)}}
+}
+function load(k){const s=SC.find(x=>x[0]===k)||SC[0];S=mk(s[2]);$('#scn').value=s[0];history.replaceState(null,'','?s='+s[0]);draw();scrollTo(0,0)}
+$('#scn').innerHTML=SC.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('');
+$('#scn').onchange=e=>load(e.target.value);
+$('#cil').onchange=e=>{S.cil=e.target.checked;if(!S.cil)for(const f of[S.saved,S.draft])if(f.ing==='restricted-cilium')f.ing='restricted';draw()};
+$('#noauth').onchange=e=>{S.noauth=e.target.checked;draw()};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.v){S.v=d.v;S.sel=null}else if(d.k)S.sel=S.sel===d.k?null:d.k;else if(d.set)S.draft[d.set]=d.val;else if(d.part){S.part=d.part;S.sel=null}
+ else if(b.id==='ex')S.draft.peers=PEER('ingress-nginx');else if(b.id==='discard')S.draft=clone(S.saved);else if(b.id==='save')S.saved=clone(S.draft);
+ else if(b.id==='edit'){S.edit=true;S.part='agent';S.apre=[...S.agent.pre]}else if(b.id==='acancel')S.edit=false;else if(b.id==='asave'){S.agent.pre=[...S.apre];S.edit=false}else return;draw()});
+document.addEventListener('change',e=>{const d=e.target.dataset;if(d.at){S.draft.at[d.at]=e.target.value;draw()}else if(d.pre){S.apre=e.target.checked?[...S.apre,d.pre]:S.apre.filter(x=>x!==d.pre);draw()}});
+document.addEventListener('input',e=>{if(e.target.id==='peers'){S.draft.peers=e.target.value;draw()}});
+document.addEventListener('toggle',e=>{if(e.target.id==='rules')S.rules=e.target.open},true);
+load(new URLSearchParams(location.search).get('s'));
+}
+</script></body></html>

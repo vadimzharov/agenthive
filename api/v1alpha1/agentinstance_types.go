@@ -158,6 +158,10 @@ type AgentInstanceSpec struct {
 	// ReadOnlyRootFilesystem makes supported agent and init containers read-only.
 	// +optional
 	ReadOnlyRootFilesystem bool `json:"readOnlyRootFilesystem"`
+	// Labels are custom labels for agent pods (issue #1099).
+	// +optional
+	// +kubebuilder:validation:MaxProperties=20
+	Labels map[string]string `json:"labels,omitempty"`
 	// NodeSelector controls pod scheduling (issue #793).
 	// +optional
 	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
@@ -172,6 +176,13 @@ type AgentInstanceSpec struct {
 	ToolsImageRepository string `json:"toolsImageRepository,omitempty"`
 	// +optional
 	ToolsImageTag string `json:"toolsImageTag,omitempty"`
+	// FollowedToolboxImageID links this agent to a stable toolbox catalog entry.
+	// Empty keeps the rendered tools image pinned.
+	// +optional
+	FollowedToolboxImageID string `json:"followedToolboxImageId,omitempty"`
+	// FollowedToolboxImageName is the display name for the stable catalog reference.
+	// +optional
+	FollowedToolboxImageName string `json:"followedToolboxImageName,omitempty"`
 	// ToolsDeliveryMode is how the toolbox reaches the pod. Empty means
 	// "copy".
 	// +optional

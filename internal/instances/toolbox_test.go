@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/role"
@@ -104,7 +106,7 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 		t.Fatal(err)
 	}
 	capabilities := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"Developer"}`)}
-	got, repo, tag, err := settings.resolveToolboxCatalogName(ctx, capabilities, "", "")
+	got, repo, tag, _, err := settings.resolveToolboxCatalogName(ctx, capabilities, "", "")
 	if err != nil || repo != "repo/dev" || tag != "v1" {
 		t.Fatalf("resolved %s:%s err=%v", repo, tag, err)
 	}
@@ -117,10 +119,10 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	if !CapabilityMapEnables(got, "toolbox") {
 		t.Fatal("image-only toolbox selection disabled the toolbox")
 	}
-	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Missing"}`)}, "", ""); err == nil || !strings.Contains(err.Error(), "Developer") {
+	if _, _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Missing"}`)}, "", ""); err == nil || !strings.Contains(err.Error(), "Developer") {
 		t.Fatalf("unknown name error = %v", err)
 	}
-	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Developer"}`)}, "repo/other", "v1"); err == nil {
+	if _, _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Developer"}`)}, "repo/other", "v1"); err == nil {
 		t.Fatal("conflicting toolbox image was accepted")
 	}
 	legacy := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"ignored"}`)}
@@ -129,9 +131,61 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 		t.Fatalf("legacy image was not stripped: %s", legacy["toolbox"])
 	}
 	var absent map[string]json.RawMessage
-	resolved, _, _, err := settings.resolveToolboxCatalogName(ctx, absent, "", "")
+	resolved, _, _, _, err := settings.resolveToolboxCatalogName(ctx, absent, "", "")
 	if err != nil || resolved != nil {
 		t.Fatalf("nil capability map became non-nil: %#v err=%v", resolved, err)
+	}
+}
+
+func TestUpdateFollowedToolboxImageID(t *testing.T) {
+	current := &StoredSpec{ToolsImageRepository: "tools", ToolsImageTag: "v1", FollowedToolboxImageID: "catalog-id"}
+	cases := []struct {
+		name       string
+		req        UpdateRequest
+		selectedID string
+		want       string
+	}{
+		{name: "omitted image preserves follow", want: "catalog-id"},
+		{name: "same image preserves follow", req: UpdateRequest{ToolsImageRepository: "tools", ToolsImageTag: "v1"}, want: "catalog-id"},
+		{name: "changed explicit image pins", req: UpdateRequest{ToolsImageRepository: "tools", ToolsImageTag: "v2"}},
+		{name: "explicit pin pins current", req: UpdateRequest{PinToolsImage: true}},
+		{name: "explicit pin wins over catalog image choice", req: UpdateRequest{PinToolsImage: true}, selectedID: "next-id"},
+		{name: "catalog selection follows", selectedID: "next-id", want: "next-id"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := updateFollowedToolboxImageID(current, tc.req, tc.selectedID); got != tc.want {
+				t.Fatalf("followed ID = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSelectingToolboxImagePreservesDeliverySetting(t *testing.T) {
+	ctx := context.Background()
+	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "target", Name: "Target", Repository: "tools", Tag: "v2", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	caps := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Target"}`)}
+	resolved, repo, tag, id, err := settings.resolveToolboxCatalogName(ctx, caps, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := StoredSpec{AgentType: AgentOpenCode, Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"image-volume"}`)}}
+	req := UpdateRequest{Capabilities: resolved, ToolsImageRepository: repo, ToolsImageTag: tag}
+	if id != "target" {
+		t.Fatalf("selected ID = %q", id)
+	}
+	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &spec); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(spec.Capabilities["toolbox"], &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["delivery"] != "image-volume" {
+		t.Fatalf("toolbox settings = %v", got)
 	}
 }
 
@@ -145,11 +199,69 @@ func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
 	if !strings.Contains(string(req.Capabilities["toolbox"]), `"image":"Developer"`) {
 		t.Fatalf("check mutated template capability name: %s", req.Capabilities["toolbox"])
 	}
-	if _, err := p.Create(ctx, req, false); err != nil {
+	created, err := p.Create(ctx, req, false)
+	if err != nil {
 		t.Fatalf("create: %v", err)
+	}
+	if created.Spec.FollowedToolboxImageID == "" {
+		t.Fatal("created instance did not retain the followed catalog ID")
 	}
 	if !strings.Contains(string(req.Capabilities["toolbox"]), `"image":"Developer"`) {
 		t.Fatalf("create mutated template capability name: %s", req.Capabilities["toolbox"])
+	}
+}
+
+func TestCreatePreservesPreResolvedFollowedToolboxImage(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Renamed", Repository: "repo/tools", Tag: "v2", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := p.Create(ctx, CreateRequest{
+		Name: "restored-follow", AgentType: "opencode",
+		Capabilities:         map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)},
+		ToolsImageRepository: "repo/tools", ToolsImageTag: "v2",
+		FollowedToolboxImageID: "stable-id", FollowedToolboxImageName: "Renamed",
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Spec.FollowedToolboxImageID != "stable-id" || created.Spec.FollowedToolboxImageName != "Renamed" {
+		t.Fatalf("followed toolbox = %q / %q", created.Spec.FollowedToolboxImageID, created.Spec.FollowedToolboxImageName)
+	}
+}
+
+func TestMetadataOnlyEditDoesNotApplyWaitingToolboxImage(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v1", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := p.Create(ctx, CreateRequest{Name: "metadata-only", AgentType: "opencode", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := p.store.GetByID(ctx, created.Spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored.Provisioning = false
+	stored.ReconcileError = "test instance ready"
+	if err := p.store.SaveSpec(ctx, *stored, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.UpdateStatus(ctx, created.Spec.ID, func(status *v1alpha1.AgentInstanceStatus) { status.Provisioning = false }); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := p.Update(ctx, created.Spec.ID, UpdateRequest{Tags: []string{"team:docs"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Spec.ToolsImageTag != "v1" || updated.Spec.RequestID != "" {
+		t.Fatalf("metadata-only edit applied waiting image or rendered: tag=%q request=%q", updated.Spec.ToolsImageTag, updated.Spec.RequestID)
 	}
 }
 

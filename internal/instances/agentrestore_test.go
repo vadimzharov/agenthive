@@ -16,11 +16,14 @@ import (
 	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
+	"github.com/vadimzharov/agenthive/internal/role"
 )
 
 // testEntry is one entry of a crafted agent backup.
@@ -606,6 +609,51 @@ func TestFillVolumesRefusesUnsafeEntryBeforeUnpacking(t *testing.T) {
 		if bytes.Contains(run.input, []byte("passwd")) {
 			t.Error("the refused entry reached the helper pod")
 		}
+	}
+}
+
+func TestRestoreFollowerKeepsBackupImageWhenCatalogImageLacksRequiredTool(t *testing.T) {
+	ctx, cancel := context.WithTimeout(role.With(context.Background(), "admin"), 25*time.Millisecond)
+	defer cancel()
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"}}}); err != nil {
+		t.Fatal(err)
+	}
+	record := testAgentRecord("abc123def456")
+	spec := record["spec"].(map[string]any)
+	spec["toolsImageRepository"], spec["toolsImageTag"] = "repo/tools", "v1"
+	spec["followedToolboxImageId"], spec["followedToolboxImageName"] = "stable-id", "Developer"
+	spec["capabilities"] = map[string]any{"toolbox": map[string]any{}, "buildkit": map[string]any{}}
+	reader, backup := openTestBackup(t, writeAgentBackup(t, testAgentManifest("abc123def456"), record))
+	plan, err := p.PlanAgentRestore(ctx, backup, AgentRestoreOptions{Name: "restore-toolbox"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created *StoredSpec
+	dyn := p.store.dyn.(*dynamicfake.FakeDynamicClient)
+	dyn.PrependReactor("create", "agentinstances", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		obj := action.(k8stesting.CreateAction).GetObject().(*unstructured.Unstructured)
+		cr, err := fromUnstructured(obj)
+		if err != nil {
+			return true, nil, err
+		}
+		stored := crToSpec(cr)
+		created = &stored
+		return false, nil, nil
+	})
+	_, err = p.RestoreNewAgent(ctx, backup, plan, plan.Checksum, CreateRequest{
+		Name: plan.Name, AgentType: string(backup.Spec.AgentType), Capabilities: backup.Spec.Capabilities,
+		ToolsImageRepository: backup.Spec.ToolsImageRepository, ToolsImageTag: backup.Spec.ToolsImageTag,
+	}, reader, nil)
+	if err == nil || created == nil {
+		t.Fatalf("RestoreNewAgent error = %v; captured create = %v", err, created)
+	}
+	if created.FollowedToolboxImageID != "stable-id" || created.FollowedToolboxImageName != "Developer" || created.ToolsImageRepository != "repo/tools" || created.ToolsImageTag != "v1" {
+		t.Fatalf("restored toolbox = follow %q/%q image %s:%s", created.FollowedToolboxImageID, created.FollowedToolboxImageName, created.ToolsImageRepository, created.ToolsImageTag)
+	}
+	reason := followedToolboxImageUpdateReason(*created, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", Tools: []string{"git"}}}, p.loadExtensionEntries(context.Background()))
+	if !strings.Contains(reason, "missing buildctl required by buildkit") {
+		t.Fatalf("restored follower update reason = %q", reason)
 	}
 }
 

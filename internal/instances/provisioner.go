@@ -431,6 +431,10 @@ var ErrDeleting = fmt.Errorf("instance is being deleted")
 // create that failed can be edited, to fix it.
 var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait for it to finish (if creating it fails, you can edit it to fix it)")
 
+// ErrFollowedToolboxImageRequirements means an updated followed toolbox image
+// no longer provides tools required by the instance's enabled capabilities.
+var ErrFollowedToolboxImageRequirements = errors.New("followed toolbox image cannot be applied")
+
 // Create validates a brand new instance, reserves its name and record,
 // and waits for the controller to provision it (issue #140):
 //
@@ -450,9 +454,39 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
 	var err error
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	var selectedToolboxImageID string
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, selectedToolboxImageID, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return nil, err
+	}
+	if selectedToolboxImageID != "" {
+		req.FollowedToolboxImageID = selectedToolboxImageID
+	}
+	if _, toolboxEnabled := req.Capabilities["toolbox"]; toolboxEnabled && req.FollowedToolboxImageID == "" && req.ToolsImageRepository == "" && req.ToolsImageTag == "" {
+		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		if catalogErr != nil {
+			return nil, fmt.Errorf("reading toolbox catalog: %w", catalogErr)
+		}
+		for _, image := range images {
+			if image.IsDefault {
+				req.FollowedToolboxImageID = image.ID
+				req.FollowedToolboxImageName = image.Name
+				req.ToolsImageRepository, req.ToolsImageTag = image.Repository, image.Tag
+				break
+			}
+		}
+	}
+	if req.FollowedToolboxImageID != "" && req.FollowedToolboxImageName == "" {
+		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		if catalogErr != nil {
+			return nil, fmt.Errorf("reading toolbox catalog: %w", catalogErr)
+		}
+		for _, image := range images {
+			if image.ID == req.FollowedToolboxImageID {
+				req.FollowedToolboxImageName = image.Name
+				break
+			}
+		}
 	}
 	owner := EffectiveOwner(ActorFrom(ctx))
 	quotaRelease := func() {}
@@ -468,6 +502,15 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 	}
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
+		return nil, err
+	}
+	if req.backupFill != "" {
+		// A restore preserves the labels from its validated backup even when
+		// the setting is off. They remain stored and are omitted from renders.
+		if err := validateCustomPodLabels(req.Labels); err != nil {
+			return nil, err
+		}
+	} else if err := p.validateCreateCustomPodLabels(ctx, req.Labels); err != nil {
 		return nil, err
 	}
 	tags, err := ValidateTags(req.Tags)
@@ -729,6 +772,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		WorkloadName:           agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:       firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
 		ReadOnlyRootFilesystem: req.ReadOnlyRootFilesystem,
+		Labels:                 cloneStringMap(req.Labels),
 		NodeSelector:           cloneStringMap(req.NodeSelector),
 		Tolerations:            append([]Toleration(nil), req.Tolerations...),
 		// Only an explicitly requested image is stored (an override);
@@ -738,6 +782,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		ImageTag:                    req.ImageTag,
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
+		FollowedToolboxImageID:      req.FollowedToolboxImageID,
+		FollowedToolboxImageName:    req.FollowedToolboxImageName,
 		ToolsDeliveryMode:           toolsDeliveryMode,
 		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, nil),
 		StorageConfigSize:           storageSizes.StorageConfigSize,
@@ -1370,7 +1416,7 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 		}
 	}
 	var err error
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, _, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1445,6 +1491,9 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 
 	// Node scheduling validation (issue #793).
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := p.validateCreateCustomPodLabels(ctx, req.Labels); err != nil {
 		return checkCreateWarnings{}, err
 	}
 
@@ -1983,7 +2032,8 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	var selectedToolboxImageID string
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, selectedToolboxImageID, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return nil, err
 	}
@@ -2027,6 +2077,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	// Node scheduling validation (issue #793).
 	if err := p.validateUpdateNodeScheduling(ctx, req); err != nil {
+		return nil, err
+	}
+	if err := p.validateUpdateCustomPodLabels(ctx, req.Labels); err != nil {
 		return nil, err
 	}
 	allowedNodeScheduling, err := p.agentSettings.GetAllowNodeScheduling(ctx)
@@ -2133,6 +2186,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if req.ReadOnlyRootFilesystem != nil {
 		spec.ReadOnlyRootFilesystem = *req.ReadOnlyRootFilesystem
 	}
+	if req.Labels != nil {
+		spec.Labels = cloneStringMap(*req.Labels)
+	}
 	// Node scheduling (issue #793): clear stored values when setting is off,
 	// apply request values when setting is on.
 	if !allowedNodeScheduling {
@@ -2150,6 +2206,23 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
 	spec.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, spec.ToolsImageRepository, defaultToolsRepository)
 	spec.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, spec.ToolsImageTag, defaultToolsTag)
+	spec.FollowedToolboxImageID = updateFollowedToolboxImageID(existing, req, selectedToolboxImageID)
+	spec.FollowedToolboxImageName = ""
+	if spec.FollowedToolboxImageID != "" {
+		spec.FollowedToolboxImageName = existing.FollowedToolboxImageName
+		if selectedToolboxImageID != "" {
+			images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+			if catalogErr != nil {
+				return nil, fmt.Errorf("resolving followed toolbox image name: %w", catalogErr)
+			}
+			for _, image := range images {
+				if image.ID == selectedToolboxImageID {
+					spec.FollowedToolboxImageName = image.Name
+					break
+				}
+			}
+		}
+	}
 	// firstNonEmpty's third fallback backfills instances created before
 	// this field existed, same reasoning as ToolsImageRepository/Tag
 	// above -- their stored spec has "" (not "deliberately copy"), and
@@ -2357,6 +2430,28 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateSurfaceAuthAvailability(ctx, spec, &before); err != nil {
 		return nil, err
 	}
+	if selectedToolboxImageID == "" && spec.FollowedToolboxImageID != "" && !spec.ToolboxDisabled && CapabilityMapEnables(spec.Capabilities, "toolbox") {
+		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		if catalogErr != nil {
+			return nil, fmt.Errorf("resolving followed toolbox image: %w", catalogErr)
+		}
+		for _, image := range images {
+			if image.ID != spec.FollowedToolboxImageID || (image.Repository == spec.ToolsImageRepository && image.Tag == spec.ToolsImageTag) {
+				continue
+			}
+			previousRepo, previousTag := spec.ToolsImageRepository, spec.ToolsImageTag
+			spec.ToolsImageRepository, spec.ToolsImageTag = image.Repository, image.Tag
+			if requirementErr := p.validateToolRequirements(ctx, &spec, extensions); requirementErr != nil {
+				spec.ToolsImageRepository, spec.ToolsImageTag = previousRepo, previousTag
+			}
+			break
+		}
+	}
+	if selectedToolboxImageID != "" && !spec.ToolboxDisabled && CapabilityMapEnables(spec.Capabilities, "toolbox") {
+		if requirementErr := p.validateToolRequirements(ctx, &spec, extensions); requirementErr != nil {
+			return nil, requirementErr
+		}
+	}
 	if err := p.validateChangedCapabilityRequirements(ctx, &before, &spec, extensions); err != nil {
 		return nil, err
 	}
@@ -2452,6 +2547,19 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	return inst, err
 }
 
+func updateFollowedToolboxImageID(existing *StoredSpec, req UpdateRequest, selectedID string) string {
+	if req.PinToolsImage {
+		return ""
+	}
+	if selectedID != "" {
+		return selectedID
+	}
+	if (req.ToolsImageRepository != "" && req.ToolsImageRepository != existing.ToolsImageRepository) || (req.ToolsImageTag != "" && req.ToolsImageTag != existing.ToolsImageTag) {
+		return ""
+	}
+	return existing.FollowedToolboxImageID
+}
+
 // preserveLiveVolumeRequests prevents a chart re-render from asking Kubernetes
 // to shrink a claim that an operator previously expanded by hand.
 func (p *Provisioner) preserveLiveVolumeRequests(ctx context.Context, spec *StoredSpec) error {
@@ -2504,6 +2612,28 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if err := p.checkRestoredChange(ctx, *spec); err != nil {
 		return nil, err
 	}
+	followedToolboxChanged := false
+	if spec.FollowedToolboxImageID != "" && CapabilityMapEnables(spec.Capabilities, "toolbox") && !spec.ToolboxDisabled {
+		images, err := p.agentSettings.GetHarnessToolImages(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("resolving followed toolbox image: %w", err)
+		}
+		for _, image := range images {
+			if image.ID != spec.FollowedToolboxImageID {
+				continue
+			}
+			previousRepo, previousTag := spec.ToolsImageRepository, spec.ToolsImageTag
+			spec.ToolsImageRepository, spec.ToolsImageTag = image.Repository, image.Tag
+			if err := p.validateToolRequirements(ctx, spec, p.loadExtensionEntries(ctx)); err != nil {
+				spec.ToolsImageRepository, spec.ToolsImageTag = previousRepo, previousTag
+				return nil, fmt.Errorf("%w: %w", ErrFollowedToolboxImageRequirements, err)
+			}
+			if previousRepo != image.Repository || previousTag != image.Tag {
+				followedToolboxChanged = true
+			}
+			break
+		}
+	}
 
 	if restart {
 		if err := p.cancelActiveTask(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
@@ -2516,12 +2646,10 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if err != nil {
 		return nil, fmt.Errorf("resolving node scheduling setting: %w", err)
 	}
-	if !allowed && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {
+	nodeSchedulingChanged := !allowed && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0)
+	if nodeSchedulingChanged {
 		spec.NodeSelector = nil
 		spec.Tolerations = nil
-		if err := p.store.SaveSpec(ctx, *spec, ""); err != nil {
-			return nil, fmt.Errorf("clearing node scheduling values: %w", err)
-		}
 	}
 
 	// Trigger a fresh apply with a new request annotation. The controller
@@ -2530,8 +2658,17 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if err != nil {
 		return nil, err
 	}
-	if err := p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
-		return nil, fmt.Errorf("requesting update: %w", err)
+	requestWritten := false
+	if followedToolboxChanged || nodeSchedulingChanged {
+		if err := p.store.SaveSpec(ctx, *spec, reqID); err != nil {
+			return nil, fmt.Errorf("saving update settings: %w", err)
+		}
+		requestWritten = true
+	}
+	if !requestWritten {
+		if err := p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
+			return nil, fmt.Errorf("requesting update: %w", err)
+		}
 	}
 
 	inst, err := p.finishRequest(ctx, *spec, reqID, true)
@@ -3343,7 +3480,7 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, p.loadExtensionEntries(ctx))
 	}
 	var err error
-	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, _, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return err
 	}
@@ -3702,6 +3839,12 @@ func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]Credent
 }
 
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
+	for _, image := range inputs.toolboxImages {
+		if image.ID == spec.FollowedToolboxImageID {
+			spec.FollowedToolboxImageName = image.Name
+			break
+		}
+	}
 	reader := p.liveStateReader
 	if reader == nil {
 		reader = directLiveStateReader{client: p.k8s}
@@ -3981,6 +4124,9 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 	}
 	currentHarnessHashes := renderHashes(spec, inputs)
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
+	if reason := followedToolboxImageUpdateReason(spec, inputs.toolboxImages, inputs.capabilityEntries); reason != "" {
+		reasons = append(reasons, reason)
+	}
 	// Buildkit cert expiry check (stored in status, no Secret reads).
 	if spec.BuildkitEnabled && spec.BuildkitCertExpiresCR != nil {
 		if time.Until(spec.BuildkitCertExpiresCR.Time) < 30*24*time.Hour {
@@ -3995,6 +4141,41 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 		Current:    ahversion.Version,
 		Reasons:    reasons,
 	}
+}
+
+func followedToolboxImageUpdateReason(spec StoredSpec, images []HarnessToolImage, capabilities []CapabilityInfo) string {
+	if spec.FollowedToolboxImageID == "" || spec.ToolboxDisabled || !CapabilityMapEnables(spec.Capabilities, "toolbox") {
+		return ""
+	}
+	for _, image := range images {
+		if image.ID == spec.FollowedToolboxImageID && (image.Repository != spec.ToolsImageRepository || image.Tag != spec.ToolsImageTag) {
+			reason := fmt.Sprintf("toolbox image changed: %s:%s to %s:%s", spec.ToolsImageRepository, spec.ToolsImageTag, image.Repository, image.Tag)
+			if len(image.Tools) == 0 {
+				return reason
+			}
+			provided := make(map[string]bool, len(image.Tools))
+			for _, tool := range image.Tools {
+				provided[tool] = true
+			}
+			var missingRequirements []string
+			for _, id := range slices.Sorted(maps.Keys(spec.Capabilities)) {
+				info := findCapabilityInfo(id, capabilities)
+				if info == nil || info.Requires == nil || !CapabilityMapEnables(spec.Capabilities, id) {
+					continue
+				}
+				for _, tool := range info.Requires.Tools {
+					if !provided[tool] {
+						missingRequirements = append(missingRequirements, fmt.Sprintf("%s required by %s", tool, id))
+					}
+				}
+			}
+			if len(missingRequirements) > 0 {
+				return fmt.Sprintf("%s (missing %s)", reason, strings.Join(missingRequirements, ", "))
+			}
+			return reason
+		}
+	}
+	return ""
 }
 
 func isSkillOutdated(spec StoredSpec, library map[string]string, skillName string) bool {
@@ -4278,8 +4459,15 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	runtimeImage := inputs.runtimeImage
 	var nodeSelector map[string]string
 	var tolerations []Toleration
+	var customPodLabels map[string]interface{}
 	if inputs.allowNodeScheduling {
 		nodeSelector, tolerations = spec.NodeSelector, spec.Tolerations
+	}
+	if inputs.allowCustomPodLabels {
+		customPodLabels = make(map[string]interface{}, len(spec.Labels))
+		for key, value := range spec.Labels {
+			customPodLabels[key] = value
+		}
 	}
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
@@ -4363,6 +4551,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		// the admin setting is off) so the render and fingerprint agree.
 		"nodeSelector": nodeSelector,
 		"tolerations":  tolerations,
+		"customLabels": customPodLabels,
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},

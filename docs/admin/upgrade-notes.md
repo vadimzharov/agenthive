@@ -24,6 +24,15 @@ Agents with the web share enabled need one **Update** for the new Service
 to appear (proxy surfaces now create a Service even without an external
 URL).
 
+## v0.10.2: toolbox catalog following {#v0102-toolbox-follow}
+
+New agents follow their selected toolbox catalog image, or the default image
+at creation. Existing agents remain pinned to their current toolbox version.
+To make an existing agent follow a catalog entry, select **Move agents to
+another toolbox image** on the Harness page. Pin an agent's current version
+with **Pin this exact version**. Removing an image is blocked while any agent
+still follows it.
+
 ## v0.10.0: AgentHive sign-in for Terminal and Browser URLs {#v0100}
 
 Existing URLs keep Password mode. New installs default new Terminal and
