@@ -149,6 +149,7 @@ func TestUpdateFollowedToolboxImageID(t *testing.T) {
 		{name: "same image preserves follow", req: UpdateRequest{ToolsImageRepository: "tools", ToolsImageTag: "v1"}, want: "catalog-id"},
 		{name: "changed explicit image pins", req: UpdateRequest{ToolsImageRepository: "tools", ToolsImageTag: "v2"}},
 		{name: "explicit pin pins current", req: UpdateRequest{PinToolsImage: true}},
+		{name: "explicit pin wins over catalog image choice", req: UpdateRequest{PinToolsImage: true}, selectedID: "next-id"},
 		{name: "catalog selection follows", selectedID: "next-id", want: "next-id"},
 	}
 	for _, tc := range cases {

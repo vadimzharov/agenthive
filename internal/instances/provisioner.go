@@ -2532,10 +2532,13 @@ func shouldIgnoreRepeatedFollowChoice(existing *StoredSpec, req UpdateRequest) b
 }
 
 func updateFollowedToolboxImageID(existing *StoredSpec, req UpdateRequest, selectedID string) string {
+	if req.PinToolsImage {
+		return ""
+	}
 	if selectedID != "" {
 		return selectedID
 	}
-	if req.PinToolsImage || (req.ToolsImageRepository != "" && req.ToolsImageRepository != existing.ToolsImageRepository) || (req.ToolsImageTag != "" && req.ToolsImageTag != existing.ToolsImageTag) {
+	if (req.ToolsImageRepository != "" && req.ToolsImageRepository != existing.ToolsImageRepository) || (req.ToolsImageTag != "" && req.ToolsImageTag != existing.ToolsImageTag) {
 		return ""
 	}
 	return existing.FollowedToolboxImageID
