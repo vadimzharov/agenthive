@@ -18,6 +18,7 @@ export function agentsWithToolboxImage(image, instances) {
   return (instances || []).filter((inst) => {
     if (!toolboxOn(inst)) return false;
     const spec = inst?.spec || {};
+    if (image.id && spec.followedToolboxImageId === image.id) return true;
     const own = spec.toolsImageRepository && spec.toolsImageTag ? `${spec.toolsImageRepository}:${spec.toolsImageTag}` : "";
     return own ? own === ref : !!image.isDefault;
   });
@@ -33,10 +34,12 @@ export function followersOfToolboxImage(image, instances) {
 
 export function missingToolboxImages(images, instances) {
   const catalogRefs = new Set((images || []).map((image) => `${image.repository}:${image.tag}`));
+  const catalogIDs = new Set((images || []).map((image) => image.id).filter(Boolean));
   const groups = new Map();
   for (const inst of instances || []) {
     if (!toolboxOn(inst)) continue;
     const spec = inst?.spec || {};
+    if (catalogIDs.has(spec.followedToolboxImageId)) continue;
     if (!spec.toolsImageRepository || !spec.toolsImageTag) continue;
     const ref = `${spec.toolsImageRepository}:${spec.toolsImageTag}`;
     if (catalogRefs.has(ref)) continue;

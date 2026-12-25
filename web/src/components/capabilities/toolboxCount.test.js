@@ -55,3 +55,11 @@ test("catalog moves separate pinned agents from followers", () => {
   assert.deepEqual(pinnedAgentsWithToolboxImage(image, [pinned, followed]), [pinned]);
   assert.deepEqual(followersOfToolboxImage(image, [pinned, followed]), [followed]);
 });
+
+test("a follower on an old catalog version stays in Used by, not Not in catalog", () => {
+  const image = { id: "stable", repository: "tools", tag: "v2" };
+  const follower = withImage("tools", "v1", { id: "follower", followedToolboxImageId: "stable" });
+  assert.deepEqual(agentsWithToolboxImage(image, [follower]), [follower]);
+  assert.equal(countAgentsWithToolboxImage(image, [follower]), 1);
+  assert.deepEqual(missingToolboxImages([image], [follower]), []);
+});
