@@ -231,7 +231,7 @@ func TestHelperContinueAndTimedOutPartialAnswer(t *testing.T) {
 	var logOutput bytes.Buffer
 	log.SetOutput(&logOutput)
 	defer log.SetOutput(previousLogOutput)
-	restarted := *server
+	restarted := &Server{provisioner: server.provisioner, agentSettings: server.agentSettings, docsDir: server.docsDir, auditLogger: server.auditLogger}
 	const owner = "local:alice"
 	body := `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"What happens?"}`
 	accepted := helperRequest(server, http.MethodPost, "/api/helper/questions", body, owner)
@@ -255,12 +255,12 @@ func TestHelperContinueAndTimedOutPartialAnswer(t *testing.T) {
 	if err := store.SaveTaskRecord(ctx, questions[0].AgentID, initial, "Initial answer"); err != nil {
 		t.Fatal(err)
 	}
-	otherContinue := helperRequest(&restarted, http.MethodPost, "/api/helper/questions", `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"No access","continue":"`+first.ID+`"}`, "local:bob")
+	otherContinue := helperRequest(restarted, http.MethodPost, "/api/helper/questions", `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"No access","continue":"`+first.ID+`"}`, "local:bob")
 	if otherContinue.Code != http.StatusNotFound {
 		t.Fatalf("other owner continue = %d %s", otherContinue.Code, otherContinue.Body.String())
 	}
 	continuedBody := `{"place":"agent-page","docsPage":"/docs/use/agents/","question":"Can you explain the next step?","continue":"` + first.ID + `"}`
-	continued := helperRequest(&restarted, http.MethodPost, "/api/helper/questions", continuedBody, owner)
+	continued := helperRequest(restarted, http.MethodPost, "/api/helper/questions", continuedBody, owner)
 	if continued.Code != http.StatusAccepted {
 		t.Fatalf("continue status = %d, body = %s", continued.Code, continued.Body.String())
 	}
@@ -308,7 +308,7 @@ func TestHelperContinueAndTimedOutPartialAnswer(t *testing.T) {
 	if err := server.agentSettings.SetHelperAgentID(ctx, newHelper.ID); err != nil {
 		t.Fatal(err)
 	}
-	changedHelperContinue := helperRequest(&restarted, http.MethodPost, "/api/helper/questions", continuedBody, owner)
+	changedHelperContinue := helperRequest(restarted, http.MethodPost, "/api/helper/questions", continuedBody, owner)
 	if changedHelperContinue.Code != http.StatusNotFound {
 		t.Fatalf("continue after helper change = %d %s", changedHelperContinue.Code, changedHelperContinue.Body.String())
 	}
