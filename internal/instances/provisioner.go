@@ -470,6 +470,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
 		return nil, err
 	}
+	if err := validateCustomPodLabels(req.Labels); err != nil {
+		return nil, err
+	}
 	tags, err := ValidateTags(req.Tags)
 	if err != nil {
 		return nil, err
@@ -1448,6 +1451,9 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := validateCustomPodLabels(req.Labels); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	// Validate capabilities map against catalog (#324).
 	if err := p.validateCreateCapabilities(ctx, req); err != nil {
@@ -2029,6 +2035,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// Node scheduling validation (issue #793).
 	if err := p.validateUpdateNodeScheduling(ctx, req); err != nil {
 		return nil, err
+	}
+	if req.Labels != nil {
+		if err := validateCustomPodLabels(*req.Labels); err != nil {
+			return nil, err
+		}
 	}
 	allowedNodeScheduling, err := p.agentSettings.GetAllowNodeScheduling(ctx)
 	if err != nil {

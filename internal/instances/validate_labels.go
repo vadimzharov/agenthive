@@ -1,0 +1,50 @@
+package instances
+
+import (
+	"fmt"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/util/validation"
+)
+
+const maxCustomPodLabels = 20
+
+var reservedPodLabelDomains = []string{
+	"agenthive.io",
+	"tag.agenthive.io",
+	"kubernetes.io",
+	"k8s.io",
+}
+
+var reservedPodLabelNames = map[string]struct{}{
+	"app":                      {},
+	"job-name":                 {},
+	"controller-uid":           {},
+	"controller-revision-hash": {},
+}
+
+// validateCustomPodLabels checks user-provided pod label keys and values.
+func validateCustomPodLabels(labels map[string]string) error {
+	if len(labels) > maxCustomPodLabels {
+		return fmt.Errorf("labels has %d entries (maximum %d)", len(labels), maxCustomPodLabels)
+	}
+	for key, value := range labels {
+		if _, reserved := reservedPodLabelNames[key]; reserved {
+			return fmt.Errorf("label key %q is reserved by Kubernetes or AgentHive", key)
+		}
+		if errs := validation.IsQualifiedName(key); len(errs) > 0 {
+			return fmt.Errorf("label key %q is invalid: %s", key, quoteComma(errs))
+		}
+		if prefix, _, qualified := strings.Cut(key, "/"); qualified {
+			for _, domain := range reservedPodLabelDomains {
+				if prefix == domain || strings.HasSuffix(prefix, "."+domain) {
+					return fmt.Errorf("label key %q uses reserved domain %q", key, domain)
+				}
+			}
+		}
+		if errs := validation.IsValidLabelValue(value); len(errs) > 0 {
+			return fmt.Errorf("label key %q has invalid value: %s", key, quoteComma(errs))
+		}
+	}
+	return nil
+}
