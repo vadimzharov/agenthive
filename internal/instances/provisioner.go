@@ -3001,6 +3001,12 @@ func cloneInstances(in []*Instance) []*Instance {
 	for i, inst := range in {
 		if inst != nil {
 			clone := *inst
+			// Clone Spec.Capabilities so callers can't mutate the cached
+			// map. A shallow copy is enough because the json.RawMessage
+			// values are replaced (not edited in place). Keep nil maps nil.
+			if clone.Spec.Capabilities != nil {
+				clone.Spec.Capabilities = maps.Clone(clone.Spec.Capabilities)
+			}
 			out[i] = &clone
 		}
 	}
