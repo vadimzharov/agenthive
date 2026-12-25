@@ -114,6 +114,12 @@ the choice is set at creation and can't be changed later here. The box is
 hidden when **LLM gateway** is **None**. If you set a `model` in
 `opencode.json`, that value takes precedence.
 
+When you clear the box, or configure a provider only in `opencode.json`, and
+set no `model`, AgentHive adds one at creation so that sessions don't start on
+OpenCode's public free models. It uses the first model, in alphabetical order,
+of your own providers, then the endpoint's first model. A provider entry
+without a `models` list is skipped; set `model` yourself in that case.
+
 #### Gateway credential names {#llm-gateway-credential-names}
 
 With the built-in gateway wiring, attach an environment credential named

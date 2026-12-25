@@ -3,6 +3,7 @@ package instances
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -36,7 +37,20 @@ func validateOpencodeSeedUpdate(existing StoredSpec, req UpdateRequest) error {
 			return fmt.Errorf("stored opencode.json is invalid")
 		}
 		if incoming != stored {
-			return fmt.Errorf("%s", opencodeSeedImmutableMessage)
+			// A client may resend the JSON it created the agent with; the
+			// stored seed also holds what seedOpencodeConfig added to it.
+			resent := existing
+			resent.OpencodeConfigJSON = *req.OpencodeConfigJSON
+			seeded, err := seedOpencodeConfig(resent)
+			if err != nil {
+				return err
+			}
+			if seeded, err = normalizeOpencodeConfigJSON(seeded); err != nil {
+				return err
+			}
+			if incoming == "" || seeded != stored {
+				return fmt.Errorf("%s", opencodeSeedImmutableMessage)
+			}
 		}
 	}
 	if req.LLMBaseURL != "" && req.LLMBaseURL != existing.LLMBaseURL {
@@ -133,11 +147,51 @@ func mergeOpencodeConfigWithLegacy(spec StoredSpec, legacy bool) (string, error)
 		}
 	}
 
+	if _, hasModel := base["model"]; !hasModel && !legacy {
+		if m := configuredOpencodeModel(base, spec); m != "" {
+			base["model"] = m
+		}
+	}
+
 	encoded, err := json.MarshalIndent(base, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("encoding opencode.json: %w", err)
 	}
 	return string(encoded), nil
+}
+
+// configuredOpencodeModel picks the starting model for a seed that configures
+// providers but names no "model". OpenCode 1.x then started on a configured
+// provider; 2.x starts on its own public free model instead, which would
+// silently send prompts to a service the user didn't choose. The user's own
+// providers win over the gateway, which is the default only on request
+// (LLMSetDefault). Providers without a model list are skipped: only OpenCode
+// knows their models.
+func configuredOpencodeModel(config map[string]interface{}, spec StoredSpec) string {
+	disabled, _ := config["disabled_providers"].([]interface{})
+	enabled, hasEnabled := config["enabled_providers"].([]interface{})
+	usable := func(id string) bool {
+		return !slices.Contains(disabled, interface{}(id)) &&
+			(!hasEnabled || slices.Contains(enabled, interface{}(id)))
+	}
+	// "provider" is the 1.x key, which 2.x still reads; "providers" is 2.x's.
+	for _, key := range []string{"provider", "providers"} {
+		providers, _ := config[key].(map[string]interface{})
+		for _, id := range slices.Sorted(maps.Keys(providers)) {
+			if !usable(id) || (spec.LLMBaseURL != "" && id == llmProviderID) {
+				continue
+			}
+			block, _ := providers[id].(map[string]interface{})
+			models, _ := block["models"].(map[string]interface{})
+			if names := slices.Sorted(maps.Keys(models)); len(names) > 0 {
+				return id + "/" + names[0]
+			}
+		}
+	}
+	if m := firstOrEmpty(spec.LLMModels); spec.LLMBaseURL != "" && m != "" && usable(llmProviderID) {
+		return llmProviderID + "/" + m
+	}
+	return ""
 }
 
 // mergeLLMProviderBlock merges the initial generated provider.llm entry

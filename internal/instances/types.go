@@ -266,7 +266,9 @@ type StoredSpec struct {
 	// only fills "model" in when absent); after creation, edit the live
 	// file in the agent's TTY to change it. Only meaningful alongside a
 	// non-empty LLMBaseURL and at least one LLMModels entry;
-	// otherwise it's simply a no-op.
+	// otherwise it's simply a no-op. When it's false, seedOpencodeConfig
+	// still names a configured model, the user's own providers first (see
+	// configuredOpencodeModel).
 	LLMSetDefault bool `json:"llmSetDefault,omitempty"`
 
 	// IngressHost is the public hostname for opencode's own UI. Drives the
