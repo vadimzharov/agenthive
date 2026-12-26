@@ -131,6 +131,9 @@ func TestCollectAndArchiveRoundTrip(t *testing.T) {
 	if _, exists := entries["objects/Secret/agenthive-key-instance.json"]; exists {
 		t.Fatal("instance-scoped API key was archived")
 	}
+	if !bytes.Contains(entries["objects/AgentInstance/agent-id.json"], []byte(`"auth":"agenthive"`)) {
+		t.Fatal("protected capability auth mode was not archived")
+	}
 
 	backupPath := filepath.Join(t.TempDir(), "backup.age")
 	if err := os.WriteFile(backupPath, archiveBytes, 0o600); err != nil {
@@ -263,7 +266,7 @@ func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClie
 	for _, secret := range secrets {
 		metadata = append(metadata, metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta})
 	}
-	agent := testCustomObject("AgentInstance", map[string]interface{}{"spec": map[string]interface{}{"name": "example", "agentType": "claude"}, "status": map[string]interface{}{"phase": "Running", "tasks": []interface{}{}, "activeTask": map[string]interface{}{"id": "drop"}}})
+	agent := testCustomObject("AgentInstance", map[string]interface{}{"spec": map[string]interface{}{"name": "example", "agentType": "claude", "capabilities": map[string]interface{}{"web-share": map[string]interface{}{"share": map[string]interface{}{"external": true, "auth": "agenthive"}}}}, "status": map[string]interface{}{"phase": "Running", "tasks": []interface{}{}, "activeTask": map[string]interface{}{"id": "drop"}}})
 	definition := testCustomObject("AgentDefinition", map[string]interface{}{"spec": map[string]interface{}{"name": "Claude"}})
 	webhook := testCustomObject("AgentWebhook", map[string]interface{}{"spec": map[string]interface{}{"name": "Webhook"}})
 	resource := map[schema.GroupVersionResource]string{

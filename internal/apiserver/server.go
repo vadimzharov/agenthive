@@ -411,7 +411,10 @@ func (s *Server) SurfaceHandler() http.Handler {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
-		if _, ok, err := s.surfaceTargetForHost(r.Context(), r.Host); err != nil || !ok {
+		if _, ok, err := s.surfaceTargetForHost(r.Context(), r.Host); err != nil {
+			http.Error(w, "surface lookup unavailable", http.StatusServiceUnavailable)
+			return
+		} else if !ok {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}

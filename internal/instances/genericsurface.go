@@ -36,6 +36,7 @@ func BuildSurfaceObjects(
 	for _, surface := range cap.Spec.Agent.Surfaces {
 		name := surfaceName(capID, surface)
 		host, enabled := getSurfaceHost(settings, surface.Key)
+		protected := getSurfaceAuth(settings, surface.Key) == "agenthive"
 
 		// When proxy is enabled, the Service is always created so
 		// AgentHive can proxy the surface through its own URL, even
@@ -44,7 +45,7 @@ func BuildSurfaceObjects(
 		if surface.Proxy {
 			svc := buildSurfaceService(name, namespace, surface, workloadSelectorLabels)
 			objects = append(objects, svc)
-			if enabled && host != "" {
+			if enabled && host != "" && !protected {
 				route := buildSurfaceRoute(name, namespace, routeType, host, parentRefs, ingressClassName, labels, annotations)
 				objects = append(objects, route)
 			}
@@ -58,6 +59,9 @@ func BuildSurfaceObjects(
 		// Build the Service.
 		svc := buildSurfaceService(name, namespace, surface, workloadSelectorLabels)
 		objects = append(objects, svc)
+		if protected {
+			continue
+		}
 
 		// Build the route (Ingress or HTTPRoute).
 		route := buildSurfaceRoute(name, namespace, routeType, host, parentRefs, ingressClassName, labels, annotations)
@@ -65,6 +69,18 @@ func BuildSurfaceObjects(
 	}
 
 	return objects, nil
+}
+
+func getSurfaceAuth(settings map[string]interface{}, key string) string {
+	value, ok := settings[key].(map[string]interface{})
+	if !ok {
+		return "password"
+	}
+	auth, _ := value["auth"].(string)
+	if auth != "agenthive" {
+		return "password"
+	}
+	return auth
 }
 
 // surfaceName returns the surface's object name. Uses the surface's Key

@@ -705,6 +705,23 @@ type SurfaceSpec struct {
 	// when the capability defines exactly one surface.
 	// +optional
 	Proxy bool `json:"proxy,omitempty"`
+
+	// SignIn declares that AgentHive may protect this surface and how
+	// credentials and cookies are forwarded to it.
+	// +optional
+	SignIn *SurfaceSignInSpec `json:"signIn,omitempty"`
+}
+
+// SurfaceSignInSpec describes the sign-in contract supported by a surface.
+type SurfaceSignInSpec struct {
+	// Method is the authentication method supported by the surface.
+	// +kubebuilder:validation:Enum=basic
+	Method string `json:"method"`
+
+	// ForwardCookies allows the surface's cookies to be forwarded, except
+	// cookies reserved for AgentHive sign-in.
+	// +optional
+	ForwardCookies bool `json:"forwardCookies,omitempty"`
 }
 
 // SkillSpec describes the skill for the agent.

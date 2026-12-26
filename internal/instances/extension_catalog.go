@@ -91,8 +91,19 @@ func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFi
 	}
 
 	// Map settings from the CR spec.
+	signInSurfaces := map[string]bool{}
+	if cap.Spec.Agent != nil {
+		for _, surface := range cap.Spec.Agent.Surfaces {
+			if surface.SignIn != nil {
+				signInSurfaces[surface.Key] = true
+			}
+		}
+	}
 	for _, s := range cap.Spec.Settings {
 		setting := extensionSettingSchema(s)
+		if setting.Type == "surface" && signInSurfaces[setting.Key] {
+			setting.AuthModes = []string{"password", "agenthive"}
+		}
 		// Hostname gating (validateCreateGating): admins are exempt.
 		if setting.Type == "surface" && !isAdmin && !gating.AllowHostnameOverrides {
 			setting.HostAdminOnly = true

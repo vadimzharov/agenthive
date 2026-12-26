@@ -2,6 +2,8 @@ package apiserver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -67,18 +69,10 @@ func (s *Server) reconcileSurfaceRoutesLocked(ctx context.Context) error {
 				if !part.External || part.Host == "" {
 					continue
 				}
-				partName := ""
-				if part.Capability == "terminal" && part.Key == "tty" {
-					partName = "terminal"
-				}
-				if part.Capability == "browser" && part.Key == "web" {
-					partName = "browser"
-				}
-				if partName == "" {
-					continue
-				}
+				partName := surfacePartName(part)
 				target, ok, err := s.surfaceTargetForHost(ctx, part.Host)
 				if err != nil {
+					desired[surfaceRouteName(spec.ID, partName)] = desiredSurfaceRoute{}
 					reconcileErrors = append(reconcileErrors, fmt.Errorf("resolving protected host %q: %w", part.Host, err))
 					continue
 				}
@@ -93,6 +87,9 @@ func (s *Server) reconcileSurfaceRoutesLocked(ctx context.Context) error {
 		return err
 	}
 	for name, route := range desired {
+		if route.spec.ID == "" {
+			continue // the lookup failed: keep the existing route as it is
+		}
 		if err := s.ensureSurfaceRoute(ctx, name, route, settings); err != nil {
 			reconcileErrors = append(reconcileErrors, fmt.Errorf("ensuring protected route %q: %w", name, err))
 		} else {
@@ -135,6 +132,19 @@ func (s *Server) freshSurfaceTargetForHost(ctx context.Context, host string) (su
 	if entry.Claims != 1 {
 		return surfaceHostTarget{}, false, nil
 	}
+	if strings.HasPrefix(string(entry.Target.Part), "surfaces:") {
+		parts := strings.SplitN(strings.TrimPrefix(string(entry.Target.Part), "surfaces:"), ":", 2)
+		if len(parts) != 2 {
+			return surfaceHostTarget{}, false, nil
+		}
+		supported, err := s.surfaceSignInSupported(ctx, instances.SurfaceAuthPart{Capability: parts[0], Key: parts[1]})
+		if err != nil {
+			return surfaceHostTarget{}, false, err
+		}
+		if !supported {
+			return surfaceHostTarget{}, false, nil
+		}
+	}
 	return entry.Target, true, nil
 }
 
@@ -172,6 +182,7 @@ func (s *Server) reconcileSurfaceRoutesForApply(ctx context.Context, spec instan
 			target, ok, targetErr := s.freshSurfaceTargetForHost(ctx, part.Host)
 			if targetErr != nil {
 				log.Printf("fresh surface host lookup for instance %s: %v", spec.ID, targetErr)
+				keep[surfaceRouteName(spec.ID, partName)] = true
 				continue
 			}
 			if !ok || target.Spec.ID != spec.ID || string(target.Part) != partName {
@@ -196,37 +207,49 @@ func (s *Server) reconcileSurfaceRoutesForApply(ctx context.Context, spec instan
 }
 
 func surfacePartName(part instances.SurfaceAuthPart) string {
-	if part.Capability == "terminal" && part.Key == "tty" {
-		return "terminal"
-	}
-	if part.Capability == "browser" && part.Key == "web" {
-		return "browser"
-	}
-	return ""
+	return instances.SurfacePartName(part.Capability, part.Key)
 }
 
 func (s *Server) hasSurfaceRouteForInstance(ctx context.Context, instanceID string) (bool, error) {
-	for _, part := range []string{"terminal", "browser"} {
-		name := surfaceRouteName(instanceID, part)
-		if _, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).Get(ctx, name, metav1.GetOptions{}); err == nil {
-			return true, nil
-		} else if !apierrors.IsNotFound(err) {
-			return false, err
+	ingresses, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
+	if err != nil {
+		return false, err
+	}
+	for _, route := range ingresses.Items {
+		for _, owner := range route.OwnerReferences {
+			if owner.Name == instanceID {
+				return true, nil
+			}
 		}
-		resource, err := s.dynamicRoutes()
-		if err != nil {
-			return false, err
-		}
-		if _, err := resource.Get(ctx, name, metav1.GetOptions{}); err == nil {
-			return true, nil
-		} else if !apierrors.IsNotFound(err) {
-			return false, err
+	}
+	resource, err := s.dynamicRoutes()
+	if err != nil {
+		return false, err
+	}
+	routes, err := resource.List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, route := range routes.Items {
+		for _, owner := range route.GetOwnerReferences() {
+			if owner.Name == instanceID {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
 }
 
-func surfaceRouteName(id, part string) string { return "surface-" + strings.Trim(id, "-") + "-" + part }
+func surfaceRouteName(id, part string) string {
+	if part == "terminal" || part == "browser" {
+		return "surface-" + strings.Trim(id, "-") + "-" + part
+	}
+	sum := sha256.Sum256([]byte(part))
+	return "surface-" + strings.Trim(id, "-") + "-s-" + hex.EncodeToString(sum[:])[:10]
+}
 
 func (s *Server) ensureSurfaceRoute(ctx context.Context, name string, route desiredSurfaceRoute, settings instances.RoutingSettings) error {
 	if s.templateClient == nil || s.definitionNS == "" {
@@ -604,7 +627,7 @@ func (s *Server) pruneOrphanedSurfaceTLSSecrets(ctx context.Context) error {
 	return nil
 }
 
-var surfaceTLSSecretName = regexp.MustCompile(`^surface-[a-z0-9]+(?:-[a-z0-9]+)*-(terminal|browser)-tls$`)
+var surfaceTLSSecretName = regexp.MustCompile(`^surface-[a-z0-9]+(?:-[a-z0-9]+)*-(terminal|browser|s-[a-f0-9]{10})-tls$`)
 
 func certificatesReferenceSecret(items []unstructured.Unstructured, secretName string) bool {
 	for _, certificate := range items {
@@ -618,8 +641,34 @@ func certificatesReferenceSecret(items []unstructured.Unstructured, secretName s
 
 func (s *Server) pruneSurfaceRoutesForApply(ctx context.Context, spec instances.StoredSpec, keep, ready map[string]bool, routeType instances.RouteType) error {
 	var errs []error
-	for _, partName := range []string{"terminal", "browser"} {
-		name := surfaceRouteName(spec.ID, partName)
+	names := map[string]bool{}
+	ingresses, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
+	if err != nil {
+		errs = append(errs, fmt.Errorf("listing surface Ingresses for instance %s: %w", spec.ID, err))
+	} else {
+		for _, ingress := range ingresses.Items {
+			for _, owner := range ingress.OwnerReferences {
+				if owner.Name == spec.ID {
+					names[ingress.Name] = true
+				}
+			}
+		}
+	}
+	resource, routeErr := s.dynamicRoutes()
+	if routeErr != nil {
+		errs = append(errs, routeErr)
+	} else if routes, listErr := resource.List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"}); listErr != nil && !apierrors.IsNotFound(listErr) {
+		errs = append(errs, fmt.Errorf("listing surface HTTPRoutes for instance %s: %w", spec.ID, listErr))
+	} else if listErr == nil {
+		for _, route := range routes.Items {
+			for _, owner := range route.GetOwnerReferences() {
+				if owner.Name == spec.ID {
+					names[route.GetName()] = true
+				}
+			}
+		}
+	}
+	for name := range names {
 		keepRoute := keep[name]
 		if keepRoute && !ready[name] {
 			continue

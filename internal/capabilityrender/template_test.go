@@ -24,6 +24,19 @@ func TestRenderTemplateStrictRejectsMissingMapKey(t *testing.T) {
 	}
 }
 
+func TestRenderAgentBlockExposesSurfaceAuth(t *testing.T) {
+	capability := &v1alpha1.AgentCapability{Spec: v1alpha1.AgentCapabilitySpec{Agent: &v1alpha1.AgentSpec{
+		Env: []v1alpha1.EnvEntry{{Name: "SURFACE_AUTH", Value: "{{ .surfaces.share.auth }}"}},
+	}}}
+	got, err := RenderAgentBlock(capability, "agent-id", "hive-agent-id", "agent", "opencode", "persistent", "UTC", nil, nil, nil, map[string]SurfaceContext{"share": {Auth: "agenthive"}}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Env) != 1 || got.Env[0].Value != "agenthive" {
+		t.Fatalf("rendered env = %+v", got.Env)
+	}
+}
+
 func TestCapabilityPersistentSizeUsesSettingAndDefault(t *testing.T) {
 	const definition = `
 apiVersion: agenthive.io/v1alpha1

@@ -72,11 +72,13 @@ VALID_ROWS=(
 )
 
 # Summary rows: appended after all selected rows, never selectable with --rows.
-SUMMARY_ROWS=(controller-panics controller-rbac)
+SUMMARY_ROWS=(controller-panics controller-restarts controller-rbac)
 CONTROLLER_PANIC_COUNT=0
 declare -A CONTROLLER_PANIC_IDS=()
 CONTROLLER_RBAC_COUNT=0
 CONTROLLER_RBAC_FIRST_LINE=""
+CONTROLLER_START_SNAPSHOT=""
+CONTROLLER_END_SNAPSHOT=""
 
 usage() {
     printf '%s\n' \
@@ -84,7 +86,7 @@ usage() {
         '  --namespace NS          AgentHive namespace (default: agenthive)' \
         '  --rows LIST             Comma-separated row names or all (default: all). Names are' \
         '                          validated before any cluster call. Summary rows' \
-        '                          (controller-panics, controller-rbac) are always added and' \
+        '                          (controller-panics, controller-restarts, controller-rbac) are always added and' \
         '                          cannot be selected with --rows.' \
         '  --prefix PREFIX         Explicit unique instance-name prefix' \
         '  --phase PHASE           all, pre-upgrade, post-upgrade, or cleanup (default: all)' \
@@ -359,12 +361,14 @@ record_row_cleanup_failure() {
 }
 
 stop_port_forward() {
+    local lock_file="${PF_PID_FILE:+${PF_PID_FILE}.lock}"
     if [[ -n "$PF_PID_FILE" && -f "$PF_PID_FILE" ]]; then
         local pid
         pid=$(<"$PF_PID_FILE")
         kill "$pid" 2>/dev/null || true
         rm -f "$PF_PID_FILE"
     fi
+    [[ -z "$lock_file" ]] || rm -f "$lock_file"
 }
 
 cleanup() {
@@ -524,12 +528,73 @@ unregister_cred_id() {
 
 # ah_curl_short — curl with a short timeout for non-blocking GETs/DELETEs.
 ah_curl_short() {
-    curl -sS --max-time "$SHORT_TIMEOUT" "$@"
+    ah_curl_retry "$SHORT_TIMEOUT" short "$@"
 }
 
 # ah_curl_wait — curl with --max-time for calls that block (wait=true).
 ah_curl_wait() {
-    curl -sS --max-time "$REQUEST_TIMEOUT" "$@"
+    ah_curl_retry "$REQUEST_TIMEOUT" wait "$@"
+}
+
+# ah_curl_retry leaves curl's output and write-out handling untouched. Curl's
+# exit code distinguishes a missing response from an HTTP error (including 22
+# when the caller uses --fail). Each attempt's stdout goes to a file and only
+# the last attempt's is passed on: curl prints -w output (000) for a failed
+# connection too, and a caller must not see "000200".
+ah_curl_retry() {
+    local out rc=0
+    out=$(mktemp "${TMPDIR:-/tmp}/ah-curl.XXXXXX")
+    ah_curl_attempts "$out" "$@" || rc=$?
+    cat "$out"
+    rm -f "$out"
+    return "$rc"
+}
+
+ah_curl_attempts() {
+    local out=$1 timeout=$2 kind=$3 method=GET arg rc started=$SECONDS health
+    shift
+    shift 2
+    local -a args=("$@")
+    for ((i = 0; i < ${#args[@]}; i++)); do
+        if [[ "${args[$i]}" == -X || "${args[$i]}" == --request ]]; then
+            method=${args[$((i + 1))]:-GET}
+            break
+        fi
+    done
+    local retryable=false
+    [[ "$method" == GET ]] && retryable=true
+    while :; do
+        curl -sS --max-time "$timeout" "${args[@]}" >"$out" && return 0
+        rc=$?
+        [[ "$rc" == 22 ]] && return "$rc"
+        if [[ "$retryable" != true ]]; then
+            local write_url="" state_code=""
+            for arg in "${args[@]}"; do [[ "$arg" == http://* || "$arg" == https://* ]] && write_url=$arg; done
+            if [[ -n "$write_url" ]]; then
+                start_port_forward ensure || true
+                state_code=$(ah_curl_short -o /dev/null -w '%{http_code}' "${write_url%%\?*}" 2>/dev/null) || state_code=000
+                if [[ "$method" == DELETE && "$state_code" != 000 ]]; then
+                    curl -sS --max-time "$timeout" "${args[@]}" >"$out"
+                    return $?
+                fi
+                printf 'ERROR: %s %s had no HTTP response; reconnected and checked state (HTTP %s), not retried\n' \
+                    "$method" "${write_url%%\?*}" "$state_code" >&2
+            fi
+            return "$rc"
+        fi
+        if [[ "$kind" == wait && "$rc" == 28 ]]; then
+            health=$(curl -sS --max-time 3 "$AH/healthz" 2>/dev/null) || health=""
+            if [[ -n "$health" ]]; then return "$rc"; fi
+        fi
+        if ((SECONDS - started >= 60)); then
+            return "$rc"
+        fi
+        if ! start_port_forward ensure; then
+            sleep 2
+            continue
+        fi
+        sleep 2
+    done
 }
 
 # buildkit_transient INSTANCE_JSON — true while the agent only waits for a
@@ -625,23 +690,50 @@ credential_id() {
         '[.[] | select(.name == $name and .kind == $kind) | .id][0] // empty'
 }
 
-# start_port_forward starts a detached kubectl port-forward on a random port
-# (or $LOCAL_PORT if set >0), writes the PID to $PF_PID_FILE, and sets $AH.
-start_port_forward() {
+# init_port_forward reserves the local endpoint and creates the persistent PID
+# file once. Restarts reuse both, including when called in a command subshell.
+init_port_forward() {
     PF_PID_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-pf.XXXXXX")
     rm -f "$PF_PID_FILE"
     local port=$LOCAL_PORT
     if [[ "$port" -eq 0 ]]; then
         port=$(python3 -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1]);s.close()')
     fi
+    AH="http://127.0.0.1:${port}"
+}
+
+# start_port_forward (re)starts a detached forward on the same local port.
+# flock serializes reconnect attempts from helpers running in subshells.
+start_port_forward() {
+    [[ -n "$PF_PID_FILE" ]] || init_port_forward
+    local port=${AH##*:} lock_file="${PF_PID_FILE}.lock" old_pid
+    exec 9>"$lock_file"
+    flock 9
+    if [[ "${1:-restart}" == ensure ]] && curl -fsS --max-time 3 "$AH/healthz" >/dev/null 2>&1; then
+        flock -u 9
+        exec 9>&-
+        return 0
+    fi
+    if [[ -f "$PF_PID_FILE" ]]; then
+        old_pid=$(<"$PF_PID_FILE")
+        if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
+            kill "$old_pid" 2>/dev/null || true
+            wait "$old_pid" 2>/dev/null || true
+        fi
+        rm -f "$PF_PID_FILE"
+    fi
     setsid env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT KUBECONFIG="$KUBECONFIG_PATH" \
         kubectl -n "$NAMESPACE" port-forward svc/agenthive "${port}:80" \
-        >"${TMPDIR:-/tmp}/release-smoke-pf.log" 2>&1 </dev/null &
+        9>&- >"${TMPDIR:-/tmp}/release-smoke-pf.log" 2>&1 </dev/null &
     printf '%s\n' "$!" >"$PF_PID_FILE"
     sleep 3
-    kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die "port-forward failed; see ${TMPDIR:-/tmp}/release-smoke-pf.log"
-    AH="http://127.0.0.1:${port}"
-    ah_curl_short "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
+    if ! kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null; then
+        flock -u 9
+        exec 9>&-
+        return 1
+    fi
+    flock -u 9
+    exec 9>&-
 }
 
 check_guards() {
@@ -683,13 +775,30 @@ check_prefix_unused() {
 
 # ---- Instance creation ----
 
+# find_instance_by_name reads the instance collection until the exact requested
+# name appears or 60 seconds pass. It is used only after an ambiguous create.
+find_instance_by_name() {
+    local wanted=$1 instances found limit=${CREATE_LOOKUP_TIMEOUT:-60} started=$SECONDS
+    while ((SECONDS - started <= limit)); do
+        instances=$(ah_curl_short "$AH/api/instances" 2>/dev/null) || instances=""
+        found=$(jq -c --arg name "$wanted" '[.[] | select((.spec.name // .name // "") == $name)][0] // empty' <<<"$instances" 2>/dev/null || true)
+        if [[ -n "$found" && "$found" != null ]]; then
+            printf '%s' "$found"
+            return 0
+        fi
+        ((SECONDS - started >= limit)) && break
+        sleep 2
+    done
+    return 1
+}
+
 # create_instance sends a POST with ?wait=true, registers the ID (even on
 # failure so the trap can clean it up), verifies the spec subset, then
 # polls to Running/Succeeded. Returns 0 on success, 1 on any failure.
 # The response JSON is printed to stdout on success.
 create_instance() {
     local payload=$1 timeout=${2:-300}
-    local http_code response id phase elapsed=0 response_file
+    local http_code response id phase elapsed=0 response_file requested_name found
     if [[ "$TEST_FORCE_DEGRADED" == true ]]; then
         payload=$(jq -c '. + {opencodeConfigJson:"{\"model\":\"llm/diagnostic-model\",\"provider\":{\"llm\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"diagnostic\",\"options\":{\"baseURL\":\"http://127.0.0.1:1\",\"apiKey\":\"unused\"},\"models\":{\"diagnostic-model\":{\"name\":\"diagnostic\",\"limit\":{\"context\":180000}}}}}}"} | del(.repos,.sshCredentialId)' <<<"$payload")
     fi
@@ -704,6 +813,7 @@ create_instance() {
     [[ -z "$CREATE_FAILURE_FILE" ]] || : >"$CREATE_FAILURE_FILE"
     response_file=$(mktemp "${TMPDIR:-/tmp}/ah-response.XXXXXX")
     chmod 600 "$response_file"
+    requested_name=$(jq -r '.name // empty' <<<"$payload")
 
     # Use curl without -f so we can read the body on 4xx (review point 1).
     # --max-time from ah_curl_wait turns a stuck create into a timeout.
@@ -711,6 +821,21 @@ create_instance() {
         -X POST "$AH/api/instances?wait=true" \
         -H 'Content-Type: application/json' -d "$payload") || true
     response=$(cat "$response_file" 2>/dev/null || true)
+
+    # A create can have been accepted even when its response was lost. Resolve
+    # that ambiguity by exact name before the one permitted second POST.
+    if [[ -z "$http_code" || "$http_code" == 000 ]]; then
+        if [[ -n "$requested_name" ]] && found=$(find_instance_by_name "$requested_name"); then
+            response=$found
+            http_code=201
+        else
+            : >"$response_file"
+            http_code=$(ah_curl_wait -o "$response_file" -w '%{http_code}' \
+                -X POST "$AH/api/instances?wait=true" \
+                -H 'Content-Type: application/json' -d "$payload") || true
+            response=$(cat "$response_file" 2>/dev/null || true)
+        fi
+    fi
     rm -f "$response_file"
 
     # Register the ID immediately, even on failure/timeout, so the trap can clean up.
@@ -2915,6 +3040,47 @@ append_controller_panic_summary() {
     fi
 }
 
+controller_snapshot_from_json() {
+    jq -cer '[.items[]? | select(.metadata.deletionTimestamp == null) | select(any(.status.containerStatuses[]?; .name == "agenthive")) | {
+        name:.metadata.name,uid:.metadata.uid,
+        created:.metadata.creationTimestamp,
+        restartCount:([.status.containerStatuses[] | select(.name == "agenthive")][0].restartCount // 0),
+        lastReason:([.status.containerStatuses[] | select(.name == "agenthive")][0].lastState.terminated.reason // "unknown"),
+        lastExitCode:([.status.containerStatuses[] | select(.name == "agenthive")][0].lastState.terminated.exitCode // "unknown")
+    }] | sort_by(.created) | last // empty' <<<"$1"
+}
+
+capture_controller_snapshot() {
+    local pods
+    pods=$(kubectl -n "$NAMESPACE" get pods -l app=agenthive -o json 2>/dev/null) || return 1
+    controller_snapshot_from_json "$pods"
+}
+
+append_controller_restarts_summary() {
+    local start_name start_uid start_count end_name end_uid end_count restarts reason exit_code
+    if [[ -z "$CONTROLLER_START_SNAPSHOT" || -z "$CONTROLLER_END_SNAPSHOT" ]]; then
+        fail_row controller-restarts - 'could not read AgentHive pod at run start or end'
+        return
+    fi
+    start_name=$(jq -r '.name' <<<"$CONTROLLER_START_SNAPSHOT")
+    start_uid=$(jq -r '.uid' <<<"$CONTROLLER_START_SNAPSHOT")
+    start_count=$(jq -r '.restartCount' <<<"$CONTROLLER_START_SNAPSHOT")
+    end_name=$(jq -r '.name' <<<"$CONTROLLER_END_SNAPSHOT")
+    end_uid=$(jq -r '.uid' <<<"$CONTROLLER_END_SNAPSHOT")
+    end_count=$(jq -r '.restartCount' <<<"$CONTROLLER_END_SNAPSHOT")
+    if [[ "$start_uid" != "$end_uid" ]]; then
+        fail_row controller-restarts - "pod replaced ($start_name → $end_name)"
+    elif [[ "$start_count" == "$end_count" ]]; then
+        pass_row controller-restarts - '0 restarts'
+    else
+        restarts=$((end_count - start_count))
+        ((restarts < 0)) && restarts=$((0 - restarts))
+        reason=$(jq -r '.lastReason' <<<"$CONTROLLER_END_SNAPSHOT")
+        exit_code=$(jq -r '.lastExitCode' <<<"$CONTROLLER_END_SNAPSHOT")
+        fail_row controller-restarts - "$restarts restart(s); last termination $reason (exit code $exit_code)"
+    fi
+}
+
 append_controller_rbac_summary() {
     if ((CONTROLLER_RBAC_COUNT == 0)); then
         pass_row controller-rbac - '0 forbidden watch/list errors'
@@ -2938,6 +3104,154 @@ run_self_test() {
         printf 'FAIL %s\n' "$1"
         _st_fails=$((_st_fails + 1))
     }
+
+    # A restarted forward keeps the same endpoint and updates the one PID file
+    # consumed by cleanup. Use a fake kubectl that stays alive without a cluster.
+    local _pf_dir _pf_old_path _pf_pid_1 _pf_pid_2 _pf_port _pf_lock_exists
+    _pf_dir=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke-pf-test.XXXXXX")
+    _pf_old_path=$PATH
+    cat >"$_pf_dir/kubectl" <<'EOF'
+#!/bin/sh
+exec sleep 60
+EOF
+    chmod +x "$_pf_dir/kubectl"
+    PATH="$_pf_dir:$PATH"
+    PF_PID_FILE="$_pf_dir/pid"
+    LOCAL_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1]);s.close()')
+    AH="http://127.0.0.1:$LOCAL_PORT"
+    KUBECONFIG_PATH="$_pf_dir/config"
+    start_port_forward && _pf_pid_1=$(<"$PF_PID_FILE") || _pf_pid_1=""
+    start_port_forward && _pf_pid_2=$(<"$PF_PID_FILE") || _pf_pid_2=""
+    _pf_port=${AH##*:}
+    assert_eq 'port-forward restart reuses local port and PID file' "$_pf_dir/pid:$LOCAL_PORT:true" \
+        "$PF_PID_FILE:$_pf_port:$([[ -n "$_pf_pid_2" && "$_pf_pid_1" != "$_pf_pid_2" ]] && echo true || echo false)"
+    stop_port_forward
+    _pf_lock_exists=false
+    [[ -e "$_pf_dir/pid.lock" ]] && _pf_lock_exists=true
+    assert_eq 'port-forward cleanup removes lock file' false "$_pf_lock_exists"
+    PATH=$_pf_old_path
+    rm -rf "$_pf_dir"
+
+    # GET retries after a missing response, while an HTTP error is final.
+    local _curl_calls=0 _curl_value _curl_state _restart_state
+    _curl_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-curl-test.XXXXXX")
+    _restart_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-restart-test.XXXXXX")
+    printf '0' >"$_restart_state"
+    curl() {
+        _curl_calls=$(($(<"$_curl_state") + 1))
+        printf '%s' "$_curl_calls" >"$_curl_state"
+        if ((_curl_calls == 1)); then return 7; fi
+        printf 'recovered'
+    }
+    start_port_forward() { printf '%s' "$(($(<"$_restart_state") + 1))" >"$_restart_state"; return 0; }
+    _curl_value=$(ah_curl_short 'http://self-test.invalid/read') || _curl_value=failed
+    assert_eq 'GET recovers after dead forward' 'recovered:2:1' "${_curl_value}:$(<"$_curl_state"):$(<"$_restart_state")"
+    printf '0' >"$_curl_state"
+    curl() { _curl_calls=$(($(<"$_curl_state") + 1)); printf '%s' "$_curl_calls" >"$_curl_state"; printf 'server error'; }
+    _curl_value=$(ah_curl_short 'http://self-test.invalid/read') || _curl_value=failed
+    assert_eq 'HTTP 500 is not retried' 'server error:1' "${_curl_value}:$(<"$_curl_state")"
+    rm -f "$_curl_state"
+    rm -f "$_restart_state"
+    unset -f curl start_port_forward
+
+    # Exercise curl's real stdout, -w, -o, -f, and reconnect behavior against
+    # a tiny local HTTP server. The first request also proves recovery from a
+    # refused connection when start_port_forward brings the server up.
+    local _http_dir _http_port _http_pid _http_body _http_code _http_rc _http_create_state
+    _http_dir=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke-http-test.XXXXXX")
+    cat >"$_http_dir/server.py" <<'PY'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json, pathlib, sys
+
+state = pathlib.Path(sys.argv[2])
+class Handler(BaseHTTPRequestHandler):
+    delete_calls = 0
+    def log_message(self, *_): pass
+    def do_GET(self):
+        if self.path == "/healthz":
+            self.send_response(200); self.end_headers(); self.wfile.write(b"ok"); return
+        if self.path == "/body":
+            self.send_response(200); self.end_headers(); self.wfile.write(b"payload"); return
+        if self.path == "/error":
+            self.send_response(500); self.end_headers(); self.wfile.write(b"error"); return
+        if self.path == "/missing":
+            self.send_response(404); self.end_headers(); self.wfile.write(b"missing"); return
+        if self.path == "/api/instances":
+            mode = state.read_text().split(":")[0]
+            count = int(state.read_text().split(":")[1])
+            items = [{"spec":{"id":"self-test-id","name":"test"}}] if mode == "accepted" and count else []
+            body = json.dumps(items).encode(); self.send_response(200); self.end_headers(); self.wfile.write(body); return
+        if self.path == "/api/instances/self-test-id":
+            body = b'{"phase":"Running","spec":{"id":"self-test-id","name":"test"}}'
+            self.send_response(200); self.end_headers(); self.wfile.write(body); return
+        self.send_response(404); self.end_headers()
+    def do_POST(self):
+        mode, count = state.read_text().split(":")
+        count = int(count) + 1
+        state.write_text(f"{mode}:{count}")
+        if count == 1:
+            self.close_connection = True; return
+        body = b'{"spec":{"id":"self-test-id","name":"test"}}'
+        self.send_response(201); self.end_headers(); self.wfile.write(body)
+    def do_DELETE(self):
+        Handler.delete_calls += 1
+        if Handler.delete_calls == 1:
+            self.close_connection = True; return
+        self.send_response(404); self.end_headers(); self.wfile.write(b"already deleted")
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+PY
+    _http_port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
+    _http_pid="$_http_dir/server.pid"
+    AH="http://127.0.0.1:$_http_port"
+    printf 'accepted:0' >"$_http_dir/state"
+    start_port_forward() {
+        curl -fsS --max-time 1 "$AH/healthz" >/dev/null 2>&1 && return 0
+        setsid python3 -u "$_http_dir/server.py" "$_http_port" "$_http_dir/state" >"$_http_dir/server.log" 2>&1 </dev/null &
+        echo $! >"$_http_pid"
+        sleep 0.2
+    }
+    _http_body=$(ah_curl_short "$AH/body") || _http_body=failed
+    assert_eq 'real curl body output survives reconnect' payload "$_http_body"
+    _http_code=$(ah_curl_short -o /dev/null -w '%{http_code}' "$AH/body") || _http_code=failed
+    assert_eq 'real curl -w with -o is preserved' 200 "$_http_code"
+    _http_code=$(ah_curl_short -w '%{http_code}' "$AH/body") || _http_code=failed
+    assert_eq 'real curl -w without -o is preserved' payload200 "$_http_code"
+    _http_code=$(ah_curl_short -w '%{http_code}' "$AH/error") || _http_code=failed
+    assert_eq 'real HTTP 500 is not retried' error500 "$_http_code"
+    _http_rc=0
+    ah_curl_short -f "$AH/missing" >/dev/null 2>&1 || _http_rc=$?
+    assert_eq 'real curl --fail 404 returns 22 without retry' 22 "$_http_rc"
+    _http_body=$(ah_curl_short -X DELETE "$AH/delete") || _http_body=failed
+    assert_eq 'DELETE retry preserves real response body without -w' 'already deleted' "$_http_body"
+    kill "$(<"$_http_pid")" 2>/dev/null || true
+    while curl -fsS --max-time 1 "$AH/healthz" >/dev/null 2>&1; do sleep 0.1; done
+    _http_code=$(ah_curl_short -o /dev/null -w '%{http_code}' "$AH/body") || _http_code=failed
+    assert_eq 'status read that recovers prints only the final status' 200 "$_http_code"
+    # The restarted server drops the first DELETE again.
+    _http_code=$(ah_curl_short -o /dev/null -w '%{http_code}' -X DELETE "$AH/delete") || _http_code=failed
+    assert_eq 'DELETE retry prints only the final status' 404 "$_http_code"
+    printf 'accepted:0' >"$_http_dir/state"
+    _http_create_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-http-state.XXXXXX")
+    printf '{"prefix":"test","ids":[]}\n' >"$_http_create_state"
+    STATE_PATH=$_http_create_state
+    CREATE_LOOKUP_TIMEOUT=2
+    CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-http-create.XXXXXX")
+    _http_rc=0
+    _create_stdout=$(create_instance '{"name":"test"}') || _http_rc=$?
+    assert_eq 'real API accepted lost create sends one POST and registers ID' '0:1:self-test-id' "$_http_rc:$(cut -d: -f2 "$_http_dir/state"):$(jq -r '.ids[-1]' "$STATE_PATH")"
+    printf 'unaccepted:0' >"$_http_dir/state"
+    printf '{"prefix":"test","ids":[]}\n' >"$_http_create_state"
+    _http_rc=0
+    _create_stdout=$(create_instance '{"name":"test"}') || _http_rc=$?
+    assert_eq 'real API unaccepted lost create sends two POSTs' '0:2' "$_http_rc:$(cut -d: -f2 "$_http_dir/state")"
+    kill "$(<"$_http_pid")" 2>/dev/null || true
+    rm -f "$CREATE_FAILURE_FILE" "$_http_create_state" "$_http_create_state-row-create-test.ids"
+    rm -rf "$_http_dir"
+    CREATE_FAILURE_FILE=""
+    STATE_PATH=""
+    CURRENT_ROW=""
+    CREATE_LOOKUP_TIMEOUT=60
+    unset -f start_port_forward
 
     local pruned table filtered canned owned prev_tag
 
@@ -3087,12 +3401,21 @@ run_self_test() {
     CURRENT_ROW=create-test
     CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure-test.XXXXXX")
     _create_mode=http-error
+    local _create_calls_file
+    _create_calls_file=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-calls.XXXXXX")
+    printf '0' >"$_create_calls_file"
     ah_curl_wait() {
         local _out=""
+        _create_calls_file_value=$(($(<"$_create_calls_file") + 1))
+        printf '%s' "$_create_calls_file_value" >"$_create_calls_file"
         while (($#)); do
             if [[ "$1" == -o ]]; then _out=$2; shift 2; else shift; fi
         done
-        if [[ "$_create_mode" == http-error ]]; then
+        if [[ "$_create_mode" == lost-accepted || "$_create_mode" == lost-not-accepted ]]; then
+            if [[ "$_create_calls_file_value" == 1 ]]; then return 7; fi
+            printf '{"spec":{"id":"self-test-id","name":"test"}}' >"$_out"
+            printf '201'
+        elif [[ "$_create_mode" == http-error ]]; then
             printf '{"error":"created and retrying: hook clone-repo","instanceExists":true,"retrying":true,"instance":{"spec":{"id":"self-test-id","name":"test"},"phase":"Failed","message":"hook clone-repo: pod Pending"},"secret":"sensitive request value"}' >"$_out"
             printf '422'
         else
@@ -3116,7 +3439,26 @@ run_self_test() {
         _create_detail=$(create_failure_detail fallback)
         assert_eq 'create subset mismatch detail survives command substitution' 'create response did not match requested spec' "$_create_detail"
     fi
+    ah_curl_short() { printf '{"phase":"Running","spec":{"id":"self-test-id","name":"test"}}'; }
+    _create_mode=lost-accepted
+    printf '0' >"$_create_calls_file"
+    find_instance_by_name() { [[ "$1" == test ]] && printf '{"spec":{"id":"self-test-id","name":"test"}}' && return 0; return 1; }
+    if _create_stdout=$(create_instance '{"name":"test"}'); then
+        assert_eq 'accepted create with lost response sends one POST and registers ID' '1:self-test-id' "$(<"$_create_calls_file"):$(jq -r '.ids[-1]' "$STATE_PATH")"
+    else
+        selftest_fail 'accepted create with lost response should continue successfully'
+    fi
+    _create_mode=lost-not-accepted
+    printf '0' >"$_create_calls_file"
+    find_instance_by_name() { return 1; }
+    if _create_stdout=$(create_instance '{"name":"test"}'); then
+        assert_eq 'unaccepted create with lost response sends one safe retry' 2 "$(<"$_create_calls_file")"
+    else
+        selftest_fail 'unaccepted create should succeed on its one retry'
+    fi
+    unset -f ah_curl_short find_instance_by_name
     unset -f ah_curl_wait
+    rm -f "$_create_calls_file"
     rm -f "$CREATE_FAILURE_FILE"
     CREATE_FAILURE_FILE=""
     rm -f "$_create_state" "$_create_state-row-create-test.ids"
@@ -3716,6 +4058,37 @@ v0.5.2")
     fi
     rm -f "$_vr_err"
 
+    # ---- controller restart summary self-tests ----
+    local _pod_start _pod_end _summary_ok
+    _pod_start='{"items":[{"metadata":{"name":"agenthive-a","uid":"uid-a"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}}]}'
+    _pod_end='{"items":[{"metadata":{"name":"agenthive-a","uid":"uid-a"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}}]}'
+    CONTROLLER_START_SNAPSHOT=$(controller_snapshot_from_json "$_pod_start")
+    CONTROLLER_END_SNAPSHOT=$(controller_snapshot_from_json "$_pod_end")
+    RESULTS=(); FAILURES=0
+    append_controller_restarts_summary
+    assert_eq 'controller restart summary passes unchanged pod' '| controller-restarts | PASS | - | 0 restarts |' "${RESULTS[0]}"
+    _pod_end='{"items":[{"metadata":{"name":"agenthive-old","uid":"uid-old","creationTimestamp":"2026-12-26T01:00:00Z","deletionTimestamp":"2026-12-26T02:00:00Z"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}},{"metadata":{"name":"agenthive-new","uid":"uid-new","creationTimestamp":"2026-12-26T02:00:00Z"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}}]}'
+    _summary_ok=$(controller_snapshot_from_json "$_pod_end" | jq -r '.name + ":" + .uid')
+    assert_eq 'controller snapshot ignores terminating pod and selects newest' 'agenthive-new:uid-new' "$_summary_ok"
+    _pod_end='{"items":[{"metadata":{"name":"agenthive-a","uid":"uid-a"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":1,"lastState":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}}]}'
+    CONTROLLER_END_SNAPSHOT=$(controller_snapshot_from_json "$_pod_end")
+    RESULTS=(); FAILURES=0
+    append_controller_restarts_summary
+    assert_eq 'controller restart summary reports OOMKilled and exit code' '| controller-restarts | FAIL | - | 1 restart(s); last termination OOMKilled (exit code 137) |' "${RESULTS[0]}"
+    _pod_end='{"items":[{"metadata":{"name":"agenthive-b","uid":"uid-b"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}}]}'
+    CONTROLLER_END_SNAPSHOT=$(controller_snapshot_from_json "$_pod_end")
+    RESULTS=(); FAILURES=0
+    append_controller_restarts_summary
+    _summary_ok=false
+    [[ "${RESULTS[0]}" == *'pod replaced'* ]] && _summary_ok=true
+    assert_eq 'controller restart summary reports replaced pod' true "$_summary_ok"
+    CONTROLLER_END_SNAPSHOT=""
+    RESULTS=(); FAILURES=0
+    append_controller_restarts_summary
+    _summary_ok=false
+    [[ "${RESULTS[0]}" == *'could not read AgentHive pod'* ]] && _summary_ok=true
+    assert_eq 'controller restart summary fails unreadable pod' true "$_summary_ok"
+
     # Test: trailing comma (empty field) rejected with otherwise valid names
     ROWS=create-buildkit,
     _vr_err=$(mktemp)
@@ -3773,6 +4146,15 @@ v0.5.2")
         selftest_fail 'validate_rows should reject controller-rbac'
     else
         printf 'PASS validate_rows rejects controller-rbac\n'
+        count=$((count + 1))
+    fi
+    rm -f "$_vr_err"
+    ROWS=controller-restarts
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject controller-restarts'
+    else
+        printf 'PASS validate_rows rejects controller-restarts\n'
         count=$((count + 1))
     fi
     rm -f "$_vr_err"
@@ -3963,7 +4345,10 @@ main() {
     CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure.XXXXXX")
     chmod 600 "$CREATE_FAILURE_FILE"
     trap cleanup EXIT INT TERM
-    start_port_forward
+    init_port_forward
+    start_port_forward || die "port-forward failed; see ${TMPDIR:-/tmp}/release-smoke-pf.log"
+    ah_curl_short "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
+    CONTROLLER_START_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_START_SNAPSHOT=""
     check_prefix_unused
 
     if [[ "$PHASE" == all && ( ",$ROWS," == *,all,* || "$ROWS" == all || "$ROWS" == *create-opencode-browser-* || "$ROWS" == *create-claude-browser-* || "$ROWS" == *create-codex-browser-* || "$ROWS" == *create-pi-browser-* || "$ROWS" == *create-task* || "$ROWS" == *upgrade-rerender* ) ]]; then
@@ -4027,6 +4412,8 @@ main() {
         fi
 
         trap - EXIT INT TERM
+        CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
+        append_controller_restarts_summary
         stop_port_forward
         TABLE_PRINTED=true
         render_results
@@ -4184,6 +4571,8 @@ main() {
             rm -rf "$manifest_dir"
         fi
 
+        CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
+        append_controller_restarts_summary
         TABLE_PRINTED=true
         render_results
         return "$FAILURES"
@@ -4231,6 +4620,8 @@ main() {
         run_row "$row"
         CURRENT_ROW=""
     done
+    CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
+    append_controller_restarts_summary
     append_controller_panic_summary
     append_controller_rbac_summary
     TABLE_PRINTED=true

@@ -23,8 +23,10 @@ its external URL:
 ## How to access it
 
 - **From an external URL**: use the hostname you configured. The address
-  asks for a username (`share`) and a password; copy the password from the
-  Agents table's **Copy Web share password** button.
+  uses the protection selected in **Protected by**: Password asks for the
+  username (`share`) and password, while AgentHive sign-in asks you to sign
+  in and checks your access to the agent. In Password mode, copy the
+  password from the Agents table's **Copy Web share password** button.
 - **Folder listings**: a folder URL always shows a directory listing, even
   when the folder has an `index.html`. Link to a site's page directly
   (e.g., `…/site/index.html`), not the folder URL, to render it.

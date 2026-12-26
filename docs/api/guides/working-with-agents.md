@@ -495,12 +495,15 @@ the agent. Use the returned content to show or inspect a diff, then call
 
 ### External URLs of extension capabilities
 
-Terminal and Browser built-in URLs also accept `auth: "agenthive"` or
-`auth: "password"` in their surface settings. Omission means `password`.
-AgentHive sign-in is rejected for other capabilities, auth mode `none`, or
-when the public URL is unavailable. The instance capability map reports each
-URL's selected mode. Password responses omit passwords for AgentHive sign-in
-URLs. Scripts must use Password mode.
+Terminal and Browser built-in URLs accept `auth: "agenthive"` or
+`auth: "password"` in their settings. Extension capabilities can opt in by
+declaring `signIn: {method: basic}` on a surface and a matching password
+surface setting; the catalog then reports `authModes: [password, agenthive]`.
+Omission means `password`. AgentHive sign-in is rejected when the capability
+does not declare support, auth mode is `none`, or the public URL is
+unavailable. The instance capability map reports each URL's selected mode.
+Password responses omit passwords for AgentHive sign-in URLs. Scripts must
+use Password mode.
 
 Extension capabilities with a web interface, such as `code-server` and
 `web-share`, are configured through their surface setting in the
@@ -518,8 +521,9 @@ curl -sS -X PUT "$AH/api/instances/$INSTANCE_ID" \
 ```
 
 The instance then lists each exposed surface in `surfaceUrls`
-(`capability`, `key`, `label`, `url`, optional `username`, `password`).
-For entries with `"password": true`, `GET /api/instances/{id}/password`
+(`capability`, `key`, `label`, `url`, `auth`, optional `username`,
+`password`). For entries with `"password": true` and `"auth": "password"`,
+`GET /api/instances/{id}/password`
 returns the value under `surfaces.<capability>.<key>`, for example
 `surfaces["web-share"]["share"]`. Like the other passwords there, it's
 fetched only on request and only for surfaces that have an external URL.
@@ -532,7 +536,8 @@ the stored setting was omitted. The instance response also includes
 `surfaceAuthAvailable` and `surfaceAuthReason`; `surfaceAuthIssues` identifies
 each protected URL that cannot currently be served. `surfaceAuthReasonCode`
 and each issue's `code` provide stable values for handling these cases:
-`auth-mode-none`, `public-url-missing`, `host-reserved`, and `host-conflict`.
+`auth-mode-none`, `public-url-missing`, `host-reserved`, `host-conflict`, and
+`sign-in-unsupported`.
 
 ## Stop and start a persistent agent
 
@@ -1012,6 +1017,6 @@ the agent's TTY instead. Agent responses expose the stored
 
 ## Agent metrics
 
-`GET /api/instances/{id}/metrics?range=1h|6h|24h|7d` returns CPU and memory history grouped by component, pod and container, including each container's current requests and limits. The response contains `series` (with `points`), `available`, optional `reason`, and `truncated` when older data was omitted to stay within the read limit. Long ranges are reduced to about 500 points per series using each bucket's maximum. Access follows the same owner and admin rules as `GET /api/instances/{id}`; read-only API keys can use it when scoped to the agent. Metrics must be enabled by the administrator.
+`GET /api/instances/{id}/metrics?range=1h|6h|24h|7d` returns CPU and memory history grouped by component, pod and container, including each container's current requests and limits. The response contains `series` (with `points`), `available`, optional `reason`, and `truncated` when older data was omitted to stay within the read limit. The order of `series` is stable: the agent or task pod first, then BuildKit, the Kubernetes sandbox, the clone job and any other component; within a component, the `agent` container first and the others by name. Long ranges are reduced to about 500 points per series using each bucket's maximum. Access follows the same owner and admin rules as `GET /api/instances/{id}`; read-only API keys can use it when scoped to the agent. Metrics must be enabled by the administrator.
 
 `GET /api/metrics/summary` returns the CPU samples from the last hour and the latest memory working set and limit for each visible agent. The `rows` array uses agent IDs, timestamps and millicores/bytes; it is intended for list views that need one request for all visible agents. Owners see their own agents and admins see all agents, matching `GET /api/instances`. An instance-scoped API key sees only its direct children. When metrics are disabled or unavailable, the response has no rows and reports `enabled` and `available` accordingly. The summary uses an in-memory cache capped at 60 samples per agent, so it may be empty after restart until new collection ticks arrive.

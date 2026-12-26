@@ -279,6 +279,10 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string,
 	if len(extensionSets) > 0 {
 		extensions = extensionSets[0]
 	}
+	return validateCapabilitiesMapWithPrevious(spec, agentType, mode, extensions, nil)
+}
+
+func validateCapabilitiesMapWithPrevious(spec *StoredSpec, agentType AgentType, mode string, extensions []CapabilityInfo, previous map[string]json.RawMessage) error {
 	if spec.Capabilities == nil {
 		return nil
 	}
@@ -291,7 +295,7 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string,
 		}
 
 		// Validate settings against schema.
-		if err := validateCapabilitySettingsFromInfo(id, raw, info); err != nil {
+		if err := validateCapabilitySettingsFromInfoWithPrevious(id, raw, info, previous[id]); err != nil {
 			return err
 		}
 
@@ -331,6 +335,10 @@ func validateCapabilitySettings(id string, raw json.RawMessage, cap *CatalogCapa
 // validateCapabilitySettingsFromInfo validates the settings in a capability
 // entry against a CapabilityInfo (works for both hard-coded and extension entries).
 func validateCapabilitySettingsFromInfo(id string, raw json.RawMessage, info *CapabilityInfo) error {
+	return validateCapabilitySettingsFromInfoWithPrevious(id, raw, info, nil)
+}
+
+func validateCapabilitySettingsFromInfoWithPrevious(id string, raw json.RawMessage, info *CapabilityInfo, previous json.RawMessage) error {
 	var settings map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &settings); err != nil {
 		return fmt.Errorf("capabilities.%s: invalid JSON", id)
@@ -363,13 +371,29 @@ func validateCapabilitySettingsFromInfo(id string, raw json.RawMessage, info *Ca
 		}
 		if schema.Type == "surface" {
 			var surface map[string]json.RawMessage
-			if json.Unmarshal(val, &surface) == nil && len(surface["auth"]) > 0 && !((id == "terminal" && key == "tty") || (id == "browser" && key == "web")) {
-				return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in is supported only for terminal.tty and browser.web", id, key)
+			if json.Unmarshal(val, &surface) == nil && len(surface["auth"]) > 0 {
+				var auth string
+				if json.Unmarshal(surface["auth"], &auth) == nil && auth == "agenthive" && !slices.Contains(schema.AuthModes, "agenthive") && !storedSurfaceAuthUnchanged(previous, key, surface["auth"]) {
+					return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in is not supported for this surface", id, key)
+				}
 			}
 		}
 	}
 
 	return nil
+}
+
+func storedSurfaceAuthUnchanged(previous json.RawMessage, key string, auth json.RawMessage) bool {
+	var settings map[string]json.RawMessage
+	if len(previous) == 0 || json.Unmarshal(previous, &settings) != nil {
+		return false
+	}
+	var surface map[string]json.RawMessage
+	if json.Unmarshal(settings[key], &surface) != nil {
+		return false
+	}
+	var oldAuth, newAuth string
+	return json.Unmarshal(surface["auth"], &oldAuth) == nil && oldAuth == "agenthive" && json.Unmarshal(auth, &newAuth) == nil && newAuth == oldAuth
 }
 
 // validateSettingValue validates a setting value against its schema type.

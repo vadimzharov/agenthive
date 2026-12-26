@@ -8,7 +8,7 @@ import { TriangleAlert } from "lucide-react";
 import { SchemaHint } from "../instance-dialog/HintButton";
 import { settingValue } from "./schemaDefaults.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
-import { surfaceAuthSelectState } from "../../lib/surfaceAuth.js";
+import { surfaceAuthSelectState, surfaceValueOnExposure } from "../../lib/surfaceAuth.js";
 
 // Fallback label for schema settings without one: "userNamespace" -> "User namespace".
 function humanize(key) {
@@ -140,12 +140,12 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
         // never returns a stored password (write-only), only passwordSet.
         if (setting.type === "surface") {
           const surface = value || {};
-          const authSupported = (capabilityId === "terminal" && setting.key === "tty") || (capabilityId === "browser" && setting.key === "web");
+          const authSupported = setting.authModes?.includes("agenthive") === true;
           const authState = surfaceAuthSelectState(surface, surfaceAuthAvailable, surfaceAuthReason);
           return (
             <div key={setting.key} className="rounded-md border border-border p-3">
               <label className="flex items-center gap-2 text-sm font-medium">
-                <Checkbox checked={surface.external === true} disabled={fieldDisabled} onCheckedChange={(checked) => update(setting.key, { ...surface, external: checked === true, ...(!surface.auth && checked === true ? { auth: surfaceAuthAvailable ? onSurfaceAuthDefault : "password" } : {}) })} />
+                <Checkbox checked={surface.external === true} disabled={fieldDisabled} onCheckedChange={(checked) => update(setting.key, surfaceValueOnExposure(surface, checked === true, authSupported, onSurfaceAuthDefault, surfaceAuthAvailable))} />
                 {label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}
               </label>
               {surface.external && <div className="mt-3 grid gap-3 sm:grid-cols-2">

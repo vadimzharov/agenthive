@@ -63,6 +63,16 @@ test("extension surface without password has no passwordKey", () => {
   assert.equal(items[1].passwordKey, null);
 });
 
+test("protected extension surface shows AgentHive sign-in without credentials", () => {
+  const items = connectionItems(instance(
+    { agentType: "codex" },
+    { url: "https://tty", surfaceUrls: [{ capability: "web-share", key: "share", label: "Web share", url: "https://share", username: "share", password: true, auth: "agenthive" }] },
+  ));
+  assert.equal(items[1].signIn, true);
+  assert.equal(items[1].username, null);
+  assert.equal(items[1].passwordKey, null);
+});
+
 test("no URLs returns empty items", () => {
   assert.deepEqual(connectionItems(instance({ agentType: "opencode" })), []);
 });

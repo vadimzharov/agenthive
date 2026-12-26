@@ -5,6 +5,9 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -156,5 +159,37 @@ func TestMonitorSurfaceConnectionToleratesTemporaryErrors(t *testing.T) {
 	}
 	if checks < 2 {
 		t.Fatalf("checks = %d, want retry after temporary error", checks)
+	}
+}
+
+func TestFilterSurfaceCookiesRemovesAgentHiveCookies(t *testing.T) {
+	got := filterSurfaceCookies("session=ok; __Host-agenthive-surface=secret; theme=dark")
+	if got != "session=ok; theme=dark" {
+		t.Fatalf("filtered cookies = %q", got)
+	}
+	if got := filterSurfaceCookies("__Host-agenthive-state=x"); got != "" {
+		t.Fatalf("reserved cookie remained: %q", got)
+	}
+}
+
+func TestRewriteSurfaceProxyRequestDropsCallerForwardedHeaders(t *testing.T) {
+	base, _ := url.Parse("http://surface.internal.svc:80")
+	in := httptest.NewRequest(http.MethodGet, "https://share.example/page", nil)
+	in.Header.Set("Forwarded", "for=192.0.2.5")
+	in.Header.Set("X-Forwarded-For", "192.0.2.5")
+	in.Header.Set("X-Forwarded-Host", "evil.example")
+	in.Header.Set("X-Forwarded-Proto", "http")
+	in.Header.Set("Cookie", "session=ok; __Host-agenthive-surface=secret")
+	out := in.Clone(in.Context())
+	pr := &httputil.ProxyRequest{In: in, Out: out}
+	rewriteSurfaceProxyRequest(pr, base, in.Host, "Basic dXNlcjpwYXNz", true)
+	if out.Header.Get("X-Forwarded-For") != "" || out.Header.Get("Forwarded") != "" || out.Header.Get("X-Forwarded-Host") != in.Host || out.Header.Get("X-Forwarded-Proto") != "https" {
+		t.Fatalf("forwarded headers = %#v", out.Header)
+	}
+	if got := out.Header.Get("Cookie"); got != "session=ok" {
+		t.Fatalf("cookies = %q", got)
+	}
+	if out.Header.Get("Authorization") != "Basic dXNlcjpwYXNz" {
+		t.Fatalf("upstream authorization = %q", out.Header.Get("Authorization"))
 	}
 }

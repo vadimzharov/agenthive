@@ -23,6 +23,7 @@ const (
 type proxyAccessWriter struct {
 	http.ResponseWriter
 	conn     chan net.Conn
+	upgraded chan struct{}
 	onHijack func()
 }
 
@@ -35,6 +36,9 @@ func (w *proxyAccessWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	}
 	c, rw, err := h.Hijack()
 	if err == nil {
+		if w.upgraded != nil {
+			close(w.upgraded)
+		}
 		select {
 		case w.conn <- c:
 			if w.onHijack != nil {
@@ -50,15 +54,81 @@ func (w *proxyAccessWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // serveSurfaceProxy tracks any protocol that ReverseProxy upgrades. The
 // monitor starts only after the response writer actually hijacks the socket.
 func (s *Server) serveSurfaceProxy(w http.ResponseWriter, r *http.Request, claims ProxyTokenClaims, proxy http.Handler) {
-	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1)}
+	s.serveSurfaceProxyWithLifetime(w, r, proxy, 0, func(ctx context.Context) (bool, error) {
+		return s.proxyAccessAllowed(ctx, claims)
+	}, nil)
+}
+
+func (s *Server) serveSurfaceProxyWithLifetime(w http.ResponseWriter, r *http.Request, proxy http.Handler, lifetime time.Duration, check func(context.Context) (bool, error), onHijack func()) {
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1), upgraded: make(chan struct{})}
 	tracked.onHijack = func() {
+		if onHijack != nil {
+			onHijack()
+		}
 		s.proxyAccessMonitorWG.Add(1)
 		go func() {
 			defer s.proxyAccessMonitorWG.Done()
-			s.monitorProxyAccess(r.Context(), claims, tracked.conn)
+			monitorProxyAccessWithCheck(r.Context(), tracked.conn, s.proxyAccessCheckInterval, s.proxyAccessCheckTimeout, lifetime, check)
 		}()
 	}
-	proxy.ServeHTTP(tracked, r)
+	done := make(chan struct{})
+	s.proxyAccessMonitorWG.Add(1)
+	go func() {
+		defer s.proxyAccessMonitorWG.Done()
+		if monitorLongSurfaceResponse(ctx, done, tracked.upgraded, s.proxyAccessCheckInterval, s.proxyAccessCheckTimeout, lifetime, check) {
+			cancel()
+		}
+	}()
+	proxy.ServeHTTP(tracked, r.WithContext(ctx))
+	close(done)
+}
+
+func monitorLongSurfaceResponse(ctx context.Context, done, upgraded <-chan struct{}, interval, timeout, lifetime time.Duration, check func(context.Context) (bool, error)) bool {
+	if interval <= 0 {
+		interval = defaultProxyAccessCheckInterval
+	}
+	if timeout <= 0 {
+		timeout = defaultProxyAccessCheckTimeout
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	var deadline <-chan time.Time
+	var timer *time.Timer
+	if lifetime > 0 {
+		timer = time.NewTimer(lifetime)
+		deadline = timer.C
+		defer timer.Stop()
+	}
+	failures := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-done:
+			return false
+		case <-upgraded:
+			return false
+		case <-deadline:
+			return true
+		case <-ticker.C:
+			checkCtx, cancel := context.WithTimeout(ctx, timeout)
+			allowed, err := check(checkCtx)
+			cancel()
+			if err == nil {
+				failures = 0
+				if !allowed {
+					return true
+				}
+				continue
+			}
+			failures++
+			if failures >= proxyAccessTransientErrorLimit {
+				return true
+			}
+		}
+	}
 }
 
 func (s *Server) monitorProxyAccess(ctx context.Context, claims ProxyTokenClaims, upgraded <-chan net.Conn) {

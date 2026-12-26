@@ -335,10 +335,15 @@ func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]int
 	for _, s := range cap.Spec.Agent.Surfaces {
 		host := ""
 		url := ""
+		auth := "password"
 		host, _ = getSurfaceHost(settings, s.Key)
 		if sv, ok := settings[s.Key]; ok {
 			if sm, ok := sv.(map[string]interface{}); ok {
 				url = stringVal(sm["url"])
+				external, _ := sm["external"].(bool)
+				if surfaceAuth := getSurfaceAuth(settings, s.Key); external && surfaceAuth == "agenthive" && s.SignIn != nil && s.SignIn.Method == "basic" {
+					auth = "agenthive"
+				}
 			}
 		}
 		// .surfaces.<key>.url is the surface's external URL, so a
@@ -358,6 +363,7 @@ func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]int
 		ctxs[s.Key] = capabilityrender.SurfaceContext{
 			Host:     host,
 			URL:      url,
+			Auth:     auth,
 			Password: password,
 		}
 	}
