@@ -74,7 +74,7 @@ func runCodeServer(program string, args, environ []string) (int, error) {
 	defer signal.Stop(signals)
 	select {
 	case sig := <-signals:
-		_ = child.Process.Signal(sig.(syscall.Signal))
+		_ = forwardSignal(child.Process, sig)
 		err := <-wait
 		_ = server.Close()
 		<-serveDone
@@ -91,6 +91,14 @@ func runCodeServer(program string, args, environ []string) (int, error) {
 		}
 		return 1, err
 	}
+}
+
+func forwardSignal(process *os.Process, sig os.Signal) error {
+	signal, ok := sig.(syscall.Signal)
+	if !ok {
+		return errors.New("unsupported termination signal")
+	}
+	return process.Signal(signal)
 }
 
 func envValue(environ []string, key string) string {
@@ -178,7 +186,14 @@ func newPasswordHandler(password, socket string) (http.Handler, error) {
 	}
 	proxy.FlushInterval = -1
 	proxy.Rewrite = func(request *httputil.ProxyRequest) {
+		request.Out.URL.Scheme = target.Scheme
+		request.Out.URL.Host = target.Host
 		request.Out.Host = request.In.Host
+		for name, values := range request.In.Header {
+			if strings.EqualFold(name, "Forwarded") || strings.HasPrefix(strings.ToLower(name), "x-forwarded-") {
+				request.Out.Header[name] = append([]string(nil), values...)
+			}
+		}
 		request.Out.Header.Del("Authorization")
 	}
 	want := sha256.Sum256([]byte(password))
