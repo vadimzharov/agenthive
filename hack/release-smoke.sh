@@ -3147,6 +3147,7 @@ import json, pathlib, sys
 
 state = pathlib.Path(sys.argv[2])
 class Handler(BaseHTTPRequestHandler):
+    delete_calls = 0
     def log_message(self, *_): pass
     def do_GET(self):
         if self.path == "/healthz":
@@ -3174,6 +3175,11 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True; return
         body = b'{"spec":{"id":"self-test-id","name":"test"}}'
         self.send_response(201); self.end_headers(); self.wfile.write(body)
+    def do_DELETE(self):
+        Handler.delete_calls += 1
+        if Handler.delete_calls == 1:
+            self.close_connection = True; return
+        self.send_response(404); self.end_headers(); self.wfile.write(b"already deleted")
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 PY
     _http_port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
@@ -3197,6 +3203,10 @@ PY
     _http_rc=0
     ah_curl_short -f "$AH/missing" >/dev/null 2>&1 || _http_rc=$?
     assert_eq 'real curl --fail 404 returns 22 without retry' 22 "$_http_rc"
+    _http_body=$(ah_curl_short -X DELETE "$AH/delete") || _http_body=failed
+    assert_eq 'DELETE retry preserves real response body without -w' 'already deleted' "$_http_body"
+    _http_code=$(ah_curl_short -o /dev/null -w '%{http_code}' -X DELETE "$AH/delete") || _http_code=failed
+    assert_eq 'DELETE retry returns real 404 status' 404 "$_http_code"
     printf 'accepted:0' >"$_http_dir/state"
     _http_create_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-http-state.XXXXXX")
     printf '{"prefix":"test","ids":[]}\n' >"$_http_create_state"
