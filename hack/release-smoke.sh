@@ -625,23 +625,45 @@ credential_id() {
         '[.[] | select(.name == $name and .kind == $kind) | .id][0] // empty'
 }
 
-# start_port_forward starts a detached kubectl port-forward on a random port
-# (or $LOCAL_PORT if set >0), writes the PID to $PF_PID_FILE, and sets $AH.
-start_port_forward() {
+# init_port_forward reserves the local endpoint and creates the persistent PID
+# file once. Restarts reuse both, including when called in a command subshell.
+init_port_forward() {
     PF_PID_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-pf.XXXXXX")
     rm -f "$PF_PID_FILE"
     local port=$LOCAL_PORT
     if [[ "$port" -eq 0 ]]; then
         port=$(python3 -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1]);s.close()')
     fi
+    AH="http://127.0.0.1:${port}"
+}
+
+# start_port_forward (re)starts a detached forward on the same local port.
+# flock serializes reconnect attempts from helpers running in subshells.
+start_port_forward() {
+    [[ -n "$PF_PID_FILE" ]] || init_port_forward
+    local port=${AH##*:} lock_file="${PF_PID_FILE}.lock" old_pid
+    exec 9>"$lock_file"
+    flock 9
+    if [[ -f "$PF_PID_FILE" ]]; then
+        old_pid=$(<"$PF_PID_FILE")
+        if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
+            kill "$old_pid" 2>/dev/null || true
+            wait "$old_pid" 2>/dev/null || true
+        fi
+        rm -f "$PF_PID_FILE"
+    fi
     setsid env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT KUBECONFIG="$KUBECONFIG_PATH" \
         kubectl -n "$NAMESPACE" port-forward svc/agenthive "${port}:80" \
         >"${TMPDIR:-/tmp}/release-smoke-pf.log" 2>&1 </dev/null &
     printf '%s\n' "$!" >"$PF_PID_FILE"
     sleep 3
-    kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die "port-forward failed; see ${TMPDIR:-/tmp}/release-smoke-pf.log"
-    AH="http://127.0.0.1:${port}"
-    ah_curl_short "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
+    if ! kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null; then
+        flock -u 9
+        exec 9>&-
+        return 1
+    fi
+    flock -u 9
+    exec 9>&-
 }
 
 check_guards() {
@@ -2939,6 +2961,30 @@ run_self_test() {
         _st_fails=$((_st_fails + 1))
     }
 
+    # A restarted forward keeps the same endpoint and updates the one PID file
+    # consumed by cleanup. Use a fake kubectl that stays alive without a cluster.
+    local _pf_dir _pf_old_path _pf_pid_1 _pf_pid_2 _pf_port
+    _pf_dir=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke-pf-test.XXXXXX")
+    _pf_old_path=$PATH
+    cat >"$_pf_dir/kubectl" <<'EOF'
+#!/bin/sh
+exec sleep 60
+EOF
+    chmod +x "$_pf_dir/kubectl"
+    PATH="$_pf_dir:$PATH"
+    PF_PID_FILE="$_pf_dir/pid"
+    LOCAL_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1]);s.close()')
+    AH="http://127.0.0.1:$LOCAL_PORT"
+    KUBECONFIG_PATH="$_pf_dir/config"
+    start_port_forward && _pf_pid_1=$(<"$PF_PID_FILE") || _pf_pid_1=""
+    start_port_forward && _pf_pid_2=$(<"$PF_PID_FILE") || _pf_pid_2=""
+    _pf_port=${AH##*:}
+    assert_eq 'port-forward restart reuses local port and PID file' "$_pf_dir/pid:$LOCAL_PORT:true" \
+        "$PF_PID_FILE:$_pf_port:$([[ -n "$_pf_pid_2" && "$_pf_pid_1" != "$_pf_pid_2" ]] && echo true || echo false)"
+    stop_port_forward
+    PATH=$_pf_old_path
+    rm -rf "$_pf_dir"
+
     local pruned table filtered canned owned prev_tag
 
     valid_run_prefix '328-round-unique' && owned=yes || owned=no
@@ -3963,7 +4009,9 @@ main() {
     CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure.XXXXXX")
     chmod 600 "$CREATE_FAILURE_FILE"
     trap cleanup EXIT INT TERM
-    start_port_forward
+    init_port_forward
+    start_port_forward || die "port-forward failed; see ${TMPDIR:-/tmp}/release-smoke-pf.log"
+    ah_curl_short "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
     check_prefix_unused
 
     if [[ "$PHASE" == all && ( ",$ROWS," == *,all,* || "$ROWS" == all || "$ROWS" == *create-opencode-browser-* || "$ROWS" == *create-claude-browser-* || "$ROWS" == *create-codex-browser-* || "$ROWS" == *create-pi-browser-* || "$ROWS" == *create-task* || "$ROWS" == *upgrade-rerender* ) ]]; then
