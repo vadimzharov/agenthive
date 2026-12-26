@@ -59,7 +59,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   }, [placeID, state, lastQuestion]);
   useEffect(() => {
     function onKeyDown(event) {
-      if (event.key === "Escape") { event.stopPropagation(); onClose(); returnFocusRef?.current?.focus(); }
+      if (event.key === "Escape" && panelRef.current?.contains(event.target)) { event.stopPropagation(); onClose(); returnFocusRef?.current?.focus(); }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
