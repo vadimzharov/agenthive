@@ -34,8 +34,8 @@ Other agents and namespaces can't reach them, on an enforcing CNI.
 ## Keep users' agents apart
 
 The **Ingress** card on the **Network** page controls which sources can
-reach agent UI ports. The saved setting applies across agent, sandbox and
-capability namespaces when you save it; it does not require an AgentHive
+reach agent UI ports. Click **Review and save** to apply a change across agent, sandbox and
+capability namespaces. It does not require an AgentHive
 restart.
 
 ![The Network page's Ingress card](../images/network-ingress.png)
@@ -149,6 +149,20 @@ The **Network** page (admins only) controls both ingress and the fleet-wide
 egress policy. By default, AgentHive does not restrict outbound traffic:
 agents can connect anywhere their cluster network allows. The **Agent
 egress** switch on the **Network** page changes that.
+
+![The Network page: a preview of Restricted egress, with lines that change tagged "was allowed"](../images/network-diagram.png)
+
+The diagram at the top summarizes who can connect to a new agent and where it
+can connect with the current settings. Changing ingress, egress or a preset's
+**Attach** mode previews the combined unsaved settings. **Review and save**
+shows affected agents, Default presets that will be added and warnings before
+saving all three settings together. **Discard** restores the saved values.
+Editing a preset's rules still has its own save button.
+
+The diagram describes what AgentHive's rules allow, not a connection test.
+Blocked access is only blocked when the cluster's network plugin enforces
+NetworkPolicies. Select a line to see its explanation and the policy rules
+behind it.
 
 ### Agent egress: Open and Restricted
 

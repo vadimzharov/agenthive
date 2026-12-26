@@ -293,26 +293,23 @@ History is kept for seven days. Deleting an agent deletes its metrics during cle
 
 ## Network
 
-![The Network tab under Restricted egress: the Agent, Sandbox and Build sections with internal connections, presets and the Applied status](../images/agent-network-tab.png)
+![The Network tab: who can connect to the agent on the left, where it can connect on the right, with allowed, partly allowed and blocked lines](../images/agent-network-tab.png)
 
-The **Network** tab shows where the agent can connect.
+The **Network** tab shows who can connect to the agent and where it can
+connect, under Open and Restricted egress. Select a line to see why the rules
+allow or block it and how to change the rules. **Agent**, **Sandbox** and
+**Build** switches appear for the namespaces the agent has. The diagram shows
+what AgentHive's rules allow, not a connection test; blocked access depends on
+the cluster's network plugin enforcing NetworkPolicies.
 
-- Under **Open** egress it says so: the agent can connect anywhere the
-  cluster network allows.
-- Under **Restricted** egress it lists, per namespace:
-  - **Agent:** the internal connections its capabilities need (for
-    example "Kubernetes API server · TCP 6443"), the presets chosen for
-    it, and whether the policies are applied;
-  - **Sandbox** (with Kubernetes sandbox): the same presets, plus pods in
-    that namespace;
-  - **Build** (with Docker build): the build egress presets.
+The rules themselves are under **Show rules**. Each preset shows a
+summary of its rules and where it comes from: required, default or chosen. If
+applying the policies failed, those details show the error and "retrying":
+AgentHive retries every minute.
 
-  Each preset shows a summary of its rules, and where it comes from:
-  required, default or chosen.
-
-If applying the policies failed, the tab shows the error and "retrying":
-AgentHive retries every minute. **Edit presets** opens the edit dialog on
-its Network step. Changes apply without a restart.
+Under Restricted egress, **Edit presets** lists the presets below the diagram.
+Tick or clear one, and the diagram shows what would change. Nothing changes
+until you click **Save**. The new rules apply within seconds, without a restart.
 
 ## The page header
 

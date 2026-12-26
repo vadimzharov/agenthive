@@ -516,6 +516,33 @@ the response listing `agents`, `buildEgress`, `childrenLists`, and
 (admin only) restores a built-in preset to its original contents.
 Returns `200` with the reset preset, or `404` for non-built-in presets.
 
+### Instance network diagrams
+
+`GET /api/instances/{id}/network` returns the effective network policy details
+for an instance. Its `diagrams` object contains `agent`, and `sandbox` and
+`build` when those namespaces exist. Each diagram has `in` and `out` lines.
+A line's `state` is `allowed`, `partly`, `blocked`, `problem`, or
+`ownerCanAdd`; `reason` is a fixed code, while `places`, `presets`, `rules`,
+and `canAdd` identify the policy details behind the state. These states
+summarize the policies AgentHive applies. They do not test live connectivity.
+CIDR places include an `except` list when the policy excludes narrower address
+ranges from the displayed range.
+Selector places expose `namespace`, `namespaceLabels`, and `podLabels` as
+separate fields; label expressions are readable strings such as `app=web`.
+
+`POST /api/instances/{id}/network/preview` accepts
+`{"egressPresets":["preset-name"]}` and returns the diagrams for that
+selection without changing policies. The owner must supply the full proposed
+preset list. Unknown, duplicate, or invalid preset names return `400`.
+
+`PUT /api/settings/network` saves ingress mode and peers, egress mode, and
+preset attach modes together. The server validates all fields before writing.
+The response's `parts` has `network` and one `attach:<preset-name>` for each
+preset, with the status `saved`, `failed` (with `error`) or `notAttempted`;
+later parts are not attempted after a failure. `appliedFailures` lists the
+namespaces where the saved rules couldn't be applied yet. Attach modes are written first, then network settings, which
+reconcile existing agents once.
+
 ### Network policy preview
 
 `POST /api/settings/network-policy/preview` (admin only) shows which
@@ -524,9 +551,11 @@ request body is a `SetNetworkPolicySettings` object (`mode`,
 `ingressFrom`, and optionally `agentEgress`). The response is a
 `NetworkPolicyPreview` with `changedAgents` (agents whose policies would
 change), `defaultPresetsAdded` (preset names attached to existing agents
-when switching to restricted egress), and `warnings` (agents likely to
-lose access they use today). Returns `503` when the controller is not
-ready.
+when switching to restricted egress), `warnings` (agents likely to lose
+access they use today), and `diagram` / `savedDiagram` for the proposed and
+currently saved settings. The request also accepts `restricted-cilium` when
+Cilium is available, and an optional `attach` map of preset names to attach
+modes. Returns `503` when the controller is not ready.
 
 ## Credentials and ownership
 

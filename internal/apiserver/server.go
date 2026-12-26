@@ -695,6 +695,7 @@ func (s *Server) routes() {
 	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)
 	s.route("GET /api/settings/network-policy", admin, s.handleGetNetworkPolicySettings)
 	s.route("PUT /api/settings/network-policy", admin, s.handleSetNetworkPolicySettings)
+	s.route("PUT /api/settings/network", admin, s.handleSetNetworkSettings)
 	s.route("GET /api/settings/agent-quota", admin, s.handleGetAgentQuotaSettings)
 	s.route("PUT /api/settings/agent-quota", admin, s.handleSetAgentQuotaSettings)
 	s.route("GET /api/settings/sandbox-permission-sets", user, s.handleSandboxPermissionSets)
@@ -710,6 +711,7 @@ func (s *Server) routes() {
 	s.route("POST /api/egress-presets/{name}/reset", admin, s.handleResetEgressPreset)
 	s.route("POST /api/egress-presets/{name}/preview", admin, s.handlePreviewEgressPreset)
 	s.route("GET /api/instances/{id}/network", owner, s.handleInstanceNetwork)
+	s.route("POST /api/instances/{id}/network/preview", owner, s.handlePreviewInstanceNetwork)
 
 	s.route("GET /api/settings/capability-namespace-defaults", admin, s.handleGetCapabilityNamespaceDefaults)
 	s.route("PUT /api/settings/capability-namespace-defaults", admin, s.handleSetCapabilityNamespaceDefaults)

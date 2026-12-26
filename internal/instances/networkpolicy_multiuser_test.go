@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -1173,4 +1174,59 @@ func TestStaleRegistryPolicyRemoved(t *testing.T) {
 			t.Error("stale allow-registry-from-same-namespace should be removed in restricted mode")
 		}
 	})
+}
+
+func TestIngressDiagramUsesProvisionerPolicyBuilder(t *testing.T) {
+	cases := []struct {
+		name                   string
+		mode                   string
+		peers                  []NetworkPolicyPeer
+		gateway                bool
+		wantPublic, wantAgents netdiagram.State
+	}{
+		{"no peers", "restricted", nil, false, netdiagram.StateProblem, netdiagram.StateBlocked},
+		{"namespace", "restricted", []NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress"}}}}, false, netdiagram.StatePartly, netdiagram.StateBlocked},
+		{"all namespaces", "restricted", []NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}, false, netdiagram.StatePartly, netdiagram.StateAllowed},
+		{"ip block", "restricted", []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "203.0.113.0/24"}}}, false, netdiagram.StatePartly, netdiagram.StateBlocked},
+		{"gateway", "restricted-cilium", nil, true, netdiagram.StatePartly, netdiagram.StateBlocked},
+		{"open", "open", nil, false, netdiagram.StateAllowed, netdiagram.StateAllowed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			policies := buildRestrictedIngressPolicies("hive-agent", "agent", "hive-control", tc.peers, []int32{7681})
+			lines := netdiagram.AnalyzeIngress("hive-agent", "hive-control", tc.mode, policies, tc.gateway, true)
+			states := map[string]netdiagram.State{}
+			for _, line := range lines {
+				states[line.ID] = line.State
+			}
+			if states["public"] != tc.wantPublic || states["agents"] != tc.wantAgents {
+				t.Fatalf("public=%s agents=%s", states["public"], states["agents"])
+			}
+		})
+	}
+}
+
+func TestRestrictedSaveUsesProposedDefaultAttachDespiteStalePresetClient(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	ctx := context.Background()
+	if err := p.store.Reserve(ctx, StoredSpec{ID: "agentid123456", Name: "agent", Namespace: "hive-agentid123456"}, "req"); err != nil {
+		t.Fatal(err)
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	preset := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "new-default"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}}
+	p.SetDefinitionClient(fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(preset).Build(), "agenthive")
+	setting := NetworkPolicySetting{Mode: "open", AgentEgress: "restricted", IngressFrom: []NetworkPolicyPeer{}}
+	if _, _, err := p.SetNetworkPolicySettingsWithAttach(ctx, setting, map[string]string{"new-default": "default"}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := p.store.GetByID(ctx, "agentid123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.EgressPresets) != 1 || saved.EgressPresets[0] != "new-default" {
+		t.Fatalf("agent presets after transition=%v", saved.EgressPresets)
+	}
 }

@@ -2029,6 +2029,47 @@ paths:
         "403": {description: Request failed}
         "404": {description: Not found}
         "500": {description: Request failed}
+  /api/instances/{id}/network/preview:
+    post:
+      operationId: previewInstanceNetwork
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preview an instance's egress preset selection
+      tags: [Instances]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                egressPresets: {type: array, items: {type: string}}
+              required: [egressPresets]
+              additionalProperties: false
+      responses:
+        "200":
+          description: Diagram for the proposed preset selection; no policies are changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  diagrams:
+                    type: object
+                    properties:
+                      agent: {$ref: "#/components/schemas/NetworkDiagram"}
+                      sandbox: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
+                      build: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
+                    required: [agent, sandbox, build]
+                  egressPresets: {type: array, items: {type: string}}
+                required: [diagrams, egressPresets]
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/instances/{id}:
     get:
       operationId: getInstance
@@ -7663,6 +7704,50 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "500": { $ref: "#/components/responses/InternalError" }
 
+  /api/settings/network:
+    put:
+      operationId: setNetworkSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Save ingress, egress, and preset attach settings
+      tags: [Settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, ingressFrom, agentEgress, attach]
+              properties:
+                mode: {type: string, enum: [open, restricted, restricted-cilium]}
+                ingressFrom: {type: array, items: {$ref: "#/components/schemas/NetworkPolicyPeer"}}
+                agentEgress: {type: string, enum: [open, restricted]}
+                attach: {type: object, additionalProperties: {type: string, enum: [required, default, optional]}}
+              additionalProperties: false
+      responses:
+        "200":
+          description: Result for each save part. A failed part prevents later parts from being attempted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parts:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        status: {type: string, enum: [saved, failed, notAttempted]}
+                        error: {type: string}
+                      required: [status]
+                  appliedFailures: {type: array, items: {type: object, additionalProperties: true}}
+                required: [parts]
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "415": {$ref: "#/components/responses/UnsupportedMediaType"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/settings/network-policy/preview:
     post:
       operationId: previewNetworkPolicySettings
@@ -7683,9 +7768,10 @@ paths:
                   type: array
                   items: {$ref: "#/components/schemas/NetworkPolicyPeer"}
                 agentEgress: {type: string, enum: [open, restricted]}
+                attach: {type: object, additionalProperties: {type: string, enum: [required, default, optional]}}
       responses:
         "200":
-          description: "Changed agents, default presets and likely access warnings"
+          description: "Changed agents, default presets, warnings, and proposed/saved diagrams"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/NetworkPolicyPreview"}
@@ -13680,7 +13766,9 @@ components:
               agent: {$ref: "#/components/schemas/EgressPreviewAgent"}
               reason: {type: string}
             required: [agent, reason]
-      required: [changedAgents, defaultPresetsAdded, warnings]
+        diagram: {$ref: "#/components/schemas/NetworkDiagram"}
+        savedDiagram: {$ref: "#/components/schemas/NetworkDiagram"}
+      required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram]
     EgressPresetPreview:
       type: object
       properties:
@@ -13758,7 +13846,44 @@ components:
             reason: {type: string}
             message: {type: string}
         ciliumAvailable: {type: boolean}
-      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, applied, ciliumAvailable]
+        diagrams:
+          type: object
+          properties:
+            agent: {$ref: "#/components/schemas/NetworkDiagram"}
+            sandbox: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
+            build: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
+          required: [agent, sandbox, build]
+      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, applied, ciliumAvailable, diagrams]
+
+    NetworkDiagram:
+      type: object
+      description: Server-computed policy access summary; it describes rules, not observed connectivity.
+      properties:
+        in: {type: array, items: {$ref: "#/components/schemas/NetworkDiagramLine"}}
+        out: {type: array, items: {$ref: "#/components/schemas/NetworkDiagramLine"}}
+      required: [in, out]
+    NetworkDiagramLine:
+      type: object
+      properties:
+        id: {type: string, enum: [agenthive, public, agents, cluster, self, others, internet, private, metadata, own, kubernetes, dns]}
+        state: {type: string, enum: [allowed, partly, blocked, problem, ownerCanAdd]}
+        reason: {type: string, description: Fixed reason code interpreted by the client.}
+        places: {type: array, items: {$ref: "#/components/schemas/NetworkDiagramPlace"}}
+        presets: {type: array, items: {type: string}}
+        rules: {type: array, items: {type: string}}
+        canAdd: {type: array, items: {type: string}}
+      required: [id, state, reason]
+    NetworkDiagramPlace:
+      type: object
+      properties:
+        kind: {type: string, enum: [namespace, pods, cidr, host, gateway]}
+        value: {type: string}
+        namespace: {type: string}
+        namespaceLabels: {type: array, items: {type: string}, description: Namespace selector labels and expressions in readable form.}
+        podLabels: {type: array, items: {type: string}, description: Pod selector labels and expressions in readable form.}
+        ports: {type: array, items: {type: string}}
+        except: {type: array, items: {type: string}, description: CIDR ranges excluded from this allowed IP block.}
+      required: [kind, value]
 
     RoutingSettings:
       type: object

@@ -410,7 +410,7 @@ export default function App() {
   } else if (activeView.type === "settings") {
     page = <SettingsPage authMode={authMode} isAdmin={authMode === "none" || user?.role === "admin"} group={activeView.group} onGroupChange={(group) => navigate({ type: "settings", group })} onNavigate={navigate} setLeaveGuard={setLeaveGuard} />;
   } else if (activeView.type === "network") {
-    page = <NetworkPage authMode={authMode} onCreateHelper={openHelperTemplate} />;
+    page = <NetworkPage authMode={authMode} onCreateHelper={openHelperTemplate} setLeaveGuard={setLeaveGuard} />;
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "templates") {

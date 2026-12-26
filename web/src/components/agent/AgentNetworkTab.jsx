@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { summarizeEgressRules, summarizeHosts } from "../network/egressRuleSummary.js";
 import { presetCondition, presetIsInvalid } from "../network/egressPresetHelpers.js";
 import { formatRequirement } from "./requirementFormat.js";
+import { NetworkDiagram } from "../network/diagram/NetworkDiagram.jsx";
+import { AgentPresetEditor } from "./AgentPresetEditor.jsx";
 
 // Source label for a preset's origin.
 function sourceLabel(source) {
@@ -69,22 +71,6 @@ function ApplyStatus({ applied }) {
     <div className="flex items-center gap-2 px-4 py-2 text-xs text-red-300 border-t border-border">
       <span className="inline-block h-1.5 w-1.5 rounded-full bg-red-400" />
       {applied.message || "Failed"} — retrying
-    </div>
-  );
-}
-
-// Renders the Open-mode message.
-function OpenMessage({ onEdit }) {
-  return (
-    <div className="space-y-4">
-      <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-        Agent egress is <strong className="text-foreground">Open</strong> on this AgentHive: this agent can connect anywhere the cluster network allows.
-      </div>
-      {onEdit && (
-        <button type="button" onClick={onEdit} className="text-xs text-accent hover:underline">
-          Edit presets
-        </button>
-      )}
     </div>
   );
 }
@@ -261,6 +247,33 @@ export function AgentNetworkTab({ instance, onEdit }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [usesNpm, setUsesNpm] = useState(false);
+  const [part, setPart] = useState("agent");
+  const [preview, setPreview] = useState(null); // set while presets are edited
+  const [savedPresets, setSavedPresets] = useState(null);
+  const updatePreview = useCallback((change) => setPreview((current) => current && { ...current, ...change }), []);
+
+  // After saving, the controller applies the rules within seconds. Read the
+  // network again until it lists the saved presets.
+  useEffect(() => {
+    if (!savedPresets) return undefined;
+    let live = true;
+    let tries = 0;
+    let timer;
+    const read = async () => {
+      const next = await api.getInstanceNetwork(instance.spec.id).catch(() => null);
+      if (!live) return;
+      if (next) setNetwork(next);
+      const names = (next?.effectivePresets || []).filter((preset) => preset.source !== "required").map((preset) => preset.name);
+      const required = (next?.effectivePresets || []).filter((preset) => preset.source === "required").map((preset) => preset.name);
+      const wanted = savedPresets.filter((name) => !required.includes(name));
+      const done = next && names.length === wanted.length && wanted.every((name) => names.includes(name));
+      tries += 1;
+      if (done || tries >= 15) setSavedPresets(null);
+      else timer = setTimeout(read, 2000);
+    };
+    timer = setTimeout(read, 1500);
+    return () => { live = false; clearTimeout(timer); };
+  }, [savedPresets, instance.spec.id]);
 
   useEffect(() => {
     let live = true;
@@ -285,21 +298,35 @@ export function AgentNetworkTab({ instance, onEdit }) {
   }, [instance.spec.id, instance.spec.agentType]);
 
   if (loading) {
-    return <p className="py-6 text-sm text-muted-foreground">Loading…</p>;
+    return <p className="p-6 text-sm text-muted-foreground">Loading…</p>;
   }
 
   if (error && !network) {
-    return <p className="py-6 text-sm text-destructive">Failed to load network info: {error}</p>;
+    return <p className="p-6 text-sm text-destructive">Failed to load network info: {error}</p>;
   }
 
   // If the API call failed but we can still show something, degrade gracefully.
   if (!network) {
-    return <p className="py-6 text-sm text-muted-foreground">Network details not available yet.</p>;
+    return <p className="p-6 text-sm text-muted-foreground">Network details not available yet.</p>;
   }
 
-  if (network.mode === "open") {
-    return <OpenMessage onEdit={onEdit} />;
-  }
-
-  return <><RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} onEdit={onEdit} />{usesNpm && <p className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent's CLI is installed from npm at startup. If no allowed registry route is available, an administrator can use a digest-pinned agent image from the <a href="/images" className="underline">Images page</a>.</p>}</>;
+  const savedDiagrams = network.diagrams || {};
+  const diagrams = preview?.diagrams || savedDiagrams;
+  const availableParts = ["agent", ...(diagrams.sandbox ? ["sandbox"] : []), ...(diagrams.build ? ["build"] : [])];
+  const currentPart = availableParts.includes(part) ? part : "agent";
+  const failed = network.applied?.status === "False";
+  const applying = !!savedPresets || (network.mode === "restricted" && !network.applied);
+  const status = preview ? "Preview, not saved" : applying ? "Rules being applied" : failed ? "Rules not applied" : "Rules applied";
+  const subject = { sandbox: "This agent’s sandbox", build: "This agent’s build service" }[currentPart] || "This agent";
+  return <div className="space-y-4 p-4 sm:p-6">
+    <NetworkDiagram diagram={diagrams[currentPart]} savedDiagram={preview ? savedDiagrams[currentPart] : undefined} part={currentPart} parts={availableParts} onPartChange={setPart}
+      subject={subject} centerLabel={instance.spec.name} ciliumAvailable={network.ciliumAvailable}
+      presetNames={Object.fromEntries(presets.map((preset) => [preset.metadata?.name || preset.name, preset.spec?.displayName || preset.metadata?.name || preset.name]))}
+      actions={onEdit && !preview && !savedPresets && network.mode === "restricted" && <button type="button" onClick={() => setPreview({})} className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted">Edit presets</button>}
+      preview={!!preview} status={status} loading={!!preview?.loading}
+      error={preview ? preview.error : failed && !applying ? `The current rules couldn’t be applied. ${network.applied.message || ""}` : ""} />
+    {preview && <AgentPresetEditor instance={instance} presets={presets} onPreview={updatePreview} onCancel={() => setPreview(null)} onSaved={(names) => { setPreview(null); setSavedPresets(names); }} />}
+    {network.mode === "restricted" && <details className="rounded-lg border border-border bg-card"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Show rules</summary><div className="border-t border-border p-4"><RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} onEdit={onEdit} /></div></details>}
+    {usesNpm && network.mode === "restricted" && <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent's CLI is installed from npm at startup. If no allowed registry route is available, an administrator can use a digest-pinned agent image from the <a href="/images" className="underline">Images page</a>.</p>}
+  </div>;
 }

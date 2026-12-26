@@ -1,0 +1,11 @@
+.net-solid { background: currentColor; }
+.net-dash { background: repeating-linear-gradient(90deg, currentColor 0 7px, transparent 7px 12px); background-size: 12px 100%; }
+.net-dots { background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 6px); }
+.net-arrow { border-left: 7px solid currentColor; border-block: 5px solid transparent; }
+.net-sign-solid { background: currentColor; }
+.net-sign-solid > span { color: #0b0b0c; }
+.net-hexagon { clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+@media (prefers-reduced-motion: no-preference) {
+  .net-dash { animation: net-flow 1.2s linear infinite; }
+}
+@keyframes net-flow { to { background-position: 12px 0; } }

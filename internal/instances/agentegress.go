@@ -68,14 +68,41 @@ func (p *Provisioner) capabilityEgressRequirements(ctx context.Context, spec Sto
 	return requirements, nil
 }
 
-// EgressRequirements returns the declared egress requirements for an agent's
-// selected extension capabilities, for read-only network diagnostics.
+// EgressRequirements returns the complete set of requirements applied for an agent.
 func (p *Provisioner) EgressRequirements(ctx context.Context, id string) ([]egressrequirements.Requirement, error) {
 	spec, err := p.store.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return p.capabilityEgressRequirements(ctx, *spec)
+	return p.egressRequirementsForSpec(ctx, *spec)
+}
+
+func (p *Provisioner) egressRequirementsForSpec(ctx context.Context, spec StoredSpec) ([]egressrequirements.Requirement, error) {
+	requirements, err := p.capabilityEgressRequirements(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	if _, enabled := spec.Capabilities["buildkit"]; enabled {
+		requirements = append(requirements, buildkitClientEgressRequirement(spec.Namespace))
+	}
+	if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
+		requirements = append(requirements, egressrequirements.Requirement{Capability: "agenthive-access", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": p.cfg.AgentHiveNamespace}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 8080}}})
+	}
+	return requirements, nil
+}
+
+// EffectiveIngressMode applies auth.mode=none's unrestricted behavior.
+func (p *Provisioner) EffectiveIngressMode(configured string) string {
+	return exposedPortsMode(p.cfg.AuthMode, configured)
+}
+
+// ExposedPorts returns the ports the provisioner includes in the workload ingress policy.
+func (p *Provisioner) ExposedPorts(ctx context.Context, id string) ([]int32, error) {
+	spec, err := p.store.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return p.exposedPortsForSpec(ctx, *spec)
 }
 
 type EgressPresetSelectionError struct{ Message string }
@@ -189,6 +216,10 @@ func (p *Provisioner) RefreshEgressPresetValidity(ctx context.Context) {
 }
 
 func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) []string {
+	return p.defaultEgressPresetNamesWithAttach(ctx, nil)
+}
+
+func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) []string {
 	if p.definitionClient == nil {
 		return nil
 	}
@@ -198,7 +229,11 @@ func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) []string {
 	}
 	var names []string
 	for _, item := range list.Items {
-		if item.Spec.Attach == "default" {
+		attach := item.Spec.Attach
+		if override, ok := overrides[item.Name]; ok {
+			attach = override
+		}
+		if attach == "default" {
 			names = append(names, item.Name)
 		}
 	}
@@ -259,29 +294,16 @@ func (p *Provisioner) optionalEgressPresetNames(ctx context.Context, names []str
 	return out
 }
 
-// egressPresetApplies is the one rule for which presets an agent gets: every
-// Required preset, and the Default and Optional presets in the agent's list.
-func egressPresetApplies(preset v1alpha1.EgressPreset, selected map[string]bool) bool {
-	return preset.Spec.Attach == "required" || selected[preset.Name]
-}
-
-func selectedEgressPresets(names []string) map[string]bool {
-	selected := make(map[string]bool, len(names))
-	for _, name := range names {
-		selected[name] = true
-	}
-	return selected
-}
-
-// effectiveEgressPresetNames also keeps names in the agent's list whose preset
-// can't be read or no longer exists.
 func (p *Provisioner) effectiveEgressPresetNames(ctx context.Context, spec StoredSpec) []string {
-	set := selectedEgressPresets(spec.EgressPresets)
+	set := map[string]bool{}
+	for _, name := range spec.EgressPresets {
+		set[name] = true
+	}
 	if p.definitionClient != nil {
 		var list v1alpha1.EgressPresetList
 		if p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)) == nil {
 			for _, preset := range list.Items {
-				if egressPresetApplies(preset, set) {
+				if preset.Spec.Attach == "required" {
 					set[preset.Name] = true
 				}
 			}
@@ -295,19 +317,40 @@ func (p *Provisioner) effectiveEgressPresetNames(ctx context.Context, spec Store
 	return out
 }
 
-// EgressPresetSource describes a single effective egress preset and how it was
-// applied to the agent.
+// EgressPresetSource describes an effective preset and why it applies.
 type EgressPresetSource struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"displayName"`
-	Source      string `json:"source"` // "required", "default" or "chosen"
+	Source      string `json:"source"`
 }
 
-// EffectiveEgressPresets returns the presets that apply to an agent, sorted by
-// name, with their source: "required", "default" (a Default preset that is
-// still in the agent's list) or "chosen" (an Optional preset in the list). The
-// egress mode doesn't change the list; it decides whether policies exist.
+func selectedEgressPresets(names []string) map[string]bool {
+	selected := make(map[string]bool, len(names))
+	for _, name := range names {
+		selected[name] = true
+	}
+	return selected
+}
+
+func egressPresetApplies(preset v1alpha1.EgressPreset, selected map[string]bool) bool {
+	return preset.Spec.Attach == "required" || selected[preset.Name]
+}
+
+// EgressPresetApplies reports whether a preset is included for the selected
+// agent preset names using the policy builder's effective selection rule.
+func EgressPresetApplies(preset v1alpha1.EgressPreset, selectedNames []string) bool {
+	return egressPresetApplies(preset, selectedEgressPresets(selectedNames))
+}
+
+// EffectiveEgressPresets reports presets selected by the same rule used to
+// build agent policies, including the source of each selection.
 func (p *Provisioner) EffectiveEgressPresets(ctx context.Context, spec StoredSpec) ([]EgressPresetSource, error) {
+	return p.EffectiveEgressPresetsWithAttach(ctx, spec, nil)
+}
+
+// EffectiveEgressPresetsWithAttach previews effective presets with proposed
+// Attach modes, using the same selection rule as policy generation.
+func (p *Provisioner) EffectiveEgressPresetsWithAttach(ctx context.Context, spec StoredSpec, overrides map[string]string) ([]EgressPresetSource, error) {
 	out := []EgressPresetSource{}
 	if p.definitionClient == nil {
 		return out, nil
@@ -318,6 +361,9 @@ func (p *Provisioner) EffectiveEgressPresets(ctx context.Context, spec StoredSpe
 	}
 	selected := selectedEgressPresets(spec.EgressPresets)
 	for _, preset := range list.Items {
+		if attach, ok := overrides[preset.Name]; ok {
+			preset.Spec.Attach = attach
+		}
 		if !egressPresetApplies(preset, selected) {
 			continue
 		}
@@ -327,7 +373,7 @@ func (p *Provisioner) EffectiveEgressPresets(ctx context.Context, spec StoredSpe
 		}
 		out = append(out, EgressPresetSource{Name: preset.Name, DisplayName: preset.Spec.DisplayName, Source: source})
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
@@ -382,27 +428,11 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 				return err
 			}
 		}
-		presets := map[string][]networkingv1.NetworkPolicyEgressRule{}
-		presetHosts := map[string][]v1alpha1.EgressPresetHost{}
-		var allPresets []v1alpha1.EgressPreset
-		if p.definitionClient != nil {
-			var all v1alpha1.EgressPresetList
-			if err := p.definitionClient.List(ctx, &all, client.InNamespace(p.definitionNS)); err != nil {
-				return err
-			}
-			allPresets = all.Items
-			selected := selectedEgressPresets(spec.EgressPresets)
-			for _, preset := range all.Items {
-				if egressPresetApplies(preset, selected) {
-					presets[preset.Name] = preset.Spec.Egress
-					if p.ciliumCRDExists.Load() {
-						presetHosts[preset.Name] = preset.Spec.Hosts
-					}
-				}
-			}
+		policies, cnps, err := p.buildEgressPolicyObjects(ctx, spec, spec.EgressPresets)
+		if err != nil {
+			return err
 		}
-		dnsNS, dnsPods := &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}
-		requirements, err := p.capabilityEgressRequirements(ctx, spec)
+		requirements, err := p.egressRequirementsForSpec(ctx, spec)
 		if err != nil {
 			return err
 		}
@@ -410,53 +440,6 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			if requirement.Target.Kind == egressrequirements.HostTarget && !p.ciliumCRDExists.Load() {
 				unappliedHostCapabilities[requirement.Capability] = true
 			}
-		}
-		if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
-			requirements = append(requirements, egressrequirements.Requirement{Capability: "agenthive-access", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": p.cfg.AgentHiveNamespace}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: "TCP", Port: 8080}}})
-		}
-		var apiServerIPs []netip.Prefix
-		for _, requirement := range requirements {
-			if requirement.Target.Kind == egressrequirements.KubeAPIServerTarget {
-				if p.restConfig == nil {
-					return fmt.Errorf("capability %q requires kube-apiserver access but the Kubernetes API endpoint is unavailable", requirement.Capability)
-				}
-				apiServerIPs, err = resolveKubeAPIServerIPs(ctx, p.restConfig.Host)
-				if err != nil {
-					return fmt.Errorf("resolving kube-apiserver endpoint: %w", err)
-				}
-				break
-			}
-		}
-		if _, buildkitEnabled := spec.Capabilities["buildkit"]; buildkitEnabled {
-			requirements = append(requirements, buildkitClientEgressRequirement(spec.Namespace))
-			if _, registryEnabled := spec.Capabilities["registry"]; registryEnabled {
-				registryNS := capabilityNamespaceName(spec.Namespace, "registry")
-				requirements = append(requirements, egressrequirements.Requirement{Capability: "buildkit-registry", Workload: egressrequirements.BuildkitWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": registryNS}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: "TCP", Port: 5000}}})
-			}
-		}
-		buildPresetNames := []string{}
-		if raw := spec.Capabilities["buildkit"]; len(raw) > 0 {
-			var config struct {
-				BuildEgressPresets []string `json:"buildEgressPresets"`
-			}
-			if err := json.Unmarshal(raw, &config); err != nil {
-				return fmt.Errorf("decoding buildkit egress presets: %w", err)
-			}
-			buildPresetNames = config.BuildEgressPresets
-		}
-		buildPresets, buildPresetHosts := selectedBuildEgressPresets(buildPresetNames, allPresets, p.ciliumCRDExists.Load())
-		buildNamespace := ""
-		if rawBuildkit := spec.Capabilities["buildkit"]; len(rawBuildkit) > 0 && string(rawBuildkit) != "null" {
-			buildNamespace = spec.Namespace + "-build"
-		}
-		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, PresetHosts: presetHosts, BuildNamespace: buildNamespace, BuildPresets: buildPresets, BuildPresetHosts: buildPresetHosts, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements, KubeAPIServerIPs: apiServerIPs, Cilium: p.ciliumCRDExists.Load()}
-
-		if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
-			input.SandboxNamespace = spec.Namespace + "-sandbox"
-		}
-		policies, cnps, err := egresspolicy.BuildObjects(input)
-		if err != nil {
-			return err
 		}
 		for _, policy := range policies {
 			wantedNP[policy.Namespace+"/"+policy.Name] = policy
@@ -627,4 +610,92 @@ func resolveKubeAPIServerIPs(ctx context.Context, host string) ([]netip.Prefix, 
 		return nil, fmt.Errorf("endpoint %q resolved to no IP addresses", name)
 	}
 	return prefixes, nil
+}
+
+// ValidateEgressPresetSelection applies the same validation used by instance saves.
+func (p *Provisioner) ValidateEgressPresetSelection(ctx context.Context, names []string) error {
+	return p.validateEgressPresetSelection(ctx, names)
+}
+
+// PreviewEgressPolicyObjects builds the policies for a proposed agent preset
+// selection without changing cluster state.
+func (p *Provisioner) PreviewEgressPolicyObjects(ctx context.Context, id string, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
+	if err := p.validateEgressPresetSelection(ctx, names); err != nil {
+		return nil, nil, err
+	}
+	spec, err := p.store.GetByID(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	setting := p.networkPolicySetting.Load()
+	if setting == nil || setting.AgentEgress != "restricted" {
+		return nil, nil, nil
+	}
+	return p.buildEgressPolicyObjects(ctx, *spec, names)
+}
+
+func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredSpec, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
+	selected := map[string]bool{}
+	for _, name := range names {
+		selected[name] = true
+	}
+	presetRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
+	presetHosts := map[string][]v1alpha1.EgressPresetHost{}
+	var all v1alpha1.EgressPresetList
+	if p.definitionClient != nil {
+		if err := p.definitionClient.List(ctx, &all, client.InNamespace(p.definitionNS)); err != nil {
+			return nil, nil, err
+		}
+		for _, item := range all.Items {
+			if egressPresetApplies(item, selected) {
+				presetRules[item.Name] = item.Spec.Egress
+				if p.ciliumCRDExists.Load() {
+					presetHosts[item.Name] = item.Spec.Hosts
+				}
+			}
+		}
+	}
+	requirements, err := p.egressRequirementsForSpec(ctx, spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, buildkit := spec.Capabilities["buildkit"]; buildkit {
+		if _, registry := spec.Capabilities["registry"]; registry {
+			ns := capabilityNamespaceName(spec.Namespace, "registry")
+			requirements = append(requirements, egressrequirements.Requirement{Capability: "buildkit-registry", Workload: egressrequirements.BuildkitWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": ns}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 5000}}})
+		}
+	}
+	var apiIPs []netip.Prefix
+	for _, req := range requirements {
+		if req.Target.Kind == egressrequirements.KubeAPIServerTarget {
+			if p.restConfig == nil {
+				return nil, nil, fmt.Errorf("kube-apiserver endpoint is unavailable")
+			}
+			apiIPs, err = resolveKubeAPIServerIPs(ctx, p.restConfig.Host)
+			if err != nil {
+				return nil, nil, err
+			}
+			break
+		}
+	}
+	var buildNames []string
+	if raw := spec.Capabilities["buildkit"]; len(raw) > 0 {
+		var cfg struct {
+			BuildEgressPresets []string `json:"buildEgressPresets"`
+		}
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			return nil, nil, err
+		}
+		buildNames = cfg.BuildEgressPresets
+	}
+	buildRules, buildHosts := selectedBuildEgressPresets(buildNames, all.Items, p.ciliumCRDExists.Load())
+	buildNS := ""
+	if raw := spec.Capabilities["buildkit"]; len(raw) > 0 && string(raw) != "null" {
+		buildNS = spec.Namespace + "-build"
+	}
+	input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presetRules, PresetHosts: presetHosts, BuildNamespace: buildNS, BuildPresets: buildRules, BuildPresetHosts: buildHosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Capabilities: requirements, KubeAPIServerIPs: apiIPs, Cilium: p.ciliumCRDExists.Load()}
+	if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
+		input.SandboxNamespace = spec.Namespace + "-sandbox"
+	}
+	return egresspolicy.BuildObjects(input)
 }

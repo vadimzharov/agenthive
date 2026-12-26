@@ -1,7 +1,9 @@
 package apiserver
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -13,11 +15,13 @@ import (
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -38,13 +42,14 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		Mode        string                         `json:"mode"`
 		IngressFrom *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
 		AgentEgress string                         `json:"agentEgress"`
+		Attach      map[string]string              `json:"attach"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, 400, err)
 		return
 	}
 	if req.Mode != "open" && req.Mode != "restricted" && req.Mode != "restricted-cilium" {
-		writeError(w, 422, fmt.Errorf("mode must be open, restricted or restricted-cilium"))
+		writeError(w, 422, fmt.Errorf("mode must be open, restricted, or restricted-cilium"))
 		return
 	}
 	if req.IngressFrom == nil {
@@ -57,7 +62,9 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	presetRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
+	presetHosts := map[string][]v1alpha1.EgressPresetHost{}
 	presetAttach := map[string]string{}
+	currentPresetAttach := map[string]string{}
 	if s.definitionClient != nil {
 		var all v1alpha1.EgressPresetList
 		if err := s.definitionClient.List(r.Context(), &all, client.InNamespace(s.definitionNS)); err != nil {
@@ -66,7 +73,9 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		}
 		for _, preset := range all.Items {
 			presetRules[preset.Name] = preset.Spec.Egress
+			presetHosts[preset.Name] = preset.Spec.Hosts
 			presetAttach[preset.Name] = preset.Spec.Attach
+			currentPresetAttach[preset.Name] = preset.Spec.Attach
 		}
 	}
 	npmRegistry := "https://registry.npmjs.org"
@@ -80,17 +89,28 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 			npmRegistry = configured
 		}
 	}
-	current, ciliumAvailable, err := s.provisioner.NetworkPolicySettings(r.Context())
+	current, available, err := s.provisioner.NetworkPolicySettings(r.Context())
 	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
-	if req.Mode == "restricted-cilium" && !ciliumAvailable {
+	if req.AgentEgress == "" {
+		req.AgentEgress = current.AgentEgress
+	}
+	if req.Mode == "restricted-cilium" && !available {
 		writeError(w, 422, fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD"))
 		return
 	}
-	if req.AgentEgress == "" {
-		req.AgentEgress = current.AgentEgress
+	for name, attach := range req.Attach {
+		if _, ok := presetAttach[name]; !ok {
+			writeError(w, 400, fmt.Errorf("unknown egress preset %q", name))
+			return
+		}
+		if attach != "required" && attach != "default" && attach != "optional" {
+			writeError(w, 400, fmt.Errorf("attach[%q] must be required, default, or optional", name))
+			return
+		}
+		presetAttach[name] = attach
 	}
 	if req.AgentEgress != "open" && req.AgentEgress != "restricted" {
 		writeError(w, 422, fmt.Errorf("agentEgress must be open or restricted"))
@@ -98,20 +118,31 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 	}
 	changed := make([]egressPreviewAgent, 0)
 	warnings := make([]map[string]any, 0)
-	// Switching from Open to Restricted adds the Default presets to agents
-	// whose preset list is empty (see SetNetworkPolicySettings).
-	defaults := []string{}
-	if req.AgentEgress == "restricted" && current.AgentEgress != "restricted" {
-		for name, attach := range presetAttach {
-			if attach == "default" {
-				defaults = append(defaults, name)
+	for _, i := range list {
+		attachChanged, attachErr := instanceAttachChanged(r.Context(), s.provisioner, i, req.Attach, currentPresetAttach)
+		if attachErr != nil {
+			writeError(w, 500, attachErr)
+			return
+		}
+		if current.Mode != req.Mode || current.AgentEgress != req.AgentEgress || !reflect.DeepEqual(current.IngressFrom, *req.IngressFrom) || attachChanged {
+			changed = append(changed, previewAgent(i))
+		}
+		specForPreview := i.Spec
+		if req.AgentEgress == "restricted" && current.AgentEgress != "restricted" && len(specForPreview.EgressPresets) == 0 {
+			for name, attach := range presetAttach {
+				if attach == "default" {
+					specForPreview.EgressPresets = append(specForPreview.EgressPresets, name)
+				}
 			}
 		}
-		sort.Strings(defaults)
-	}
-	for _, i := range list {
-		if current.Mode != req.Mode || current.AgentEgress != req.AgentEgress || !reflect.DeepEqual(current.IngressFrom, *req.IngressFrom) {
-			changed = append(changed, previewAgent(i))
+		effective, effectiveErr := s.provisioner.EffectiveEgressPresetsWithAttach(r.Context(), specForPreview, presetAttach)
+		if effectiveErr != nil {
+			writeError(w, 500, effectiveErr)
+			return
+		}
+		allowedNames := make([]string, 0, len(effective))
+		for _, preset := range effective {
+			allowedNames = append(allowedNames, preset.Name)
 		}
 		urls := []string{i.Spec.RepoURL}
 		for _, repo := range i.Spec.Repos {
@@ -127,11 +158,6 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 			for _, endpoint := range llm {
 				endpoints = append(endpoints, endpoint.BaseURL)
 			}
-		}
-		// Required presets and the agent's own list.
-		allowedNames := append([]string{}, i.EffectiveEgressPresets...)
-		if len(i.Spec.EgressPresets) == 0 {
-			allowedNames = append(allowedNames, defaults...)
 		}
 		for _, raw := range endpoints {
 			u, e := url.Parse(raw)
@@ -157,7 +183,35 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	sort.Slice(changed, func(a, b int) bool { return changed[a].ID < changed[b].ID })
-	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings})
+	defaults := []string{}
+	if req.AgentEgress == "restricted" && current.AgentEgress != "restricted" {
+		for name, attach := range presetAttach {
+			if attach == "default" {
+				defaults = append(defaults, name)
+			}
+		}
+		sort.Strings(defaults)
+	}
+	effectivePreviewMode, effectiveSavedMode := req.Mode, current.Mode
+	if s.authMode == AuthModeNone {
+		effectivePreviewMode, effectiveSavedMode = "open", "open"
+	}
+	podCIDRs, err := clusterPodCIDRs(r.Context(), s.provisioner.KubernetesClient())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	diagram, err := networkSettingsPreviewDiagram(s.provisioner, podCIDRs, effectivePreviewMode, req.AgentEgress, *req.IngressFrom, presetListFromMaps(presetRules, presetHosts, presetAttach), available)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	savedDiagram, err := networkSettingsPreviewDiagram(s.provisioner, podCIDRs, effectiveSavedMode, current.AgentEgress, current.IngressFrom, presetListFromMaps(presetRules, presetHosts, currentPresetAttach), available)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram})
 }
 
 func presetAllowsIP(ip netip.Addr, names []string, presets map[string][]networkingv1.NetworkPolicyEgressRule) bool {
@@ -246,15 +300,12 @@ func (s *Server) handlePreviewEgressPreset(w http.ResponseWriter, r *http.Reques
 	}
 	affected := make([]map[string]any, 0)
 	for _, i := range list {
-		selected := containsString(i.Spec.EgressPresets, name)
-		// Without restricted egress no preset has a policy. Changing a preset
-		// to or from Default doesn't change any existing agent's list.
 		before, after := []string{}, []string{}
 		if setting.AgentEgress == "restricted" {
-			if oldExists && (selected || old.Spec.Attach == "required") {
+			if oldExists && instances.EgressPresetApplies(old, i.Spec.EgressPresets) {
 				before = presetPolicyNames(name, old.Spec, ciliumAvailable)
 			}
-			if selected || proposed.Spec.Attach == "required" {
+			if instances.EgressPresetApplies(proposed, i.Spec.EgressPresets) {
 				after = presetPolicyNames(name, proposed.Spec, ciliumAvailable)
 			}
 		}
@@ -281,7 +332,7 @@ func (s *Server) handlePreviewEgressPreset(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, 200, map[string]any{"affectedAgents": affected, "warnings": warnings})
 }
 
-// presetPolicyNames lists the policies a preset gets in each namespace.
+// presetPolicyNames lists the shared NetworkPolicy names for one preset.
 func presetPolicyNames(name string, spec v1alpha1.EgressPresetSpec, cilium bool) []string {
 	names := []string{egresspolicy.PresetPolicyName(name)}
 	if cilium && len(spec.Hosts) > 0 {
@@ -313,7 +364,7 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(inst.Spec.Capabilities["agenthive-access"], &access)
 	_ = json.Unmarshal(inst.Spec.Capabilities["buildkit"], &build)
-	effectivePresets, err := s.provisioner.EffectiveEgressPresets(r.Context(), inst.Spec)
+	effective, err := s.provisioner.EffectiveEgressPresets(r.Context(), inst.Spec)
 	if err != nil {
 		writeError(w, 500, err)
 		return
@@ -333,6 +384,18 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 		access.ChildEgressPresets = []string{}
 	}
 	namespaces := make([]map[string]any, 0, 3)
+	diagrams := map[string]any{"sandbox": nil, "build": nil}
+	podCIDRs, err := clusterPodCIDRs(r.Context(), s.provisioner.KubernetesClient())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	ports, err := s.provisioner.ExposedPorts(r.Context(), spec.ID)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	effectiveMode := s.provisioner.EffectiveIngressMode(setting.Mode)
 	for _, entry := range []struct{ role, name string }{{"agent", spec.Namespace}, {"build", spec.Namespace + "-build"}, {"sandbox", spec.Namespace + "-sandbox"}} {
 		ns := entry.name
 		items := []networkingv1.NetworkPolicy{}
@@ -344,6 +407,7 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		policies := make([]map[string]any, 0, len(items))
+		ciliumItems := []*unstructured.Unstructured{}
 		for _, p := range items {
 			if p.Labels[egresspolicy.ManagedLabel] == egresspolicy.ManagedValue {
 				policies = append(policies, map[string]any{"name": p.Name, "kind": "NetworkPolicy"})
@@ -356,14 +420,28 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 			if e := s.definitionClient.List(r.Context(), &cnps, client.InNamespace(ns)); e == nil {
 				for _, obj := range cnps.Items {
 					if obj.GetLabels()[egresspolicy.ManagedLabel] == egresspolicy.ManagedValue {
+						copy := obj.DeepCopy()
+						ciliumItems = append(ciliumItems, copy)
 						policies = append(policies, map[string]any{"name": obj.GetName(), "kind": "CiliumNetworkPolicy"})
 					}
 				}
 			}
 		}
 		namespaces = append(namespaces, map[string]any{"role": entry.role, "name": ns, "policies": policies})
+		policyObjects := make([]*networkingv1.NetworkPolicy, 0, len(items))
+		for i := range items {
+			policyObjects = append(policyObjects, &items[i])
+		}
+		includeDiagram := entry.role == "agent"
+		if !includeDiagram {
+			_, namespaceErr := s.provisioner.KubernetesClient().CoreV1().Namespaces().Get(r.Context(), ns, metav1.GetOptions{})
+			includeDiagram = namespaceErr == nil
+		}
+		if includeDiagram {
+			diagrams[entry.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(ns, s.provisioner.AgentHiveNamespace(), effectiveMode, policyObjects, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: ns, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: policyObjects, Cilium: ciliumItems, HasCilium: available})}
+		}
 	}
-	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effectivePresets, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available})
+	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effective, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available, "diagrams": diagrams})
 }
 
 func networkRequirements(requirements []egressrequirements.Requirement) []map[string]any {
@@ -398,4 +476,195 @@ func condition(i *instances.Instance, typ string) any {
 		}
 	}
 	return nil
+}
+
+// handlePreviewInstanceNetwork previews an agent's proposed preset selection.
+func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	var req struct {
+		EgressPresets []string `json:"egressPresets"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	policies, cnps, err := s.provisioner.PreviewEgressPolicyObjects(r.Context(), spec.ID, req.EgressPresets)
+	if err != nil {
+		var selectionErr instances.EgressPresetSelectionError
+		if errors.As(err, &selectionErr) {
+			writeError(w, 400, err)
+		} else {
+			writeError(w, 500, err)
+		}
+		return
+	}
+	setting, available, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	ports, err := s.provisioner.ExposedPorts(r.Context(), spec.ID)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	byNS := map[string][]*networkingv1.NetworkPolicy{}
+	for _, policy := range policies {
+		byNS[policy.Namespace] = append(byNS[policy.Namespace], policy)
+	}
+	ciliumByNS := map[string][]*unstructured.Unstructured{}
+	for _, policy := range cnps {
+		ciliumByNS[policy.GetNamespace()] = append(ciliumByNS[policy.GetNamespace()], policy)
+	}
+	diagrams := map[string]any{"sandbox": nil, "build": nil}
+	podCIDRs, err := clusterPodCIDRs(r.Context(), s.provisioner.KubernetesClient())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	for _, item := range []struct{ role, namespace string }{{"agent", spec.Namespace}, {"sandbox", spec.Namespace + "-sandbox"}, {"build", spec.Namespace + "-build"}} {
+		include := item.role == "agent"
+		if !include {
+			_, getErr := s.provisioner.KubernetesClient().CoreV1().Namespaces().Get(r.Context(), item.namespace, metav1.GetOptions{})
+			include = getErr == nil
+		}
+		if !include {
+			continue
+		}
+		// Presets never change who can connect in, so that side always comes
+		// from the policies in the cluster, as in the saved diagram.
+		live, err := s.provisioner.KubernetesClient().NetworkingV1().NetworkPolicies(item.namespace).List(r.Context(), metav1.ListOptions{})
+		if err != nil {
+			writeError(w, 500, err)
+			return
+		}
+		livePolicies := make([]*networkingv1.NetworkPolicy, 0, len(live.Items))
+		for i := range live.Items {
+			livePolicies = append(livePolicies, &live.Items[i])
+		}
+		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.AgentHiveNamespace(), s.provisioner.EffectiveIngressMode(setting.Mode), livePolicies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: item.namespace, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: byNS[item.namespace], Cilium: ciliumByNS[item.namespace], HasCilium: available})}
+	}
+	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets})
+}
+
+func instanceAttachChanged(ctx context.Context, provisioner *instances.Provisioner, agent *instances.Instance, proposed, saved map[string]string) (bool, error) {
+	if agent == nil {
+		return false, nil
+	}
+	before, err := provisioner.EffectiveEgressPresetsWithAttach(ctx, agent.Spec, saved)
+	if err != nil {
+		return false, err
+	}
+	after, err := provisioner.EffectiveEgressPresetsWithAttach(ctx, agent.Spec, proposed)
+	if err != nil {
+		return false, err
+	}
+	if len(before) != len(after) {
+		return true, nil
+	}
+	for i := range before {
+		if before[i].Name != after[i].Name {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func presetListFromMaps(rules map[string][]networkingv1.NetworkPolicyEgressRule, hosts map[string][]v1alpha1.EgressPresetHost, attach map[string]string) v1alpha1.EgressPresetList {
+	list := v1alpha1.EgressPresetList{}
+	for name, mode := range attach {
+		list.Items = append(list.Items, v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.EgressPresetSpec{Attach: mode, Egress: rules[name], Hosts: hosts[name]}})
+	}
+	return list
+}
+
+func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, podCIDRs []netip.Prefix, mode, egress string, ingressFrom []instances.NetworkPolicyPeer, presets v1alpha1.EgressPresetList, cilium bool) (netdiagram.Diagram, error) {
+	ingressPolicies := provisioner.PreviewIngressPolicyObjects("network-preview", "network-preview", mode, ingressFrom, []int32{1})
+	gateway := mode == "restricted-cilium" && cilium
+	out := netdiagram.AnalyzeEgress(netdiagram.EgressInput{})
+	if egress == "restricted" {
+		selected := map[string][]networkingv1.NetworkPolicyEgressRule{}
+		hosts := map[string][]v1alpha1.EgressPresetHost{}
+		selectedForNewAgent := []string{}
+		for _, preset := range presets.Items {
+			if preset.Spec.Attach == "default" {
+				selectedForNewAgent = append(selectedForNewAgent, preset.Name)
+			}
+		}
+		for _, preset := range presets.Items {
+			if instances.EgressPresetApplies(preset, selectedForNewAgent) {
+				selected[preset.Name] = preset.Spec.Egress
+				if cilium {
+					hosts[preset.Name] = preset.Spec.Hosts
+				}
+			}
+		}
+		policies, cnps, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "network-preview", Presets: selected, PresetHosts: hosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Cilium: cilium})
+		if err != nil {
+			return netdiagram.Diagram{}, err
+		}
+		out = netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: policies, Cilium: cnps, HasCilium: cilium})
+		for i := range out {
+			if out[i].State != netdiagram.StateBlocked {
+				continue
+			}
+			for _, preset := range presets.Items {
+				if preset.Spec.Attach != "optional" {
+					continue
+				}
+				withPreset := map[string][]networkingv1.NetworkPolicyEgressRule{}
+				withHosts := map[string][]v1alpha1.EgressPresetHost{}
+				selectedForCandidate := append([]string(nil), selectedForNewAgent...)
+				selectedForCandidate = append(selectedForCandidate, preset.Name)
+				for _, candidate := range presets.Items {
+					if instances.EgressPresetApplies(candidate, selectedForCandidate) {
+						withPreset[candidate.Name] = candidate.Spec.Egress
+						if cilium {
+							withHosts[candidate.Name] = candidate.Spec.Hosts
+						}
+					}
+				}
+				candidatePolicies, candidateCNPs, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "network-preview", Presets: withPreset, PresetHosts: withHosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Cilium: cilium})
+				if err != nil {
+					return netdiagram.Diagram{}, err
+				}
+				candidateLines := netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: candidatePolicies, Cilium: candidateCNPs, HasCilium: cilium})
+				for _, candidate := range candidateLines {
+					if candidate.ID == out[i].ID && candidate.State != netdiagram.StateBlocked {
+						out[i].State = netdiagram.StateOwnerCanAdd
+						out[i].Reason = "optional-preset"
+						out[i].CanAdd = append(out[i].CanAdd, preset.Name)
+						break
+					}
+				}
+			}
+		}
+	}
+	return netdiagram.Diagram{In: netdiagram.AnalyzeIngress("network-preview", provisioner.AgentHiveNamespace(), mode, ingressPolicies, gateway, true), Out: out}, nil
+}
+
+func clusterPodCIDRs(ctx context.Context, kube kubernetes.Interface) ([]netip.Prefix, error) {
+	list, err := kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	out := []netip.Prefix{}
+	for _, node := range list.Items {
+		values := append([]string{}, node.Spec.PodCIDRs...)
+		if node.Spec.PodCIDR != "" {
+			values = append(values, node.Spec.PodCIDR)
+		}
+		for _, raw := range values {
+			prefix, e := netip.ParsePrefix(raw)
+			if e == nil && !seen[prefix.Masked().String()] {
+				seen[prefix.Masked().String()] = true
+				out = append(out, prefix.Masked())
+			}
+		}
+	}
+	return out, nil
 }

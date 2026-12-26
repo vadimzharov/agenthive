@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	ManagedLabel    = "agenthive.io/egress-policy"
-	ManagedValue    = "true"
-	CapabilityLabel = "agenthive.io/capability"
-	PresetLabel     = "agenthive.io/egress-preset"
+	ManagedLabel       = "agenthive.io/egress-policy"
+	ManagedValue       = "true"
+	CapabilityLabel    = "agenthive.io/capability"
+	PresetLabel        = "agenthive.io/egress-preset"
+	KubeAPIServerLabel = "agenthive.io/egress-kube-apiserver"
 )
 
 // PresetPolicyName returns the NetworkPolicy name for an egress preset.
@@ -77,6 +78,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 		policies[len(policies)-1].Name = "allow-egress-base"
 	}
 	capabilityRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
+	kubeAPICapabilities := map[string]bool{}
 	ciliumByCapability := map[string][]any{}
 	ciliumCapabilityDNS := map[string]bool{}
 	for _, req := range in.Capabilities {
@@ -84,6 +86,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 			continue
 		}
 		if req.Target.Kind == egressrequirements.KubeAPIServerTarget {
+			kubeAPICapabilities[req.Capability] = true
 			rule := networkingv1.NetworkPolicyEgressRule{}
 			for _, prefix := range in.KubeAPIServerIPs {
 				p := prefix.Masked()
@@ -161,7 +164,11 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 	}
 	sort.Strings(capabilityNames)
 	for _, name := range capabilityNames {
-		policies = append(policies, policy(in.Namespace, "allow-egress-cap-"+name, capabilityRules[name], map[string]string{CapabilityLabel: name}))
+		labels := map[string]string{CapabilityLabel: name}
+		if kubeAPICapabilities[name] {
+			labels[KubeAPIServerLabel] = "true"
+		}
+		policies = append(policies, policy(in.Namespace, "allow-egress-cap-"+name, capabilityRules[name], labels))
 	}
 	for _, name := range capabilityNames {
 		egress := ciliumByCapability[name]

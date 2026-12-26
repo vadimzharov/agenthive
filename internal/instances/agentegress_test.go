@@ -6,11 +6,14 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -203,6 +206,117 @@ func TestReconcileAllAndRetryFailedAgentEgress(t *testing.T) {
 	}
 	if got := reason("healthyaaaaa"); got != "Reconciled" {
 		t.Fatalf("preset change did not reach a healthy agent: reason %q", got)
+	}
+}
+
+func TestDiagramAnalyzerSeesAppliedRequiredDefaultOptionalAndHostPolicies(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	makePreset := func(name, attach, cidr string, hosts []v1alpha1.EgressPresetHost) *v1alpha1.EgressPreset {
+		rules := []networkingv1.NetworkPolicyEgressRule{}
+		if cidr != "" {
+			rules = append(rules, networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: cidr}}}})
+		}
+		return &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: name}, Spec: v1alpha1.EgressPresetSpec{Attach: attach, Egress: rules, Hosts: hosts}}
+	}
+	protocol := corev1.ProtocolTCP
+	port := intstr.FromInt(443)
+	host := v1alpha1.EgressPresetHost{Names: []string{"github.com"}, Ports: []networkingv1.NetworkPolicyPort{{Protocol: &protocol, Port: &port}}}
+	presets := []*v1alpha1.EgressPreset{makePreset("required-net", "required", "10.0.0.0/8", nil), makePreset("default-net", "default", "172.16.0.0/12", nil), makePreset("optional-net", "optional", "192.168.0.0/16", nil), makePreset("host-net", "optional", "", []v1alpha1.EgressPresetHost{host})}
+	for _, cilium := range []bool{false, true} {
+		t.Run(map[bool]string{false: "without-cilium", true: "with-cilium"}[cilium], func(t *testing.T) {
+			kube := k8sfake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agent-sandbox"}})
+			objects := make([]client.Object, 0, len(presets))
+			for _, preset := range presets {
+				objects = append(objects, preset)
+			}
+			p := NewProvisioner(kube, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+			p.SetDefinitionClient(fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build(), "agenthive")
+			p.ciliumCRDExists.Store(cilium)
+			spec := StoredSpec{ID: "test", Namespace: "agent", EgressPresets: []string{"default-net", "optional-net", "host-net"}, Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"buildEgressPresets":[]}`)}}
+			policies, cnps, err := p.buildEgressPolicyObjects(context.Background(), spec, spec.EgressPresets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, namespace := range []string{"agent", "agent-sandbox"} {
+				local := []*networkingv1.NetworkPolicy{}
+				for _, policy := range policies {
+					if policy.Namespace == namespace {
+						local = append(local, policy)
+					}
+				}
+				localCNP := []*unstructured.Unstructured{}
+				for _, policy := range cnps {
+					if policy.GetNamespace() == namespace {
+						localCNP = append(localCNP, policy)
+					}
+				}
+				lines := netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: namespace, Policies: local, Cilium: localCNP, HasCilium: cilium})
+				found := false
+				for _, line := range lines {
+					if line.ID == "private" {
+						found = true
+						want := map[string]bool{"required-net": false, "default-net": false, "optional-net": false}
+						for _, name := range line.Presets {
+							if _, ok := want[name]; ok {
+								want[name] = true
+							}
+						}
+						if !want["required-net"] || !want["default-net"] || !want["optional-net"] {
+							t.Errorf("%s private presets=%v", namespace, line.Presets)
+						}
+					}
+				}
+				if !found {
+					t.Errorf("%s private line missing", namespace)
+				}
+			}
+			internet := netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "agent", Policies: policies, Cilium: cnps, HasCilium: cilium})
+			hostFound := false
+			for _, line := range internet {
+				if line.ID == "internet" {
+					for _, place := range line.Places {
+						if place.Kind == "host" && place.Value == "github.com" {
+							hostFound = true
+						}
+					}
+				}
+			}
+			if hostFound != cilium {
+				t.Fatalf("host present=%t, Cilium=%t", hostFound, cilium)
+			}
+		})
+	}
+}
+
+func TestEffectiveEgressPresetsUsesPolicyBuilderSelectionAndAttachOverrides(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	defs := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "required"}, Spec: v1alpha1.EgressPresetSpec{Attach: "required"}},
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "default"}, Spec: v1alpha1.EgressPresetSpec{Attach: "default"}},
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "optional"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}},
+	).Build()
+	p := NewProvisioner(nil, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	p.SetDefinitionClient(defs, "agenthive")
+	spec := StoredSpec{EgressPresets: []string{"default", "optional"}}
+	effective, err := p.EffectiveEgressPresets(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(effective) != 3 || effective[0].Name != "default" || effective[0].Source != "default" || effective[1].Name != "optional" || effective[1].Source != "chosen" || effective[2].Name != "required" || effective[2].Source != "required" {
+		t.Fatalf("effective presets=%+v", effective)
+	}
+	preview, err := p.EffectiveEgressPresetsWithAttach(context.Background(), spec, map[string]string{"default": "optional"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview) != 3 || preview[0].Name != "default" || preview[0].Source != "chosen" {
+		t.Fatalf("preview presets=%+v", preview)
 	}
 }
 
