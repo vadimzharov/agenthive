@@ -40,6 +40,9 @@ func runCodeServer(program string, args, environ []string) (int, error) {
 	}
 	defer os.RemoveAll(socketDir)
 	socket := filepath.Join(socketDir, "code-server.sock")
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(signals)
 	child := exec.Command(program, childArgs(args, socket)...)
 	child.Env = childEnvironment(environ)
 	if err := child.Start(); err != nil {
@@ -47,8 +50,13 @@ func runCodeServer(program string, args, environ []string) (int, error) {
 	}
 	wait := make(chan error, 1)
 	go func() { wait <- child.Wait() }()
-	ready, childErr := waitForSocket(socket, wait)
+	ready, childErr, startupSignal := waitForSocket(socket, wait, signals)
 	if !ready {
+		if startupSignal != nil {
+			_ = forwardSignal(child.Process, startupSignal)
+			childErr = <-wait
+			return processCode(childErr), childErr
+		}
 		if childErr == nil {
 			_ = child.Process.Kill()
 			childErr = <-wait
@@ -66,12 +74,9 @@ func runCodeServer(program string, args, environ []string) (int, error) {
 		_ = child.Process.Kill()
 		return processCode(<-wait), err
 	}
-	server := &http.Server{Handler: handler}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 30 * time.Second}
 	serveDone := make(chan error, 1)
 	go func() { serveDone <- server.Serve(listener) }()
-	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
-	defer signal.Stop(signals)
 	select {
 	case sig := <-signals:
 		_ = forwardSignal(child.Process, sig)
@@ -137,7 +142,7 @@ func childArgs(args []string, socket string) []string {
 	return append(filtered, "--auth", "none", "--socket", socket, "--socket-mode", "600")
 }
 
-func waitForSocket(socket string, childDone <-chan error) (bool, error) {
+func waitForSocket(socket string, childDone <-chan error, signals <-chan os.Signal) (bool, error, os.Signal) {
 	deadline := time.NewTimer(2 * time.Minute)
 	defer deadline.Stop()
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -146,13 +151,15 @@ func waitForSocket(socket string, childDone <-chan error) (bool, error) {
 		conn, err := net.DialTimeout("unix", socket, 100*time.Millisecond)
 		if err == nil {
 			_ = conn.Close()
-			return true, nil
+			return true, nil, nil
 		}
 		select {
 		case err := <-childDone:
-			return false, err
+			return false, err, nil
+		case sig := <-signals:
+			return false, nil, sig
 		case <-deadline.C:
-			return false, nil
+			return false, nil, nil
 		case <-ticker.C:
 		}
 	}
@@ -186,8 +193,13 @@ func newPasswordHandler(password, socket string) (http.Handler, error) {
 	}
 	proxy.FlushInterval = -1
 	proxy.ModifyResponse = func(response *http.Response) error {
+		response.Header.Del(passwordCheckHeader)
 		response.Header.Set(passwordCheckHeader, "1")
 		return nil
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
+		w.Header().Set(passwordCheckHeader, "1")
+		http.Error(w, "Bad Gateway", http.StatusBadGateway)
 	}
 	proxy.Rewrite = func(request *httputil.ProxyRequest) {
 		request.Out.URL.Scheme = target.Scheme
@@ -202,10 +214,10 @@ func newPasswordHandler(password, socket string) (http.Handler, error) {
 	}
 	want := sha256.Sum256([]byte(password))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(passwordCheckHeader, "1")
 		_, supplied, ok := r.BasicAuth()
 		got := sha256.Sum256([]byte(supplied))
 		if !ok || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
+			w.Header().Set(passwordCheckHeader, "1")
 			w.Header().Set("WWW-Authenticate", `Basic realm="code-server"`)
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return

@@ -20,7 +20,7 @@ if [ -d "$old/User" ] && [ ! -e "$new/User" ]; then
 fi
 
 if [ "${AGENTHIVE_SURFACE_AUTH:-}" = agenthive ]; then
-	exec /usr/local/bin/code-server-gate "$@"
+	exec /sbin/tini -- /usr/local/bin/code-server-gate "$@"
 fi
 
 exec /sbin/tini -- code-server "$@"

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -65,6 +66,9 @@ func TestPasswordGate(t *testing.T) {
 			handler.ServeHTTP(res, req)
 			if res.Code != tc.want || res.Header().Get(passwordCheckHeader) != "1" {
 				t.Fatalf("status/header = %d/%q", res.Code, res.Header().Get(passwordCheckHeader))
+			}
+			if values := res.Header().Values(passwordCheckHeader); len(values) != 1 {
+				t.Fatalf("gate marker values = %#v", values)
 			}
 			if tc.want == http.StatusNoContent && (gotAuthorization != "" || gotHost != req.Host || gotOrigin != req.Header.Get("Origin") || gotForwardedHost != "proxy.example" || gotForwardedProto != "https" || gotCookie != "session=upstream") {
 				t.Fatalf("upstream headers authorization=%q host=%q origin=%q forwarded=%q/%q cookie=%q", gotAuthorization, gotHost, gotOrigin, gotForwardedHost, gotForwardedProto, gotCookie)
@@ -164,11 +168,21 @@ func TestWebSocketUpgradePassesThrough(t *testing.T) {
 	if err != nil || !strings.Contains(status, "101") {
 		t.Fatalf("upgrade status = %q, %v", status, err)
 	}
+	markers := 0
 	for {
 		line, err := reader.ReadString('\n')
+		if strings.EqualFold(strings.SplitN(line, ":", 2)[0], passwordCheckHeader) {
+			markers++
+			if strings.TrimSpace(strings.SplitN(line, ":", 2)[1]) != "1" {
+				t.Fatalf("websocket marker = %q", line)
+			}
+		}
 		if err != nil || line == "\r\n" {
 			break
 		}
+	}
+	if markers != 1 {
+		t.Fatalf("websocket marker count = %d", markers)
 	}
 	_, _ = io.WriteString(conn, "ping")
 	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
@@ -178,6 +192,15 @@ func TestWebSocketUpgradePassesThrough(t *testing.T) {
 	}
 	if request := <-seen; request != "public.example|https://public.example||websocket" {
 		t.Fatalf("upstream upgrade headers = %q", request)
+	}
+}
+
+func TestStartupSignalIsObserved(t *testing.T) {
+	signals := make(chan os.Signal, 1)
+	signals <- syscall.SIGTERM
+	ready, childErr, sig := waitForSocket(filepath.Join(t.TempDir(), "not-ready.sock"), make(chan error), signals)
+	if ready || childErr != nil || sig != syscall.SIGTERM {
+		t.Fatalf("startup wait = %v, %v, %v", ready, childErr, sig)
 	}
 }
 
