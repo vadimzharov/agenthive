@@ -31,7 +31,7 @@ export function specToForm(s, emptyForm, none = "__none__") {
     resourceLimitsMemory: s.resourceLimitsMemory || "",
     volumeRetentionPolicy: s.volumeRetentionPolicy || "",
     ingressHost: s.ingressHost || "",
-    ingressAuth: s.ingressAuth || "password",
+    ingressAuth: s.ingressAuth || "",
     opencodeConfigJson: s.opencodeConfigJson || "",
     llmBaseUrl: s.llmBaseUrl || "",
     llmModels: (s.llmModels || []).join("\n"),

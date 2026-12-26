@@ -61,6 +61,7 @@ import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/a
 import { ParametersStep } from "./templates/ParametersStep";
 import { templateInstanceToForm, toolboxForTemplate, withDefaultCapabilities } from "./templates/templateForm.js";
 import { specToForm } from "./instance-dialog/specToForm.js";
+import { ingressAuthForCreate } from "../lib/surfaceAuth.js";
 import { buildTemplatePayload, templateInstanceWithToolboxName } from "./templates/templatePayload.js";
 import { TemplatePicker } from "./templates/TemplatePicker.jsx";
 import { TemplateFill } from "./templates/TemplateFill.jsx";
@@ -280,7 +281,7 @@ const EMPTY_FORM = {
   repos: [],
   cloneIntoSubdir: false,
   ingressHost: "",
-  ingressAuth: "password",
+  ingressAuth: "",
   serverPassword: "",
   llmBaseUrl: "",
   llmModels: "",
@@ -429,10 +430,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [surfaceAuthDefault, setSurfaceAuthDefault] = useState("password");
   const [surfaceAuthAvailable, setSurfaceAuthAvailable] = useState(false);
   const [surfaceAuthReason, setSurfaceAuthReason] = useState("Sign-in availability could not be checked.");
-  const [ingressAuthTouched, setIngressAuthTouched] = useState(false);
-  useEffect(() => {
-    if (open) setIngressAuthTouched(false);
-  }, [editingId, open]);
   const [exposeByDefault, setExposeByDefault] = useState(false);
   const [hostTouched, setHostTouched] = useState(NO_HOSTS_TOUCHED);
   // Which surfaces the user wants a generated default hostname for
@@ -940,7 +937,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!terminalOnly) {
       payload.ingressHost = form.ingressHost;
     }
-    if (activeDefinition?.adapter === "opencode") payload.ingressAuth = form.ingressAuth;
+    if (activeDefinition?.adapter === "opencode") {
+      const ingressAuth = forCreate
+        ? ingressAuthForCreate(form.ingressAuth, surfaceAuthDefault, surfaceAuthAvailable)
+        : form.ingressAuth;
+      if (ingressAuth) payload.ingressAuth = ingressAuth;
+    }
     if (forCreate) {
       payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.mode);
     } else {
@@ -1229,11 +1231,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   );
   const willExposeServer = (willExposeHost("ingressHost", "ingress") && form.ingressAuth !== "agenthive")
     || (form.agentType === "opencode" && capabilities.terminal?.tty?.external === true && capabilities.terminal.tty.auth !== "agenthive");
-  useEffect(() => {
-    if (!editingId && !templateMode && activeDefinition?.adapter === "opencode" && willExposeHost("ingressHost", "ingress") && surfaceAuthAvailable && surfaceAuthDefault === "agenthive" && !ingressAuthTouched) {
-      setForm((current) => ({ ...current, ingressAuth: "agenthive" }));
-    }
-  }, [activeDefinition?.adapter, editingId, exposeByDefault, form.ingressHost, hostExposed.ingress, ingressAuthTouched, surfaceAuthAvailable, surfaceAuthDefault, templateMode]);
   const podSecurity = { level: "restricted", reason: "" };
 
   // Left-nav sections -- each maps 1:1 to what used to be a top-level
@@ -2178,7 +2175,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             )}
                             {activeDefinition.adapter === "opencode" && willExposeHost("ingressHost", "ingress") && (
                               <Field label="Protected by" hint="Scripts and opencode attach from outside the cluster need Password mode.">
-                                <Select value={form.ingressAuth || "password"} onValueChange={(ingressAuth) => { setIngressAuthTouched(true); setForm((f) => ({ ...f, ingressAuth })); }}>
+                                <Select value={form.ingressAuth || "password"} onValueChange={(ingressAuth) => setForm((f) => ({ ...f, ingressAuth }))}>
                                   <SelectTrigger aria-label="Protected by: opencode web UI"><SelectValue /></SelectTrigger>
                                   <SelectContent>
                                     <SelectItem value="password">Password</SelectItem>

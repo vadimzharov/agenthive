@@ -35,6 +35,11 @@ test("spec prefill preserves edit settings and template prefill resets name and 
   assert.deepEqual(template.nodeSelectorRows, [{ key: "zone", value: "west" }]);
 });
 
+test("specToForm leaves an unchosen ingress auth empty", () => {
+  assert.equal(specToForm({}, empty).ingressAuth, "");
+  assert.equal(templateInstanceToForm({}, empty).ingressAuth, "");
+});
+
 test("specToForm: workspaceVolume keeps unset and persistent apart", () => {
   assert.equal(specToForm({ workspaceVolume: "" }, {}).workspaceVolume, "");
   assert.equal(specToForm({ workspaceVolume: "persistent" }, {}).workspaceVolume, "persistent");

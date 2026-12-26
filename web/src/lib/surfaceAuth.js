@@ -7,6 +7,11 @@ export const SURFACE_AUTH = {
   browser: { username: "admin", passwordKey: "browserPassword" },
 };
 
+export function ingressAuthForCreate(value, authDefault, available) {
+  if (value) return value;
+  return available && authDefault === "agenthive" ? "agenthive" : "";
+}
+
 // extensionSurfaces lists the agent's exposed extension surfaces
 // (code-server's IDE, the web share, ...) as the server reports them in
 // instance.surfaceUrls: { capability, key, label, url, username, password }.

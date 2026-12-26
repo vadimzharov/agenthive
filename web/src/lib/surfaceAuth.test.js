@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, surfaceValueOnExposure, withDefaultSurfaceAuth } from "./surfaceAuth.js";
+import { ingressAuthForCreate, passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, surfaceValueOnExposure, withDefaultSurfaceAuth } from "./surfaceAuth.js";
 import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -10,6 +10,14 @@ setAgentDefinitionsForTests([
 ]);
 
 const instance = (spec, extra = {}) => ({ spec, ...extra });
+
+test("ingress auth applies the create default only to an unchosen value", () => {
+  assert.equal(ingressAuthForCreate("", "agenthive", true), "agenthive", "new agent default");
+  assert.equal(ingressAuthForCreate("password", "agenthive", true), "password", "template Password choice");
+  assert.equal(ingressAuthForCreate("agenthive", "password", true), "agenthive", "template sign-in choice");
+  assert.equal(ingressAuthForCreate("", "password", true), "", "template without a value and Password default");
+  assert.equal(ingressAuthForCreate("", "agenthive", false), "", "sign-in unavailable");
+});
 
 test("surface URLs match the Agents table and agent header fields", () => {
   const urls = surfaceUrls(instance(
