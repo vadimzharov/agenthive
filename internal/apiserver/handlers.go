@@ -3622,7 +3622,7 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 		}
 		parts[key] = networkSavePart{Status: "saved"}
 	}
-	_, failures, err := s.provisioner.SetNetworkPolicySettings(r.Context(), setting)
+	_, failures, err := s.provisioner.SetNetworkPolicySettingsWithAttach(r.Context(), setting, req.Attach)
 	if err != nil {
 		parts["network"] = networkSavePart{Status: "failed", Error: err.Error()}
 		writeJSON(w, 200, map[string]any{"parts": parts})

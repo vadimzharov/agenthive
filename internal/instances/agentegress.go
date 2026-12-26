@@ -68,14 +68,17 @@ func (p *Provisioner) capabilityEgressRequirements(ctx context.Context, spec Sto
 	return requirements, nil
 }
 
-// EgressRequirements returns the declared egress requirements for an agent's
-// selected extension capabilities, for read-only network diagnostics.
+// EgressRequirements returns the complete set of requirements applied for an agent.
 func (p *Provisioner) EgressRequirements(ctx context.Context, id string) ([]egressrequirements.Requirement, error) {
 	spec, err := p.store.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	requirements, err := p.capabilityEgressRequirements(ctx, *spec)
+	return p.egressRequirementsForSpec(ctx, *spec)
+}
+
+func (p *Provisioner) egressRequirementsForSpec(ctx context.Context, spec StoredSpec) ([]egressrequirements.Requirement, error) {
+	requirements, err := p.capabilityEgressRequirements(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -213,6 +216,10 @@ func (p *Provisioner) RefreshEgressPresetValidity(ctx context.Context) {
 }
 
 func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) []string {
+	return p.defaultEgressPresetNamesWithAttach(ctx, nil)
+}
+
+func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) []string {
 	if p.definitionClient == nil {
 		return nil
 	}
@@ -222,7 +229,11 @@ func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) []string {
 	}
 	var names []string
 	for _, item := range list.Items {
-		if item.Spec.Attach == "default" {
+		attach := item.Spec.Attach
+		if override, ok := overrides[item.Name]; ok {
+			attach = override
+		}
+		if attach == "default" {
 			names = append(names, item.Name)
 		}
 	}
@@ -361,7 +372,7 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		if err != nil {
 			return err
 		}
-		requirements, err := p.EgressRequirements(ctx, spec.ID)
+		requirements, err := p.egressRequirementsForSpec(ctx, spec)
 		if err != nil {
 			return err
 		}
@@ -584,15 +595,7 @@ func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredS
 			}
 		}
 	}
-	requirements, err := p.capabilityEgressRequirements(ctx, spec)
-	if err == nil {
-		if _, enabled := spec.Capabilities["buildkit"]; enabled {
-			requirements = append(requirements, buildkitClientEgressRequirement(spec.Namespace))
-		}
-		if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
-			requirements = append(requirements, egressrequirements.Requirement{Capability: "agenthive-access", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": p.cfg.AgentHiveNamespace}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 8080}}})
-		}
-	}
+	requirements, err := p.egressRequirementsForSpec(ctx, spec)
 	if err != nil {
 		return nil, nil, err
 	}

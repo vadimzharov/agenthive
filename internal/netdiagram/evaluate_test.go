@@ -19,13 +19,13 @@ func TestAnalyzeEgressOpenAndRestrictedPolicies(t *testing.T) {
 	if len(open) != 8 || open[0].ID != "internet" || open[0].State != StateAllowed {
 		t.Fatalf("open diagram = %#v", open)
 	}
-	policy := &networkingv1.NetworkPolicy{Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}}}
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "test"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}}}
 	got := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}})
 	if got[0].State != StatePartly || got[1].State != StatePartly || got[2].State != StatePartly {
 		t.Fatalf("IPv4-only policy states = %s, %s, %s", got[0].State, got[1].State, got[2].State)
 	}
-	if got[3].State != StatePartly {
-		t.Fatalf("IPv4-only cluster state = %s", got[3].State)
+	if got[3].State != StateBlocked {
+		t.Fatalf("IPv4-only cluster state without known pod range = %s", got[3].State)
 	}
 }
 
@@ -41,6 +41,40 @@ func TestAnalyzeIngressEmptyNamespaceSelectorAllowsAllNamespaces(t *testing.T) {
 		}
 		if state != StateAllowed {
 			t.Fatalf("%s state = %s", id, state)
+		}
+	}
+}
+
+func TestPolicyPortsKeepProtocolOnlyAndEndPort(t *testing.T) {
+	end := int32(90)
+	got := policyPorts([]networkingv1.NetworkPolicyPort{{Protocol: ptrProtocol(corev1.ProtocolUDP)}, {Protocol: ptrProtocol(corev1.ProtocolTCP), Port: ptrInt(80), EndPort: &end}})
+	if len(got) != 2 || got[0] != "UDP" || got[1] != "TCP 80-90" {
+		t.Fatalf("policy ports = %v", got)
+	}
+}
+
+func TestCiliumAllNamespaceAndHostRulesOnlyAddReachability(t *testing.T) {
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "broad"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}}}}}
+	cnp := &unstructured.Unstructured{Object: map[string]any{"metadata": map[string]any{"name": "host-rule", "labels": map[string]any{egresspolicy.PresetLabel: "host"}}, "spec": map[string]any{"egress": []any{map[string]any{"toFQDNs": []any{map[string]any{"matchName": "example.com"}}, "toPorts": []any{map[string]any{"ports": []any{map[string]any{"port": "443", "protocol": "TCP"}}}}}}}}}
+	lines := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}, Cilium: []*unstructured.Unstructured{cnp}, HasCilium: true})
+	states := map[string]Line{}
+	for _, line := range lines {
+		states[line.ID] = line
+	}
+	if states["cluster"].State != StateAllowed {
+		t.Fatalf("all namespace selector cluster=%+v", states["cluster"])
+	}
+	if states["internet"].State != StatePartly || len(states["internet"].Places) != 1 || states["internet"].Places[0].Value != "example.com" {
+		t.Fatalf("Cilium host reachability: %+v", states["internet"])
+	}
+}
+
+func TestIngressPeerClassificationKeepsAgentsAndOtherAppsDistinct(t *testing.T) {
+	policies := []*networkingv1.NetworkPolicy{{ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports"}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "hive-another"}}}}}}}}}
+	lines := AnalyzeIngress("hive-agent", "agenthive", "restricted", policies, false, true)
+	for _, line := range lines {
+		if line.ID == "agents" && line.State != StatePartly || line.ID == "others" && line.State != StateBlocked {
+			t.Fatalf("peer classification: %+v", lines)
 		}
 	}
 }
@@ -82,7 +116,7 @@ func mustPrefix(value string) netip.Prefix {
 }
 
 func TestPodCIDRIPBlockOpensClusterOnlyWithoutCilium(t *testing.T) {
-	policy := &networkingv1.NetworkPolicy{Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}}}}}
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "test"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}}}}}
 	cidrs := parsePrefixes("10.0.0.0/8")
 	plain := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}, PodCIDRs: cidrs})
 	if plain[3].State != StateAllowed {
@@ -106,9 +140,9 @@ func TestAnalyzeIngressPeerStates(t *testing.T) {
 		wantPublic, wantAgents State
 	}{
 		{"no peer problem", "restricted", nil, false, StateProblem, StateBlocked},
-		{"one namespace", "restricted", []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress"}}}}, false, StatePartly, StatePartly},
+		{"one namespace", "restricted", []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress"}}}}, false, StatePartly, StateBlocked},
 		{"all namespaces", "restricted", []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}, false, StatePartly, StateAllowed},
-		{"ip block", "restricted", []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "203.0.113.0/24"}}}, false, StatePartly, StatePartly},
+		{"ip block", "restricted", []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "203.0.113.0/24"}}}, false, StatePartly, StateBlocked},
 		{"gateway only", "restricted-cilium", nil, true, StatePartly, StateBlocked},
 		{"auth none effective open", "open", nil, false, StateAllowed, StateAllowed},
 	}

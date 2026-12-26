@@ -13864,6 +13864,7 @@ components:
         kind: {type: string, enum: [namespace, pods, cidr, host, gateway]}
         value: {type: string}
         ports: {type: array, items: {type: string}}
+        except: {type: array, items: {type: string}, description: CIDR ranges excluded from this allowed IP block.}
       required: [kind, value]
 
     RoutingSettings:

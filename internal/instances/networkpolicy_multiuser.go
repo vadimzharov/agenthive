@@ -292,6 +292,15 @@ func (p *Provisioner) ValidateNetworkPolicySetting(ctx context.Context, setting 
 }
 
 func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting) (int, []NetworkPolicyFailure, error) {
+	return p.setNetworkPolicySettings(ctx, setting, nil)
+}
+
+// SetNetworkPolicySettingsWithAttach uses proposed preset attach modes when adding defaults.
+func (p *Provisioner) SetNetworkPolicySettingsWithAttach(ctx context.Context, setting NetworkPolicySetting, attach map[string]string) (int, []NetworkPolicyFailure, error) {
+	return p.setNetworkPolicySettings(ctx, setting, attach)
+}
+
+func (p *Provisioner) setNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting, attach map[string]string) (int, []NetworkPolicyFailure, error) {
 	p.CheckCiliumCRD(ctx)
 	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {
 		return 0, nil, NetworkPolicyValidationError{fmt.Errorf("mode must be open, restricted, or restricted-cilium")}
@@ -326,7 +335,7 @@ func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting Netw
 	p.networkPolicyInitialized.Store(true)
 	if setting.AgentEgress == "restricted" && (previous == nil || previous.AgentEgress != "restricted") && p.store != nil {
 		if agents, err := p.store.List(ctx); err == nil {
-			defaults := p.defaultEgressPresetNames(ctx)
+			defaults := p.defaultEgressPresetNamesWithAttach(ctx, attach)
 			for _, agent := range skipRestored(agents) {
 				if len(agent.EgressPresets) == 0 && len(defaults) > 0 {
 					agent.EgressPresets = append([]string(nil), defaults...)
@@ -380,8 +389,14 @@ func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, 
 	return p.ensureNetworkPoliciesOpenPorts(ctx, namespace, workloadName, []int32{4096, 7681, 8080, 8081, 5800})
 }
 func buildOpenIngressPolicies(namespace, workloadName string, exposed []int32) []*networkingv1.NetworkPolicy {
-	denyAll := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default-deny-ingress", Namespace: namespace, Labels: map[string]string{managedByLabel: managedByValue}}, Spec: networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}}}
-	allowIngress := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports", Namespace: namespace, Labels: map[string]string{managedByLabel: managedByValue}}, Spec: networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": workloadName}}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: exposedIngressRules(exposed)}}
+	denyAll := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "default-deny-ingress", Namespace: namespace, Labels: map[string]string{managedByLabel: managedByValue}},
+		Spec:       networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}},
+	}
+	allowIngress := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports", Namespace: namespace, Labels: map[string]string{managedByLabel: managedByValue}},
+		Spec:       networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": workloadName}}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: exposedIngressRules(exposed)},
+	}
 	return []*networkingv1.NetworkPolicy{denyAll, allowIngress}
 }
 
@@ -394,6 +409,7 @@ func (p *Provisioner) PreviewIngressPolicyObjects(namespace, workloadName, mode 
 }
 
 func (p *Provisioner) ensureNetworkPoliciesOpenPorts(ctx context.Context, namespace, workloadName string, exposed []int32) error {
+	// Remove the stale registry rule left by releases before registry moved to its own namespace.
 	_ = p.deleteAgentHivePolicy(ctx, namespace, "allow-registry-from-same-namespace")
 	for _, np := range buildOpenIngressPolicies(namespace, workloadName, exposed) {
 		np := np
@@ -422,32 +438,38 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 	return p.ensureNetworkPoliciesRestrictedPorts(ctx, namespace, workloadName, []int32{4096, 7681, 8080, 8081, 5800})
 }
 func buildRestrictedIngressPolicies(namespace, workloadName, agentHiveNamespace string, peers []NetworkPolicyPeer, ports []int32) []*networkingv1.NetworkPolicy {
-	denyAll := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default-deny-ingress", Namespace: namespace, Labels: map[string]string{managedByLabel: managedByValue}}, Spec: networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}}}
+	denyAll := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "default-deny-ingress", Namespace: namespace, Labels: map[string]string{managedByLabel: managedByValue}},
+		Spec:       networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}},
+	}
 	exposedPorts := networkPolicyPorts(ports)
-	ingressRules := []networkingv1.NetworkPolicyIngressRule{
-		{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": agentHiveNamespace}}}}, Ports: exposedPorts},
-		{From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}, Ports: exposedPorts},
-	}
-	if len(exposedPorts) == 0 {
-		ingressRules = nil
-	}
+	var ingressRules []networkingv1.NetworkPolicyIngressRule
 	if len(exposedPorts) > 0 {
+		// AgentHive proxies (terminal and browser) connect from its namespace.
+		ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": agentHiveNamespace}}}}, Ports: exposedPorts})
+		// Same-namespace pods and the instance's sandbox retain internal access.
+		ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}, Ports: exposedPorts})
 		ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": namespace + "-sandbox"}}}}, Ports: exposedPorts})
+		// Fleet ingress peers are the only configured external sources.
 		for _, peer := range peers {
 			ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{From: []networkingv1.NetworkPolicyPeer{peer.toPeer()}, Ports: exposedPorts})
 		}
 	}
-	allowIngress := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports", Namespace: namespace, Labels: map[string]string{managedByLabel: managedByValue}}, Spec: networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": workloadName}}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: ingressRules}}
+	allowIngress := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports", Namespace: namespace, Labels: map[string]string{managedByLabel: managedByValue}},
+		Spec:       networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": workloadName}}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: ingressRules},
+	}
 	return []*networkingv1.NetworkPolicy{denyAll, allowIngress}
 }
 
 func (p *Provisioner) ensureNetworkPoliciesRestrictedPorts(ctx context.Context, namespace, workloadName string, ports []int32) error {
+	// Remove the stale registry rule left by releases before registry moved to its own namespace.
 	_ = p.deleteAgentHivePolicy(ctx, namespace, "allow-registry-from-same-namespace")
 	var peers []NetworkPolicyPeer
 	if setting := p.networkPolicySetting.Load(); setting != nil {
 		peers = setting.IngressFrom
 	}
-	policies := p.PreviewIngressPolicyObjects(namespace, workloadName, "restricted", peers, ports)
+	policies := buildRestrictedIngressPolicies(namespace, workloadName, p.cfg.AgentHiveNamespace, peers, ports)
 	exposedPorts := networkPolicyPorts(ports)
 
 	for _, np := range policies {
