@@ -3187,7 +3187,30 @@ func (s *AgentSettingsStore) DropMatchingHarnessSkillOverrides(ctx context.Conte
 const (
 	apiKeyDefaultExpiryKey = "auth.apiKey.defaultExpiryDays"
 	apiKeyMaxExpiryKey     = "auth.apiKey.maxExpiryDays"
+	helperAgentIDKey       = "helper.agentID"
 )
+
+// GetHelperAgentID returns the configured helper agent ID. An empty value
+// means that the question helper is disabled.
+func (s *AgentSettingsStore) GetHelperAgentID(ctx context.Context) (string, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(data[helperAgentIDKey]), nil
+}
+
+// SetHelperAgentID saves the configured helper agent ID. Blank disables it.
+func (s *AgentSettingsStore) SetHelperAgentID(ctx context.Context, id string) error {
+	id = strings.TrimSpace(id)
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		if id == "" {
+			delete(data, helperAgentIDKey)
+			return
+		}
+		data[helperAgentIDKey] = id
+	})
+}
 
 // GetAPIKeyDefaultExpiryDays returns the configured default key lifetime
 // in days. Falls back to 30 if not set.

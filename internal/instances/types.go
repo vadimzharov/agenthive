@@ -620,6 +620,7 @@ type TaskRequest struct {
 	sessionID       string
 	continuedFrom   string
 	handoffMaxBytes int
+	OpenCodeTitle   string `json:"-"`
 }
 
 type TaskSummary struct {

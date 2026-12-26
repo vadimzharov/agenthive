@@ -6106,6 +6106,160 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
+  /api/helper:
+    get:
+      operationId: getHelperAvailability
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get question helper availability
+      description: >
+        Returns whether a helper is available and a stable reason code when
+        it is not. Browser sessions only; API keys and agent tokens are refused.
+        The response never includes the helper agent's identity or tasks.
+      tags: [Helper]
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: Helper availability.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HelperAvailability" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /api/helper/questions:
+    post:
+      operationId: askHelperQuestion
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Ask or continue a question
+      description: >
+        Queues a question as a 60-second task on the configured helper. The
+        request names a UI place, a built-in `/docs/` page with optional anchor,
+        a bounded list of labelled context fields and the question. Supply
+        `continue` with a question ID to continue that caller's conversation
+        on the same helper. One open question is allowed per caller (one per
+        install in auth mode `none`). The helper identity and tasks are never
+        returned. Browser sessions only; API keys and agent tokens are refused.
+      tags: [Helper]
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HelperQuestionRequest" }
+      responses:
+        "202":
+          description: Question queued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HelperQuestion" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { description: The helper task queue is full. }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /api/helper/questions/{id}:
+    get:
+      operationId: getHelperQuestion
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Read a question and its answer
+      description: >
+        Returns state and answer text so far. `wait` may hold the read for up
+        to 300 seconds. A question owned by someone else, and any task that is
+        not a question, return the same 404 response.
+      tags: [Helper]
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+        - name: wait
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 300 }
+      responses:
+        "200":
+          description: Question state and answer text so far.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HelperQuestion" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "408": { description: The waiting read timed out or was cancelled. }
+    delete:
+      operationId: cancelHelperQuestion
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Cancel a question
+      description: Cancels the caller's queued or running question. Other users' questions and non-question tasks return the same 404 response.
+      tags: [Helper]
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+      responses:
+        "202":
+          description: Cancellation requested.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HelperQuestion" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /api/settings/helper:
+    get:
+      operationId: getHelperSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get helper selection
+      tags: [Settings]
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: Selected helper agent ID and its current eligibility.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HelperSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    put:
+      operationId: setHelperSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Select or disable the helper
+      tags: [Settings]
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HelperSettingsRequest" }
+      responses:
+        "200":
+          description: Saved helper selection.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HelperSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /api/settings/task-handoff:
     get:
       operationId: getTaskHandoffSettings
@@ -11351,6 +11505,69 @@ components:
           default: 8192
           description: Maximum handoff file size in bytes; 8192 (8 KiB) or 16384 (16 KiB).
       required: [maxBytes]
+    HelperAvailability:
+      type: object
+      additionalProperties: false
+      properties:
+        available: { type: boolean }
+        reason:
+          type: string
+          enum: [not_configured, agent_not_found, unsupported_agent_type, not_persistent, agenthive_docs_required, agenthive_access_enabled, kubernetes_sandbox_enabled, helper_stopped]
+      required: [available]
+    HelperSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        agentId: { type: string }
+        enabled: { type: boolean }
+        valid: { type: boolean }
+        reason: { type: string }
+      required: [agentId, enabled, valid]
+    HelperSettingsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        agentId:
+          type: string
+          description: Built-in persistent helper agent ID. Empty disables the helper.
+      required: [agentId]
+    HelperContextField:
+      type: object
+      additionalProperties: false
+      properties:
+        label: { type: string, minLength: 1, maxLength: 64 }
+        value: { type: string, maxLength: 2048 }
+      required: [label, value]
+    HelperQuestionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        place: { type: string, minLength: 1, maxLength: 100 }
+        docsPage:
+          type: string
+          maxLength: 256
+          description: Built-in `/docs/` page path with an optional anchor.
+          example: /docs/use/agent-page/#status
+        fields:
+          type: array
+          maxItems: 16
+          items: { $ref: "#/components/schemas/HelperContextField" }
+        question: { type: string, minLength: 1, maxLength: 4096 }
+        continue:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+          description: The caller's own prior helper question ID to continue.
+      required: [place, docsPage, question]
+    HelperQuestion:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        status: { type: string, enum: [Queued, Running, Succeeded, Failed, Cancelled, Cancelling] }
+        answer: { type: string }
+        queuedAhead: { type: integer, minimum: 0 }
+        errorCode: { type: string, enum: [time_limit, task_failed, cancelled] }
+      required: [id, status]
     TaskRecord:
       type: object
       description: >
