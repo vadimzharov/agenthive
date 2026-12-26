@@ -149,6 +149,11 @@ func AnalyzeEgress(in EgressInput) []Line {
 			clusterPlaces = append(clusterPlaces, Place{Kind: "pods", Value: "all namespaces", Ports: allDestinationPorts})
 		}
 	}
+	if allPorts {
+		for _, id := range []string{"internet", "private", "metadata"} {
+			base[id] = Line{ID: id, State: StateAllowed, Reason: "policy"}
+		}
+	}
 	if allNamespaces || selectorAllNamespaces {
 		base["cluster"] = Line{ID: "cluster", State: StateAllowed, Reason: "policy"}
 		base["agenthive"] = Line{ID: "agenthive", State: StateAllowed, Reason: "policy"}

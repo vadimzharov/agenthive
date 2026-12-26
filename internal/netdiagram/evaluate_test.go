@@ -102,6 +102,23 @@ func TestCustomCapabilityKubernetesTargetAndPortAreReported(t *testing.T) {
 	t.Fatal("custom kube-apiserver capability was not reported")
 }
 
+func TestEmptyDestinationAndPortsOpensAddressClassesWithAndWithoutCilium(t *testing.T) {
+	rule := networkingv1.NetworkPolicyEgressRule{}
+	for _, cilium := range []bool{false, true} {
+		policies, cnps, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "agent", Presets: map[string][]networkingv1.NetworkPolicyEgressRule{"all": {rule}}, Cilium: cilium})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range AnalyzeEgress(EgressInput{Policies: policies, Cilium: cnps, HasCilium: cilium}) {
+			if line.ID == "internet" || line.ID == "private" || line.ID == "metadata" {
+				if line.State != StateAllowed || len(line.Places) != 0 {
+					t.Errorf("cilium=%v %s=%+v", cilium, line.ID, line)
+				}
+			}
+		}
+	}
+}
+
 func TestAnalyzeIngressTaskHasNoReachablePorts(t *testing.T) {
 	for _, line := range AnalyzeIngress("task", "agenthive", "open", nil, false, false) {
 		if line.State != StateBlocked || line.Reason != "no-ports" {
