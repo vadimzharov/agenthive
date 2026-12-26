@@ -719,3 +719,23 @@ func TestAgentHiveDocsIsHardcodedCatalogCapability(t *testing.T) {
 		t.Fatal("agenthive-docs must not be loaded as an AgentCapability CR")
 	}
 }
+
+func TestBuildSurfaceContextsAuthIsProtectedOnlyForExternalSupportedSurface(t *testing.T) {
+	cap := makeTestCapability([]v1alpha1.SurfaceSpec{{Key: "share", Port: 8080, SignIn: &v1alpha1.SurfaceSignInSpec{Method: "basic"}}})
+	for _, tc := range []struct {
+		name     string
+		settings map[string]interface{}
+		want     string
+	}{
+		{"protected", map[string]interface{}{"share": map[string]interface{}{"external": true, "auth": "agenthive"}}, "agenthive"},
+		{"password", map[string]interface{}{"share": map[string]interface{}{"external": true, "auth": "password"}}, "password"},
+		{"internal", map[string]interface{}{"share": map[string]interface{}{"external": false, "auth": "agenthive"}}, "password"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := buildSurfaceContexts(cap, tc.settings, nil)["share"]
+			if got.Auth != tc.want {
+				t.Fatalf("auth = %q, want %q", got.Auth, tc.want)
+			}
+		})
+	}
+}
