@@ -59,13 +59,12 @@ export function DialogStepper({
 
   return (
     <>
-      <div className="px-5 pt-4 pr-12">
+      <div className="px-5 pt-4 pr-24">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <DialogPrimitive.Title className="m-0 shrink-0 text-[17px] font-semibold text-foreground">
+          <DialogPrimitive.Title className="m-0 max-w-full break-words text-[17px] font-semibold text-foreground">
             {templateMode ? templateTitle : editing ? "Edit agent" : "New instance"}
           </DialogPrimitive.Title>
           {!editing && templateControls}
-          {headerAction}
           <div className="flex min-w-0 max-w-[380px] flex-[0_1_380px] items-center gap-2">
             {editing ? (
               <>
@@ -103,6 +102,7 @@ export function DialogStepper({
         </div>
         {error && <p role="alert" className="flex items-center gap-1 pt-1 text-[11.5px] text-red-400 sm:pl-[166px]"><X className="h-[11px] w-[11px]" /> {error}</p>}
       </div>
+      {headerAction && <div className="absolute right-12 top-4 z-[70]">{headerAction}</div>}
 
       {/* Desktop: tabs across the top */}
       <nav className="mt-1 hidden gap-1 border-b border-border px-5 pb-3 pt-3.5 sm:flex" aria-label="Instance setup steps">

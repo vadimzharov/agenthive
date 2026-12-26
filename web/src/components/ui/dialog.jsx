@@ -21,7 +21,7 @@ export function DialogContent({ className, children, size = "md", ...props }) {
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-60 transition-opacity hover:opacity-100 focus-visible:outline-none">
+        <DialogPrimitive.Close className="absolute right-4 top-4 z-[70] rounded-sm opacity-60 transition-opacity hover:opacity-100 focus-visible:outline-none">
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
@@ -32,16 +32,16 @@ export function DialogContent({ className, children, size = "md", ...props }) {
 
 export function DialogHeader({ title, description, actions }) {
   return (
-    <div className="flex items-start justify-between gap-3 px-6 pt-6 pb-2">
-      <div>
-      <DialogPrimitive.Title className="text-lg font-semibold text-foreground">{title}</DialogPrimitive.Title>
+    <div className="flex min-w-0 items-start justify-between gap-3 px-6 pt-6 pb-2">
+      <div className={actions ? "min-w-0 pr-16" : "min-w-0"}>
+      <DialogPrimitive.Title className="break-words text-lg font-semibold text-foreground">{title}</DialogPrimitive.Title>
       {description ? (
         <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">
           {description}
         </DialogPrimitive.Description>
       ) : null}
       </div>
-      {actions}
+      {actions && <div className="absolute right-12 top-4 z-[70]">{actions}</div>}
     </div>
   );
 }
