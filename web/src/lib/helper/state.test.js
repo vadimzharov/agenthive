@@ -12,6 +12,7 @@ test("helper state represents queue, work, answer, timeout and terminal failures
   assert.equal(helperStateFromQuestion({ status: "Failed", errorCode: "time_limit" }).status, "tooSlow");
   assert.equal(helperStateFromQuestion({ status: "Failed", errorCode: "task_failed" }).status, "failed");
   assert.equal(helperStateFromQuestion({ status: "Cancelled" }).status, "cancelled");
+  assert.equal(helperStateFromQuestion({ status: "Cancelling" }).status, "cancelling");
 });
 
 test("helper refusal states retain the unsent question", () => {

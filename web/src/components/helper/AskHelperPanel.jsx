@@ -63,7 +63,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
   }, [onClose, returnFocusRef]);
 
   useEffect(() => {
-    if (!state.questionID || !["queued", "working"].includes(state.status)) return undefined;
+    if (!state.questionID || !["queued", "working", "cancelling"].includes(state.status)) return undefined;
     let active = true;
     let timer;
     let controller;
@@ -117,11 +117,11 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
   async function cancel() {
     try {
       await api.cancelHelperQuestion(state.questionID);
-      dispatch({ type: "cancelled" });
+      dispatch({ type: "cancelling" });
     } catch (error) { dispatch({ type: "error", error }); }
   }
 
-  const waiting = ["queued", "working"].includes(state.status);
+  const waiting = ["queued", "working", "cancelling"].includes(state.status);
   const alert = alertFor(state);
   return <aside ref={panelRef} aria-label="Ask helper" className="flex h-[100dvh] min-h-0 w-full flex-col border-l border-border bg-background lg:sticky lg:top-0 lg:w-[25rem] lg:shrink-0">
     <header className="flex items-center justify-between border-b border-border px-4 py-3">
@@ -154,7 +154,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
     <form className="space-y-2 border-t border-border p-4" onSubmit={(event) => { event.preventDefault(); void ask(state.draft, Boolean(state.turns?.length)); }}>
       <textarea ref={inputRef} value={state.draft} onChange={(event) => dispatch({ type: "draft", value: event.target.value })} placeholder={state.status === "answered" ? "Ask a follow-up…" : "Ask about this page…"} className="min-h-20 w-full resize-y rounded-md border border-border bg-background p-3 text-sm" />
       <p className="text-xs text-muted-foreground">{PRIVACY_NOTE}</p>
-      <div className="flex justify-end">{waiting ? <Button type="button" variant="secondary" onClick={() => void cancel()}>Cancel</Button> : <Button type="submit">Ask</Button>}</div>
+      <div className="flex justify-end">{waiting ? <Button type="button" variant="secondary" disabled={state.status === "cancelling"} onClick={() => void cancel()}>{state.status === "cancelling" ? "Cancelling…" : "Cancel"}</Button> : <Button type="submit">Ask</Button>}</div>
     </form>
   </aside>;
 }

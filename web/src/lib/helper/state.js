@@ -23,7 +23,8 @@ export function helperStateFromQuestion(question, previous = initialHelperState(
   if (previous.startedAt && turns.length) turns[turns.length - 1] = { ...turns.at(-1), elapsedSeconds: Math.max(0, Math.floor((now - previous.startedAt) / 1000)) };
   if (question.errorCode === "time_limit") return { ...next, status: "tooSlow", sent: true };
   if (question.status === "Succeeded") return { ...next, status: "answered", sent: true };
-  if (question.status === "Cancelled" || question.status === "Cancelling") return { ...next, status: "cancelled", sent: true };
+  if (question.status === "Cancelled") return { ...next, status: "cancelled", sent: true };
+  if (question.status === "Cancelling") return { ...next, status: "cancelling", sent: true };
   if (question.status === "Failed") return { ...next, status: "failed", error: question.errorCode || "task_failed", sent: true };
   return { ...next, status: "failed", error: "task_failed", sent: true };
 }
@@ -49,6 +50,7 @@ export function helperReducer(state, event) {
   case "error": return helperStateFromError(event.error, state);
   case "elapsed": return { ...state, elapsedSeconds: event.seconds };
   case "cancelled": return { ...state, status: "cancelled" };
+  case "cancelling": return { ...state, status: "cancelling" };
   case "new": return { ...initialHelperState(), draft: state.draft };
   case "close": return state;
   default: return state;
