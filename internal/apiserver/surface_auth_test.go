@@ -158,3 +158,13 @@ func TestMonitorSurfaceConnectionToleratesTemporaryErrors(t *testing.T) {
 		t.Fatalf("checks = %d, want retry after temporary error", checks)
 	}
 }
+
+func TestFilterSurfaceCookiesRemovesAgentHiveCookies(t *testing.T) {
+	got := filterSurfaceCookies("session=ok; __Host-agenthive-surface=secret; theme=dark")
+	if got != "session=ok; theme=dark" {
+		t.Fatalf("filtered cookies = %q", got)
+	}
+	if got := filterSurfaceCookies("__Host-agenthive-state=x"); got != "" {
+		t.Fatalf("reserved cookie remained: %q", got)
+	}
+}

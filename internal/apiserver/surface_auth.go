@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
 )
@@ -320,20 +321,74 @@ func restartSurfaceSignIn(w http.ResponseWriter) {
 }
 
 func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target surfaceHostTarget, id Identity) {
-	upstream, err := surfaceproxy.Resolve(r.Context(), s.provisioner, target.Spec.ID, surfaceproxy.Part(target.Part))
-	if err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
+	var serviceName, namespace, authHeader string
+	forwardCookies := false
+	if strings.HasPrefix(string(target.Part), "surfaces:") {
+		parts := strings.SplitN(strings.TrimPrefix(string(target.Part), "surfaces:"), ":", 2)
+		if len(parts) != 2 || !instances.CapabilityMapEnables(target.Spec.Capabilities, parts[0]) {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		cap, err := getCapabilityCR(r.Context(), s.capabilityClient, s.agentSettings.Namespace(), parts[0])
+		if err != nil || cap.Spec.Agent == nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		var surface v1alpha1.SurfaceSpec
+		found := false
+		for _, candidate := range cap.Spec.Agent.Surfaces {
+			if candidate.Key == parts[1] && candidate.SignIn != nil && candidate.SignIn.Method == "basic" {
+				surface, forwardCookies, found = candidate, candidate.SignIn.ForwardCookies, true
+				break
+			}
+		}
+		if !found {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		extension, err := resolveExtensionSurface(r.Context(), s.provisioner, target.Spec.ID, parts[0], parts[1], surface)
+		if err != nil || extension.AuthHeader == "" {
+			http.Error(w, "surface sign-in credentials are unavailable", http.StatusBadGateway)
+			return
+		}
+		serviceName, namespace, authHeader = extension.ServiceName, extension.Namespace, "Basic "+extension.AuthHeader
+	} else {
+		upstream, err := surfaceproxy.Resolve(r.Context(), s.provisioner, target.Spec.ID, surfaceproxy.Part(target.Part))
+		if err != nil || upstream.AuthHeader == "" {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		serviceName, namespace, authHeader = upstream.ServiceName, upstream.Namespace, upstream.AuthHeader
 	}
-	base, _ := url.Parse("http://" + upstream.ServiceName + "." + upstream.Namespace + ".svc:80")
+	base, _ := url.Parse("http://" + serviceName + "." + namespace + ".svc:80")
 	proxy := httputil.NewSingleHostReverseProxy(base)
 	proxy.Director = func(req *http.Request) {
 		req.URL.Scheme, req.URL.Host = base.Scheme, base.Host
+		cookies := req.Header.Values("Cookie")
 		surfaceproxy.StripCallerCredentials(req.Header)
-		req.Header.Set("Authorization", upstream.AuthHeader)
+		if forwardCookies {
+			for _, cookie := range cookies {
+				filtered := filterSurfaceCookies(cookie)
+				if filtered != "" {
+					req.Header.Add("Cookie", filtered)
+				}
+			}
+		}
+		req.Header.Del("Forwarded")
+		for header := range req.Header {
+			if strings.HasPrefix(strings.ToLower(header), "x-forwarded-") {
+				req.Header.Del(header)
+			}
+		}
+		req.Header.Set("Authorization", authHeader)
+		req.Header.Set("X-Forwarded-Host", r.Host)
+		req.Header.Set("X-Forwarded-Proto", "https")
 		req.Host = base.Host
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		if strings.HasPrefix(string(target.Part), "surfaces:") && resp.StatusCode == http.StatusUnauthorized {
+			return errors.New("upstream rejected surface sign-in credentials")
+		}
 		return modifySurfaceProxyResponse(resp)
 	}
 	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1)}
@@ -355,6 +410,18 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		}()
 	}
 	proxy.ServeHTTP(tracked, r)
+}
+
+func filterSurfaceCookies(header string) string {
+	var kept []string
+	for _, item := range strings.Split(header, ";") {
+		item = strings.TrimSpace(item)
+		name, _, ok := strings.Cut(item, "=")
+		if ok && !strings.HasPrefix(name, "__Host-agenthive-") {
+			kept = append(kept, item)
+		}
+	}
+	return strings.Join(kept, "; ")
 }
 
 func modifySurfaceProxyResponse(resp *http.Response) error {
