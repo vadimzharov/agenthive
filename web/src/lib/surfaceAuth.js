@@ -34,6 +34,14 @@ export function withDefaultSurfaceAuth(capabilities, catalog = [], authDefault =
   return next;
 }
 
+export function surfaceValueOnExposure(surface, external, supportsAuth, authDefault = "password", available = false) {
+  const next = { ...(surface || {}), external };
+  if (external && supportsAuth && !next.auth) {
+    next.auth = available && authDefault === "agenthive" ? "agenthive" : "password";
+  }
+  return next;
+}
+
 export function surfaceAuthSelectState(surface, available, reason = "") {
   const value = surface?.auth || "password";
   return {

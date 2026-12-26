@@ -89,7 +89,7 @@ export function CapabilitiesStep({
     if (!applySurfaceAuthDefault) return;
     const next = withDefaultSurfaceAuth(selected, catalog, surfaceAuthDefault, surfaceAuthAvailable);
     if (JSON.stringify(next) !== JSON.stringify(selected)) onChange?.(next);
-  }, [applySurfaceAuthDefault, onChange, selected, surfaceAuthDefault, surfaceAuthAvailable]);
+  }, [applySurfaceAuthDefault, catalog, onChange, selected, surfaceAuthDefault, surfaceAuthAvailable]);
 
   const addedIds = useMemo(() => new Set(capabilityIdsForDisplay(selected)), [selected]);
   const added = useMemo(() =>

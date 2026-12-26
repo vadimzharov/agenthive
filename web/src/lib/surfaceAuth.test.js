@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, withDefaultSurfaceAuth } from "./surfaceAuth.js";
+import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, surfaceValueOnExposure, withDefaultSurfaceAuth } from "./surfaceAuth.js";
 import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -136,6 +136,11 @@ test("new extension surface URLs get defaults only when sign-in is declared", ()
   const got = withDefaultSurfaceAuth({ "web-share": { share: { external: true } }, custom: { page: { external: true } } }, catalog, "agenthive", true);
   assert.equal(got["web-share"].share.auth, "agenthive");
   assert.equal(got.custom.page.auth, undefined);
+});
+
+test("unsupported surface exposure does not add an auth mode", () => {
+  assert.deepEqual(surfaceValueOnExposure({}, true, false, "agenthive", true), { external: true });
+  assert.deepEqual(surfaceValueOnExposure({}, true, true, "agenthive", true), { external: true, auth: "agenthive" });
 });
 
 test("unavailable sign-in keeps the stored selection visible and permits switching to Password", () => {
