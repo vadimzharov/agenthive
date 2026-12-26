@@ -2422,7 +2422,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
 		return nil, err
 	}
-	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode, extensions); err != nil {
+	if err := validateCapabilitiesMapWithPrevious(&spec, spec.AgentType, spec.Mode, extensions, storedCapabilities); err != nil {
 		return nil, err
 	}
 	before := *existing
@@ -3504,7 +3504,7 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 		return err
 	}
-	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
+	if err := validateCapabilitiesMapWithPrevious(&proposed, existing.AgentType, existing.Mode, extensions, existing.Capabilities); err != nil {
 		return err
 	}
 	if err := p.validateSurfaceAuthAvailability(ctx, proposed, existing); err != nil {

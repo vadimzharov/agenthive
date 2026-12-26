@@ -90,6 +90,18 @@ func TestSurfaceAuthValidation(t *testing.T) {
 	}
 }
 
+func TestUnchangedStoredExtensionAuthDoesNotBlockUnrelatedValidation(t *testing.T) {
+	protected := json.RawMessage(`{"share":{"external":true,"auth":"agenthive"}}`)
+	info := []CapabilityInfo{{ID: "web-share", Settings: []SettingSchema{{Key: "share", Type: "surface"}}}}
+	spec := &StoredSpec{Capabilities: map[string]json.RawMessage{"web-share": protected}}
+	if err := validateCapabilitiesMapWithPrevious(spec, AgentOpenCode, "persistent", info, map[string]json.RawMessage{"web-share": protected}); err != nil {
+		t.Fatalf("unchanged stored auth blocked unrelated validation: %v", err)
+	}
+	if err := validateCapabilitiesMapWithPrevious(spec, AgentOpenCode, "persistent", info, nil); err == nil || !strings.Contains(err.Error(), "not supported for this surface") {
+		t.Fatalf("new unsupported auth validation error = %v", err)
+	}
+}
+
 func TestSurfaceAuthRequiresAuthModeButStoredValueAllowsUnrelatedUpdate(t *testing.T) {
 	protected := json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`)
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"terminal": protected}}
