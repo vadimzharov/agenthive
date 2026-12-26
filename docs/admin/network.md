@@ -147,6 +147,18 @@ egress policy. By default, AgentHive does not restrict outbound traffic:
 agents can connect anywhere their cluster network allows. The **Agent
 egress** switch on the **Network** page changes that.
 
+The diagram at the top summarizes who can connect to a new agent and where it
+can connect with the current settings. Changing ingress, egress or a preset's
+**Attach** mode previews the combined unsaved settings. **Review and save**
+shows affected agents, Default presets that will be added and warnings before
+saving all three settings together. **Discard** restores the saved values.
+Editing a preset's rules still has its own save button.
+
+The diagram describes what AgentHive's rules allow, not a connection test.
+Blocked access is only blocked when the cluster's network plugin enforces
+NetworkPolicies. Select a line to see its explanation and the policy rules
+behind it.
+
 ### Agent egress: Open and Restricted
 
 The **Agent egress** toggle has two modes:

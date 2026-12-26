@@ -8,6 +8,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { IngressCard } from "./network/IngressCard";
 import { EgressPresetsTable } from "./network/EgressPresetsTable";
 import { EgressPresetEditor } from "./network/EgressPresetEditor";
+import { NetworkDiagram } from "./network/diagram/NetworkDiagram.jsx";
 
 function presetName(preset) { return preset.metadata?.name || preset.name; }
 
@@ -20,9 +21,14 @@ export function NetworkPage() {
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteConflict, setDeleteConflict] = useState(null);
-  const [egressTarget, setEgressTarget] = useState(null);
   const [egressDraft, setEgressDraft] = useState(null);
   const [notice, setNotice] = useState("");
+  const [ingressDraft, setIngressDraft] = useState(null);
+  const [attachDraft, setAttachDraft] = useState({});
+  const [preview, setPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -37,7 +43,9 @@ export function NetworkPage() {
       setNetworkError(networkResult.reason.message);
     }
     if (presetsResult.status === "fulfilled") {
-      setPresets(Array.isArray(presetsResult.value) ? presetsResult.value : []);
+      const nextPresets = Array.isArray(presetsResult.value) ? presetsResult.value : [];
+      setPresets(nextPresets);
+      setAttachDraft(Object.fromEntries(nextPresets.map((p) => [presetName(p), p.spec?.attach || "optional"])));
       setPresetsError("");
     } else {
       setPresets([]);
@@ -50,25 +58,41 @@ export function NetworkPage() {
     setLoading(false);
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
+  const draftMode = ingressDraft?.mode || network?.mode || "open";
+  const draftPeers = ingressDraft?.ingressFrom || network?.ingressFrom || [];
+  const draftEgress = egressDraft || network?.agentEgress || "open";
+  const changed = !!network && (draftMode !== network.mode || JSON.stringify(draftPeers) !== JSON.stringify(network.ingressFrom || []) || draftEgress !== (network.agentEgress || "open") || presets.some((p) => (attachDraft[presetName(p)] || p.spec?.attach || "optional") !== (p.spec?.attach || "optional")));
+  useEffect(() => {
+    if (!changed) return undefined;
+    const warn = (event) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed]);
+  useEffect(() => {
+    if (!network || loading || !Object.keys(attachDraft).length) return undefined;
+    if (ingressDraft?.invalid) { setPreviewError("Fix the ingress peer YAML to preview these changes."); return undefined; }
+    let active = true;
+    setPreviewLoading(true);
+    const timer = setTimeout(() => {
+      api.previewNetworkPolicySettings({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft })
+        .then((result) => { if (active) { setPreview(result); setPreviewError(""); } })
+        .catch((error) => { if (active) setPreviewError(error.message); })
+        .finally(() => { if (active) setPreviewLoading(false); });
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [network, loading, draftMode, draftEgress, draftPeers, attachDraft, ingressDraft?.invalid]);
 
-  async function saveEgress(mode) {
+  async function saveAll() {
+    setReviewOpen(false);
     try {
-      const saved = await api.setNetworkPolicySettings({
-        mode: network.mode,
-        ingressFrom: network.ingressFrom || [],
-        agentEgress: mode,
-      });
-      setNetwork(saved);
-      setEgressTarget(null);
-      setNotice(`Agent egress is now ${mode}.`);
-      setNetworkError("");
-    } catch (error) {
-      setNetworkError(error.message);
-      if (error.status === 404 || error.status === 400 || error.status === 422) {
-        setNotice("Agent egress is not available on this AgentHive version.");
-      }
-      throw error;
-    }
+      const result = await api.saveNetworkSettings({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft });
+      const failed = Object.entries(result.parts || {}).filter(([, part]) => part.status !== "saved");
+      setNotice(failed.length ? `Some network settings were not saved: ${failed.map(([name]) => name).join(", ")}.` : "Network settings saved.");
+      setIngressDraft(null);
+      setEgressDraft(null);
+      await refresh();
+      if (failed.length) setPreviewError(failed.map(([name, part]) => `${name}: ${part.error}`).join(" "));
+    } catch (error) { setPreviewError(error.message); }
   }
 
   async function savePreset(oldName, payload) {
@@ -167,8 +191,14 @@ export function NetworkPage() {
         </div>
       )}
 
+      {(preview?.diagram || preview?.savedDiagram) && <NetworkDiagram diagram={preview?.diagram || preview?.savedDiagram} savedDiagram={preview?.savedDiagram} status={changed ? "Preview, not saved" : "Saved settings"} loading={previewLoading} error={previewError} title={preview?.summary} />}
+      {!preview?.diagram && previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span className="text-muted-foreground">{changed ? "The diagram previews these unsaved changes. Agents are not affected until you save." : "Change a setting below to preview it here first."}</span>
+        <div className="flex gap-2"><Button variant="outline" disabled={!changed} onClick={() => { setIngressDraft(null); setEgressDraft(null); setAttachDraft(Object.fromEntries(presets.map((p) => [presetName(p), p.spec?.attach || "optional"]))); }}>Discard</Button><Button disabled={!changed || previewLoading || !!ingressDraft?.invalid} onClick={() => setReviewOpen(true)}>Review and save</Button></div>
+      </div>
       <div className="grid gap-4 lg:grid-cols-2">
-      <IngressCard />
+      <IngressCard managedDraft onDraftChange={setIngressDraft} />
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border px-5 py-4">
@@ -229,7 +259,7 @@ export function NetworkPage() {
           )}
           <p className="mt-2">Applies under every sign-in mode, including <code>auth.mode: none</code>.</p>
         </div>
-        <div className="mt-4 flex justify-end"><Button disabled={!egressAvailable || loading || (egressDraft || egressMode) === egressMode} onClick={() => setEgressTarget(egressDraft || egressMode)}>Save</Button></div>
+        <div className="mt-4 text-xs text-muted-foreground">Egress changes are saved with ingress and Attach modes below.</div>
         </div>
       </Card>
       </div>
@@ -264,23 +294,13 @@ export function NetworkPage() {
             onEdit={setEditing}
             onDelete={setDeleteTarget}
             onReset={resetPreset}
+            attachDraft={attachDraft}
+            onAttachChange={(name, mode) => setAttachDraft((current) => ({ ...current, [name]: mode }))}
           />
         )}
       </section>
 
-      <ConfirmDialog
-        open={!!egressTarget}
-        onOpenChange={(open) => !open && setEgressTarget(null)}
-        title={`Set agent egress to ${egressTarget}?`}
-        description={
-          egressTarget === "restricted"
-            ? <span>{getRestrictedDescription(presets)} npm-installed agents need an allowed route to their package registry during startup. An administrator can build an agent image to avoid that startup download; see the <a className="underline" href="/images">Images page</a>.</span>
-            : getOpenDescription()
-        }
-        confirmLabel="Apply"
-        destructive={false}
-        onConfirm={() => saveEgress(egressTarget)}
-      />
+      <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="Review network changes" description={<div className="space-y-2"><p>Affected agents: {preview?.changedAgents?.length ? preview.changedAgents.map((agent) => agent.name).join(", ") : "none"}</p><p>Default presets added: {preview?.defaultPresetsAdded?.length ? preview.defaultPresetsAdded.join(", ") : "none"}</p>{preview?.warnings?.map((warning, index) => <p key={index} className="text-amber-500">{warning.agent?.name}: {warning.reason}</p>)}</div>} confirmLabel="Save network settings" destructive={false} onConfirm={saveAll} />
 
       <ConfirmDialog
         open={!!deleteTarget}

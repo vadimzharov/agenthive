@@ -11,7 +11,7 @@ import {
 } from "./egressPresetHelpers";
 import { EgressPresetBadge } from "./EgressPresetBadge";
 
-export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
+export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachDraft, onAttachChange }) {
   if (!presets.length) {
     return (
       <div className="rounded-lg border border-dashed border-border p-8 text-center">
@@ -74,7 +74,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
                   </div>
                 </Td>
                 <Td>
-                  <EgressPresetBadge attach={spec.attach} />
+                  {onAttachChange ? <select aria-label={`Attach mode for ${name}`} className="rounded-md border border-border bg-background px-2 py-1 text-xs" value={attachDraft?.[name] || spec.attach || "optional"} onChange={(event) => onAttachChange(name, event.target.value)}><option value="required">Required</option><option value="default">Default</option><option value="optional">Optional</option></select> : <EgressPresetBadge attach={spec.attach} />}
                 </Td>
                 <Td>
                   <div className="max-w-lg space-y-1 text-xs">

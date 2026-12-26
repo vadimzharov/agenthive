@@ -46,8 +46,8 @@ export function NetworkDiagram({ diagram, title, status = "Rules applied", saved
   const selected = allLines.find((line) => line.id === selectedId);
   const savedLines = [...(savedDiagram?.in || []), ...(savedDiagram?.out || [])];
   const byId = (lines, id) => lines.find((line) => line.id === id);
-  const renderLine = (line) => {
-    const saved = byId(savedLines, line.id);
+  const renderLine = (line, side) => {
+    const saved = byId(side === "in" ? (savedDiagram?.in || []) : (savedDiagram?.out || []), line.id);
     const changedFrom = saved && saved.state !== line.state ? saved.state : "";
     return <DiagramLine key={line.id} line={line} selected={selectedId === line.id} changedFrom={changedFrom} onSelect={() => setSelectedId(selectedId === line.id ? "" : line.id)} />;
   };
@@ -62,11 +62,11 @@ export function NetworkDiagram({ diagram, title, status = "Rules applied", saved
       {parts?.length > 1 && <div className="flex gap-1" role="group" aria-label="Network part">{parts.map((name) => <button type="button" key={name} onClick={() => onPartChange?.(name)} aria-pressed={part === name} className={`rounded-md border px-3 py-1.5 text-xs ${part === name ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{name[0].toUpperCase() + name.slice(1)}</button>)}</div>}
       {error && <p role="alert" className="text-sm text-orange-400">{error}</p>}
       <div className="grid gap-3 lg:grid-cols-[1fr_150px_1fr] lg:items-stretch">
-        <div className="space-y-2"><p className="mb-2 text-xs text-muted-foreground">Who can connect in</p>{sources.map(renderLine)}</div>
+        <div className="space-y-2"><p className="mb-2 text-xs text-muted-foreground">Who can connect in</p>{sources.map((line) => renderLine(line, "in"))}</div>
         <div className="flex min-h-28 items-center justify-center rounded-xl border border-primary/80 bg-primary/5 p-4 text-center lg:my-7">
           <div><div className="mx-auto mb-2 grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground">◆</div><strong className="block text-sm">{part === "agent" ? "Agent" : part[0].toUpperCase() + part.slice(1)}</strong><span className="mt-1 block text-xs text-muted-foreground">Network policy rules</span></div>
         </div>
-        <div className="space-y-2"><p className="mb-2 text-xs text-muted-foreground">Where it can connect</p>{destinations.map(renderLine)}</div>
+        <div className="space-y-2"><p className="mb-2 text-xs text-muted-foreground">Where it can connect</p>{destinations.map((line) => renderLine(line, "out"))}</div>
       </div>
       {selected && <div className="border-t border-border pt-3 text-sm" aria-live="polite"><h3 className="font-semibold">{lineName(selected.id)}: {stateText(selected.state)}</h3><p className="mt-1">{lineExplanation(selected)}</p><p className="mt-1">{howToChange(selected)}</p>{selected.presets?.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Presets: {selected.presets.join(", ")}</p>}{selected.rules?.length > 0 && <p className="mt-1 break-words font-mono text-xs text-muted-foreground">Rules: {selected.rules.join(", ")}</p>}</div>}
       <p className="border-t border-border pt-3 text-xs text-muted-foreground">Shows what AgentHive’s rules allow, not a connection test. Rules work only if your cluster’s network plugin enforces NetworkPolicies.</p>
