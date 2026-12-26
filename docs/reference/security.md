@@ -411,62 +411,44 @@ addition to the configured proxy peers; arbitrary agents remain blocked.
 
 ## Helper questions {#helper-questions}
 
-Questions submitted to the documentation helper are shared data, not private
-conversations. The helper runs in one persistent agent workspace, so its owner
-and administrators may be able to read task prompts and output left there.
+[Ask helper](../use/ask-helper.md) sends questions to one persistent agent that an
+admin chose.
 
-### What is sent per place
+**Questions are shared data.** They run as tasks in the helper's workspace. Its
+owner and the admins can read questions and answers there. Other users can't: a
+question that belongs to someone else answers `404`, like an unknown ID. The
+audit log records the caller, the page and the result, not the text.
 
-Each place in the UI sends only the fields listed in
-[`web/src/lib/docsLinks.js`](https://github.com/vadimzharov/agenthive/blob/main/web/src/lib/docsLinks.js)
-(`HELPER_PLACES`). The server validates that field labels do not contain the
-words "password", "secret", "token", "credential", "api key", "ssh key",
-"private key" or "environment". Context fields total at most 8 KiB, and each
-field value is at most 8 KiB. The request body is limited to 20 KiB.
+**What is sent:** the question, the page, the user's role, the AgentHive version,
+the documentation page and these values:
 
-Fields that can be switched off (Dockerfile, log lines) are excluded when the
-user turns them off in the panel. Long values are shortened to fit the budget.
+| Page | Values |
+|---|---|
+| New, edit and template dialogs | Agent type, mode, steps that need attention, the message on screen, and the choices of the current step: names of capabilities and presets, sizes, counts, and whether a key is attached |
+| Images | Recipe name, Dockerfile (can be turned off), build error |
+| Harness | Open tab; for a capability its name, origin, status, number of agents, and its on/off, choice and size settings |
+| Credentials | Kind, new or edit, the message on screen |
+| Network | Ingress and egress mode, number of ingress peers, Cilium found, sign-in off, preset names and Attach modes, the message on screen |
+| Egress preset editor | Name, Attach mode, rules and host names (can be turned off), the message on screen |
+| Agent that failed to start | Agent type, mode, phase, failed step, error, hint, and log lines only if the user turns them on |
 
-### What is never sent
+**What isn't sent:** names and values of credentials, environment variables,
+`opencode.json`, task instructions, and repository settings. Error messages are
+sent as shown and can contain a repository address. A Dockerfile, a preset's
+rules and log lines are sent as they are, so they can contain a secret that
+someone put there. The server also refuses value names that look like a secret,
+and more than 8 KiB of values.
 
-- Credential values (SSH keys, environment variable values, file contents,
-  registry passwords)
-- Passwords, API keys, tokens
-- Task instructions and `opencode.json` contents
-- Live AgentHive state (agent status, event lists, pod names)
-- Page fields that are not explicitly listed in the place definition
+**What the helper can do:** it can't have AgentHive access or a Kubernetes
+sandbox, must be persistent and must have the AgentHive docs capability. This is
+checked for every question. It still has the network access and credentials you
+gave it, so attach only its model key.
 
-### Who can read questions and answers
+**Who can ask:** every signed-in user in the browser. API keys and agent tokens
+are refused.
 
-- The helper's owner and administrators may be able to read prompts and output
-  left in the agent workspace.
-- Each question belongs to the user who asked it. Another user gets `404` for
-  a question they do not own. An unknown question ID returns the same `404`.
-- The question routes refuse API keys and agent tokens; only browser sessions
-  (none, local, header, proxy, OIDC, JWT) are accepted.
-- The audit log records the caller, UI place, and result status -- not the
-  question text or answer.
-
-### Which agents are refused as helper
-
-An agent is refused when it:
-
-- is a task agent (`mode: task`);
-- is not a built-in agent type (Claude Code, Codex, opencode, or pi);
-- does not have the AgentHive docs capability;
-- has AgentHive access enabled;
-- has the Kubernetes sandbox enabled.
-
-The check runs on every question, so an agent that is edited to become
-ineligible is refused immediately.
-
-### Answer rendering
-
-Answers are rendered as Markdown without HTML or remote images. Links to
-built-in `/docs/` pages are rendered as links; other URLs are shown as plain
-text. The answer extraction rules are in code per agent type, with tests on
-recorded output. If a rule finds no answer (for example, after a CLI update),
-the panel shows the whole output instead of nothing.
+**Answers** are shown as Markdown without HTML and images. Only links to the
+built-in documentation are clickable.
 
 ## Agent-host listener
 

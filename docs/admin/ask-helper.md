@@ -1,98 +1,57 @@
-# Ask helper
+# Set up Ask helper
 
-The Ask helper lets users get help about what they see on screen, without
-leaving the page. An administrator chooses which agent answers the
-questions, then selects it in **Settings**.
+With [Ask helper](../use/ask-helper.md), users ask questions about the page they
+are on. A normal AgentHive agent answers them from the built-in documentation.
+You create that agent and select it in **Settings**.
 
-## Create the helper agent
+## Create and select the helper
 
-The built-in **AgentHive helper** template is the standard way to create
-one. It has the AgentHive docs capability and no AgentHive access or
-Kubernetes sandbox.
+1. Open **Agents**, click **New instance**, choose **From template** and pick
+   **AgentHive helper**.
+2. Enter a name and choose the model access: a credential with the key and, if the
+   key belongs to a gateway, that **LLM gateway**. Click **Create**.
+3. When the agent is **Running**, open **Settings → Ask helper**, select it under
+   **Helper agent** and save.
 
-1. On **Settings** navigate to **Ask helper**. When no helper is selected,
-   the card offers a **Create AgentHive helper agent** button.
-2. The create dialog opens with the template pre-filled. Choose the agent's
-   model and credential, then create it.
-3. Return to **Settings** and select the agent you just created.
+Until a helper is selected, only admins see the **Ask helper** button. It shows
+these steps.
 
-You can also create the agent from the template on the **Templates** page,
-then select it in **Settings**.
+You can use another agent if it is persistent, runs Claude Code, Codex, opencode
+or pi, and has the [AgentHive docs](../use/capabilities/agenthive-docs.md)
+capability. It can't have **AgentHive access** or a **Kubernetes sandbox**: a
+question must not be able to change agents or the cluster. Agents that don't
+qualify are listed with the reason.
 
-## Choose the helper in Settings
+Use an agent only for this. Questions run as tasks in its workspace, next to
+whatever else is in there.
 
-On **Settings** navigate to **Ask helper**. The card shows the current
-selection (or a notice when no helper is configured).
+## Choose the model
 
-To select an agent, open the drop-down and pick a persistent agent that
-meets the requirements. To disable the helper, select **Turn off** and
-save.
+The helper's model decides how good and how fast the answers are. An answer must
+be complete within 60 seconds, so choose a fast model that isn't busy with long
+work. Questions are answered one after another.
 
-The helper's agent stays private: users can ask it questions, but they do
-not get access to its page or controls.
+Each question uses the helper's credential, so the provider may charge for it.
+Everyone who can sign in can ask.
 
-## Choose the helper's model
+To see how a model does, run the
+[test questions](https://github.com/vadimzharov/agenthive/blob/main/hack/ask-helper-questions.mjs)
+against your install.
 
-The helper agent uses the model and credential configured on the agent
-itself. To change the model:
+## What others can see
 
-1. Edit the helper agent (from the **Hive** view, or ask the helper agent's
-   owner for access).
-2. Change the LLM gateway endpoint or the agent image on the Agent step.
-3. Save the changes.
+Users can ask the helper, but they don't get access to the agent.
+**Questions aren't private:** the helper's owner and the admins can read questions
+and answers in the agent. [Security](../reference/security.md#helper-questions) lists
+what is sent.
 
-The model affects both answer quality and speed. A faster model with
-available capacity reaches the 5-second target for the first text. The
-model provider charges for each question the helper answers.
+## Stop, replace or turn off
 
-## What others can read
+- **Stop the agent** for a pause. Users see that the helper isn't running and get
+  a link to the documentation.
+- **Select another agent** to replace it. The old one stays a normal agent that
+  you can delete.
+- **Turn off** and save to remove Ask helper for all users.
 
-Questions are not private. The helper's owner and administrators can read
-them, because all questions run in the same agent workspace. The panel
-shows this notice to users next to the **Ask** button.
-
-Credential values, passwords, API keys, custom environment variables, task
-instructions and `opencode.json` contents are never sent to the helper.
-Only the labelled fields shown in **Show what is sent** are included.
-
-## Stopping the helper
-
-To stop the helper without deleting the agent, stop the agent from the
-**Hive** view or the agent page. While stopped, the panel shows that the
-helper is not running and links to the documentation for the current page.
-
-When you restart the agent, the helper becomes available again.
-
-## Replacing the helper
-
-To replace the helper with a different agent:
-
-1. Create the replacement agent (from the template or by editing an
-   existing one).
-2. On **Settings** navigate to **Ask helper** and select the new agent.
-3. The old helper agent becomes a normal agent again. You can delete it
-   or repurpose it.
-
-## Why an agent can't be the helper
-
-An agent is refused as a helper when it:
-
-- is a task agent (not persistent);
-- is not a built-in agent type (Claude Code, Codex, opencode, or pi);
-- does not have the AgentHive docs capability;
-- has AgentHive access enabled;
-- has the Kubernetes sandbox enabled.
-
-Those limits prevent a question from asking the helper to change other
-agents or the cluster. If a selected agent becomes ineligible after
-selection, the Settings card shows its name and the reason it can no
-longer be used.
-
-## Limits
-
-- One waiting or running question per user at a time.
-- The queue holds 10 tasks. When it is full, new questions are rejected
-  with a message that the queue is full.
-- Each question has a 60-second limit.
-- The agent keeps its 20 newest tasks. Older conversations cannot be
-  continued.
+If the selected agent no longer qualifies, for example because someone added
+**AgentHive access**, it stops answering, and **Settings → Ask helper** shows why.

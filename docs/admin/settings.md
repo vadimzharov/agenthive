@@ -170,8 +170,9 @@ picks another; **Maximum (days)** is the longest a user may request.
 
 ## Ask helper {#ask-helper}
 
-See [Ask helper](ask-helper.md) for the full guide. The card on this page
-lets you select a helper agent, or **Turn off** to disable the helper.
+Select the agent that answers questions from **Ask helper**, or **Turn off** to
+remove Ask helper for all users. [Set up Ask helper](ask-helper.md) explains how
+to create the agent, which agents qualify, and what others can read.
 
 ## Sandbox permissions {#sandbox-permissions}
 

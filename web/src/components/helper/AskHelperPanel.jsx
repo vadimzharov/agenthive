@@ -156,7 +156,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
         <li>{insideDialog ? "Create a separate agent from the built-in AgentHive helper template. Your current form stays open." : <><span>Create a helper agent from the built-in template.</span><div className="mt-2"><Button type="button" size="sm" onClick={onCreateHelper}>Create AgentHive helper agent</Button></div></>}</li>
         <li>Choose that agent in <a className="text-accent underline" href="/settings/ask-helper">Settings</a>.</li>
       </ol>
-      <a className="text-accent underline" href="/docs/admin/settings/#ask-helper" target="_blank" rel="noopener">Read the setup and privacy notes</a>
+      <a className="text-accent underline" href="/docs/admin/ask-helper/" target="_blank" rel="noopener">Read the setup and privacy notes</a>
     </div> : <>
     <div ref={conversationRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <section className="rounded-md border border-border p-3 text-xs text-muted-foreground">
