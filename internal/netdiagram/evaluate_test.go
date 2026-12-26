@@ -22,11 +22,29 @@ func TestAnalyzeEgressOpenAndRestrictedPolicies(t *testing.T) {
 	}
 	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "test"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}}}
 	got := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}})
-	if got[0].State != StatePartly || got[1].State != StatePartly || got[2].State != StatePartly {
+	if got[0].State != StateAllowed || got[1].State != StateAllowed || got[2].State != StateAllowed {
 		t.Fatalf("IPv4-only policy states = %s, %s, %s", got[0].State, got[1].State, got[2].State)
 	}
-	if got[3].State != StateBlocked {
+	if got[3].State != StateAllowed {
 		t.Fatalf("IPv4-only cluster state without known pod range = %s", got[3].State)
+	}
+}
+
+func TestAddressFamiliesControlPublicPrivateAndMetadataCoverage(t *testing.T) {
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "wide-v4"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}}}
+	lines := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}, AddressFamilies: []AddressFamily{AddressFamilyIPv4}})
+	for _, line := range lines {
+		if line.ID == "internet" || line.ID == "private" || line.ID == "metadata" {
+			if line.State != StateAllowed {
+				t.Errorf("IPv4-only %s=%s", line.ID, line.State)
+			}
+		}
+	}
+	lines = AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}, AddressFamilies: []AddressFamily{AddressFamilyIPv4, AddressFamilyIPv6}})
+	for _, line := range lines {
+		if line.ID == "internet" && line.State != StatePartly {
+			t.Errorf("dual-stack internet=%s", line.State)
+		}
 	}
 }
 
