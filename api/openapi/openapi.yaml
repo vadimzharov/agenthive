@@ -1973,6 +1973,7 @@ paths:
                   reason: { type: string }
                   series:
                     type: array
+                    description: "In a stable order: the agent or task pod first, then BuildKit, the Kubernetes sandbox and the clone job, then other components by name. Within a component, the `agent` container comes first and the others follow by name."
                     items:
                       type: object
                       required: [component, pod, container, points, requests, limits]
