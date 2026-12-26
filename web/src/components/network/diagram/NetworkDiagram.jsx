@@ -15,7 +15,7 @@ const destinationOrder = ["internet", "private", "metadata", "cluster", "own", "
 const placeIcons = { public: Globe2, internet: Globe2, private: Shield, metadata: Shield, agents: Network, cluster: Waypoints, self: Server, others: Network, agenthive: Server, own: Server, kubernetes: Waypoints, dns: Globe2 };
 const stateSign = { allowed: "✓", partly: "~", blocked: "×", ownerCanAdd: "+", problem: "!" };
 
-function DiagramLine({ line, selected, onSelect, changedFrom }) {
+function DiagramLine({ line, side, selected, onSelect, changedFrom }) {
   const state = stateStyle[line.state] ? line.state : "blocked";
   const places = linePlaces(line);
   const PlaceIcon = placeIcons[line.id] || HelpCircle;
@@ -23,7 +23,7 @@ function DiagramLine({ line, selected, onSelect, changedFrom }) {
   return (
     <button type="button" aria-expanded={selected} onClick={onSelect}
       className={`flex w-full min-h-[56px] items-center gap-3 rounded-lg border border-border bg-background/60 px-3 py-2 text-left transition-colors motion-reduce:transition-none hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "ring-1 ring-current" : ""} ${stateStyle[state]}`}>
-      <span aria-hidden="true" className={`hidden min-w-5 flex-1 items-center justify-end border-t-2 lg:flex ${state === "blocked" ? "border-dotted" : state === "ownerCanAdd" ? "border-dotted" : "border-dashed"}`}>{state === "blocked" ? <span className="-mr-1 -mt-2 bg-background px-0.5">╳</span> : <span className="-mr-1 -mt-2 bg-background px-0.5">→</span>}</span>
+      <span aria-hidden="true" className={`hidden min-w-5 flex-1 items-center justify-end border-t-2 lg:flex ${side === "in" ? "order-last" : ""} ${state === "blocked" ? "border-dotted" : state === "ownerCanAdd" ? "border-dotted" : "border-dashed"}`}>{state === "blocked" ? <span className={`-mt-2 bg-background px-0.5 ${side === "in" ? "-ml-1" : "-mr-1"}`}>╳</span> : <span className={`-mt-2 bg-background px-0.5 ${side === "in" ? "-ml-1" : "-mr-1"}`}>{side === "in" ? "←" : "→"}</span>}</span>
       <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-current"><PlaceIcon className="h-4 w-4" /></span>
         <span className="min-w-0 flex-1">
         <span className="block text-xs font-semibold text-foreground">{lineName(line.id)}</span>
@@ -50,7 +50,7 @@ export function NetworkDiagram({ diagram, title, subject = "This agent", centerL
     const saved = byId(side === "in" ? (savedDiagram?.in || []) : (savedDiagram?.out || []), line.id);
     const changedFrom = saved && saved.state !== line.state ? saved.state : "";
     const key = lineSelectionKey(side, line.id);
-    return <DiagramLine key={key} line={line} selected={selectedKey === key} changedFrom={changedFrom} onSelect={() => setSelectedKey(selectedKey === key ? "" : key)} />;
+    return <DiagramLine key={key} line={line} side={side} selected={selectedKey === key} changedFrom={changedFrom} onSelect={() => setSelectedKey(selectedKey === key ? "" : key)} />;
   };
   const sources = sourceOrder.map((id) => byId(inLines, id)).filter(Boolean);
   const destinations = destinationOrder.map((id) => byId(outLines, id)).filter(Boolean);
