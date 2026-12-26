@@ -601,6 +601,13 @@ func checkFieldNode(node parse.Node, path string, errs *[]string) {
 				*errs = append(*errs, fmt.Sprintf("%s: invalid template field %q (template fields must be lowercase: instance, release, agentNamespace, namespace, settings, fleet, secrets, surfaces)", path, field))
 			}
 		}
+		if len(n.Ident) >= 3 && n.Ident[0] == "surfaces" {
+			switch n.Ident[2] {
+			case "host", "url", "auth", "password":
+			default:
+				*errs = append(*errs, fmt.Sprintf("%s: invalid surface template field %q (use host, url, auth, or password)", path, n.Ident[2]))
+			}
+		}
 	case *parse.ListNode:
 		for _, child := range n.Nodes {
 			checkFieldNode(child, path, errs)

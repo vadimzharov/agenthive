@@ -240,6 +240,21 @@ func TestValidateSurfaceSignIn(t *testing.T) {
 	}
 }
 
+func TestSurfaceAuthTemplateFieldValidation(t *testing.T) {
+	valid := &v1alpha1.AgentSpec{Env: []v1alpha1.EnvEntry{{Name: "SURFACE_AUTH", Value: "{{ .surfaces.share.auth }}"}}}
+	var errs []string
+	validateTemplateFieldCase(valid, &errs)
+	if len(errs) != 0 {
+		t.Fatalf("auth template field rejected: %v", errs)
+	}
+	invalid := &v1alpha1.AgentSpec{Env: []v1alpha1.EnvEntry{{Name: "SURFACE_AUTH", Value: "{{ .surfaces.share.other }}"}}}
+	errs = nil
+	validateTemplateFieldCase(invalid, &errs)
+	if !contains(errs, "invalid surface template field") {
+		t.Fatalf("unknown surface template field accepted: %v", errs)
+	}
+}
+
 func TestValidateSpecEgress(t *testing.T) {
 	valid := func(target v1alpha1.EgressTarget, ports ...v1alpha1.EgressPort) v1alpha1.AgentCapabilitySpec {
 		return v1alpha1.AgentCapabilitySpec{DisplayName: "Test", Category: "Test", Summary: "Test", Agent: &v1alpha1.AgentSpec{Egress: []v1alpha1.EgressEntry{{To: target, Ports: ports}}}}
