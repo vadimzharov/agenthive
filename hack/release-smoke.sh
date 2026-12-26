@@ -361,12 +361,15 @@ record_row_cleanup_failure() {
 }
 
 stop_port_forward() {
+    local lock_file=""
     if [[ -n "$PF_PID_FILE" && -f "$PF_PID_FILE" ]]; then
         local pid
+        lock_file="${PF_PID_FILE}.lock"
         pid=$(<"$PF_PID_FILE")
         kill "$pid" 2>/dev/null || true
         rm -f "$PF_PID_FILE"
     fi
+    [[ -z "$lock_file" ]] || rm -f "$lock_file"
 }
 
 cleanup() {
@@ -710,7 +713,7 @@ start_port_forward() {
     fi
     setsid env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT KUBECONFIG="$KUBECONFIG_PATH" \
         kubectl -n "$NAMESPACE" port-forward svc/agenthive "${port}:80" \
-        >"${TMPDIR:-/tmp}/release-smoke-pf.log" 2>&1 </dev/null &
+        9>&- >"${TMPDIR:-/tmp}/release-smoke-pf.log" 2>&1 </dev/null &
     printf '%s\n' "$!" >"$PF_PID_FILE"
     sleep 3
     if ! kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null; then
@@ -3093,7 +3096,7 @@ run_self_test() {
 
     # A restarted forward keeps the same endpoint and updates the one PID file
     # consumed by cleanup. Use a fake kubectl that stays alive without a cluster.
-    local _pf_dir _pf_old_path _pf_pid_1 _pf_pid_2 _pf_port
+    local _pf_dir _pf_old_path _pf_pid_1 _pf_pid_2 _pf_port _pf_lock_exists
     _pf_dir=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke-pf-test.XXXXXX")
     _pf_old_path=$PATH
     cat >"$_pf_dir/kubectl" <<'EOF'
@@ -3112,6 +3115,9 @@ EOF
     assert_eq 'port-forward restart reuses local port and PID file' "$_pf_dir/pid:$LOCAL_PORT:true" \
         "$PF_PID_FILE:$_pf_port:$([[ -n "$_pf_pid_2" && "$_pf_pid_1" != "$_pf_pid_2" ]] && echo true || echo false)"
     stop_port_forward
+    _pf_lock_exists=false
+    [[ -e "$_pf_dir/pid.lock" ]] && _pf_lock_exists=true
+    assert_eq 'port-forward cleanup removes lock file' false "$_pf_lock_exists"
     PATH=$_pf_old_path
     rm -rf "$_pf_dir"
 
