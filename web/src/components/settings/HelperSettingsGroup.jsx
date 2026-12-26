@@ -21,7 +21,7 @@ export function HelperSettingsGroup() {
   const selected = allAgents.find((agent) => agent.spec?.id === form.value.agentId);
   const selectedName = selected?.spec?.name || selected?.spec?.displayName || form.value.agentId;
   return <>
-    <SettingCard id="helper-agent" title="Helper agent" help="Everyone who signs in can ask this agent questions from any page. They don’t get access to the agent itself." form={form} onSave={save}>
+    <SettingCard id="helper-agent" title="Helper agent" help="Everyone who signs in can ask this agent questions from the Images page. They don’t get access to the agent itself." form={form} onSave={save}>
       <CardBody className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">
           <select aria-label="Helper agent" value={form.value.agentId || ""} disabled={form.loading || form.saving} onChange={(event) => form.update({ ...form.value, agentId: event.target.value })} className="h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-3 text-sm">
