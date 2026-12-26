@@ -525,6 +525,8 @@ A line's `state` is `allowed`, `partly`, `blocked`, `problem`, or
 `ownerCanAdd`; `reason` is a fixed code, while `places`, `presets`, `rules`,
 and `canAdd` identify the policy details behind the state. These states
 summarize the policies AgentHive applies. They do not test live connectivity.
+CIDR places include an `except` list when the policy excludes narrower address
+ranges from the displayed range.
 
 `POST /api/instances/{id}/network/preview` accepts
 `{"egressPresets":["preset-name"]}` and returns the diagrams for that
