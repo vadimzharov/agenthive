@@ -1,10 +1,13 @@
 package apiserver
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestNormalizeSurfaceHost(t *testing.T) {
@@ -33,5 +36,35 @@ func TestSurfaceHostCacheCountsPasswordAndOtherSurfaceClaims(t *testing.T) {
 	}
 	if entry.Target.Spec.ID != protected.ID {
 		t.Fatalf("protected target = %q, want %q", entry.Target.Spec.ID, protected.ID)
+	}
+}
+
+func TestRestoredUnsupportedSurfaceAuthIsReported(t *testing.T) {
+	s := newSurfaceTestServer(t)
+	s.authMode = AuthModeLocal
+	s.publicURL = "https://agenthive.example"
+	s.publicURLHost = "agenthive.example"
+	definition := &v1alpha1.AgentCapability{}
+	key := types.NamespacedName{Namespace: ownershipTestNS, Name: "web-share"}
+	if err := s.capabilityClient.Get(context.Background(), key, definition); err != nil {
+		t.Fatal(err)
+	}
+	definition.Spec.Agent.Surfaces[0].SignIn = nil
+	if err := s.capabilityClient.Update(context.Background(), definition); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.capabilityClient.Status().Update(context.Background(), definition); err != nil {
+		t.Fatal(err)
+	}
+	spec := instances.StoredSpec{ID: "bcdfghjklmnp", AgentType: instances.AgentOpenCode, Capabilities: map[string]json.RawMessage{
+		"web-share": json.RawMessage(`{"share":{"external":true,"host":"share.example","auth":"agenthive"}}`),
+	}}
+	inst := &instances.Instance{Spec: spec}
+	s.addSurfaceAuthIssues(context.Background(), inst)
+	if len(inst.SurfaceAuthIssues) != 1 || inst.SurfaceAuthIssues[0].Code != "sign-in-unsupported" || inst.SurfaceAuthIssues[0].Capability != "web-share" {
+		t.Fatalf("unsupported restored auth issues = %+v", inst.SurfaceAuthIssues)
+	}
+	if inst.SurfaceAuthIssues[0].Reason == "" {
+		t.Fatal("unsupported restored auth did not include a user-facing reason")
 	}
 }

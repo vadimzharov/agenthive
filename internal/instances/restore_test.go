@@ -91,6 +91,7 @@ func TestReconcileConnectsRestoredAgent(t *testing.T) {
 	}
 	spec := restoredSpec()
 	spec.Capabilities["terminal"] = json.RawMessage(`{"tty":{"external":true,"auth":"agenthive"}}`)
+	spec.Capabilities["web-share"] = json.RawMessage(`{"share":{"external":true,"host":"share.example","auth":"agenthive"}}`)
 	restoredRecord(t, p, spec, backup.HoldPending, updatedAt)
 
 	reconcileRestored(t, p) // helm is nil: rendering anything would panic
@@ -101,6 +102,9 @@ func TestReconcileConnectsRestoredAgent(t *testing.T) {
 	}
 	if got := string(cr.Spec.Capabilities["terminal"].Raw); !strings.Contains(got, `"auth":"agenthive"`) {
 		t.Fatalf("restored AgentHive sign-in mode was lost: %s", got)
+	}
+	if got := string(cr.Spec.Capabilities["web-share"].Raw); !strings.Contains(got, `"auth":"agenthive"`) {
+		t.Fatalf("restored extension sign-in mode was lost: %s", got)
 	}
 	if _, held := cr.Annotations[backup.HoldAnnotation]; held {
 		t.Error("the hold is still there")
