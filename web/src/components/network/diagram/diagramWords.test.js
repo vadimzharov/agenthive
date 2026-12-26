@@ -15,4 +15,6 @@ test("diagram copy renders places, ports and a server-state summary", () => {
   assert.deepEqual(linePlaces({ places: [{ kind: "namespace", value: "litellm", ports: ["TCP 4000"] }] }), ["litellm, TCP 4000"]);
   assert.match(howToChange({ state: "partly" }), /preset or ingress peer/);
   assert.match(summarySentence({ out: [{ id: "internet", state: "allowed" }, { id: "private", state: "blocked" }, { id: "cluster", state: "blocked" }] }), /reach the internet/);
+  assert.match(summarySentence({ in: [{ id: "public", state: "problem" }], out: [] }, "New agents"), /Public hostnames will stop answering/);
+  assert.match(summarySentence({ out: [{ id: "internet", state: "allowed" }, { id: "private", state: "ownerCanAdd" }, { id: "cluster", state: "ownerCanAdd" }] }, "New agents"), /reach the internet, but not their private network/);
 });

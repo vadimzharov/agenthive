@@ -307,6 +307,8 @@ summary of its rules and where it comes from: required, default or chosen. If
 applying the policies failed, those details show the error and "retrying":
 AgentHive retries every minute. **Edit presets** opens the edit dialog on
 its Network step. Changes apply without a restart.
+While editing an existing agent, the diagram previews the selected presets
+before you save; the preview is available to owners as well as admins.
 
 ## The page header
 

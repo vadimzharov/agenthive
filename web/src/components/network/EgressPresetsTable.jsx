@@ -23,17 +23,15 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <div className="w-full min-w-0 max-w-full overflow-x-auto rounded-lg border border-border">
       <Table>
         <Thead>
           <Tr>
             <Th>Preset</Th>
             <Th>Attach</Th>
-            <Th>Allows</Th>
-            <Th>Used by</Th>
-            <Th>
-              <span className="sr-only">Actions</span>
-            </Th>
+            <Th className="hidden md:table-cell">Allows</Th>
+            <Th className="hidden md:table-cell">Used by</Th>
+            <Th aria-label="Actions" />
           </Tr>
         </Thead>
         <Tbody>
@@ -76,7 +74,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                 <Td>
                   {onAttachChange ? <select aria-label={`Attach mode for ${name}`} className="rounded-md border border-border bg-background px-2 py-1 text-xs" value={attachDraft?.[name] || spec.attach || "optional"} onChange={(event) => onAttachChange(name, event.target.value)}><option value="required">Required</option><option value="default">Default</option><option value="optional">Optional</option></select> : <EgressPresetBadge attach={spec.attach} />}
                 </Td>
-                <Td>
+                <Td className="hidden md:table-cell">
                   <div className="max-w-lg space-y-1 text-xs">
                     {summaries.length ? (
                       <>
@@ -96,7 +94,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                     )}
                   </div>
                 </Td>
-                <Td className="text-sm text-muted-foreground">
+                <Td className="hidden text-sm text-muted-foreground md:table-cell">
                   {users.length ? users.join(" · ") : "—"}
                 </Td>
                 <Td>

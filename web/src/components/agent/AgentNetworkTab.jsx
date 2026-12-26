@@ -74,22 +74,6 @@ function ApplyStatus({ applied }) {
   );
 }
 
-// Renders the Open-mode message.
-function OpenMessage({ onEdit }) {
-  return (
-    <div className="space-y-4">
-      <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-        Agent egress is <strong className="text-foreground">Open</strong> on this AgentHive: this agent can connect anywhere the cluster network allows.
-      </div>
-      {onEdit && (
-        <button type="button" onClick={onEdit} className="text-xs text-accent hover:underline">
-          Edit presets
-        </button>
-      )}
-    </div>
-  );
-}
-
 /* ---- Restricted content ---- */
 
 // Renders the Restricted-mode content.
@@ -304,8 +288,10 @@ export function AgentNetworkTab({ instance, onEdit }) {
   const currentPart = availableParts.includes(part) ? part : "agent";
   return <div className="space-y-4">
     <NetworkDiagram diagram={diagrams[currentPart]} part={currentPart} parts={availableParts} onPartChange={setPart}
+      centerLabel={instance.metadata?.name || instance.spec.id} centerSubtitle="Show the rules for"
+      ciliumAvailable={network.ciliumAvailable}
+      actions={onEdit && <button type="button" onClick={onEdit} className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted">Edit presets</button>}
       status={network.mode === "open" ? "Rules applied" : "Rules applied"} />
-    {onEdit && <div className="flex justify-end"><button type="button" onClick={onEdit} className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted">Edit presets</button></div>}
     {network.mode === "restricted" && <details className="rounded-lg border border-border bg-card"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Show rules</summary><div className="border-t border-border p-4"><RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} /></div></details>}
     {usesNpm && network.mode === "restricted" && <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent's CLI is installed from npm at startup. If no allowed registry route is available, an administrator can use a digest-pinned agent image from the <a href="/images" className="underline">Images page</a>.</p>}
   </div>;

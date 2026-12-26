@@ -29,6 +29,7 @@ export function NetworkPage() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [ingressKey, setIngressKey] = useState(0);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -70,7 +71,7 @@ export function NetworkPage() {
   }, [changed]);
   useEffect(() => {
     if (!network || loading || !Object.keys(attachDraft).length) return undefined;
-    if (ingressDraft?.invalid) { setPreviewError("Fix the ingress peer YAML to preview these changes."); return undefined; }
+    if (ingressDraft?.invalid) { setPreviewLoading(false); setPreviewError("Fix the ingress peer YAML to preview these changes."); return undefined; }
     let active = true;
     setPreviewLoading(true);
     const timer = setTimeout(() => {
@@ -88,12 +89,22 @@ export function NetworkPage() {
       const result = await api.saveNetworkSettings({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft });
       const failed = Object.entries(result.parts || {}).filter(([, part]) => part.status !== "saved");
       setNotice(failed.length ? `Some network settings were not saved: ${failed.map(([name]) => name).join(", ")}.` : "Network settings saved.");
+      const attachSaved = result.parts?.attach?.status === "saved";
+      const networkSaved = result.parts?.network?.status === "saved";
+      const pendingAttach = attachDraft;
+      await refresh();
+      if (!attachSaved) setAttachDraft(pendingAttach);
+      if (networkSaved) {
+        setIngressDraft(null);
+        setEgressDraft(null);
+        setIngressKey((key) => key + 1);
+      }
       if (failed.length) {
         setPreviewError(Object.entries(result.parts).map(([name, part]) => `${name}: ${part.status}${part.error ? ` — ${part.error}` : ""}`).join(". "));
       } else {
         setIngressDraft(null);
         setEgressDraft(null);
-        await refresh();
+        setIngressKey((key) => key + 1);
       }
     } catch (error) { setPreviewError(error.message); }
   }
@@ -194,14 +205,14 @@ export function NetworkPage() {
         </div>
       )}
 
-      {(preview?.diagram || preview?.savedDiagram) && <NetworkDiagram diagram={preview?.diagram || preview?.savedDiagram} savedDiagram={preview?.savedDiagram} status={changed ? "Preview, not saved" : "Saved settings"} loading={previewLoading} error={previewError} title={preview?.summary} />}
+      {(preview?.diagram || preview?.savedDiagram) && <NetworkDiagram diagram={preview?.diagram || preview?.savedDiagram} savedDiagram={preview?.savedDiagram} subject="New agents" centerLabel="A new agent" centerSubtitle="with Required and Default presets" ciliumAvailable={network?.ciliumAvailable} status={changed ? "Preview, not saved" : "Saved settings"} loading={previewLoading} error={previewError} title={preview?.summary} />}
       {!preview?.diagram && previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
       <div className="flex items-center justify-between gap-3 text-sm">
         <span className="text-muted-foreground">{changed ? "The diagram previews these unsaved changes. Agents are not affected until you save." : "Change a setting below to preview it here first."}</span>
-        <div className="flex gap-2"><Button variant="outline" disabled={!changed} onClick={() => { setIngressDraft(null); setEgressDraft(null); setAttachDraft(Object.fromEntries(presets.map((p) => [presetName(p), p.spec?.attach || "optional"]))); }}>Discard</Button><Button disabled={!changed || previewLoading || !!ingressDraft?.invalid} onClick={() => setReviewOpen(true)}>Review and save</Button></div>
+        <div className="flex gap-2"><Button variant="outline" disabled={!changed} onClick={() => { setIngressDraft(null); setEgressDraft(null); setIngressKey((key) => key + 1); setAttachDraft(Object.fromEntries(presets.map((p) => [presetName(p), p.spec?.attach || "optional"]))); }}>Discard</Button><Button disabled={!changed || previewLoading || !!ingressDraft?.invalid} onClick={() => setReviewOpen(true)}>Review and save</Button></div>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-      <IngressCard managedDraft onDraftChange={setIngressDraft} />
+      <IngressCard key={ingressKey} managedDraft onDraftChange={setIngressDraft} />
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border px-5 py-4">
@@ -333,31 +344,5 @@ export function NetworkPage() {
         onConfirm={async () => setDeleteConflict(null)}
       />
     </div>
-  );
-}
-
-function getRestrictedDescription(presets) {
-  const defaultPresets = presets
-    .filter((p) => p.spec?.attach === "default")
-    .map((p) => p.spec?.displayName || p.metadata?.name || p.name);
-
-  let text =
-    "Every agent keeps only its internal connections and its presets. ";
-
-  if (defaultPresets.length > 0) {
-    text += `Default presets added to existing agents: ${defaultPresets.join(", ")}. `;
-  } else {
-    text += "There are no Default presets. ";
-  }
-
-  text +=
-    "Applies to open connections too: on Cilium, connections the new rules don't allow are cut within seconds; with other network plugins, existing connections may continue until they close.";
-
-  return text;
-}
-
-function getOpenDescription() {
-  return (
-    "Agents can connect anywhere their cluster network allows. Egress policies are removed."
   );
 }

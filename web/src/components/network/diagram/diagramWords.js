@@ -1,6 +1,6 @@
 const lineNames = {
   agenthive: "AgentHive", public: "Public hostnames", agents: "Other agents",
-  cluster: "Other apps in the cluster", self: "This namespace", others: "Other namespaces",
+  cluster: "Other apps in the cluster", self: "Same namespace", others: "Other namespaces",
   internet: "Internet", private: "Private network", metadata: "Cloud metadata service",
   own: "Its own build service, registry, sandbox", kubernetes: "Kubernetes API", dns: "DNS (name lookups)",
 };
@@ -14,6 +14,7 @@ const reasons = {
   open: "The network policy is open for this destination.",
   policy: "The state comes from the policies applied to this namespace.",
   presets: "This access comes from the listed egress presets.",
+  "optional-preset": "An optional preset can add this access for an agent.",
   "pod-cidr": "An IP range overlaps the cluster's pod address ranges.",
   "ingress-peers": "The configured ingress peers allow connections from these namespaces.",
   gateway: "The configured Cilium gateway can reach the agent.",
@@ -50,14 +51,17 @@ export function linePlaces(line) {
   });
 }
 
-export function summarySentence(diagram) {
+export function summarySentence(diagram, subject = "This agent") {
   const outgoing = diagram?.out || [];
+  if ((diagram?.in || []).some((line) => line.id === "public" && line.state === "problem")) return `${subject} can connect anywhere the cluster allows. Public hostnames will stop answering because no ingress peer is set.`;
   const internet = outgoing.find((line) => line.id === "internet");
   const privateNet = outgoing.find((line) => line.id === "private");
   const cluster = outgoing.find((line) => line.id === "cluster");
-  if ([internet, privateNet, cluster].every((line) => line?.state === "allowed")) return "This agent can connect anywhere its cluster network allows.";
-  if (internet?.state === "allowed" && privateNet?.state === "blocked" && cluster?.state === "blocked") return "This agent can reach the internet, but not its private network or other apps in the cluster.";
-  if (internet?.state === "blocked") return "This agent can’t reach the internet, its private network or other apps in the cluster.";
-  if (internet?.state === "partly") return "This agent can reach only a few places on the internet, its private network and other apps in the cluster.";
-  return "This diagram shows where this agent can connect under the current rules.";
+  const possessive = subject === "New agents" ? "their" : "its";
+  if ([internet, privateNet, cluster].every((line) => line?.state === "allowed")) return `${subject} can connect anywhere its cluster network allows.`;
+  if (internet?.state === "allowed" && privateNet?.state === "ownerCanAdd" && cluster?.state === "ownerCanAdd") return `${subject} can reach the internet, but not ${possessive} private network or other apps in the cluster.`;
+  if (internet?.state === "allowed" && privateNet?.state === "blocked" && cluster?.state === "blocked") return `${subject} can reach the internet, but not its private network or other apps in the cluster.`;
+  if (internet?.state === "blocked") return `${subject} can’t reach the internet, its private network or other apps in the cluster.`;
+  if (internet?.state === "partly") return `${subject} can reach only a few places on the internet, its private network and other apps in the cluster.`;
+  return `This diagram shows where ${subject.toLowerCase()} can connect under the current rules.`;
 }
