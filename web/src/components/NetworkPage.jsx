@@ -239,7 +239,7 @@ export function NetworkPage() {
           <div>
             <h3 className="text-sm font-semibold">Egress presets ({sortedPresets.length} presets)</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Required presets apply to every agent; Default presets are added to new agents (and to existing agents without any preset when egress is switched to Restricted); owners can remove them; Optional presets are chosen by owners.
+              Required presets apply to every agent; new agents start with the Default presets, and owners can remove them; Optional presets are chosen by owners. Switching egress to Restricted adds the Default presets to agents that have none.
             </p>
           </div>
           <Button

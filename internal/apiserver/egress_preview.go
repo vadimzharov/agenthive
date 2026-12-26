@@ -43,8 +43,8 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		writeError(w, 400, err)
 		return
 	}
-	if req.Mode != "open" && req.Mode != "restricted" {
-		writeError(w, 422, fmt.Errorf("mode must be open or restricted"))
+	if req.Mode != "open" && req.Mode != "restricted" && req.Mode != "restricted-cilium" {
+		writeError(w, 422, fmt.Errorf("mode must be open, restricted or restricted-cilium"))
 		return
 	}
 	if req.IngressFrom == nil {
@@ -80,24 +80,35 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 			npmRegistry = configured
 		}
 	}
-	current, _, err := s.provisioner.NetworkPolicySettings(r.Context())
+	current, ciliumAvailable, err := s.provisioner.NetworkPolicySettings(r.Context())
 	if err != nil {
 		writeError(w, 500, err)
+		return
+	}
+	if req.Mode == "restricted-cilium" && !ciliumAvailable {
+		writeError(w, 422, fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD"))
 		return
 	}
 	if req.AgentEgress == "" {
 		req.AgentEgress = current.AgentEgress
 	}
-	if req.AgentEgress != "open" && req.AgentEgress != "restricted" && req.AgentEgress != "restricted-cilium" {
-		writeError(w, 422, fmt.Errorf("agentEgress must be open, restricted or restricted-cilium"))
+	if req.AgentEgress != "open" && req.AgentEgress != "restricted" {
+		writeError(w, 422, fmt.Errorf("agentEgress must be open or restricted"))
 		return
 	}
 	changed := make([]egressPreviewAgent, 0)
 	warnings := make([]map[string]any, 0)
-	restrictedMode := req.AgentEgress == "restricted" || req.AgentEgress == "restricted-cilium"
-	// When switching from Open to Restricted, Default presets are added only
-	// to agents whose preset list is empty (SetNetworkPolicySettings behavior).
-	switchingToRestricted := restrictedMode && current.AgentEgress != "restricted"
+	// Switching from Open to Restricted adds the Default presets to agents
+	// whose preset list is empty (see SetNetworkPolicySettings).
+	defaults := []string{}
+	if req.AgentEgress == "restricted" && current.AgentEgress != "restricted" {
+		for name, attach := range presetAttach {
+			if attach == "default" {
+				defaults = append(defaults, name)
+			}
+		}
+		sort.Strings(defaults)
+	}
 	for _, i := range list {
 		if current.Mode != req.Mode || current.AgentEgress != req.AgentEgress || !reflect.DeepEqual(current.IngressFrom, *req.IngressFrom) {
 			changed = append(changed, previewAgent(i))
@@ -117,22 +128,10 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 				endpoints = append(endpoints, endpoint.BaseURL)
 			}
 		}
-		// Build allowedNames for warnings. Use EffectiveEgressPresetNames
-		// (Required + agent's list) plus Default presets when switching to
-		// Restricted and the agent has no presets.
+		// Required presets and the agent's own list.
 		allowedNames := append([]string{}, i.EffectiveEgressPresets...)
-		if restrictedMode {
-			for name, attach := range presetAttach {
-				if attach == "required" {
-					allowedNames = append(allowedNames, name)
-				} else if attach == "default" {
-					// Default only counts if in the agent's list, or when
-					// switching to Restricted and the agent's list is empty.
-					if containsString(i.Spec.EgressPresets, name) || (switchingToRestricted && len(i.Spec.EgressPresets) == 0) {
-						allowedNames = append(allowedNames, name)
-					}
-				}
-			}
+		if len(i.Spec.EgressPresets) == 0 {
+			allowedNames = append(allowedNames, defaults...)
 		}
 		for _, raw := range endpoints {
 			u, e := url.Parse(raw)
@@ -153,20 +152,11 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 			}
 		}
 		npmAllowed := presetAllowsIP(npmIP, allowedNames, presetRules)
-		if restrictedMode && !npmAllowed && (i.Spec.AgentType == instances.AgentClaude || i.Spec.AgentType == instances.AgentCodex || string(i.Spec.AgentType) == "pi") {
+		if req.AgentEgress == "restricted" && !npmAllowed && (i.Spec.AgentType == instances.AgentClaude || i.Spec.AgentType == instances.AgentCodex || string(i.Spec.AgentType) == "pi") {
 			warnings = append(warnings, map[string]any{"agent": previewAgent(i), "reason": "agent installs from npm at startup and no effective preset reaches the configured npm registry"})
 		}
 	}
 	sort.Slice(changed, func(a, b int) bool { return changed[a].ID < changed[b].ID })
-	defaults := []string{}
-	if restrictedMode && current.AgentEgress != "restricted" {
-		for name, attach := range presetAttach {
-			if attach == "default" {
-				defaults = append(defaults, name)
-			}
-		}
-		sort.Strings(defaults)
-	}
 	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings})
 }
 
@@ -237,8 +227,18 @@ func (s *Server) handlePreviewEgressPreset(w http.ResponseWriter, r *http.Reques
 		writeError(w, 503, fmt.Errorf("egress preset storage is unavailable"))
 		return
 	}
+	setting, ciliumAvailable, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
 	var old v1alpha1.EgressPreset
 	oldExists := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: s.definitionNS, Name: name}, &old) == nil
+	if _, attachOnly := raw["attach"]; attachOnly && len(raw) == 1 && oldExists {
+		attach := proposed.Spec.Attach
+		proposed.Spec = *old.Spec.DeepCopy()
+		proposed.Spec.Attach = attach
+	}
 	list, err := s.provisioner.List(r.Context())
 	if err != nil {
 		writeError(w, 500, err)
@@ -247,31 +247,27 @@ func (s *Server) handlePreviewEgressPreset(w http.ResponseWriter, r *http.Reques
 	affected := make([]map[string]any, 0)
 	for _, i := range list {
 		selected := containsString(i.Spec.EgressPresets, name)
-		// Required presets always apply. Default presets only apply when the
-		// agent has them in its list. Optional presets only apply when selected.
-		// Changing a preset to or from Default does not add/remove it for an
-		// existing agent by itself.
-		oldApplies := false
-		if oldExists {
-			if old.Spec.Attach == "required" {
-				oldApplies = true
-			} else if selected {
-				oldApplies = true
+		// Without restricted egress no preset has a policy. Changing a preset
+		// to or from Default doesn't change any existing agent's list.
+		before, after := []string{}, []string{}
+		if setting.AgentEgress == "restricted" {
+			if oldExists && (selected || old.Spec.Attach == "required") {
+				before = presetPolicyNames(name, old.Spec, ciliumAvailable)
+			}
+			if selected || proposed.Spec.Attach == "required" {
+				after = presetPolicyNames(name, proposed.Spec, ciliumAvailable)
 			}
 		}
-		newApplies := false
-		if proposed.Spec.Attach == "required" {
-			newApplies = true
-		} else if selected {
-			newApplies = true
-		}
 		added, removed := []string{}, []string{}
-		policyName := egresspolicy.PresetPolicyName(name)
-		if newApplies && !oldApplies {
-			added = append(added, policyName)
+		for _, policy := range after {
+			if !containsString(before, policy) {
+				added = append(added, policy)
+			}
 		}
-		if oldApplies && !newApplies {
-			removed = append(removed, policyName)
+		for _, policy := range before {
+			if !containsString(after, policy) {
+				removed = append(removed, policy)
+			}
 		}
 		if len(added)+len(removed) > 0 {
 			affected = append(affected, map[string]any{"agent": previewAgent(i), "policiesAdded": added, "policiesRemoved": removed})
@@ -283,6 +279,15 @@ func (s *Server) handlePreviewEgressPreset(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, 200, map[string]any{"affectedAgents": affected, "warnings": warnings})
+}
+
+// presetPolicyNames lists the policies a preset gets in each namespace.
+func presetPolicyNames(name string, spec v1alpha1.EgressPresetSpec, cilium bool) []string {
+	names := []string{egresspolicy.PresetPolicyName(name)}
+	if cilium && len(spec.Hosts) > 0 {
+		names = append(names, egresspolicy.PresetCiliumPolicyName(name))
+	}
+	return names
 }
 
 func marshalPreviewBody(v any) []byte { b, _ := json.Marshal(v); return b }
@@ -308,7 +313,11 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(inst.Spec.Capabilities["agenthive-access"], &access)
 	_ = json.Unmarshal(inst.Spec.Capabilities["buildkit"], &build)
-	effectivePresets := s.provisioner.EffectiveEgressPresets(r.Context(), inst.Spec)
+	effectivePresets, err := s.provisioner.EffectiveEgressPresets(r.Context(), inst.Spec)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
 	requirements, err := s.provisioner.EgressRequirements(r.Context(), spec.ID)
 	if err != nil {
 		writeError(w, 500, err)
@@ -354,11 +363,7 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 		}
 		namespaces = append(namespaces, map[string]any{"role": entry.role, "name": ns, "policies": policies})
 	}
-	effectiveJSON := make([]map[string]string, 0, len(effectivePresets))
-	for _, p := range effectivePresets {
-		effectiveJSON = append(effectiveJSON, map[string]string{"name": p.Name, "displayName": p.DisplayName, "source": p.Source})
-	}
-	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effectiveJSON, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available})
+	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effectivePresets, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available})
 }
 
 func networkRequirements(requirements []egressrequirements.Requirement) []map[string]any {

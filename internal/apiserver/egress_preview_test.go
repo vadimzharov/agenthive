@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
@@ -229,15 +231,15 @@ func TestInstanceNetworkEffectivePresetsMatchPolicies(t *testing.T) {
 	}
 
 	required := &v1alpha1.EgressPreset{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "req-preset"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "req-preset"},
 		Spec:       v1alpha1.EgressPresetSpec{Attach: "required", DisplayName: "Required Preset"},
 	}
 	defaultPreset := &v1alpha1.EgressPreset{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "def-preset"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "def-preset"},
 		Spec:       v1alpha1.EgressPresetSpec{Attach: "default", DisplayName: "Default Preset"},
 	}
 	optional := &v1alpha1.EgressPreset{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "opt-preset"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "opt-preset"},
 		Spec:       v1alpha1.EgressPresetSpec{Attach: "optional", DisplayName: "Optional Preset"},
 	}
 
@@ -282,7 +284,7 @@ func TestInstanceNetworkEffectivePresetsMatchPolicies(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			defClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(required, defaultPreset, optional).Build()
 			ts.SetDefinitionClient(defClient)
-			ts.provisioner.SetDefinitionClient(defClient, "agenthive")
+			ts.provisioner.SetDefinitionClient(defClient, ts.definitionNS)
 
 			// Use unique 12-char base32 ID per subtest (pattern: ^[bcdfghjklmnpqrstvwxz2456789]{12}$)
 			b32chars := "bcdfghjklmnpqrstvwxz2456789"
@@ -358,12 +360,12 @@ func TestEgressPresetPreviewDefaultRemovedAgent(t *testing.T) {
 
 	// Existing Default preset
 	defPreset := &v1alpha1.EgressPreset{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "def-preset"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "def-preset"},
 		Spec:       v1alpha1.EgressPresetSpec{Attach: "default", DisplayName: "Default Preset"},
 	}
 	defClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(defPreset).Build()
 	ts.SetDefinitionClient(defClient)
-	ts.provisioner.SetDefinitionClient(defClient, "agenthive")
+	ts.provisioner.SetDefinitionClient(defClient, ts.definitionNS)
 
 	// Agent that removed the Default preset (empty list)
 	spec := instances.StoredSpec{
@@ -414,12 +416,12 @@ func TestEgressPresetPreviewRequiredPoliciesRealName(t *testing.T) {
 
 	// Optional preset being changed to Required
 	optPreset := &v1alpha1.EgressPreset{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "my-preset"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "my-preset"},
 		Spec:       v1alpha1.EgressPresetSpec{Attach: "optional", DisplayName: "My Preset"},
 	}
 	defClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(optPreset).Build()
 	ts.SetDefinitionClient(defClient)
-	ts.provisioner.SetDefinitionClient(defClient, "agenthive")
+	ts.provisioner.SetDefinitionClient(defClient, ts.definitionNS)
 
 	// Agent that does NOT have the preset selected
 	spec := instances.StoredSpec{
@@ -459,35 +461,22 @@ func TestEgressPresetPreviewRequiredPoliciesRealName(t *testing.T) {
 	}
 }
 
-func TestNetworkPolicyPreviewRestrictedCilium(t *testing.T) {
+func TestNetworkPolicyPreviewModes(t *testing.T) {
 	ts := setupEgressPreviewServer(t)
-	spec := instances.StoredSpec{
-		Name:      "cilium-agent",
-		ID:        "bcdfghjklmnp",
-		Namespace: "hive-bcdfghjklmnp",
-		Owner:     "local:alice",
-		AgentType: instances.AgentOpenCode,
+	preview := func(body string) int {
+		rec := httptest.NewRecorder()
+		ts.handlePreviewNetworkPolicy(rec, httptest.NewRequest(http.MethodPost, "/api/settings/network-policy/preview", strings.NewReader(body)))
+		return rec.Code
 	}
-	if err := ts.store.Reserve(context.Background(), spec, "request"); err != nil {
-		t.Fatal(err)
+	if got := preview(`{"mode":"restricted-cilium","agentEgress":"open","ingressFrom":[]}`); got != 422 {
+		t.Fatalf("restricted-cilium without the CRD: status=%d, want 422", got)
 	}
-
-	// Preview switching from Open to Restricted-Cilium
-	body := `{"mode":"open","agentEgress":"restricted-cilium","ingressFrom":[]}`
-	req := httptest.NewRequest(http.MethodPost, "/api/settings/network-policy/preview", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	ts.handlePreviewNetworkPolicy(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	ts.provisioner.SetCiliumAvailableForTest(true)
+	if got := preview(`{"mode":"restricted-cilium","agentEgress":"open","ingressFrom":[]}`); got != 200 {
+		t.Fatalf("restricted-cilium with the CRD: status=%d, want 200", got)
 	}
-	var got struct {
-		ChangedAgents []egressPreviewAgent `json:"changedAgents"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.ChangedAgents) != 1 || got.ChangedAgents[0].ID != spec.ID {
-		t.Fatalf("expected one changed agent, got %+v", got)
+	if got := preview(`{"mode":"open","agentEgress":"restricted-cilium","ingressFrom":[]}`); got != 422 {
+		t.Fatalf("restricted-cilium isn't an egress mode: status=%d, want 422", got)
 	}
 }
 
@@ -499,12 +488,12 @@ func TestNetworkPolicyPreviewDefaultNotInList(t *testing.T) {
 	}
 
 	defPreset := &v1alpha1.EgressPreset{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "def-preset"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "def-preset"},
 		Spec:       v1alpha1.EgressPresetSpec{Attach: "default", DisplayName: "Default", Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}},
 	}
 	defClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(defPreset).Build()
 	ts.SetDefinitionClient(defClient)
-	ts.provisioner.SetDefinitionClient(defClient, "agenthive")
+	ts.provisioner.SetDefinitionClient(defClient, ts.definitionNS)
 
 	// Agent with a non-empty preset list that does NOT include the Default preset.
 	// When staying Restricted (not switching from Open), the Default preset is
@@ -554,5 +543,85 @@ func TestNetworkPolicyPreviewDefaultNotInList(t *testing.T) {
 	}
 	if !npmFound {
 		t.Fatalf("expected npm warning for agent without Default preset, got warnings: %+v", got.Warnings)
+	}
+}
+
+// The preview has to name exactly the policies the builder creates, and none
+// while agent egress is Open.
+func TestEgressPresetPreviewMatchesBuiltPolicies(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	hosts := []v1alpha1.EgressPresetHost{{Names: []string{"example.com"}}}
+	policies, cnps, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "hive-x", Presets: map[string][]networkingv1.NetworkPolicyEgressRule{"my-preset": {}}, PresetHosts: map[string][]v1alpha1.EgressPresetHost{"my-preset": hosts}, Cilium: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var np, cnp string
+	for _, policy := range policies {
+		if policy.Labels[egresspolicy.PresetLabel] == "my-preset" {
+			np = policy.Name
+		}
+	}
+	for _, policy := range cnps {
+		if policy.GetLabels()[egresspolicy.PresetLabel] == "my-preset" {
+			cnp = policy.GetName()
+		}
+	}
+	if np == "" || cnp == "" {
+		t.Fatalf("builder created no preset policies: %q %q", np, cnp)
+	}
+
+	for _, tc := range []struct {
+		name, egress, attach, body string
+		cilium                     bool
+		list, added, removed       []string
+	}{
+		{name: "required with Cilium", egress: "restricted", attach: "optional", body: `{"attach":"required"}`, cilium: true, added: []string{np, cnp}},
+		{name: "required without Cilium", egress: "restricted", attach: "optional", body: `{"attach":"required"}`, added: []string{np}},
+		{name: "required to default, not in the list", egress: "restricted", attach: "required", body: `{"attach":"default"}`, cilium: true, removed: []string{np, cnp}},
+		{name: "required to default, in the list", egress: "restricted", attach: "required", body: `{"attach":"default"}`, cilium: true, list: []string{"my-preset"}},
+		{name: "host names removed", egress: "restricted", attach: "required", body: `{"spec":{"attach":"required"}}`, cilium: true, removed: []string{cnp}},
+		{name: "egress open", egress: "open", attach: "optional", body: `{"attach":"required"}`, cilium: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newCatalogTestServer(t)
+			ts.provisioner.SetCiliumAvailableForTest(tc.cilium)
+			if err := ts.agentSettings.SetNetworkPolicySetting(context.Background(), instances.NetworkPolicySetting{Mode: "open", AgentEgress: tc.egress, IngressFrom: []instances.NetworkPolicyPeer{}}); err != nil {
+				t.Fatal(err)
+			}
+			preset := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "my-preset"}, Spec: v1alpha1.EgressPresetSpec{Attach: tc.attach, Hosts: hosts}}
+			definitions := fake.NewClientBuilder().WithScheme(scheme).WithObjects(preset).Build()
+			ts.SetDefinitionClient(definitions)
+			ts.provisioner.SetDefinitionClient(definitions, ts.definitionNS)
+			spec := instances.StoredSpec{Name: "a", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", AgentType: instances.AgentOpenCode, EgressPresets: tc.list}
+			if err := ts.store.Reserve(context.Background(), spec, "request"); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/egress-presets/my-preset/preview", strings.NewReader(tc.body))
+			req.SetPathValue("name", "my-preset")
+			rec := httptest.NewRecorder()
+			ts.handlePreviewEgressPreset(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			var got struct {
+				Affected []struct {
+					Added   []string `json:"policiesAdded"`
+					Removed []string `json:"policiesRemoved"`
+				} `json:"affectedAgents"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			var added, removed []string
+			for _, agent := range got.Affected {
+				added, removed = append(added, agent.Added...), append(removed, agent.Removed...)
+			}
+			if !slices.Equal(added, tc.added) || !slices.Equal(removed, tc.removed) {
+				t.Fatalf("added=%v removed=%v, want %v and %v", added, removed, tc.added, tc.removed)
+			}
+		})
 	}
 }

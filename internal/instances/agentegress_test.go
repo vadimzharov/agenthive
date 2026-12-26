@@ -284,7 +284,10 @@ func TestEffectiveEgressPresets(t *testing.T) {
 			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
 			p := NewProvisioner(nil, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
 			p.SetDefinitionClient(c, "agenthive")
-			got := p.EffectiveEgressPresets(context.Background(), StoredSpec{EgressPresets: tc.agentList})
+			got, err := p.EffectiveEgressPresets(context.Background(), StoredSpec{EgressPresets: tc.agentList})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(got) != len(tc.wantMap) {
 				t.Fatalf("got %d presets, want %d: %+v", len(got), len(tc.wantMap), got)
 			}
@@ -301,5 +304,14 @@ func TestEffectiveEgressPresets(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestEffectiveEgressPresetsReturnsReadError(t *testing.T) {
+	// A client whose scheme doesn't know EgressPreset fails to list it.
+	p := NewProvisioner(nil, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	p.SetDefinitionClient(fake.NewClientBuilder().WithScheme(runtime.NewScheme()).Build(), "agenthive")
+	if got, err := p.EffectiveEgressPresets(context.Background(), StoredSpec{}); err == nil {
+		t.Fatalf("got %v and no error for a failed read", got)
 	}
 }

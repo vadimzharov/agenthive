@@ -7678,7 +7678,7 @@ paths:
               type: object
               required: [mode, ingressFrom]
               properties:
-                mode: {type: string, enum: [open, restricted]}
+                mode: {type: string, enum: [open, restricted, restricted-cilium]}
                 ingressFrom:
                   type: array
                   items: {$ref: "#/components/schemas/NetworkPolicyPeer"}
@@ -7693,7 +7693,7 @@ paths:
         "401": {description: Request failed}
         "403": {description: Request failed}
         "415": {description: Request failed}
-        "422": {description: Invalid mode}
+        "422": {description: "Invalid mode, or restricted-cilium without the CiliumNetworkPolicy CRD"}
         "500": {description: Request failed}
 
 
