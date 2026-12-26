@@ -28,8 +28,9 @@ test("diagram copy renders places, ports and a server-state summary", () => {
 
 test("every server network diagram reason has user-facing text", () => {
   const go = readFileSync(new URL("../../../../../internal/netdiagram/evaluate.go", import.meta.url), "utf8");
-  for (const reason of ["open", "policy", "presets", "private-ranges", "pod-cidr", "cilium-entity", "build-ingress", "buildkit", "no-ingress-peer", "no-ports", "gateway", "ingress-peers"]) {
-    assert.ok(go.includes(`\"${reason}\"`), `Go evaluator no longer declares ${reason}`);
+  const reasons = [...go.matchAll(/(?:Reason|publicReason)\s*[:=]\s*"([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(reasons.length > 0, "Go evaluator has no literal diagram reason codes");
+  for (const reason of new Set(reasons)) {
     assert.notEqual(lineExplanation({ reason }), "The server did not provide an explanation for this rule.", `Missing explanation for ${reason}`);
   }
 });
