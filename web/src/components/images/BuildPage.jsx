@@ -24,6 +24,13 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
   const helperButtonRef = useRef(null);
   const pinnedToBottom = useRef(true);
   const buildStatus = useRef("");
+  async function openHelper() {
+    try {
+      const current = await api.getHelper();
+      setHelperAvailability(current);
+      if (current.available || current.reason === "helper_stopped") setHelperOpen(true);
+    } catch { setHelperAvailability(null); }
+  }
 
   useEffect(() => {
     let disposed = false;
@@ -92,7 +99,7 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
         <Button variant="ghost" onClick={onBack}>← Builds</Button>
         <h3 className="text-lg font-semibold">{build.recipe} · {build.tag}</h3>
         <span className="ml-auto text-xs text-muted-foreground">{buildOwnerLabel(build.startedBy)} · {formatBuildDuration(build.startedAt, build.finishedAt)}</span>
-        {build.status === "Failed" && helperAvailability && (helperAvailability.available || helperAvailability.reason === "helper_stopped") && <Button ref={helperButtonRef} variant="secondary" onClick={() => setHelperOpen(true)}>Ask helper</Button>}
+        {build.status === "Failed" && helperAvailability && (helperAvailability.available || helperAvailability.reason === "helper_stopped") && <Button ref={helperButtonRef} variant="secondary" onClick={() => void openHelper()}>Ask helper</Button>}
       </div>
       <Card className="space-y-3 p-4">
         <p>Status: <strong>{build.status}</strong>{build.cancelledBy && ` · cancelled by ${build.cancelledBy}`}</p>
@@ -125,7 +132,7 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <ConfirmDialog open={cancelOpen} onOpenChange={setCancelOpen} title="Cancel this build?" description="The running build job will be stopped." confirmLabel="Cancel build" onConfirm={async () => { const next = await api.cancelImageBuild(build.id); setBuild(next); }} />
     </main>
-    {helperOpen && helperAvailability && build.status === "Failed" && <HelperPanelBoundary key="images-failed-build-helper" onClose={() => setHelperOpen(false)}><AskHelperPanel placeID="images/failed-build" values={{ recipeName: build.recipe, dockerfile: helperRecipe?.dockerfile || "", error: [build.error, logMessage, logs].filter(Boolean).join("\n") }} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
+    {helperOpen && helperAvailability && build.status === "Failed" && <HelperPanelBoundary key="images-failed-build-helper" onClose={() => setHelperOpen(false)}><AskHelperPanel placeID="images/failed-build" values={{ recipeName: build.recipe, dockerfile: helperRecipe?.dockerfile || "", error: [build.error, logMessage, logs].filter(Boolean).join("\n") }} availability={helperAvailability} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
     </div>
   );
 }

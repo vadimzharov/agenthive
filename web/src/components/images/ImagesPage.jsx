@@ -58,6 +58,13 @@ export function ImagesPage({ onNavigate, buildId }) {
   const [helperOpen, setHelperOpen] = useState(false);
   const [helperValues, setHelperValues] = useState(null);
   const helperButtonRef = useRef(null);
+  async function openHelper() {
+    try {
+      const current = await api.getHelper();
+      setHelperAvailability(current);
+      if (current.available || current.reason === "helper_stopped") setHelperOpen(true);
+    } catch { setHelperAvailability(null); }
+  }
   const refresh = async () => {
     setLoading(true);
     setError("");
@@ -174,7 +181,7 @@ export function ImagesPage({ onNavigate, buildId }) {
         <BuildsTab builds={buildHistory} catalog={toolboxCatalog} onAddToCatalog={setAddBuild} onOpen={(build) => onNavigate({ type: "image-build", id: build.id })} />
       ) : selected ? (
         <>
-        {helperAvailability && (helperAvailability.available || helperAvailability.reason === "helper_stopped") && <div className="flex justify-end"><Button ref={helperButtonRef} variant="secondary" onClick={() => setHelperOpen(true)}>Ask helper</Button></div>}
+        {helperAvailability && (helperAvailability.available || helperAvailability.reason === "helper_stopped") && <div className="flex justify-end"><Button ref={helperButtonRef} variant="secondary" onClick={() => void openHelper()}>Ask helper</Button></div>}
         <RecipeEditor
           recipe={selected}
           target={target}
@@ -267,7 +274,7 @@ export function ImagesPage({ onNavigate, buildId }) {
       </Card>}
       {addBuild && <AddToolboxDialog build={addBuild} images={toolboxCatalog} onClose={() => setAddBuild(null)} onSave={saveToolboxCatalog} />}
     </main>
-    {helperOpen && helperAvailability && selected && <HelperPanelBoundary key="images-recipe-helper" onClose={() => setHelperOpen(false)}><AskHelperPanel placeID="images/recipe-editor" values={helperValues || { recipeName: selected.name, dockerfile: selected.dockerfile || "" }} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
+    {helperOpen && helperAvailability && selected && <HelperPanelBoundary key="images-recipe-helper" onClose={() => setHelperOpen(false)}><AskHelperPanel placeID="images/recipe-editor" values={helperValues || { recipeName: selected.name, dockerfile: selected.dockerfile || "" }} availability={helperAvailability} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
     </div>
   );
 }

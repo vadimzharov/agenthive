@@ -39,7 +39,7 @@ function alertFor(state) {
   }
 }
 
-export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
+export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability }) {
   const place = HELPER_PLACES[placeID];
   const [state, dispatch] = React.useReducer(helperReducer, placeID, savedPanel);
   const [includeDockerfile, setIncludeDockerfile] = useState(true);
@@ -51,6 +51,9 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
   const context = helperPlaceContext(placeID, values, includeDockerfile);
 
   useEffect(() => { inputRef.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    if (availability?.reason === "helper_stopped") dispatch({ type: "error", error: { body: { code: "helper_stopped" } } });
+  }, [availability?.reason]);
   useEffect(() => {
     try { sessionStorage.setItem(`agenthive.askHelper.${placeID}`, JSON.stringify({ ...state, lastQuestion })); } catch { /* Storage can be disabled by the browser. */ }
   }, [placeID, state, lastQuestion]);
