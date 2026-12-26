@@ -130,11 +130,13 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
 
   const waiting = ["queued", "working", "cancelling"].includes(state.status);
   const alert = alertFor(state);
+  const announcement = ({ queued: state.queuedAhead === 0 ? "Waiting to start." : `${state.queuedAhead} questions ahead of yours.`, working: "The helper is working.", answered: "The helper answered.", tooSlow: "The helper did not answer within 60 seconds.", cancelling: "Cancelling the question.", cancelled: "The question was cancelled.", helperStopped: "The helper is stopped.", helperUnavailable: "The helper is unavailable.", queueFull: "The helper queue is full.", busy: "You already have an open question.", failed: "The helper could not answer the question.", conversationTooOld: "This conversation is too old to continue." })[state.status] || "";
   return <aside ref={panelRef} aria-label="Ask helper" className="flex h-[100dvh] min-h-0 w-full flex-col border-l border-border bg-background lg:sticky lg:top-0 lg:w-[25rem] lg:shrink-0">
     <header className="flex items-center justify-between border-b border-border px-4 py-3">
       <h2 className="font-semibold">Ask helper</h2>
       <div className="flex gap-2">{(state.turns?.length || ["answered", "tooSlow", "failed", "cancelled"].includes(state.status)) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
     </header>
+    <p className="sr-only" aria-live="polite">{announcement}</p>
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <section className="rounded-md border border-border p-3 text-xs text-muted-foreground">
         <p>Sent with your question: {place.title}</p>
