@@ -37,9 +37,6 @@ spec:
       password: true
       defaultExternal: true
       hostSuffix: code
-      signIn:
-        method: basic
-        forwardCookies: true
   fleetSettings:
     - key: image
       type: image
@@ -103,4 +100,7 @@ spec:
       - key: ide
         port: 8080
         portName: code-server
+        signIn:
+          method: basic
+          forwardCookies: true
     podSecurity: restricted
