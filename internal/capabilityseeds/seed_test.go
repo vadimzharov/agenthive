@@ -87,6 +87,27 @@ func TestWebShareSeedDeclaresAgentHiveSignIn(t *testing.T) {
 	t.Fatal("web-share seed not found")
 }
 
+func TestCodeServerSeedDeclaresSignInOnSurface(t *testing.T) {
+	for _, seed := range Seeds() {
+		if seed.ID != "code-server" {
+			continue
+		}
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatal(err)
+		}
+		if cap.Spec.Agent == nil || len(cap.Spec.Agent.Surfaces) != 1 {
+			t.Fatalf("code-server surfaces = %+v", cap.Spec.Agent)
+		}
+		surface := cap.Spec.Agent.Surfaces[0]
+		if surface.Key != "ide" || surface.SignIn == nil || surface.SignIn.Method != "basic" || !surface.SignIn.ForwardCookies {
+			t.Fatalf("code-server IDE signIn = %+v", surface)
+		}
+		return
+	}
+	t.Fatal("code-server seed not found")
+}
+
 func TestSeedIdempotent(t *testing.T) {
 	c := newTestClient()
 	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
