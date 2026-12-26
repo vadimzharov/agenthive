@@ -29,6 +29,13 @@ test("network and unknown server errors keep an open question working", () => {
   assert.equal(helperReducer(running, { type: "error", error: Object.assign(new Error("gateway"), { status: 503 }) }).status, "working");
 });
 
+test("network errors preserve the exact queued and cancelling state", () => {
+  const queued = helperReducer(initialHelperState(), { type: "accepted", now: 1, question: { id: "q", status: "Queued", queuedAhead: 1 } });
+  assert.equal(helperReducer(queued, { type: "error", error: new TypeError("Failed to fetch") }), queued);
+  const cancelling = helperReducer(queued, { type: "cancelling" });
+  assert.equal(helperReducer(cancelling, { type: "error", error: new TypeError("Failed to fetch") }), cancelling);
+});
+
 test("place context only sends allowlisted fields and applies directional clipping", () => {
   const dockerfile = "D".repeat(9000);
   const error = "E".repeat(3000);

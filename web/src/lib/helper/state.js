@@ -31,7 +31,7 @@ export function helperStateFromQuestion(question, previous = initialHelperState(
 
 export function helperStateFromError(error, previous = initialHelperState()) {
   const knownCode = error?.body?.code;
-  if (previous.questionID && previous.sent && (error instanceof TypeError || (error?.status >= 500 && !knownCode))) return { ...previous, status: "working" };
+  if (previous.questionID && previous.sent && (error instanceof TypeError || (error?.status >= 500 && !knownCode))) return previous;
   const code = error?.body?.code || "helper_unavailable";
   const status = {
     queue_full: "queueFull", user_busy: "busy", helper_busy: "busy",
