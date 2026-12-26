@@ -65,6 +65,7 @@ test("new question clears the prior answer while preserving the new draft", () =
   assert.equal(next.status, "nothingAsked");
   assert.equal(next.answer, "");
   assert.equal(next.draft, "follow up");
+  assert.deepEqual(next.turns, []);
 });
 
 test("accepted questions create ordered persisted conversation turns", () => {

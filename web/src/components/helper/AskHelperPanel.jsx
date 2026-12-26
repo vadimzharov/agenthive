@@ -102,6 +102,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
 
   async function ask(text = state.draft, continuation = false) {
     if (!text.trim()) return;
+    continuation ||= Boolean(state.turns?.length && state.questionID);
     inputRef.current?.blur();
     setLastQuestion(text);
     dispatch({ type: "asking", question: text });
@@ -125,7 +126,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
   return <aside ref={panelRef} aria-label="Ask helper" className="flex h-[100dvh] min-h-0 w-full flex-col border-l border-border bg-background lg:sticky lg:top-0 lg:w-[25rem] lg:shrink-0">
     <header className="flex items-center justify-between border-b border-border px-4 py-3">
       <h2 className="font-semibold">Ask helper</h2>
-      <div className="flex gap-2">{["answered", "tooSlow", "failed", "cancelled"].includes(state.status) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
+      <div className="flex gap-2">{(state.turns?.length || ["answered", "tooSlow", "failed", "cancelled"].includes(state.status)) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
     </header>
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
       <section className="rounded-md border border-border p-3 text-xs text-muted-foreground">
@@ -150,7 +151,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
       {(state.status === "tooSlow" || state.status === "failed") && <Button type="button" variant="secondary" size="sm" onClick={() => void ask(lastQuestion)}>Try again</Button>}
       {state.status === "helperStopped" && <a className="text-sm text-accent underline" href={place.docsPage} target="_blank" rel="noopener">Read the docs for this page</a>}
     </div>
-    <form className="space-y-2 border-t border-border p-4" onSubmit={(event) => { event.preventDefault(); void ask(state.draft, state.status === "answered"); }}>
+    <form className="space-y-2 border-t border-border p-4" onSubmit={(event) => { event.preventDefault(); void ask(state.draft, Boolean(state.turns?.length)); }}>
       <textarea ref={inputRef} value={state.draft} onChange={(event) => dispatch({ type: "draft", value: event.target.value })} placeholder={state.status === "answered" ? "Ask a follow-up…" : "Ask about this page…"} className="min-h-20 w-full resize-y rounded-md border border-border bg-background p-3 text-sm" />
       <p className="text-xs text-muted-foreground">{PRIVACY_NOTE}</p>
       <div className="flex justify-end">{waiting ? <Button type="button" variant="secondary" onClick={() => void cancel()}>Cancel</Button> : <Button type="submit">Ask</Button>}</div>
