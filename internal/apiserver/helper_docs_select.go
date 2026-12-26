@@ -1,0 +1,158 @@
+package apiserver
+
+import (
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+type helperMarkdownSection struct {
+	heading string
+	text    string
+	level   int
+}
+
+var helperMarkdownHeading = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*#*\s*$`)
+
+func selectHelperMarkdown(markdown, anchor, pagePath string, hints []string) string {
+	sections := splitHelperMarkdownSections(markdown)
+	if len(sections) == 0 {
+		return truncateHelperRunes(markdown, maxHelperDocsCharacters)
+	}
+	selected := make([]bool, len(sections))
+	if anchor != "" {
+		for i, section := range sections {
+			if helperSlug(section.heading) == anchor || section.heading == anchor {
+				selected[i] = true
+				break
+			}
+		}
+		if !anyHelperSelected(selected) {
+			selected[0] = true
+		}
+	} else {
+		for i, section := range sections {
+			selected[i] = helperSectionMatches(section, hints)
+		}
+		if !anyHelperSelected(selected) {
+			selected[0] = true
+		}
+	}
+
+	var omitted []string
+	var out strings.Builder
+	for i, section := range sections {
+		if !selected[i] {
+			omitted = append(omitted, section.heading)
+			continue
+		}
+		text := strings.TrimSpace(section.text)
+		remaining := maxHelperDocsCharacters - len([]rune(out.String()))
+		if remaining <= 0 {
+			omitted = append(omitted, section.heading)
+			continue
+		}
+		if len([]rune(text)) > remaining {
+			text = helperParagraphPrefix(text, remaining)
+			omitted = append(omitted, section.heading)
+		}
+		if text != "" {
+			if out.Len() > 0 {
+				out.WriteString("\n\n")
+			}
+			out.WriteString(text)
+		}
+	}
+	if len(omitted) > 0 {
+		notice := truncateHelperRunes("[Documentation omitted: headings "+strings.Join(omitted, ", ")+" from "+pagePath+"]", 500)
+		current := out.String()
+		budget := maxHelperDocsCharacters - len([]rune(notice)) - 2
+		current = truncateHelperRunes(current, budget)
+		return current + "\n\n" + notice
+	}
+	return out.String()
+}
+
+func splitHelperMarkdownSections(markdown string) []helperMarkdownSection {
+	var sections []helperMarkdownSection
+	var current *helperMarkdownSection
+	for _, line := range strings.Split(markdown, "\n") {
+		if match := helperMarkdownHeading.FindStringSubmatch(line); match != nil {
+			sections = append(sections, helperMarkdownSection{heading: strings.TrimSpace(match[2]), text: line, level: len(match[1])})
+			current = &sections[len(sections)-1]
+		} else if current != nil {
+			current.text += "\n" + line
+		} else if strings.TrimSpace(line) != "" {
+			sections = append(sections, helperMarkdownSection{heading: "Introduction", text: line})
+			current = &sections[len(sections)-1]
+		}
+	}
+	return sections
+}
+
+func helperSectionMatches(section helperMarkdownSection, hints []string) bool {
+	heading := strings.ToLower(section.heading)
+	body := strings.ToLower(section.text)
+	for _, hint := range hints {
+		bodyMatches := 0
+		for _, word := range helperWords(hint) {
+			if len([]rune(word)) < 4 {
+				continue
+			}
+			if strings.Contains(heading, word) {
+				return true
+			}
+			if strings.Contains(body, word) {
+				bodyMatches++
+			}
+		}
+		if bodyMatches >= 2 {
+			return true
+		}
+	}
+	return false
+}
+
+func helperWords(value string) []string {
+	var words []string
+	for _, field := range strings.Fields(strings.ToLower(value)) {
+		word := strings.TrimFunc(field, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+		if word != "" {
+			words = append(words, word)
+		}
+	}
+	return words
+}
+
+func helperSlug(value string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(value) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		} else if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+			b.WriteByte('-')
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func anyHelperSelected(values []bool) bool {
+	for _, value := range values {
+		if value {
+			return true
+		}
+	}
+	return false
+}
+
+func helperParagraphPrefix(value string, limit int) string {
+	runes := []rune(value)
+	if limit >= len(runes) {
+		return value
+	}
+	cut := string(runes[:limit])
+	if boundary := strings.LastIndex(cut, "\n\n"); boundary > 0 {
+		return strings.TrimSpace(cut[:boundary])
+	}
+	return ""
+}

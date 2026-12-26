@@ -13,7 +13,7 @@ import (
 	html "golang.org/x/net/html"
 )
 
-func (s *Server) helperDocsPage(reference string) (string, []helperDocPage, error) {
+func (s *Server) helperDocsPage(reference string, hints ...string) (string, []helperDocPage, error) {
 	pagePath, anchor, ok := parseHelperDocsReference(reference)
 	if !ok {
 		return "", nil, fmt.Errorf("docs page must be a built-in /docs/ page with an optional anchor")
@@ -24,6 +24,17 @@ func (s *Server) helperDocsPage(reference string) (string, []helperDocPage, erro
 	}
 	defer root.Close()
 	rel := strings.TrimPrefix(pagePath, "/docs/")
+	markdownRel := strings.TrimSuffix(rel, "/") + ".md"
+	if rel == "" {
+		markdownRel = "index.md"
+	}
+	if markdown, openErr := root.Open(markdownRel); openErr == nil {
+		data, readErr := io.ReadAll(io.LimitReader(markdown, 2<<20))
+		_ = markdown.Close()
+		if readErr == nil {
+			return selectHelperMarkdown(string(data), anchor, "/docs/"+markdownRel, hints), s.helperOtherDocs(), nil
+		}
+	}
 	if rel == "" {
 		rel = "index.html"
 	} else {

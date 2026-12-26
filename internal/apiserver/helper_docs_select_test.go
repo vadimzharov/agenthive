@@ -1,0 +1,30 @@
+package apiserver
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
+	markdown := "# Browser\n\nGeneral browser setup.\n\n## Fleet settings\n\nSet browser mode to enabled.\n\n## Troubleshooting\n\nRestart the browser pod.\n"
+	selected := selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", nil)
+	if !strings.Contains(selected, "Set browser mode to enabled") || strings.Contains(selected, "Restart the browser pod") || !strings.Contains(selected, "Documentation omitted") {
+		t.Fatalf("anchor selection = %q", selected)
+	}
+	selected = selectHelperMarkdown(markdown, "", "/docs/use/capabilities/browser.md", []string{"what should I set for browser capability fleet settings"})
+	if !strings.Contains(selected, "Set browser mode to enabled") || strings.Contains(selected, "Restart the browser pod") {
+		t.Fatalf("hint selection = %q", selected)
+	}
+}
+
+func TestSelectHelperMarkdownReportsOmittedSectionsAndRespectsRuneLimit(t *testing.T) {
+	markdown := "# Intro\n\n" + strings.Repeat("界", maxHelperDocsCharacters+200) + "\n\n## Later heading\n\nLater text.\n"
+	selected := selectHelperMarkdown(markdown, "", "/docs/long.md", []string{"intro"})
+	if utf8.RuneCountInString(selected) > maxHelperDocsCharacters {
+		t.Fatalf("selected text has %d runes", utf8.RuneCountInString(selected))
+	}
+	if !utf8.ValidString(selected) || !strings.Contains(selected, "Documentation omitted") || !strings.Contains(selected, "/docs/long.md") {
+		t.Fatalf("selection lacks valid omission note: %q", selected[len(selected)-min(len(selected), 160):])
+	}
+}

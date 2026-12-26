@@ -176,7 +176,11 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	docs, pages, err := s.helperDocsPage(request.DocsPage)
+	hints := []string{request.Place, request.Question}
+	for _, field := range request.Fields {
+		hints = append(hints, field.Label, field.Value)
+	}
+	docs, pages, err := s.helperDocsPage(request.DocsPage, hints...)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_docs_page", Error: err.Error()})
 		return
