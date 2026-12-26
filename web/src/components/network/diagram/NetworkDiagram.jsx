@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Bot, HelpCircle, Globe2, Network, Server, Shield, Waypoints } from "lucide-react";
 import { howToChange, lineExplanation, lineName, linePlaces, stateText, summarySentence } from "./diagramWords.js";
+import { lineSelectionKey, selectedDiagramLine } from "../networkDraft.js";
 
 const stateStyle = {
   allowed: "text-emerald-400",
@@ -42,14 +43,13 @@ export function NetworkDiagram({ diagram, title, subject = "This agent", centerL
   useEffect(() => {
     if (!allLines.some((line) => `${line.side || (inLines.includes(line) ? "in" : "out")}:${line.id}` === selectedKey)) setSelectedKey("");
   }, [diagram, selectedKey, inLines]);
-  const selectedSide = selectedKey.split(":")[0];
-  const selected = allLines.find((line) => line.id === selectedKey.slice(selectedSide.length + 1) && (line.side || (inLines.includes(line) ? "in" : "out")) === selectedSide);
+  const selected = selectedDiagramLine(allLines, selectedKey, inLines);
   const savedLines = [...(savedDiagram?.in || []), ...(savedDiagram?.out || [])];
   const byId = (lines, id) => lines.find((line) => line.id === id);
   const renderLine = (line, side) => {
     const saved = byId(side === "in" ? (savedDiagram?.in || []) : (savedDiagram?.out || []), line.id);
     const changedFrom = saved && saved.state !== line.state ? saved.state : "";
-    const key = `${side}:${line.id}`;
+    const key = lineSelectionKey(side, line.id);
     return <DiagramLine key={key} line={line} selected={selectedKey === key} changedFrom={changedFrom} onSelect={() => setSelectedKey(selectedKey === key ? "" : key)} />;
   };
   const sources = sourceOrder.map((id) => byId(inLines, id)).filter(Boolean);

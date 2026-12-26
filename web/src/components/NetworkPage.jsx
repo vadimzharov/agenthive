@@ -9,9 +9,9 @@ import { IngressCard } from "./network/IngressCard";
 import { EgressPresetsTable } from "./network/EgressPresetsTable";
 import { EgressPresetEditor } from "./network/EgressPresetEditor";
 import { NetworkDiagram } from "./network/diagram/NetworkDiagram.jsx";
+import { EMPTY_NETWORK_PEERS, mergeAttachDraft, networkDraftChanged, networkPreviewKey } from "./network/networkDraft.js";
 
 function presetName(preset) { return preset.metadata?.name || preset.name; }
-const EMPTY_PEERS = [];
 
 export function NetworkPage({ setLeaveGuard }) {
   const [network, setNetwork] = useState(null);
@@ -49,7 +49,7 @@ export function NetworkPage({ setLeaveGuard }) {
     if (presetsResult.status === "fulfilled") {
       const nextPresets = Array.isArray(presetsResult.value) ? presetsResult.value : [];
       setPresets(nextPresets);
-      setAttachDraft((current) => Object.fromEntries(nextPresets.map((p) => [presetName(p), current[presetName(p)] || p.spec?.attach || "optional"])));
+      setAttachDraft((current) => mergeAttachDraft(nextPresets, current, presetName));
       setPresetsError("");
     } else {
       setPresets([]);
@@ -63,9 +63,9 @@ export function NetworkPage({ setLeaveGuard }) {
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
   const draftMode = ingressDraft?.mode || network?.mode || "open";
-  const draftPeers = ingressDraft?.ingressFrom || network?.ingressFrom || EMPTY_PEERS;
+  const draftPeers = ingressDraft?.ingressFrom || network?.ingressFrom || EMPTY_NETWORK_PEERS;
   const draftEgress = egressDraft || network?.agentEgress || "open";
-  const changed = !!network && (draftMode !== network.mode || JSON.stringify(draftPeers) !== JSON.stringify(network.ingressFrom || []) || draftEgress !== (network.agentEgress || "open") || presets.some((p) => (attachDraft[presetName(p)] || p.spec?.attach || "optional") !== (p.spec?.attach || "optional")));
+  const changed = networkDraftChanged(network, { mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft }, presets, presetName);
   useEffect(() => {
     if (!changed) return undefined;
     const warn = (event) => { event.preventDefault(); event.returnValue = ""; };
@@ -83,7 +83,7 @@ export function NetworkPage({ setLeaveGuard }) {
     let active = true;
     const request = { mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress };
     if (Object.keys(attachDraft).length) request.attach = attachDraft;
-    const requestKey = JSON.stringify(request);
+    const requestKey = networkPreviewKey(request);
     setPreviewLoading(true);
     const timer = setTimeout(() => {
       api.previewNetworkPolicySettings(request)
@@ -93,7 +93,7 @@ export function NetworkPage({ setLeaveGuard }) {
     }, 300);
     return () => { active = false; clearTimeout(timer); };
   }, [network, loading, draftMode, draftEgress, draftPeers, attachDraft, ingressDraft?.invalid]);
-  const currentPreviewKey = JSON.stringify({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, ...(Object.keys(attachDraft).length ? { attach: attachDraft } : {}) });
+  const currentPreviewKey = networkPreviewKey({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft });
   const previewCurrent = previewKey === currentPreviewKey;
 
   async function saveAll() {
@@ -328,7 +328,7 @@ export function NetworkPage({ setLeaveGuard }) {
         )}
       </section>
 
-      <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="Review network changes" description={<div className="space-y-2"><p>Ingress mode: {network?.mode || "open"} → {draftMode}</p><p>Ingress peers: {JSON.stringify(network?.ingressFrom || EMPTY_PEERS) === JSON.stringify(draftPeers) ? "unchanged" : `${JSON.stringify(network?.ingressFrom || EMPTY_PEERS)} → ${JSON.stringify(draftPeers)}`}</p><p>Egress mode: {network?.agentEgress || "open"} → {draftEgress}</p><div>Attach changes:{presets.filter((p) => (attachDraft[presetName(p)] || p.spec?.attach || "optional") !== (p.spec?.attach || "optional")).map((p) => <p key={presetName(p)}>{presetName(p)}: {p.spec?.attach || "optional"} → {attachDraft[presetName(p)]}</p>)}{!presets.some((p) => (attachDraft[presetName(p)] || p.spec?.attach || "optional") !== (p.spec?.attach || "optional")) && <p>none</p>}</div><p>Affected agents ({preview?.changedAgents?.length || 0}): {(preview?.changedAgents || []).slice(0, 10).map((agent) => agent.name).join(", ") || "none"}</p><p>Default presets added: {preview?.defaultPresetsAdded?.join(", ") || "none"}</p>{preview?.warnings?.map((warning, index) => <p key={index} className="text-amber-500">{warning.agent?.name}: {warning.reason}</p>)}</div>} confirmLabel="Save network settings" destructive={false} onConfirm={saveAll} />
+      <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="Review network changes" description={<div className="space-y-2"><p>Ingress mode: {network?.mode || "open"} → {draftMode}</p><p>Ingress peers: {JSON.stringify(network?.ingressFrom || EMPTY_NETWORK_PEERS) === JSON.stringify(draftPeers) ? "unchanged" : `${JSON.stringify(network?.ingressFrom || EMPTY_NETWORK_PEERS)} → ${JSON.stringify(draftPeers)}`}</p><p>Egress mode: {network?.agentEgress || "open"} → {draftEgress}</p><div>Attach changes:{presets.filter((p) => (attachDraft[presetName(p)] || p.spec?.attach || "optional") !== (p.spec?.attach || "optional")).map((p) => <p key={presetName(p)}>{presetName(p)}: {p.spec?.attach || "optional"} → {attachDraft[presetName(p)]}</p>)}{!presets.some((p) => (attachDraft[presetName(p)] || p.spec?.attach || "optional") !== (p.spec?.attach || "optional")) && <p>none</p>}</div><p>Affected agents ({preview?.changedAgents?.length || 0}): {(preview?.changedAgents || []).slice(0, 10).map((agent) => agent.name).join(", ") || "none"}</p><p>Default presets added: {preview?.defaultPresetsAdded?.join(", ") || "none"}</p>{preview?.warnings?.map((warning, index) => <p key={index} className="text-amber-500">{warning.agent?.name}: {warning.reason}</p>)}</div>} confirmLabel="Save network settings" destructive={false} onConfirm={saveAll} />
 
       <ConfirmDialog
         open={!!deleteTarget}
