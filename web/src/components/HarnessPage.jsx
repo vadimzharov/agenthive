@@ -32,7 +32,7 @@ const TABS = [
   { id: "skills", label: "Skills" },
 ];
 
-export function HarnessPage({ instances = [], onNavigate }) {
+export function HarnessPage({ instances = [], onNavigate, onCreateHelper }) {
   const [tab, setTab] = useState("catalog");
   const [detailId, setDetailId] = useState(null);
   const [detailTab, setDetailTab] = useState("overview");
@@ -90,7 +90,7 @@ export function HarnessPage({ instances = [], onNavigate }) {
         Every image AgentHive deploys alongside the agent itself, fleet-wide capability settings, and the skills that teach the agent to use them.{" "}
         <a href={DOCS.harnessPage} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
         {harnessOutdatedCount > 0 && <span className="block text-xs text-amber-300 mt-1">{harnessOutdatedCount} agent{harnessOutdatedCount !== 1 ? "s use" : " uses"} older settings — <a href="#agents" className="underline hover:text-amber-200">update on Agents page</a></span>}
-      </>} actions={<AskHelperControl placeID={detailId ? "harness/capability" : "harness/list"} conversationKey="harness" values={detailId ? {
+      </>} actions={<AskHelperControl isAdmin onCreateHelper={onCreateHelper} placeID={detailId ? "harness/capability" : "harness/list"} conversationKey="harness" values={detailId ? {
         name: capabilityDetail?.name || detailId,
         origin: capabilityDetail?.tier === "core" ? "built-in" : "custom",
         tab: detailTab,

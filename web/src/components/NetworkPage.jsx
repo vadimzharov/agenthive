@@ -12,7 +12,7 @@ import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 
 function presetName(preset) { return preset.metadata?.name || preset.name; }
 
-export function NetworkPage() {
+export function NetworkPage({ onCreateHelper }) {
   const [network, setNetwork] = useState(null);
   const [presets, setPresets] = useState([]);
   const [networkError, setNetworkError] = useState("");
@@ -124,7 +124,7 @@ export function NetworkPage() {
   if (editing) {
     return (
       <div className="space-y-4">
-        <div className="flex justify-end"><AskHelperControl placeID="network/preset-editor" conversationKey={`preset-${editing === "new" ? "new" : presetName(editing)}`} values={{
+        <div className="flex justify-end"><AskHelperControl isAdmin onCreateHelper={onCreateHelper} placeID="network/preset-editor" conversationKey={`preset-${editing === "new" ? "new" : presetName(editing)}`} values={{
           presetName: editing === "new" ? "New preset" : presetName(editing),
           attachMode: editing === "new" ? "optional" : (editing.spec || editing).attach || "optional",
           rules: JSON.stringify((editing.spec || editing).egress || []),
@@ -146,7 +146,7 @@ export function NetworkPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Network" subtitle="Manage ingress, agent egress, and reusable egress presets." actions={<AskHelperControl placeID="network/page" conversationKey="network-page" values={{
+      <PageHeader title="Network" subtitle="Manage ingress, agent egress, and reusable egress presets." actions={<AskHelperControl isAdmin onCreateHelper={onCreateHelper} placeID="network/page" conversationKey="network-page" values={{
         ingressMode: network?.mode || "",
         ingressPeerCount: network?.ingressFrom?.length || 0,
         egressMode,
