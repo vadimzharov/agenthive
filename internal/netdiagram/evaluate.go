@@ -46,7 +46,7 @@ func AnalyzeEgress(in EgressInput) []Line {
 		return orderedLines(base)
 	}
 	clusterPlaces, agentPlaces, dnsPlaces, kubernetesPlaces, ownPlaces := []Place{}, []Place{}, []Place{}, []Place{}, []Place{}
-	allNamespaces, allPorts := false, false
+	allNamespaces, allPorts, selectorAllNamespaces := false, false, false
 	for _, policy := range in.Policies {
 		if policy == nil || !selectsEgress(policy) {
 			continue
@@ -72,6 +72,9 @@ func AnalyzeEgress(in EgressInput) []Line {
 			ports := policyPorts(rule.Ports)
 			for _, peer := range rule.To {
 				if peer.IPBlock != nil {
+					if capability == "k8s-sandbox" {
+						kubernetesPlaces = append(kubernetesPlaces, Place{Kind: "cidr", Value: peer.IPBlock.CIDR, Ports: ports})
+					}
 					continue
 				}
 				if peer.NamespaceSelector == nil && peer.PodSelector != nil {
@@ -83,13 +86,19 @@ func AnalyzeEgress(in EgressInput) []Line {
 				}
 				selector := peer.NamespaceSelector
 				if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 {
-					allNamespaces = true
+					if len(ports) == 0 {
+						selectorAllNamespaces = true
+					} else {
+						clusterPlaces = append(clusterPlaces, Place{Kind: "pods", Value: "all namespaces", Ports: ports})
+					}
 					continue
 				}
 				name := selector.MatchLabels["kubernetes.io/metadata.name"]
 				place := Place{Kind: "namespace", Value: name, Ports: ports}
 				if name == "" {
-					place.Value = "namespace selector"
+					encoded, _ := json.Marshal(selector)
+					place.Kind = "pods"
+					place.Value = string(encoded)
 				}
 				if preset != "" || (capability == "" && policy.Name != "allow-egress-base") {
 					clusterPlaces = append(clusterPlaces, place)
@@ -101,7 +110,13 @@ func AnalyzeEgress(in EgressInput) []Line {
 					dnsPlaces = append(dnsPlaces, Place{Kind: "pods", Value: "kube-system/kube-dns", Ports: ports})
 				}
 				if capability == "k8s-sandbox" {
-					kubernetesPlaces = append(kubernetesPlaces, Place{Kind: "pods", Value: "Kubernetes API", Ports: ports})
+					value := "Kubernetes API"
+					kind := "pods"
+					if peer.IPBlock != nil {
+						value = peer.IPBlock.CIDR
+						kind = "cidr"
+					}
+					kubernetesPlaces = append(kubernetesPlaces, Place{Kind: kind, Value: value, Ports: ports})
 				}
 				if name != "" && in.Namespace != "" && name == in.Namespace+"-build" {
 					ownPlaces = append(ownPlaces, place)
@@ -109,7 +124,7 @@ func AnalyzeEgress(in EgressInput) []Line {
 			}
 		}
 	}
-	if allNamespaces {
+	if allNamespaces || selectorAllNamespaces {
 		base["cluster"] = Line{ID: "cluster", State: StateAllowed, Reason: "policy"}
 		base["agenthive"] = Line{ID: "agenthive", State: StateAllowed, Reason: "policy"}
 		base["dns"] = Line{ID: "dns", State: StateAllowed, Reason: "policy"}
@@ -194,6 +209,9 @@ func AnalyzeEgress(in EgressInput) []Line {
 		if len(clusterPlaces) == 0 && !allNamespaces {
 			base["cluster"] = Line{ID: "cluster", State: StateBlocked, Reason: "policy"}
 		}
+	}
+	if len(kubernetesPlaces) > 0 {
+		base["kubernetes"] = lineForPlaces("kubernetes", kubernetesPlaces)
 	}
 	if len(ownPlaces) > 0 {
 		for _, place := range ownPlaces {
@@ -281,6 +299,11 @@ func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in Egr
 	}
 	if preset == "" && id != "cluster" {
 		return false
+	}
+	for _, rule := range policy.Spec.Egress {
+		if len(rule.To) == 0 {
+			return true
+		}
 	}
 	if id == "cluster" {
 		for _, rule := range policy.Spec.Egress {
@@ -549,18 +572,18 @@ func parsePrefixes(values ...string) []netip.Prefix {
 // AnalyzeIngress derives source lines from the ingress policy applied to a
 // workload. mode is the effective fleet ingress mode.
 func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*networkingv1.NetworkPolicy, gateway bool, hasPorts bool) []Line {
-	if !hasPorts {
-		return blockedIngress("no-ports")
-	}
 	if strings.HasSuffix(namespace, "-build") {
 		return []Line{{ID: "agenthive", State: StateBlocked, Reason: "build-ingress"}, {ID: "public", State: StateBlocked, Reason: "build-ingress"}, {ID: "agents", State: StateAllowed, Reason: "buildkit", Places: []Place{{Kind: "namespace", Value: strings.TrimSuffix(namespace, "-build"), Ports: []string{"TCP 1234"}}}}, {ID: "cluster", State: StateBlocked, Reason: "build-ingress"}, {ID: "self", State: StateBlocked, Reason: "build-ingress"}, {ID: "others", State: StateBlocked, Reason: "build-ingress"}}
+	}
+	if !hasPorts {
+		return blockedIngress("no-ports")
 	}
 	if mode == "open" {
 		return openIngress()
 	}
 	allowPolicies := []*networkingv1.NetworkPolicy{}
 	for _, p := range policies {
-		if p == nil || p.Name != "allow-exposed-ports" {
+		if p == nil || (p.Name != "allow-exposed-ports" && !strings.HasSuffix(p.Name, "-from-fleet-peers")) {
 			continue
 		}
 		for _, typ := range p.Spec.PolicyTypes {

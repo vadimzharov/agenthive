@@ -1,13 +1,16 @@
 package netdiagram
 
 import (
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	"net/netip"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
@@ -68,7 +71,8 @@ func TestAddressStateExceptionsPortsAndUnionCoverage(t *testing.T) {
 	}
 }
 
-func ptrInt(v int) *intstr.IntOrString { value := intstr.FromInt(v); return &value }
+func ptrProtocol(v corev1.Protocol) *corev1.Protocol { return &v }
+func ptrInt(v int) *intstr.IntOrString               { value := intstr.FromInt(v); return &value }
 func mustPrefix(value string) netip.Prefix {
 	prefix, err := netip.ParsePrefix(value)
 	if err != nil {
@@ -151,5 +155,91 @@ func TestBuiltInUnrestrictedOpensClusterOnlyWithoutCilium(t *testing.T) {
 	lines = AnalyzeEgress(EgressInput{Policies: policies, HasCilium: true})
 	if lines[3].State != StateBlocked {
 		t.Fatalf("cluster with Cilium=%s", lines[3].State)
+	}
+}
+
+func TestBuiltInPresetMatrixUsesGeneratedPolicies(t *testing.T) {
+	builtins := egresspresetseeds.Builtins("agenthive")
+	cases := []struct {
+		name        string
+		selected    []*v1alpha1.EgressPreset
+		wantPrivate State
+	}{
+		{"internet only", []*v1alpha1.EgressPreset{builtins[0]}, StateBlocked},
+		{"unrestricted", []*v1alpha1.EgressPreset{builtins[1]}, StateAllowed},
+		{"both", builtins, StateAllowed},
+	}
+	for _, tc := range cases {
+		for _, cilium := range []bool{false, true} {
+			t.Run(tc.name+map[bool]string{false: "-standard", true: "-cilium"}[cilium], func(t *testing.T) {
+				selected := map[string][]networkingv1.NetworkPolicyEgressRule{}
+				for _, preset := range tc.selected {
+					selected[preset.Name] = preset.Spec.Egress
+				}
+				policies, cnps, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "agent", SandboxNamespace: "agent-sandbox", BuildNamespace: "agent-build", Presets: selected, BuildPresets: selected, Cilium: cilium})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, namespace := range []string{"agent", "agent-sandbox", "agent-build"} {
+					nsPolicies := []*networkingv1.NetworkPolicy{}
+					for _, p := range policies {
+						if p.Namespace == namespace {
+							nsPolicies = append(nsPolicies, p)
+						}
+					}
+					nsCNP := []*unstructured.Unstructured{}
+					for _, p := range cnps {
+						if p.GetNamespace() == namespace {
+							nsCNP = append(nsCNP, p)
+						}
+					}
+					lines := AnalyzeEgress(EgressInput{Namespace: namespace, Policies: nsPolicies, Cilium: nsCNP, HasCilium: cilium})
+					states := map[string]State{}
+					for _, line := range lines {
+						states[line.ID] = line.State
+					}
+					if states["private"] != tc.wantPrivate {
+						t.Errorf("%s private=%s want %s", namespace, states["private"], tc.wantPrivate)
+					}
+					wantCluster := StateBlocked
+					if tc.wantPrivate == StateAllowed {
+						wantCluster = StateAllowed
+					}
+					if cilium && tc.name != "internet only" {
+						wantCluster = StateBlocked
+					}
+					if states["cluster"] != wantCluster {
+						t.Errorf("%s cluster=%s want %s", namespace, states["cluster"], wantCluster)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestHostPresetAppearsOnlyInCiliumPolicyOutput(t *testing.T) {
+	host := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "github"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", Hosts: []v1alpha1.EgressPresetHost{{Names: []string{"github.com"}, Ports: []networkingv1.NetworkPolicyPort{{Protocol: ptrProtocol(corev1.ProtocolTCP), Port: ptrInt(443)}}}}}}
+	for _, cilium := range []bool{false, true} {
+		selectedHosts := map[string][]v1alpha1.EgressPresetHost{}
+		if cilium {
+			selectedHosts[host.Name] = host.Spec.Hosts
+		}
+		policies, cnps, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "agent", Presets: map[string][]networkingv1.NetworkPolicyEgressRule{host.Name: host.Spec.Egress}, PresetHosts: selectedHosts, Cilium: cilium})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := AnalyzeEgress(EgressInput{Policies: policies, Cilium: cnps, HasCilium: cilium})
+		var internet Line
+		for _, line := range lines {
+			if line.ID == "internet" {
+				internet = line
+			}
+		}
+		if cilium && (internet.State != StatePartly || len(internet.Places) == 0 || internet.Places[0].Value != "github.com") {
+			t.Fatalf("Cilium host line=%+v", internet)
+		}
+		if !cilium && internet.State != StateBlocked {
+			t.Fatalf("host without Cilium internet=%s", internet.State)
+		}
 	}
 }

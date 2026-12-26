@@ -3581,6 +3581,7 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 	}
 	sort.Strings(presetNames)
 	presets := make([]v1alpha1.EgressPreset, 0, len(presetNames))
+	originalAttach := map[string]string{}
 	if len(presetNames) > 0 && s.definitionClient == nil {
 		writeError(w, 400, fmt.Errorf("egress preset storage is unavailable"))
 		return
@@ -3600,13 +3601,14 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 			}
 			return
 		}
+		originalAttach[name] = preset.Spec.Attach
 		preset.Spec.Attach = mode
 		presets = append(presets, preset)
 	}
 	parts := map[string]networkSavePart{"network": {Status: "notAttempted"}}
 	for i := range presets {
 		key := "attach:" + presets[i].Name
-		if presets[i].Spec.Attach == req.Attach[presets[i].Name] {
+		if originalAttach[presets[i].Name] == presets[i].Spec.Attach {
 			parts[key] = networkSavePart{Status: "saved"}
 			continue
 		}

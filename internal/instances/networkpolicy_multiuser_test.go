@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -1173,4 +1174,34 @@ func TestStaleRegistryPolicyRemoved(t *testing.T) {
 			t.Error("stale allow-registry-from-same-namespace should be removed in restricted mode")
 		}
 	})
+}
+
+func TestIngressDiagramUsesProvisionerPolicyBuilder(t *testing.T) {
+	cases := []struct {
+		name                   string
+		mode                   string
+		peers                  []NetworkPolicyPeer
+		gateway                bool
+		wantPublic, wantAgents netdiagram.State
+	}{
+		{"no peers", "restricted", nil, false, netdiagram.StateProblem, netdiagram.StateBlocked},
+		{"namespace", "restricted", []NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress"}}}}, false, netdiagram.StatePartly, netdiagram.StatePartly},
+		{"all namespaces", "restricted", []NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}, false, netdiagram.StatePartly, netdiagram.StateAllowed},
+		{"ip block", "restricted", []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "203.0.113.0/24"}}}, false, netdiagram.StatePartly, netdiagram.StatePartly},
+		{"gateway", "restricted-cilium", nil, true, netdiagram.StatePartly, netdiagram.StateBlocked},
+		{"open", "open", nil, false, netdiagram.StateAllowed, netdiagram.StateAllowed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			policies := buildRestrictedIngressPolicies("hive-agent", "agent", "hive-control", tc.peers, []int32{7681})
+			lines := netdiagram.AnalyzeIngress("hive-agent", "hive-control", tc.mode, policies, tc.gateway, true)
+			states := map[string]netdiagram.State{}
+			for _, line := range lines {
+				states[line.ID] = line.State
+			}
+			if states["public"] != tc.wantPublic || states["agents"] != tc.wantAgents {
+				t.Fatalf("public=%s agents=%s", states["public"], states["agents"])
+			}
+		})
+	}
 }
