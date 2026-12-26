@@ -61,7 +61,7 @@ import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/a
 import { ParametersStep } from "./templates/ParametersStep";
 import { templateInstanceToForm, toolboxForTemplate, withDefaultCapabilities } from "./templates/templateForm.js";
 import { specToForm } from "./instance-dialog/specToForm.js";
-import { ingressAuthForCreate } from "../lib/surfaceAuth.js";
+import { hasPasswordProtectedServerURL, ingressAuthForCreate } from "../lib/surfaceAuth.js";
 import { buildTemplatePayload, templateInstanceWithToolboxName } from "./templates/templatePayload.js";
 import { TemplatePicker } from "./templates/TemplatePicker.jsx";
 import { TemplateFill } from "./templates/TemplateFill.jsx";
@@ -1229,8 +1229,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       (exposeByDefault && !hostTouched[key])
     )
   );
-  const willExposeServer = (willExposeHost("ingressHost", "ingress") && form.ingressAuth !== "agenthive")
-    || (form.agentType === "opencode" && capabilities.terminal?.tty?.external === true && capabilities.terminal.tty.auth !== "agenthive");
+  const willExposeServer = hasPasswordProtectedServerURL({
+    opencodeAdapter: activeDefinition?.adapter === "opencode",
+    webUiExternal: willExposeHost("ingressHost", "ingress"),
+    webUiAuth: form.ingressAuth,
+    terminalExternal: capabilities.terminal?.tty?.external === true,
+    terminalAuth: capabilities.terminal?.tty?.auth,
+  });
   const podSecurity = { level: "restricted", reason: "" };
 
   // Left-nav sections -- each maps 1:1 to what used to be a top-level

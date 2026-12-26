@@ -12,6 +12,13 @@ export function ingressAuthForCreate(value, authDefault, available) {
   return available && authDefault === "agenthive" ? "agenthive" : "";
 }
 
+export function hasPasswordProtectedServerURL({ opencodeAdapter, webUiExternal, webUiAuth, terminalExternal, terminalAuth }) {
+  return opencodeAdapter && (
+    (webUiExternal && webUiAuth !== "agenthive") ||
+    (terminalExternal && terminalAuth !== "agenthive")
+  );
+}
+
 // extensionSurfaces lists the agent's exposed extension surfaces
 // (code-server's IDE, the web share, ...) as the server reports them in
 // instance.surfaceUrls: { capability, key, label, url, username, password }.

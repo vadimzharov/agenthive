@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ingressAuthForCreate, passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, surfaceValueOnExposure, withDefaultSurfaceAuth } from "./surfaceAuth.js";
+import { hasPasswordProtectedServerURL, ingressAuthForCreate, passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, surfaceValueOnExposure, withDefaultSurfaceAuth } from "./surfaceAuth.js";
 import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -17,6 +17,21 @@ test("ingress auth applies the create default only to an unchosen value", () => 
   assert.equal(ingressAuthForCreate("agenthive", "password", true), "agenthive", "template sign-in choice");
   assert.equal(ingressAuthForCreate("", "password", true), "", "template without a value and Password default");
   assert.equal(ingressAuthForCreate("", "agenthive", false), "", "sign-in unavailable");
+});
+
+test("password-protected server URL detection covers the four web UI and terminal auth combinations", () => {
+  const hasPasswordURL = (webUiAuth, terminalAuth) => hasPasswordProtectedServerURL({
+    opencodeAdapter: true,
+    webUiExternal: true,
+    webUiAuth,
+    terminalExternal: true,
+    terminalAuth,
+  });
+  assert.equal(hasPasswordURL("password", "password"), true);
+  assert.equal(hasPasswordURL("password", "agenthive"), true);
+  assert.equal(hasPasswordURL("agenthive", "password"), true);
+  assert.equal(hasPasswordURL("agenthive", "agenthive"), false);
+  assert.equal(hasPasswordProtectedServerURL({ opencodeAdapter: false, webUiExternal: true, webUiAuth: "password" }), false);
 });
 
 test("surface URLs match the Agents table and agent header fields", () => {
