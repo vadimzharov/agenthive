@@ -48,6 +48,20 @@ func TestAddressFamiliesControlPublicPrivateAndMetadataCoverage(t *testing.T) {
 	}
 }
 
+func TestIPv4AllRouteOpensClusterWhenPodRangesAreUnknown(t *testing.T) {
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "wide-v4"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}}}
+	lines := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}, AddressFamilies: []AddressFamily{AddressFamilyIPv4}})
+	for _, line := range lines {
+		if line.ID == "cluster" {
+			if line.State != StateAllowed {
+				t.Fatalf("cluster=%s, want allowed when private IPv4 addresses are fully open", line.State)
+			}
+			return
+		}
+	}
+	t.Fatal("cluster line missing")
+}
+
 func TestAnalyzeIngressEmptyNamespaceSelectorAllowsAllNamespaces(t *testing.T) {
 	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports"}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}}}}}
 	got := AnalyzeIngress("agent", "agenthive", "restricted", []*networkingv1.NetworkPolicy{policy}, false, true)
