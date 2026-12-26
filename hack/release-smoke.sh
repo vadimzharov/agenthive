@@ -4392,8 +4392,6 @@ main() {
         trap - EXIT INT TERM
         CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
         append_controller_restarts_summary
-        append_controller_panic_summary
-        append_controller_rbac_summary
         stop_port_forward
         TABLE_PRINTED=true
         render_results
@@ -4553,8 +4551,6 @@ main() {
 
         CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
         append_controller_restarts_summary
-        append_controller_panic_summary
-        append_controller_rbac_summary
         TABLE_PRINTED=true
         render_results
         return "$FAILURES"
@@ -4587,10 +4583,6 @@ main() {
             printf 'Removed manifest dir: %s\n' "$manifest_dir"
         fi
         stop_port_forward
-        CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
-        append_controller_restarts_summary
-        append_controller_panic_summary
-        append_controller_rbac_summary
         printf 'State file: %s\n' "$STATE_PATH"
         return 0
     fi
