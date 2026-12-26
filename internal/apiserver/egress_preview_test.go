@@ -370,3 +370,62 @@ func TestNetworkSettingsPreviewUsesNodePodRanges(t *testing.T) {
 	}
 	t.Fatal("cluster line missing")
 }
+
+// Editing presets doesn't change who can connect in, so the preview must show
+// the same incoming connections as the saved diagram.
+func TestInstanceNetworkPreviewKeepsIngress(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	ctx := context.Background()
+	setting := instances.NetworkPolicySetting{Mode: "restricted", AgentEgress: "restricted", IngressFrom: []instances.NetworkPolicyPeer{}}
+	if err := ts.agentSettings.SetNetworkPolicySetting(ctx, setting); err != nil {
+		t.Fatal(err)
+	}
+	spec := instances.StoredSpec{Name: "preview", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", AgentType: instances.AgentOpenCode}
+	if err := ts.store.Reserve(ctx, spec, "request"); err != nil {
+		t.Fatal(err)
+	}
+	for ns, name := range map[string]string{spec.Namespace: "allow-exposed-ports", spec.Namespace + "-sandbox": "allow-sandbox-from-fleet-peers"} {
+		if _, err := ts.k8s.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+			Ingress:     []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress"}}}}}},
+		}}
+		if _, err := ts.k8s.NetworkingV1().NetworkPolicies(ns).Create(ctx, policy, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(method, path, body string, handler http.HandlerFunc) map[string]*netdiagram.Diagram {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.SetPathValue("id", spec.ID)
+		rec := httptest.NewRecorder()
+		handler(rec, req.WithContext(withIdentity(ctx, Identity{Subject: "local:alice", Role: "user"}, "user")))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body.String())
+		}
+		var response struct {
+			Diagrams map[string]*netdiagram.Diagram `json:"diagrams"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		return response.Diagrams
+	}
+	saved := call(http.MethodGet, "/api/instances/"+spec.ID+"/network", "", ts.handleInstanceNetwork)
+	preview := call(http.MethodPost, "/api/instances/"+spec.ID+"/network/preview", `{"egressPresets":[]}`, ts.handlePreviewInstanceNetwork)
+	for _, role := range []string{"agent", "sandbox"} {
+		if saved[role] == nil || preview[role] == nil {
+			t.Fatalf("%s diagram missing: saved=%v preview=%v", role, saved[role], preview[role])
+		}
+		want, _ := json.Marshal(saved[role].In)
+		got, _ := json.Marshal(preview[role].In)
+		if !strings.Contains(string(want), `"value":"ingress"`) {
+			t.Fatalf("%s: the saved diagram doesn't show the peer: %s", role, want)
+		}
+		if string(want) != string(got) {
+			t.Fatalf("%s ingress changed in the preview\nsaved   %s\npreview %s", role, want, got)
+		}
+	}
+}

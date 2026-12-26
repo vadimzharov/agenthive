@@ -534,20 +534,18 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 		if !include {
 			continue
 		}
-		policies := append([]*networkingv1.NetworkPolicy(nil), byNS[item.namespace]...)
-		livePolicies, listErr := s.provisioner.KubernetesClient().NetworkingV1().NetworkPolicies(item.namespace).List(r.Context(), metav1.ListOptions{})
-		if listErr == nil {
-			for i := range livePolicies.Items {
-				live := &livePolicies.Items[i]
-				if live.Name == "allow-exposed-ports" {
-					policies = append(policies, live)
-				}
-			}
-		} else if !apierrors.IsNotFound(listErr) {
-			writeError(w, 500, listErr)
+		// Presets never change who can connect in, so that side always comes
+		// from the policies in the cluster, as in the saved diagram.
+		live, err := s.provisioner.KubernetesClient().NetworkingV1().NetworkPolicies(item.namespace).List(r.Context(), metav1.ListOptions{})
+		if err != nil {
+			writeError(w, 500, err)
 			return
 		}
-		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.AgentHiveNamespace(), s.provisioner.EffectiveIngressMode(setting.Mode), policies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: item.namespace, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: policies, Cilium: ciliumByNS[item.namespace], HasCilium: available})}
+		livePolicies := make([]*networkingv1.NetworkPolicy, 0, len(live.Items))
+		for i := range live.Items {
+			livePolicies = append(livePolicies, &live.Items[i])
+		}
+		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.AgentHiveNamespace(), s.provisioner.EffectiveIngressMode(setting.Mode), livePolicies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: item.namespace, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: byNS[item.namespace], Cilium: ciliumByNS[item.namespace], HasCilium: available})}
 	}
 	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets})
 }
