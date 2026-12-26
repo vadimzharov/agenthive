@@ -283,3 +283,49 @@ func TestMonitorLongSurfaceResponseEnforcesLifetime(t *testing.T) {
 		t.Fatal("lifetime expiry did not cancel response")
 	}
 }
+
+func TestServeSurfaceProxyChecksStreamingResponses(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		lifetime      time.Duration
+		allowed       bool
+		waitForCancel bool
+	}{
+		{name: "revoked", allowed: false, waitForCancel: true},
+		{name: "deleted", allowed: false, waitForCancel: true},
+		{name: "twelve hour limit", lifetime: 20 * time.Millisecond, allowed: true, waitForCancel: true},
+		{name: "normal end", allowed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, "data: open\n\n")
+				w.(http.Flusher).Flush()
+				if tc.waitForCancel {
+					<-r.Context().Done()
+				}
+			}))
+			defer upstream.Close()
+			base, _ := url.Parse(upstream.URL)
+			proxy := httputil.NewSingleHostReverseProxy(base)
+			server := &Server{proxyAccessCheckInterval: 5 * time.Millisecond, proxyAccessCheckTimeout: time.Second}
+			recorder := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "http://surface.example/events", nil)
+			checks := atomic.Int32{}
+			server.serveSurfaceProxyWithLifetime(recorder, req, proxy, tc.lifetime, func(context.Context) (bool, error) {
+				checks.Add(1)
+				return tc.allowed, nil
+			}, nil)
+			server.proxyAccessMonitorWG.Wait()
+			if !strings.Contains(recorder.Body.String(), "data: open") {
+				t.Fatalf("stream response = %q", recorder.Body.String())
+			}
+			if tc.name == "normal end" && checks.Load() != 0 {
+				t.Fatalf("completed response was checked %d times", checks.Load())
+			}
+			if tc.waitForCancel && checks.Load() == 0 {
+				t.Fatal("long-lived response was not checked")
+			}
+		})
+	}
+}
