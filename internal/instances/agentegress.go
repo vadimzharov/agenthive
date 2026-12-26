@@ -282,6 +282,62 @@ func (p *Provisioner) effectiveEgressPresetNames(ctx context.Context, spec Store
 	return out
 }
 
+// EgressPresetSource describes a single effective egress preset and how it was
+// applied to the agent.
+type EgressPresetSource struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+	Source      string `json:"source"` // "required", "default" or "chosen"
+}
+
+// EffectiveEgressPresets returns the presets that apply to an agent, with their
+// source. Required presets always appear. Default presets appear only when they
+// are in the agent's list. Optional presets appear only when the owner selected
+// them. The agent egress mode (open/restricted) does not change which presets
+// are listed -- it only controls whether policies are enforced.
+func (p *Provisioner) EffectiveEgressPresets(ctx context.Context, spec StoredSpec) []EgressPresetSource {
+	selected := map[string]bool{}
+	for _, name := range spec.EgressPresets {
+		selected[name] = true
+	}
+	if p.definitionClient == nil {
+		return nil
+	}
+	var list v1alpha1.EgressPresetList
+	if err := p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)); err != nil {
+		return nil
+	}
+	attach := map[string]string{}
+	for _, preset := range list.Items {
+		attach[preset.Name] = preset.Spec.Attach
+	}
+	out := make([]EgressPresetSource, 0, len(list.Items))
+	for _, preset := range list.Items {
+		source := ""
+		switch preset.Spec.Attach {
+		case "required":
+			source = "required"
+		case "default":
+			if selected[preset.Name] {
+				source = "default"
+			}
+		default:
+			// optional
+			if selected[preset.Name] {
+				source = "chosen"
+			}
+		}
+		if source != "" {
+			out = append(out, EgressPresetSource{
+				Name:        preset.Name,
+				DisplayName: preset.Spec.DisplayName,
+				Source:      source,
+			})
+		}
+	}
+	return out
+}
+
 func buildkitClientEgressRequirement(namespace string) egressrequirements.Requirement {
 	return egressrequirements.Requirement{
 		Capability: "buildkit",

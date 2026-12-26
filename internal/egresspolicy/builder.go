@@ -24,6 +24,17 @@ const (
 	PresetLabel     = "agenthive.io/egress-preset"
 )
 
+// PresetPolicyName returns the NetworkPolicy name for an egress preset.
+func PresetPolicyName(preset string) string {
+	return "allow-egress-preset-" + preset
+}
+
+// PresetCiliumPolicyName returns the CiliumNetworkPolicy name for an egress
+// preset's host rules.
+func PresetCiliumPolicyName(preset string) string {
+	return "allow-egress-preset-" + preset + "-hosts"
+}
+
 // Input contains the resolved, effective policy requirements for one agent.
 type Input struct {
 	Namespace            string
