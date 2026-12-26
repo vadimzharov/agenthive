@@ -538,9 +538,21 @@ ah_curl_wait() {
 
 # ah_curl_retry leaves curl's output and write-out handling untouched. Curl's
 # exit code distinguishes a missing response from an HTTP error (including 22
-# when the caller uses --fail).
+# when the caller uses --fail). Each attempt's stdout goes to a file and only
+# the last attempt's is passed on: curl prints -w output (000) for a failed
+# connection too, and a caller must not see "000200".
 ah_curl_retry() {
-    local timeout=$1 kind=$2 method=GET arg rc elapsed=0 started=$SECONDS health
+    local out rc=0
+    out=$(mktemp "${TMPDIR:-/tmp}/ah-curl.XXXXXX")
+    ah_curl_attempts "$out" "$@" || rc=$?
+    cat "$out"
+    rm -f "$out"
+    return "$rc"
+}
+
+ah_curl_attempts() {
+    local out=$1 timeout=$2 kind=$3 method=GET arg rc started=$SECONDS health
+    shift
     shift 2
     local -a args=("$@")
     for ((i = 0; i < ${#args[@]}; i++)); do
@@ -552,7 +564,7 @@ ah_curl_retry() {
     local retryable=false
     [[ "$method" == GET ]] && retryable=true
     while :; do
-        curl -sS --max-time "$timeout" "${args[@]}" && return 0
+        curl -sS --max-time "$timeout" "${args[@]}" >"$out" && return 0
         rc=$?
         [[ "$rc" == 22 ]] && return "$rc"
         if [[ "$retryable" != true ]]; then
@@ -562,7 +574,7 @@ ah_curl_retry() {
                 start_port_forward ensure || true
                 state_code=$(ah_curl_short -o /dev/null -w '%{http_code}' "${write_url%%\?*}" 2>/dev/null) || state_code=000
                 if [[ "$method" == DELETE && "$state_code" != 000 ]]; then
-                    curl -sS --max-time "$timeout" "${args[@]}"
+                    curl -sS --max-time "$timeout" "${args[@]}" >"$out"
                     return $?
                 fi
                 printf 'ERROR: %s %s had no HTTP response; reconnected and checked state (HTTP %s), not retried\n' \
@@ -3211,8 +3223,13 @@ PY
     assert_eq 'real curl --fail 404 returns 22 without retry' 22 "$_http_rc"
     _http_body=$(ah_curl_short -X DELETE "$AH/delete") || _http_body=failed
     assert_eq 'DELETE retry preserves real response body without -w' 'already deleted' "$_http_body"
+    kill "$(<"$_http_pid")" 2>/dev/null || true
+    while curl -fsS --max-time 1 "$AH/healthz" >/dev/null 2>&1; do sleep 0.1; done
+    _http_code=$(ah_curl_short -o /dev/null -w '%{http_code}' "$AH/body") || _http_code=failed
+    assert_eq 'status read that recovers prints only the final status' 200 "$_http_code"
+    # The restarted server drops the first DELETE again.
     _http_code=$(ah_curl_short -o /dev/null -w '%{http_code}' -X DELETE "$AH/delete") || _http_code=failed
-    assert_eq 'DELETE retry returns real 404 status' 404 "$_http_code"
+    assert_eq 'DELETE retry prints only the final status' 404 "$_http_code"
     printf 'accepted:0' >"$_http_dir/state"
     _http_create_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-http-state.XXXXXX")
     printf '{"prefix":"test","ids":[]}\n' >"$_http_create_state"
