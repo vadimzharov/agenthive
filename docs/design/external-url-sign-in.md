@@ -227,7 +227,9 @@ that the tabs also use.
    the code-server test.
 5. **AgentHive sign-in for extension URLs (#1291):** PR 1 adds the shared
    flow for declared custom capability pages and the web share. PR 2 adds the
-   code-server password check and its own hostname. PR 3 adds sign-in for
+   code-server password check and its own hostname; AgentHive sign-in requires
+   the AgentHive image v0.1.3 or later, while custom images keep Password.
+   PR 3 adds sign-in for
    opencode's web UI; scripts using that URL should keep Password mode.
 
 ## Verification

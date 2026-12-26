@@ -82,6 +82,10 @@ cannot use this sign-in flow; choose Password when a script needs the
 address. A capability definition must declare sign-in support before the
 option appears.
 
+The code-server IDE also supports AgentHive sign-in when its image is
+`agenthive-code-server:v0.1.3` or later. Custom code-server images stay on
+Password. Switching the code-server protection mode restarts the agent.
+
 Other addresses use a password. The Agents table's **Copy … password**
 buttons fetch it, and show the username to use. See
 [Row actions](agents.md#row-actions).
