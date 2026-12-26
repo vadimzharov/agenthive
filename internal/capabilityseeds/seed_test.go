@@ -1,6 +1,7 @@
 package capabilityseeds
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -106,6 +107,44 @@ func TestCodeServerSeedDeclaresSignInOnSurface(t *testing.T) {
 		return
 	}
 	t.Fatal("code-server seed not found")
+}
+
+func TestBuiltInSeedsRejectUnknownFields(t *testing.T) {
+	for _, seed := range Seeds() {
+		data, err := yaml.YAMLToJSON([]byte(seed.YAML))
+		if err != nil {
+			t.Fatalf("convert %s: %v", seed.ID, err)
+		}
+		var doc map[string]interface{}
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		removeSeedDescriptions(doc)
+		data, err = json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		var cap v1alpha1.AgentCapability
+		if err := decoder.Decode(&cap); err != nil {
+			t.Errorf("strictly parse %s: %v", seed.ID, err)
+		}
+	}
+}
+
+func removeSeedDescriptions(value interface{}) {
+	switch v := value.(type) {
+	case map[string]interface{}:
+		delete(v, "description")
+		for _, child := range v {
+			removeSeedDescriptions(child)
+		}
+	case []interface{}:
+		for _, child := range v {
+			removeSeedDescriptions(child)
+		}
+	}
 }
 
 func TestSeedIdempotent(t *testing.T) {
