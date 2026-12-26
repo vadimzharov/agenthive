@@ -527,6 +527,8 @@ and `canAdd` identify the policy details behind the state. These states
 summarize the policies AgentHive applies. They do not test live connectivity.
 CIDR places include an `except` list when the policy excludes narrower address
 ranges from the displayed range.
+Selector places expose `namespace`, `namespaceLabels`, and `podLabels` as
+separate fields; label expressions are readable strings such as `app=web`.
 
 `POST /api/instances/{id}/network/preview` accepts
 `{"egressPresets":["preset-name"]}` and returns the diagrams for that

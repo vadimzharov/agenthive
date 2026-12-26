@@ -1,13 +1,14 @@
 package netdiagram
 
 import (
-	"encoding/json"
 	"net/netip"
+	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -94,25 +95,21 @@ func AnalyzeEgress(in EgressInput) []Line {
 				}
 				selector := peer.NamespaceSelector
 				podSelector := peer.PodSelector
-				podText := ""
-				if podSelector != nil && (len(podSelector.MatchLabels) > 0 || len(podSelector.MatchExpressions) > 0) {
-					encoded, _ := json.Marshal(podSelector)
-					podText = " pods " + string(encoded)
-				}
-				if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 && podText == "" {
+				podLabels := selectorLabels(podSelector, false)
+				namespaceLabels := selectorLabels(selector, true)
+				if len(namespaceLabels) == 0 && len(podLabels) == 0 {
 					if len(ports) == 0 {
 						selectorAllNamespaces = true
 					} else {
-						clusterPlaces = append(clusterPlaces, Place{Kind: "pods", Value: "all namespaces" + podText, Ports: ports})
+						clusterPlaces = append(clusterPlaces, Place{Kind: "pods", Value: "all namespaces", PodLabels: podLabels, Ports: ports})
 					}
 					continue
 				}
 				name := selector.MatchLabels["kubernetes.io/metadata.name"]
-				place := Place{Kind: "namespace", Value: name + podText, Ports: ports}
+				place := Place{Kind: "namespace", Value: name, Namespace: name, NamespaceLabels: namespaceLabels, PodLabels: podLabels, Ports: ports}
 				if name == "" {
-					encoded, _ := json.Marshal(selector)
 					place.Kind = "pods"
-					place.Value = string(encoded) + podText
+					place.Value = "selected namespaces"
 				}
 				if preset != "" || (capability == "" && policy.Name != "allow-egress-base") {
 					clusterPlaces = append(clusterPlaces, place)
@@ -233,7 +230,18 @@ func AnalyzeEgress(in EgressInput) []Line {
 	if len(in.PodCIDRs) > 0 {
 		podState, podPlaces := addressState(in.PodCIDRs, presetPolicies)
 		if podState != StateBlocked && !in.HasCilium {
-			base["cluster"] = Line{ID: "cluster", State: podState, Reason: "pod-cidr", Places: podPlaces}
+			current := base["cluster"]
+			switch {
+			case current.State == StateAllowed:
+				// A CIDR rule cannot reduce access already opened by a namespace selector.
+			case podState == StateAllowed:
+				base["cluster"] = Line{ID: "cluster", State: StateAllowed, Reason: "pod-cidr"}
+			case current.State == StateBlocked:
+				base["cluster"] = Line{ID: "cluster", State: StatePartly, Reason: "pod-cidr", Places: podPlaces}
+			default:
+				current.Places = mergePlaces(current.Places, podPlaces)
+				base["cluster"] = current
+			}
 		}
 	}
 	if len(in.PodCIDRs) == 0 && !in.HasCilium && base["private"].State == StateAllowed {
@@ -369,6 +377,61 @@ func lineForRequirement(id string, places []Place) Line {
 		return Line{ID: id, State: StateBlocked, Reason: "policy"}
 	}
 	return Line{ID: id, State: StateAllowed, Reason: "policy", Places: places}
+}
+
+func selectorLabels(selector *metav1.LabelSelector, skipNamespaceName bool) []string {
+	if selector == nil {
+		return nil
+	}
+	labels := make([]string, 0, len(selector.MatchLabels)+len(selector.MatchExpressions))
+	keys := make([]string, 0, len(selector.MatchLabels))
+	for key := range selector.MatchLabels {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if skipNamespaceName && key == "kubernetes.io/metadata.name" {
+			continue
+		}
+		labels = append(labels, key+"="+selector.MatchLabels[key])
+	}
+	expressions := make([]string, 0, len(selector.MatchExpressions))
+	for _, requirement := range selector.MatchExpressions {
+		if skipNamespaceName && requirement.Key == "kubernetes.io/metadata.name" {
+			continue
+		}
+		value := requirement.Key
+		switch requirement.Operator {
+		case metav1.LabelSelectorOpIn:
+			value += " in (" + strings.Join(requirement.Values, ", ") + ")"
+		case metav1.LabelSelectorOpNotIn:
+			value += " not in (" + strings.Join(requirement.Values, ", ") + ")"
+		case metav1.LabelSelectorOpExists:
+			value = "exists " + value
+		case metav1.LabelSelectorOpDoesNotExist:
+			value = "not exists " + value
+		}
+		expressions = append(expressions, value)
+	}
+	sort.Strings(expressions)
+	return append(labels, expressions...)
+}
+
+func mergePlaces(existing, additional []Place) []Place {
+	out := append([]Place(nil), existing...)
+	for _, place := range additional {
+		found := false
+		for _, prior := range out {
+			if prior.Kind == place.Kind && prior.Value == place.Value && strings.Join(prior.Ports, "\x00") == strings.Join(place.Ports, "\x00") && strings.Join(prior.Except, "\x00") == strings.Join(place.Except, "\x00") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			out = append(out, place)
+		}
+	}
+	return out
 }
 
 func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in EgressInput) bool {
@@ -697,24 +760,20 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 			continue
 		}
 		selector := peer.NamespaceSelector
-		if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 {
-			if peer.PodSelector == nil || (len(peer.PodSelector.MatchLabels) == 0 && len(peer.PodSelector.MatchExpressions) == 0) {
+		namespaceLabels := selectorLabels(selector, true)
+		podLabels := selectorLabels(peer.PodSelector, false)
+		if len(namespaceLabels) == 0 {
+			if len(podLabels) == 0 {
 				allNamespaces = true
 				configured = append(configured, Place{Kind: "pods", Value: "all namespaces"})
 				continue
 			}
-			encoded, _ := json.Marshal(peer.PodSelector)
-			place := Place{Kind: "pods", Value: "all namespaces pods " + string(encoded)}
+			place := Place{Kind: "pods", Value: "all namespaces", PodLabels: podLabels}
 			configured = append(configured, place)
 			clusterPeers = append(clusterPeers, place)
 			agentPeers = append(agentPeers, place)
 			otherPeers = append(otherPeers, place)
 			continue
-		}
-		podSuffix := ""
-		if peer.PodSelector != nil && (len(peer.PodSelector.MatchLabels) > 0 || len(peer.PodSelector.MatchExpressions) > 0) {
-			encoded, _ := json.Marshal(peer.PodSelector)
-			podSuffix = " pods " + string(encoded)
 		}
 		if name := selector.MatchLabels["kubernetes.io/metadata.name"]; name != "" {
 			if name == agentHiveNamespace {
@@ -725,7 +784,7 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 				sameNS = true
 				continue
 			}
-			place := Place{Kind: "namespace", Value: name + podSuffix}
+			place := Place{Kind: "namespace", Value: name, Namespace: name, NamespaceLabels: namespaceLabels, PodLabels: podLabels}
 			configured = append(configured, place)
 			clusterPeers = append(clusterPeers, place)
 			if strings.HasPrefix(name, "hive-") {
@@ -735,8 +794,7 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 			}
 			continue
 		}
-		encoded, _ := json.Marshal(selector)
-		place := Place{Kind: "pods", Value: string(encoded) + podSuffix}
+		place := Place{Kind: "pods", Value: "selected namespaces", NamespaceLabels: namespaceLabels, PodLabels: podLabels}
 		configured = append(configured, place)
 		clusterPeers = append(clusterPeers, place)
 		agentPeers = append(agentPeers, place)

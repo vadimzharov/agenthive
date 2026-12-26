@@ -190,12 +190,17 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 	if s.authMode == AuthModeNone {
 		effectivePreviewMode, effectiveSavedMode = "open", "open"
 	}
-	diagram, err := networkSettingsPreviewDiagram(s.provisioner, effectivePreviewMode, req.AgentEgress, *req.IngressFrom, presetListFromMaps(presetRules, presetHosts, presetAttach), available)
+	podCIDRs, err := clusterPodCIDRs(r.Context(), s.provisioner.KubernetesClient())
 	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
-	savedDiagram, err := networkSettingsPreviewDiagram(s.provisioner, effectiveSavedMode, current.AgentEgress, current.IngressFrom, presetListFromMaps(presetRules, presetHosts, currentPresetAttach), available)
+	diagram, err := networkSettingsPreviewDiagram(s.provisioner, podCIDRs, effectivePreviewMode, req.AgentEgress, *req.IngressFrom, presetListFromMaps(presetRules, presetHosts, presetAttach), available)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	savedDiagram, err := networkSettingsPreviewDiagram(s.provisioner, podCIDRs, effectiveSavedMode, current.AgentEgress, current.IngressFrom, presetListFromMaps(presetRules, presetHosts, currentPresetAttach), available)
 	if err != nil {
 		writeError(w, 500, err)
 		return
@@ -562,7 +567,7 @@ func presetListFromMaps(rules map[string][]networkingv1.NetworkPolicyEgressRule,
 	return list
 }
 
-func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, mode, egress string, ingressFrom []instances.NetworkPolicyPeer, presets v1alpha1.EgressPresetList, cilium bool) (netdiagram.Diagram, error) {
+func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, podCIDRs []netip.Prefix, mode, egress string, ingressFrom []instances.NetworkPolicyPeer, presets v1alpha1.EgressPresetList, cilium bool) (netdiagram.Diagram, error) {
 	ingressPolicies := provisioner.PreviewIngressPolicyObjects("network-preview", "network-preview", mode, ingressFrom, []int32{1})
 	gateway := mode == "restricted-cilium" && cilium
 	out := netdiagram.AnalyzeEgress(netdiagram.EgressInput{})
@@ -581,7 +586,7 @@ func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, mode, egr
 		if err != nil {
 			return netdiagram.Diagram{}, err
 		}
-		out = netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), Policies: policies, Cilium: cnps, HasCilium: cilium})
+		out = netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: policies, Cilium: cnps, HasCilium: cilium})
 		for i := range out {
 			if out[i].State != netdiagram.StateBlocked {
 				continue
@@ -604,7 +609,7 @@ func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, mode, egr
 				if err != nil {
 					return netdiagram.Diagram{}, err
 				}
-				candidateLines := netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), Policies: candidatePolicies, Cilium: candidateCNPs, HasCilium: cilium})
+				candidateLines := netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: candidatePolicies, Cilium: candidateCNPs, HasCilium: cilium})
 				for _, candidate := range candidateLines {
 					if candidate.ID == out[i].ID && candidate.State != netdiagram.StateBlocked {
 						out[i].State = netdiagram.StateOwnerCanAdd

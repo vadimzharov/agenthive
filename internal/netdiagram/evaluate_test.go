@@ -1,13 +1,15 @@
 package netdiagram
 
 import (
+	"net/netip"
+	"reflect"
+	"strings"
+	"testing"
+
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
-	"net/netip"
-	"testing"
-
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -46,6 +48,77 @@ func TestAddressFamiliesControlPublicPrivateAndMetadataCoverage(t *testing.T) {
 			t.Errorf("dual-stack internet=%s", line.State)
 		}
 	}
+}
+
+func TestIPv4AllRouteOpensClusterWhenPodRangesAreUnknown(t *testing.T) {
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "wide-v4"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}}}
+	lines := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}, AddressFamilies: []AddressFamily{AddressFamilyIPv4}})
+	for _, line := range lines {
+		if line.ID == "cluster" {
+			if line.State != StateAllowed {
+				t.Fatalf("cluster=%s, want allowed when private IPv4 addresses are fully open", line.State)
+			}
+			return
+		}
+	}
+	t.Fatal("cluster line missing")
+}
+
+func TestClusterMergesNamespaceAndPodRangeAccessWithoutLoweringAllowed(t *testing.T) {
+	makePolicy := func(peer networkingv1.NetworkPolicyPeer) *networkingv1.NetworkPolicy {
+		return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "sample"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{peer}}}}}
+	}
+	peer := func(name string) networkingv1.NetworkPolicyPeer {
+		return networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": name}}}
+	}
+	cidr := networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: "10.42.1.0/24"}}
+	cases := []struct {
+		name   string
+		peer   networkingv1.NetworkPolicyPeer
+		want   State
+		places int
+	}{
+		{"specific namespace plus partial pod range", peer("litellm"), StatePartly, 2},
+		{"all namespaces stay allowed", networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{}}, StateAllowed, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{makePolicy(tc.peer), makePolicy(cidr)}, PodCIDRs: parsePrefixes("10.42.0.0/16")})
+			for _, line := range lines {
+				if line.ID == "cluster" {
+					if line.State != tc.want || len(line.Places) != tc.places {
+						t.Fatalf("cluster=%+v, want state=%s places=%d", line, tc.want, tc.places)
+					}
+					return
+				}
+			}
+			t.Fatal("cluster line missing")
+		})
+	}
+}
+
+func TestSelectorPlacesExposeNamespaceAndPodLabelsAsFields(t *testing.T) {
+	namespaceSelector := &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "hive-other", "team": "ml"}, MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "tier", Operator: metav1.LabelSelectorOpIn, Values: []string{"backend", "worker"}}}}
+	podSelector := &metav1.LabelSelector{MatchLabels: map[string]string{"app": "web"}}
+	egressPolicy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "selector"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: namespaceSelector, PodSelector: podSelector}}}}}}
+	for _, line := range AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{egressPolicy}}) {
+		if line.ID == "cluster" {
+			if len(line.Places) != 1 || line.Places[0].Namespace != "hive-other" || strings.Contains(line.Places[0].Value, "{") || !reflect.DeepEqual(line.Places[0].NamespaceLabels, []string{"team=ml", "tier in (backend, worker)"}) || !reflect.DeepEqual(line.Places[0].PodLabels, []string{"app=web"}) {
+				t.Fatalf("egress selector place=%+v", line.Places)
+			}
+			break
+		}
+	}
+	ingressPolicy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports"}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: namespaceSelector, PodSelector: podSelector}}}}}}
+	for _, line := range AnalyzeIngress("hive-agent", "agenthive", "restricted", []*networkingv1.NetworkPolicy{ingressPolicy}, false, true) {
+		if line.ID == "cluster" {
+			if len(line.Places) != 1 || line.Places[0].Namespace != "hive-other" || !reflect.DeepEqual(line.Places[0].NamespaceLabels, []string{"team=ml", "tier in (backend, worker)"}) || !reflect.DeepEqual(line.Places[0].PodLabels, []string{"app=web"}) {
+				t.Fatalf("ingress selector place=%+v", line.Places)
+			}
+			return
+		}
+	}
+	t.Fatal("cluster ingress line missing")
 }
 
 func TestAnalyzeIngressEmptyNamespaceSelectorAllowsAllNamespaces(t *testing.T) {
