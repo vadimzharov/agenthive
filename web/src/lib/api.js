@@ -124,6 +124,15 @@ export const api = {
   getInstance: (id) => request(`/api/instances/${encodeURIComponent(id)}`),
   getInstanceAccessKeyMetadata: (id) => request(`/api/instances/${encodeURIComponent(id)}/agenthive-access/key`),
   getInstanceNetwork: (id) => request(`/api/instances/${encodeURIComponent(id)}/network`),
+  previewInstanceNetwork: (id, egressPresets) => request(`/api/instances/${encodeURIComponent(id)}/network/preview`, {
+    method: "POST", body: JSON.stringify({ egressPresets }),
+  }),
+  previewNetworkPolicySettings: (payload) => request("/api/settings/network-policy/preview", {
+    method: "POST", body: JSON.stringify(payload),
+  }),
+  saveNetworkSettings: (payload) => request("/api/settings/network", {
+    method: "PUT", body: JSON.stringify(payload),
+  }),
   rotateInstanceAccessKey: (id) => request(`/api/instances/${encodeURIComponent(id)}/agenthive-access/rotate`, { method: "POST" }),
   // Create/Update/Delete return 202 Accepted with the instance and a
   // requestId as soon as the change is saved (issue #147); the controller

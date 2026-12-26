@@ -3,6 +3,7 @@ import { api } from "../../lib/api";
 import { summarizeEgressRules, summarizeHosts } from "../network/egressRuleSummary.js";
 import { presetCondition, presetIsInvalid } from "../network/egressPresetHelpers.js";
 import { formatRequirement } from "./requirementFormat.js";
+import { NetworkDiagram } from "../network/diagram/NetworkDiagram.jsx";
 
 // Source label for a preset's origin.
 function sourceLabel(source) {
@@ -261,6 +262,7 @@ export function AgentNetworkTab({ instance, onEdit }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [usesNpm, setUsesNpm] = useState(false);
+  const [part, setPart] = useState("agent");
 
   useEffect(() => {
     let live = true;
@@ -297,9 +299,15 @@ export function AgentNetworkTab({ instance, onEdit }) {
     return <p className="py-6 text-sm text-muted-foreground">Network details not available yet.</p>;
   }
 
-  if (network.mode === "open") {
-    return <OpenMessage onEdit={onEdit} />;
-  }
-
-  return <><RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} onEdit={onEdit} />{usesNpm && <p className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent's CLI is installed from npm at startup. If no allowed registry route is available, an administrator can use a digest-pinned agent image from the <a href="/images" className="underline">Images page</a>.</p>}</>;
+  const diagrams = network.diagrams || {};
+  const availableParts = ["agent", ...(diagrams.sandbox ? ["sandbox"] : []), ...(diagrams.build ? ["build"] : [])];
+  const currentPart = availableParts.includes(part) ? part : "agent";
+  return <div className="space-y-4">
+    <NetworkDiagram diagram={diagrams[currentPart]} part={currentPart} parts={availableParts} onPartChange={setPart}
+      title={currentPart === "agent" ? undefined : `This ${currentPart} follows its own network policies.`}
+      status={network.mode === "open" ? "Rules applied" : "Rules applied"} />
+    {onEdit && <div className="flex justify-end"><button type="button" onClick={onEdit} className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted">Edit presets</button></div>}
+    {network.mode === "restricted" && <details className="rounded-lg border border-border bg-card"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Show rules</summary><div className="border-t border-border p-4"><RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} /></div></details>}
+    {usesNpm && network.mode === "restricted" && <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent's CLI is installed from npm at startup. If no allowed registry route is available, an administrator can use a digest-pinned agent image from the <a href="/images" className="underline">Images page</a>.</p>}
+  </div>;
 }
