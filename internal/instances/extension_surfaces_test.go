@@ -1,9 +1,15 @@
 package instances
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func webShareInfo() []CapabilityInfo {
@@ -13,6 +19,29 @@ func webShareInfo() []CapabilityInfo {
 			{Key: "share", Type: "surface", Password: true, HostSuffix: "share"},
 		},
 	}}
+}
+
+func TestProtectedExtensionSurfaceResponseAndPasswordOmission(t *testing.T) {
+	ctx := context.Background()
+	capClient := newRendererClient(t, &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "web-share", Namespace: "agenthive"},
+		Spec:       v1alpha1.AgentCapabilitySpec{DisplayName: "Web share", Settings: []v1alpha1.SettingSpec{{Key: "share", Type: "surface", Password: true}}, Agent: &v1alpha1.AgentSpec{Surfaces: []v1alpha1.SurfaceSpec{{Key: "share", Port: 8081, SignIn: &v1alpha1.SurfaceSignInSpec{Method: "basic"}}}}},
+	})
+	kube := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-agent-web-share-ext", Namespace: "hive-agent"},
+		Data:       map[string][]byte{"surface-share-password": []byte("private-password")},
+	})
+	p := &Provisioner{k8s: kube, extensionRenderer: NewExtensionRenderer(capClient, "agenthive")}
+	spec := StoredSpec{ID: "agent", Namespace: "hive-agent", Mode: "persistent", Capabilities: map[string]json.RawMessage{
+		"web-share": json.RawMessage(`{"share":{"external":true,"host":"share.example","auth":"agenthive"}}`),
+	}}
+	urls := p.extensionSurfaceURLs(ctx, spec)
+	if len(urls) != 1 || urls[0].Auth != "agenthive" || !urls[0].Password {
+		t.Fatalf("surfaceUrls = %+v", urls)
+	}
+	if got := p.extensionSurfacePasswords(ctx, spec); len(got) != 0 {
+		t.Fatalf("protected surface password leaked: %+v", got)
+	}
 }
 
 func surfaceOf(t *testing.T, spec StoredSpec, capID, key string) map[string]interface{} {
