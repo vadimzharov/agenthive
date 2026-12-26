@@ -414,12 +414,59 @@ addition to the configured proxy peers; arbitrary agents remain blocked.
 Questions submitted to the documentation helper are shared data, not private
 conversations. The helper runs in one persistent agent workspace, so its owner
 and administrators may be able to read task prompts and output left there.
-The question routes enforce per-caller ownership and return the same `404`
-for another user's question and an unknown ID. They reveal no helper identity
-or task list and refuse API keys and agent tokens. The audit log records the
-caller, UI place and result without question or answer text. The server reads
-only built-in documentation pages and labelled page fields; it does not read
-stored credential values into a question prompt.
+
+### What is sent per place
+
+Each place in the UI sends only the fields listed in
+[`web/src/lib/docsLinks.js`](https://github.com/vadimzharov/agenthive/blob/main/web/src/lib/docsLinks.js)
+(`HELPER_PLACES`). The server validates that field labels do not contain the
+words "password", "secret", "token", "credential", "api key", "ssh key",
+"private key" or "environment". Context fields total at most 8 KiB, and each
+field value is at most 8 KiB. The request body is limited to 20 KiB.
+
+Fields that can be switched off (Dockerfile, log lines) are excluded when the
+user turns them off in the panel. Long values are shortened to fit the budget.
+
+### What is never sent
+
+- Credential values (SSH keys, environment variable values, file contents,
+  registry passwords)
+- Passwords, API keys, tokens
+- Task instructions and `opencode.json` contents
+- Live AgentHive state (agent status, event lists, pod names)
+- Page fields that are not explicitly listed in the place definition
+
+### Who can read questions and answers
+
+- The helper's owner and administrators may be able to read prompts and output
+  left in the agent workspace.
+- Each question belongs to the user who asked it. Another user gets `404` for
+  a question they do not own. An unknown question ID returns the same `404`.
+- The question routes refuse API keys and agent tokens; only browser sessions
+  (none, local, header, proxy, OIDC, JWT) are accepted.
+- The audit log records the caller, UI place, and result status -- not the
+  question text or answer.
+
+### Which agents are refused as helper
+
+An agent is refused when it:
+
+- is a task agent (`mode: task`);
+- is not a built-in agent type (Claude Code, Codex, opencode, or pi);
+- does not have the AgentHive docs capability;
+- has AgentHive access enabled;
+- has the Kubernetes sandbox enabled.
+
+The check runs on every question, so an agent that is edited to become
+ineligible is refused immediately.
+
+### Answer rendering
+
+Answers are rendered as Markdown without HTML or remote images. Links to
+built-in `/docs/` pages are rendered as links; other URLs are shown as plain
+text. The answer extraction rules are in code per agent type, with tests on
+recorded output. If a rule finds no answer (for example, after a CLI update),
+the panel shows the whole output instead of nothing.
 
 ## Agent-host listener
 
