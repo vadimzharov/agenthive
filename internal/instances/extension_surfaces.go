@@ -189,6 +189,8 @@ type SurfaceURL struct {
 	Label string `json:"label"`
 	// URL is https://<host>, empty when the surface is proxy-only.
 	URL string `json:"url"`
+	// Auth is the protection mode used by the external URL.
+	Auth string `json:"auth"`
 	// Username is the HTTP Basic username the surface's login asks for;
 	// empty when it only asks for a password.
 	Username string `json:"username,omitempty"`
@@ -244,6 +246,7 @@ func (p *Provisioner) extensionSurfaceURLs(ctx context.Context, spec StoredSpec)
 				Key:        surface.Key,
 				Label:      firstNonEmpty(cap.Spec.DisplayName, id),
 				URL:        url,
+				Auth:       getSurfaceAuth(settings, surface.Key),
 				Username:   surface.Username,
 				Password:   passwords[surface.Key],
 				Proxy:      surface.Proxy,
@@ -261,7 +264,7 @@ func (p *Provisioner) extensionSurfaceURLs(ctx context.Context, spec StoredSpec)
 func (p *Provisioner) extensionSurfacePasswords(ctx context.Context, spec StoredSpec) map[string]map[string]string {
 	var out map[string]map[string]string
 	for _, s := range p.extensionSurfaceURLs(ctx, spec) {
-		if !s.Password {
+		if !s.Password || s.Auth == "agenthive" {
 			continue
 		}
 		secrets, err := p.GetExtensionSecrets(ctx, spec.Namespace, s.Capability)
