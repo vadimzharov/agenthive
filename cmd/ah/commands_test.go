@@ -396,6 +396,28 @@ func TestTaskStart(t *testing.T) {
 	}
 }
 
+func TestTaskFilePassesAutoContinue(t *testing.T) {
+	tmp := t.TempDir()
+	f := tmp + "/task.json"
+	if err := os.WriteFile(f, []byte(`{"instructions":"continue work","autoContinue":{"maxRounds":7}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"id": "task-7"})
+	})
+	if code := cmdTask(c, []string{"abc", "-f", f}, false); code != 0 {
+		t.Fatalf("cmdTask exit = %d", code)
+	}
+	auto, ok := body["autoContinue"].(map[string]any)
+	if !ok || auto["maxRounds"] != float64(7) {
+		t.Fatalf("autoContinue request = %#v", body["autoContinue"])
+	}
+}
+
 func TestTaskInstructions(t *testing.T) {
 	var body map[string]any
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -679,6 +701,20 @@ func TestWaitTaskRoundRecord(t *testing.T) {
 	}
 	if !strings.Contains(out, "abc  Succeeded  yes") {
 		t.Errorf("row = %q", out)
+	}
+}
+
+func TestWaitTaskAutoContinueNotice(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"status":       "Succeeded",
+			"handoff":      map[string]any{"state": "missing"},
+			"autoContinue": map[string]any{"maxRounds": 4, "round": 3, "stopReason": "no-changes"},
+		})
+	})
+	errOut := captureStderr(func() { cmdWait(c, []string{"abc", "--task", "t1"}, false) })
+	if !strings.Contains(errOut, "stopped after 3 rounds: no-changes") || !strings.Contains(errOut, "work may be unfinished") || !strings.Contains(errOut, "continueTask or autoContinue") {
+		t.Fatalf("wait stderr = %q", errOut)
 	}
 }
 
