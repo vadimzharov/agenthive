@@ -191,6 +191,38 @@ func TestValidateSpecRequired(t *testing.T) {
 	}
 }
 
+func TestValidateSurfaceSignIn(t *testing.T) {
+	base := v1alpha1.AgentCapabilitySpec{
+		DisplayName: "Test", Category: "Test", Summary: "Test",
+		Settings: []v1alpha1.SettingSpec{{Key: "share", Type: "surface", Password: true}},
+		Agent:    &v1alpha1.AgentSpec{Surfaces: []v1alpha1.SurfaceSpec{{Key: "share", Port: 8080, SignIn: &v1alpha1.SurfaceSignInSpec{Method: "basic"}}}},
+	}
+	if errs := validateSpec(base); len(errs) != 0 {
+		t.Fatalf("valid signIn rejected: %v", errs)
+	}
+
+	withoutPassword := base
+	withoutPassword.Settings = []v1alpha1.SettingSpec{{Key: "share", Type: "surface"}}
+	if errs := validateSpec(withoutPassword); !contains(errs, "requires a password surface setting") {
+		t.Fatalf("missing password validation: %v", errs)
+	}
+
+	withoutSetting := base
+	withoutSetting.Settings = nil
+	if errs := validateSpec(withoutSetting); !contains(errs, "requires a matching surface setting") {
+		t.Fatalf("missing setting validation: %v", errs)
+	}
+
+	multiple := base
+	multiple.Agent = &v1alpha1.AgentSpec{Surfaces: []v1alpha1.SurfaceSpec{
+		{Key: "share", Port: 8080, SignIn: &v1alpha1.SurfaceSignInSpec{Method: "basic"}},
+		{Key: "other", Port: 8081},
+	}}
+	if errs := validateSpec(multiple); !contains(errs, "signIn is not allowed when the capability has more than one surface") {
+		t.Fatalf("multiple surface validation: %v", errs)
+	}
+}
+
 func TestValidateSpecEgress(t *testing.T) {
 	valid := func(target v1alpha1.EgressTarget, ports ...v1alpha1.EgressPort) v1alpha1.AgentCapabilitySpec {
 		return v1alpha1.AgentCapabilitySpec{DisplayName: "Test", Category: "Test", Summary: "Test", Agent: &v1alpha1.AgentSpec{Egress: []v1alpha1.EgressEntry{{To: target, Ports: ports}}}}

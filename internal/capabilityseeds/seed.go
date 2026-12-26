@@ -456,6 +456,27 @@ func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	}
 	for _, surface := range spec.Agent.Surfaces {
 		surfaces = append(surfaces, surface.Key)
+		if surface.SignIn == nil {
+			continue
+		}
+		if len(spec.Agent.Surfaces) != 1 {
+			errs = append(errs, "signIn is not allowed when the capability has more than one surface")
+		}
+		if surface.SignIn.Method != "basic" {
+			errs = append(errs, fmt.Sprintf("surface %q signIn method must be basic", surface.Key))
+		}
+		settingFound := false
+		for _, setting := range spec.Settings {
+			if setting.Key == surface.Key && setting.Type == "surface" {
+				settingFound = true
+				if !setting.Password {
+					errs = append(errs, fmt.Sprintf("surface %q signIn requires a password surface setting", surface.Key))
+				}
+			}
+		}
+		if !settingFound {
+			errs = append(errs, fmt.Sprintf("surface %q signIn requires a matching surface setting", surface.Key))
+		}
 	}
 	unique("sidecar", sidecars)
 	unique("volume", volumes)
