@@ -133,7 +133,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
       {state.status === "tooSlow" && <div className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm">The helper didn’t answer within 60 seconds. Its model may be busy.</div>}
       {alert && <div role="alert" className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm">{alert}</div>}
       {(state.status === "tooSlow" || state.status === "failed") && <Button type="button" variant="secondary" size="sm" onClick={() => void ask(lastQuestion)}>Try again</Button>}
-      {state.status === "helperStopped" && <a className="text-sm text-accent underline" href={place.docsPage}>Read the docs for this page</a>}
+      {state.status === "helperStopped" && <a className="text-sm text-accent underline" href={place.docsPage} target="_blank" rel="noopener">Read the docs for this page</a>}
     </div>
     <form className="space-y-2 border-t border-border p-4" onSubmit={(event) => { event.preventDefault(); void ask(state.draft, state.status === "answered"); }}>
       <textarea ref={inputRef} value={state.draft} onChange={(event) => dispatch({ type: "draft", value: event.target.value })} placeholder={state.status === "answered" ? "Ask a follow-up…" : "Ask about this page…"} className="min-h-20 w-full resize-y rounded-md border border-border bg-background p-3 text-sm" />

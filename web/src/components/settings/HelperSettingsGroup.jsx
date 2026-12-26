@@ -34,6 +34,6 @@ export function HelperSettingsGroup() {
         {form.error && <p role="alert" className="text-sm text-destructive">{form.error}</p>}
       </CardBody>
     </SettingCard>
-    {(!form.value.enabled || !form.value.valid) && <Card className="p-4 text-sm"><strong>No helper yet?</strong> Create one from the built-in AgentHive helper template. <a href={DOCS.settingsPage} className="text-accent underline">Read the setup and privacy notes</a></Card>}
+    {(!form.value.enabled || !form.value.valid) && <Card className="p-4 text-sm"><strong>No helper yet?</strong> Create one from the built-in AgentHive helper template. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-accent underline">Read the setup and privacy notes</a></Card>}
   </>;
 }

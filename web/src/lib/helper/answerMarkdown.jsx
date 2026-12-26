@@ -9,11 +9,11 @@ function inline(text, key) {
     const link = part.match(/^\[([^\]]+)\]\(([^\s)]+)\)$/);
     if (link) {
       const href = helperDocsHref(link[2]);
-      return href ? <a key={itemKey} href={href} className="text-accent underline">{link[1]}</a> : part;
+      return href ? <a key={itemKey} href={href} target="_blank" rel="noopener" className="text-accent underline">{link[1]}</a> : part;
     }
     if (part.startsWith("/docs/")) {
       const href = helperDocsHref(part);
-      return href ? <a key={itemKey} href={href} className="text-accent underline">{part}</a> : part;
+      return href ? <a key={itemKey} href={href} target="_blank" rel="noopener" className="text-accent underline">{part}</a> : part;
     }
     if (part.startsWith("`") && part.endsWith("`")) return <code key={itemKey} className="rounded bg-muted px-1 font-mono text-[0.9em]">{part.slice(1, -1)}</code>;
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={itemKey}>{part.slice(2, -2)}</strong>;
