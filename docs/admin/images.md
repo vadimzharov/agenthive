@@ -56,6 +56,25 @@ needs the full development toolbox as its starting point.
 
 ![The recipe editor with a changed Dockerfile line marked in green and the base toolbox panel](../images/images-recipe-editor.png)
 
+### Ask about a recipe or failed build
+
+When an administrator has selected a helper in **Settings → Ask helper**, the
+recipe editor and failed build page show **Ask helper**. Choose a suggested
+question or write your own. The helper sees the current recipe name and
+Dockerfile, or the failed build's error and Dockerfile. **Show what is sent**
+lists the exact text, and the Dockerfile can be left out. Long Dockerfiles and
+errors are shortened to fit.
+
+Closing the panel keeps the question and answer available when you reopen it
+in the same tab. A failed request leaves your question in the box. A helper
+answer is Markdown text; only links to this AgentHive installation's docs are
+clickable. Review its suggestions before using them.
+
+**Questions aren't private.** The helper's owner and admins can read them. Do
+not include passwords, keys or other secrets. Answers use the helper agent's
+model and credential, so provider charges may apply. The model and its current
+load determine how quickly it answers. See [Ask helper settings](settings.md#ask-helper).
+
 ### Put toolbox files where agents can use them
 
 AgentHive copies the toolbox image's `/opt/agent-tools` and
