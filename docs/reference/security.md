@@ -261,9 +261,9 @@ not treat OIDC access restrictions as applying to them.
 
 ### AgentHive sign-in on agent URLs
 
-Terminal and Browser URLs can use AgentHive sign-in. Their hostnames route
+Terminal, Browser, and declared capability URLs can use AgentHive sign-in. Their hostnames route
 through the dedicated listener, which checks the user's access on each
-request and forwards the upstream surface password. Each hostname receives a
+request and forwards the capability's generated password. Each hostname receives a
 host-only `__Host-agenthive-surface` cookie; the main session cookie is never
 shared with agent hostnames. Cookies and caller credentials are removed
 before forwarding. Missing or invalid sessions are redirected to the main
@@ -272,7 +272,8 @@ a valid session and matching `Origin`.
 
 Sessions last one hour. Signing out on the main URL does not revoke an
 already issued agent-host session immediately; access ends within an hour.
-Open WebSockets are rechecked every minute and end within 12 hours. Restarting
+Open responses and WebSockets are rechecked every minute and end within 12 hours.
+Restarting
 AgentHive closes open connections.
 
 ### API keys {#api-key-threat-model}
