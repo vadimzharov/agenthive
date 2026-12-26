@@ -199,8 +199,10 @@ details.
 
 This step appears only when your admin restricts where agents can connect. Tick
 the egress presets this agent needs, such as your git host. Presets marked
-**Required** are always on. See
-[Network](../reference/agent-options.md#network).
+**Required** are always on. The built-in **Internet only** preset allows the
+public internet, but not private addresses or the cloud metadata service.
+Without any preset, the agent keeps only the connections its own features need.
+See [Network](../reference/agent-options.md#network).
 
 ## Step 6: Review {#step-6-review}
 
@@ -209,6 +211,9 @@ the egress presets this agent needs, such as your git host. Presets marked
 Check the summary, including **Sandbox permissions**, use **Edit →** to go back
 to a step, and click **Create**. When editing an agent, changes to the selected
 sets also appear in the pending changes list.
+
+After you click **Create**, the agent shows **Provisioning**, then **Running**
+when it's ready. See [After you click Create](#after-creating).
 
 ## After you click Create {#after-creating}
 

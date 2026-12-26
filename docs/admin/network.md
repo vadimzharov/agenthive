@@ -208,6 +208,10 @@ AgentHive seeds two built-in presets:
   with no exceptions. On Cilium this still does not reach cluster pods
   or nodes (use a namespace or pod selector for in-cluster services).
 
+To give every agent internet access and nothing else outside its own features,
+set the **Attach mode** of **Internet only** to **Required**. You don't need to
+edit the agents.
+
 Unchanged built-in presets update with AgentHive. An admin-edited preset
 shows **Newer built-in available** with a **Reset to built-in** button.
 
@@ -235,6 +239,11 @@ buttons for common patterns:
 - **IP range**: an `ipBlock` with a CIDR and optional `except` list
 - **Namespace**: a `namespaceSelector` matching pods in a namespace
 - **Namespace + pods**: a `namespaceSelector` combined with a `podSelector`
+
+**Attach mode** in the editor sets who gets the preset: **Required** means every
+agent, and owners can't remove it; **Default** means new agents start with it,
+and owners can remove it; **Optional** means owners choose it. See
+[Attach modes](#attach-modes).
 
 Example: allowing an in-cluster LLM gateway:
 
