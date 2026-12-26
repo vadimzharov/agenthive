@@ -18,7 +18,7 @@ function DiagramLine({ line, selected, onSelect, changedFrom }) {
   const state = stateStyle[line.state] ? line.state : "blocked";
   const places = linePlaces(line);
   const PlaceIcon = placeIcons[line.id] || HelpCircle;
-  const detail = places.length ? `${stateText(state)} · ${places.join("; ")}` : line.canAdd?.length ? `Owner can add ${line.canAdd.join(" or ")}` : stateText(line.state);
+  const detail = line.canAdd?.length ? `Owner can add ${line.canAdd.join(" or ")}` : places.length && state === "partly" ? `Only ${places.join("; ")}` : state === "allowed" ? "Always allowed" : state === "blocked" ? "Blocked" : places.length ? `${stateText(state)} · ${places.join("; ")}` : stateText(line.state);
   return (
     <button type="button" aria-expanded={selected} onClick={onSelect}
       className={`flex w-full min-h-[56px] items-center gap-3 rounded-lg border border-border bg-background/60 px-3 py-2 text-left transition-colors motion-reduce:transition-none hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "ring-1 ring-current" : ""} ${stateStyle[state]}`}>

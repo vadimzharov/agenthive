@@ -11,11 +11,15 @@ const stateWords = {
 };
 
 const reasons = {
-  open: "The network policy is open for this destination.",
-  policy: "The state comes from the policies applied to this namespace.",
-  presets: "This access comes from the listed egress presets.",
+  open: "The policy allows all connections for this destination.",
+  policy: "This access is allowed by the network policies applied to this workload.",
+  presets: "The selected egress presets allow the listed destinations.",
   "optional-preset": "An optional preset can add this access for an agent.",
+  "private-ranges": "The configured ranges include private network addresses.",
   "pod-cidr": "An IP range overlaps the cluster's pod address ranges.",
+  "cilium-entity": "Cilium allows this destination through the selected network entity.",
+  "build-ingress": "Build workloads accept connections only from the agent on their build port.",
+  buildkit: "The BuildKit policy allows the agent namespace on TCP 1234.",
   "ingress-peers": "The configured ingress peers allow connections from these namespaces.",
   gateway: "The configured Cilium gateway can reach the agent.",
   "no-peers": "No ingress peer is configured.",
@@ -47,21 +51,19 @@ export function howToChange(line) {
 export function linePlaces(line) {
   return (line?.places || []).map((place) => {
     const suffix = place.ports?.length ? `, ${place.ports.join(", ")}` : "";
-    return `${place.value}${suffix}`;
+    const except = place.except?.length ? `, except ${place.except.length} ${place.except.length === 1 ? "range" : "ranges"}` : "";
+    return `${place.value}${except}${suffix}`;
   });
 }
 
 export function summarySentence(diagram, subject = "This agent") {
   const outgoing = diagram?.out || [];
-  if ((diagram?.in || []).some((line) => line.id === "public" && line.state === "problem")) return `${subject} can connect anywhere the cluster allows. Public hostnames will stop answering because no ingress peer is set.`;
-  const internet = outgoing.find((line) => line.id === "internet");
-  const privateNet = outgoing.find((line) => line.id === "private");
-  const cluster = outgoing.find((line) => line.id === "cluster");
-  const possessive = subject === "New agents" ? "their" : "its";
-  if ([internet, privateNet, cluster].every((line) => line?.state === "allowed")) return `${subject} can connect anywhere its cluster network allows.`;
-  if (internet?.state === "allowed" && privateNet?.state === "ownerCanAdd" && cluster?.state === "ownerCanAdd") return `${subject} can reach the internet, but not ${possessive} private network or other apps in the cluster.`;
-  if (internet?.state === "allowed" && privateNet?.state === "blocked" && cluster?.state === "blocked") return `${subject} can reach the internet, but not its private network or other apps in the cluster.`;
-  if (internet?.state === "blocked") return `${subject} can’t reach the internet, its private network or other apps in the cluster.`;
-  if (internet?.state === "partly") return `${subject} can reach only a few places on the internet, its private network and other apps in the cluster.`;
-  return `This diagram shows where ${subject.toLowerCase()} can connect under the current rules.`;
+  const labels = { internet: "the internet", private: "the private network", cluster: "other apps in the cluster" };
+  const descriptions = { allowed: "can reach", partly: "can partly reach", blocked: "can’t reach", ownerCanAdd: "can reach if its owner adds an optional preset for", problem: "has a network problem with" };
+  const phrases = ["internet", "private", "cluster"].map((id) => {
+    const line = outgoing.find((candidate) => candidate.id === id);
+    return line ? `${descriptions[line.state] || "has an unknown rule for"} ${labels[id]}` : `${labels[id]} status is unavailable`;
+  });
+  const ingressProblem = (diagram?.in || []).some((line) => line.id === "public" && line.state === "problem");
+  return `${subject} ${phrases.join(", and ")}.${ingressProblem ? " Public hostnames will stop answering because no ingress peer is set." : ""}`;
 }
