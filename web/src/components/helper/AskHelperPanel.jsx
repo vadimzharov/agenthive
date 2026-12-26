@@ -1,0 +1,115 @@
+import React, { Component, useEffect, useRef, useState } from "react";
+import { api } from "../../lib/api";
+import { HELPER_PLACES, helperPlaceContext } from "../../lib/docsLinks";
+import { helperQuestionPayload, helperReducer, initialHelperState } from "../../lib/helper/state";
+import { HelperAnswerMarkdown } from "../../lib/helper/answerMarkdown.jsx";
+import { Button } from "../ui/button";
+
+const PRIVACY_NOTE = "Questions aren’t private: the helper’s owner and admins can read them. Don’t paste secrets.";
+const SPEED_NOTE = "How fast this is depends on the helper’s model and how busy it is.";
+
+export class HelperPanelBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (this.state.failed) return <div className="rounded-lg border border-destructive p-4 text-sm" role="alert">The helper panel hit an error. Close and reopen it to try again.</div>;
+    return this.props.children;
+  }
+}
+
+function alertFor(state) {
+  switch (state.status) {
+  case "queueFull": return "Too many questions are waiting. Your question wasn’t sent. Try again in a minute.";
+  case "busy": return "You already have an open question. Wait for it to finish or cancel it.";
+  case "helperStopped": return "The helper isn’t running, so it can’t answer now. Ask an administrator to start it.";
+  case "helperUnavailable": return "The helper is unavailable right now. Try again later.";
+  case "conversationTooOld": return "This conversation is too old to continue. Start a new question.";
+  case "failed": return "The helper couldn’t answer this question. Try again.";
+  default: return "";
+  }
+}
+
+export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
+  const place = HELPER_PLACES[placeID];
+  const [state, dispatch] = React.useReducer(helperReducer, undefined, initialHelperState);
+  const [includeDockerfile, setIncludeDockerfile] = useState(true);
+  const [showContext, setShowContext] = useState(false);
+  const [lastQuestion, setLastQuestion] = useState("");
+  const inputRef = useRef(null);
+  const panelRef = useRef(null);
+  const context = helperPlaceContext(placeID, values, includeDockerfile);
+
+  useEffect(() => { inputRef.current?.focus(); }, []);
+  useEffect(() => {
+    function onKeyDown(event) {
+      if (event.key === "Escape") { event.stopPropagation(); onClose(); returnFocusRef?.current?.focus(); }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, returnFocusRef]);
+
+  useEffect(() => {
+    if (!state.questionID || !["queued", "working"].includes(state.status) || document.hidden) return undefined;
+    let active = true;
+    let timer;
+    const poll = async () => {
+      try {
+        const question = await api.readHelperQuestion(state.questionID, 3);
+        if (active) dispatch({ type: "question", question });
+      } catch (error) { if (active) dispatch({ type: "error", error }); }
+      if (active) timer = setTimeout(poll, 500);
+    };
+    timer = setTimeout(poll, 500);
+    return () => { active = false; clearTimeout(timer); };
+  }, [state.questionID, state.status]);
+
+  async function ask(text = state.draft, continuation = false) {
+    if (!text.trim()) return;
+    setLastQuestion(text);
+    dispatch({ type: "asking" });
+    try {
+      const payload = helperQuestionPayload(placeID, place, text, context, continuation ? state.questionID : "");
+      const question = await api.askHelper(payload);
+      dispatch({ type: "accepted", question });
+      dispatch({ type: "draft", value: "" });
+    } catch (error) { dispatch({ type: "error", error }); }
+  }
+
+  async function cancel() {
+    try {
+      await api.cancelHelperQuestion(state.questionID);
+      dispatch({ type: "cancelled" });
+    } catch (error) { dispatch({ type: "error", error }); }
+  }
+
+  const waiting = ["queued", "working"].includes(state.status);
+  const alert = alertFor(state);
+  return <aside ref={panelRef} aria-label="Ask helper" className="flex min-h-[28rem] w-full flex-col border-l border-border bg-background lg:w-[25rem] lg:shrink-0">
+    <header className="flex items-center justify-between border-b border-border px-4 py-3">
+      <h2 className="font-semibold">Ask helper</h2>
+      <div className="flex gap-2">{["answered", "tooSlow", "failed", "cancelled"].includes(state.status) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
+    </header>
+    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
+      <section className="rounded-md border border-border p-3 text-xs text-muted-foreground">
+        <p>Sent with your question: {place.title}</p>
+        {context.map((field) => field.label === "Dockerfile" && <label key={field.label} className="mt-1 flex items-center gap-2"><input type="checkbox" checked={includeDockerfile} onChange={(event) => setIncludeDockerfile(event.target.checked)} />Dockerfile{field.truncated && <span>(shortened)</span>}</label>)}
+        <button type="button" className="ml-2 text-accent underline" onClick={() => setShowContext((shown) => !shown)}>{showContext ? "Hide what is sent" : "Show what is sent"}</button>
+        {showContext && <div className="mt-3 space-y-2">{context.filter((field) => field.value).map((field) => <div key={field.label}><strong>{field.label}{field.truncated ? " (shortened to fit)" : ""}</strong><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2">{field.value}</pre></div>)}</div>}
+      </section>
+      {state.status === "nothingAsked" && place.suggestedQuestions.map((question) => <button key={question} type="button" className="block w-full rounded-md border border-border p-3 text-left text-sm hover:bg-muted" onClick={() => dispatch({ type: "draft", value: question })}>{question}</button>)}
+      {state.status === "queued" && <p className="text-sm">🟡 {state.queuedAhead} questions ahead of yours</p>}
+      {state.status === "working" && <><p className="text-sm">🟡 Working… {state.elapsedSeconds} s</p><p className="text-xs text-muted-foreground">{SPEED_NOTE}</p></>}
+      {state.answer && <HelperAnswerMarkdown>{state.answer}</HelperAnswerMarkdown>}
+      {state.status === "answered" && <p className="text-xs text-muted-foreground">Answered in {state.elapsedSeconds || "a few"} s by a model. Check it before you use it.</p>}
+      {state.status === "tooSlow" && <div className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm">The helper didn’t answer within 60 seconds. Its model may be busy.</div>}
+      {alert && <div role="alert" className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm">{alert}</div>}
+      {(state.status === "tooSlow" || state.status === "failed") && <Button type="button" variant="secondary" size="sm" onClick={() => void ask(lastQuestion)}>Try again</Button>}
+      {state.status === "helperStopped" && <a className="text-sm text-accent underline" href={place.docsPage}>Read the docs for this page</a>}
+    </div>
+    <form className="space-y-2 border-t border-border p-4" onSubmit={(event) => { event.preventDefault(); void ask(state.draft, state.status === "answered"); }}>
+      <textarea ref={inputRef} value={state.draft} onChange={(event) => dispatch({ type: "draft", value: event.target.value })} placeholder={state.status === "answered" ? "Ask a follow-up…" : "Ask about this page…"} className="min-h-20 w-full resize-y rounded-md border border-border bg-background p-3 text-sm" />
+      <p className="text-xs text-muted-foreground">{PRIVACY_NOTE}</p>
+      <div className="flex justify-end">{waiting ? <Button type="button" variant="secondary" onClick={() => void cancel()}>Cancel</Button> : <Button type="submit">Ask</Button>}</div>
+    </form>
+  </aside>;
+}
