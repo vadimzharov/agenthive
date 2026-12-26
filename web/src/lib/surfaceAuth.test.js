@@ -31,7 +31,19 @@ test("password-protected server URL detection covers the four web UI and termina
   assert.equal(hasPasswordURL("password", "agenthive"), true);
   assert.equal(hasPasswordURL("agenthive", "password"), true);
   assert.equal(hasPasswordURL("agenthive", "agenthive"), false);
-  assert.equal(hasPasswordProtectedServerURL({ opencodeAdapter: false, webUiExternal: true, webUiAuth: "password" }), false);
+  assert.equal(hasPasswordProtectedServerURL({ opencodeAdapter: false, webUiExternal: true, webUiAuth: "password" }), true);
+});
+
+test("password field visibility keeps terminal agents and custom web definitions", () => {
+  assert.equal(hasPasswordProtectedServerURL({
+    opencodeAdapter: false, terminalIsMain: true, terminalExternal: true, terminalAuth: "password",
+  }), true, "Claude Code terminal main URL needs a password");
+  assert.equal(hasPasswordProtectedServerURL({
+    opencodeAdapter: false, terminalIsMain: true, terminalExternal: true, terminalAuth: "agenthive",
+  }), false, "AgentHive sign-in protects a terminal main URL");
+  assert.equal(hasPasswordProtectedServerURL({
+    opencodeAdapter: false, terminalIsMain: false, webUiExternal: true, webUiAuth: "password",
+  }), true, "custom web definition main URL needs a password");
 });
 
 test("surface URLs match the Agents table and agent header fields", () => {

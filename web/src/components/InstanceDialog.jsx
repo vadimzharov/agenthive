@@ -1232,6 +1232,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   );
   const willExposeServer = hasPasswordProtectedServerURL({
     opencodeAdapter: activeDefinition?.adapter === "opencode",
+    terminalIsMain: activeDefinition?.interactive?.terminal === true && activeDefinition?.interactive?.web !== true,
     webUiExternal: willExposeHost("ingressHost", "ingress"),
     webUiAuth: effectiveIngressAuth,
     terminalExternal: capabilities.terminal?.tty?.external === true,

@@ -12,11 +12,10 @@ export function ingressAuthForCreate(value, authDefault, available) {
   return available && authDefault === "agenthive" ? "agenthive" : "";
 }
 
-export function hasPasswordProtectedServerURL({ opencodeAdapter, webUiExternal, webUiAuth, terminalExternal, terminalAuth }) {
-  return opencodeAdapter && (
-    (webUiExternal && webUiAuth !== "agenthive") ||
-    (terminalExternal && terminalAuth !== "agenthive")
-  );
+export function hasPasswordProtectedServerURL({ opencodeAdapter, terminalIsMain, webUiExternal, webUiAuth, terminalExternal, terminalAuth }) {
+  const webUiNeedsPassword = webUiExternal && webUiAuth !== "agenthive";
+  const terminalNeedsPassword = terminalExternal && terminalAuth !== "agenthive";
+  return webUiNeedsPassword || (terminalNeedsPassword && (opencodeAdapter || terminalIsMain));
 }
 
 // extensionSurfaces lists the agent's exposed extension surfaces
