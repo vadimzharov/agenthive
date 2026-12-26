@@ -48,7 +48,7 @@ export const HELPER_PLACES = {
     docsPage: "/docs/admin/images/",
     fields: [
       { key: "recipeName", label: "Recipe name", limit: 256, trim: "end" },
-      { key: "dockerfile", label: "Dockerfile", limit: 6000, trim: "end" },
+      { key: "dockerfile", label: "Dockerfile (current recipe)", limit: 6000, trim: "end" },
       { key: "error", label: "Build error", limit: 1800, trim: "start" },
     ],
     suggestedQuestions: ["Why did this build fail?", "How can I fix the error?", "What should I try next?"],

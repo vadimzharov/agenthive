@@ -28,8 +28,9 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
     try {
       const current = await api.getHelper();
       setHelperAvailability(current);
+      setHelperRecipe(await api.getImageRecipe(build.recipe).catch(() => null));
       if (current.available || current.reason === "helper_stopped") setHelperOpen(true);
-    } catch { setHelperAvailability(null); }
+    } catch { setHelperAvailability(null); setHelperRecipe(null); }
   }
 
   useEffect(() => {
@@ -59,11 +60,6 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
   }, [id]);
 
   useEffect(() => { api.getHelper().then(setHelperAvailability).catch(() => setHelperAvailability(null)); }, []);
-  useEffect(() => {
-    if (build?.status !== "Failed") return;
-    api.getImageRecipe(build.recipe).then(setHelperRecipe).catch(() => setHelperRecipe(null));
-  }, [build?.recipe, build?.status]);
-
   useEffect(() => {
     if (!build?.definitionID) return;
     api.getAgentDefinition(build.definitionID).then((result) => setDefinition(result.definition)).catch(() => setDefinition(null));

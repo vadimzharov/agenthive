@@ -33,7 +33,7 @@ test("place context only sends allowlisted fields and applies directional clippi
   const dockerfile = "D".repeat(9000);
   const error = "E".repeat(3000);
   const fields = helperPlaceContext("images/failed-build", { dockerfile, error, password: "never" });
-  assert.deepEqual(fields.map(({ label }) => label), ["Recipe name", "Dockerfile", "Build error"]);
+  assert.deepEqual(fields.map(({ label }) => label), ["Recipe name", "Dockerfile (current recipe)", "Build error"]);
   assert.equal(fields[1].value, dockerfile.slice(0, 6000));
   assert.equal(fields[1].truncated, true);
   assert.equal(fields[2].value, error.slice(-1800));
