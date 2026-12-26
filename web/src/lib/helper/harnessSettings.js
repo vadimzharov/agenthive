@@ -15,7 +15,7 @@ export function helperFleetSettings(schema = [], values = {}) {
 }
 
 export function buildHarnessHelperValues(capability, fleetSettingsResponse, tab, agentCount) {
-  return {
+  const result = {
     name: capability?.displayName || capability?.id || "",
     origin: capability?.source || "",
     tab: tab || "",
@@ -23,4 +23,10 @@ export function buildHarnessHelperValues(capability, fleetSettingsResponse, tab,
     agentCount: Number(agentCount) || 0,
     settings: helperFleetSettings(fleetSettingsResponse?.schema, fleetSettingsResponse?.values),
   };
+  if (capability?.description) {
+    result.description = capability.description;
+  } else if (capability?.summary) {
+    result.description = capability.summary;
+  }
+  return result;
 }
