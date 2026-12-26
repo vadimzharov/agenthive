@@ -3,6 +3,8 @@ package apiserver
 import (
 	"fmt"
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -84,6 +86,33 @@ func metricsSampleKey(sample metrics.Sample) string {
 	// History stores timestamps at second precision; use the same precision
 	// when merging the in-memory last hour so a live sample isn't duplicated.
 	return fmt.Sprintf("%d/%s/%s/%s", sample.Time.Unix(), sample.Namespace, sample.Pod, sample.Container)
+}
+
+// componentRank returns a sort priority for a metrics component name.
+// Lower values sort first: agent/task, buildkit, sandbox, clone-job, then
+// anything else by name.
+func componentRank(component string) int {
+	switch strings.ToLower(component) {
+	case "agent", "task":
+		return 0
+	case "buildkit":
+		return 1
+	case "sandbox":
+		return 2
+	case "clone-job", "clone":
+		return 3
+	default:
+		return 4
+	}
+}
+
+// containerRank returns a sort priority for a container name.
+// The "agent" container sorts first; others are sorted by name.
+func containerRank(container string) int {
+	if container == "agent" {
+		return 0
+	}
+	return 1
 }
 
 func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
@@ -181,6 +210,30 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 		result = append(result, g)
 	}
+	// Sort series so repeated requests return a stable order regardless of
+	// Go map iteration: agent/task first, then buildkit, sandbox, clone-job,
+	// then anything else by name; within a component the agent container
+	// comes first, then others by name; ties break on namespace then pod.
+	sort.Slice(result, func(i, j int) bool {
+		ri, rj := componentRank(result[i].Component), componentRank(result[j].Component)
+		if ri != rj {
+			return ri < rj
+		}
+		if result[i].Component != result[j].Component {
+			return result[i].Component < result[j].Component
+		}
+		ci, cj := containerRank(result[i].Container), containerRank(result[j].Container)
+		if ci != cj {
+			return ci < cj
+		}
+		if result[i].Container != result[j].Container {
+			return result[i].Container < result[j].Container
+		}
+		if result[i].Namespace != result[j].Namespace {
+			return result[i].Namespace < result[j].Namespace
+		}
+		return result[i].Pod < result[j].Pod
+	})
 	status := m.Status(false)
 	writeJSON(w, http.StatusOK, map[string]interface{}{"series": result, "available": status["available"], "reason": status["reason"], "collecting": status["collecting"], "truncated": truncated})
 }
