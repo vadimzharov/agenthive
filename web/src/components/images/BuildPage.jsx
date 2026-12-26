@@ -132,7 +132,7 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <ConfirmDialog open={cancelOpen} onOpenChange={setCancelOpen} title="Cancel this build?" description="The running build job will be stopped." confirmLabel="Cancel build" onConfirm={async () => { const next = await api.cancelImageBuild(build.id); setBuild(next); }} />
     </main>
-    {helperOpen && helperAvailability && build.status === "Failed" && <HelperPanelBoundary key="images-failed-build-helper" onClose={() => setHelperOpen(false)}><AskHelperPanel placeID="images/failed-build" values={{ recipeName: build.recipe, dockerfile: helperRecipe?.dockerfile || "", error: [build.error, logMessage, logs].filter(Boolean).join("\n") }} availability={helperAvailability} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
+    {helperOpen && helperAvailability && build.status === "Failed" && <HelperPanelBoundary key="images-failed-build-helper" onClose={() => setHelperOpen(false)}><AskHelperPanel placeID="images/failed-build" conversationKey={id} values={{ recipeName: build.recipe, dockerfile: helperRecipe?.dockerfile || "", error: [build.error, logMessage, logs].filter(Boolean).join("\n") }} availability={helperAvailability} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
     </div>
   );
 }

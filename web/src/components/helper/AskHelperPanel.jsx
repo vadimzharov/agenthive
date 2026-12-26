@@ -8,9 +8,9 @@ import { Button } from "../ui/button";
 const PRIVACY_NOTE = "Questions aren’t private: the helper’s owner and admins can read them. Don’t paste secrets.";
 const SPEED_NOTE = "How fast this is depends on the helper’s model and how busy it is.";
 
-function savedPanel(placeID) {
+function savedPanel(storageKey) {
   try {
-    const raw = sessionStorage.getItem(`agenthive.askHelper.${placeID}`);
+    const raw = sessionStorage.getItem(`agenthive.askHelper.${storageKey}`);
     if (!raw) return initialHelperState();
     const saved = JSON.parse(raw);
     if (!saved || typeof saved !== "object" || typeof saved.status !== "string") return initialHelperState();
@@ -39,12 +39,13 @@ function alertFor(state) {
   }
 }
 
-export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability }) {
+export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability, conversationKey = "default" }) {
   const place = HELPER_PLACES[placeID];
-  const [state, dispatch] = React.useReducer(helperReducer, placeID, savedPanel);
+  const storageKey = `${placeID}.${conversationKey}`;
+  const [state, dispatch] = React.useReducer(helperReducer, storageKey, savedPanel);
   const [includeDockerfile, setIncludeDockerfile] = useState(true);
   const [showContext, setShowContext] = useState(false);
-  const [lastQuestion, setLastQuestion] = useState(() => savedPanel(placeID).lastQuestion || "");
+  const [lastQuestion, setLastQuestion] = useState(() => savedPanel(storageKey).lastQuestion || "");
   const inputRef = useRef(null);
   const panelRef = useRef(null);
   const turnsEndRef = useRef(null);
@@ -55,8 +56,8 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
     if (availability?.reason === "helper_stopped") dispatch({ type: "error", error: { body: { code: "helper_stopped" } } });
   }, [availability?.reason]);
   useEffect(() => {
-    try { sessionStorage.setItem(`agenthive.askHelper.${placeID}`, JSON.stringify({ ...state, lastQuestion })); } catch { /* Storage can be disabled by the browser. */ }
-  }, [placeID, state, lastQuestion]);
+    try { sessionStorage.setItem(`agenthive.askHelper.${storageKey}`, JSON.stringify({ ...state, lastQuestion })); } catch { /* Storage can be disabled by the browser. */ }
+  }, [storageKey, state, lastQuestion]);
   useEffect(() => {
     function onKeyDown(event) {
       if (event.key === "Escape" && panelRef.current?.contains(event.target)) { event.stopPropagation(); onClose(); returnFocusRef?.current?.focus(); }
