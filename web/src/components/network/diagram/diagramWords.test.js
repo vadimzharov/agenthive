@@ -7,6 +7,8 @@ test("diagram words cover known states and keep unknown contract values neutral"
   assert.equal(stateText("future-state"), "State unavailable");
   assert.match(lineExplanation({ reason: "future-reason" }), /did not provide/);
   assert.equal(lineName("future-line"), "Network connection");
+  assert.match(lineExplanation({ reason: "no-ingress-peer" }), /stop answering/);
+  assert.match(howToChange({ reason: "no-ports", state: "blocked" }), /no exposed ports/);
 });
 
 test("diagram copy renders places, ports and a server-state summary", () => {

@@ -12,11 +12,14 @@ const stateWords = {
 
 const reasons = {
   open: "The network policy is open for this destination.",
+  policy: "The state comes from the policies applied to this namespace.",
   presets: "This access comes from the listed egress presets.",
-  requirements: "This connection is required by the agent's capabilities.",
-  ingress: "Ingress peers in the network settings control this connection.",
-  noPeers: "No ingress peer is configured, so public hostnames will stop answering.",
-  noPorts: "This agent has no exposed ports to connect to.",
+  "pod-cidr": "An IP range overlaps the cluster's pod address ranges.",
+  "ingress-peers": "The configured ingress peers allow connections from these namespaces.",
+  gateway: "The configured Cilium gateway can reach the agent.",
+  "no-peers": "No ingress peer is configured.",
+  "no-ingress-peer": "No ingress peer is configured, so public hostnames will stop answering.",
+  "no-ports": "This agent has no exposed ports to connect to.",
   defaultDeny: "No policy allows this connection.",
   optional: "An optional preset can allow this connection.",
   authNone: "Sign-in is off, so ingress restrictions are not applied.",
@@ -34,7 +37,11 @@ const changeWords = {
 export function lineName(id) { return lineNames[id] || "Network connection"; }
 export function stateText(state) { return stateWords[state] || "State unavailable"; }
 export function lineExplanation(line) { return reasons[line?.reason] || reasons.unknown; }
-export function howToChange(line) { return changeWords[line?.state] || "Review the network settings to change this rule."; }
+export function howToChange(line) {
+  if (line?.reason === "no-ports") return "This workload has no exposed ports; there is no inbound connection to enable.";
+  if (line?.state === "problem" || line?.reason === "no-ingress-peer") return "Add the namespace of your ingress controller or gateway to Ingress peers.";
+  return changeWords[line?.state] || "Review the network settings to change this rule.";
+}
 
 export function linePlaces(line) {
   return (line?.places || []).map((place) => {
