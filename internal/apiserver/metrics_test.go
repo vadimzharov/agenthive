@@ -1,7 +1,7 @@
 package apiserver
 
 import (
-	"sort"
+	"math/rand"
 	"testing"
 	"time"
 
@@ -68,154 +68,29 @@ func TestContainerRank(t *testing.T) {
 	}
 }
 
-// metricsSeriesKey is the same shape as the key type inside
-// handleInstanceMetrics, used for testing the sort logic.
-type metricsSeriesKey struct {
-	Component string
-	Pod       string
-	Container string
-	Namespace string
-}
-
-// sortMetricsSeriesTest applies the same sort order as
-// handleInstanceMetrics so the test can verify stability without
-// needing the full handler.
-func sortMetricsSeriesTest(series []*metricsSeriesKey) {
-	sort.Slice(series, func(i, j int) bool {
-		ri, rj := componentRank(series[i].Component), componentRank(series[j].Component)
-		if ri != rj {
-			return ri < rj
-		}
-		if series[i].Component != series[j].Component {
-			return series[i].Component < series[j].Component
-		}
-		ci, cj := containerRank(series[i].Container), containerRank(series[j].Container)
-		if ci != cj {
-			return ci < cj
-		}
-		if series[i].Container != series[j].Container {
-			return series[i].Container < series[j].Container
-		}
-		if series[i].Namespace != series[j].Namespace {
-			return series[i].Namespace < series[j].Namespace
-		}
-		return series[i].Pod < series[j].Pod
-	})
-}
-
-func TestMetricsSeriesSortStable(t *testing.T) {
-	samples := []*metricsSeriesKey{
-		// BuildKit
-		{Component: "buildkit", Pod: "buildkitd-0", Container: "buildkitd", Namespace: "hive-test-build"},
-		// Sandbox
-		{Component: "Sandbox", Container: "Sandbox", Namespace: "sandbox-ns"},
-		// Clone job
-		{Component: "clone-job", Pod: "clone-repo-abc", Container: "clone", Namespace: "hive-test"},
-		// Agent pod — agent container
-		{Component: "agent", Pod: "opencode-0", Container: "agent", Namespace: "hive-test"},
-		// Agent pod — browser container
-		{Component: "agent", Pod: "opencode-0", Container: "browser", Namespace: "hive-test"},
-		// Agent pod — ttyd container
-		{Component: "agent", Pod: "opencode-0", Container: "ttyd", Namespace: "hive-test"},
-		// Task pod (same component rank as agent, different pod)
-		{Component: "task", Pod: "task-xyz", Container: "agent", Namespace: "hive-test"},
-		// Other
-		{Component: "other", Pod: "random", Container: "main", Namespace: "hive-test"},
+func TestSortMetricsSeries(t *testing.T) {
+	want := []metricsSeriesKey{
+		{Component: "agent", Container: "agent", Namespace: "hive-a", Pod: "opencode-01-0"},
+		{Component: "agent", Container: "agent", Namespace: "hive-a", Pod: "opencode-01-1"},
+		{Component: "agent", Container: "browser", Namespace: "hive-a", Pod: "opencode-01-0"},
+		{Component: "task", Container: "agent", Namespace: "hive-a", Pod: "task-1"},
+		{Component: "buildkit", Container: "buildkitd", Namespace: "hive-a-build", Pod: "buildkitd-0"},
+		{Component: "Sandbox", Container: "Sandbox", Namespace: "hive-a-sandbox"},
+		{Component: "clone-job", Container: "clone", Namespace: "hive-a", Pod: "clone-1"},
+		{Component: "another", Container: "main", Namespace: "hive-a", Pod: "x"},
+		{Component: "other", Container: "main", Namespace: "hive-a", Pod: "x"},
+		{Component: "other", Container: "main", Namespace: "hive-b", Pod: "a"},
 	}
-
-	// Expected order after sorting:
-	// 1. agent/agent/opencode-0 (rank=0, component="agent", container=agent)
-	// 2. agent/browser/opencode-0 (rank=0, component="agent", container=browser)
-	// 3. agent/ttyd/opencode-0 (rank=0, component="agent", container=ttyd)
-	// 4. task/agent/task-xyz (rank=0, component="task", container=agent)
-	// 5. buildkit/buildkitd/buildkitd-0 (rank=1)
-	// 6. Sandbox/Sandbox/ (rank=2, pod="" sorts before named pods)
-	// 7. clone-job/clone/clone-repo-abc (rank=3)
-	// 8. other/main/random (rank=4)
-	expected := []*metricsSeriesKey{
-		{Component: "agent", Pod: "opencode-0", Container: "agent", Namespace: "hive-test"},
-		{Component: "agent", Pod: "opencode-0", Container: "browser", Namespace: "hive-test"},
-		{Component: "agent", Pod: "opencode-0", Container: "ttyd", Namespace: "hive-test"},
-		{Component: "task", Pod: "task-xyz", Container: "agent", Namespace: "hive-test"},
-		{Component: "buildkit", Pod: "buildkitd-0", Container: "buildkitd", Namespace: "hive-test-build"},
-		{Component: "Sandbox", Container: "Sandbox", Namespace: "sandbox-ns"},
-		{Component: "clone-job", Pod: "clone-repo-abc", Container: "clone", Namespace: "hive-test"},
-		{Component: "other", Pod: "random", Container: "main", Namespace: "hive-test"},
-	}
-
-	// Simulate the grouping map iteration (randomized in Go) and sort,
-	// repeated 50 times to check stability.
-	for round := 0; round < 50; round++ {
-		// Group via map (like handleInstanceMetrics does) to get randomized order
-		groups := map[*metricsSeriesKey]*metricsSeriesKey{}
-		for _, s := range samples {
-			groups[s] = s
+	for round := range 50 {
+		series := make([]*metricsSeries, 0, len(want))
+		for _, i := range rand.Perm(len(want)) {
+			series = append(series, &metricsSeries{metricsSeriesKey: want[i]})
 		}
-		result := make([]*metricsSeriesKey, 0, len(groups))
-		for _, g := range groups {
-			result = append(result, g)
-		}
-		sortMetricsSeriesTest(result)
-
-		if len(result) != len(expected) {
-			t.Fatalf("round %d: got %d series, want %d", round, len(result), len(expected))
-		}
-		for i, want := range expected {
-			got := result[i]
-			if got.Component != want.Component || got.Pod != want.Pod ||
-				got.Container != want.Container || got.Namespace != want.Namespace {
-				t.Errorf("round %d, index %d: got {%s/%s/%s/%s}, want {%s/%s/%s/%s}",
-					round, i,
-					got.Component, got.Container, got.Pod, got.Namespace,
-					want.Component, want.Container, want.Pod, want.Namespace)
-				break
+		sortMetricsSeries(series)
+		for i, s := range series {
+			if s.metricsSeriesKey != want[i] {
+				t.Fatalf("round %d, position %d: got %+v, want %+v", round, i, s.metricsSeriesKey, want[i])
 			}
 		}
-	}
-}
-
-// TestMetricsSeriesSortFailsWithoutSort proves that without the sort,
-// the map iteration order is not stable.
-func TestMetricsSeriesSortFailsWithoutSort(t *testing.T) {
-	samples := []*metricsSeriesKey{
-		{Component: "buildkit", Pod: "buildkitd-0", Container: "buildkitd", Namespace: "hive-test-build"},
-		{Component: "Sandbox", Container: "Sandbox", Namespace: "sandbox-ns"},
-		{Component: "agent", Pod: "opencode-0", Container: "agent", Namespace: "hive-test"},
-		{Component: "agent", Pod: "opencode-0", Container: "browser", Namespace: "hive-test"},
-	}
-
-	// Collect first 50 iterations without sorting and check that at least
-	// one differs from the first — proving map iteration is randomized.
-	first := make([]string, len(samples))
-	for i, s := range samples {
-		first[i] = s.Component + "/" + s.Container
-	}
-
-	different := 0
-	for round := 0; round < 100; round++ {
-		groups := map[*metricsSeriesKey]*metricsSeriesKey{}
-		for _, s := range samples {
-			groups[s] = s
-		}
-		result := make([]*metricsSeriesKey, 0, len(groups))
-		for _, g := range groups {
-			result = append(result, g)
-		}
-		// Do NOT sort
-		order := make([]string, len(result))
-		for i, s := range result {
-			order[i] = s.Component + "/" + s.Container
-		}
-		for i := range order {
-			if order[i] != first[i] {
-				different++
-				break
-			}
-		}
-	}
-	if different == 0 {
-		t.Log("Note: map iteration appeared stable in this run (rare but possible)")
-		// This is not a failure — Go randomizes map iteration but it's
-		// theoretically possible all 100 iterations happen to match.
 	}
 }
