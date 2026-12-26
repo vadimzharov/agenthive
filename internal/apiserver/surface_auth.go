@@ -380,10 +380,9 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		rewriteSurfaceProxyRequest(pr, base, r.Host, authHeader, forwardCookies)
 	}}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		if string(target.Part) == instances.SurfacePartName("code-server", "ide") && resp.Header.Get("X-AgentHive-Password-Check") != "1" {
-			return errCodeServerGateMissing
+		if err := checkCodeServerGateResponse(string(target.Part), resp); err != nil {
+			return err
 		}
-		resp.Header.Del("X-AgentHive-Password-Check")
 		if strings.HasPrefix(string(target.Part), "surfaces:") && resp.StatusCode == http.StatusUnauthorized {
 			return errors.New("upstream rejected surface sign-in credentials")
 		}
@@ -391,7 +390,7 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, req *http.Request, err error) {
 		if errors.Is(err, errCodeServerGateMissing) {
-			http.Error(w, "This IDE image does not support AgentHive sign-in. Update the image or choose Password.", http.StatusBadGateway)
+			writeCodeServerGateError(w)
 			return
 		}
 		if !errors.Is(err, context.Canceled) {
@@ -418,6 +417,21 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 }
 
 var errCodeServerGateMissing = errors.New("code-server password gate header is missing")
+
+func checkCodeServerGateResponse(part string, resp *http.Response) error {
+	if part != instances.SurfacePartName("code-server", "ide") {
+		return nil
+	}
+	if resp.Header.Get("X-AgentHive-Password-Check") != "1" {
+		return errCodeServerGateMissing
+	}
+	resp.Header.Del("X-AgentHive-Password-Check")
+	return nil
+}
+
+func writeCodeServerGateError(w http.ResponseWriter) {
+	http.Error(w, "This IDE image does not support AgentHive sign-in. Update the image or choose Password.", http.StatusBadGateway)
+}
 
 func rewriteSurfaceProxyRequest(pr *httputil.ProxyRequest, base *url.URL, host, authHeader string, forwardCookies bool) {
 	pr.SetURL(base)
