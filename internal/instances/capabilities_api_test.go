@@ -123,6 +123,28 @@ func TestSurfaceAuthRequiresAuthModeButStoredValueAllowsUnrelatedUpdate(t *testi
 	}
 }
 
+func TestOpencodeWebUIAuthValidationAndOmittedUpdate(t *testing.T) {
+	base := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", IngressHost: "ui.example", IngressAuth: "password"}
+	local := &Provisioner{cfg: ProvisionerConfig{AuthMode: "local", SurfacePublicHost: "hive.example"}}
+	if err := local.validateSurfaceAuthAvailability(context.Background(), StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", IngressHost: "ui.example", IngressAuth: "agenthive"}, nil); err != nil {
+		t.Fatalf("valid opencode sign-in rejected: %v", err)
+	}
+	if err := local.validateUpdateCapabilities(context.Background(), &base, UpdateRequest{Tags: []string{"team:docs"}}); err != nil {
+		t.Fatalf("omitted ingressAuth blocked unrelated update: %v", err)
+	}
+	noAuth := &Provisioner{cfg: ProvisionerConfig{AuthMode: "none", SurfacePublicHost: "hive.example"}}
+	protected := base
+	protected.IngressAuth = "agenthive"
+	if err := noAuth.validateSurfaceAuthAvailability(context.Background(), protected, nil); err == nil || !strings.Contains(err.Error(), "requires an authentication mode") {
+		t.Fatalf("auth mode none error = %v", err)
+	}
+	terminal := protected
+	terminal.AgentType = AgentClaude
+	if err := local.validateSurfaceAuthAvailability(context.Background(), terminal, nil); err == nil || !strings.Contains(err.Error(), "capabilities.terminal.tty.auth") {
+		t.Fatalf("terminal agent error = %v", err)
+	}
+}
+
 func TestSurfaceAuthRejectsUnavailableAndClaimedHosts(t *testing.T) {
 	protected := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{
 		"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`),

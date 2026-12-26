@@ -73,14 +73,14 @@ when creating.)
 
 ## Sign in to an external URL
 
-Terminal, Browser, and supported capability addresses can use either
+Terminal, Browser, opencode's web UI, and supported capability addresses can use either
 **Password** or **AgentHive sign-in**. The create and edit dialogs show
 **Protected by** beside each host. AgentHive sign-in requires an AgentHive
 session and access to that agent. The Connections menu says **Sign in with
 AgentHive** and does not offer a password for those addresses. Scripts
-cannot use this sign-in flow; choose Password when a script needs the
-address. A capability definition must declare sign-in support before the
-option appears.
+cannot use this sign-in flow; scripts and `opencode attach` from outside the
+cluster need Password for opencode's web UI. A capability definition must
+declare sign-in support before the option appears.
 
 Other addresses use a password. The Agents table's **Copy … password**
 buttons fetch it, and show the username to use. See

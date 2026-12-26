@@ -133,8 +133,12 @@ func (s *Server) surfaceTargetForHost(ctx context.Context, requestHost string) (
 
 func (s *Server) surfaceSignInSupported(ctx context.Context, part instances.SurfaceAuthPart) (bool, error) {
 	partName := instances.SurfacePartName(part.Capability, part.Key)
-	if partName == "terminal" || partName == "browser" || partName == "web-ui" {
+	if partName == "terminal" || partName == "browser" {
 		return true, nil
+	}
+	if partName == "web-ui" {
+		adapter, err := s.provisioner.AgentAdapter(ctx, instances.AgentType(part.Capability))
+		return err == nil && adapter == "opencode", nil
 	}
 	capability, err := getCapabilityCR(ctx, s.capabilityClient, s.agentSettings.Namespace(), part.Capability)
 	if apierrors.IsNotFound(err) {

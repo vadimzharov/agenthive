@@ -656,7 +656,8 @@ func (p *Provisioner) ResolveWebUITargetByID(ctx context.Context, id string) (Te
 	if err != nil {
 		return TerminalTarget{}, err
 	}
-	if spec.AgentType != AgentOpenCode || spec.Mode == "task" {
+	adapter, adapterErr := p.AgentAdapter(ctx, spec.AgentType)
+	if adapterErr != nil || adapter != "opencode" || spec.Mode == "task" {
 		return TerminalTarget{}, ErrNotFound
 	}
 	pw, ok := p.existingServerPassword(ctx, *spec)

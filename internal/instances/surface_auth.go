@@ -24,7 +24,7 @@ func SurfacePartName(capability, key string) string {
 	if capability == "browser" && key == "web" {
 		return "browser"
 	}
-	if capability == "opencode" && key == "web-ui" {
+	if key == "web-ui" {
 		return "web-ui"
 	}
 	return "surfaces:" + capability + ":" + key
@@ -46,7 +46,7 @@ func DefaultSurfaceAuthModes(spec *StoredSpec) {
 		return
 	}
 	copied := false
-	if spec.AgentType == AgentOpenCode && spec.IngressHost != "" && spec.IngressAuth == "" {
+	if spec.IngressHost != "" && !isTerminalAgent(spec.AgentType) && spec.IngressAuth == "" {
 		spec.IngressAuth = "password"
 	}
 	if spec.Capabilities == nil {
@@ -105,8 +105,8 @@ func AgentHiveProtectedSurfaces(spec StoredSpec) []SurfaceAuthPart {
 			protected = append(protected, part)
 		}
 	}
-	if spec.Mode != "task" && spec.AgentType == AgentOpenCode && spec.IngressHost != "" && spec.IngressAuth == "agenthive" {
-		protected = append(protected, SurfaceAuthPart{Capability: "opencode", Key: "web-ui", External: true, Host: spec.IngressHost})
+	if spec.Mode != "task" && spec.IngressHost != "" && spec.IngressAuth == "agenthive" {
+		protected = append(protected, SurfaceAuthPart{Capability: string(spec.AgentType), Key: "web-ui", External: true, Host: spec.IngressHost})
 	}
 	return protected
 }
@@ -124,5 +124,12 @@ func hasAgentHiveProtectedSurface(spec StoredSpec, capability, key string) bool 
 // is a web UI. For terminal-first agents, AgentHive owns the host route when
 // the terminal capability uses AgentHive sign-in.
 func agentMainHostRouteEnabled(spec StoredSpec) bool {
-	return (spec.AgentType != AgentOpenCode || !hasAgentHiveProtectedSurface(spec, "opencode", "web-ui")) && (!isTerminalAgent(spec.AgentType) || !hasAgentHiveProtectedSurface(spec, "terminal", "tty"))
+	protectedWebUI := false
+	for _, part := range AgentHiveProtectedSurfaces(spec) {
+		if part.Key == "web-ui" {
+			protectedWebUI = true
+			break
+		}
+	}
+	return !protectedWebUI && (!isTerminalAgent(spec.AgentType) || !hasAgentHiveProtectedSurface(spec, "terminal", "tty"))
 }

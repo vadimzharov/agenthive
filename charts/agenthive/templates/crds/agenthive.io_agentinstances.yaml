@@ -171,6 +171,9 @@ spec:
               ingressAuth:
                 description: IngressAuth protects opencode's public web UI with AgentHive
                   sign-in.
+                enum:
+                - password
+                - agenthive
                 type: string
               ingressHost:
                 type: string

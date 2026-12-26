@@ -3464,6 +3464,9 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
 		proposed := *existing
+		if req.IngressAuth != nil {
+			proposed.IngressAuth = *req.IngressAuth
+		}
 		if req.IngressHost != nil && isTerminalAgent(proposed.AgentType) {
 			proposed.Capabilities = maps.Clone(existing.Capabilities)
 			if proposed.Capabilities == nil {
@@ -3491,6 +3494,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		return err
 	}
 	proposed := *existing
+	if req.IngressAuth != nil {
+		proposed.IngressAuth = *req.IngressAuth
+	}
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
 	proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
 	proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
@@ -3528,13 +3534,18 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 	if next.IngressAuth != "" && next.IngressAuth != "password" && next.IngressAuth != "agenthive" {
 		return fmt.Errorf("ingressAuth must be password or agenthive")
 	}
-	if next.IngressAuth == "agenthive" && (next.AgentType != AgentOpenCode || next.Mode == "task") {
+	ingressAuthUnchanged := previous != nil && previous.IngressAuth == next.IngressAuth && previous.IngressHost == next.IngressHost && previous.AgentType == next.AgentType && previous.Mode == next.Mode
+	adapter, adapterErr := "", error(nil)
+	if next.IngressAuth == "agenthive" && !ingressAuthUnchanged {
+		adapter, adapterErr = p.AgentAdapter(ctx, next.AgentType)
+	}
+	if next.IngressAuth == "agenthive" && !ingressAuthUnchanged && (adapterErr != nil || adapter != "opencode" || next.Mode == "task") {
 		if isTerminalAgent(next.AgentType) {
 			return fmt.Errorf("ingressAuth is not supported for terminal agents; use capabilities.terminal.tty.auth")
 		}
 		return fmt.Errorf("ingressAuth is supported only for persistent agents using the opencode adapter")
 	}
-	if next.IngressAuth == "agenthive" && (previous == nil || previous.IngressAuth != next.IngressAuth) {
+	if next.IngressAuth == "agenthive" && !ingressAuthUnchanged {
 		if p.cfg.AuthMode == "none" {
 			return fmt.Errorf("ingressAuth: AgentHive sign-in requires an authentication mode other than none")
 		}

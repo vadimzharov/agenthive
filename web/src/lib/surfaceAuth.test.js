@@ -18,7 +18,7 @@ test("surface URLs match the Agents table and agent header fields", () => {
   ));
   assert.deepEqual(urls, {
     terminal: { href: "https://tty", surface: "tty", auth: "password" },
-    webUi: { href: "https://ui", surface: "ui" },
+    webUi: { href: "https://ui", surface: "ui", auth: "password" },
     browser: { href: "https://browser", surface: "browser", auth: "password" },
   });
 });
@@ -37,6 +37,18 @@ test("opencode terminal and browser group the server password and separate brows
     { label: "Copy UI/TTY password", passwordKey: "serverPassword", usernames: ["admin", "opencode"] },
     { label: "Copy browser password", passwordKey: "browserPassword", usernames: ["admin"] },
   ]);
+});
+
+test("protected opencode web UI hides the shared password unless its terminal still uses it", () => {
+  const protectedUI = instance({ agentType: "opencode", ingressAuth: "agenthive", opencodeTerminalEnabled: true }, {
+    terminalEnabled: true, opencodeTerminalUrl: "https://tty", url: "https://ui",
+  });
+  assert.equal(surfaceUrls(protectedUI).webUi.auth, "agenthive");
+  assert.deepEqual(passwordButtons(protectedUI), [
+    { label: "Copy TTY password", passwordKey: "serverPassword", usernames: ["admin"] },
+  ]);
+  const protectedBoth = instance({ agentType: "opencode", ingressAuth: "agenthive" }, { url: "https://ui" });
+  assert.deepEqual(passwordButtons(protectedBoth), []);
 });
 
 const ide = { capability: "code-server", key: "ide", label: "code-server IDE", url: "https://ide", password: true };
@@ -88,7 +100,7 @@ test("a web agent with the terminal capability keeps its main URL as the web UI"
       { url: "https://ui", opencodeTerminalUrl: "https://tty" },
     )), {
       terminal: { href: "https://tty", surface: "tty", auth: "password" },
-      webUi: { href: "https://ui", surface: "ui" },
+      webUi: { href: "https://ui", surface: "ui", auth: "password" },
       browser: { href: undefined, surface: "browser", auth: "password" },
     });
     assert.equal(surfaceUrls(instance({ agentType: "claude", capabilities: { terminal: {} } }, { url: "https://tty" })).terminal.href, "https://tty");

@@ -399,7 +399,10 @@ what happens when two agents want the same hostname.
 ### Passwords {#passwords}
 
 The server password protects opencode's web UI and its optional terminal;
-for terminal agents it protects their terminal. If you leave it
+for terminal agents it protects their terminal. An opencode web UI URL can
+instead use AgentHive sign-in, but scripts and `opencode attach` from outside
+the cluster need Password mode. If another URL still uses the server
+password, its copy button remains available. If you leave the password
 blank, AgentHive generates one. Browser and code-server have their own
 passwords. These passwords are separate from your
 [credentials](../use/credentials.md), and can be changed after creation.
@@ -411,8 +414,9 @@ put a real authenticating proxy in front of anything on a public URL. See
 [External URLs](../use/external-urls.md#sign-in-to-an-external-url) and the
 [security model](../concepts/security-model.md).
 
-Terminal and Browser URLs can instead use **AgentHive sign-in**. A user needs
-an AgentHive session and access to the agent. Scripts must use Password mode.
+Terminal, Browser and opencode web UI URLs can instead use **AgentHive
+sign-in**. A user needs an AgentHive session and access to the agent. Scripts
+must use Password mode.
 The mode is stored with the URL, is carried by templates and backups, and is
 not changed by an unrelated edit.
 

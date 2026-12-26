@@ -27,6 +27,29 @@ func TestGetPasswordsReturnsOnlyPasswordsForExposedHosts(t *testing.T) {
 			wantServer: "server-secret",
 		},
 		{
+			name:       "opencode web UI and terminal both use Password",
+			spec:       StoredSpec{AgentType: AgentOpenCode, IngressHost: "ui.example.com", IngressAuth: "password", OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com"},
+			wantServer: "server-secret",
+		},
+		{
+			name:       "protected opencode web UI leaves password for terminal",
+			spec:       StoredSpec{AgentType: AgentOpenCode, IngressHost: "ui.example.com", IngressAuth: "agenthive", OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com"},
+			wantServer: "server-secret",
+		},
+		{
+			name: "protected opencode terminal leaves password for web UI",
+			spec: StoredSpec{AgentType: AgentOpenCode, IngressHost: "ui.example.com", IngressAuth: "password", OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com", Capabilities: map[string]json.RawMessage{
+				"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example.com","auth":"agenthive"}}`),
+			}},
+			wantServer: "server-secret",
+		},
+		{
+			name: "protected opencode web UI and terminal hide password",
+			spec: StoredSpec{AgentType: AgentOpenCode, IngressHost: "ui.example.com", IngressAuth: "agenthive", OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com", Capabilities: map[string]json.RawMessage{
+				"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example.com","auth":"agenthive"}}`),
+			}},
+		},
+		{
 			name:       "terminal host exposes server password",
 			spec:       StoredSpec{OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com"},
 			wantServer: "server-secret",

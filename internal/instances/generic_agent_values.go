@@ -96,6 +96,15 @@ func (p *Provisioner) agentDefinition(ctx context.Context, agentType AgentType) 
 	return nil, fmt.Errorf("no valid agent definition for type %q", agentType)
 }
 
+// AgentAdapter returns the validated adapter for an instance's current agent definition.
+func (p *Provisioner) AgentAdapter(ctx context.Context, agentType AgentType) (string, error) {
+	definition, err := p.agentDefinition(ctx, agentType)
+	if err != nil {
+		return "", err
+	}
+	return definition.Spec.Adapter, nil
+}
+
 func definitionTemplateContext(spec StoredSpec, s v1alpha1.AgentDefinitionSpec, llm map[string]interface{}) map[string]interface{} {
 	return map[string]interface{}{
 		"instance": map[string]interface{}{"id": spec.ID, "name": spec.Name, "mode": spec.Mode, "timezone": instanceTimezone},
