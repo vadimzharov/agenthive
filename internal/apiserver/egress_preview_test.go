@@ -309,3 +309,26 @@ func TestNetworkSettingsSaveReportsPresetFailurePerPart(t *testing.T) {
 		t.Fatalf("parts=%+v", result.Parts)
 	}
 }
+
+func TestInstanceAttachChangedUsesRequiredEffectiveSelection(t *testing.T) {
+	without := &instances.Instance{Spec: instances.StoredSpec{EgressPresets: []string{"selected"}}}
+	with := &instances.Instance{Spec: instances.StoredSpec{EgressPresets: []string{"selected", "explicit"}}}
+	cases := []struct {
+		name            string
+		agent           *instances.Instance
+		proposed, saved map[string]string
+		want            bool
+	}{
+		{"optional to required adds unselected", without, map[string]string{"optional": "required"}, map[string]string{"optional": "optional"}, true},
+		{"optional to required already explicit", with, map[string]string{"explicit": "required"}, map[string]string{"explicit": "optional"}, false},
+		{"required to optional removes unselected", without, map[string]string{"required": "optional"}, map[string]string{"required": "required"}, true},
+		{"unchanged", without, map[string]string{"selected": "optional"}, map[string]string{"selected": "optional"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := instanceAttachChanged(tc.agent, tc.proposed, tc.saved); got != tc.want {
+				t.Fatalf("changed=%v want %v", got, tc.want)
+			}
+		})
+	}
+}
