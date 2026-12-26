@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { DOCS } from "../../lib/docsLinks";
 import { Button } from "../ui/button";
@@ -10,8 +10,9 @@ import { eligibleHelperAgents, helperReasonSentence } from "./helperSettingsLogi
 export function HelperSettingsGroup() {
   const form = useSettingForm({ agentId: "", enabled: false, valid: true, reason: "" });
   const [allAgents, setAllAgents] = useState([]);
+  const savedAgentId = useRef("");
   useEffect(() => {
-    form.load(api.getHelperSettings());
+    form.load(api.getHelperSettings().then((settings) => { savedAgentId.current = settings.agentId || ""; return settings; }));
     api.listInstances().then((list) => setAllAgents(list || [])).catch(() => setAllAgents([]));
   }, []);
   const save = () => form.save((value) => api.setHelperSettings(value.agentId));
@@ -30,7 +31,7 @@ export function HelperSettingsGroup() {
           {form.value.agentId && <Button type="button" variant="secondary" onClick={() => form.update({ ...form.value, agentId: "" })}>Turn off</Button>}
         </div>
         <p className="text-xs text-muted-foreground">Choose a persistent Claude Code, Codex, opencode or pi agent with the AgentHive docs capability. It cannot have AgentHive access or a Kubernetes sandbox. Each question uses the agent’s own model and credential. Answer speed depends on that model and how busy it is.</p>
-        {form.value.agentId && !form.value.valid && <p role="alert" className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm"><strong>Can’t use {selectedName}:</strong> {helperReasonSentence(form.value.reason)}</p>}
+        {form.value.agentId && form.value.agentId === savedAgentId.current && !form.value.valid && <p role="alert" className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm"><strong>Can’t use {selectedName}:</strong> {helperReasonSentence(form.value.reason)}</p>}
         {form.error && <p role="alert" className="text-sm text-destructive">{form.error}</p>}
       </CardBody>
     </SettingCard>
