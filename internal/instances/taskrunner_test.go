@@ -1190,7 +1190,7 @@ func TestAutoContinueRunnerLoopGenerated(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"while [ \"$round\" -le \"$max_rounds\" ]", "round=1; max_rounds=3", "finish 0 handoff", "finish 0 max-rounds", "session_id=$(cat", "\"$session_id\"", "rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\""} {
+		for _, want := range []string{"while [ \"$round\" -le \"$max_rounds\" ]", "round=1; max_rounds=3", "finish 0 handoff", "finish 0 max-rounds", "finish 0 no-changes", "task_fingerprint()", "timeout 30s sh -c", ":(exclude).agenthive/**", "case \"$file\" in .agenthive|.agenthive/*)", "session_id=$(cat", "\"$session_id\"", "rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\""} {
 			if !strings.Contains(script, want) {
 				t.Errorf("%s auto-continue runner missing %q", agent, want)
 			}

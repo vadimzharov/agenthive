@@ -445,16 +445,32 @@ func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskR
 	}
 	b.WriteString("round=1; max_rounds=" + strconv.Itoa(req.AutoContinue.MaxRounds) + "\nAGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/instructions\")\nexport AGENTHIVE_INSTRUCTIONS\n")
 	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125 failed; fi\n")
+	b.WriteString(taskAutoContinueFingerprintScript)
 	if spec.Task.Session.Generate == "uuid" && req.sessionID != "" {
 		b.WriteString("printf '%s\\n' " + shellQuote(req.sessionID) + " > \"$TASK_DIR/session.id\"\n")
 	}
-	b.WriteString("while [ \"$round\" -le \"$max_rounds\" ]; do\n  rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\"\n  if [ \"$round\" -gt 1 ]; then printf '%s\\n' \"--- round $round of $max_rounds ---\" >> \"$TASK_DIR/out.log\"; session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session;\n")
+	b.WriteString("no_changes=0\nwhile [ \"$round\" -le \"$max_rounds\" ]; do\n  before=$(task_fingerprint 2>/dev/null); before_ok=$?\n  rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\"\n  if [ \"$round\" -gt 1 ]; then printf '%s\\n' \"--- round $round of $max_rounds ---\" >> \"$TASK_DIR/out.log\"; session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session;\n")
 	writeAutoTaskRound(&b, spec, resume, req.TimeoutSeconds)
 	b.WriteString("  else\n")
 	writeAutoTaskRound(&b, spec, first, req.TimeoutSeconds)
-	b.WriteString("  fi\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  round=$((round + 1))\ndone\n")
+	b.WriteString("  fi\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  after=$(task_fingerprint 2>/dev/null); after_ok=$?\n  if [ \"$before_ok\" -eq 0 ] && [ \"$after_ok\" -eq 0 ] && [ \"$before\" = \"$after\" ]; then no_changes=$((no_changes + 1)); else no_changes=0; fi\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  [ \"$no_changes\" -lt 3 ] || finish 0 no-changes\n  session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session\n  round=$((round + 1))\ndone\n")
 	return b.String(), nil
 }
+
+const taskAutoContinueFingerprintScript = `task_fingerprint() {
+  timeout 30s sh -c '
+    cd "$1" || exit 2
+    command -v git >/dev/null 2>&1 || exit 2
+    git rev-parse HEAD || exit 2
+    git diff --binary HEAD -- . ":(exclude).agenthive/**" | cksum || exit 2
+    git ls-files --others --exclude-standard | while IFS= read -r file; do
+      case "$file" in .agenthive|.agenthive/*) continue;; esac
+      printf "%s " "$file"
+      cksum < "$file" || exit 2
+    done
+  ' task-fingerprint "$WORKDIR"
+}
+`
 
 func writeAutoTaskRound(b *strings.Builder, spec *v1alpha1.AgentDefinitionSpec, cli []string, timeoutSeconds int) {
 	command := taskCommandShell(cli)
