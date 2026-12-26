@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "../ui/select";
 import { ConfirmDialog } from "../ui/confirm-dialog";
+import { AskHelperControl } from "../helper/AskHelperControl.jsx";
 import {
   summarizeEgressRules,
   summarizeHosts,
@@ -25,7 +26,7 @@ function getSpec(preset) { return preset?.spec || preset || {}; }
 function getName(preset) { return preset?.metadata?.name || preset?.name || ""; }
 function getStatus(preset) { return preset?.preset?.status || preset?.status || preset?.preset || preset || {}; }
 
-export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }) {
+export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, ciliumAvailable }) {
   const source = getSpec(preset);
   const initialName = getName(preset);
   const [name, setName] = useState(initialName);
@@ -129,11 +130,14 @@ export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }
   return (
     <div className="space-y-5">
       <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground"><button className="hover:underline" onClick={onCancel}>Network</button> › <button className="hover:underline" onClick={onCancel}>Egress presets</button> › {displayName || name || "New preset"}</nav>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
         <Button variant="ghost" size="sm" onClick={onCancel}>
           <ArrowLeft className="h-4 w-4" /> Presets
         </Button>
         <div><h2 className="text-lg font-semibold">{initialName ? displayName || initialName : "New egress preset"}</h2>{initialName && <p className="text-xs text-muted-foreground"><code>{initialName}</code>{preset?.usedBy?.length != null ? ` · used by ${preset.usedBy.length} agents` : ""}</p>}</div>
+        </div>
+        <AskHelperControl isAdmin onCreateHelper={onCreateHelper} placeID="network/preset-editor" conversationKey={`preset-${initialName || "new"}`} values={{ presetName: name || "New preset", attachMode: attach, rules: rulesText, hostnames: hostsText, message: error || serverError }} />
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
@@ -177,7 +181,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }
             <div className="rounded-lg border border-border p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><label className="text-sm font-medium">Rules</label><p className="text-xs text-muted-foreground">Standard Kubernetes NetworkPolicy, any network plugin</p></div>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
                 {Object.entries(ruleExamples()).map(([label, example]) => (
                   <Button
                     key={label}

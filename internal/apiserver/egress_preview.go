@@ -119,8 +119,30 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 	changed := make([]egressPreviewAgent, 0)
 	warnings := make([]map[string]any, 0)
 	for _, i := range list {
-		if current.Mode != req.Mode || current.AgentEgress != req.AgentEgress || !reflect.DeepEqual(current.IngressFrom, *req.IngressFrom) || instanceAttachChanged(i, req.Attach, currentPresetAttach) {
+		attachChanged, attachErr := instanceAttachChanged(r.Context(), s.provisioner, i, req.Attach, currentPresetAttach)
+		if attachErr != nil {
+			writeError(w, 500, attachErr)
+			return
+		}
+		if current.Mode != req.Mode || current.AgentEgress != req.AgentEgress || !reflect.DeepEqual(current.IngressFrom, *req.IngressFrom) || attachChanged {
 			changed = append(changed, previewAgent(i))
+		}
+		specForPreview := i.Spec
+		if req.AgentEgress == "restricted" && current.AgentEgress != "restricted" && len(specForPreview.EgressPresets) == 0 {
+			for name, attach := range presetAttach {
+				if attach == "default" {
+					specForPreview.EgressPresets = append(specForPreview.EgressPresets, name)
+				}
+			}
+		}
+		effective, effectiveErr := s.provisioner.EffectiveEgressPresetsWithAttach(r.Context(), specForPreview, presetAttach)
+		if effectiveErr != nil {
+			writeError(w, 500, effectiveErr)
+			return
+		}
+		allowedNames := make([]string, 0, len(effective))
+		for _, preset := range effective {
+			allowedNames = append(allowedNames, preset.Name)
 		}
 		urls := []string{i.Spec.RepoURL}
 		for _, repo := range i.Spec.Repos {
@@ -144,25 +166,9 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 			}
 			host := u.Hostname()
 			ip, e := netip.ParseAddr(host)
-			allowedNames := append([]string{}, i.EffectiveEgressPresets...)
-			if req.AgentEgress == "restricted" {
-				for name, attach := range presetAttach {
-					if attach == "required" || attach == "default" {
-						allowedNames = append(allowedNames, name)
-					}
-				}
-			}
 			if e == nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) && !presetAllowsIP(ip, allowedNames, presetRules) {
 				warnings = append(warnings, map[string]any{"agent": previewAgent(i), "reason": "repository or LLM endpoint resolves to a private address not allowed by the effective egress presets"})
 				break
-			}
-		}
-		allowedNames := append([]string{}, i.EffectiveEgressPresets...)
-		if req.AgentEgress == "restricted" {
-			for name, attach := range presetAttach {
-				if attach == "required" || attach == "default" {
-					allowedNames = append(allowedNames, name)
-				}
 			}
 		}
 		npmIP := netip.MustParseAddr("1.1.1.1")
@@ -275,26 +281,44 @@ func (s *Server) handlePreviewEgressPreset(w http.ResponseWriter, r *http.Reques
 		writeError(w, 503, fmt.Errorf("egress preset storage is unavailable"))
 		return
 	}
+	setting, ciliumAvailable, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
 	var old v1alpha1.EgressPreset
 	oldExists := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: s.definitionNS, Name: name}, &old) == nil
+	if _, attachOnly := raw["attach"]; attachOnly && len(raw) == 1 && oldExists {
+		attach := proposed.Spec.Attach
+		proposed.Spec = *old.Spec.DeepCopy()
+		proposed.Spec.Attach = attach
+	}
 	list, err := s.provisioner.List(r.Context())
 	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
 	affected := make([]map[string]any, 0)
-	setting, _, _ := s.provisioner.NetworkPolicySettings(r.Context())
 	for _, i := range list {
-		selected := containsString(i.Spec.EgressPresets, name)
-		oldApplies := selected || (oldExists && (old.Spec.Attach == "required" || (setting.AgentEgress == "restricted" && old.Spec.Attach == "default")))
-		newApplies := selected || proposed.Spec.Attach == "required" || (setting.AgentEgress == "restricted" && proposed.Spec.Attach == "default")
-		added, removed := []string{}, []string{}
-		policyName := "egress-allow-preset-" + name
-		if newApplies && !oldApplies {
-			added = append(added, policyName)
+		before, after := []string{}, []string{}
+		if setting.AgentEgress == "restricted" {
+			if oldExists && instances.EgressPresetApplies(old, i.Spec.EgressPresets) {
+				before = presetPolicyNames(name, old.Spec, ciliumAvailable)
+			}
+			if instances.EgressPresetApplies(proposed, i.Spec.EgressPresets) {
+				after = presetPolicyNames(name, proposed.Spec, ciliumAvailable)
+			}
 		}
-		if oldApplies && !newApplies {
-			removed = append(removed, policyName)
+		added, removed := []string{}, []string{}
+		for _, policy := range after {
+			if !containsString(before, policy) {
+				added = append(added, policy)
+			}
+		}
+		for _, policy := range before {
+			if !containsString(after, policy) {
+				removed = append(removed, policy)
+			}
 		}
 		if len(added)+len(removed) > 0 {
 			affected = append(affected, map[string]any{"agent": previewAgent(i), "policiesAdded": added, "policiesRemoved": removed})
@@ -306,6 +330,15 @@ func (s *Server) handlePreviewEgressPreset(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, 200, map[string]any{"affectedAgents": affected, "warnings": warnings})
+}
+
+// presetPolicyNames lists the shared NetworkPolicy names for one preset.
+func presetPolicyNames(name string, spec v1alpha1.EgressPresetSpec, cilium bool) []string {
+	names := []string{egresspolicy.PresetPolicyName(name)}
+	if cilium && len(spec.Hosts) > 0 {
+		names = append(names, egresspolicy.PresetCiliumPolicyName(name))
+	}
+	return names
 }
 
 func marshalPreviewBody(v any) []byte { b, _ := json.Marshal(v); return b }
@@ -331,30 +364,10 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(inst.Spec.Capabilities["agenthive-access"], &access)
 	_ = json.Unmarshal(inst.Spec.Capabilities["buildkit"], &build)
-	selected := map[string]bool{}
-	for _, n := range inst.Spec.EgressPresets {
-		selected[n] = true
-	}
-	effective := make([]map[string]string, 0)
-	if s.definitionClient != nil {
-		var all v1alpha1.EgressPresetList
-		if err := s.definitionClient.List(r.Context(), &all, client.InNamespace(s.definitionNS)); err != nil {
-			writeError(w, 500, err)
-			return
-		}
-		for _, p := range all.Items {
-			source := ""
-			if p.Spec.Attach == "required" {
-				source = "required"
-			} else if selected[p.Name] {
-				source = "chosen"
-			} else if setting.AgentEgress == "restricted" && p.Spec.Attach == "default" {
-				source = "default"
-			}
-			if source != "" {
-				effective = append(effective, map[string]string{"name": p.Name, "displayName": p.Spec.DisplayName, "source": source})
-			}
-		}
+	effective, err := s.provisioner.EffectiveEgressPresets(r.Context(), inst.Spec)
+	if err != nil {
+		writeError(w, 500, err)
+		return
 	}
 	requirements, err := s.provisioner.EgressRequirements(r.Context(), spec.ID)
 	if err != nil {
@@ -539,24 +552,27 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets})
 }
 
-func instanceAttachChanged(agent *instances.Instance, proposed, saved map[string]string) bool {
-	explicit := map[string]bool{}
-	if agent != nil {
-		for _, name := range agent.Spec.EgressPresets {
-			explicit[name] = true
+func instanceAttachChanged(ctx context.Context, provisioner *instances.Provisioner, agent *instances.Instance, proposed, saved map[string]string) (bool, error) {
+	if agent == nil {
+		return false, nil
+	}
+	before, err := provisioner.EffectiveEgressPresetsWithAttach(ctx, agent.Spec, saved)
+	if err != nil {
+		return false, err
+	}
+	after, err := provisioner.EffectiveEgressPresetsWithAttach(ctx, agent.Spec, proposed)
+	if err != nil {
+		return false, err
+	}
+	if len(before) != len(after) {
+		return true, nil
+	}
+	for i := range before {
+		if before[i].Name != after[i].Name {
+			return true, nil
 		}
 	}
-	for name, mode := range proposed {
-		if saved[name] == mode {
-			continue
-		}
-		wasSelected := explicit[name] || saved[name] == "required"
-		willBeSelected := explicit[name] || mode == "required"
-		if wasSelected != willBeSelected {
-			return true
-		}
-	}
-	return false
+	return false, nil
 }
 
 func presetListFromMaps(rules map[string][]networkingv1.NetworkPolicyEgressRule, hosts map[string][]v1alpha1.EgressPresetHost, attach map[string]string) v1alpha1.EgressPresetList {
@@ -574,8 +590,14 @@ func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, podCIDRs 
 	if egress == "restricted" {
 		selected := map[string][]networkingv1.NetworkPolicyEgressRule{}
 		hosts := map[string][]v1alpha1.EgressPresetHost{}
+		selectedForNewAgent := []string{}
 		for _, preset := range presets.Items {
-			if preset.Spec.Attach == "required" || preset.Spec.Attach == "default" {
+			if preset.Spec.Attach == "default" {
+				selectedForNewAgent = append(selectedForNewAgent, preset.Name)
+			}
+		}
+		for _, preset := range presets.Items {
+			if instances.EgressPresetApplies(preset, selectedForNewAgent) {
 				selected[preset.Name] = preset.Spec.Egress
 				if cilium {
 					hosts[preset.Name] = preset.Spec.Hosts
@@ -597,8 +619,10 @@ func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, podCIDRs 
 				}
 				withPreset := map[string][]networkingv1.NetworkPolicyEgressRule{}
 				withHosts := map[string][]v1alpha1.EgressPresetHost{}
+				selectedForCandidate := append([]string(nil), selectedForNewAgent...)
+				selectedForCandidate = append(selectedForCandidate, preset.Name)
 				for _, candidate := range presets.Items {
-					if candidate.Spec.Attach == "required" || candidate.Spec.Attach == "default" || candidate.Name == preset.Name {
+					if instances.EgressPresetApplies(candidate, selectedForCandidate) {
 						withPreset[candidate.Name] = candidate.Spec.Egress
 						if cilium {
 							withHosts[candidate.Name] = candidate.Spec.Hosts

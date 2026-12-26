@@ -25,6 +25,17 @@ const (
 	KubeAPIServerLabel = "agenthive.io/egress-kube-apiserver"
 )
 
+// PresetPolicyName returns the NetworkPolicy name for an egress preset.
+func PresetPolicyName(preset string) string {
+	return "allow-egress-preset-" + preset
+}
+
+// PresetCiliumPolicyName returns the CiliumNetworkPolicy name for an egress
+// preset's host rules.
+func PresetCiliumPolicyName(preset string) string {
+	return "allow-egress-preset-" + preset + "-hosts"
+}
+
 // Input contains the resolved, effective policy requirements for one agent.
 type Input struct {
 	Namespace            string
@@ -176,7 +187,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 	}
 	sort.Strings(keys)
 	for _, name := range keys {
-		policies = append(policies, policy(in.Namespace, "allow-egress-preset-"+name, in.Presets[name], map[string]string{PresetLabel: name}))
+		policies = append(policies, policy(in.Namespace, PresetPolicyName(name), in.Presets[name], map[string]string{PresetLabel: name}))
 		if in.Cilium && len(in.PresetHosts[name]) > 0 {
 			ciliumPolicies = append(ciliumPolicies, hostPolicies(in.Namespace, name, in.PresetHosts[name])...)
 		}
@@ -210,7 +221,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 		}
 		sort.Strings(buildPresetNames)
 		for _, name := range buildPresetNames {
-			policies = append(policies, policy(in.BuildNamespace, "allow-egress-preset-"+name, in.BuildPresets[name], map[string]string{PresetLabel: name}))
+			policies = append(policies, policy(in.BuildNamespace, PresetPolicyName(name), in.BuildPresets[name], map[string]string{PresetLabel: name}))
 			if in.Cilium && len(in.BuildPresetHosts[name]) > 0 {
 				ciliumPolicies = append(ciliumPolicies, hostPolicies(in.BuildNamespace, name, in.BuildPresetHosts[name])...)
 			}
@@ -224,7 +235,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 			policies = append(policies, policy(in.SandboxNamespace, "allow-egress-base", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: in.DNSNamespaceSelector, PodSelector: in.DNSPodSelector}}, Ports: []networkingv1.NetworkPolicyPort{port(corev1.ProtocolUDP, 53), port(corev1.ProtocolTCP, 53)}}}, nil))
 		}
 		for _, name := range keys {
-			policies = append(policies, policy(in.SandboxNamespace, "allow-egress-preset-"+name, in.Presets[name], map[string]string{PresetLabel: name}))
+			policies = append(policies, policy(in.SandboxNamespace, PresetPolicyName(name), in.Presets[name], map[string]string{PresetLabel: name}))
 			if in.Cilium && len(in.PresetHosts[name]) > 0 {
 				ciliumPolicies = append(ciliumPolicies, hostPolicies(in.SandboxNamespace, name, in.PresetHosts[name])...)
 			}
@@ -273,7 +284,7 @@ func hostPolicies(namespace, preset string, groups []v1alpha1.EgressPresetHost) 
 		}
 		egress = append(egress, entry)
 	}
-	result = append(result, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy", "metadata": map[string]any{"name": "allow-egress-preset-" + preset + "-hosts", "namespace": namespace, "labels": map[string]any{ManagedLabel: ManagedValue, "app.kubernetes.io/managed-by": "agenthive", PresetLabel: preset}}, "spec": map[string]any{"endpointSelector": map[string]any{}, "egress": egress}}})
+	result = append(result, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy", "metadata": map[string]any{"name": PresetCiliumPolicyName(preset), "namespace": namespace, "labels": map[string]any{ManagedLabel: ManagedValue, "app.kubernetes.io/managed-by": "agenthive", PresetLabel: preset}}, "spec": map[string]any{"endpointSelector": map[string]any{}, "egress": egress}}})
 	return result
 }
 

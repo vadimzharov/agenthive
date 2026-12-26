@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/netdiagram"
@@ -61,7 +62,7 @@ func TestGetAgentEgressSettingsUserReadableAndUnauthenticatedDenied(t *testing.T
 	}
 }
 
-func TestEgressPresetPreviewAcceptsAttachOnlyAndNewPreset(t *testing.T) {
+func TestEgressPresetPreviewUsesSharedPolicyNames(t *testing.T) {
 	ts := newCatalogTestServer(t)
 	if err := ts.agentSettings.SetNetworkPolicySetting(context.Background(), instances.NetworkPolicySetting{Mode: "open", AgentEgress: "restricted", IngressFrom: []instances.NetworkPolicyPeer{}}); err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func TestEgressPresetPreviewAcceptsAttachOnlyAndNewPreset(t *testing.T) {
 	if err := ts.store.Reserve(context.Background(), spec, "request"); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/egress-presets/future/preview", strings.NewReader(`{"attach":"default"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/egress-presets/future/preview", strings.NewReader(`{"attach":"required"}`))
 	req.SetPathValue("name", "future")
 	rec := httptest.NewRecorder()
 	ts.handlePreviewEgressPreset(rec, req)
@@ -93,7 +94,7 @@ func TestEgressPresetPreviewAcceptsAttachOnlyAndNewPreset(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Affected) != 1 || got.Affected[0].Agent.ID != spec.ID || len(got.Affected[0].Added) != 1 {
+	if len(got.Affected) != 1 || got.Affected[0].Agent.ID != spec.ID || len(got.Affected[0].Added) != 1 || got.Affected[0].Added[0] != egresspolicy.PresetPolicyName("future") {
 		t.Fatalf("preview=%+v", got)
 	}
 }
@@ -313,6 +314,19 @@ func TestNetworkSettingsSaveReportsPresetFailurePerPart(t *testing.T) {
 }
 
 func TestInstanceAttachChangedUsesRequiredEffectiveSelection(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	definitions := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "optional"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}},
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "explicit"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}},
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "required"}, Spec: v1alpha1.EgressPresetSpec{Attach: "required"}},
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "selected"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}},
+	).Build()
+	ts.SetDefinitionClient(definitions)
+	ts.provisioner.SetDefinitionClient(definitions, ts.definitionNS)
 	without := &instances.Instance{Spec: instances.StoredSpec{EgressPresets: []string{"selected"}}}
 	with := &instances.Instance{Spec: instances.StoredSpec{EgressPresets: []string{"selected", "explicit"}}}
 	cases := []struct {
@@ -328,7 +342,11 @@ func TestInstanceAttachChangedUsesRequiredEffectiveSelection(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := instanceAttachChanged(tc.agent, tc.proposed, tc.saved); got != tc.want {
+			got, err := instanceAttachChanged(context.Background(), ts.provisioner, tc.agent, tc.proposed, tc.saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
 				t.Fatalf("changed=%v want %v", got, tc.want)
 			}
 		})

@@ -317,6 +317,66 @@ func (p *Provisioner) effectiveEgressPresetNames(ctx context.Context, spec Store
 	return out
 }
 
+// EgressPresetSource describes an effective preset and why it applies.
+type EgressPresetSource struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+	Source      string `json:"source"`
+}
+
+func selectedEgressPresets(names []string) map[string]bool {
+	selected := make(map[string]bool, len(names))
+	for _, name := range names {
+		selected[name] = true
+	}
+	return selected
+}
+
+func egressPresetApplies(preset v1alpha1.EgressPreset, selected map[string]bool) bool {
+	return preset.Spec.Attach == "required" || selected[preset.Name]
+}
+
+// EgressPresetApplies reports whether a preset is included for the selected
+// agent preset names using the policy builder's effective selection rule.
+func EgressPresetApplies(preset v1alpha1.EgressPreset, selectedNames []string) bool {
+	return egressPresetApplies(preset, selectedEgressPresets(selectedNames))
+}
+
+// EffectiveEgressPresets reports presets selected by the same rule used to
+// build agent policies, including the source of each selection.
+func (p *Provisioner) EffectiveEgressPresets(ctx context.Context, spec StoredSpec) ([]EgressPresetSource, error) {
+	return p.EffectiveEgressPresetsWithAttach(ctx, spec, nil)
+}
+
+// EffectiveEgressPresetsWithAttach previews effective presets with proposed
+// Attach modes, using the same selection rule as policy generation.
+func (p *Provisioner) EffectiveEgressPresetsWithAttach(ctx context.Context, spec StoredSpec, overrides map[string]string) ([]EgressPresetSource, error) {
+	out := []EgressPresetSource{}
+	if p.definitionClient == nil {
+		return out, nil
+	}
+	var list v1alpha1.EgressPresetList
+	if err := p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)); err != nil {
+		return nil, err
+	}
+	selected := selectedEgressPresets(spec.EgressPresets)
+	for _, preset := range list.Items {
+		if attach, ok := overrides[preset.Name]; ok {
+			preset.Spec.Attach = attach
+		}
+		if !egressPresetApplies(preset, selected) {
+			continue
+		}
+		source := "chosen"
+		if preset.Spec.Attach == "required" || preset.Spec.Attach == "default" {
+			source = preset.Spec.Attach
+		}
+		out = append(out, EgressPresetSource{Name: preset.Name, DisplayName: preset.Spec.DisplayName, Source: source})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
 func buildkitClientEgressRequirement(namespace string) egressrequirements.Requirement {
 	return egressrequirements.Requirement{
 		Capability: "buildkit",
@@ -587,7 +647,7 @@ func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredS
 			return nil, nil, err
 		}
 		for _, item := range all.Items {
-			if item.Spec.Attach == "required" || selected[item.Name] {
+			if egressPresetApplies(item, selected) {
 				presetRules[item.Name] = item.Spec.Egress
 				if p.ciliumCRDExists.Load() {
 					presetHosts[item.Name] = item.Spec.Hosts

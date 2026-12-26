@@ -12,6 +12,8 @@ import { ExtensionSurfacePage } from "./ExtensionSurfacePage";
 import { TaskOutputPage } from "./TaskOutputPage";
 import { WorkspacePage } from "./WorkspacePage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
+import { hintFor } from "./statusErrors.js";
+import { failedAgentHelperValues, failedAgentLogTails } from "../lib/helper/agentFailure.js";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { UpdateBadge, SkillsOutdatedBadge } from "./InstanceTable";
@@ -41,6 +43,7 @@ import { MetricsTab } from "./metrics/MetricsTab";
 import { AgentNetworkTab } from "./agent/AgentNetworkTab";
 import { ChildrenBadge, Tip, WarningBadge } from "./agent/HeaderBadges.jsx";
 import { InstanceMenu } from "./InstanceMenu.jsx";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
@@ -51,8 +54,9 @@ import { focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, F
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, onNavigate, instances = [] }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, onNavigate, onCreateHelper, instances = [] }) {
   const [outputControls, setOutputControls] = useState(null);
+  const [helperLogLines, setHelperLogLines] = useState("");
   const [focusPreference, setFocusPreference] = useState(readFocusMode);
   const [focusPillFaded, setFocusPillFaded] = useState(false);
   const [focusPointerNear, setFocusPointerNear] = useState(false);
@@ -485,6 +489,16 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
           <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null} showBackupProgress={backingUp}>
+            {instance.phase === "Failed" && <div className="mb-3 flex justify-end"><AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="agent/failed" conversationKey={`failed-${instance.spec.id}`} values={failedAgentHelperValues(instance, stepSummary(instance), hintFor(instance.message || ""), helperLogLines)} onOptionalToggle={async (key, enabled) => {
+              if (key !== "logs") return;
+              if (!enabled) { setHelperLogLines(""); return; }
+              try {
+                const details = await api.getInstanceDetails(instance.spec.id);
+                const lines = failedAgentLogTails(details);
+                if (!lines) throw Object.assign(new Error("no log lines"), { userMessage: "This agent has no log lines yet." });
+                setHelperLogLines(lines);
+              } catch (error) { setHelperLogLines(""); throw error; }
+            }} /></div>}
             {(instance.spec.namespace || instance.spec.tags?.length > 0) && <div className="space-y-2 text-xs text-muted-foreground">
               {instance.spec.namespace && <p className="break-all">Kubernetes namespace: <span className="font-mono">{instance.spec.namespace}</span></p>}
               {instance.spec.tags?.length > 0 && <div className="flex flex-wrap items-center gap-2"><span>Tags</span><TagChips instance={instance} onTagClick={onTagClick} /></div>}
