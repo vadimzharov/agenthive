@@ -11674,6 +11674,11 @@ components:
           maxLength: 256
           description: Built-in `/docs/` page path with an optional anchor.
           example: /docs/use/agent-page/#status
+        capabilityDocs:
+          type: string
+          maxLength: 256
+          description: Optional built-in capability documentation page; accepted only for a page included in this installation's built-in docs.
+          example: /docs/use/capabilities/browser/
         fields:
           type: array
           maxItems: 16

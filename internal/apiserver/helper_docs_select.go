@@ -15,9 +15,13 @@ type helperMarkdownSection struct {
 var helperMarkdownHeading = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*#*\s*$`)
 
 func selectHelperMarkdown(markdown, anchor, pagePath string, hints []string) string {
+	return selectHelperMarkdownLimit(markdown, anchor, pagePath, maxHelperDocsCharacters, hints)
+}
+
+func selectHelperMarkdownLimit(markdown, anchor, pagePath string, limit int, hints []string) string {
 	sections := splitHelperMarkdownSections(markdown)
 	if len(sections) == 0 {
-		return truncateHelperRunes(markdown, maxHelperDocsCharacters)
+		return truncateHelperRunes(markdown, limit)
 	}
 	selected := make([]bool, len(sections))
 	if anchor != "" {
@@ -47,7 +51,7 @@ func selectHelperMarkdown(markdown, anchor, pagePath string, hints []string) str
 			continue
 		}
 		text := strings.TrimSpace(section.text)
-		remaining := maxHelperDocsCharacters - len([]rune(out.String()))
+		remaining := limit - len([]rune(out.String()))
 		if remaining <= 0 {
 			omitted = append(omitted, section.heading)
 			continue
@@ -66,7 +70,7 @@ func selectHelperMarkdown(markdown, anchor, pagePath string, hints []string) str
 	if len(omitted) > 0 {
 		notice := truncateHelperRunes("[Documentation omitted: headings "+strings.Join(omitted, ", ")+" from "+pagePath+"]", 500)
 		current := out.String()
-		budget := maxHelperDocsCharacters - len([]rune(notice)) - 2
+		budget := limit - len([]rune(notice)) - 2
 		current = truncateHelperRunes(current, budget)
 		return current + "\n\n" + notice
 	}

@@ -78,12 +78,13 @@ export function helperReducer(state, event) {
   }
 }
 
-export function helperQuestionPayload(placeID, place, question, fields, continueID = "") {
+export function helperQuestionPayload(placeID, place, question, fields, continueID = "", capabilityDocs = "") {
   return {
     place: placeID,
     docsPage: place.docsPage,
     fields: fields.filter(({ value }) => value).map(({ label, value }) => ({ label, value })),
     question,
+    ...(capabilityDocs ? { capabilityDocs } : {}),
     ...(continueID ? { continue: continueID } : {}),
   };
 }

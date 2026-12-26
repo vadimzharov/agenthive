@@ -67,7 +67,7 @@ func TestParseHelperDocsReference(t *testing.T) {
 }
 
 func TestValidateHelperQuestionRequestLimitsAndSensitiveFields(t *testing.T) {
-	base := helperQuestionRequest{Place: "images", DocsPage: "/docs/use/agents/", Question: "How?"}
+	base := helperQuestionRequest{Place: "images", DocsPage: "/docs/use/agents/", Question: "How?", CapabilityDocs: "/docs/use/capabilities/browser/"}
 	if err := validateHelperQuestionRequest(base); err != nil {
 		t.Fatalf("valid request: %v", err)
 	}
@@ -78,6 +78,7 @@ func TestValidateHelperQuestionRequestLimitsAndSensitiveFields(t *testing.T) {
 			r.Fields = []helperContextField{{Label: "API key", Value: "not forwarded"}}
 		},
 		func(r *helperQuestionRequest) { r.DocsPage = "/docs/../../private/" },
+		func(r *helperQuestionRequest) { r.CapabilityDocs = "/docs/../../private/" },
 	} {
 		request := base
 		update(&request)

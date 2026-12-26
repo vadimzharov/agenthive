@@ -14,6 +14,10 @@ import (
 )
 
 func (s *Server) helperDocsPage(reference string, hints ...string) (string, []helperDocPage, error) {
+	return s.helperDocsPageLimit(reference, maxHelperDocsCharacters, hints...)
+}
+
+func (s *Server) helperDocsPageLimit(reference string, limit int, hints ...string) (string, []helperDocPage, error) {
 	pagePath, anchor, ok := parseHelperDocsReference(reference)
 	if !ok {
 		return "", nil, fmt.Errorf("docs page must be a built-in /docs/ page with an optional anchor")
@@ -32,7 +36,7 @@ func (s *Server) helperDocsPage(reference string, hints ...string) (string, []he
 		data, readErr := io.ReadAll(io.LimitReader(markdown, 2<<20))
 		_ = markdown.Close()
 		if readErr == nil {
-			return selectHelperMarkdown(string(data), anchor, "/docs/"+markdownRel, hints), s.helperOtherDocs(), nil
+			return selectHelperMarkdownLimit(string(data), anchor, "/docs/"+markdownRel, limit, hints), s.helperOtherDocs(), nil
 		}
 	}
 	if rel == "" {

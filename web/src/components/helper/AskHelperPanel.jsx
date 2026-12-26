@@ -127,7 +127,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
     setLastQuestion(text);
     dispatch({ type: "asking", question: text });
     try {
-      const payload = helperQuestionPayload(placeID, place, text, context, continuation ? state.questionID : "");
+      const payload = helperQuestionPayload(placeID, place, text, context, continuation ? state.questionID : "", values?.capabilityDocs || "");
       const question = await api.askHelper(payload);
       dispatch({ type: "accepted", question });
       dispatch({ type: "draft", value: "" });

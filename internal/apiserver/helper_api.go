@@ -22,11 +22,12 @@ const helperQuestionTimeoutSeconds = 60
 const helperQuestionReservationTimeout = 30 * time.Second
 
 type helperQuestionRequest struct {
-	Place    string               `json:"place"`
-	DocsPage string               `json:"docsPage"`
-	Fields   []helperContextField `json:"fields,omitempty"`
-	Question string               `json:"question"`
-	Continue string               `json:"continue,omitempty"`
+	Place          string               `json:"place"`
+	DocsPage       string               `json:"docsPage"`
+	CapabilityDocs string               `json:"capabilityDocs,omitempty"`
+	Fields         []helperContextField `json:"fields,omitempty"`
+	Question       string               `json:"question"`
+	Continue       string               `json:"continue,omitempty"`
 }
 
 type helperQuestionResponse struct {
@@ -132,6 +133,11 @@ func validateHelperQuestionRequest(request helperQuestionRequest) error {
 	if _, _, ok := parseHelperDocsReference(request.DocsPage); !ok {
 		return fmt.Errorf("docsPage must be a built-in /docs/ page with an optional anchor")
 	}
+	if request.CapabilityDocs != "" {
+		if _, _, ok := parseHelperDocsReference(request.CapabilityDocs); !ok {
+			return fmt.Errorf("capabilityDocs must be a built-in /docs/ page with an optional anchor")
+		}
+	}
 	if len(request.Fields) > 16 {
 		return fmt.Errorf("at most 16 context fields are allowed")
 	}
@@ -180,7 +186,16 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 	for _, field := range request.Fields {
 		hints = append(hints, field.Label, field.Value)
 	}
-	docs, pages, err := s.helperDocsPage(request.DocsPage, hints...)
+	capabilityDocs := ""
+	var err error
+	if request.CapabilityDocs != "" {
+		capabilityDocs, _, err = s.helperDocsPageLimit(request.CapabilityDocs, maxHelperDocsCharacters*3/5, hints...)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_capability_docs", Error: "capability docs must be a built-in documentation page"})
+			return
+		}
+	}
+	docs, pages, err := s.helperDocsPageLimit(request.DocsPage, maxHelperDocsCharacters-len([]rune(capabilityDocs)), hints...)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_docs_page", Error: err.Error()})
 		return
@@ -243,6 +258,10 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if capabilityDocs != "" {
+		docs = capabilityDocs + "\n\n" + docs
+	}
+	docs = truncateHelperRunes(docs, maxHelperDocsCharacters)
 	prompt := buildHelperPrompt(helperPromptInput{Place: request.Place, Role: roleFromContext(r.Context()), Version: version.Version, DocsPage: request.DocsPage, Fields: request.Fields, DocsSection: docs, OtherPages: pages, Question: request.Question})
 	disabled := false
 	taskRequest := instances.TaskRequest{Instructions: prompt, TimeoutSeconds: helperQuestionTimeoutSeconds, Handoff: &instances.TaskHandoffRequest{Enabled: &disabled}, OpenCodeTitle: "AgentHive helper question"}

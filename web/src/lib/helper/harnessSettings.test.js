@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildHarnessHelperValues, helperFleetSettings } from "./harnessSettings.js";
+import { buildHelperPlaceValues } from "./context.js";
 
 test("helper fleet settings include only safe switch, choice and size types", () => {
   const schema = [
@@ -51,6 +52,12 @@ test("Harness helper values use summary when description is empty", () => {
   };
   const values = buildHarnessHelperValues(capability, null, "overview", 0);
   assert.equal(values.description, "A custom capability summary");
+});
+
+test("Harness helper values carry the catalog's capability docs path separately", () => {
+  const values = buildHarnessHelperValues({ id: "browser", docs: "/docs/use/capabilities/browser/" }, null, "fleet-settings", 0);
+  const safe = buildHelperPlaceValues("harness/capability", values);
+  assert.equal(safe.capabilityDocs, "/docs/use/capabilities/browser/");
 });
 
 test("Harness helper values omit description field when both description and summary are empty", () => {

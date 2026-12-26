@@ -65,6 +65,13 @@ test("recipe context omits Dockerfile on request and payload strips local clippi
   assert.deepEqual(helperQuestionPayload("images/recipe-editor", place, "help", [{ label: "Recipe name", value: "" }, { label: "Dockerfile", value: "FROM alpine" }]).fields, [{ label: "Dockerfile", value: "FROM alpine" }]);
 });
 
+test("capability documentation path is an optional helper request field", () => {
+  const place = HELPER_PLACES["harness/capability"];
+  const payload = helperQuestionPayload("harness/capability", place, "help", [], "", "/docs/use/capabilities/browser/");
+  assert.equal(payload.capabilityDocs, "/docs/use/capabilities/browser/");
+  assert.equal("capabilityDocs" in helperQuestionPayload("harness/capability", place, "help", []), false);
+});
+
 test("context truncation counts UTF-8 bytes and keeps directional ends", () => {
   const fields = helperPlaceContext("images/failed-build", { dockerfile: "😀".repeat(3000), error: "é".repeat(2000) });
   assert.ok(new TextEncoder().encode(fields[1].value).length <= 6000);
