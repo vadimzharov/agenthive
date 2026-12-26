@@ -131,3 +131,13 @@ test("new question is unavailable while a helper question is open", () => {
   for (const status of ["sending", "queued", "working", "cancelling"]) assert.equal(canStartNewHelperQuestion({ status, turns: [{ question: "Q1" }] }), false);
   assert.equal(canStartNewHelperQuestion({ status: "answered", turns: [{ question: "Q1" }] }), true);
 });
+
+test("available helper resumes saved conversation after stopped or unavailable state", () => {
+  const previous = { ...initialHelperState(), status: "answered", turns: [{ question: "Q1", answer: "A1", elapsedSeconds: 4 }] };
+  for (const code of ["helper_stopped", "helper_unavailable"]) {
+    const blocked = helperReducer(previous, { type: "error", error: { body: { code } } });
+    assert.equal(helperReducer(blocked, { type: "available" }).status, "answered");
+  }
+  const empty = helperReducer(helperReducer(initialHelperState(), { type: "error", error: { body: { code: "helper_stopped" } } }), { type: "available" });
+  assert.equal(empty.status, "nothingAsked");
+});

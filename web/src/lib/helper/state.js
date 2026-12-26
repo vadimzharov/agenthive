@@ -41,6 +41,7 @@ export function helperStateFromError(error, previous = initialHelperState()) {
     helper_stopped: "helperStopped", helper_unavailable: "helperUnavailable",
     conversation_too_old: "conversationTooOld", question_not_found: "conversationTooOld",
   }[code] || "failed";
+  if (status === "helperStopped" || status === "helperUnavailable") return { ...previous, status, resumeStatus: previous.status, error: code, sent: false };
   return { ...previous, status, error: code, sent: false };
 }
 
@@ -62,6 +63,12 @@ export function helperReducer(state, event) {
   }
   case "cancelled": return { ...state, status: "cancelled" };
   case "cancelling": return { ...state, status: "cancelling" };
+  case "available": {
+    if (!["helperStopped", "helperUnavailable"].includes(state.status)) return state;
+    const status = state.resumeStatus || (state.turns?.length ? (state.turns.at(-1)?.answer ? "answered" : "nothingAsked") : "nothingAsked");
+    const { resumeStatus, ...rest } = state;
+    return { ...rest, status, error: "" };
+  }
   case "new": return { ...initialHelperState(), draft: state.draft };
   case "close": return state;
   default: return state;

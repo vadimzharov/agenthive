@@ -57,7 +57,8 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   }, []);
   useEffect(() => {
     if (availability?.reason === "helper_stopped") dispatch({ type: "error", error: { body: { code: "helper_stopped" } } });
-  }, [availability?.reason]);
+    else if (availability?.available) dispatch({ type: "available" });
+  }, [availability?.available, availability?.reason]);
   useEffect(() => {
     try { sessionStorage.setItem(`agenthive.askHelper.${storageKey}`, JSON.stringify({ ...state, lastQuestion })); } catch { /* Storage can be disabled by the browser. */ }
   }, [storageKey, state, lastQuestion]);
