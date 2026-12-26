@@ -3215,6 +3215,30 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 }
 
 func (p *Provisioner) validateAgentHiveAccessSettings(ctx context.Context, capabilities map[string]json.RawMessage) error {
+	if raw, enabled := capabilities["code-server"]; enabled {
+		var settings map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			return fmt.Errorf("code-server settings: %w", err)
+		}
+		var ide struct {
+			Auth string `json:"auth"`
+		}
+		ideRaw, hasIDE := settings["ide"]
+		if hasIDE {
+			if err := json.Unmarshal(ideRaw, &ide); err != nil {
+				return fmt.Errorf("code-server.ide settings: %w", err)
+			}
+		}
+		if hasIDE && ide.Auth == "agenthive" {
+			fleet, err := p.agentSettings.GetExtensionFleetSettings(ctx, "code-server")
+			if err != nil {
+				return err
+			}
+			if !CodeServerImageSupportsSignIn(fleet["image"]) {
+				return errors.New("code-server AgentHive sign-in requires an agenthive-code-server image v0.1.3 or newer; choose Password or update the image")
+			}
+		}
+	}
 	raw, enabled := capabilities["agenthive-access"]
 	if !enabled {
 		return nil

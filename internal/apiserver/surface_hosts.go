@@ -152,6 +152,13 @@ func (s *Server) surfaceSignInSupported(ctx context.Context, part instances.Surf
 	}
 	for _, surface := range capability.Spec.Agent.Surfaces {
 		if surface.Key == part.Key && surface.SignIn != nil && surface.SignIn.Method == "basic" {
+			if part.Capability == "code-server" {
+				fleet, err := s.agentSettings.GetExtensionFleetSettings(ctx, "code-server")
+				if err != nil {
+					return false, err
+				}
+				return instances.CodeServerImageSupportsSignIn(fleet["image"]), nil
+			}
 			return true, nil
 		}
 	}

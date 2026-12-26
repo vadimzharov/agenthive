@@ -380,12 +380,20 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		rewriteSurfaceProxyRequest(pr, base, r.Host, authHeader, forwardCookies)
 	}}
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		if string(target.Part) == instances.SurfacePartName("code-server", "ide") && resp.Header.Get("X-AgentHive-Password-Check") != "1" {
+			return errCodeServerGateMissing
+		}
+		resp.Header.Del("X-AgentHive-Password-Check")
 		if strings.HasPrefix(string(target.Part), "surfaces:") && resp.StatusCode == http.StatusUnauthorized {
 			return errors.New("upstream rejected surface sign-in credentials")
 		}
 		return modifySurfaceProxyResponse(resp)
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, req *http.Request, err error) {
+		if errors.Is(err, errCodeServerGateMissing) {
+			http.Error(w, "This IDE image does not support AgentHive sign-in. Update the image or choose Password.", http.StatusBadGateway)
+			return
+		}
 		if !errors.Is(err, context.Canceled) {
 			capability := string(target.Part)
 			if strings.HasPrefix(capability, "surfaces:") {
@@ -408,6 +416,8 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		s.auditSurfaceEvent(r, target, id, "surface.connection.open", http.StatusSwitchingProtocols, "")
 	})
 }
+
+var errCodeServerGateMissing = errors.New("code-server password gate header is missing")
 
 func rewriteSurfaceProxyRequest(pr *httputil.ProxyRequest, base *url.URL, host, authHeader string, forwardCookies bool) {
 	pr.SetURL(base)
