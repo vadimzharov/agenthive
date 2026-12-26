@@ -1,10 +1,12 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Info, Lock } from "lucide-react";
+import { api } from "../../lib/api";
 import { Checkbox } from "../ui/checkbox";
 import { Pill } from "./DialogStepper";
 import { summarizeEgressRules } from "../network/egressRuleSummary";
 import { presetIsInvalid, presetCondition } from "../network/egressPresetHelpers";
 import { EgressPresetBadge } from "../network/EgressPresetBadge";
+import { NetworkDiagram } from "../network/diagram/NetworkDiagram.jsx";
 
 function presetAttachLabel(attach) {
   switch (attach) {
@@ -31,7 +33,26 @@ export function NetworkStep({
   hasAgenthiveAccess,
   isAdmin,
   capabilityNames,
+  instanceId,
 }) {
+  const [preview, setPreview] = useState(null);
+  const [previewError, setPreviewError] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewPart, setPreviewPart] = useState("agent");
+  useEffect(() => {
+    if (!instanceId) return undefined;
+    let active = true;
+    setPreviewLoading(true);
+    const timer = setTimeout(() => {
+      api.previewInstanceNetwork(instanceId, selected)
+        .then((result) => { if (active) { setPreview(result); setPreviewError(""); } })
+        .catch((error) => { if (active) setPreviewError(error.message); })
+        .finally(() => { if (active) setPreviewLoading(false); });
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [instanceId, selected]);
+  const previewParts = ["agent", ...(preview?.diagrams?.sandbox ? ["sandbox"] : []), ...(preview?.diagrams?.build ? ["build"] : [])];
+  const selectedPart = previewParts.includes(previewPart) ? previewPart : "agent";
   const hasPresets = presets.length > 0;
 
   // Separate presets by attach mode
@@ -102,6 +123,8 @@ export function NetworkStep({
 
   return (
     <div className="space-y-5">
+      {instanceId && preview?.diagrams?.agent && <NetworkDiagram diagram={preview.diagrams[selectedPart]} part={selectedPart} parts={previewParts} onPartChange={setPreviewPart} status="Preview, not saved" loading={previewLoading} error={previewError} />}
+      {instanceId && !preview?.diagrams?.agent && previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
       {/* Egress presets section */}
       <div>
         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">

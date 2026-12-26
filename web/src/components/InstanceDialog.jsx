@@ -2225,6 +2225,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     isAdmin={isAdmin}
                     ownersMayChangeBuildEgress={buildkitFleetSettings?.values?.ownersMayChangeBuildEgress === true}
                     capabilityNames={Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id)}
+                    instanceId={instance?.spec?.id}
                   />
                   </>
                 )}

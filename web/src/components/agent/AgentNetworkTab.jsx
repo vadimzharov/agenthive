@@ -304,7 +304,6 @@ export function AgentNetworkTab({ instance, onEdit }) {
   const currentPart = availableParts.includes(part) ? part : "agent";
   return <div className="space-y-4">
     <NetworkDiagram diagram={diagrams[currentPart]} part={currentPart} parts={availableParts} onPartChange={setPart}
-      title={currentPart === "agent" ? undefined : `This ${currentPart} follows its own network policies.`}
       status={network.mode === "open" ? "Rules applied" : "Rules applied"} />
     {onEdit && <div className="flex justify-end"><button type="button" onClick={onEdit} className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted">Edit presets</button></div>}
     {network.mode === "restricted" && <details className="rounded-lg border border-border bg-card"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Show rules</summary><div className="border-t border-border p-4"><RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} /></div></details>}
