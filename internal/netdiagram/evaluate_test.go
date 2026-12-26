@@ -140,6 +140,13 @@ func TestBuiltInInternetOnlyMatchesPolicyClasses(t *testing.T) {
 	if states["internet"] != StateAllowed || states["private"] != StateBlocked || states["metadata"] != StateBlocked {
 		t.Fatalf("internet-only states: %#v", states)
 	}
+	for _, line := range lines {
+		if line.ID == "internet" {
+			if len(line.Presets) == 0 || line.Presets[0] != "internet-only" || len(line.Rules) == 0 {
+				t.Fatalf("internet provenance=%+v", line)
+			}
+		}
+	}
 }
 
 func TestBuiltInUnrestrictedOpensClusterOnlyWithoutCilium(t *testing.T) {
