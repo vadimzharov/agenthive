@@ -39,6 +39,7 @@ func TestPasswordGate(t *testing.T) {
 		gotForwardedHost = r.Header.Get("X-Forwarded-Host")
 		gotForwardedProto = r.Header.Get("X-Forwarded-Proto")
 		gotCookie = r.Header.Get("Cookie")
+		w.Header().Set(passwordCheckHeader, "0")
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	handler, err := newPasswordHandler("secret", socket)

@@ -185,6 +185,10 @@ func newPasswordHandler(password, socket string) (http.Handler, error) {
 		},
 	}
 	proxy.FlushInterval = -1
+	proxy.ModifyResponse = func(response *http.Response) error {
+		response.Header.Set(passwordCheckHeader, "1")
+		return nil
+	}
 	proxy.Rewrite = func(request *httputil.ProxyRequest) {
 		request.Out.URL.Scheme = target.Scheme
 		request.Out.URL.Host = target.Host
