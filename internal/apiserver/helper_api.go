@@ -262,7 +262,11 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 		docs = capabilityDocs + "\n\n" + docs
 	}
 	docs = truncateHelperRunes(docs, maxHelperDocsCharacters)
-	prompt := buildHelperPrompt(helperPromptInput{Place: request.Place, Role: roleFromContext(r.Context()), Version: version.Version, DocsPage: request.DocsPage, Fields: request.Fields, DocsSection: docs, OtherPages: pages, Question: request.Question})
+	goals := ""
+	if helperPlaceHasCapabilityGoals(request.Place) {
+		goals = s.helperCapabilityGoals()
+	}
+	prompt := buildHelperPrompt(helperPromptInput{Place: request.Place, Role: roleFromContext(r.Context()), Version: version.Version, DocsPage: request.DocsPage, Fields: request.Fields, DocsSection: docs, CapabilityGoals: goals, OtherPages: pages, Question: request.Question})
 	disabled := false
 	taskRequest := instances.TaskRequest{Instructions: prompt, TimeoutSeconds: helperQuestionTimeoutSeconds, Handoff: &instances.TaskHandoffRequest{Enabled: &disabled}, OpenCodeTitle: "AgentHive helper question"}
 	if request.Continue != "" {

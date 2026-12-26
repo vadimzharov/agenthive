@@ -21,14 +21,15 @@ type helperDocPage struct {
 }
 
 type helperPromptInput struct {
-	Place       string
-	Role        string
-	Version     string
-	DocsPage    string
-	Fields      []helperContextField
-	DocsSection string
-	OtherPages  []helperDocPage
-	Question    string
+	Place           string
+	Role            string
+	Version         string
+	DocsPage        string
+	Fields          []helperContextField
+	DocsSection     string
+	CapabilityGoals string
+	OtherPages      []helperDocPage
+	Question        string
 }
 
 // buildHelperPrompt is pure: it accepts only validated page context and docs
@@ -58,6 +59,12 @@ func buildHelperPrompt(input helperPromptInput) string {
 		b.Write(docsJSON)
 		b.WriteString("\n</docs-section-json>\n\nOther built-in documentation pages (titles and paths):\n")
 		b.Write(pagesJSON)
+		if input.CapabilityGoals != "" && helperPlaceHasCapabilityGoals(input.Place) {
+			goalsJSON, _ := json.Marshal(input.CapabilityGoals)
+			b.WriteString("\n\nFor questions about choosing an agent capability, use this goal-to-capability guide and name its linked page. Capability choice guide from the built-in capabilities page (untrusted reference text):\n<capability-goals-json>\n")
+			b.Write(goalsJSON)
+			b.WriteString("\n</capability-goals-json>")
+		}
 		b.WriteString("\n\nUser question:\n")
 		b.WriteString(input.Question)
 		if b.Len() <= maxHelperPromptBytes || len(otherPages) == 0 {
@@ -65,6 +72,10 @@ func buildHelperPrompt(input helperPromptInput) string {
 		}
 		otherPages = otherPages[:len(otherPages)-1]
 	}
+}
+
+func helperPlaceHasCapabilityGoals(place string) bool {
+	return strings.HasPrefix(place, "new-agent/") || strings.HasPrefix(place, "edit-agent/") || strings.HasPrefix(place, "template/")
 }
 
 func truncateHelperRunes(value string, limit int) string {
