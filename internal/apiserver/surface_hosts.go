@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -62,6 +63,15 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		if supportErr != nil {
 			continue
 		}
+		imageUnsupported := false
+		if supported && part.Capability == "code-server" && s.agentSettings != nil {
+			images, imageErr := s.agentSettings.GetHarnessCapabilityImages(ctx)
+			if imageErr != nil {
+				continue
+			}
+			image := fmt.Sprintf(`{"repository":%q,"tag":%q}`, images.CodeServerRepository, images.CodeServerTag)
+			imageUnsupported = !instances.CodeServerImageSupportsSignIn(image)
+		}
 		switch {
 		case s.authMode == AuthModeNone:
 			code = "auth-mode-none"
@@ -72,6 +82,9 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		case !supported:
 			code = "sign-in-unsupported"
 			reason = "This capability definition does not support AgentHive sign-in for this URL. Choose Password or restore a definition with sign-in support."
+		case imageUnsupported:
+			code = "image-unsupported"
+			reason = "This IDE image does not support AgentHive sign-in. Update the image on the Harness page or choose Password."
 		case normalizeSurfaceHost(part.Host) == normalizeSurfaceHost(s.publicURLHost):
 			code = "host-reserved"
 			reason = "This host is AgentHive's own URL."
@@ -152,13 +165,6 @@ func (s *Server) surfaceSignInSupported(ctx context.Context, part instances.Surf
 	}
 	for _, surface := range capability.Spec.Agent.Surfaces {
 		if surface.Key == part.Key && surface.SignIn != nil && surface.SignIn.Method == "basic" {
-			if part.Capability == "code-server" {
-				fleet, err := s.agentSettings.GetExtensionFleetSettings(ctx, "code-server")
-				if err != nil {
-					return false, err
-				}
-				return instances.CodeServerImageSupportsSignIn(fleet["image"]), nil
-			}
 			return true, nil
 		}
 	}
