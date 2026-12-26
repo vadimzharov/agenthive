@@ -1,8 +1,11 @@
 package apiserver
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -86,6 +89,69 @@ func metricsSampleKey(sample metrics.Sample) string {
 	return fmt.Sprintf("%d/%s/%s/%s", sample.Time.Unix(), sample.Namespace, sample.Pod, sample.Container)
 }
 
+// componentRank returns a sort priority for a metrics component name.
+// Lower values sort first: agent/task, buildkit, sandbox, clone-job, then
+// anything else by name.
+func componentRank(component string) int {
+	switch strings.ToLower(component) {
+	case "agent", "task":
+		return 0
+	case "buildkit":
+		return 1
+	case "sandbox":
+		return 2
+	case "clone-job", "clone":
+		return 3
+	default:
+		return 4
+	}
+}
+
+// containerRank returns a sort priority for a container name.
+// The "agent" container sorts first; others are sorted by name.
+func containerRank(container string) int {
+	if container == "agent" {
+		return 0
+	}
+	return 1
+}
+
+type metricsSeriesKey struct {
+	Component string `json:"component"`
+	Pod       string `json:"pod"`
+	Container string `json:"container"`
+	Namespace string `json:"namespace,omitempty"`
+}
+
+type metricsPoint struct {
+	T        time.Time `json:"t"`
+	CPU      int64     `json:"cpuMillicores"`
+	Memory   int64     `json:"memoryBytes"`
+	PodCount *int      `json:"podCount,omitempty"`
+}
+
+type metricsSeries struct {
+	metricsSeriesKey
+	Points   []metricsPoint   `json:"points"`
+	Requests map[string]int64 `json:"requests"`
+	Limits   map[string]int64 `json:"limits"`
+}
+
+// sortMetricsSeries gives the API a stable order; the series come out of a map.
+// The agent's (or task's) own pod is first, and its main container leads.
+func sortMetricsSeries(series []*metricsSeries) {
+	slices.SortFunc(series, func(a, b *metricsSeries) int {
+		return cmp.Or(
+			cmp.Compare(componentRank(a.Component), componentRank(b.Component)),
+			cmp.Compare(a.Component, b.Component),
+			cmp.Compare(containerRank(a.Container), containerRank(b.Container)),
+			cmp.Compare(a.Container, b.Container),
+			cmp.Compare(a.Namespace, b.Namespace),
+			cmp.Compare(a.Pod, b.Pod),
+		)
+	})
+}
+
 func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 	spec, _, _ := s.instanceFor(w, r)
 	if spec == nil {
@@ -118,30 +184,12 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 			seen[key] = true
 		}
 	}
-	type key struct {
-		Component string `json:"component"`
-		Pod       string `json:"pod"`
-		Container string `json:"container"`
-		Namespace string `json:"namespace,omitempty"`
-	}
-	type point struct {
-		T        time.Time `json:"t"`
-		CPU      int64     `json:"cpuMillicores"`
-		Memory   int64     `json:"memoryBytes"`
-		PodCount *int      `json:"podCount,omitempty"`
-	}
-	type series struct {
-		key
-		Points   []point          `json:"points"`
-		Requests map[string]int64 `json:"requests"`
-		Limits   map[string]int64 `json:"limits"`
-	}
-	groups := map[key]*series{}
+	groups := map[metricsSeriesKey]*metricsSeries{}
 	for _, sample := range samples {
-		k := key{sample.Component, sample.Pod, sample.Container, sample.Namespace}
+		k := metricsSeriesKey{sample.Component, sample.Pod, sample.Container, sample.Namespace}
 		g := groups[k]
 		if g == nil {
-			g = &series{key: k}
+			g = &metricsSeries{metricsSeriesKey: k}
 			groups[k] = g
 		}
 		// Resource configuration can change while history is retained. Report
@@ -155,9 +203,9 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 			count := sample.PodCount
 			podCount = &count
 		}
-		g.Points = append(g.Points, point{sample.Time, sample.CPUMillicores, sample.MemoryBytes, podCount})
+		g.Points = append(g.Points, metricsPoint{sample.Time, sample.CPUMillicores, sample.MemoryBytes, podCount})
 	}
-	result := make([]*series, 0, len(groups))
+	result := make([]*metricsSeries, 0, len(groups))
 	for _, g := range groups {
 		if len(g.Points) > 500 {
 			raw := make([]metrics.Sample, len(g.Points))
@@ -176,11 +224,12 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 					count := p.PodCount
 					podCount = &count
 				}
-				g.Points = append(g.Points, point{p.Time, p.CPUMillicores, p.MemoryBytes, podCount})
+				g.Points = append(g.Points, metricsPoint{p.Time, p.CPUMillicores, p.MemoryBytes, podCount})
 			}
 		}
 		result = append(result, g)
 	}
+	sortMetricsSeries(result)
 	status := m.Status(false)
 	writeJSON(w, http.StatusOK, map[string]interface{}{"series": result, "available": status["available"], "reason": status["reason"], "collecting": status["collecting"], "truncated": truncated})
 }

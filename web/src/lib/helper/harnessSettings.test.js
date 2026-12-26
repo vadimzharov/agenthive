@@ -27,6 +27,7 @@ test("helper fleet settings include only safe switch, choice and size types", ()
 test("Harness helper values use CapabilityInfo and fleet settings API response shapes", () => {
   const capability = {
     id: "buildkit", tier: "core", source: "builtin", displayName: "Buildkit",
+    description: "A buildkitd daemon for building and pushing container images.",
     definitionStatus: { message: "definition status marker" }, unavailableReason: "unavailable marker",
   };
   const response = {
@@ -38,6 +39,34 @@ test("Harness helper values use CapabilityInfo and fleet settings API response s
   assert.deepEqual(values, {
     name: "Buildkit", origin: "builtin", tab: "fleet-settings", status: "definition status marker",
     agentCount: 3, settings: "Isolation: rootless",
+    description: "A buildkitd daemon for building and pushing container images.",
   });
   assert.ok(!JSON.stringify(values).includes("DO_NOT_SEND"));
+});
+
+test("Harness helper values use summary when description is empty", () => {
+  const capability = {
+    id: "custom-cap", tier: "extension", source: "custom", displayName: "Custom Cap",
+    summary: "A custom capability summary",
+  };
+  const values = buildHarnessHelperValues(capability, null, "overview", 0);
+  assert.equal(values.description, "A custom capability summary");
+});
+
+test("Harness helper values omit description field when both description and summary are empty", () => {
+  const capability = {
+    id: "empty-cap", tier: "extension", source: "custom", displayName: "Empty Cap",
+  };
+  const values = buildHarnessHelperValues(capability, null, "overview", 0);
+  assert.ok("description" in values === false);
+});
+
+test("Harness helper values prefer description over summary", () => {
+  const capability = {
+    id: "both-cap", tier: "extension", source: "custom", displayName: "Both Cap",
+    description: "The full description",
+    summary: "The short summary",
+  };
+  const values = buildHarnessHelperValues(capability, null, "overview", 0);
+  assert.equal(values.description, "The full description");
 });

@@ -17,6 +17,22 @@ that name another instance are noted without changing the row result. The final
 `controller-panics` row reports the total panic count and observed instance
 IDs.
 
+GET requests reconnect the port-forward and retry for up to 60 seconds when
+curl receives no HTTP response. HTTP error statuses are returned immediately.
+If a create loses its response, the script looks up the exact requested agent
+name for up to 60 seconds before deciding whether it may send the create once
+more. Other writes are not repeated blindly: the script reconnects and checks
+the resource state first, and fails with a diagnostic if it cannot establish a
+safe outcome. A timeout on a long `wait=true` request triggers a `/healthz`
+check before the script restarts the forward.
+
+The `controller-restarts` summary row compares the AgentHive pod name, UID, and
+`agenthive` container restart count captured at the start and end of each run.
+It passes with `0 restarts` when unchanged, and fails with the restart count and
+last termination reason/exit code or with `pod replaced` when the UID changed.
+If either snapshot cannot be read, the row fails. Pre-upgrade and post-upgrade
+phases are separate runs and each has its own comparison.
+
 The script also scans for RBAC errors: lines matching `Failed to watch` or
 `Failed to list` with `is forbidden`. These indicate a controller reflector
 trying to watch a resource it doesn't have RBAC for (e.g. namespaces without
@@ -64,7 +80,8 @@ The script:
 
 Use `--rows create-opencode-browser-off,auth-none` to exercise a subset.
 Row names are validated before any cluster call: unknown names, empty names
-(`a,,b`), and summary rows (`controller-panics`, `controller-rbac`) are
+(`a,,b`), and summary rows (`controller-panics`, `controller-restarts`,
+`controller-rbac`) are
 rejected immediately with the list of valid names. The summary rows are
 always appended after the selected rows and cannot be selected with `--rows`.
 
@@ -111,6 +128,7 @@ unless `--rows` selects a subset.
 | `agenthive-access-child-lifecycle` | With local auth, create an enabled orchestrator and verify its Secret-backed instance key; create task and persistent children through the key, exercise precheck limits and concurrent creates, verify forbidden child settings and saved-config restores, disable/rotate the key, transfer ownership with children, and reconcile after deleting the pod Secret. | Children have correct `parentId` and owner; only one concurrent create wins at the limit; disabled/rotated old keys return 401; missing Secret gets repaired without reading its value; ownership rollback restores parent and children | #460 code round B | ~15 min |
 | `delete` | DELETE each instance this run created, wait for namespaces gone, poll for instance records gone. | API 404, `hive-<id>`, `-build`, `-sandbox` namespaces gone, no leftover records (polled, timeout 180 s) | — | ~30s |
 | `controller-panics` | Summary row: scan full controller log for panics. | 0 panics | — | instant |
+| `controller-restarts` | Summary row: compare the AgentHive pod UID and `agenthive` container restart count from the start and end of this phase. | No change; otherwise FAIL with restart details, pod replacement, or unreadable snapshot | — | instant |
 | `controller-rbac` | Summary row: scan full controller log for `Failed to watch`/`Failed to list` with `is forbidden`. | 0 forbidden watch/list errors | — | instant |
 | `ask-helper` | **Manual; not run by `hack/release-smoke.sh`.** Select a running helper agent, then run `node hack/ask-helper-questions.mjs --url <url>`. With sign-in, put the session cookie in `AGENTHIVE_COOKIE`; `--role user` asks the questions meant for a non-admin session. Read the answers: the script only looks for words. | Every question answered within 60 s, answers correct, the unanswerable ones say so | Helper with a working model | ~15 min |
 
@@ -272,7 +290,7 @@ The release-lab cluster stays on releases only. At each rc:
 | `--kubeconfig FILE` | Kubeconfig for the target cluster (required). |
 | `--cluster-name NAME` | Must match the marker ConfigMap (required). |
 | `--namespace NS` | AgentHive namespace (default: `agenthive`). |
-| `--rows LIST` | Comma-separated row names (default: all). Names are validated before any cluster call; summary rows (`controller-panics`, `controller-rbac`) cannot be selected. |
+| `--rows LIST` | Comma-separated row names (default: all). Names are validated before any cluster call; summary rows (`controller-panics`, `controller-restarts`, `controller-rbac`) cannot be selected. |
 | `--phase PHASE` | `all`, `pre-upgrade`, `post-upgrade`, or `cleanup`. |
 | `--state FILE` | State file from `pre-upgrade` (required for `post-upgrade`/`cleanup`). |
 | `--recover-timeout SECS` | Timeout for post-upgrade recovery (default: 600). |
