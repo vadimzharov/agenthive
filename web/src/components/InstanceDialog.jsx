@@ -900,6 +900,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     return templateInstanceWithToolboxName(payload, selected);
   }
 
+  const effectiveIngressAuth = editingId
+    ? form.ingressAuth
+    : ingressAuthForCreate(form.ingressAuth, surfaceAuthDefault, surfaceAuthAvailable);
+
   function buildPayload(forCreate) {
     // Terminal-only definitions expose ingress through their terminal surface.
     const terminalOnly = activeDefinition?.interactive?.web !== true;
@@ -938,10 +942,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.ingressHost = form.ingressHost;
     }
     if (activeDefinition?.adapter === "opencode") {
-      const ingressAuth = forCreate
-        ? ingressAuthForCreate(form.ingressAuth, surfaceAuthDefault, surfaceAuthAvailable)
-        : form.ingressAuth;
-      if (ingressAuth) payload.ingressAuth = ingressAuth;
+      if (effectiveIngressAuth) payload.ingressAuth = effectiveIngressAuth;
     }
     if (forCreate) {
       payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.mode);
@@ -1232,7 +1233,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const willExposeServer = hasPasswordProtectedServerURL({
     opencodeAdapter: activeDefinition?.adapter === "opencode",
     webUiExternal: willExposeHost("ingressHost", "ingress"),
-    webUiAuth: form.ingressAuth,
+    webUiAuth: effectiveIngressAuth,
     terminalExternal: capabilities.terminal?.tty?.external === true,
     terminalAuth: capabilities.terminal?.tty?.auth,
   });
@@ -2180,7 +2181,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             )}
                             {activeDefinition.adapter === "opencode" && willExposeHost("ingressHost", "ingress") && (
                               <Field label="Protected by" hint="Scripts and opencode attach from outside the cluster need Password mode.">
-                                <Select value={form.ingressAuth || "password"} onValueChange={(ingressAuth) => setForm((f) => ({ ...f, ingressAuth }))}>
+                                <Select value={effectiveIngressAuth || "password"} onValueChange={(ingressAuth) => setForm((f) => ({ ...f, ingressAuth }))}>
                                   <SelectTrigger aria-label="Protected by: opencode web UI"><SelectValue /></SelectTrigger>
                                   <SelectContent>
                                     <SelectItem value="password">Password</SelectItem>
