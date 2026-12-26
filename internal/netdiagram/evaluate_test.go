@@ -1,6 +1,8 @@
 package netdiagram
 
 import (
+	"github.com/vadimzharov/agenthive/internal/egresspolicy"
+	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	"net/netip"
 	"testing"
 
@@ -19,13 +21,13 @@ func TestAnalyzeEgressOpenAndRestrictedPolicies(t *testing.T) {
 	if got[0].State != StatePartly || got[1].State != StatePartly || got[2].State != StatePartly {
 		t.Fatalf("IPv4-only policy states = %s, %s, %s", got[0].State, got[1].State, got[2].State)
 	}
-	if got[3].State != StateBlocked {
-		t.Fatalf("cluster state = %s", got[3].State)
+	if got[3].State != StatePartly {
+		t.Fatalf("IPv4-only cluster state = %s", got[3].State)
 	}
 }
 
 func TestAnalyzeIngressEmptyNamespaceSelectorAllowsAllNamespaces(t *testing.T) {
-	policy := &networkingv1.NetworkPolicy{Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}}}}}
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports"}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}}}}}
 	got := AnalyzeIngress("agent", "agenthive", "restricted", []*networkingv1.NetworkPolicy{policy}, false, true)
 	for _, id := range []string{"agents", "cluster", "others"} {
 		var state State
@@ -90,7 +92,7 @@ func TestPodCIDRIPBlockOpensClusterOnlyWithoutCilium(t *testing.T) {
 
 func TestAnalyzeIngressPeerStates(t *testing.T) {
 	policy := func(from ...networkingv1.NetworkPolicyPeer) []*networkingv1.NetworkPolicy {
-		return []*networkingv1.NetworkPolicy{{Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: from}}}}}
+		return []*networkingv1.NetworkPolicy{{ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports"}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: from}}}}}
 	}
 	cases := []struct {
 		name                   string
@@ -117,5 +119,37 @@ func TestAnalyzeIngressPeerStates(t *testing.T) {
 				t.Fatalf("public=%s agents=%s", states["public"], states["agents"])
 			}
 		})
+	}
+}
+
+func TestBuiltInInternetOnlyMatchesPolicyClasses(t *testing.T) {
+	preset := egresspresetseeds.Builtins("agenthive")[0]
+	policies, _, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "agent", Presets: map[string][]networkingv1.NetworkPolicyEgressRule{preset.Name: preset.Spec.Egress}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := AnalyzeEgress(EgressInput{Policies: policies})
+	states := map[string]State{}
+	for _, line := range lines {
+		states[line.ID] = line.State
+	}
+	if states["internet"] != StateAllowed || states["private"] != StateBlocked || states["metadata"] != StateBlocked {
+		t.Fatalf("internet-only states: %#v", states)
+	}
+}
+
+func TestBuiltInUnrestrictedOpensClusterOnlyWithoutCilium(t *testing.T) {
+	preset := egresspresetseeds.Builtins("agenthive")[1]
+	policies, _, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "agent", Presets: map[string][]networkingv1.NetworkPolicyEgressRule{preset.Name: preset.Spec.Egress}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := AnalyzeEgress(EgressInput{Policies: policies})
+	if lines[3].State != StateAllowed {
+		t.Fatalf("cluster without Cilium=%s", lines[3].State)
+	}
+	lines = AnalyzeEgress(EgressInput{Policies: policies, HasCilium: true})
+	if lines[3].State != StateBlocked {
+		t.Fatalf("cluster with Cilium=%s", lines[3].State)
 	}
 }

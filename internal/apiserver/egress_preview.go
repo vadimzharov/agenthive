@@ -190,8 +190,8 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 	if s.authMode == AuthModeNone {
 		effectivePreviewMode, effectiveSavedMode = "open", "open"
 	}
-	diagram := networkSettingsPreviewDiagram(effectivePreviewMode, req.AgentEgress, *req.IngressFrom, presetListFromMaps(presetRules, presetHosts, presetAttach), available)
-	savedDiagram := networkSettingsPreviewDiagram(effectiveSavedMode, current.AgentEgress, current.IngressFrom, presetListFromMaps(presetRules, presetHosts, currentPresetAttach), available)
+	diagram := networkSettingsPreviewDiagram(s.provisioner, effectivePreviewMode, req.AgentEgress, *req.IngressFrom, presetListFromMaps(presetRules, presetHosts, presetAttach), available)
+	savedDiagram := networkSettingsPreviewDiagram(s.provisioner, effectiveSavedMode, current.AgentEgress, current.IngressFrom, presetListFromMaps(presetRules, presetHosts, currentPresetAttach), available)
 	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram})
 }
 
@@ -508,7 +508,19 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 		if !include {
 			continue
 		}
-		policies := byNS[item.namespace]
+		policies := append([]*networkingv1.NetworkPolicy(nil), byNS[item.namespace]...)
+		livePolicies, listErr := s.provisioner.KubernetesClient().NetworkingV1().NetworkPolicies(item.namespace).List(r.Context(), metav1.ListOptions{})
+		if listErr == nil {
+			for i := range livePolicies.Items {
+				live := &livePolicies.Items[i]
+				if live.Name == "allow-exposed-ports" {
+					policies = append(policies, live)
+				}
+			}
+		} else if !apierrors.IsNotFound(listErr) {
+			writeError(w, 500, listErr)
+			return
+		}
 		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.AgentHiveNamespace(), s.provisioner.EffectiveIngressMode(setting.Mode), policies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: item.namespace, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, Policies: policies, Cilium: ciliumByNS[item.namespace], HasCilium: available})}
 	}
 	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets})
@@ -535,24 +547,9 @@ func presetListFromMaps(rules map[string][]networkingv1.NetworkPolicyEgressRule,
 	return list
 }
 
-func networkSettingsPreviewDiagram(mode, egress string, ingressFrom []instances.NetworkPolicyPeer, presets v1alpha1.EgressPresetList, cilium bool) netdiagram.Diagram {
-	var ingressPolicies []*networkingv1.NetworkPolicy
+func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, mode, egress string, ingressFrom []instances.NetworkPolicyPeer, presets v1alpha1.EgressPresetList, cilium bool) netdiagram.Diagram {
+	ingressPolicies := provisioner.PreviewIngressPolicyObjects("network-preview", "network-preview", mode, ingressFrom, []int32{1})
 	gateway := mode == "restricted-cilium" && cilium
-	if mode != "open" {
-		peers := make([]networkingv1.NetworkPolicyPeer, 0, len(ingressFrom)+2)
-		peers = append(peers,
-			networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "agenthive"}}},
-			networkingv1.NetworkPolicyPeer{PodSelector: &metav1.LabelSelector{}},
-		)
-		for _, peer := range ingressFrom {
-			peers = append(peers, networkingv1.NetworkPolicyPeer{NamespaceSelector: peer.NamespaceSelector, PodSelector: peer.PodSelector, IPBlock: peer.IPBlock})
-		}
-		allow := &networkingv1.NetworkPolicy{Spec: networkingv1.NetworkPolicySpec{
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress:     []networkingv1.NetworkPolicyIngressRule{{From: peers}},
-		}}
-		ingressPolicies = append(ingressPolicies, allow)
-	}
 	out := netdiagram.AnalyzeEgress(netdiagram.EgressInput{})
 	if egress == "restricted" {
 		selected := map[string][]networkingv1.NetworkPolicyEgressRule{}
@@ -566,21 +563,39 @@ func networkSettingsPreviewDiagram(mode, egress string, ingressFrom []instances.
 			}
 		}
 		policies, cnps, _ := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "network-preview", Presets: selected, PresetHosts: hosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Cilium: cilium})
-		out = netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: "agenthive", Policies: policies, Cilium: cnps, HasCilium: cilium})
+		out = netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), Policies: policies, Cilium: cnps, HasCilium: cilium})
 		for i := range out {
 			if out[i].State != netdiagram.StateBlocked {
 				continue
 			}
 			for _, preset := range presets.Items {
-				if preset.Spec.Attach == "optional" {
-					out[i].State = netdiagram.StateOwnerCanAdd
-					out[i].Reason = "optional-preset"
-					out[i].CanAdd = append(out[i].CanAdd, preset.Name)
+				if preset.Spec.Attach != "optional" {
+					continue
+				}
+				withPreset := map[string][]networkingv1.NetworkPolicyEgressRule{}
+				withHosts := map[string][]v1alpha1.EgressPresetHost{}
+				for _, candidate := range presets.Items {
+					if candidate.Spec.Attach == "required" || candidate.Spec.Attach == "default" || candidate.Name == preset.Name {
+						withPreset[candidate.Name] = candidate.Spec.Egress
+						if cilium {
+							withHosts[candidate.Name] = candidate.Spec.Hosts
+						}
+					}
+				}
+				candidatePolicies, candidateCNPs, _ := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "network-preview", Presets: withPreset, PresetHosts: withHosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Cilium: cilium})
+				candidateLines := netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), Policies: candidatePolicies, Cilium: candidateCNPs, HasCilium: cilium})
+				for _, candidate := range candidateLines {
+					if candidate.ID == out[i].ID && candidate.State != netdiagram.StateBlocked {
+						out[i].State = netdiagram.StateOwnerCanAdd
+						out[i].Reason = "optional-preset"
+						out[i].CanAdd = append(out[i].CanAdd, preset.Name)
+						break
+					}
 				}
 			}
 		}
 	}
-	return netdiagram.Diagram{In: netdiagram.AnalyzeIngress("network-preview", "agenthive", mode, ingressPolicies, gateway, true), Out: out}
+	return netdiagram.Diagram{In: netdiagram.AnalyzeIngress("network-preview", provisioner.AgentHiveNamespace(), mode, ingressPolicies, gateway, true), Out: out}
 }
 
 func clusterPodCIDRs(ctx context.Context, kube kubernetes.Interface) ([]netip.Prefix, error) {

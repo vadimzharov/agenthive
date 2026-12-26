@@ -3557,16 +3557,20 @@ type networkSavePart struct {
 // and performs one reconciliation through SetNetworkPolicySettings.
 func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Mode        string                        `json:"mode"`
-		IngressFrom []instances.NetworkPolicyPeer `json:"ingressFrom"`
-		AgentEgress string                        `json:"agentEgress"`
-		Attach      map[string]string             `json:"attach"`
+		Mode        *string                        `json:"mode"`
+		IngressFrom *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
+		AgentEgress *string                        `json:"agentEgress"`
+		Attach      map[string]string              `json:"attach"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, 400, err)
 		return
 	}
-	setting := instances.NetworkPolicySetting{Mode: req.Mode, IngressFrom: req.IngressFrom, AgentEgress: req.AgentEgress}
+	if req.Mode == nil || req.IngressFrom == nil || req.AgentEgress == nil {
+		writeError(w, 400, fmt.Errorf("mode, ingressFrom, and agentEgress are required"))
+		return
+	}
+	setting := instances.NetworkPolicySetting{Mode: *req.Mode, IngressFrom: *req.IngressFrom, AgentEgress: *req.AgentEgress}
 	if err := s.provisioner.ValidateNetworkPolicySetting(r.Context(), setting); err != nil {
 		writeError(w, 400, err)
 		return
@@ -3589,22 +3593,33 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 		}
 		var preset v1alpha1.EgressPreset
 		if err := s.definitionClient.Get(r.Context(), client.ObjectKey{Namespace: s.definitionNS, Name: name}, &preset); err != nil {
-			writeError(w, 400, fmt.Errorf("unknown egress preset %q", name))
+			if apierrors.IsNotFound(err) {
+				writeError(w, 400, fmt.Errorf("unknown egress preset %q", name))
+			} else {
+				writeError(w, 500, err)
+			}
 			return
 		}
 		preset.Spec.Attach = mode
 		presets = append(presets, preset)
 	}
-	parts := map[string]networkSavePart{"attach": {Status: "notAttempted"}, "network": {Status: "notAttempted"}}
+	parts := map[string]networkSavePart{"network": {Status: "notAttempted"}}
 	for i := range presets {
+		key := "attach:" + presets[i].Name
+		if presets[i].Spec.Attach == req.Attach[presets[i].Name] {
+			parts[key] = networkSavePart{Status: "saved"}
+			continue
+		}
 		if err := s.definitionClient.Update(r.Context(), &presets[i]); err != nil {
-			parts["attach"] = networkSavePart{Status: "failed", Error: err.Error()}
-			parts["network"] = networkSavePart{Status: "notAttempted"}
+			parts[key] = networkSavePart{Status: "failed", Error: err.Error()}
+			for j := i + 1; j < len(presets); j++ {
+				parts["attach:"+presets[j].Name] = networkSavePart{Status: "notAttempted"}
+			}
 			writeJSON(w, 200, map[string]any{"parts": parts})
 			return
 		}
+		parts[key] = networkSavePart{Status: "saved"}
 	}
-	parts["attach"] = networkSavePart{Status: "saved"}
 	_, failures, err := s.provisioner.SetNetworkPolicySettings(r.Context(), setting)
 	if err != nil {
 		parts["network"] = networkSavePart{Status: "failed", Error: err.Error()}
@@ -3612,6 +3627,6 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 		return
 	}
 	parts["network"] = networkSavePart{Status: "saved"}
-	log.Printf("audit: network settings actor=%q mode=%q agentEgress=%q attachCount=%d", identityFromContext(r.Context()).Subject, req.Mode, req.AgentEgress, len(req.Attach))
+	log.Printf("audit: network settings actor=%q mode=%q agentEgress=%q attachCount=%d", identityFromContext(r.Context()).Subject, setting.Mode, setting.AgentEgress, len(req.Attach))
 	writeJSON(w, 200, map[string]any{"parts": parts, "appliedFailures": failures})
 }
