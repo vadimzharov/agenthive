@@ -17,12 +17,64 @@ import (
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+type failOnceCapabilityClient struct {
+	ctrlclient.Client
+	fail bool
+}
+
+func (c *failOnceCapabilityClient) Get(ctx context.Context, key ctrlclient.ObjectKey, obj ctrlclient.Object, opts ...ctrlclient.GetOption) error {
+	if c.fail && key.Name == "web-share" {
+		c.fail = false
+		return errors.New("temporary capability read failure")
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+func TestSurfaceSignInSupportFailsClosedForMissingOrInvalidDefinitions(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	valid := &v1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "web-share", Namespace: "agenthive"}, Spec: v1alpha1.AgentCapabilitySpec{Agent: &v1alpha1.AgentSpec{Surfaces: []v1alpha1.SurfaceSpec{{Key: "share", SignIn: &v1alpha1.SurfaceSignInSpec{Method: "basic"}}}}}}
+	apimeta.SetStatusCondition(&valid.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", Message: "ok"})
+	invalid := valid.DeepCopy()
+	invalid.Name = "invalid-cap"
+	apimeta.SetStatusCondition(&invalid.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionFalse, Reason: "Invalid", Message: "invalid"})
+	withoutSignIn := valid.DeepCopy()
+	withoutSignIn.Name = "no-sign-in"
+	withoutSignIn.Spec.Agent.Surfaces[0].SignIn = nil
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(valid, invalid, withoutSignIn).Build()
+	s := &Server{capabilityClient: c, agentSettings: instances.NewAgentSettingsStore(fake.NewSimpleClientset(), "agenthive")}
+	for _, tc := range []struct {
+		id      string
+		want    bool
+		wantErr bool
+	}{{"web-share", true, false}, {"invalid-cap", false, false}, {"no-sign-in", false, false}, {"missing", false, false}} {
+		got, err := s.surfaceSignInSupported(context.Background(), instances.SurfaceAuthPart{Capability: tc.id, Key: "share"})
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("support for %s = %v, %v; want %v, error %v", tc.id, got, err, tc.want, tc.wantErr)
+		}
+	}
+}
+
+func TestSurfaceSignInSupportReturnsReadErrors(t *testing.T) {
+	s := newSurfaceTestServer(t)
+	s.capabilityClient = &failOnceCapabilityClient{Client: s.capabilityClient, fail: true}
+	part := instances.SurfaceAuthPart{Capability: "web-share", Key: "share"}
+	if supported, err := s.surfaceSignInSupported(context.Background(), part); err == nil || supported {
+		t.Fatalf("first support lookup = %v, %v; want an error", supported, err)
+	}
+	if supported, err := s.surfaceSignInSupported(context.Background(), part); err != nil || !supported {
+		t.Fatalf("retry support lookup = %v, %v; want supported", supported, err)
+	}
+}
 
 func TestExtractProxyTokenPath_Surfaces(t *testing.T) {
 	tests := []struct {

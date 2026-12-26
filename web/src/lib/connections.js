@@ -38,8 +38,9 @@ export function connectionItems(inst) {
     items.push({
       name: surface.label,
       url: surface.url,
-      username: surface.username || null,
-      passwordKey: surface.password ? `surfaces.${surface.capability}.${surface.key}` : null,
+      username: surface.auth === "agenthive" ? null : surface.username || null,
+      passwordKey: surface.auth === "agenthive" || !surface.password ? null : `surfaces.${surface.capability}.${surface.key}`,
+      signIn: surface.auth === "agenthive",
     });
   }
 

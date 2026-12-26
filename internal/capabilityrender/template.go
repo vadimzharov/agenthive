@@ -110,6 +110,7 @@ func RenderAgentBlock(
 		surfacesMap[k] = map[string]interface{}{
 			"host":     sc.Host,
 			"url":      sc.URL,
+			"auth":     sc.Auth,
 			"password": sc.Password,
 		}
 	}
@@ -336,10 +337,11 @@ func optionalString(value string) *string {
 	return &value
 }
 
-// SurfaceContext holds the context for a surface (host, URL, password).
+// SurfaceContext holds the context for a surface (host, URL, auth, password).
 type SurfaceContext struct {
 	Host     string
 	URL      string
+	Auth     string
 	Password string
 }
 

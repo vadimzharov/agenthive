@@ -2,7 +2,8 @@
 
 Status: **Part 1 implemented** in v0.10.0 (#1217, AgentHive sign-in for
 Terminal and Browser URLs). **Part 2 implemented** in v0.10.2 (#736,
-extension surfaces inside AgentHive). The choices made explicitly are under
+extension pages inside AgentHive). Phase 5 item 1 (shared sign-in for custom
+capability pages and the web share) is implemented in #1291 PR 1. The choices made explicitly are under
 [Decisions](#decisions).
 
 **Part 2 result:** The web share works well in the sandbox proxy.
@@ -224,8 +225,10 @@ that the tabs also use.
    upgrade notes.
 4. **Extension pages (v0.10.1, #736):** `surfaces[].proxy`, the web share tab,
    the code-server test.
-5. **Later, own issues:** AgentHive sign-in for code-server, the web share and
-   opencode's web UI.
+5. **AgentHive sign-in for extension URLs (#1291):** PR 1 adds the shared
+   flow for declared custom capability pages and the web share. PR 2 adds the
+   code-server password check and its own hostname. PR 3 adds sign-in for
+   opencode's web UI; scripts using that URL should keep Password mode.
 
 ## Verification
 

@@ -504,9 +504,20 @@ spec:
     volumes:
       - { name: data, persistent: { size: 1Gi } }             # → a volumeClaimTemplate
     surfaces:
-      - { key: ide, port: 8080 }
+      - key: ide
+        port: 8080
+        signIn: { method: basic, forwardCookies: true }
     podSecurity: restricted                                    # what the sidecar needs
 ```
+
+`signIn` opts this external page into AgentHive sign-in. `method: basic`
+means the page checks the generated surface password from HTTP Basic
+credentials. `forwardCookies: true` passes the page's own cookies through,
+except cookies whose names start with `__Host-agenthive-`. The declaration
+requires a matching `type: surface`, `password: true` setting and a capability
+with exactly one surface. The template context exposes
+`.surfaces.<key>.auth`, which is `agenthive` only for an external protected
+surface and `password` otherwise.
 
 Of the agent's own volumes, an init container or sidecar may mount **only `workspace`**
 (read-write), by that name. It can't mount the agent's home, config or

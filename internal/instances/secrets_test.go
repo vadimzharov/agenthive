@@ -51,6 +51,12 @@ func TestGetPasswordsReturnsOnlyPasswordsForExposedHosts(t *testing.T) {
 				"browser":  json.RawMessage(`{"web":{"external":true,"host":"browser.example.com","auth":"agenthive"}}`),
 			}},
 		},
+		{
+			name: "protected code-server URL does not return its password",
+			spec: StoredSpec{CodeServerEnabled: true, CodeServerHost: "ide.example.com", Capabilities: map[string]json.RawMessage{
+				"code-server": json.RawMessage(`{"ide":{"external":true,"host":"ide.example.com","auth":"agenthive"}}`),
+			}},
+		},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {

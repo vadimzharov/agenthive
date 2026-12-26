@@ -2271,6 +2271,7 @@ func TestSchemaDrift_CapabilityCatalog(t *testing.T) {
 		{"PersistentVolumeSpec", reflect.TypeOf(v1alpha1.PersistentVolumeSpec{})},
 		{"FileSpec", reflect.TypeOf(v1alpha1.FileSpec{})},
 		{"SurfaceSpec", reflect.TypeOf(v1alpha1.SurfaceSpec{})},
+		{"SurfaceSignInSpec", reflect.TypeOf(v1alpha1.SurfaceSignInSpec{})},
 		{"SkillSpec", reflect.TypeOf(v1alpha1.SkillSpec{})},
 	} {
 		t.Run(schema.name, func(t *testing.T) {

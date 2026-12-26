@@ -66,14 +66,18 @@ func TestSurfaceAuthValidation(t *testing.T) {
 	}{
 		{"terminal sign-in", "terminal", `{"tty":{"auth":"agenthive"}}`, ""},
 		{"browser sign-in", "browser", `{"web":{"auth":"agenthive"}}`, ""},
-		{"extension surface", "code-server", `{"ide":{"auth":"agenthive"}}`, "supported only"},
+		{"extension surface without sign-in", "code-server", `{"ide":{"auth":"agenthive"}}`, "not supported for this surface"},
 		{"invalid mode", "browser", `{"web":{"auth":"other"}}`, "must be password or agenthive"},
 		{"wrong type", "browser", `{"web":{"auth":true}}`, "must be a string"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			info := findCapabilityInfo(tc.id, nil)
 			if info == nil {
-				info = &CapabilityInfo{ID: tc.id, Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}
+				modes := []string{"password", "agenthive"}
+				if tc.id == "code-server" {
+					modes = nil
+				}
+				info = &CapabilityInfo{ID: tc.id, Settings: []SettingSchema{{Key: "ide", Type: "surface", AuthModes: modes}}}
 			}
 			err := validateCapabilitySettingsFromInfo(tc.id, json.RawMessage(tc.raw), info)
 			if tc.wantErr == "" && err != nil {
@@ -83,6 +87,27 @@ func TestSurfaceAuthValidation(t *testing.T) {
 				t.Fatalf("error = %v, want substring %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestUnchangedStoredExtensionAuthDoesNotBlockUnrelatedValidation(t *testing.T) {
+	protected := json.RawMessage(`{"share":{"external":true,"auth":"agenthive"}}`)
+	info := []CapabilityInfo{{ID: "web-share", Settings: []SettingSchema{{Key: "share", Type: "surface"}}}}
+	spec := &StoredSpec{Capabilities: map[string]json.RawMessage{"web-share": protected}}
+	if err := validateCapabilitiesMapWithPrevious(spec, AgentOpenCode, "persistent", info, map[string]json.RawMessage{"web-share": protected}); err != nil {
+		t.Fatalf("unchanged stored auth blocked unrelated validation: %v", err)
+	}
+	if err := validateCapabilitiesMapWithPrevious(spec, AgentOpenCode, "persistent", info, nil); err == nil || !strings.Contains(err.Error(), "not supported for this surface") {
+		t.Fatalf("new unsupported auth validation error = %v", err)
+	}
+}
+
+func TestUpdatePrecheckAllowsUnrelatedEditWithUnsupportedStoredAuth(t *testing.T) {
+	protected := json.RawMessage(`{"share":{"external":true,"host":"share.example","auth":"agenthive"}}`)
+	existing := &StoredSpec{ID: "bcdfghjklmnp", AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"web-share": protected}}
+	p := &Provisioner{cfg: ProvisionerConfig{AuthMode: "local", SurfacePublicHost: "agenthive.example"}}
+	if err := p.validateUpdateCapabilities(context.Background(), existing, UpdateRequest{Tags: []string{"team:docs"}}); err != nil {
+		t.Fatalf("unrelated update precheck rejected stored unsupported auth: %v", err)
 	}
 }
 

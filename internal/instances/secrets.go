@@ -470,7 +470,7 @@ func (p *Provisioner) GetPasswords(ctx context.Context, id string) (InstancePass
 			out.ServerPassword = pw
 		}
 	}
-	if spec.CodeServerEnabled && spec.CodeServerHost != "" {
+	if spec.CodeServerEnabled && spec.CodeServerHost != "" && !hasAgentHiveProtectedSurface(*spec, "code-server", "ide") {
 		secrets, err := p.GetExtensionSecrets(ctx, spec.Namespace, "code-server")
 		if err == nil {
 			if pw, ok := secrets["surface-ide-password"]; ok {

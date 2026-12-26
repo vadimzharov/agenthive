@@ -125,6 +125,8 @@ spec:
         portName: web-share
         username: share
         proxy: true
+        signIn:
+          method: basic
     podSecurity: restricted
   skill:
     name: web-share

@@ -495,12 +495,15 @@ the agent. Use the returned content to show or inspect a diff, then call
 
 ### External URLs of extension capabilities
 
-Terminal and Browser built-in URLs also accept `auth: "agenthive"` or
-`auth: "password"` in their surface settings. Omission means `password`.
-AgentHive sign-in is rejected for other capabilities, auth mode `none`, or
-when the public URL is unavailable. The instance capability map reports each
-URL's selected mode. Password responses omit passwords for AgentHive sign-in
-URLs. Scripts must use Password mode.
+Terminal and Browser built-in URLs accept `auth: "agenthive"` or
+`auth: "password"` in their settings. Extension capabilities can opt in by
+declaring `signIn: {method: basic}` on a surface and a matching password
+surface setting; the catalog then reports `authModes: [password, agenthive]`.
+Omission means `password`. AgentHive sign-in is rejected when the capability
+does not declare support, auth mode is `none`, or the public URL is
+unavailable. The instance capability map reports each URL's selected mode.
+Password responses omit passwords for AgentHive sign-in URLs. Scripts must
+use Password mode.
 
 Extension capabilities with a web interface, such as `code-server` and
 `web-share`, are configured through their surface setting in the
@@ -518,8 +521,9 @@ curl -sS -X PUT "$AH/api/instances/$INSTANCE_ID" \
 ```
 
 The instance then lists each exposed surface in `surfaceUrls`
-(`capability`, `key`, `label`, `url`, optional `username`, `password`).
-For entries with `"password": true`, `GET /api/instances/{id}/password`
+(`capability`, `key`, `label`, `url`, `auth`, optional `username`,
+`password`). For entries with `"password": true` and `"auth": "password"`,
+`GET /api/instances/{id}/password`
 returns the value under `surfaces.<capability>.<key>`, for example
 `surfaces["web-share"]["share"]`. Like the other passwords there, it's
 fetched only on request and only for surfaces that have an external URL.
@@ -532,7 +536,8 @@ the stored setting was omitted. The instance response also includes
 `surfaceAuthAvailable` and `surfaceAuthReason`; `surfaceAuthIssues` identifies
 each protected URL that cannot currently be served. `surfaceAuthReasonCode`
 and each issue's `code` provide stable values for handling these cases:
-`auth-mode-none`, `public-url-missing`, `host-reserved`, and `host-conflict`.
+`auth-mode-none`, `public-url-missing`, `host-reserved`, `host-conflict`, and
+`sign-in-unsupported`.
 
 ## Stop and start a persistent agent
 

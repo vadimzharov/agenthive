@@ -12,7 +12,7 @@ const NAMES = {
 const ABOUT = {
   in: {
     agenthive: "AgentHive shows the agent’s terminal, browser and other pages through this connection.",
-    public: "Your ingress controller or gateway uses this connection when someone opens the agent’s public hostname.",
+    public: "Your ingress controller or gateway sends public hostname traffic here. For a surface protected by AgentHive sign-in, AgentHive then proxies the request to the agent.",
     agents: "Pods of other agents in this cluster.",
     cluster: "Any other pod in this cluster.",
   },

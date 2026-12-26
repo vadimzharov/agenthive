@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, withDefaultSurfaceAuth } from "./surfaceAuth.js";
+import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, surfaceValueOnExposure, withDefaultSurfaceAuth } from "./surfaceAuth.js";
 import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -119,12 +119,28 @@ test("AgentHive sign-in URLs have no password button or username", async () => {
 
 test("new external built-in URLs get the configured protection default", () => {
   const original = { terminal: { tty: { external: true } }, browser: { web: { external: false } } };
-  const protectedCaps = withDefaultSurfaceAuth(original, "agenthive", true);
+  const catalog = [{ id: "terminal", settings: [{ key: "tty", type: "surface", authModes: ["password", "agenthive"] }] }, { id: "browser", settings: [{ key: "web", type: "surface", authModes: ["password", "agenthive"] }] }];
+  const protectedCaps = withDefaultSurfaceAuth(original, catalog, "agenthive", true);
   assert.equal(protectedCaps.terminal.tty.auth, "agenthive");
   assert.equal(protectedCaps.browser.web.auth, undefined);
   assert.equal(original.terminal.tty.auth, undefined);
-  const fallback = withDefaultSurfaceAuth({ browser: { web: { external: true } } }, "agenthive", false);
+  const fallback = withDefaultSurfaceAuth({ browser: { web: { external: true } } }, catalog, "agenthive", false);
   assert.equal(fallback.browser.web.auth, "password");
+});
+
+test("new extension surface URLs get defaults only when sign-in is declared", () => {
+  const catalog = [
+    { id: "web-share", settings: [{ key: "share", type: "surface", authModes: ["password", "agenthive"] }] },
+    { id: "custom", settings: [{ key: "page", type: "surface" }] },
+  ];
+  const got = withDefaultSurfaceAuth({ "web-share": { share: { external: true } }, custom: { page: { external: true } } }, catalog, "agenthive", true);
+  assert.equal(got["web-share"].share.auth, "agenthive");
+  assert.equal(got.custom.page.auth, undefined);
+});
+
+test("unsupported surface exposure does not add an auth mode", () => {
+  assert.deepEqual(surfaceValueOnExposure({}, true, false, "agenthive", true), { external: true });
+  assert.deepEqual(surfaceValueOnExposure({}, true, true, "agenthive", true), { external: true, auth: "agenthive" });
 });
 
 test("unavailable sign-in keeps the stored selection visible and permits switching to Password", () => {
@@ -149,4 +165,5 @@ test("unavailable sign-in keeps the stored selection visible and permits switchi
 test("protected surface issue labels use Terminal and Browser", () => {
   assert.equal(surfaceAuthIssueLabel({ capability: "terminal", key: "tty" }), "Terminal");
   assert.equal(surfaceAuthIssueLabel({ capability: "browser", key: "web" }), "Browser");
+  assert.equal(surfaceAuthIssueLabel({ capability: "web-share", key: "share" }, { surfaceUrls: [{ capability: "web-share", key: "share", label: "Web share" }] }), "Web share");
 });

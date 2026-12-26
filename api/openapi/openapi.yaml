@@ -9391,7 +9391,22 @@ components:
           type: boolean
           description: >
             When true, AgentHive proxies this surface through its own URL.
+        signIn:
+          $ref: "#/components/schemas/SurfaceSignInSpec"
       required: [key, port]
+
+    SurfaceSignInSpec:
+      type: object
+      description: Declares support for AgentHive sign-in on this surface.
+      properties:
+        method:
+          type: string
+          enum: [basic]
+          description: The surface checks HTTP Basic credentials using its generated password.
+        forwardCookies:
+          type: boolean
+          description: Forward the surface's cookies except cookies reserved for AgentHive sign-in.
+      required: [method]
 
     SkillSpec:
       type: object
@@ -12059,6 +12074,10 @@ components:
         url:
           type: string
           description: The surface's external URL (`https://<host>`), empty when proxy-only.
+        auth:
+          type: string
+          enum: [password, agenthive]
+          description: Protection mode used by the external URL.
         username:
           type: string
           description: >
@@ -12074,7 +12093,7 @@ components:
           description: >
             True when AgentHive proxies this surface through its own URL
             at `/api/instances/{id}/surfaces/{capability}/{key}/`.
-      required: [capability, key, label, password, proxy]
+      required: [capability, key, label, auth, password, proxy]
 
     SurfaceAuthIssue:
       type: object
@@ -12083,7 +12102,7 @@ components:
         key: {type: string}
         code:
           type: string
-          enum: [auth-mode-none, public-url-missing, host-reserved, host-conflict]
+          enum: [auth-mode-none, public-url-missing, host-reserved, host-conflict, sign-in-unsupported]
         reason: {type: string}
       required: [capability, key, code, reason]
 

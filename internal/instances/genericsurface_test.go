@@ -67,6 +67,21 @@ func TestBuildSurfaceObjects_ProxyWithExternalHost(t *testing.T) {
 	}
 }
 
+func TestBuildSurfaceObjects_ProtectedSurfaceHasServiceButNoDirectRoute(t *testing.T) {
+	cap := makeTestCapability([]v1alpha1.SurfaceSpec{{Key: "share", Port: 8081}})
+	settings := map[string]interface{}{"share": map[string]interface{}{"host": "share.example.com", "external": true, "auth": "agenthive"}}
+	objects, err := BuildSurfaceObjects(cap, "web-share", "ns", settings, RouteTypeIngress, nil, "nginx", nil, nil, map[string]string{"app": "test"})
+	if err != nil {
+		t.Fatalf("BuildSurfaceObjects: %v", err)
+	}
+	if got := countServices(objects); got != 1 {
+		t.Fatalf("services = %d, want 1", got)
+	}
+	if got := countRoutes(objects); got != 0 {
+		t.Fatalf("routes = %d, want 0 for a protected surface", got)
+	}
+}
+
 func TestBuildSurfaceObjects_NoProxyNoExternal(t *testing.T) {
 	cap := makeTestCapability([]v1alpha1.SurfaceSpec{{Key: "ide", Port: 8080}})
 	settings := map[string]interface{}{} // no external host

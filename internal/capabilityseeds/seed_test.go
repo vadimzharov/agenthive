@@ -70,6 +70,23 @@ func TestBuiltInSurfaceExposureDefaults(t *testing.T) {
 	}
 }
 
+func TestWebShareSeedDeclaresAgentHiveSignIn(t *testing.T) {
+	for _, seed := range Seeds() {
+		if seed.ID != "web-share" {
+			continue
+		}
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatal(err)
+		}
+		if cap.Spec.Agent == nil || len(cap.Spec.Agent.Surfaces) != 1 || cap.Spec.Agent.Surfaces[0].SignIn == nil || cap.Spec.Agent.Surfaces[0].SignIn.Method != "basic" {
+			t.Fatalf("web-share surface signIn = %+v", cap.Spec.Agent)
+		}
+		return
+	}
+	t.Fatal("web-share seed not found")
+}
+
 func TestSeedIdempotent(t *testing.T) {
 	c := newTestClient()
 	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
@@ -188,6 +205,53 @@ func TestValidateSpecRequired(t *testing.T) {
 	}
 	if !contains(errs, "summary is required") {
 		t.Errorf("missing summary error: %v", errs)
+	}
+}
+
+func TestValidateSurfaceSignIn(t *testing.T) {
+	base := v1alpha1.AgentCapabilitySpec{
+		DisplayName: "Test", Category: "Test", Summary: "Test",
+		Settings: []v1alpha1.SettingSpec{{Key: "share", Type: "surface", Password: true}},
+		Agent:    &v1alpha1.AgentSpec{Surfaces: []v1alpha1.SurfaceSpec{{Key: "share", Port: 8080, SignIn: &v1alpha1.SurfaceSignInSpec{Method: "basic"}}}},
+	}
+	if errs := validateSpec(base); len(errs) != 0 {
+		t.Fatalf("valid signIn rejected: %v", errs)
+	}
+
+	withoutPassword := base
+	withoutPassword.Settings = []v1alpha1.SettingSpec{{Key: "share", Type: "surface"}}
+	if errs := validateSpec(withoutPassword); !contains(errs, "requires a password surface setting") {
+		t.Fatalf("missing password validation: %v", errs)
+	}
+
+	withoutSetting := base
+	withoutSetting.Settings = nil
+	if errs := validateSpec(withoutSetting); !contains(errs, "requires a matching surface setting") {
+		t.Fatalf("missing setting validation: %v", errs)
+	}
+
+	multiple := base
+	multiple.Agent = &v1alpha1.AgentSpec{Surfaces: []v1alpha1.SurfaceSpec{
+		{Key: "share", Port: 8080, SignIn: &v1alpha1.SurfaceSignInSpec{Method: "basic"}},
+		{Key: "other", Port: 8081},
+	}}
+	if errs := validateSpec(multiple); !contains(errs, "signIn is not allowed when the capability has more than one surface") {
+		t.Fatalf("multiple surface validation: %v", errs)
+	}
+}
+
+func TestSurfaceAuthTemplateFieldValidation(t *testing.T) {
+	valid := &v1alpha1.AgentSpec{Env: []v1alpha1.EnvEntry{{Name: "SURFACE_AUTH", Value: "{{ .surfaces.share.auth }}"}}}
+	var errs []string
+	validateTemplateFieldCase(valid, &errs)
+	if len(errs) != 0 {
+		t.Fatalf("auth template field rejected: %v", errs)
+	}
+	invalid := &v1alpha1.AgentSpec{Env: []v1alpha1.EnvEntry{{Name: "SURFACE_AUTH", Value: "{{ .surfaces.share.other }}"}}}
+	errs = nil
+	validateTemplateFieldCase(invalid, &errs)
+	if !contains(errs, "invalid surface template field") {
+		t.Fatalf("unknown surface template field accepted: %v", errs)
 	}
 }
 

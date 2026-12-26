@@ -741,6 +741,25 @@ spec:
                             URL. Only one surface per capability may have Proxy set, and only
                             when the capability defines exactly one surface.
                           type: boolean
+                        signIn:
+                          description: |-
+                            SignIn declares that AgentHive may protect this surface and how
+                            credentials and cookies are forwarded to it.
+                          properties:
+                            forwardCookies:
+                              description: |-
+                                ForwardCookies allows the surface's cookies to be forwarded, except
+                                cookies reserved for AgentHive sign-in.
+                              type: boolean
+                            method:
+                              description: Method is the authentication method supported
+                                by the surface.
+                              enum:
+                              - basic
+                              type: string
+                          required:
+                          - method
+                          type: object
                         username:
                           description: |-
                             Username is the HTTP Basic username the surface's own login asks

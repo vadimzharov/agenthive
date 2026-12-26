@@ -32,6 +32,18 @@ func TestAgentHiveProtectedSurfaces(t *testing.T) {
 	}
 }
 
+func TestSurfacePartNamePreservesBuiltInsAndQualifiesExtensions(t *testing.T) {
+	for _, tc := range []struct{ capability, key, want string }{
+		{"terminal", "tty", "terminal"},
+		{"browser", "web", "browser"},
+		{"web-share", "share", "surfaces:web-share:share"},
+	} {
+		if got := SurfacePartName(tc.capability, tc.key); got != tc.want {
+			t.Errorf("SurfacePartName(%q, %q) = %q, want %q", tc.capability, tc.key, got, tc.want)
+		}
+	}
+}
+
 func TestAgentMainHostRouteForSurfaceAuth(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -58,8 +70,9 @@ func TestAgentMainHostRouteForSurfaceAuth(t *testing.T) {
 
 func TestDefaultSurfaceAuthModesForAPIResponse(t *testing.T) {
 	spec := StoredSpec{Capabilities: map[string]json.RawMessage{
-		"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example"}}`),
-		"browser":  json.RawMessage(`{"web":{"external":true,"host":"browser.example","auth":"agenthive"}}`),
+		"terminal":  json.RawMessage(`{"tty":{"external":true,"host":"tty.example"}}`),
+		"browser":   json.RawMessage(`{"web":{"external":true,"host":"browser.example","auth":"agenthive"}}`),
+		"web-share": json.RawMessage(`{"share":{"external":true,"host":"share.example"}}`),
 	}}
 	DefaultSurfaceAuthModes(&spec)
 	var terminal map[string]json.RawMessage
@@ -73,5 +86,13 @@ func TestDefaultSurfaceAuthModesForAPIResponse(t *testing.T) {
 	}
 	if !hasAgentHiveProtectedSurface(spec, "browser", "web") {
 		t.Fatal("explicit AgentHive sign-in mode changed in API response")
+	}
+	var extension map[string]json.RawMessage
+	var share map[string]json.RawMessage
+	_ = json.Unmarshal(spec.Capabilities["web-share"], &extension)
+	_ = json.Unmarshal(extension["share"], &share)
+	_ = json.Unmarshal(share["auth"], &auth)
+	if auth != "password" {
+		t.Fatalf("extension omitted auth response mode = %q, want password", auth)
 	}
 }
