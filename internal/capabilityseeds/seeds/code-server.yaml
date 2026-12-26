@@ -29,10 +29,11 @@ spec:
       type: bool
       label: "Use the agent’s configuration"
       default: false
-      description: "Lets IDE users access the agent’s credentials and configuration. The IDE password protects this access."
+      description: "Lets IDE users access the agent’s credentials and configuration."
     - key: ide
       type: surface
       label: "IDE web UI"
+      help: "Switching between Password and Sign in with AgentHive restarts the agent."
       password: true
       defaultExternal: true
       hostSuffix: code
