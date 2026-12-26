@@ -98,7 +98,7 @@ export function howToChange(side, line) {
   if (line.state === "allowed" && line.reason === "open") return "To limit it, an admin sets Agent egress to Restricted on the Network page.";
   if (NEEDED.includes(line.id)) return "";
   if (line.state === "allowed" || line.state === "partly") return "To change it, edit the agent’s egress presets. Presets marked Required can only be changed by an admin.";
-  if (line.state === "ownerCanAdd") return "To add one, edit the agent and select it in the Network step.";
+  if (line.state === "ownerCanAdd") return "To add one, choose Edit presets on the agent’s Network tab.";
   return "To open it, add an egress preset that allows it. Admins create presets on the Network page.";
 }
 
