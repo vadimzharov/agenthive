@@ -44,11 +44,12 @@ export function helperStateFromError(error, previous = initialHelperState()) {
 export function helperReducer(state, event) {
   switch (event.type) {
   case "draft": return { ...state, draft: event.value };
-  case "asking": return { ...state, status: "working", startedAt: 0, elapsedSeconds: 0, error: "", sent: false, pendingQuestion: event.question || state.draft };
+  case "asking": return { ...state, status: "sending", startedAt: 0, elapsedSeconds: 0, error: "", sent: false, pendingQuestion: event.question || state.draft };
   case "accepted": return helperStateFromQuestion(event.question, { ...state, questionID: event.question.id, startedAt: 0, sent: true }, event.now || Date.now());
   case "question": return helperStateFromQuestion(event.question, state, event.now || Date.now());
   case "error": return helperStateFromError(event.error, state);
   case "elapsed": {
+    if (state.status !== "working" || !state.startedAt) return state;
     const turns = [...(state.turns || [])];
     if (turns.length) turns[turns.length - 1] = { ...turns.at(-1), elapsedSeconds: event.seconds };
     return { ...state, elapsedSeconds: event.seconds, turns };

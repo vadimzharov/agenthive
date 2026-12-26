@@ -100,7 +100,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   }, [state.questionID, state.status]);
 
   useEffect(() => {
-    if (state.status !== "working") return undefined;
+    if (state.status !== "working" || !state.startedAt) return undefined;
     const timer = setInterval(() => dispatch({ type: "elapsed", seconds: Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000)) }), 1000);
     return () => clearInterval(timer);
   }, [state.startedAt, state.status]);
@@ -151,6 +151,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
       {state.turns?.map((turn, index) => <React.Fragment key={`${turn.id || index}-${index}`}><p className="ml-auto w-fit max-w-[90%] rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm">{turn.question}</p>{turn.answer && <HelperAnswerMarkdown>{turn.answer}</HelperAnswerMarkdown>}</React.Fragment>)}
       {lastQuestion && state.sent && !(state.turns || []).length && <p className="ml-auto w-fit max-w-[90%] rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm">{lastQuestion}</p>}
       {state.status === "queued" && <p className="text-sm"><span aria-hidden="true" className="mr-2 inline-block h-2 w-2 rounded-full bg-amber-400" />{state.queuedAhead === 0 ? "Waiting to start…" : `${state.queuedAhead} question${state.queuedAhead === 1 ? "" : "s"} ahead of yours`}</p>}
+      {state.status === "sending" && <p className="text-sm">Sending…</p>}
       {state.status === "working" && <><p className="text-sm"><span aria-hidden="true" className="mr-2 inline-block h-2 w-2 rounded-full bg-amber-400" />Working… {state.elapsedSeconds} s</p><p className="text-xs text-muted-foreground">{SPEED_NOTE}</p></>}
       {!state.turns?.length && state.answer && <HelperAnswerMarkdown>{state.answer}</HelperAnswerMarkdown>}
       <div ref={turnsEndRef} />
@@ -163,7 +164,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
     <form className="space-y-2 border-t border-border p-4" onSubmit={(event) => { event.preventDefault(); void ask(state.draft, Boolean(state.turns?.length)); }}>
       <textarea ref={inputRef} value={state.draft} onChange={(event) => dispatch({ type: "draft", value: event.target.value })} placeholder={state.status === "answered" ? "Ask a follow-up…" : "Ask about this page…"} className="min-h-20 w-full resize-y rounded-md border border-border bg-background p-3 text-sm" />
       <p className="text-xs text-muted-foreground">{PRIVACY_NOTE}</p>
-      <div className="flex justify-end">{waiting ? <Button type="button" variant="secondary" disabled={state.status === "cancelling"} onClick={() => void cancel()}>{state.status === "cancelling" ? "Cancelling…" : "Cancel"}</Button> : <Button type="submit">Ask</Button>}</div>
+      <div className="flex justify-end">{state.status === "sending" ? <Button type="button" disabled>Sending…</Button> : waiting ? <Button type="button" variant="secondary" disabled={state.status === "cancelling"} onClick={() => void cancel()}>{state.status === "cancelling" ? "Cancelling…" : "Cancel"}</Button> : <Button type="submit">Ask</Button>}</div>
     </form>
   </aside>;
 }

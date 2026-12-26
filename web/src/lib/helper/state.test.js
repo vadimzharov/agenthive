@@ -91,6 +91,13 @@ test("queue time is not counted as answer time", () => {
 });
 
 test("working seconds update the latest persisted turn", () => {
-  const state = { ...initialHelperState(), status: "working", turns: [{ question: "help", answer: "", elapsedSeconds: 0 }] };
+  const state = { ...initialHelperState(), status: "working", startedAt: 100, turns: [{ question: "help", answer: "", elapsedSeconds: 0 }] };
   assert.equal(helperReducer(state, { type: "elapsed", seconds: 12 }).turns[0].elapsedSeconds, 12);
+});
+
+test("sending is separate from working and cannot accumulate elapsed time", () => {
+  const state = helperReducer(initialHelperState(), { type: "asking", question: "Q1" });
+  assert.equal(state.status, "sending");
+  assert.equal(state.startedAt, 0);
+  assert.equal(helperReducer(state, { type: "elapsed", seconds: 20 }), state);
 });
