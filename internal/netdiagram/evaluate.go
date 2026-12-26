@@ -223,3 +223,75 @@ func parsePrefixes(values ...string) []netip.Prefix {
 	}
 	return out
 }
+
+// AnalyzeIngress derives source lines from the ingress policy applied to a
+// workload. mode is the effective fleet ingress mode.
+func AnalyzeIngress(namespace, mode string, policies []*networkingv1.NetworkPolicy, gateway bool, hasPorts bool) []Line {
+	if !hasPorts {
+		return []Line{{ID: "agenthive", State: StateBlocked, Reason: "no-ports"}, {ID: "public", State: StateBlocked, Reason: "no-ports"}, {ID: "agents", State: StateBlocked, Reason: "no-ports"}, {ID: "cluster", State: StateBlocked, Reason: "no-ports"}, {ID: "self", State: StateBlocked, Reason: "no-ports"}, {ID: "others", State: StateBlocked, Reason: "no-ports"}}
+	}
+	if mode == "open" || len(policies) == 0 {
+		return []Line{{ID: "agenthive", State: StateAllowed, Reason: "open"}, {ID: "public", State: StateAllowed, Reason: "open"}, {ID: "agents", State: StateAllowed, Reason: "open"}, {ID: "cluster", State: StateAllowed, Reason: "open"}, {ID: "self", State: StateAllowed, Reason: "open"}, {ID: "others", State: StateAllowed, Reason: "open"}}
+	}
+	peers := []networkingv1.NetworkPolicyPeer{}
+	for _, p := range policies {
+		if p == nil {
+			continue
+		}
+		for _, typ := range p.Spec.PolicyTypes {
+			if typ != networkingv1.PolicyTypeIngress {
+				continue
+			}
+			for _, rule := range p.Spec.Ingress {
+				peers = append(peers, rule.From...)
+			}
+		}
+	}
+	agentHive, sameNS, allNamespaces := false, false, false
+	var places []Place
+	for _, peer := range peers {
+		if peer.NamespaceSelector == nil && peer.PodSelector != nil {
+			sameNS = true
+			continue
+		}
+		if peer.NamespaceSelector == nil {
+			continue
+		}
+		selector := peer.NamespaceSelector
+		if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 {
+			allNamespaces = true
+			continue
+		}
+		if name := selector.MatchLabels["kubernetes.io/metadata.name"]; name != "" {
+			places = append(places, Place{Kind: "namespace", Value: name})
+			if name == "agenthive" {
+				agentHive = true
+			}
+		}
+	}
+	publicState, publicReason := StateBlocked, "no-peers"
+	if len(places) > 0 {
+		publicState, publicReason = StatePartly, "ingress-peers"
+	}
+	if gateway {
+		publicState, publicReason = StatePartly, "gateway"
+	}
+	if publicState == StateBlocked && !gateway {
+		publicState, publicReason = StateProblem, "no-ingress-peer"
+	}
+	state := StateBlocked
+	if allNamespaces {
+		state = StateAllowed
+	} else if len(places) > 0 {
+		state = StatePartly
+	}
+	agentHiveState := StateBlocked
+	if agentHive {
+		agentHiveState = StateAllowed
+	}
+	selfState := StateBlocked
+	if sameNS {
+		selfState = StateAllowed
+	}
+	return []Line{{ID: "agenthive", State: agentHiveState, Reason: "policy"}, {ID: "public", State: publicState, Reason: publicReason, Places: places}, {ID: "agents", State: state, Reason: "policy", Places: places}, {ID: "cluster", State: state, Reason: "policy", Places: places}, {ID: "self", State: selfState, Reason: "policy"}, {ID: "others", State: state, Reason: "policy", Places: places}}
+}
