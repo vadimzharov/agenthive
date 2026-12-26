@@ -329,7 +329,7 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 		access.ChildEgressPresets = []string{}
 	}
 	namespaces := make([]map[string]any, 0, 3)
-	diagrams := map[string]any{}
+	diagrams := map[string]any{"sandbox": nil, "build": nil}
 	ports, err := s.provisioner.ExposedPorts(r.Context(), spec.ID)
 	if err != nil {
 		writeError(w, 500, err)
