@@ -131,7 +131,7 @@ func addBackupAgent(t *testing.T, p *Provisioner, k8s *fake.Clientset, id string
 	ctx := context.Background()
 	spec := StoredSpec{
 		Name: "agent-" + id, ID: id, Namespace: "hive-" + id,
-		AgentType: AgentOpenCode, Stopped: stopped, IngressHost: id + ".apps.example.test",
+		AgentType: AgentOpenCode, Stopped: stopped, IngressHost: id + ".apps.example.test", IngressAuth: "agenthive",
 		ToolsImageRepository: "tools", ToolsImageTag: "v1",
 	}
 	if err := p.store.Reserve(ctx, spec, "req1"); err != nil {
@@ -271,6 +271,9 @@ func TestStreamBackupWritesArchive(t *testing.T) {
 	recordSpec := record["spec"].(map[string]interface{})
 	if _, ok := recordSpec["ingressHost"]; ok {
 		t.Error("record keeps the agent's URL")
+	}
+	if recordSpec["ingressAuth"] != "agenthive" {
+		t.Errorf("record ingressAuth = %v, want agenthive", recordSpec["ingressAuth"])
 	}
 	if recordSpec["id"] != spec.ID {
 		t.Errorf("record spec id = %v", recordSpec["id"])
