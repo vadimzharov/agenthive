@@ -19,7 +19,13 @@ type EgressInput struct {
 // AnalyzeEgress reports broad destination classes from the applied policies.
 // It intentionally describes policy intent, not observed connectivity.
 func AnalyzeEgress(in EgressInput) []Line {
-	if len(in.Policies) == 0 && len(in.Cilium) == 0 {
+	hasEgressPolicy := false
+	for _, policy := range in.Policies {
+		if policy != nil && selectsEgress(policy) {
+			hasEgressPolicy = true
+		}
+	}
+	if !hasEgressPolicy && len(in.Cilium) == 0 {
 		return []Line{
 			{ID: "internet", State: StateAllowed, Reason: "open"},
 			{ID: "private", State: StateAllowed, Reason: "open"},

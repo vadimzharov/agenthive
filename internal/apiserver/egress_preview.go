@@ -13,6 +13,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -328,6 +329,13 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 		access.ChildEgressPresets = []string{}
 	}
 	namespaces := make([]map[string]any, 0, 3)
+	diagrams := map[string]any{}
+	ports, err := s.provisioner.ExposedPorts(r.Context(), spec.ID)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	effectiveMode := s.provisioner.EffectiveIngressMode(setting.Mode)
 	for _, entry := range []struct{ role, name string }{{"agent", spec.Namespace}, {"build", spec.Namespace + "-build"}, {"sandbox", spec.Namespace + "-sandbox"}} {
 		ns := entry.name
 		items := []networkingv1.NetworkPolicy{}
@@ -339,6 +347,7 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		policies := make([]map[string]any, 0, len(items))
+		ciliumItems := []*unstructured.Unstructured{}
 		for _, p := range items {
 			if p.Labels[egresspolicy.ManagedLabel] == egresspolicy.ManagedValue {
 				policies = append(policies, map[string]any{"name": p.Name, "kind": "NetworkPolicy"})
@@ -351,14 +360,28 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 			if e := s.definitionClient.List(r.Context(), &cnps, client.InNamespace(ns)); e == nil {
 				for _, obj := range cnps.Items {
 					if obj.GetLabels()[egresspolicy.ManagedLabel] == egresspolicy.ManagedValue {
+						copy := obj.DeepCopy()
+						ciliumItems = append(ciliumItems, copy)
 						policies = append(policies, map[string]any{"name": obj.GetName(), "kind": "CiliumNetworkPolicy"})
 					}
 				}
 			}
 		}
 		namespaces = append(namespaces, map[string]any{"role": entry.role, "name": ns, "policies": policies})
+		policyObjects := make([]*networkingv1.NetworkPolicy, 0, len(items))
+		for i := range items {
+			policyObjects = append(policyObjects, &items[i])
+		}
+		includeDiagram := entry.role == "agent"
+		if !includeDiagram {
+			_, namespaceErr := s.provisioner.KubernetesClient().CoreV1().Namespaces().Get(r.Context(), ns, metav1.GetOptions{})
+			includeDiagram = namespaceErr == nil
+		}
+		if includeDiagram {
+			diagrams[entry.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(ns, effectiveMode, policyObjects, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Policies: policyObjects, Cilium: ciliumItems, HasCilium: available})}
+		}
 	}
-	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effective, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available})
+	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effective, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available, "diagrams": diagrams})
 }
 
 func networkRequirements(requirements []egressrequirements.Requirement) []map[string]any {
