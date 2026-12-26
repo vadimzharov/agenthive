@@ -13,6 +13,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/capabilityrender"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -98,9 +99,27 @@ func (p *Provisioner) agentDefinition(ctx context.Context, agentType AgentType) 
 
 // AgentAdapter returns the validated adapter for an instance's current agent definition.
 func (p *Provisioner) AgentAdapter(ctx context.Context, agentType AgentType) (string, error) {
-	definition, err := p.agentDefinition(ctx, agentType)
+	if p.definitionClient == nil {
+		definition, err := p.agentDefinition(ctx, agentType)
+		if err != nil {
+			return "", ErrNotFound
+		}
+		return definition.Spec.Adapter, nil
+	}
+	var definition v1alpha1.AgentDefinition
+	err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: string(agentType)}, &definition)
+	if apierrors.IsNotFound(err) {
+		if fallback, fallbackErr := p.agentDefinition(ctx, agentType); fallbackErr == nil {
+			return fallback.Spec.Adapter, nil
+		}
+		return "", ErrNotFound
+	}
 	if err != nil {
 		return "", err
+	}
+	condition := apiMeta.FindStatusCondition(definition.Status.Conditions, "Valid")
+	if condition == nil || condition.Status != metav1.ConditionTrue {
+		return "", ErrNotFound
 	}
 	return definition.Spec.Adapter, nil
 }

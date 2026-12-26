@@ -29,15 +29,35 @@ import (
 
 type failOnceCapabilityClient struct {
 	ctrlclient.Client
-	fail bool
+	fail     bool
+	failName string
 }
 
 func (c *failOnceCapabilityClient) Get(ctx context.Context, key ctrlclient.ObjectKey, obj ctrlclient.Object, opts ...ctrlclient.GetOption) error {
-	if c.fail && key.Name == "web-share" {
+	failName := c.failName
+	if failName == "" {
+		failName = "web-share"
+	}
+	if c.fail && key.Name == failName {
 		c.fail = false
 		return errors.New("temporary capability read failure")
 	}
 	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+func TestWebUISignInSupportPropagatesDefinitionReadErrors(t *testing.T) {
+	s := newSurfaceTestServer(t)
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	definitions := fakeclient.NewClientBuilder().WithScheme(scheme).Build()
+	s.provisioner.SetDefinitionClient(&failOnceCapabilityClient{Client: definitions, fail: true, failName: "opencode"}, ownershipTestNS)
+	part := instances.SurfaceAuthPart{Capability: "agent", Key: "web-ui", AgentType: "opencode"}
+	supported, err := s.surfaceSignInSupported(context.Background(), part)
+	if supported || err == nil || !strings.Contains(err.Error(), "temporary capability read failure") {
+		t.Fatalf("support check = %v, %v; want transient read error", supported, err)
+	}
 }
 
 func TestSurfaceSignInSupportFailsClosedForMissingOrInvalidDefinitions(t *testing.T) {
