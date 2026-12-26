@@ -52,6 +52,7 @@ func AnalyzeEgress(in EgressInput) []Line {
 		return orderedLines(base)
 	}
 	clusterPlaces, agentPlaces, dnsPlaces, kubernetesPlaces, ownPlaces := []Place{}, []Place{}, []Place{}, []Place{}, []Place{}
+	kubernetesCilium := false
 	allNamespaces, allPorts, selectorAllNamespaces := false, false, false
 	allDestinationPorts := []string(nil)
 	for _, policy := range in.Policies {
@@ -74,7 +75,7 @@ func AnalyzeEgress(in EgressInput) []Line {
 			ports := policyPorts(rule.Ports)
 			for _, peer := range rule.To {
 				if peer.IPBlock != nil {
-					if capability == "k8s-sandbox" {
+					if policy.Labels[egresspolicy.KubeAPIServerLabel] == "true" {
 						kubernetesPlaces = append(kubernetesPlaces, Place{Kind: "cidr", Value: peer.IPBlock.CIDR, Ports: ports})
 					}
 					continue
@@ -117,7 +118,7 @@ func AnalyzeEgress(in EgressInput) []Line {
 				if name == "kube-system" && policy.Name == "allow-egress-base" {
 					dnsPlaces = append(dnsPlaces, Place{Kind: "pods", Value: "kube-system/kube-dns", Ports: ports})
 				}
-				if capability == "k8s-sandbox" {
+				if policy.Labels[egresspolicy.KubeAPIServerLabel] == "true" {
 					value := "Kubernetes API"
 					kind := "pods"
 					if peer.IPBlock != nil {
@@ -152,14 +153,14 @@ func AnalyzeEgress(in EgressInput) []Line {
 		base["kubernetes"] = Line{ID: "kubernetes", State: StateAllowed, Reason: "policy"}
 	} else {
 		base["cluster"] = lineForPlaces("cluster", clusterPlaces)
-		base["agenthive"] = lineForPlaces("agenthive", agentPlaces)
-		base["dns"] = lineForPlaces("dns", dnsPlaces)
-		base["kubernetes"] = lineForPlaces("kubernetes", kubernetesPlaces)
+		base["agenthive"] = lineForRequirement("agenthive", agentPlaces)
+		base["dns"] = lineForRequirement("dns", dnsPlaces)
+		base["kubernetes"] = lineForRequirement("kubernetes", kubernetesPlaces)
 	}
 	if allPorts {
 		base["own"] = Line{ID: "own", State: StateAllowed, Reason: "policy"}
 	} else {
-		base["own"] = lineForPlaces("own", ownPlaces)
+		base["own"] = lineForRequirement("own", ownPlaces)
 	}
 	if in.HasCilium && len(in.Cilium) > 0 {
 		places := ciliumPlaces(in.Cilium)
@@ -211,8 +212,9 @@ func AnalyzeEgress(in EgressInput) []Line {
 				entities, _, _ := unstructured.NestedStringSlice(rule, "toEntities")
 				for _, entity := range entities {
 					if entity == "kube-apiserver" {
-						line := Line{ID: "kubernetes", State: StatePartly, Reason: "cilium-entity", Places: []Place{{Kind: "pods", Value: "kube-apiserver"}}, Rules: []string{policy.GetName()}}
+						line := Line{ID: "kubernetes", State: StateAllowed, Reason: "cilium-entity", Places: []Place{{Kind: "pods", Value: "kube-apiserver", Ports: ciliumPorts(rule)}}, Rules: []string{policy.GetName()}}
 						base["kubernetes"] = line
+						kubernetesCilium = true
 					}
 				}
 			}
@@ -233,18 +235,13 @@ func AnalyzeEgress(in EgressInput) []Line {
 		}
 	}
 	if len(kubernetesPlaces) > 0 {
-		base["kubernetes"] = lineForPlaces("kubernetes", kubernetesPlaces)
+		base["kubernetes"] = lineForRequirement("kubernetes", kubernetesPlaces)
 	}
 	if len(ownPlaces) > 0 {
-		for _, place := range ownPlaces {
-			if len(place.Ports) == 0 {
-				base["own"] = Line{ID: "own", State: StateAllowed, Reason: "policy", Places: ownPlaces}
-				break
-			}
-		}
+		base["own"] = lineForRequirement("own", ownPlaces)
 	}
 	if len(dnsPlaces) > 0 {
-		base["dns"] = Line{ID: "dns", State: StateAllowed, Reason: "base-policy", Places: dnsPlaces}
+		base["dns"] = lineForRequirement("dns", dnsPlaces)
 	}
 	for id, line := range base {
 		for _, policy := range in.Policies {
@@ -261,7 +258,7 @@ func AnalyzeEgress(in EgressInput) []Line {
 	if len(agentPlaces) == 0 {
 		delete(base, "agenthive")
 	}
-	if len(kubernetesPlaces) == 0 {
+	if len(kubernetesPlaces) == 0 && !kubernetesCilium {
 		delete(base, "kubernetes")
 	}
 	return orderedLines(base)
@@ -306,6 +303,13 @@ func lineForPlaces(id string, places []Place) Line {
 	return Line{ID: id, State: StatePartly, Reason: "policy", Places: places}
 }
 
+func lineForRequirement(id string, places []Place) Line {
+	if len(places) == 0 {
+		return Line{ID: id, State: StateBlocked, Reason: "policy"}
+	}
+	return Line{ID: id, State: StateAllowed, Reason: "policy", Places: places}
+}
+
 func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in EgressInput) bool {
 	preset := policy.Labels[egresspolicy.PresetLabel]
 	capability := policy.Labels[egresspolicy.CapabilityLabel]
@@ -316,7 +320,7 @@ func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in Egr
 		return capability == "agenthive-access"
 	}
 	if id == "kubernetes" {
-		return capability == "k8s-sandbox"
+		return policy.Labels[egresspolicy.KubeAPIServerLabel] == "true"
 	}
 	if id == "own" {
 		return policy.Name == "allow-egress-same-namespace" || capability == "buildkit"
@@ -632,7 +636,16 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 		}
 		selector := peer.NamespaceSelector
 		if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 {
-			allNamespaces = true
+			if peer.PodSelector == nil || (len(peer.PodSelector.MatchLabels) == 0 && len(peer.PodSelector.MatchExpressions) == 0) {
+				allNamespaces = true
+				continue
+			}
+			encoded, _ := json.Marshal(peer.PodSelector)
+			place := Place{Kind: "pods", Value: "all namespaces pods " + string(encoded)}
+			configured = append(configured, place)
+			clusterPeers = append(clusterPeers, place)
+			agentPeers = append(agentPeers, place)
+			otherPeers = append(otherPeers, place)
 			continue
 		}
 		podSuffix := ""
