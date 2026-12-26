@@ -361,10 +361,9 @@ record_row_cleanup_failure() {
 }
 
 stop_port_forward() {
-    local lock_file=""
+    local lock_file="${PF_PID_FILE:+${PF_PID_FILE}.lock}"
     if [[ -n "$PF_PID_FILE" && -f "$PF_PID_FILE" ]]; then
         local pid
-        lock_file="${PF_PID_FILE}.lock"
         pid=$(<"$PF_PID_FILE")
         kill "$pid" 2>/dev/null || true
         rm -f "$PF_PID_FILE"
