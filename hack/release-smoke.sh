@@ -534,12 +534,11 @@ ah_curl_wait() {
     ah_curl_retry "$REQUEST_TIMEOUT" wait "$@"
 }
 
-# ah_curl_retry retries GETs only when curl has no HTTP response. The final
-# write-out marker lets callers keep their own -w format while we inspect the
-# status code. A long request timeout is not enough to declare the forward
-# dead: probe health before restarting it.
+# ah_curl_retry leaves curl's output and write-out handling untouched. Curl's
+# exit code distinguishes a missing response from an HTTP error (including 22
+# when the caller uses --fail).
 ah_curl_retry() {
-    local timeout=$1 kind=$2 method=GET arg rc status output elapsed=0 health
+    local timeout=$1 kind=$2 method=GET arg rc elapsed=0 started=$SECONDS health
     shift 2
     local -a args=("$@")
     for ((i = 0; i < ${#args[@]}; i++)); do
@@ -551,61 +550,36 @@ ah_curl_retry() {
     local retryable=false
     [[ "$method" == GET ]] && retryable=true
     while :; do
-        if output=$(curl -sS --max-time "$timeout" "${args[@]}" -w $'\n__AH_HTTP_STATUS__%{http_code}'); then
-            rc=0
-        else
-            rc=$?
-        fi
-        status=${output##*__AH_HTTP_STATUS__}
-        output=${output%$'\n__AH_HTTP_STATUS__'*}
-        if [[ "$rc" == 0 && "$status" != 000 ]]; then
-            printf '%s' "$output"
-            return 0
-        fi
+        curl -sS --max-time "$timeout" "${args[@]}" && return 0
+        rc=$?
+        [[ "$rc" == 22 ]] && return "$rc"
         if [[ "$retryable" != true ]]; then
-            local write_url="" state_code="" write_output write_rc
+            local write_url="" state_code=""
             for arg in "${args[@]}"; do [[ "$arg" == http://* || "$arg" == https://* ]] && write_url=$arg; done
             if [[ -n "$write_url" ]]; then
                 start_port_forward ensure || true
                 state_code=$(ah_curl_short -o /dev/null -w '%{http_code}' "${write_url%%\?*}" 2>/dev/null) || state_code=000
-                if [[ "$method" == DELETE && "$state_code" == 404 ]]; then
-                    printf '204'
-                    return 0
-                fi
                 if [[ "$method" == DELETE && "$state_code" != 000 ]]; then
-                    if write_output=$(curl -sS --max-time "$timeout" "${args[@]}" -w $'\n__AH_HTTP_STATUS__%{http_code}'); then
-                        write_rc=0
-                    else
-                        write_rc=$?
-                    fi
-                    status=${write_output##*__AH_HTTP_STATUS__}
-                    write_output=${write_output%$'\n__AH_HTTP_STATUS__'*}
-                    if [[ "$write_rc" == 0 && "$status" != 000 ]]; then printf '%s' "$write_output"; return 0; fi
+                    curl -sS --max-time "$timeout" "${args[@]}"
+                    return $?
                 fi
                 printf 'ERROR: %s %s had no HTTP response; reconnected and checked state (HTTP %s), not retried\n' \
                     "$method" "${write_url%%\?*}" "$state_code" >&2
             fi
-            printf '%s' "$output"
             return "$rc"
         fi
         if [[ "$kind" == wait && "$rc" == 28 ]]; then
             health=$(curl -sS --max-time 3 "$AH/healthz" 2>/dev/null) || health=""
-            if [[ -n "$health" ]]; then
-                printf '%s' "$output"
-                return "$rc"
-            fi
+            if [[ -n "$health" ]]; then return "$rc"; fi
         fi
-        if ((elapsed >= 60)); then
-            printf '%s' "$output"
-            return 1
+        if ((SECONDS - started >= 60)); then
+            return "$rc"
         fi
         if ! start_port_forward ensure; then
             sleep 2
-            elapsed=$((elapsed + 2))
             continue
         fi
         sleep 2
-        elapsed=$((elapsed + 2))
     done
 }
 
@@ -3150,13 +3124,13 @@ EOF
         _curl_calls=$(($(<"$_curl_state") + 1))
         printf '%s' "$_curl_calls" >"$_curl_state"
         if ((_curl_calls == 1)); then return 7; fi
-        printf 'recovered\n__AH_HTTP_STATUS__200'
+        printf 'recovered'
     }
     start_port_forward() { printf '%s' "$(($(<"$_restart_state") + 1))" >"$_restart_state"; return 0; }
     _curl_value=$(ah_curl_short 'http://self-test.invalid/read') || _curl_value=failed
     assert_eq 'GET recovers after dead forward' 'recovered:2:1' "${_curl_value}:$(<"$_curl_state"):$(<"$_restart_state")"
     printf '0' >"$_curl_state"
-    curl() { _curl_calls=$(($(<"$_curl_state") + 1)); printf '%s' "$_curl_calls" >"$_curl_state"; printf 'server error\n__AH_HTTP_STATUS__500'; }
+    curl() { _curl_calls=$(($(<"$_curl_state") + 1)); printf '%s' "$_curl_calls" >"$_curl_state"; printf 'server error'; }
     _curl_value=$(ah_curl_short 'http://self-test.invalid/read') || _curl_value=failed
     assert_eq 'HTTP 500 is not retried' 'server error:1' "${_curl_value}:$(<"$_curl_state")"
     rm -f "$_curl_state"
