@@ -560,7 +560,32 @@ ah_curl_retry() {
             printf '%s' "$output"
             return 0
         fi
-        [[ "$retryable" == true ]] || { printf '%s' "$output"; return "$rc"; }
+        if [[ "$retryable" != true ]]; then
+            local write_url="" state_code="" write_output write_rc
+            for arg in "${args[@]}"; do [[ "$arg" == http://* || "$arg" == https://* ]] && write_url=$arg; done
+            if [[ -n "$write_url" ]]; then
+                start_port_forward ensure || true
+                state_code=$(ah_curl_short -o /dev/null -w '%{http_code}' "${write_url%%\?*}" 2>/dev/null) || state_code=000
+                if [[ "$method" == DELETE && "$state_code" == 404 ]]; then
+                    printf '204'
+                    return 0
+                fi
+                if [[ "$method" == DELETE && "$state_code" != 000 ]]; then
+                    if write_output=$(curl -sS --max-time "$timeout" "${args[@]}" -w $'\n__AH_HTTP_STATUS__%{http_code}'); then
+                        write_rc=0
+                    else
+                        write_rc=$?
+                    fi
+                    status=${write_output##*__AH_HTTP_STATUS__}
+                    write_output=${write_output%$'\n__AH_HTTP_STATUS__'*}
+                    if [[ "$write_rc" == 0 && "$status" != 000 ]]; then printf '%s' "$write_output"; return 0; fi
+                fi
+                printf 'ERROR: %s %s had no HTTP response; reconnected and checked state (HTTP %s), not retried\n' \
+                    "$method" "${write_url%%\?*}" "$state_code" >&2
+            fi
+            printf '%s' "$output"
+            return "$rc"
+        fi
         if [[ "$kind" == wait && "$rc" == 28 ]]; then
             health=$(curl -sS --max-time 3 "$AH/healthz" 2>/dev/null) || health=""
             if [[ -n "$health" ]]; then
@@ -760,13 +785,31 @@ check_prefix_unused() {
 
 # ---- Instance creation ----
 
+# find_instance_by_name reads the instance collection until the exact requested
+# name appears or 60 seconds pass. It is used only after an ambiguous create.
+find_instance_by_name() {
+    local wanted=$1 elapsed=0 instances found
+    while ((elapsed <= 60)); do
+        instances=$(ah_curl_short "$AH/api/instances" 2>/dev/null) || instances=""
+        found=$(jq -c --arg name "$wanted" '[.[] | select((.spec.name // .name // "") == $name)][0] // empty' <<<"$instances" 2>/dev/null || true)
+        if [[ -n "$found" && "$found" != null ]]; then
+            printf '%s' "$found"
+            return 0
+        fi
+        ((elapsed == 60)) && break
+        sleep 2
+        elapsed=$((elapsed + 2))
+    done
+    return 1
+}
+
 # create_instance sends a POST with ?wait=true, registers the ID (even on
 # failure so the trap can clean it up), verifies the spec subset, then
 # polls to Running/Succeeded. Returns 0 on success, 1 on any failure.
 # The response JSON is printed to stdout on success.
 create_instance() {
     local payload=$1 timeout=${2:-300}
-    local http_code response id phase elapsed=0 response_file
+    local http_code response id phase elapsed=0 response_file requested_name found
     if [[ "$TEST_FORCE_DEGRADED" == true ]]; then
         payload=$(jq -c '. + {opencodeConfigJson:"{\"model\":\"llm/diagnostic-model\",\"provider\":{\"llm\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"diagnostic\",\"options\":{\"baseURL\":\"http://127.0.0.1:1\",\"apiKey\":\"unused\"},\"models\":{\"diagnostic-model\":{\"name\":\"diagnostic\",\"limit\":{\"context\":180000}}}}}}"} | del(.repos,.sshCredentialId)' <<<"$payload")
     fi
@@ -781,6 +824,7 @@ create_instance() {
     [[ -z "$CREATE_FAILURE_FILE" ]] || : >"$CREATE_FAILURE_FILE"
     response_file=$(mktemp "${TMPDIR:-/tmp}/ah-response.XXXXXX")
     chmod 600 "$response_file"
+    requested_name=$(jq -r '.name // empty' <<<"$payload")
 
     # Use curl without -f so we can read the body on 4xx (review point 1).
     # --max-time from ah_curl_wait turns a stuck create into a timeout.
@@ -788,6 +832,21 @@ create_instance() {
         -X POST "$AH/api/instances?wait=true" \
         -H 'Content-Type: application/json' -d "$payload") || true
     response=$(cat "$response_file" 2>/dev/null || true)
+
+    # A create can have been accepted even when its response was lost. Resolve
+    # that ambiguity by exact name before the one permitted second POST.
+    if [[ -z "$http_code" || "$http_code" == 000 ]]; then
+        if [[ -n "$requested_name" ]] && found=$(find_instance_by_name "$requested_name"); then
+            response=$found
+            http_code=201
+        else
+            : >"$response_file"
+            http_code=$(ah_curl_wait -o "$response_file" -w '%{http_code}' \
+                -X POST "$AH/api/instances?wait=true" \
+                -H 'Content-Type: application/json' -d "$payload") || true
+            response=$(cat "$response_file" 2>/dev/null || true)
+        fi
+    fi
     rm -f "$response_file"
 
     # Register the ID immediately, even on failure/timeout, so the trap can clean up.
@@ -3210,12 +3269,21 @@ EOF
     CURRENT_ROW=create-test
     CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure-test.XXXXXX")
     _create_mode=http-error
+    local _create_calls_file
+    _create_calls_file=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-calls.XXXXXX")
+    printf '0' >"$_create_calls_file"
     ah_curl_wait() {
         local _out=""
+        _create_calls_file_value=$(($(<"$_create_calls_file") + 1))
+        printf '%s' "$_create_calls_file_value" >"$_create_calls_file"
         while (($#)); do
             if [[ "$1" == -o ]]; then _out=$2; shift 2; else shift; fi
         done
-        if [[ "$_create_mode" == http-error ]]; then
+        if [[ "$_create_mode" == lost-accepted || "$_create_mode" == lost-not-accepted ]]; then
+            if [[ "$_create_calls_file_value" == 1 ]]; then return 7; fi
+            printf '{"spec":{"id":"self-test-id","name":"test"}}' >"$_out"
+            printf '201'
+        elif [[ "$_create_mode" == http-error ]]; then
             printf '{"error":"created and retrying: hook clone-repo","instanceExists":true,"retrying":true,"instance":{"spec":{"id":"self-test-id","name":"test"},"phase":"Failed","message":"hook clone-repo: pod Pending"},"secret":"sensitive request value"}' >"$_out"
             printf '422'
         else
@@ -3239,7 +3307,26 @@ EOF
         _create_detail=$(create_failure_detail fallback)
         assert_eq 'create subset mismatch detail survives command substitution' 'create response did not match requested spec' "$_create_detail"
     fi
+    ah_curl_short() { printf '{"phase":"Running","spec":{"id":"self-test-id","name":"test"}}'; }
+    _create_mode=lost-accepted
+    printf '0' >"$_create_calls_file"
+    find_instance_by_name() { [[ "$1" == test ]] && printf '{"spec":{"id":"self-test-id","name":"test"}}' && return 0; return 1; }
+    if _create_stdout=$(create_instance '{"name":"test"}'); then
+        assert_eq 'accepted create with lost response sends one POST and registers ID' '1:self-test-id' "$(<"$_create_calls_file"):$(jq -r '.ids[-1]' "$STATE_PATH")"
+    else
+        selftest_fail 'accepted create with lost response should continue successfully'
+    fi
+    _create_mode=lost-not-accepted
+    printf '0' >"$_create_calls_file"
+    find_instance_by_name() { return 1; }
+    if _create_stdout=$(create_instance '{"name":"test"}'); then
+        assert_eq 'unaccepted create with lost response sends one safe retry' 2 "$(<"$_create_calls_file")"
+    else
+        selftest_fail 'unaccepted create should succeed on its one retry'
+    fi
+    unset -f ah_curl_short find_instance_by_name
     unset -f ah_curl_wait
+    rm -f "$_create_calls_file"
     rm -f "$CREATE_FAILURE_FILE"
     CREATE_FAILURE_FILE=""
     rm -f "$_create_state" "$_create_state-row-create-test.ids"
