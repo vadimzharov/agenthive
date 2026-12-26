@@ -54,7 +54,7 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 				t.Fatalf("seed profile fields mismatch: %+v", d.Spec)
 			}
 			if seed.ID == "pi" {
-				if d.Spec.Install.NPM == nil || d.Spec.Install.NPM.Version != "1.11.0" || d.Spec.Install.NPM.Integrity != "sha512-fbrXgetaUwe5gn6rU4KUe5kzqZOzuupjmerbTNCa+0KPtkdJpVUkQEMC1WF93T1zT6qC+oOk961uUFKv24WbPA==" {
+				if d.Spec.Install.NPM == nil || d.Spec.Install.NPM.Version != "1.12.0" || d.Spec.Install.NPM.Integrity != "sha512-DI7YaoRnLoudJD1Foj+eN1aqTuXowMkM8Biix+IAstlSNPOMSdcESqQO8/YGLenf/JZOBzt5Cgc4FZs+ZANtXQ==" {
 					t.Fatalf("pi install pin mismatch: %+v", d.Spec.Install.NPM)
 				}
 				if d.Spec.Task == nil || d.Spec.Task.Output != "text" || d.Spec.Task.Session == nil {
