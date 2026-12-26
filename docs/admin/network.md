@@ -164,6 +164,11 @@ The **Agent egress** toggle has two modes:
   access, the connections its capabilities need, and its egress presets.
   An agent with no presets keeps only its internal connections.
 
+To give every agent internet access and nothing else outside its own features,
+switch to **Restricted** and set the [Attach mode](#attach-modes) of the
+built-in **Internet only** preset to **Required**. You don't need to edit the
+agents.
+
 Claude Code, Codex CLI, and pi definitions normally install their pinned npm
 package when the agent starts. Under **Restricted**, select an egress preset
 that allows the configured npm registry. An administrator can instead build
@@ -207,10 +212,6 @@ AgentHive seeds two built-in presets:
 - **Unrestricted** (attach: Optional): allows `0.0.0.0/0` and `::/0`
   with no exceptions. On Cilium this still does not reach cluster pods
   or nodes (use a namespace or pod selector for in-cluster services).
-
-To give every agent internet access and nothing else outside its own features,
-set the **Attach mode** of **Internet only** to **Required**. You don't need to
-edit the agents.
 
 Unchanged built-in presets update with AgentHive. An admin-edited preset
 shows **Newer built-in available** with a **Reset to built-in** button.

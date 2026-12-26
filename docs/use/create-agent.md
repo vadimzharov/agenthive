@@ -202,6 +202,7 @@ the egress presets this agent needs, such as your git host. Presets marked
 **Required** are always on. The built-in **Internet only** preset allows the
 public internet, but not private addresses or the cloud metadata service.
 Without any preset, the agent keeps only the connections its own features need.
+Only an admin can create presets; ask one if a preset you need is missing.
 See [Network](../reference/agent-options.md#network).
 
 ## Step 6: Review {#step-6-review}
