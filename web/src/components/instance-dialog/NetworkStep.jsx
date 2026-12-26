@@ -39,6 +39,15 @@ export function NetworkStep({
   const [previewError, setPreviewError] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewPart, setPreviewPart] = useState("agent");
+  const [ciliumAvailable, setCiliumAvailable] = useState(undefined);
+  useEffect(() => {
+    if (!instanceId) return undefined;
+    let active = true;
+    api.getInstanceNetwork(instanceId).then((network) => {
+      if (active) setCiliumAvailable(network.ciliumAvailable);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [instanceId]);
   useEffect(() => {
     if (!instanceId) return undefined;
     let active = true;
@@ -123,7 +132,7 @@ export function NetworkStep({
 
   return (
     <div className="space-y-5">
-      {instanceId && preview?.diagrams?.agent && <NetworkDiagram diagram={preview.diagrams[selectedPart]} part={selectedPart} parts={previewParts} onPartChange={setPreviewPart} status="Preview, not saved" loading={previewLoading} error={previewError} />}
+      {instanceId && preview?.diagrams?.agent && <NetworkDiagram diagram={preview.diagrams[selectedPart]} part={selectedPart} parts={previewParts} onPartChange={setPreviewPart} ciliumAvailable={ciliumAvailable} status="Preview, not saved" loading={previewLoading} error={previewError} />}
       {instanceId && !preview?.diagrams?.agent && previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
       {/* Egress presets section */}
       <div>
