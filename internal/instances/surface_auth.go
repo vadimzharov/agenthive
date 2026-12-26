@@ -11,6 +11,7 @@ import (
 type SurfaceAuthPart struct {
 	Capability string
 	Key        string
+	AgentType  string
 	External   bool
 	Host       string
 }
@@ -24,7 +25,7 @@ func SurfacePartName(capability, key string) string {
 	if capability == "browser" && key == "web" {
 		return "browser"
 	}
-	if key == "web-ui" {
+	if capability == "agent" && key == "web-ui" {
 		return "web-ui"
 	}
 	return "surfaces:" + capability + ":" + key
@@ -106,7 +107,7 @@ func AgentHiveProtectedSurfaces(spec StoredSpec) []SurfaceAuthPart {
 		}
 	}
 	if spec.Mode != "task" && spec.IngressHost != "" && spec.IngressAuth == "agenthive" {
-		protected = append(protected, SurfaceAuthPart{Capability: string(spec.AgentType), Key: "web-ui", External: true, Host: spec.IngressHost})
+		protected = append(protected, SurfaceAuthPart{Capability: "agent", Key: "web-ui", AgentType: string(spec.AgentType), External: true, Host: spec.IngressHost})
 	}
 	return protected
 }
@@ -126,7 +127,7 @@ func hasAgentHiveProtectedSurface(spec StoredSpec, capability, key string) bool 
 func agentMainHostRouteEnabled(spec StoredSpec) bool {
 	protectedWebUI := false
 	for _, part := range AgentHiveProtectedSurfaces(spec) {
-		if part.Key == "web-ui" {
+		if part.Capability == "agent" && part.Key == "web-ui" {
 			protectedWebUI = true
 			break
 		}

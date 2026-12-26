@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -127,6 +128,14 @@ func (s *Server) surfaceTargetForHost(ctx context.Context, requestHost string) (
 		if !supported {
 			return surfaceHostTarget{}, false, nil
 		}
+	} else if entry.Target.Part == surfaceproxy.WebUI {
+		supported, err := s.surfaceSignInSupported(ctx, instances.SurfaceAuthPart{Capability: "agent", Key: "web-ui", AgentType: string(entry.Target.Spec.AgentType)})
+		if err != nil {
+			return surfaceHostTarget{}, false, err
+		}
+		if !supported {
+			return surfaceHostTarget{}, false, nil
+		}
 	}
 	return entry.Target, true, nil
 }
@@ -136,9 +145,15 @@ func (s *Server) surfaceSignInSupported(ctx context.Context, part instances.Surf
 	if partName == "terminal" || partName == "browser" {
 		return true, nil
 	}
-	if partName == "web-ui" {
-		adapter, err := s.provisioner.AgentAdapter(ctx, instances.AgentType(part.Capability))
-		return err == nil && adapter == "opencode", nil
+	if part.Capability == "agent" && part.Key == "web-ui" {
+		adapter, err := s.provisioner.AgentAdapter(ctx, instances.AgentType(part.AgentType))
+		if errors.Is(err, instances.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return adapter == "opencode", nil
 	}
 	capability, err := getCapabilityCR(ctx, s.capabilityClient, s.agentSettings.Namespace(), part.Capability)
 	if apierrors.IsNotFound(err) {

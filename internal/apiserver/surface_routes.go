@@ -14,6 +14,7 @@ import (
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -138,6 +139,14 @@ func (s *Server) freshSurfaceTargetForHost(ctx context.Context, host string) (su
 			return surfaceHostTarget{}, false, nil
 		}
 		supported, err := s.surfaceSignInSupported(ctx, instances.SurfaceAuthPart{Capability: parts[0], Key: parts[1]})
+		if err != nil {
+			return surfaceHostTarget{}, false, err
+		}
+		if !supported {
+			return surfaceHostTarget{}, false, nil
+		}
+	} else if entry.Target.Part == surfaceproxy.WebUI {
+		supported, err := s.surfaceSignInSupported(ctx, instances.SurfaceAuthPart{Capability: "agent", Key: "web-ui", AgentType: string(entry.Target.Spec.AgentType)})
 		if err != nil {
 			return surfaceHostTarget{}, false, err
 		}

@@ -36,7 +36,8 @@ func TestSurfacePartNamePreservesBuiltInsAndQualifiesExtensions(t *testing.T) {
 	for _, tc := range []struct{ capability, key, want string }{
 		{"terminal", "tty", "terminal"},
 		{"browser", "web", "browser"},
-		{"opencode", "web-ui", "web-ui"},
+		{"agent", "web-ui", "web-ui"},
+		{"web-share", "web-ui", "surfaces:web-share:web-ui"},
 		{"web-share", "share", "surfaces:web-share:share"},
 	} {
 		if got := SurfacePartName(tc.capability, tc.key); got != tc.want {
@@ -77,7 +78,7 @@ func TestAgentMainHostRouteForSurfaceAuth(t *testing.T) {
 func TestProtectedOpencodeWebUIIsListedAsSurface(t *testing.T) {
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", IngressHost: "ui.example", IngressAuth: "agenthive"}
 	parts := AgentHiveProtectedSurfaces(spec)
-	if len(parts) != 1 || parts[0].Capability != "opencode" || parts[0].Key != "web-ui" || !parts[0].External || parts[0].Host != spec.IngressHost {
+	if len(parts) != 1 || parts[0].Capability != "agent" || parts[0].Key != "web-ui" || parts[0].AgentType != string(AgentOpenCode) || !parts[0].External || parts[0].Host != spec.IngressHost {
 		t.Fatalf("protected opencode URL = %+v", parts)
 	}
 	DefaultSurfaceAuthModes(&spec)
