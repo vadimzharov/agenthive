@@ -36,6 +36,12 @@ test("network errors preserve the exact queued and cancelling state", () => {
   assert.equal(helperReducer(cancelling, { type: "error", error: new TypeError("Failed to fetch") }), cancelling);
 });
 
+test("cancel racing with a finished question keeps the current state", () => {
+  const queued = helperReducer(initialHelperState(), { type: "accepted", now: 1, question: { id: "q", status: "Queued", queuedAhead: 1 } });
+  const error = { status: 409, body: { code: "question_closed" } };
+  assert.equal(helperReducer(queued, { type: "error", error }), queued);
+});
+
 test("place context only sends allowlisted fields and applies directional clipping", () => {
   const dockerfile = "D".repeat(9000);
   const error = "E".repeat(3000);

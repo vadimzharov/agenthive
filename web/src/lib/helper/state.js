@@ -31,6 +31,7 @@ export function helperStateFromQuestion(question, previous = initialHelperState(
 
 export function helperStateFromError(error, previous = initialHelperState()) {
   const knownCode = error?.body?.code;
+  if (knownCode === "question_closed") return previous;
   if (previous.questionID && previous.sent && (error instanceof TypeError || (error?.status >= 500 && !knownCode))) return previous;
   const code = error?.body?.code || "helper_unavailable";
   const status = {
