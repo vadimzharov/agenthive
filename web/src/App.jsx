@@ -437,7 +437,7 @@ export default function App() {
   } else if (activeView.type === "harness") {
     page = <HarnessPage instances={instances} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "images" || activeView.type === "image-build") {
-    page = <ImagesPage onNavigate={navigate} buildId={activeView.type === "image-build" ? activeView.id : null} />;
+    page = <ImagesPage onNavigate={navigate} buildId={activeView.type === "image-build" ? activeView.id : null} isAdmin={authMode === "none" || user?.role === "admin"} />;
   } else if (permissionError) {
     page = (
       <div className="flex items-center justify-center py-20">

@@ -6,10 +6,11 @@ import { api } from "../../lib/api";
 import { agentOverridePayload, buildDigestReference, buildOwnerLabel, buildTagReference, dockerfileLineFromError, formatBuildDuration } from "./buildLogic.js";
 import { followBuildLogs } from "./buildLogs.js";
 import { AskHelperPanel, HelperPanelBoundary } from "../helper/AskHelperPanel.jsx";
+import { helperCanBeOpened, useHelperAvailability } from "../helper/useHelperAvailability.js";
 
 const ACTIVE = new Set(["Pending", "Running"]);
 
-export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatalog }) {
+export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatalog, isAdmin = false }) {
   const [build, setBuild] = useState(null);
   const [logs, setLogs] = useState("");
   const [logMessage, setLogMessage] = useState("");
@@ -17,7 +18,7 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
   const [error, setError] = useState("");
   const [definition, setDefinition] = useState(null);
   const [overrideBusy, setOverrideBusy] = useState(false);
-  const [helperAvailability, setHelperAvailability] = useState(null);
+  const { availability: helperAvailability } = useHelperAvailability();
   const [helperRecipe, setHelperRecipe] = useState(null);
   const [helperOpen, setHelperOpen] = useState(false);
   const logBox = useRef(null);
@@ -25,12 +26,9 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
   const pinnedToBottom = useRef(true);
   const buildStatus = useRef("");
   async function openHelper() {
-    try {
-      const current = await api.getHelper();
-      setHelperAvailability(current);
-      setHelperRecipe(await api.getImageRecipe(build.recipe).catch(() => null));
-      if (current.available || current.reason === "helper_stopped") setHelperOpen(true);
-    } catch { setHelperAvailability(null); setHelperRecipe(null); }
+    if (!helperCanBeOpened(helperAvailability, isAdmin)) return;
+    setHelperRecipe(await api.getImageRecipe(build.recipe).catch(() => null));
+    setHelperOpen(true);
   }
 
   useEffect(() => {
@@ -59,7 +57,6 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
     return () => { disposed = true; clearInterval(poll); controller?.abort(); };
   }, [id]);
 
-  useEffect(() => { api.getHelper().then(setHelperAvailability).catch(() => setHelperAvailability(null)); }, []);
   useEffect(() => {
     if (!build?.definitionID) return;
     api.getAgentDefinition(build.definitionID).then((result) => setDefinition(result.definition)).catch(() => setDefinition(null));
@@ -95,7 +92,7 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
         <Button variant="ghost" onClick={onBack}>← Builds</Button>
         <h3 className="text-lg font-semibold">{build.recipe} · {build.tag}</h3>
         <span className="ml-auto text-xs text-muted-foreground">{buildOwnerLabel(build.startedBy)} · {formatBuildDuration(build.startedAt, build.finishedAt)}</span>
-        {build.status === "Failed" && helperAvailability && (helperAvailability.available || helperAvailability.reason === "helper_stopped") && <Button ref={helperButtonRef} variant="secondary" onClick={() => void openHelper()}>Ask helper</Button>}
+        {build.status === "Failed" && helperCanBeOpened(helperAvailability, isAdmin) && <Button ref={helperButtonRef} variant="secondary" onClick={() => void openHelper()}>Ask helper</Button>}
       </div>
       <Card className="space-y-3 p-4">
         <p>Status: <strong>{build.status}</strong>{build.cancelledBy && ` · cancelled by ${build.cancelledBy}`}</p>

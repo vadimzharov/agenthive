@@ -13,6 +13,7 @@ import { BuildPage } from "./BuildPage";
 import { AddToolboxDialog } from "./AddToolboxDialog";
 import { mergeToolboxCatalogEntry } from "./buildLogic.js";
 import { AskHelperPanel, HelperPanelBoundary } from "../helper/AskHelperPanel.jsx";
+import { helperCanBeOpened, useHelperAvailability } from "../helper/useHelperAvailability.js";
 
 function Tabs({ tab, setTab }) {
   return (
@@ -34,7 +35,7 @@ function Tabs({ tab, setTab }) {
   );
 }
 
-export function ImagesPage({ onNavigate, buildId }) {
+export function ImagesPage({ onNavigate, buildId, isAdmin = false }) {
   const [tab, setTab] = useState("Recipes");
   const [recipes, setRecipes] = useState([]);
   const [target, setTarget] = useState({
@@ -54,17 +55,11 @@ export function ImagesPage({ onNavigate, buildId }) {
   const [addBuild, setAddBuild] = useState(null);
   const [conflictBuild, setConflictBuild] = useState(null);
   const [failingLine, setFailingLine] = useState(null);
-  const [helperAvailability, setHelperAvailability] = useState(null);
+  const { availability: helperAvailability } = useHelperAvailability();
   const [helperOpen, setHelperOpen] = useState(false);
   const [helperValues, setHelperValues] = useState(null);
   const helperButtonRef = useRef(null);
-  async function openHelper() {
-    try {
-      const current = await api.getHelper();
-      setHelperAvailability(current);
-      if (current.available || current.reason === "helper_stopped") setHelperOpen(true);
-    } catch { setHelperAvailability(null); }
-  }
+  function openHelper() { if (helperCanBeOpened(helperAvailability, isAdmin)) setHelperOpen(true); }
   const refresh = async () => {
     setLoading(true);
     setError("");
@@ -94,7 +89,6 @@ export function ImagesPage({ onNavigate, buildId }) {
   useEffect(() => {
     refresh();
   }, []);
-  useEffect(() => { api.getHelper().then(setHelperAvailability).catch(() => setHelperAvailability(null)); }, []);
   useEffect(() => {
     if (!buildHistory.some((build) => build.status === "Pending" || build.status === "Running")) return undefined;
     const timer = setInterval(() => api.listImageBuilds().then(setBuildHistory).catch(() => {}), 5000);
@@ -138,6 +132,7 @@ export function ImagesPage({ onNavigate, buildId }) {
         onBuildAgain={async (recipeName) => { const recipe = await api.getImageRecipe(recipeName); setBuilding(recipe); onNavigate({ type: "images" }); }}
         onOpenRecipe={async (recipeName, line) => { const recipe = await api.getImageRecipe(recipeName); setFailingLine(line || null); setSelected(recipe); onNavigate({ type: "images" }); }}
         onAddToCatalog={setAddBuild}
+        isAdmin={isAdmin}
       />
       {addBuild && <AddToolboxDialog build={addBuild} images={toolboxCatalog} onClose={() => setAddBuild(null)} onSave={saveToolboxCatalog} />}
     </>;
@@ -181,7 +176,7 @@ export function ImagesPage({ onNavigate, buildId }) {
         <BuildsTab builds={buildHistory} catalog={toolboxCatalog} onAddToCatalog={setAddBuild} onOpen={(build) => onNavigate({ type: "image-build", id: build.id })} />
       ) : selected ? (
         <>
-        {helperAvailability && (helperAvailability.available || helperAvailability.reason === "helper_stopped") && <div className="flex justify-end"><Button ref={helperButtonRef} variant="secondary" onClick={() => void openHelper()}>Ask helper</Button></div>}
+        {helperCanBeOpened(helperAvailability, isAdmin) && <div className="flex justify-end"><Button ref={helperButtonRef} variant="secondary" onClick={openHelper}>Ask helper</Button></div>}
         <RecipeEditor
           recipe={selected}
           target={target}

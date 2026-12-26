@@ -10,6 +10,7 @@ import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { api } from "../lib/api";
+import { helperCanBeOpened, useHelperAvailability } from "./helper/useHelperAvailability.js";
 import { quotaLabel } from "../lib/agentQuota.js";
 import { resourcePayload } from "./instance-dialog/resourcePayload";
 import { StepList } from "./InstanceStatus";
@@ -437,7 +438,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [hostExposed, setHostExposed] = useState({ ingress: false, codeServer: false, browser: false, terminal: false });
   const [activeStep, setActiveStep] = useState(0);
   const [helperOpen, setHelperOpen] = useState(false);
-  const [helperAvailability, setHelperAvailability] = useState(null);
+  const { availability: helperAvailability, refresh: refreshHelperAvailability } = useHelperAvailability();
   const [helperConversationKey, setHelperConversationKey] = useState("dialog-closed");
   const helperButtonRef = useRef(null);
   useEffect(() => { if (createView === "backup") setHelperOpen(false); }, [createView]);
@@ -463,7 +464,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!open) return;
     setHelperOpen(false);
     setHelperConversationKey(`dialog-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-    api.getHelper().then(setHelperAvailability).catch(() => setHelperAvailability(null));
+    void refreshHelperAvailability();
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -1443,7 +1444,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     reviewSummary: `Agent ${form.agentType} (${form.mode}); ${form.repos.length} repositories; ${Object.keys(capabilities).length} capabilities; ${form.customSkills.length} skills`,
   };
   const helperValues = buildHelperPlaceValues(helperPlaceID, helperInput);
-  const helperCanOpen = createView !== "backup" && helperAvailability && (helperAvailability.available || helperAvailability.reason !== "not_configured" || isAdmin);
+  const helperCanOpen = createView !== "backup" && helperCanBeOpened(helperAvailability, isAdmin);
   const helperButton = helperCanOpen && <Button ref={helperButtonRef} type="button" variant="secondary" size="sm" onClick={() => setHelperOpen(true)}>Ask helper</Button>;
 
 
