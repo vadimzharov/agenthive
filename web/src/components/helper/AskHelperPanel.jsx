@@ -51,7 +51,10 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   const turnsEndRef = useRef(null);
   const context = helperPlaceContext(placeID, values, includeDockerfile);
 
-  useEffect(() => { inputRef.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    inputRef.current?.focus({ preventScroll: true });
+    if (window.matchMedia("(max-width: 1023px)").matches) panelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, []);
   useEffect(() => {
     if (availability?.reason === "helper_stopped") dispatch({ type: "error", error: { body: { code: "helper_stopped" } } });
   }, [availability?.reason]);

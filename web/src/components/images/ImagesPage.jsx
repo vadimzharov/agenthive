@@ -144,7 +144,7 @@ export function ImagesPage({ onNavigate, buildId }) {
   }
   return (
     <div className={helperOpen ? "flex flex-col gap-4 lg:flex-row" : "space-y-4"}>
-    <main className={helperOpen ? "min-w-0 flex-1 space-y-4" : "space-y-4"}>
+    <div className={helperOpen ? "min-w-0 flex-1 space-y-4" : "space-y-4"}>
       <PageHeader title="Images" subtitle="Build your own images in the cluster, for example a toolbox with extra tools, and push them to your registry." />
       <Tabs
         tab={tab}
@@ -273,7 +273,7 @@ export function ImagesPage({ onNavigate, buildId }) {
         <Button variant="ghost" size="sm" onClick={() => setConflictBuild(null)}>Dismiss</Button>
       </Card>}
       {addBuild && <AddToolboxDialog build={addBuild} images={toolboxCatalog} onClose={() => setAddBuild(null)} onSave={saveToolboxCatalog} />}
-    </main>
+    </div>
     {helperOpen && helperAvailability && selected && <HelperPanelBoundary key="images-recipe-helper" onClose={() => setHelperOpen(false)}><AskHelperPanel placeID="images/recipe-editor" conversationKey={selected.name} values={helperValues || { recipeName: selected.name, dockerfile: selected.dockerfile || "" }} availability={helperAvailability} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
     </div>
   );
