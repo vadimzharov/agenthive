@@ -25,6 +25,7 @@ export function RecipeEditor({
   onSave,
   onReload,
   onBuild,
+  onDraftChange,
   failingLine,
 }) {
   const [recipe, setRecipe] = useState(original);
@@ -40,6 +41,8 @@ export function RecipeEditor({
     setRecipe(initial);
     setSavedRecipe(initial);
   }, [original]);
+
+  useEffect(() => { onDraftChange?.({ recipeName: recipe.name, dockerfile: recipe.dockerfile || "" }); }, [onDraftChange, recipe.name, recipe.dockerfile]);
 
   const changed = changedLines(savedRecipe.dockerfile || "", recipe.dockerfile || "");
 

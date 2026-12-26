@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { Card } from "../ui/card";
 import { Button } from "../ui/button";
@@ -12,6 +12,7 @@ import { BuildsTab } from "./BuildsTab";
 import { BuildPage } from "./BuildPage";
 import { AddToolboxDialog } from "./AddToolboxDialog";
 import { mergeToolboxCatalogEntry } from "./buildLogic.js";
+import { AskHelperPanel, HelperPanelBoundary } from "../helper/AskHelperPanel.jsx";
 
 function Tabs({ tab, setTab }) {
   return (
@@ -53,6 +54,10 @@ export function ImagesPage({ onNavigate, buildId }) {
   const [addBuild, setAddBuild] = useState(null);
   const [conflictBuild, setConflictBuild] = useState(null);
   const [failingLine, setFailingLine] = useState(null);
+  const [helperAvailability, setHelperAvailability] = useState(null);
+  const [helperOpen, setHelperOpen] = useState(false);
+  const [helperValues, setHelperValues] = useState(null);
+  const helperButtonRef = useRef(null);
   const refresh = async () => {
     setLoading(true);
     setError("");
@@ -82,6 +87,7 @@ export function ImagesPage({ onNavigate, buildId }) {
   useEffect(() => {
     refresh();
   }, []);
+  useEffect(() => { api.getHelper().then(setHelperAvailability).catch(() => setHelperAvailability(null)); }, []);
   useEffect(() => {
     if (!buildHistory.some((build) => build.status === "Pending" || build.status === "Running")) return undefined;
     const timer = setInterval(() => api.listImageBuilds().then(setBuildHistory).catch(() => {}), 5000);
@@ -130,7 +136,8 @@ export function ImagesPage({ onNavigate, buildId }) {
     </>;
   }
   return (
-    <div className="space-y-4">
+    <div className={helperOpen ? "flex flex-col gap-4 lg:flex-row" : "space-y-4"}>
+    <main className={helperOpen ? "min-w-0 flex-1 space-y-4" : "space-y-4"}>
       <PageHeader title="Images" subtitle="Build your own images in the cluster, for example a toolbox with extra tools, and push them to your registry." />
       <Tabs
         tab={tab}
@@ -166,6 +173,8 @@ export function ImagesPage({ onNavigate, buildId }) {
       ) : tab === "Builds" ? (
         <BuildsTab builds={buildHistory} catalog={toolboxCatalog} onAddToCatalog={setAddBuild} onOpen={(build) => onNavigate({ type: "image-build", id: build.id })} />
       ) : selected ? (
+        <>
+        {helperAvailability && (helperAvailability.available || helperAvailability.reason === "helper_stopped") && <div className="flex justify-end"><Button ref={helperButtonRef} variant="secondary" onClick={() => setHelperOpen(true)}>Ask helper</Button></div>}
         <RecipeEditor
           recipe={selected}
           target={target}
@@ -175,12 +184,14 @@ export function ImagesPage({ onNavigate, buildId }) {
           onBack={() => setSelected(null)}
           onSave={saveRecipe}
           onBuild={setBuilding}
+          onDraftChange={setHelperValues}
           failingLine={failingLine}
           onReload={async () => {
             const latest = await api.getImageRecipe(selected.name);
             setSelected(latest);
           }}
         />
+        </>
       ) : (
         <>
           {!target.registry && (
@@ -255,6 +266,8 @@ export function ImagesPage({ onNavigate, buildId }) {
         <Button variant="ghost" size="sm" onClick={() => setConflictBuild(null)}>Dismiss</Button>
       </Card>}
       {addBuild && <AddToolboxDialog build={addBuild} images={toolboxCatalog} onClose={() => setAddBuild(null)} onSave={saveToolboxCatalog} />}
+    </main>
+    {helperOpen && helperAvailability && selected && <HelperPanelBoundary key="images-recipe-helper"><AskHelperPanel placeID="images/recipe-editor" values={helperValues || { recipeName: selected.name, dockerfile: selected.dockerfile || "" }} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
     </div>
   );
 }
