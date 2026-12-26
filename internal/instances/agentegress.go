@@ -75,7 +75,31 @@ func (p *Provisioner) EgressRequirements(ctx context.Context, id string) ([]egre
 	if err != nil {
 		return nil, err
 	}
-	return p.capabilityEgressRequirements(ctx, *spec)
+	requirements, err := p.capabilityEgressRequirements(ctx, *spec)
+	if err != nil {
+		return nil, err
+	}
+	if _, enabled := spec.Capabilities["buildkit"]; enabled {
+		requirements = append(requirements, buildkitClientEgressRequirement(spec.Namespace))
+	}
+	if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
+		requirements = append(requirements, egressrequirements.Requirement{Capability: "agenthive-access", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": p.cfg.AgentHiveNamespace}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 8080}}})
+	}
+	return requirements, nil
+}
+
+// EffectiveIngressMode applies auth.mode=none's unrestricted behavior.
+func (p *Provisioner) EffectiveIngressMode(configured string) string {
+	return exposedPortsMode(p.cfg.AuthMode, configured)
+}
+
+// ExposedPorts returns the ports the provisioner includes in the workload ingress policy.
+func (p *Provisioner) ExposedPorts(ctx context.Context, id string) ([]int32, error) {
+	spec, err := p.store.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return p.exposedPortsForSpec(ctx, *spec)
 }
 
 type EgressPresetSelectionError struct{ Message string }
