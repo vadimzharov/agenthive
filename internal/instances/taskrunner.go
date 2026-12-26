@@ -153,6 +153,9 @@ func taskArgShell(arg string) string {
 	if arg == `"$AGENTHIVE_INSTRUCTIONS"` {
 		return arg
 	}
+	if arg == "__AGENTHIVE_AUTO_SESSION_ID__" {
+		return `"$session_id"`
+	}
 	if validTaskSessionID.MatchString(arg) && (strings.HasPrefix(arg, "ses_") || regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`).MatchString(arg)) {
 		return shellQuote(arg)
 	}
@@ -323,6 +326,9 @@ substr($0, 1, 1) != "{" { print; fflush(); next }
 
 func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (string, error) {
 	spec := agentSpecFor(agent)
+	if req.AutoContinue != nil {
+		return taskAutoContinueRunnerScript(agent, id, workdir, req, spec)
+	}
 	cli, err := taskCommand(spec, req.sessionID, req.ContinueTask != "")
 	if err != nil {
 		return "", err
@@ -391,6 +397,95 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	writeTaskCLIStart(&b, req.TimeoutSeconds, taskCommandShell(cli))
 	b.WriteString("wait \"$cli_pid\"; rc=$?; wait \"$watcher_pid\"; [ ! -f \"$TASK_DIR/ended-by\" ] || rc=0; finish \"$rc\"\n")
 	return b.String(), nil
+}
+
+const autoContinueSessionMarker = "__AGENTHIVE_AUTO_SESSION_ID__"
+
+func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskRequest, spec *v1alpha1.AgentDefinitionSpec) (string, error) {
+	if spec == nil || spec.Task == nil || spec.Task.Session == nil || spec.Task.Session.ResumeArgs == nil {
+		return "", fmt.Errorf("agent definition does not support task continuation")
+	}
+	if spec.Task.Output == "adapter" {
+		if _, ok := adapterFor(spec.Adapter).(taskOutputAdapter); !ok {
+			return "", fmt.Errorf("agent definition %q requests adapter task output without a task output adapter", agent)
+		}
+	}
+	first, err := taskCommand(spec, req.sessionID, req.ContinueTask != "")
+	if err != nil {
+		return "", err
+	}
+	resume, err := taskCommand(spec, autoContinueSessionMarker, true)
+	if err != nil {
+		return "", err
+	}
+	if agent == AgentOpenCode && req.OpenCodeTitle != "" {
+		first = addOpenCodeTaskTitle(first, req.OpenCodeTitle)
+		resume = addOpenCodeTaskTitle(resume, req.OpenCodeTitle)
+	}
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
+	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport TASK_DIR AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
+	b.WriteString("finish() { rc=$1; reason=$2; printf '%s\\n' \"$round\" > \"$TASK_DIR/autoContinue.round\"; printf '%s\\n' \"$reason\" > \"$TASK_DIR/autoContinue.stopReason\"; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; exit \"$rc\"; }\n")
+	b.WriteString("mkdir -p \"$WORKDIR\" || { round=1; finish 125 failed; }\ncd \"$WORKDIR\" || { round=1; finish 125 failed; }\n")
+	for _, repo := range req.Repos {
+		name := repoDirectory(repo.URL)
+		if name == "" {
+			return "", fmt.Errorf("repository URL has no directory name")
+		}
+		args := []string{"git", "clone"}
+		if repo.Ref != "" {
+			args = append(args, "--branch", repo.Ref)
+		}
+		args = append(args, "--", repo.URL, path.Join(workdir, name))
+		parts := make([]string, len(args))
+		for i, a := range args {
+			parts[i] = shellQuote(a)
+		}
+		b.WriteString(strings.Join(parts, " ") + " || { echo 'repository clone failed'; round=1; finish 125 failed; }\n")
+	}
+	b.WriteString("round=1; max_rounds=" + strconv.Itoa(req.AutoContinue.MaxRounds) + "\nAGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/instructions\")\nexport AGENTHIVE_INSTRUCTIONS\n")
+	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125 failed; fi\n")
+	if spec.Task.Session.Generate == "uuid" && req.sessionID != "" {
+		b.WriteString("printf '%s\\n' " + shellQuote(req.sessionID) + " > \"$TASK_DIR/session.id\"\n")
+	}
+	b.WriteString("while [ \"$round\" -le \"$max_rounds\" ]; do\n  rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\"\n  if [ \"$round\" -gt 1 ]; then printf '%s\\n' \"--- round $round of $max_rounds ---\" >> \"$TASK_DIR/out.log\"; session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session;\n")
+	writeAutoTaskRound(&b, spec, resume, req.TimeoutSeconds)
+	b.WriteString("  else\n")
+	writeAutoTaskRound(&b, spec, first, req.TimeoutSeconds)
+	b.WriteString("  fi\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  round=$((round + 1))\ndone\n")
+	return b.String(), nil
+}
+
+func writeAutoTaskRound(b *strings.Builder, spec *v1alpha1.AgentDefinitionSpec, cli []string, timeoutSeconds int) {
+	command := taskCommandShell(cli)
+	if spec.Task.Output == "adapter" {
+		adapter, ok := adapterFor(spec.Adapter).(taskOutputAdapter)
+		if !ok {
+			b.WriteString("  rc=125\n")
+			return
+		}
+		wrapped := "printf '%s\\n' \"$$\" > \"$TASK_DIR/cli.pgid\"; timeout -k 10s " + fmt.Sprintf("%ds", timeoutSeconds) + " " + command + " 2>&1; rc=$?; echo \"$rc\" > \"$TASK_DIR/cli.rc\"; : > \"$TASK_DIR/cli.done\"; exit \"$rc\""
+		b.WriteString("  { setsid sh -c " + shellQuote(wrapped) + " ; } | " + adapter.TaskOutputCommand("\"$TASK_DIR/session.id\"") + " & adapter_pid=$!\n")
+		b.WriteString(taskWaitForCLISession)
+		writeTaskWatcherStart(b, timeoutSeconds)
+		b.WriteString("  wait \"$adapter_pid\"; wait \"$watcher_pid\"; rc=$(cat \"$TASK_DIR/cli.rc\" 2>/dev/null); [ ! -f \"$TASK_DIR/ended-by\" ] || rc=0; rc=${rc:-1}\n")
+	} else {
+		writeTaskCLIStart(b, timeoutSeconds, command)
+		b.WriteString("  wait \"$cli_pid\"; rc=$?; wait \"$watcher_pid\"; [ ! -f \"$TASK_DIR/ended-by\" ] || rc=0\n")
+	}
+	if spec.Task.Session.FromOutput != "" {
+		pattern := strings.ReplaceAll(spec.Task.Session.FromOutput, "/", `\/`)
+		pattern = strings.ReplaceAll(pattern, "'", `'\''`)
+		b.WriteString("  sed -n -E 's/.*" + pattern + ".*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"\n")
+	}
+}
+
+func addOpenCodeTaskTitle(cli []string, title string) []string {
+	at := len(cli) - 2
+	cli = append(cli, "", "")
+	copy(cli[at+2:], cli[at:len(cli)-2])
+	cli[at], cli[at+1] = "--title", title
+	return cli
 }
 
 func writeTaskCLIStart(b *strings.Builder, timeoutSeconds int, command string) {

@@ -1183,6 +1183,29 @@ func TestValidateAutoContinue(t *testing.T) {
 	}
 }
 
+func TestAutoContinueRunnerLoopGenerated(t *testing.T) {
+	for _, agent := range []AgentType{AgentClaude, AgentCodex, AgentOpenCode} {
+		req := TaskRequest{Instructions: "prompt stays outside the script", TimeoutSeconds: 60, AutoContinue: &TaskAutoContinueRequest{MaxRounds: 3}}
+		script, err := taskRunnerScript(agent, "fedcba9876543210", "/workspace/tasks/work", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"while [ \"$round\" -le \"$max_rounds\" ]", "round=1; max_rounds=3", "finish 0 handoff", "finish 0 max-rounds", "session_id=$(cat", "\"$session_id\"", "rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\""} {
+			if !strings.Contains(script, want) {
+				t.Errorf("%s auto-continue runner missing %q", agent, want)
+			}
+		}
+		if strings.Contains(script, "prompt stays outside the script") {
+			t.Fatal("runner embeds instructions")
+		}
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(script)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("generated %s runner sh -n: %v: %s", agent, err, out)
+		}
+	}
+}
+
 type handoffCaptureTaskExec struct {
 	response string
 	endedBy  string
