@@ -88,10 +88,13 @@ export function NetworkPage() {
       const result = await api.saveNetworkSettings({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft });
       const failed = Object.entries(result.parts || {}).filter(([, part]) => part.status !== "saved");
       setNotice(failed.length ? `Some network settings were not saved: ${failed.map(([name]) => name).join(", ")}.` : "Network settings saved.");
-      setIngressDraft(null);
-      setEgressDraft(null);
-      await refresh();
-      if (failed.length) setPreviewError(failed.map(([name, part]) => `${name}: ${part.error}`).join(" "));
+      if (failed.length) {
+        setPreviewError(Object.entries(result.parts).map(([name, part]) => `${name}: ${part.status}${part.error ? ` — ${part.error}` : ""}`).join(". "));
+      } else {
+        setIngressDraft(null);
+        setEgressDraft(null);
+        await refresh();
+      }
     } catch (error) { setPreviewError(error.message); }
   }
 
