@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -360,35 +361,24 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		serviceName, namespace, authHeader = upstream.ServiceName, upstream.Namespace, upstream.AuthHeader
 	}
 	base, _ := url.Parse("http://" + serviceName + "." + namespace + ".svc:80")
-	proxy := httputil.NewSingleHostReverseProxy(base)
-	proxy.Director = func(req *http.Request) {
-		req.URL.Scheme, req.URL.Host = base.Scheme, base.Host
-		cookies := req.Header.Values("Cookie")
-		surfaceproxy.StripCallerCredentials(req.Header)
-		if forwardCookies {
-			for _, cookie := range cookies {
-				filtered := filterSurfaceCookies(cookie)
-				if filtered != "" {
-					req.Header.Add("Cookie", filtered)
-				}
-			}
-		}
-		req.Header.Del("Forwarded")
-		for header := range req.Header {
-			if strings.HasPrefix(strings.ToLower(header), "x-forwarded-") {
-				req.Header.Del(header)
-			}
-		}
-		req.Header.Set("Authorization", authHeader)
-		req.Header.Set("X-Forwarded-Host", r.Host)
-		req.Header.Set("X-Forwarded-Proto", "https")
-		req.Host = base.Host
-	}
+	proxy := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) {
+		rewriteSurfaceProxyRequest(pr, base, r.Host, authHeader, forwardCookies)
+	}}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		if strings.HasPrefix(string(target.Part), "surfaces:") && resp.StatusCode == http.StatusUnauthorized {
 			return errors.New("upstream rejected surface sign-in credentials")
 		}
 		return modifySurfaceProxyResponse(resp)
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, req *http.Request, err error) {
+		if !errors.Is(err, context.Canceled) {
+			capability := string(target.Part)
+			if strings.HasPrefix(capability, "surfaces:") {
+				capability = strings.SplitN(strings.TrimPrefix(capability, "surfaces:"), ":", 2)[0]
+			}
+			log.Printf("surface proxy for agent %q capability %q: upstream request failed", target.Spec.ID, capability)
+		}
+		http.Error(w, "The protected surface could not be reached.", http.StatusBadGateway)
 	}
 	s.serveSurfaceProxyWithLifetime(w, r, proxy, 12*time.Hour, func(checkCtx context.Context) (bool, error) {
 		current, found, lookupErr := s.surfaceTargetForHost(checkCtx, r.Host)
@@ -402,6 +392,30 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 	}, func() {
 		s.auditSurfaceEvent(r, target, id, "surface.connection.open", http.StatusSwitchingProtocols, "")
 	})
+}
+
+func rewriteSurfaceProxyRequest(pr *httputil.ProxyRequest, base *url.URL, host, authHeader string, forwardCookies bool) {
+	pr.SetURL(base)
+	cookies := pr.In.Header.Values("Cookie")
+	surfaceproxy.StripCallerCredentials(pr.Out.Header)
+	if forwardCookies {
+		for _, cookie := range cookies {
+			if filtered := filterSurfaceCookies(cookie); filtered != "" {
+				pr.Out.Header.Add("Cookie", filtered)
+			}
+		}
+	}
+	pr.Out.Header.Del("Forwarded")
+	for header := range pr.Out.Header {
+		if strings.HasPrefix(strings.ToLower(header), "x-forwarded-") {
+			pr.Out.Header.Del(header)
+		}
+	}
+	pr.Out.Header["X-Forwarded-For"] = nil
+	pr.Out.Header.Set("Authorization", authHeader)
+	pr.Out.Header.Set("X-Forwarded-Host", host)
+	pr.Out.Header.Set("X-Forwarded-Proto", "https")
+	pr.Out.Host = base.Host
 }
 
 func filterSurfaceCookies(header string) string {
