@@ -524,12 +524,62 @@ unregister_cred_id() {
 
 # ah_curl_short — curl with a short timeout for non-blocking GETs/DELETEs.
 ah_curl_short() {
-    curl -sS --max-time "$SHORT_TIMEOUT" "$@"
+    ah_curl_retry "$SHORT_TIMEOUT" short "$@"
 }
 
 # ah_curl_wait — curl with --max-time for calls that block (wait=true).
 ah_curl_wait() {
-    curl -sS --max-time "$REQUEST_TIMEOUT" "$@"
+    ah_curl_retry "$REQUEST_TIMEOUT" wait "$@"
+}
+
+# ah_curl_retry retries GETs only when curl has no HTTP response. The final
+# write-out marker lets callers keep their own -w format while we inspect the
+# status code. A long request timeout is not enough to declare the forward
+# dead: probe health before restarting it.
+ah_curl_retry() {
+    local timeout=$1 kind=$2 method=GET arg rc status output elapsed=0 health
+    shift 2
+    local -a args=("$@")
+    for ((i = 0; i < ${#args[@]}; i++)); do
+        if [[ "${args[$i]}" == -X || "${args[$i]}" == --request ]]; then
+            method=${args[$((i + 1))]:-GET}
+            break
+        fi
+    done
+    local retryable=false
+    [[ "$method" == GET ]] && retryable=true
+    while :; do
+        if output=$(curl -sS --max-time "$timeout" "${args[@]}" -w $'\n__AH_HTTP_STATUS__%{http_code}'); then
+            rc=0
+        else
+            rc=$?
+        fi
+        status=${output##*__AH_HTTP_STATUS__}
+        output=${output%$'\n__AH_HTTP_STATUS__'*}
+        if [[ "$rc" == 0 && "$status" != 000 ]]; then
+            printf '%s' "$output"
+            return 0
+        fi
+        [[ "$retryable" == true ]] || { printf '%s' "$output"; return "$rc"; }
+        if [[ "$kind" == wait && "$rc" == 28 ]]; then
+            health=$(curl -sS --max-time 3 "$AH/healthz" 2>/dev/null) || health=""
+            if [[ -n "$health" ]]; then
+                printf '%s' "$output"
+                return "$rc"
+            fi
+        fi
+        if ((elapsed >= 60)); then
+            printf '%s' "$output"
+            return 1
+        fi
+        if ! start_port_forward ensure; then
+            sleep 2
+            elapsed=$((elapsed + 2))
+            continue
+        fi
+        sleep 2
+        elapsed=$((elapsed + 2))
+    done
 }
 
 # buildkit_transient INSTANCE_JSON — true while the agent only waits for a
@@ -644,6 +694,11 @@ start_port_forward() {
     local port=${AH##*:} lock_file="${PF_PID_FILE}.lock" old_pid
     exec 9>"$lock_file"
     flock 9
+    if [[ "${1:-restart}" == ensure ]] && curl -fsS --max-time 3 "$AH/healthz" >/dev/null 2>&1; then
+        flock -u 9
+        exec 9>&-
+        return 0
+    fi
     if [[ -f "$PF_PID_FILE" ]]; then
         old_pid=$(<"$PF_PID_FILE")
         if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
@@ -2984,6 +3039,28 @@ EOF
     stop_port_forward
     PATH=$_pf_old_path
     rm -rf "$_pf_dir"
+
+    # GET retries after a missing response, while an HTTP error is final.
+    local _curl_calls=0 _curl_value _curl_state _restart_state
+    _curl_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-curl-test.XXXXXX")
+    _restart_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-restart-test.XXXXXX")
+    printf '0' >"$_restart_state"
+    curl() {
+        _curl_calls=$(($(<"$_curl_state") + 1))
+        printf '%s' "$_curl_calls" >"$_curl_state"
+        if ((_curl_calls == 1)); then return 7; fi
+        printf 'recovered\n__AH_HTTP_STATUS__200'
+    }
+    start_port_forward() { printf '%s' "$(($(<"$_restart_state") + 1))" >"$_restart_state"; return 0; }
+    _curl_value=$(ah_curl_short 'http://self-test.invalid/read') || _curl_value=failed
+    assert_eq 'GET recovers after dead forward' 'recovered:2:1' "${_curl_value}:$(<"$_curl_state"):$(<"$_restart_state")"
+    printf '0' >"$_curl_state"
+    curl() { _curl_calls=$(($(<"$_curl_state") + 1)); printf '%s' "$_curl_calls" >"$_curl_state"; printf 'server error\n__AH_HTTP_STATUS__500'; }
+    _curl_value=$(ah_curl_short 'http://self-test.invalid/read') || _curl_value=failed
+    assert_eq 'HTTP 500 is not retried' 'server error:1' "${_curl_value}:$(<"$_curl_state")"
+    rm -f "$_curl_state"
+    rm -f "$_restart_state"
+    unset -f curl start_port_forward
 
     local pruned table filtered canned owned prev_tag
 
