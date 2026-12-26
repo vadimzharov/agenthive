@@ -41,7 +41,10 @@ export function helperStateFromError(error, previous = initialHelperState()) {
     helper_stopped: "helperStopped", helper_unavailable: "helperUnavailable",
     conversation_too_old: "conversationTooOld", question_not_found: "conversationTooOld",
   }[code] || "failed";
-  if (status === "helperStopped" || status === "helperUnavailable") return { ...previous, status, resumeStatus: previous.status, error: code, sent: false };
+  if (status === "helperStopped" || status === "helperUnavailable") {
+    const resumeStatus = previous.status === "sending" ? "nothingAsked" : previous.status;
+    return { ...previous, status, resumeStatus, error: code, sent: false };
+  }
   return { ...previous, status, error: code, sent: false };
 }
 

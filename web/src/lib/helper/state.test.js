@@ -140,4 +140,6 @@ test("available helper resumes saved conversation after stopped or unavailable s
   }
   const empty = helperReducer(helperReducer(initialHelperState(), { type: "error", error: { body: { code: "helper_stopped" } } }), { type: "available" });
   assert.equal(empty.status, "nothingAsked");
+  const sending = helperReducer(helperReducer(initialHelperState(), { type: "asking", question: "Q1" }), { type: "error", error: { body: { code: "helper_unavailable" } } });
+  assert.equal(helperReducer(sending, { type: "available" }).status, "nothingAsked");
 });
