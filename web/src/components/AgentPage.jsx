@@ -41,6 +41,7 @@ import { MetricsTab } from "./metrics/MetricsTab";
 import { AgentNetworkTab } from "./agent/AgentNetworkTab";
 import { ChildrenBadge, Tip, WarningBadge } from "./agent/HeaderBadges.jsx";
 import { InstanceMenu } from "./InstanceMenu.jsx";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
@@ -485,6 +486,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
           <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null} showBackupProgress={backingUp}>
+            {instance.phase === "Failed" && <div className="mb-3 flex justify-end"><AskHelperControl placeID="agent/failed" conversationKey={`failed-${instance.spec.id}`} values={{ agentType: instance.spec.agentType, mode: instance.spec.mode, phase: instance.phase, failedStep: stepSummary(instance), error: instance.message || "", hint: instance.hint || "", logs: instance.lastLogs || "" }} /></div>}
             {(instance.spec.namespace || instance.spec.tags?.length > 0) && <div className="space-y-2 text-xs text-muted-foreground">
               {instance.spec.namespace && <p className="break-all">Kubernetes namespace: <span className="font-mono">{instance.spec.namespace}</span></p>}
               {instance.spec.tags?.length > 0 && <div className="flex flex-wrap items-center gap-2"><span>Tags</span><TagChips instance={instance} onTagClick={onTagClick} /></div>}

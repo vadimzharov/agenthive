@@ -8,6 +8,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { IngressCard } from "./network/IngressCard";
 import { EgressPresetsTable } from "./network/EgressPresetsTable";
 import { EgressPresetEditor } from "./network/EgressPresetEditor";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 
 function presetName(preset) { return preset.metadata?.name || preset.name; }
 
@@ -122,12 +123,16 @@ export function NetworkPage() {
 
   if (editing) {
     return (
-      <EgressPresetEditor
-        preset={editing === "new" ? null : editing}
-        onCancel={() => setEditing(null)}
-        onSave={savePreset}
-        ciliumAvailable={!!network?.ciliumAvailable}
-      />
+      <div className="space-y-4">
+        <div className="flex justify-end"><AskHelperControl placeID="network/preset-editor" conversationKey={`preset-${editing === "new" ? "new" : presetName(editing)}`} values={{
+          presetName: editing === "new" ? "New preset" : presetName(editing),
+          attachMode: editing === "new" ? "optional" : (editing.spec || editing).attach || "optional",
+          rules: JSON.stringify((editing.spec || editing).egress || []),
+          hostnames: JSON.stringify((editing.spec || editing).hosts || []),
+          message: "",
+        }} /></div>
+        <EgressPresetEditor preset={editing === "new" ? null : editing} onCancel={() => setEditing(null)} onSave={savePreset} ciliumAvailable={!!network?.ciliumAvailable} />
+      </div>
     );
   }
 
@@ -141,7 +146,15 @@ export function NetworkPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Network" subtitle="Manage ingress, agent egress, and reusable egress presets." />
+      <PageHeader title="Network" subtitle="Manage ingress, agent egress, and reusable egress presets." actions={<AskHelperControl placeID="network/page" conversationKey="network-page" values={{
+        ingressMode: network?.mode || "",
+        ingressPeerCount: network?.ingressFrom?.length || 0,
+        egressMode,
+        ciliumFound: !!network?.ciliumAvailable,
+        signInOff: network?.authMode === "none",
+        presets: presets.map((preset) => `${presetName(preset)} (${(preset.spec || preset).attach || "optional"})`).join(", "),
+        message: networkError || presetsError,
+      }} />} />
 
       {notice && (
         <div

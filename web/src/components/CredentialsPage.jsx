@@ -14,6 +14,7 @@ import { DOCS } from "../lib/docsLinks";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows, formatEnvLines, firstMultiLineKey } from "../lib/credentialEnv";
 import { credentialNeedsValueBanner } from "../lib/credentialNeeds";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import {
   filterCredentialsByAccessAndKind,
   readCredentialKindFilter,
@@ -343,7 +344,7 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
 
       <Dialog open={activeForm === "ssh"} onOpenChange={(v) => !v && setActiveForm(null)}>
         <DialogContent>
-          <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} />
+          <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} actions={<AskHelperControl placeID="credentials/form" conversationKey="credentials-form" values={{ kind: "SSH", operation: editTarget ? "edit" : "new", message: error }} />} />
           <form onSubmit={submitSSH}>
             <DialogBody>
               <Field label="Name">
@@ -419,7 +420,7 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
 
       <Dialog open={activeForm === "env"} onOpenChange={(v) => !v && setActiveForm(null)}>
         <DialogContent size="xl">
-          <DialogHeader title={editTarget ? `Edit env bundle: ${editTarget.name}` : "New env bundle"} />
+          <DialogHeader title={editTarget ? `Edit env bundle: ${editTarget.name}` : "New env bundle"} actions={<AskHelperControl placeID="credentials/form" conversationKey="credentials-form" values={{ kind: "Env", operation: editTarget ? "edit" : "new", message: error, errorKind: error ? "environment-line" : "" }} />} />
           <form onSubmit={submitEnv}>
             <DialogBody>
               <Field label="Name">
@@ -499,7 +500,7 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
       </Dialog>
 
       <Dialog open={activeForm === "file"} onOpenChange={(v) => !v && setActiveForm(null)}>
-        <DialogContent><DialogHeader title={editTarget ? `Edit file credential: ${editTarget.name}` : "New file credential"} />
+        <DialogContent><DialogHeader title={editTarget ? `Edit file credential: ${editTarget.name}` : "New file credential"} actions={<AskHelperControl placeID="credentials/form" conversationKey="credentials-form" values={{ kind: "File", operation: editTarget ? "edit" : "new", message: error }} />} />
           <form onSubmit={submitFile}><DialogBody>
             <Field label="Name"><Input required={!editTarget} readOnly={!!editTarget} value={fileForm.name} onChange={(e) => setFileForm((f) => ({ ...f, name: e.target.value }))} /></Field>
             <Field label="File name"><Input required value={fileForm.fileName} onChange={(e) => setFileForm((f) => ({ ...f, fileName: e.target.value }))} /></Field>
@@ -516,7 +517,7 @@ export function CredentialsPage({ user, authMode, onNavigate }) {
 
       <Dialog open={activeForm === "registry"} onOpenChange={(v) => !v && setActiveForm(null)}>
         <DialogContent>
-          <DialogHeader title={editTarget ? `Edit registry credential: ${editTarget.name}` : "New registry credential"} />
+          <DialogHeader title={editTarget ? `Edit registry credential: ${editTarget.name}` : "New registry credential"} actions={<AskHelperControl placeID="credentials/form" conversationKey="credentials-form" values={{ kind: "Registry", operation: editTarget ? "edit" : "new", message: error }} />} />
           <form onSubmit={submitRegistry}>
             <DialogBody>
               <Field label="Name">
