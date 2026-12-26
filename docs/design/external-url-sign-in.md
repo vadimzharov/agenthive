@@ -3,7 +3,8 @@
 Status: **Part 1 implemented** in v0.10.0 (#1217, AgentHive sign-in for
 Terminal and Browser URLs). **Part 2 implemented** in v0.10.2 (#736,
 extension pages inside AgentHive). Phase 5 item 1 (shared sign-in for custom
-capability pages and the web share) is implemented in #1291 PR 1. The choices made explicitly are under
+capability pages and the web share) is implemented in #1291 PR 1. #1291 PR 3
+adds AgentHive sign-in for opencode's web UI; Phase 5 is complete. The choices made explicitly are under
 [Decisions](#decisions).
 
 **Part 2 result:** The web share works well in the sandbox proxy.

@@ -61,6 +61,7 @@ import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/a
 import { ParametersStep } from "./templates/ParametersStep";
 import { templateInstanceToForm, toolboxForTemplate, withDefaultCapabilities } from "./templates/templateForm.js";
 import { specToForm } from "./instance-dialog/specToForm.js";
+import { hasPasswordProtectedServerURL, ingressAuthForCreate } from "../lib/surfaceAuth.js";
 import { buildTemplatePayload, templateInstanceWithToolboxName } from "./templates/templatePayload.js";
 import { TemplatePicker } from "./templates/TemplatePicker.jsx";
 import { TemplateFill } from "./templates/TemplateFill.jsx";
@@ -280,6 +281,7 @@ const EMPTY_FORM = {
   repos: [],
   cloneIntoSubdir: false,
   ingressHost: "",
+  ingressAuth: "",
   serverPassword: "",
   llmBaseUrl: "",
   llmModels: "",
@@ -898,6 +900,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     return templateInstanceWithToolboxName(payload, selected);
   }
 
+  const effectiveIngressAuth = editingId
+    ? form.ingressAuth
+    : ingressAuthForCreate(form.ingressAuth, surfaceAuthDefault, surfaceAuthAvailable);
+
   function buildPayload(forCreate) {
     // Terminal-only definitions expose ingress through their terminal surface.
     const terminalOnly = activeDefinition?.interactive?.web !== true;
@@ -934,6 +940,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     };
     if (!terminalOnly) {
       payload.ingressHost = form.ingressHost;
+    }
+    if (activeDefinition?.adapter === "opencode") {
+      if (effectiveIngressAuth) payload.ingressAuth = effectiveIngressAuth;
     }
     if (forCreate) {
       payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.mode);
@@ -1221,7 +1230,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       (exposeByDefault && !hostTouched[key])
     )
   );
-  const willExposeServer = willExposeHost("ingressHost", "ingress");
+  const willExposeServer = hasPasswordProtectedServerURL({
+    opencodeAdapter: activeDefinition?.adapter === "opencode",
+    terminalIsMain: activeDefinition?.interactive?.terminal === true && activeDefinition?.interactive?.web !== true,
+    webUiExternal: willExposeHost("ingressHost", "ingress"),
+    webUiAuth: effectiveIngressAuth,
+    terminalExternal: capabilities.terminal?.tty?.external === true,
+    terminalAuth: capabilities.terminal?.tty?.auth,
+  });
   const podSecurity = { level: "restricted", reason: "" };
 
   // Left-nav sections -- each maps 1:1 to what used to be a top-level
@@ -2163,6 +2179,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                               <p className="text-xs text-muted-foreground -mt-2 mb-2">
                                 The opencode web UI has no embedded tab. Without an external URL, use the Terminal tab.
                               </p>
+                            )}
+                            {activeDefinition.adapter === "opencode" && willExposeHost("ingressHost", "ingress") && (
+                              <Field label="Protected by" hint="Scripts and opencode attach from outside the cluster need Password mode.">
+                                <Select value={effectiveIngressAuth || "password"} onValueChange={(ingressAuth) => setForm((f) => ({ ...f, ingressAuth }))}>
+                                  <SelectTrigger aria-label="Protected by: opencode web UI"><SelectValue /></SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="password">Password</SelectItem>
+                                    <SelectItem value="agenthive" disabled={!surfaceAuthAvailable}>AgentHive sign-in</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                                {!surfaceAuthAvailable && <p className="mt-1 text-xs text-muted-foreground">{surfaceAuthReason}</p>}
+                              </Field>
                             )}
                           </>
                         )}

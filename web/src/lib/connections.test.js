@@ -33,6 +33,17 @@ test("opencode without terminal: Web UI, Browser", () => {
   assert.deepEqual(items.map((i) => i.name), ["Web UI", "Browser"]);
 });
 
+test("protected opencode web UI shows sign-in and no credentials", () => {
+  const [webUI] = connectionItems(instance(
+    { agentType: "opencode", ingressAuth: "agenthive" },
+    { url: "https://ui" },
+  ));
+  assert.equal(webUI.name, "Web UI");
+  assert.equal(webUI.signIn, true);
+  assert.equal(webUI.username, null);
+  assert.equal(webUI.passwordKey, null);
+});
+
 test("claude without browser: Terminal only", () => {
   const items = connectionItems(instance(
     { agentType: "claude" },

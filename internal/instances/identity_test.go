@@ -175,6 +175,7 @@ func TestApplyUpdateDefaultHosts(t *testing.T) {
 func TestApplyUpdateHostsPointerSemantics(t *testing.T) {
 	original := StoredSpec{
 		IngressHost:          "ui.example.com",
+		IngressAuth:          "agenthive",
 		CodeServerHost:       "code.example.com",
 		BrowserHost:          "browser.example.com",
 		OpencodeTerminalHost: "tty.example.com",
@@ -182,8 +183,13 @@ func TestApplyUpdateHostsPointerSemantics(t *testing.T) {
 	var omitted UpdateRequest
 	kept := original
 	applyUpdateHosts(&kept, omitted)
-	if kept.IngressHost != original.IngressHost || kept.CodeServerHost != original.CodeServerHost || kept.BrowserHost != original.BrowserHost || kept.OpencodeTerminalHost != original.OpencodeTerminalHost {
+	if kept.IngressHost != original.IngressHost || kept.IngressAuth != original.IngressAuth || kept.CodeServerHost != original.CodeServerHost || kept.BrowserHost != original.BrowserHost || kept.OpencodeTerminalHost != original.OpencodeTerminalHost {
 		t.Fatalf("omitted hosts changed spec: got %+v, want %+v", kept, original)
+	}
+	changedAuth := original
+	applyUpdateHosts(&changedAuth, UpdateRequest{IngressAuth: strp("password")})
+	if changedAuth.IngressAuth != "password" {
+		t.Fatalf("IngressAuth update = %q, want password", changedAuth.IngressAuth)
 	}
 	cleared := original
 	applyUpdateHosts(&cleared, UpdateRequest{IngressHost: strp("")})

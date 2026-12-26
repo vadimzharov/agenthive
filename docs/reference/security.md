@@ -739,9 +739,11 @@ from cluster operators.
   and byte count, never file contents. The sandboxed TTY iframe cannot call
   the API directly; its parent validates messages before performing uploads.
 - **opencode's own basic auth (`serverPassword`) is a thin guard**, inherited
-  from the original opencode-docker chart's own assessment of it -- fine
-  behind a VPN, not a substitute for a real auth layer on anything
-  internet-reachable.
+  from the original opencode-docker chart's own assessment of it. AgentHive
+  sign-in can protect the web UI URL for browser use; scripts and
+  `opencode attach` from outside the cluster still need Password mode. A
+  password-protected URL reachable from the internet should sit behind a
+  real authenticating proxy.
 
 ## Inside an agent
 

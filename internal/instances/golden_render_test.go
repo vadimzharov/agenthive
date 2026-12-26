@@ -400,6 +400,7 @@ func goldenBeforeValues(t *testing.T, agent AgentType, mode string, browser, rea
 	spec.AgentType = agent
 	spec.WorkloadName = string(agent) + "-dev"
 	spec.Mode = mode
+	spec.IngressAuth = ""
 	// The baselines are the default (persistent) workspace: fullSpec sets
 	// ephemeral for round-trip coverage, which is only valid on tasks and
 	// would drop the clone Job and the workspace PVC from every render.

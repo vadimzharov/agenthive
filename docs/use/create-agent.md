@@ -51,6 +51,11 @@ users. See
 others, they're under **More**. See
 [Agent type](../reference/agent-options.md#agent-type).
 
+For opencode, **Protected by** under **Advanced → Exposure** chooses Password
+or AgentHive sign-in for its web UI URL. Scripts and `opencode attach` from
+outside the cluster need Password mode. **Protection for new URLs** sets the
+default for this address.
+
 ### Persistent or task? {#mode}
 
 - **Persistent** keeps running until you stop or delete it. You work with it in

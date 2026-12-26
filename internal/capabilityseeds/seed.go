@@ -223,6 +223,12 @@ func SetupValidator(mgr ctrl.Manager) error {
 // rules and returns a Valid condition. Exported for the admin API.
 func ValidateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapability) metav1.Condition {
 	condition := metav1.Condition{Type: validConditionType, Status: metav1.ConditionTrue, Reason: "Valid", Message: "Capability definition is valid"}
+	if cap.Name == "agent" {
+		condition.Status = metav1.ConditionFalse
+		condition.Reason = "ReservedName"
+		condition.Message = "capability name \"agent\" is reserved by the AgentHive web UI surface"
+		return condition
+	}
 	if !IsSeed(cap.Name) {
 		condition.Status = metav1.ConditionFalse
 		condition.Reason = "CustomCapabilitiesNotEnabled"

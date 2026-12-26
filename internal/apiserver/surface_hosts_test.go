@@ -42,6 +42,14 @@ func TestSurfaceHostCacheCountsPasswordAndOtherSurfaceClaims(t *testing.T) {
 	}
 }
 
+func TestSurfaceHostCacheFindsProtectedOpencodeMainURL(t *testing.T) {
+	spec := instances.StoredSpec{ID: "opencode", AgentType: instances.AgentOpenCode, IngressHost: "ui.example", IngressAuth: "agenthive"}
+	entry := buildSurfaceHostCache([]instances.StoredSpec{spec})["ui.example"]
+	if entry.Claims != 1 || entry.Target.Spec.ID != spec.ID || entry.Target.Part != "web-ui" {
+		t.Fatalf("protected main URL cache entry = %+v", entry)
+	}
+}
+
 func TestRestoredUnsupportedSurfaceAuthIsReported(t *testing.T) {
 	s := newSurfaceTestServer(t)
 	s.authMode = AuthModeLocal

@@ -7,6 +7,17 @@ export const SURFACE_AUTH = {
   browser: { username: "admin", passwordKey: "browserPassword" },
 };
 
+export function ingressAuthForCreate(value, authDefault, available) {
+  if (value) return value;
+  return available && authDefault === "agenthive" ? "agenthive" : "";
+}
+
+export function hasPasswordProtectedServerURL({ opencodeAdapter, terminalIsMain, webUiExternal, webUiAuth, terminalExternal, terminalAuth }) {
+  const webUiNeedsPassword = webUiExternal && webUiAuth !== "agenthive";
+  const terminalNeedsPassword = terminalExternal && terminalAuth !== "agenthive";
+  return webUiNeedsPassword || (terminalNeedsPassword && (opencodeAdapter || terminalIsMain));
+}
+
 // extensionSurfaces lists the agent's exposed extension surfaces
 // (code-server's IDE, the web share, ...) as the server reports them in
 // instance.surfaceUrls: { capability, key, label, url, username, password }.
@@ -55,6 +66,7 @@ export function surfaceAuthSelectState(surface, available, reason = "") {
 export function surfaceAuthIssueLabel(issue, instance) {
   if (issue?.capability === "terminal" && issue?.key === "tty") return "Terminal";
   if (issue?.capability === "browser" && issue?.key === "web") return "Browser";
+  if (issue?.capability === "agent" && issue?.key === "web-ui") return "opencode web UI";
   const surface = extensionSurfaces(instance).find((item) => item.capability === issue?.capability && item.key === issue?.key);
   if (surface?.label) return surface.label;
   return `${issue?.capability || "Surface"}.${issue?.key || "unknown"}`;
@@ -82,7 +94,7 @@ export function surfaceUrls(instance) {
   const authFor = (capability, key) => capabilities[capability]?.[key]?.auth || "password";
   return {
     terminal: { href: mainIsTTY ? instance.url : instance.opencodeTerminalUrl, surface: "tty", auth: authFor("terminal", "tty") },
-    webUi: { href: mainIsTTY ? "" : instance.url, surface: "ui" },
+    webUi: { href: mainIsTTY ? "" : instance.url, surface: "ui", auth: instance.spec?.ingressAuth || "password" },
     browser: { href: instance.browserUrl, surface: "browser", auth: authFor("browser", "web") },
   };
 }
@@ -93,7 +105,7 @@ export function passwordButtons(instance) {
   const surfaces = [];
 
   if (urls.terminal.href && urls.terminal.auth !== "agenthive") surfaces.push("tty");
-  if (urls.webUi.href) surfaces.push("ui");
+  if (urls.webUi.href && urls.webUi.auth !== "agenthive") surfaces.push("ui");
   if (urls.browser.href && urls.browser.auth !== "agenthive") surfaces.push("browser");
 
   const grouped = new Map();

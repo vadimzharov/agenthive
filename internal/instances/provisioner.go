@@ -832,6 +832,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 	}
+	if req.IngressAuth != nil {
+		spec.IngressAuth = *req.IngressAuth
+	}
 	if mode == "task" {
 		spec.TaskInstructions = req.TaskInstructions
 		spec.TaskStatus = "Running"
@@ -1667,6 +1670,9 @@ func (p *Provisioner) effectiveDefaultMemoryLimit(ctx context.Context, agentType
 }
 
 func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
+	if req.IngressAuth != nil {
+		spec.IngressAuth = *req.IngressAuth
+	}
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 		if isTerminalAgent(spec.AgentType) {
@@ -3458,6 +3464,9 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
 		proposed := *existing
+		if req.IngressAuth != nil {
+			proposed.IngressAuth = *req.IngressAuth
+		}
 		if req.IngressHost != nil && isTerminalAgent(proposed.AgentType) {
 			proposed.Capabilities = maps.Clone(existing.Capabilities)
 			if proposed.Capabilities == nil {
@@ -3485,6 +3494,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		return err
 	}
 	proposed := *existing
+	if req.IngressAuth != nil {
+		proposed.IngressAuth = *req.IngressAuth
+	}
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
 	proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
 	proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
@@ -3519,6 +3531,28 @@ func (p *Provisioner) SetSurfacePublicHosts(public, webhook string) {
 }
 
 func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next StoredSpec, previous *StoredSpec) error {
+	if next.IngressAuth != "" && next.IngressAuth != "password" && next.IngressAuth != "agenthive" {
+		return fmt.Errorf("ingressAuth must be password or agenthive")
+	}
+	ingressAuthUnchanged := previous != nil && previous.IngressAuth == next.IngressAuth && previous.IngressHost == next.IngressHost && previous.AgentType == next.AgentType && previous.Mode == next.Mode
+	adapter, adapterErr := "", error(nil)
+	if next.IngressAuth == "agenthive" && !ingressAuthUnchanged {
+		adapter, adapterErr = p.AgentAdapter(ctx, next.AgentType)
+	}
+	if next.IngressAuth == "agenthive" && !ingressAuthUnchanged && (adapterErr != nil || adapter != "opencode" || next.Mode == "task") {
+		if isTerminalAgent(next.AgentType) {
+			return fmt.Errorf("ingressAuth is not supported for terminal agents; use capabilities.terminal.tty.auth")
+		}
+		return fmt.Errorf("ingressAuth is supported only for persistent agents using the opencode adapter")
+	}
+	if next.IngressAuth == "agenthive" && !ingressAuthUnchanged {
+		if p.cfg.AuthMode == "none" {
+			return fmt.Errorf("ingressAuth: AgentHive sign-in requires an authentication mode other than none")
+		}
+		if p.cfg.SurfacePublicHost == "" {
+			return fmt.Errorf("ingressAuth: AgentHive's public URL is not configured")
+		}
+	}
 	var old map[string]SurfaceAuthPart
 	if previous != nil {
 		old = map[string]SurfaceAuthPart{}
@@ -3527,6 +3561,7 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 		}
 	}
 	for _, part := range AgentHiveProtectedSurfaces(next) {
+		field := protectedSurfaceAuthField(part)
 		oldPart, existed := old[part.Capability+"."+part.Key]
 		if existed && oldPart.External == part.External && oldPart.Host == part.Host {
 			continue
@@ -3535,10 +3570,10 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 			continue
 		}
 		if p.cfg.AuthMode == "none" {
-			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in requires an authentication mode other than none", part.Capability, part.Key)
+			return fmt.Errorf("%s: AgentHive sign-in requires an authentication mode other than none", field)
 		}
 		if p.cfg.SurfacePublicHost == "" {
-			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive's public URL is not configured", part.Capability, part.Key)
+			return fmt.Errorf("%s: AgentHive's public URL is not configured", field)
 		}
 		if part.Capability == "code-server" {
 			image, err := p.agentSettings.ResolvedCodeServerImage(ctx)
@@ -3553,7 +3588,7 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 			continue
 		}
 		if strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.SurfacePublicHost, ".")) || strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.WebhookPublicHost, ".")) {
-			return fmt.Errorf("capabilities.%s.%s.auth: the host is reserved for AgentHive", part.Capability, part.Key)
+			return fmt.Errorf("%s: the host is reserved for AgentHive", field)
 		}
 		if p.store == nil {
 			continue
@@ -3568,12 +3603,19 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 			}
 			for _, host := range ExposedHostNames(other) {
 				if strings.EqualFold(strings.TrimSuffix(host, "."), strings.TrimSuffix(part.Host, ".")) {
-					return fmt.Errorf("capabilities.%s.%s.auth: host %q is already used by another agent", part.Capability, part.Key, part.Host)
+					return fmt.Errorf("%s: host %q is already used by another agent", field, part.Host)
 				}
 			}
 		}
 	}
 	return nil
+}
+
+func protectedSurfaceAuthField(part SurfaceAuthPart) string {
+	if part.Capability == "agent" && part.Key == "web-ui" {
+		return "ingressAuth"
+	}
+	return fmt.Sprintf("capabilities.%s.%s.auth", part.Capability, part.Key)
 }
 
 // validateCapabilityRequirements checks what the enabled capabilities declare

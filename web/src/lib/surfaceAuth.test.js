@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, surfaceValueOnExposure, withDefaultSurfaceAuth } from "./surfaceAuth.js";
+import { hasPasswordProtectedServerURL, ingressAuthForCreate, passwordButtons, passwordFor, SURFACE_AUTH, surfaceAuthIssueLabel, surfaceAuthSelectState, surfaceUrls, surfaceValueOnExposure, withDefaultSurfaceAuth } from "./surfaceAuth.js";
 import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -11,6 +11,41 @@ setAgentDefinitionsForTests([
 
 const instance = (spec, extra = {}) => ({ spec, ...extra });
 
+test("ingress auth applies the create default only to an unchosen value", () => {
+  assert.equal(ingressAuthForCreate("", "agenthive", true), "agenthive", "new agent default");
+  assert.equal(ingressAuthForCreate("password", "agenthive", true), "password", "template Password choice");
+  assert.equal(ingressAuthForCreate("agenthive", "password", true), "agenthive", "template sign-in choice");
+  assert.equal(ingressAuthForCreate("", "password", true), "", "template without a value and Password default");
+  assert.equal(ingressAuthForCreate("", "agenthive", false), "", "sign-in unavailable");
+});
+
+test("password-protected server URL detection covers the four web UI and terminal auth combinations", () => {
+  const hasPasswordURL = (webUiAuth, terminalAuth) => hasPasswordProtectedServerURL({
+    opencodeAdapter: true,
+    webUiExternal: true,
+    webUiAuth,
+    terminalExternal: true,
+    terminalAuth,
+  });
+  assert.equal(hasPasswordURL("password", "password"), true);
+  assert.equal(hasPasswordURL("password", "agenthive"), true);
+  assert.equal(hasPasswordURL("agenthive", "password"), true);
+  assert.equal(hasPasswordURL("agenthive", "agenthive"), false);
+  assert.equal(hasPasswordProtectedServerURL({ opencodeAdapter: false, webUiExternal: true, webUiAuth: "password" }), true);
+});
+
+test("password field visibility keeps terminal agents and custom web definitions", () => {
+  assert.equal(hasPasswordProtectedServerURL({
+    opencodeAdapter: false, terminalIsMain: true, terminalExternal: true, terminalAuth: "password",
+  }), true, "Claude Code terminal main URL needs a password");
+  assert.equal(hasPasswordProtectedServerURL({
+    opencodeAdapter: false, terminalIsMain: true, terminalExternal: true, terminalAuth: "agenthive",
+  }), false, "AgentHive sign-in protects a terminal main URL");
+  assert.equal(hasPasswordProtectedServerURL({
+    opencodeAdapter: false, terminalIsMain: false, webUiExternal: true, webUiAuth: "password",
+  }), true, "custom web definition main URL needs a password");
+});
+
 test("surface URLs match the Agents table and agent header fields", () => {
   const urls = surfaceUrls(instance(
     { agentType: "opencode", opencodeTerminalEnabled: true },
@@ -18,7 +53,7 @@ test("surface URLs match the Agents table and agent header fields", () => {
   ));
   assert.deepEqual(urls, {
     terminal: { href: "https://tty", surface: "tty", auth: "password" },
-    webUi: { href: "https://ui", surface: "ui" },
+    webUi: { href: "https://ui", surface: "ui", auth: "password" },
     browser: { href: "https://browser", surface: "browser", auth: "password" },
   });
 });
@@ -37,6 +72,18 @@ test("opencode terminal and browser group the server password and separate brows
     { label: "Copy UI/TTY password", passwordKey: "serverPassword", usernames: ["admin", "opencode"] },
     { label: "Copy browser password", passwordKey: "browserPassword", usernames: ["admin"] },
   ]);
+});
+
+test("protected opencode web UI hides the shared password unless its terminal still uses it", () => {
+  const protectedUI = instance({ agentType: "opencode", ingressAuth: "agenthive", opencodeTerminalEnabled: true }, {
+    terminalEnabled: true, opencodeTerminalUrl: "https://tty", url: "https://ui",
+  });
+  assert.equal(surfaceUrls(protectedUI).webUi.auth, "agenthive");
+  assert.deepEqual(passwordButtons(protectedUI), [
+    { label: "Copy TTY password", passwordKey: "serverPassword", usernames: ["admin"] },
+  ]);
+  const protectedBoth = instance({ agentType: "opencode", ingressAuth: "agenthive" }, { url: "https://ui" });
+  assert.deepEqual(passwordButtons(protectedBoth), []);
 });
 
 const ide = { capability: "code-server", key: "ide", label: "code-server IDE", url: "https://ide", password: true };
@@ -88,7 +135,7 @@ test("a web agent with the terminal capability keeps its main URL as the web UI"
       { url: "https://ui", opencodeTerminalUrl: "https://tty" },
     )), {
       terminal: { href: "https://tty", surface: "tty", auth: "password" },
-      webUi: { href: "https://ui", surface: "ui" },
+      webUi: { href: "https://ui", surface: "ui", auth: "password" },
       browser: { href: undefined, surface: "browser", auth: "password" },
     });
     assert.equal(surfaceUrls(instance({ agentType: "claude", capabilities: { terminal: {} } }, { url: "https://tty" })).terminal.href, "https://tty");
@@ -165,5 +212,6 @@ test("unavailable sign-in keeps the stored selection visible and permits switchi
 test("protected surface issue labels use Terminal and Browser", () => {
   assert.equal(surfaceAuthIssueLabel({ capability: "terminal", key: "tty" }), "Terminal");
   assert.equal(surfaceAuthIssueLabel({ capability: "browser", key: "web" }), "Browser");
+  assert.equal(surfaceAuthIssueLabel({ capability: "agent", key: "web-ui" }), "opencode web UI");
   assert.equal(surfaceAuthIssueLabel({ capability: "web-share", key: "share" }, { surfaceUrls: [{ capability: "web-share", key: "share", label: "Web share" }] }), "Web share");
 });

@@ -504,6 +504,14 @@ func TestValidateCapabilityCustomNotEnabled(t *testing.T) {
 	}
 }
 
+func TestValidateCapabilityReservesAgentIdentity(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "agent"}}
+	condition := ValidateCapability(cap, nil)
+	if condition.Status != metav1.ConditionFalse || condition.Reason != "ReservedName" {
+		t.Fatalf("reserved capability condition = %+v", condition)
+	}
+}
+
 func TestValidateCapabilityValid(t *testing.T) {
 	cap := &v1alpha1.AgentCapability{
 		ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},

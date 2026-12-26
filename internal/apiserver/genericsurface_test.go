@@ -16,6 +16,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -28,15 +29,35 @@ import (
 
 type failOnceCapabilityClient struct {
 	ctrlclient.Client
-	fail bool
+	fail     bool
+	failName string
 }
 
 func (c *failOnceCapabilityClient) Get(ctx context.Context, key ctrlclient.ObjectKey, obj ctrlclient.Object, opts ...ctrlclient.GetOption) error {
-	if c.fail && key.Name == "web-share" {
+	failName := c.failName
+	if failName == "" {
+		failName = "web-share"
+	}
+	if c.fail && key.Name == failName {
 		c.fail = false
 		return errors.New("temporary capability read failure")
 	}
 	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+func TestWebUISignInSupportPropagatesDefinitionReadErrors(t *testing.T) {
+	s := newSurfaceTestServer(t)
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	definitions := fakeclient.NewClientBuilder().WithScheme(scheme).Build()
+	s.provisioner.SetDefinitionClient(&failOnceCapabilityClient{Client: definitions, fail: true, failName: "opencode"}, ownershipTestNS)
+	part := instances.SurfaceAuthPart{Capability: "agent", Key: "web-ui", AgentType: "opencode"}
+	supported, err := s.surfaceSignInSupported(context.Background(), part)
+	if supported || err == nil || !strings.Contains(err.Error(), "temporary capability read failure") {
+		t.Fatalf("support check = %v, %v; want transient read error", supported, err)
+	}
 }
 
 func TestSurfaceSignInSupportFailsClosedForMissingOrInvalidDefinitions(t *testing.T) {
@@ -209,7 +230,39 @@ func (rvResolver) GetStoredSpecByID(context.Context, string) (*instances.StoredS
 	return &instances.StoredSpec{ID: "abc", Namespace: "hive-abc", Capabilities: map[string]json.RawMessage{"web-share": json.RawMessage(`{}`)}}, nil
 }
 func (rvResolver) GetExtensionSecrets(context.Context, string, string) (map[string]string, error) {
-	return map[string]string{"surface-share-password": "pw"}, nil
+	return map[string]string{"surface-share-password": "pw", "surface-web-ui-password": "custom-pw"}, nil
+}
+
+type rvMainTargetResolver struct{}
+
+func (rvMainTargetResolver) ResolveTerminalTargetByID(context.Context, string) (instances.TerminalTarget, error) {
+	return instances.TerminalTarget{}, nil
+}
+func (rvMainTargetResolver) ResolveBrowserTargetByID(context.Context, string) (instances.BrowserTarget, error) {
+	return instances.BrowserTarget{}, nil
+}
+func (rvMainTargetResolver) ResolveWebUITargetByID(context.Context, string) (instances.TerminalTarget, error) {
+	return instances.TerminalTarget{Namespace: "hive-abc", ServiceName: "opencode-agent", AuthHeader: "Basic opencode-secret"}, nil
+}
+
+func TestMainAndExtensionWebUIKeyResolveToDistinctServices(t *testing.T) {
+	main, err := surfaceproxy.Resolve(context.Background(), rvMainTargetResolver{}, "abc", surfaceproxy.WebUI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extension, err := resolveExtensionSurface(context.Background(), rvResolver{}, "abc", "web-share", "web-ui", v1alpha1.SurfaceSpec{Key: "web-ui", Username: "share-user", Proxy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if main.ServiceName != "opencode-agent" || main.AuthHeader != "Basic opencode-secret" {
+		t.Fatalf("main web UI target = %+v", main)
+	}
+	if extension.ServiceName != "web-share" || extension.AuthHeader == main.AuthHeader {
+		t.Fatalf("extension web UI target = %+v", extension)
+	}
+	if instances.SurfacePartName("agent", "web-ui") != "web-ui" || instances.SurfacePartName("web-share", "web-ui") != "surfaces:web-share:web-ui" {
+		t.Fatal("main and extension parts do not have distinct identities")
+	}
 }
 
 const rvPrefix = "/api/instances/abc/surfaces/web-share/share/t/TOK"

@@ -530,6 +530,13 @@ fetched only on request and only for surfaces that have an external URL.
 The agent sees the URL as `AGENTHIVE_SHARE_URL` after its next restart
 (`restartPending` is set).
 
+For a persistent agent whose definition uses the `opencode` adapter,
+`ingressAuth` selects Password or AgentHive sign-in for the main web UI URL.
+It sits beside `ingressHost`: omit it on create for Password, and omit it on
+update to keep the stored value. Terminal-first agents use
+`capabilities.terminal.tty.auth` instead. Scripts and `opencode attach` from
+outside the cluster need Password mode.
+
 For built-in Terminal and Browser URLs, `spec.capabilities` and the top-level
 `capabilities` map return an explicit `auth` mode, including `password` when
 the stored setting was omitted. The instance response also includes

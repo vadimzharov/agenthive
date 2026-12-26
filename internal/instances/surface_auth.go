@@ -11,6 +11,7 @@ import (
 type SurfaceAuthPart struct {
 	Capability string
 	Key        string
+	AgentType  string
 	External   bool
 	Host       string
 }
@@ -23,6 +24,9 @@ func SurfacePartName(capability, key string) string {
 	}
 	if capability == "browser" && key == "web" {
 		return "browser"
+	}
+	if capability == "agent" && key == "web-ui" {
+		return "web-ui"
 	}
 	return "surfaces:" + capability + ":" + key
 }
@@ -39,10 +43,16 @@ func SurfaceAuthDefaultIsPassword(hasAgents, hasSettings, hasDefinitions bool) b
 // requests, so the defaults go into a copy: writing to a shared map aborts
 // the whole process (#1273).
 func DefaultSurfaceAuthModes(spec *StoredSpec) {
-	if spec == nil || spec.Capabilities == nil {
+	if spec == nil {
 		return
 	}
 	copied := false
+	if spec.IngressHost != "" && !isTerminalAgent(spec.AgentType) && spec.IngressAuth == "" {
+		spec.IngressAuth = "password"
+	}
+	if spec.Capabilities == nil {
+		return
+	}
 	for id, rawCapability := range spec.Capabilities {
 		var settings map[string]json.RawMessage
 		if json.Unmarshal(rawCapability, &settings) != nil {
@@ -96,6 +106,9 @@ func AgentHiveProtectedSurfaces(spec StoredSpec) []SurfaceAuthPart {
 			protected = append(protected, part)
 		}
 	}
+	if spec.Mode != "task" && spec.IngressHost != "" && spec.IngressAuth == "agenthive" {
+		protected = append(protected, SurfaceAuthPart{Capability: "agent", Key: "web-ui", AgentType: string(spec.AgentType), External: true, Host: spec.IngressHost})
+	}
 	return protected
 }
 
@@ -112,5 +125,12 @@ func hasAgentHiveProtectedSurface(spec StoredSpec, capability, key string) bool 
 // is a web UI. For terminal-first agents, AgentHive owns the host route when
 // the terminal capability uses AgentHive sign-in.
 func agentMainHostRouteEnabled(spec StoredSpec) bool {
-	return !isTerminalAgent(spec.AgentType) || !hasAgentHiveProtectedSurface(spec, "terminal", "tty")
+	protectedWebUI := false
+	for _, part := range AgentHiveProtectedSurfaces(spec) {
+		if part.Capability == "agent" && part.Key == "web-ui" {
+			protectedWebUI = true
+			break
+		}
+	}
+	return !protectedWebUI && (!isTerminalAgent(spec.AgentType) || !hasAgentHiveProtectedSurface(spec, "terminal", "tty"))
 }

@@ -32,7 +32,7 @@ function DomainCard() {
     <SettingRow label="Public hostname by default" help="New agents get a generated hostname unless the create form turns it off. When off, the create form chooses which surfaces get one.">
       <Switch aria-label="Public hostname by default" checked={form.value.exposeByDefault} onCheckedChange={(exposeByDefault) => form.update((v) => ({ ...v, exposeByDefault }))} stateLabels={["Off", "On"]} />
     </SettingRow>
-    <SettingRow label="Protection for new URLs" help="The create form uses this for new terminal, browser and capability surface URLs. Existing agents do not change.">
+    <SettingRow label="Protection for new URLs" help="The create form uses this for new terminal, browser, opencode web UI and capability surface URLs. Existing agents do not change.">
       <Select value={form.value.surfaceAuthDefault} onValueChange={(surfaceAuthDefault) => form.update((v) => ({ ...v, surfaceAuthDefault }))}>
         <SelectTrigger className="max-w-sm" aria-label="Protection for new URLs"><SelectValue /></SelectTrigger>
         <SelectContent><SelectItem value="agenthive">AgentHive sign-in</SelectItem><SelectItem value="password">Password</SelectItem></SelectContent>

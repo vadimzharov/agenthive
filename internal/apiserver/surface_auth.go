@@ -383,7 +383,7 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		if err := checkCodeServerGateResponse(string(target.Part), resp); err != nil {
 			return err
 		}
-		if strings.HasPrefix(string(target.Part), "surfaces:") && resp.StatusCode == http.StatusUnauthorized {
+		if (strings.HasPrefix(string(target.Part), "surfaces:") || target.Part == surfaceproxy.WebUI) && resp.StatusCode == http.StatusUnauthorized {
 			return errors.New("upstream rejected surface sign-in credentials")
 		}
 		return modifySurfaceProxyResponse(resp)

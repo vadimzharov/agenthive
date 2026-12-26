@@ -9992,6 +9992,14 @@ components:
             Public hostname for the agent's UI. Go type is `*string`;
             tri-state: omitted/null = use default hostname (if domain
             configured), `""` = no public host, non-empty = custom host.
+        ingressAuth:
+          type: [string, 'null']
+          enum: [password, agenthive]
+          description: >
+            Protection for opencode's public web UI. Omitted means Password.
+            AgentHive sign-in is available for persistent definitions using
+            the opencode adapter; scripts and opencode attach from outside
+            need Password mode.
         readOnlyRootFilesystem:
           type: boolean
           description: Create the agent and supported init containers with a read-only root filesystem. Defaults to false.
@@ -10261,6 +10269,12 @@ components:
           description: >
             Go type is `*string`; nil = leave as-is; non-nil sets it
             (`""` removes the hostname).
+        ingressAuth:
+          type: [string, 'null']
+          enum: [password, agenthive]
+          description: >
+            Protection for opencode's public web UI. Omitted leaves the
+            stored value unchanged; omitted on create means Password.
         resourceRequestsCpu:
           type: string
           description: Agent container CPU request.
@@ -11382,6 +11396,10 @@ components:
           type: boolean
         ingressHost:
           type: string
+        ingressAuth:
+          type: string
+          enum: [password, agenthive]
+          description: Protection for opencode's public web UI. Empty means Password.
         resourceRequestsCpu:
           type: string
         resourceRequestsMemory:
