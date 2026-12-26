@@ -31,13 +31,14 @@ async function call(method, path, body) {
   return JSON.parse(text);
 }
 
-async function ask(item) {
+async function ask(item, question = item.question, continueID = "") {
+  const started = Date.now();
   const fields = helperPlaceContext(item.place, buildHelperPlaceValues(item.place, item.values))
     .filter((field) => field.value).map(({ label, value }) => ({ label, value }));
-  let result = await call("POST", "/api/helper/questions", { place: item.place, docsPage: HELPER_PLACES[item.place].docsPage, fields, question: item.question });
+  let result = await call("POST", "/api/helper/questions", { place: item.place, docsPage: HELPER_PLACES[item.place].docsPage, fields, question, ...(item.values?.capabilityDocs ? { capabilityDocs: item.values.capabilityDocs } : {}), ...(continueID ? { continue: continueID } : {}) });
   const deadline = Date.now() + 90_000;
   while (!DONE.has(result.status) && Date.now() < deadline) result = { ...result, ...await call("GET", `/api/helper/questions/${encodeURIComponent(result.id)}?wait=10`) };
-  return result;
+  return { ...result, seconds: (Date.now() - started) / 1000 };
 }
 
 const all = JSON.parse(readFileSync(new URL("./ask-helper-questions.json", import.meta.url), "utf8"));
@@ -45,17 +46,37 @@ const questions = all.filter((item) => (!item.role || item.role === role) && (!o
 const cell = (text) => String(text).replace(/\|/g, "\\|").replace(/\s+/g, " ");
 const rows = [];
 const answers = [];
+const times = [];
 let failed = 0;
+let rowNumber = 0;
 for (const [index, item] of questions.entries()) {
-  const started = Date.now();
-  let status, answer = "";
-  try { const result = await ask(item); status = result.status; answer = result.answer || ""; } catch (error) { status = error.message; }
-  if (status !== "Succeeded") failed += 1;
-  const points = item.points.map(({ point, match }) => `${new RegExp(match, "i").test(answer) ? "✓" : "?"} ${point}`);
-  rows.push(`| ${index + 1} | ${item.place} | ${cell(item.question)} | ${Math.round((Date.now() - started) / 1000)} | ${cell(status)} | ${cell(points.join("<br>"))} |`);
-  answers.push(`### ${index + 1}. ${item.question}\n\n${item.place}\n\n${answer.trim() || "(no answer)"}\n`);
-  console.error(`${index + 1}/${questions.length} ${status}`);
+  rowNumber++;
+  let result;
+  try { result = await ask(item); } catch (error) { result = { status: error.message, answer: "", seconds: 0 }; }
+  const reportRow = (question, response, nested = false) => {
+    times.push(response.seconds);
+    if (response.status !== "Succeeded") failed += 1;
+    const answer = response.answer || "";
+    const points = [
+      ...question.points.map(({ point, match }) => `${new RegExp(match, "i").test(answer) ? "✓" : "?"} ${point}`),
+      ...(question.mustNotMatch || []).map((match) => `${new RegExp(match, "i").test(answer) ? "✗" : "✓"} avoids ${match}`),
+    ];
+    rows.push(`| ${nested ? "↳" : rowNumber} | ${item.place} | ${cell(question.question)} | ${response.seconds.toFixed(1)} | ${cell(response.status)} | ${cell(points.join("<br>"))} |`);
+    return `${nested ? "#### Follow-up: " : `### ${rowNumber}. `}${question.question}\n\n${answer.trim() || "(no answer)"}\n`;
+  };
+  let answerText = reportRow(item, result);
+  console.error(`${rowNumber}/${questions.length} ${result.status}`);
+  for (const followUp of item.followUps || []) {
+    let continued;
+    try { continued = await ask(item, followUp.question, result.id); } catch (error) { continued = { status: error.message, answer: "", seconds: 0 }; }
+    answerText += reportRow(followUp, continued, true);
+    console.error(`  follow-up ${continued.status}`);
+  }
+  answers.push(`### ${rowNumber}. ${item.question}\n\n${item.place}\n\n${answerText}\n`);
 }
-console.log(`| # | Place | Question | Seconds | Result | Expected points |\n|---|---|---|---:|---|---|\n${rows.join("\n")}\n\n## Answers\n\n${answers.join("\n")}`);
+const sorted = [...times].sort((a, b) => a - b);
+const median = sorted.length ? (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2) : 0;
+const slowest = sorted.at(-1) || 0;
+console.log(`| # | Place | Question | Seconds | Result | Expected points |\n|---|---|---|---:|---|---|\n${rows.join("\n")}\n\nMedian: ${median.toFixed(1)} seconds. Slowest: ${slowest.toFixed(1)} seconds.\n\n## Answers\n\n${answers.join("\n")}`);
 if (questions.length < all.length) console.error(`${all.length - questions.length} questions skipped (other role or --only)`);
 process.exitCode = failed ? 1 : 0;
