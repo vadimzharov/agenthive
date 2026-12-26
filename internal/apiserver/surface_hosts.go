@@ -2,7 +2,6 @@ package apiserver
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -65,11 +64,10 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		}
 		imageUnsupported := false
 		if supported && part.Capability == "code-server" && s.agentSettings != nil {
-			images, imageErr := s.agentSettings.GetHarnessCapabilityImages(ctx)
+			image, imageErr := s.agentSettings.ResolvedCodeServerImage(ctx)
 			if imageErr != nil {
 				continue
 			}
-			image := fmt.Sprintf(`{"repository":%q,"tag":%q}`, images.CodeServerRepository, images.CodeServerTag)
 			imageUnsupported = !instances.CodeServerImageSupportsSignIn(image)
 		}
 		switch {

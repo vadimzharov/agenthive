@@ -3532,11 +3532,10 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 			continue
 		}
 		if part.Capability == "code-server" {
-			images, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
+			image, err := p.agentSettings.ResolvedCodeServerImage(ctx)
 			if err != nil {
 				return fmt.Errorf("checking code-server image: %w", err)
 			}
-			image := fmt.Sprintf(`{"repository":%q,"tag":%q}`, images.CodeServerRepository, images.CodeServerTag)
 			if !CodeServerImageSupportsSignIn(image) {
 				return errors.New("This IDE image does not support AgentHive sign-in. Update the image on the Harness page or choose Password.")
 			}
