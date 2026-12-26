@@ -1,76 +1,101 @@
-import React, { useEffect, useState } from "react";
-import { Bot, HelpCircle, Globe2, Network, Server, Shield, Waypoints } from "lucide-react";
-import { howToChange, lineExplanation, lineName, linePlaces, stateText, summarySentence } from "./diagramWords.js";
-import { lineSelectionKey, selectedDiagramLine } from "../networkDraft.js";
+import React, { useState } from "react";
+import { Bot, Boxes, Cloud, Cpu, Globe2, HelpCircle, Hexagon, House, Link2, ListTree, Package } from "lucide-react";
+import { howToChange, isShown, lineDetail, lineExplanation, lineName, placeText, stateText, summarySentence } from "./diagramWords.js";
+import "./diagram.css";
 
-const stateStyle = {
+const COLORS = {
   allowed: "text-emerald-400",
   partly: "text-sky-400",
   blocked: "text-muted-foreground",
   problem: "text-orange-400",
   ownerCanAdd: "text-violet-400",
 };
-const sourceOrder = ["agenthive", "public", "agents", "cluster", "self", "others"];
-const destinationOrder = ["internet", "private", "metadata", "cluster", "own", "kubernetes", "agenthive", "dns"];
-const placeIcons = { public: Globe2, internet: Globe2, private: Shield, metadata: Shield, agents: Network, cluster: Waypoints, self: Server, others: Network, agenthive: Server, own: Server, kubernetes: Waypoints, dns: Globe2 };
-const stateSign = { allowed: "✓", partly: "~", blocked: "×", ownerCanAdd: "+", problem: "!" };
+const SIGNS = { allowed: "✓", partly: "~", blocked: "×", ownerCanAdd: "+", problem: "!" };
+const ICONS = { public: Link2, internet: Globe2, private: House, metadata: Cloud, agents: Bot, cluster: Boxes, agenthive: Hexagon, own: Package, kubernetes: Cpu, dns: ListTree };
+const ORDER = { in: ["agenthive", "public", "agents", "cluster"], out: ["internet", "private", "metadata", "cluster", "own", "kubernetes", "agenthive", "dns"] };
 
-function DiagramLine({ line, side, selected, onSelect, changedFrom }) {
-  const state = stateStyle[line.state] ? line.state : "blocked";
-  const places = linePlaces(line);
-  const PlaceIcon = placeIcons[line.id] || HelpCircle;
-  const detail = line.canAdd?.length ? `Owner can add ${line.canAdd.join(" or ")}` : places.length && state === "partly" ? `Only ${places.join("; ")}` : state === "allowed" ? "Always allowed" : state === "blocked" ? "Blocked" : places.length ? `${stateText(state)} · ${places.join("; ")}` : stateText(line.state);
+function Sign({ state, className = "" }) {
+  const solid = state === "allowed" || state === "partly" || state === "problem";
+  return <span aria-hidden="true" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[11px] font-bold leading-none ${solid ? "net-sign-solid" : "bg-card"} ${className}`}><span>{SIGNS[state] || "?"}</span></span>;
+}
+
+// The line between a place and the agent box. Both sides point to where the connection goes.
+function Connector({ state }) {
+  const cut = state === "blocked" || state === "problem";
+  const dots = cut || state === "ownerCanAdd";
   return (
-    <button type="button" aria-expanded={selected} onClick={onSelect}
-      className={`flex w-full min-h-[56px] items-center gap-3 rounded-lg border border-border bg-background/60 px-3 py-2 text-left transition-colors motion-reduce:transition-none hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "ring-1 ring-current" : ""} ${stateStyle[state]}`}>
-      <span aria-hidden="true" className={`hidden min-w-5 flex-1 items-center justify-end border-t-2 lg:flex ${side === "in" ? "order-last" : ""} ${state === "blocked" ? "border-dotted" : state === "ownerCanAdd" ? "border-dotted" : "border-dashed"}`}>{state === "blocked" ? <span className={`-mt-2 bg-background px-0.5 ${side === "in" ? "-ml-1" : "-mr-1"}`}>╳</span> : <span className={`-mt-2 bg-background px-0.5 ${side === "in" ? "-ml-1" : "-mr-1"}`}>{side === "in" ? "←" : "→"}</span>}</span>
-      <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-current"><PlaceIcon className="h-4 w-4" /></span>
+    <span aria-hidden="true" className="hidden w-20 shrink-0 items-center lg:flex xl:w-24">
+      <span className={`h-0.5 flex-1 ${cut ? "net-solid" : dots ? "net-dots" : "net-dash"}`} />
+      <Sign state={state} />
+      <span className={`h-0.5 flex-1 ${cut ? "net-dots opacity-50" : dots ? "net-dots" : "net-dash"}`} />
+      {!cut && <span className="net-arrow" />}
+    </span>
+  );
+}
+
+function DiagramLine({ side, line, selected, onSelect, savedState, presetNames }) {
+  const state = COLORS[line.state] ? line.state : "blocked";
+  const Icon = ICONS[line.id] || HelpCircle;
+  const detail = lineDetail(side, line, presetNames);
+  return (
+    <button type="button" aria-expanded={selected} onClick={onSelect} className={`group flex w-full items-center text-left focus-visible:outline-none ${side === "out" ? "lg:flex-row-reverse" : ""} ${COLORS[state]}`}>
+      <span className={`flex min-h-[54px] min-w-0 flex-1 items-center gap-3 rounded-lg border bg-background px-3 py-2 group-hover:bg-muted/50 group-focus-visible:ring-2 group-focus-visible:ring-ring ${selected ? "border-current ring-1 ring-current" : "border-border"}`}>
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1">
-        <span className="block text-xs font-semibold text-foreground">{lineName(line.id)}</span>
-        <span className="block truncate text-xs">{detail}</span>
+          <span className={`block text-[13px] font-semibold ${state === "blocked" ? "" : "text-foreground"}`}>{lineName(side, line.id, line.reason)}</span>
+          <span className="block truncate text-xs" title={detail}>{detail}</span>
+        </span>
+        {savedState && <span className="shrink-0 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10px] text-amber-400">was {stateText(savedState).toLowerCase()}</span>}
+        <Sign state={line.state} className="lg:hidden" />
       </span>
-      <span aria-hidden="true" className="shrink-0 text-base font-bold">{stateSign[state] || "?"}</span>
-      {changedFrom && <span className="shrink-0 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10px] text-amber-400">was {stateText(changedFrom).toLowerCase()}</span>}
+      <Connector state={line.state} />
     </button>
   );
 }
 
-export function NetworkDiagram({ diagram, title, subject = "This agent", centerLabel, centerSubtitle = "Network policy rules", ciliumAvailable, status = "Rules applied", actions, savedDiagram, loading = false, error = "", onPartChange, part = "agent", parts }) {
-  const [selectedKey, setSelectedKey] = useState("");
-  const inLines = diagram?.in || [];
-  const outLines = diagram?.out || [];
-  const allLines = [...inLines, ...outLines];
-  useEffect(() => {
-    if (!allLines.some((line) => `${line.side || (inLines.includes(line) ? "in" : "out")}:${line.id}` === selectedKey)) setSelectedKey("");
-  }, [diagram, selectedKey, inLines]);
-  const selected = selectedDiagramLine(allLines, selectedKey, inLines);
-  const savedLines = [...(savedDiagram?.in || []), ...(savedDiagram?.out || [])];
-  const byId = (lines, id) => lines.find((line) => line.id === id);
-  const renderLine = (line, side) => {
-    const saved = byId(side === "in" ? (savedDiagram?.in || []) : (savedDiagram?.out || []), line.id);
-    const changedFrom = saved && saved.state !== line.state ? saved.state : "";
-    const key = lineSelectionKey(side, line.id);
-    return <DiagramLine key={key} line={line} side={side} selected={selectedKey === key} changedFrom={changedFrom} onSelect={() => setSelectedKey(selectedKey === key ? "" : key)} />;
-  };
-  const sources = sourceOrder.map((id) => byId(inLines, id)).filter(Boolean);
-  const destinations = destinationOrder.map((id) => byId(outLines, id)).filter(Boolean);
+function Explanation({ side, line, presetNames }) {
+  const how = howToChange(side, line);
+  const places = line.places || [];
   return (
-    <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5" aria-label="Network access diagram">
+    <div className="max-w-3xl space-y-1 text-sm">
+      <h4 className="font-semibold">{lineName(side, line.id, line.reason)}: {stateText(line.state)}</h4>
+      <p>{lineExplanation(side, line, presetNames)}</p>
+      {how && <p className="text-muted-foreground">{how}</p>}
+      {places.length > 0 && <ul className="flex flex-wrap gap-1.5 pt-1">{places.map((place, index) => <li key={index} className="break-all rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">{placeText(place)}</li>)}</ul>}
+    </div>
+  );
+}
+
+export function NetworkDiagram({ diagram, savedDiagram, subject = "This agent", centerLabel, centerSubtitle, ciliumAvailable, status, preview = false, loading = false, error = "", actions, part = "agent", parts = [], onPartChange, presetNames = {} }) {
+  const [selected, setSelected] = useState(null);
+  const lines = (side) => ORDER[side].map((id) => diagram?.[side]?.find((line) => line.id === id)).filter((line) => line && isShown(side, line.id));
+  const current = selected && lines(selected.side).find((line) => line.id === selected.id);
+  const column = (side) => lines(side).map((line) => {
+    const saved = savedDiagram?.[side]?.find((item) => item.id === line.id);
+    const active = selected?.side === side && selected.id === line.id;
+    return <DiagramLine key={line.id} side={side} line={line} selected={active} presetNames={presetNames} savedState={saved && saved.state !== line.state ? saved.state : ""} onSelect={() => setSelected(active ? null : { side, id: line.id })} />;
+  });
+  return (
+    <section className="rounded-lg border border-border bg-card p-4 sm:p-5" aria-label="Network access">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 className="text-base font-semibold" aria-live="polite">{title || summarySentence(diagram, subject)}</h2>
-        <div className="flex items-center gap-2"><span className="rounded-full border border-border px-2.5 py-1 text-[10px] text-muted-foreground">{loading ? "Previewing…" : status}</span>{actions}</div>
+        <h3 className="min-w-0 flex-1 basis-72 text-base font-semibold" aria-live="polite">{summarySentence(diagram, subject)}</h3>
+        <div className="flex items-center gap-2">{status && <span className={`rounded-full border px-2.5 py-1 text-[11px] ${preview ? "border-amber-400 text-amber-400" : "border-border text-muted-foreground"}`}>{loading ? "Updating…" : status}</span>}{actions}</div>
       </div>
-      <p className="text-xs text-muted-foreground">Select any line to see why it’s allowed or blocked, and how to change it.</p>
-      {error && <p role="alert" className="text-sm text-orange-400">{error}</p>}
-      <div className="grid gap-3 lg:grid-cols-[1fr_150px_1fr] lg:items-stretch">
-        <div className="space-y-2"><p className="mb-2 text-xs text-muted-foreground">Who can connect in</p>{sources.map((line) => renderLine(line, "in"))}</div>
-        <div className="flex min-h-52 items-center justify-center rounded-xl border-2 border-amber-400/80 bg-amber-400/5 p-4 text-center lg:my-7">
-          <div><div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center border-2 border-amber-400" style={{ clipPath: "polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)" }}><Bot className="h-9 w-9 text-amber-400" aria-hidden="true" /></div><strong className="block break-words text-sm">{centerLabel || (part === "agent" ? "Agent" : part[0].toUpperCase() + part.slice(1))}</strong><span className="mt-1 block text-xs text-muted-foreground">{centerSubtitle}</span>{parts?.length > 1 && <div className="mt-3 flex flex-wrap justify-center gap-1" aria-label="Show the rules for">{parts.map((name) => <button key={name} type="button" onClick={() => onPartChange?.(name)} aria-pressed={part === name} className={`rounded border px-2 py-1 text-[10px] ${part === name ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{name[0].toUpperCase() + name.slice(1)}</button>)}</div>}</div>
+      {error && <p role="alert" className="mt-2 text-sm text-orange-400">{error}</p>}
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_190px_minmax(0,1fr)] lg:gap-0">
+        <div className="flex flex-col gap-2"><p className="text-xs text-muted-foreground">Who can connect in</p><div className="flex flex-1 flex-col justify-around gap-2">{column("in")}</div></div>
+        <div className="flex flex-col items-center justify-center rounded-xl border border-amber-400 bg-amber-400/5 p-4 text-center">
+          <span className="net-hexagon mb-3 flex h-14 w-12 items-center justify-center bg-amber-400 text-black"><Bot className="h-6 w-6" aria-hidden="true" /></span>
+          <strong className="max-w-full break-words text-sm">{centerLabel}</strong>
+          {centerSubtitle && <span className="mt-1 text-xs text-muted-foreground">{centerSubtitle}</span>}
+          {parts.length > 1 && <div className="mt-2 w-full" role="group" aria-label="Show the rules for"><span className="text-xs text-muted-foreground">Show the rules for</span><div className="mt-2 flex gap-1.5 lg:flex-col">{parts.map((name) => <button key={name} type="button" onClick={() => onPartChange?.(name)} aria-pressed={part === name} className={`flex-1 rounded-md border px-2 py-1.5 text-xs capitalize ${part === name ? "border-amber-400 font-semibold text-amber-400" : "border-border text-muted-foreground hover:bg-muted"}`}>{name}</button>)}</div></div>}
         </div>
-        <div className="space-y-2"><p className="mb-2 text-xs text-muted-foreground">Where it can connect</p>{destinations.map((line) => renderLine(line, "out"))}</div>
+        <div className="flex flex-col gap-2"><p className="text-xs text-muted-foreground lg:text-right">Where it can connect</p><div className="flex flex-1 flex-col justify-around gap-2">{column("out")}</div></div>
       </div>
-      {selected && <div className="border-t border-border pt-3 text-sm" aria-live="polite"><h3 className="font-semibold">{lineName(selected.id)}: {stateText(selected.state)}</h3><p className="mt-1">{lineExplanation(selected)}</p><p className="mt-1">{howToChange(selected)}</p>{selected.presets?.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Presets: {selected.presets.join(", ")}</p>}{selected.rules?.length > 0 && <p className="mt-1 break-words font-mono text-xs text-muted-foreground">Rules: {selected.rules.join(", ")}</p>}</div>}
-      <p className="border-t border-border pt-3 text-xs text-muted-foreground">Shows what AgentHive’s rules allow, not a connection test. Rules work only if your cluster’s network plugin enforces NetworkPolicies.{ciliumAvailable === true ? " Cilium detected: host-name presets apply, but IP ranges do not reach pods in the cluster." : ciliumAvailable === false ? " Without Cilium, host-name presets do not apply; IP ranges can reach pod addresses when allowed." : ""}</p>
+      <div className="mt-4 min-h-16 border-t border-border pt-3" aria-live="polite">
+        {current ? <Explanation side={selected.side} line={current} presetNames={presetNames} /> : <p className="text-sm text-muted-foreground">Select any line to see why it’s allowed or blocked, and how to change it.</p>}
+      </div>
+      <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">Shows what AgentHive’s rules allow, not a connection test. {ciliumAvailable ? "Cilium detected." : "The rules work only if your cluster’s network plugin enforces NetworkPolicies."}</p>
     </section>
   );
 }

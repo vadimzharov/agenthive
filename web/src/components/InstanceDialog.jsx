@@ -2193,7 +2193,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     renderConfig={(id) => (id === "toolbox" ? toolboxConfig : null)}
                     configSummary={(id) => (id === "toolbox" ? toolboxSummary : "")}
                     isChild={!!instance?.spec?.parentId}
-                    instanceId={instance?.spec?.id}
                     hideHostFields={!!templateMode}
                     templateOwner={isAdmin && instance?.spec?.owner && instance.spec.owner !== user?.subject ? instance.spec.owner : undefined}
                     domain={domain}
@@ -2225,7 +2224,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     isAdmin={isAdmin}
                     ownersMayChangeBuildEgress={buildkitFleetSettings?.values?.ownersMayChangeBuildEgress === true}
                     capabilityNames={Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id)}
-                    instanceId={instance?.spec?.id}
                   />
                   </>
                 )}

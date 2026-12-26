@@ -1,69 +1,122 @@
-const lineNames = {
-  agenthive: "AgentHive", public: "Public hostnames", agents: "Other agents",
-  cluster: "Other apps in the cluster", self: "Same namespace", others: "Other namespaces",
-  internet: "Internet", private: "Private network", metadata: "Cloud metadata service",
-  own: "Its own build service, registry, sandbox", kubernetes: "Kubernetes API", dns: "DNS (name lookups)",
+// All words of the network diagram. The server decides every state; this file
+// only says what it means. Unknown values get a neutral text.
+
+const NAMES = {
+  in: { agenthive: "AgentHive", public: "Public hostnames", agents: "Other agents", cluster: "Other apps in the cluster" },
+  out: {
+    internet: "Internet", private: "Private network", metadata: "Cloud metadata service", cluster: "Other apps in the cluster",
+    own: "Its own services", kubernetes: "Kubernetes API", agenthive: "AgentHive API", dns: "DNS (name lookups)",
+  },
 };
 
-const stateWords = {
-  allowed: "Allowed", partly: "Partly allowed", blocked: "Blocked",
-  problem: "Problem", ownerCanAdd: "Owner can add",
+const ABOUT = {
+  in: {
+    agenthive: "AgentHive shows the agent’s terminal, browser and other pages through this connection.",
+    public: "Your ingress controller or gateway uses this connection when someone opens the agent’s public hostname.",
+    agents: "Pods of other agents in this cluster.",
+    cluster: "Any other pod in this cluster.",
+  },
+  out: {
+    internet: "Websites, GitHub, package registries and LLM providers.",
+    private: "Addresses in private ranges, such as an office network, a NAS or an internal Git server.",
+    metadata: "169.254.169.254, where cloud providers hand out a node’s credentials.",
+    cluster: "Services of other apps in this cluster, and other agents.",
+    own: "The agent’s own namespace, and its build service, registry and sandbox if it has them.",
+    kubernetes: "The API of this cluster. What the agent may do there depends on its permissions.",
+    agenthive: "The AgentHive API, for creating and managing other agents.",
+    dns: "The cluster’s DNS service, which turns host names into addresses.",
+  },
 };
 
-const reasons = {
-  open: "The policy allows all connections for this destination.",
-  policy: "This access is allowed by the network policies applied to this workload.",
-  presets: "The selected egress presets allow the listed destinations.",
-  "optional-preset": "An optional preset can add this access for an agent.",
-  "private-ranges": "The configured ranges include private network addresses.",
-  "pod-cidr": "An IP range overlaps the cluster's pod address ranges.",
-  "cilium-entity": "Cilium allows this destination through the selected network entity.",
-  "build-ingress": "Build workloads accept connections only from the agent on their build port.",
-  buildkit: "The BuildKit policy allows the agent namespace on TCP 1234.",
-  "ingress-peers": "The configured ingress peers allow connections from these namespaces.",
-  gateway: "The configured Cilium gateway can reach the agent.",
-  "no-peers": "No ingress peer is configured.",
-  "no-ingress-peer": "No ingress peer is configured, so public hostnames will stop answering.",
-  "no-ports": "This agent has no exposed ports to connect to.",
-  defaultDeny: "No policy allows this connection.",
-  optional: "An optional preset can allow this connection.",
-  authNone: "Sign-in is off, so ingress restrictions are not applied.",
-  unknown: "The server did not provide an explanation for this rule.",
+const NEEDED = ["own", "kubernetes", "agenthive", "dns"];
+const STATES = { allowed: "Allowed", partly: "Partly allowed", blocked: "Blocked", problem: "Not reachable", ownerCanAdd: "Owner can add" };
+
+// Reasons with their own text. "policy" and "presets" are explained by the state.
+export const REASONS = {
+  open: "No rule limits it.",
+  policy: "", presets: "", "optional-preset": "", "ingress-peers": "",
+  "private-ranges": "An allowed address range covers the addresses of the cluster’s pods.",
+  "pod-cidr": "An allowed address range covers addresses of the cluster’s pods.",
+  "cilium-entity": "Cilium recognizes the API server, whatever its address is.",
+  "build-ingress": "Only the agent itself can use its build service.",
+  buildkit: "The agent sends its image builds here.",
+  "no-ports": "Nothing here accepts connections.",
+  "no-ingress-peer": "Ingress is restricted, but no ingress peer is set, so public hostnames stop answering.",
 };
 
-const changeWords = {
-  allowed: "This access is already allowed by the current rules.",
-  partly: "Add or change a preset or ingress peer to adjust the places and ports.",
-  blocked: "Add a preset or ingress peer that allows this connection.",
-  problem: "Check the ingress mode and add the required ingress peer.",
-  ownerCanAdd: "An agent owner can add one of the optional presets shown here.",
-};
+const list = (items, word) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`;
+const quoted = (names, presetNames, word) => list(names.map((name) => `“${presetNames[name] || name}”`), word);
 
-export function lineName(id) { return lineNames[id] || "Network connection"; }
-export function stateText(state) { return stateWords[state] || "State unavailable"; }
-export function lineExplanation(line) { return reasons[line?.reason] || reasons.unknown; }
-export function howToChange(line) {
-  if (line?.reason === "no-ports") return "This workload has no exposed ports; there is no inbound connection to enable.";
-  if (line?.state === "problem" || line?.reason === "no-ingress-peer") return "Add the namespace of your ingress controller or gateway to Ingress peers.";
-  return changeWords[line?.state] || "Review the network settings to change this rule.";
+export const lineName = (side, id, reason) => reason === "buildkit" ? "Its agent" : NAMES[side]?.[id] || "Other connection";
+export const isShown = (side, id) => side === "out" || Object.hasOwn(NAMES.in, id);
+export const stateText = (state) => STATES[state] || "Unknown";
+
+export function placeText(place) {
+  const labels = [...(place.namespaceLabels || []).map((label) => `namespaces with ${label}`), ...(place.podLabels || []).map((label) => `pods with ${label}`)];
+  const base = place.namespace ? `namespace ${place.namespace}` : place.kind === "namespace" ? `namespace ${place.value}` : labels.length ? "" : place.value;
+  const except = place.except?.length ? `except ${place.except.length} ${place.except.length === 1 ? "range" : "ranges"}` : "";
+  const ports = place.ports?.length ? `${place.ports.length === 1 ? "port" : "ports"} ${place.ports.map((port) => port.replace(/^TCP (?=\d)/, "")).join(", ")}` : "";
+  return [base, ...labels, except, ports].filter(Boolean).join(", ");
 }
 
-export function linePlaces(line) {
-  return (line?.places || []).map((place) => {
-    const suffix = place.ports?.length ? `, ${place.ports.join(", ")}` : "";
-    const except = place.except?.length ? `, except ${place.except.length} ${place.except.length === 1 ? "range" : "ranges"}` : "";
-    return `${place.value}${except}${suffix}`;
-  });
+export function lineDetail(side, line, presetNames = {}) {
+  if (line.state === "ownerCanAdd") return line.canAdd?.length ? `Owner can add ${quoted(line.canAdd, presetNames, "or")}` : STATES.ownerCanAdd;
+  if (line.state === "partly") {
+    const places = (line.places || []).map(placeText);
+    if (!places.length) return STATES.partly;
+    const shown = places.slice(0, 2).join("; ") + (places.length > 2 ? ` and ${places.length - 2} more` : "");
+    return side === "in" ? `Only from ${shown}` : `Only ${shown}`;
+  }
+  if (line.state === "allowed" && side === "out" && NEEDED.includes(line.id) && line.reason !== "open") return "Always allowed";
+  return stateText(line.state);
+}
+
+// Why the line has its state.
+export function lineExplanation(side, line, presetNames = {}) {
+  const special = REASONS[line.reason] || "";
+  const presets = line.presets?.length ? quoted(line.presets, presetNames, "and") : "";
+  let why = "";
+  if (line.state === "allowed") {
+    if (special) why = special;
+    else if (side === "out" && NEEDED.includes(line.id)) why = "Always open: the agent or one of its capabilities needs it.";
+    else if (presets) why = `Opened by ${presets}.`;
+  } else if (line.state === "partly") why = `${presets ? `Only what ${presets} ${line.presets.length === 1 ? "lists" : "list"} is open.` : "Only the listed places are open."} Everything else here is blocked.`;
+  else if (line.state === "ownerCanAdd") why = "Blocked, until the agent’s owner adds one of these presets.";
+  else if (line.state === "problem") why = special || "This connection doesn’t work with the current rules.";
+  else if (line.state === "blocked") why = special || (side === "in" ? "No rule lets it in." : "No egress preset of the agent opens it.");
+  else why = "This AgentHive version doesn’t explain this state.";
+  return [why, line.reason === "buildkit" ? "" : ABOUT[side]?.[line.id]].filter(Boolean).join(" ");
+}
+
+export function howToChange(side, line) {
+  if (["build-ingress", "buildkit", "no-ports"].includes(line.reason)) return "";
+  if (side === "in") {
+    if (line.id === "agenthive") return "";
+    if (line.state === "problem") return "Add the namespace of your ingress controller or gateway to the ingress peers on the Network page.";
+    return line.reason === "open" ? "To limit it, an admin sets Ingress to Restricted on the Network page." : "To change it, an admin edits the ingress peers on the Network page.";
+  }
+  if (line.state === "allowed" && line.reason === "open") return "To limit it, an admin sets Agent egress to Restricted on the Network page.";
+  if (NEEDED.includes(line.id)) return "";
+  if (line.state === "allowed" || line.state === "partly") return "To change it, edit the agent’s egress presets. Presets marked Required can only be changed by an admin.";
+  if (line.state === "ownerCanAdd") return "To add one, edit the agent and select it in the Network step.";
+  return "To open it, add an egress preset that allows it. Admins create presets on the Network page.";
 }
 
 export function summarySentence(diagram, subject = "This agent") {
-  const outgoing = diagram?.out || [];
-  const labels = { internet: "the internet", private: "the private network", cluster: "other apps in the cluster" };
-  const descriptions = { allowed: "can reach", partly: "can partly reach", blocked: "can’t reach", ownerCanAdd: "can reach if its owner adds an optional preset for", problem: "has a network problem with" };
-  const phrases = ["internet", "private", "cluster"].map((id) => {
-    const line = outgoing.find((candidate) => candidate.id === id);
-    return line ? `${descriptions[line.state] || "has an unknown rule for"} ${labels[id]}` : `${labels[id]} status is unavailable`;
-  });
-  const ingressProblem = (diagram?.in || []).some((line) => line.id === "public" && line.state === "problem");
-  return `${subject} ${phrases.join(", and ")}.${ingressProblem ? " Public hostnames will stop answering because no ingress peer is set." : ""}`;
+  const labels = { internet: "the internet", private: "your private network", cluster: "other apps in the cluster" };
+  const lines = Object.keys(labels).map((id) => diagram?.out?.find((line) => line.id === id)).filter(Boolean);
+  const names = (states) => lines.filter((line) => states.includes(line.state)).map((line) => labels[line.id]);
+  const open = names(["allowed"]);
+  const some = names(["partly"]);
+  const closed = names(["blocked", "ownerCanAdd", "problem"]);
+  let sentence = "";
+  if (open.length + some.length + closed.length < 3) sentence = `Select a line to see where ${subject.charAt(0).toLowerCase()}${subject.slice(1)} can connect.`;
+  else if (open.length === 3) sentence = `${subject} can connect anywhere the cluster allows.`;
+  else if (closed.length === 3) sentence = `${subject} can’t reach ${list(closed, "or")}.`;
+  else {
+    const reach = [open.length ? list(open, "and") : "", some.length ? `${open.length ? "" : "only "}parts of ${list(some, "and")}` : ""].filter(Boolean).join(", and ");
+    sentence = `${subject} can reach ${reach}${closed.length ? `, but not ${list(closed, "or")}` : ""}.`;
+  }
+  const broken = diagram?.in?.some((line) => line.id === "public" && line.state === "problem");
+  return broken ? `${sentence} Public hostnames stop answering.` : sentence;
 }
