@@ -7,16 +7,30 @@ import (
 )
 
 func helperAnswer(agent instances.AgentType, output string) string {
+	var answer string
 	switch agent {
 	case instances.AgentCodex:
-		return helperCodexAnswer(output)
+		answer = helperCodexAnswer(output)
 	case instances.AgentClaude:
-		return helperClaudeAnswer(output)
+		answer = helperClaudeAnswer(output)
 	case instances.AgentOpenCode:
-		return helperOpenCodeAnswer(output)
+		answer = helperOpenCodeAnswer(output)
 	case instances.AgentType("pi"):
-		return helperPiAnswer(output)
+		answer = helperPiAnswer(output)
 	default:
-		return strings.TrimSpace(output)
+		answer = strings.TrimSpace(output)
 	}
+	return helperWithoutLeadingThink(answer)
+}
+
+func helperWithoutLeadingThink(answer string) string {
+	trimmed := strings.TrimLeft(answer, " \t\r\n")
+	if !strings.HasPrefix(trimmed, "<think>") {
+		return answer
+	}
+	end := strings.Index(trimmed, "</think>")
+	if end < 0 {
+		return ""
+	}
+	return strings.TrimLeft(trimmed[end+len("</think>"):], " \t\r\n")
 }

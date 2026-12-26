@@ -117,6 +117,25 @@ func TestHelperAnswerMentionsTokensUsed(t *testing.T) {
 	}
 }
 
+func TestHelperAnswerRemovesOnlyLeadingThinkBlock(t *testing.T) {
+	for _, tc := range []struct{ name, input, want string }{
+		{"empty block", "<think></think>Answer", "Answer"},
+		{"block with text", "<think>reasoning</think>\nAnswer", "Answer"},
+		{"unclosed block", "<think>reasoning", ""},
+		{"no block", "Answer", "Answer"},
+		{"inside code block", "```text\n<think>example\n```", "```text\n<think>example\n```"},
+		{"unclosed at time limit", "<think>still reasoning", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, agent := range []instances.AgentType{instances.AgentClaude, instances.AgentCodex, instances.AgentOpenCode, instances.AgentType("pi")} {
+				if got := helperAnswer(agent, tc.input); got != tc.want {
+					t.Errorf("%s answer = %q, want %q", agent, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestHelperQuestionErrorsAndTimeLimit(t *testing.T) {
 	for _, tc := range []struct {
 		err    error

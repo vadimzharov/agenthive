@@ -392,8 +392,10 @@ with the AgentHive docs capability and without AgentHive access or the
 Kubernetes sandbox. API keys and agent tokens cannot use these routes.
 
 The ask body contains `place`, a built-in `docsPage` path (optionally with an
-anchor), a `question`, and up to 16 labelled `fields`. Labels and values are
-bounded; labels that name credentials or secret fields are refused. The
+anchor), a `question`, and up to 16 labelled `fields`. `place` uses lowercase
+letters, digits, hyphens, and slashes (for example, `images/recipe-editor`).
+Each field value can be up to 8 KiB; all field labels and values together are
+limited to 8 KiB. Labels that name credentials or secret fields are refused. The
 server reads the requested page from its own built-in docs site and adds up to
 10,000 characters, plus other page titles and paths, to the task prompt. The
 server treats page context and documentation as data. It does not read

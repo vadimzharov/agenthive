@@ -145,8 +145,8 @@ func validateHelperQuestionRequest(request helperQuestionRequest) error {
 				return fmt.Errorf("sensitive context field labels are not allowed")
 			}
 		}
-		if !utf8.ValidString(field.Value) || strings.ContainsRune(field.Value, 0) || len(field.Value) > 2048 {
-			return fmt.Errorf("context field values must be valid and at most 2 KiB")
+		if !utf8.ValidString(field.Value) || strings.ContainsRune(field.Value, 0) || len(field.Value) > 8192 {
+			return fmt.Errorf("context field values must be valid and at most 8 KiB")
 		}
 		total += len(field.Label) + len(field.Value)
 	}
