@@ -764,15 +764,15 @@ check_prefix_unused() {
 # find_instance_by_name reads the instance collection until the exact requested
 # name appears or 60 seconds pass. It is used only after an ambiguous create.
 find_instance_by_name() {
-    local wanted=$1 elapsed=0 instances found
-    while ((elapsed <= 60)); do
+    local wanted=$1 elapsed=0 instances found limit=${CREATE_LOOKUP_TIMEOUT:-60}
+    while ((elapsed <= limit)); do
         instances=$(ah_curl_short "$AH/api/instances" 2>/dev/null) || instances=""
         found=$(jq -c --arg name "$wanted" '[.[] | select((.spec.name // .name // "") == $name)][0] // empty' <<<"$instances" 2>/dev/null || true)
         if [[ -n "$found" && "$found" != null ]]; then
             printf '%s' "$found"
             return 0
         fi
-        ((elapsed == 60)) && break
+        ((elapsed >= limit)) && break
         sleep 2
         elapsed=$((elapsed + 2))
     done
@@ -3136,6 +3136,90 @@ EOF
     rm -f "$_curl_state"
     rm -f "$_restart_state"
     unset -f curl start_port_forward
+
+    # Exercise curl's real stdout, -w, -o, -f, and reconnect behavior against
+    # a tiny local HTTP server. The first request also proves recovery from a
+    # refused connection when start_port_forward brings the server up.
+    local _http_dir _http_port _http_pid _http_body _http_code _http_rc _http_create_state
+    _http_dir=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke-http-test.XXXXXX")
+    cat >"$_http_dir/server.py" <<'PY'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json, pathlib, sys
+
+state = pathlib.Path(sys.argv[2])
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_): pass
+    def do_GET(self):
+        if self.path == "/healthz":
+            self.send_response(200); self.end_headers(); self.wfile.write(b"ok"); return
+        if self.path == "/body":
+            self.send_response(200); self.end_headers(); self.wfile.write(b"payload"); return
+        if self.path == "/error":
+            self.send_response(500); self.end_headers(); self.wfile.write(b"error"); return
+        if self.path == "/missing":
+            self.send_response(404); self.end_headers(); self.wfile.write(b"missing"); return
+        if self.path == "/api/instances":
+            mode = state.read_text().split(":")[0]
+            count = int(state.read_text().split(":")[1])
+            items = [{"spec":{"id":"self-test-id","name":"test"}}] if mode == "accepted" and count else []
+            body = json.dumps(items).encode(); self.send_response(200); self.end_headers(); self.wfile.write(body); return
+        if self.path == "/api/instances/self-test-id":
+            body = b'{"phase":"Running","spec":{"id":"self-test-id","name":"test"}}'
+            self.send_response(200); self.end_headers(); self.wfile.write(body); return
+        self.send_response(404); self.end_headers()
+    def do_POST(self):
+        mode, count = state.read_text().split(":")
+        count = int(count) + 1
+        state.write_text(f"{mode}:{count}")
+        if count == 1:
+            self.close_connection = True; return
+        body = b'{"spec":{"id":"self-test-id","name":"test"}}'
+        self.send_response(201); self.end_headers(); self.wfile.write(body)
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+PY
+    _http_port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
+    _http_pid="$_http_dir/server.pid"
+    AH="http://127.0.0.1:$_http_port"
+    printf 'accepted:0' >"$_http_dir/state"
+    start_port_forward() {
+        curl -fsS --max-time 1 "$AH/healthz" >/dev/null 2>&1 && return 0
+        setsid python3 -u "$_http_dir/server.py" "$_http_port" "$_http_dir/state" >"$_http_dir/server.log" 2>&1 </dev/null &
+        echo $! >"$_http_pid"
+        sleep 0.2
+    }
+    _http_body=$(ah_curl_short "$AH/body") || _http_body=failed
+    assert_eq 'real curl body output survives reconnect' payload "$_http_body"
+    _http_code=$(ah_curl_short -o /dev/null -w '%{http_code}' "$AH/body") || _http_code=failed
+    assert_eq 'real curl -w with -o is preserved' 200 "$_http_code"
+    _http_code=$(ah_curl_short -w '%{http_code}' "$AH/body") || _http_code=failed
+    assert_eq 'real curl -w without -o is preserved' payload200 "$_http_code"
+    _http_code=$(ah_curl_short -w '%{http_code}' "$AH/error") || _http_code=failed
+    assert_eq 'real HTTP 500 is not retried' error500 "$_http_code"
+    _http_rc=0
+    ah_curl_short -f "$AH/missing" >/dev/null 2>&1 || _http_rc=$?
+    assert_eq 'real curl --fail 404 returns 22 without retry' 22 "$_http_rc"
+    printf 'accepted:0' >"$_http_dir/state"
+    _http_create_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-http-state.XXXXXX")
+    printf '{"prefix":"test","ids":[]}\n' >"$_http_create_state"
+    STATE_PATH=$_http_create_state
+    CREATE_LOOKUP_TIMEOUT=2
+    CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-http-create.XXXXXX")
+    _http_rc=0
+    _create_stdout=$(create_instance '{"name":"test"}') || _http_rc=$?
+    assert_eq 'real API accepted lost create sends one POST and registers ID' '0:1:self-test-id' "$_http_rc:$(cut -d: -f2 "$_http_dir/state"):$(jq -r '.ids[-1]' "$STATE_PATH")"
+    printf 'unaccepted:0' >"$_http_dir/state"
+    printf '{"prefix":"test","ids":[]}\n' >"$_http_create_state"
+    _http_rc=0
+    _create_stdout=$(create_instance '{"name":"test"}') || _http_rc=$?
+    assert_eq 'real API unaccepted lost create sends two POSTs' '0:2' "$_http_rc:$(cut -d: -f2 "$_http_dir/state")"
+    kill "$(<"$_http_pid")" 2>/dev/null || true
+    rm -f "$CREATE_FAILURE_FILE" "$_http_create_state" "$_http_create_state-row-create-test.ids"
+    rm -rf "$_http_dir"
+    CREATE_FAILURE_FILE=""
+    STATE_PATH=""
+    CURRENT_ROW=""
+    CREATE_LOOKUP_TIMEOUT=60
+    unset -f start_port_forward
 
     local pruned table filtered canned owned prev_tag
 
