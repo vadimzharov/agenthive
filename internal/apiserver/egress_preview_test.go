@@ -367,11 +367,11 @@ func TestEgressPresetPreviewDefaultRemovedAgent(t *testing.T) {
 
 	// Agent that removed the Default preset (empty list)
 	spec := instances.StoredSpec{
-		Name:        "removed-default",
-		ID:          "bcdfghjklmnp",
-		Namespace:   "hive-bcdfghjklmnp",
-		Owner:       "local:alice",
-		AgentType:   instances.AgentOpenCode,
+		Name:          "removed-default",
+		ID:            "bcdfghjklmnp",
+		Namespace:     "hive-bcdfghjklmnp",
+		Owner:         "local:alice",
+		AgentType:     instances.AgentOpenCode,
 		EgressPresets: nil,
 	}
 	if err := ts.store.Reserve(context.Background(), spec, "request"); err != nil {
@@ -388,9 +388,9 @@ func TestEgressPresetPreviewDefaultRemovedAgent(t *testing.T) {
 	}
 	var got struct {
 		Affected []struct {
-			Agent egressPreviewAgent `json:"agent"`
-			Added []string           `json:"policiesAdded"`
-			Removed []string         `json:"policiesRemoved"`
+			Agent   egressPreviewAgent `json:"agent"`
+			Added   []string           `json:"policiesAdded"`
+			Removed []string           `json:"policiesRemoved"`
 		} `json:"affectedAgents"`
 		Warnings []string `json:"warnings"`
 	}
@@ -423,11 +423,11 @@ func TestEgressPresetPreviewRequiredPoliciesRealName(t *testing.T) {
 
 	// Agent that does NOT have the preset selected
 	spec := instances.StoredSpec{
-		Name:        "no-preset",
-		ID:          "bcdfghjklmnp",
-		Namespace:   "hive-bcdfghjklmnp",
-		Owner:       "local:alice",
-		AgentType:   instances.AgentOpenCode,
+		Name:          "no-preset",
+		ID:            "bcdfghjklmnp",
+		Namespace:     "hive-bcdfghjklmnp",
+		Owner:         "local:alice",
+		AgentType:     instances.AgentOpenCode,
 		EgressPresets: nil,
 	}
 	if err := ts.store.Reserve(context.Background(), spec, "request"); err != nil {
@@ -443,8 +443,8 @@ func TestEgressPresetPreviewRequiredPoliciesRealName(t *testing.T) {
 	}
 	var got struct {
 		Affected []struct {
-			Agent   egressPreviewAgent `json:"agent"`
-			Added   []string           `json:"policiesAdded"`
+			Agent egressPreviewAgent `json:"agent"`
+			Added []string           `json:"policiesAdded"`
 		} `json:"affectedAgents"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -510,12 +510,12 @@ func TestNetworkPolicyPreviewDefaultNotInList(t *testing.T) {
 	// When staying Restricted (not switching from Open), the Default preset is
 	// not added because the agent's list is non-empty.
 	spec := instances.StoredSpec{
-		Name:        "removed-default",
-		ID:          "bcdfghjklmnp",
-		Namespace:   "hive-bcdfghjklmnp",
-		Owner:       "local:alice",
-		AgentType:   instances.AgentClaude,
-		RepoURL:     "https://github.com/user/repo.git",
+		Name:          "removed-default",
+		ID:            "bcdfghjklmnp",
+		Namespace:     "hive-bcdfghjklmnp",
+		Owner:         "local:alice",
+		AgentType:     instances.AgentClaude,
+		RepoURL:       "https://github.com/user/repo.git",
 		EgressPresets: []string{"some-other-preset"},
 	}
 	if err := ts.store.Reserve(context.Background(), spec, "request"); err != nil {
