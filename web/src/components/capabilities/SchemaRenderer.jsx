@@ -140,7 +140,7 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
         // never returns a stored password (write-only), only passwordSet.
         if (setting.type === "surface") {
           const surface = value || {};
-          const authSupported = (capabilityId === "terminal" && setting.key === "tty") || (capabilityId === "browser" && setting.key === "web");
+          const authSupported = setting.authModes?.includes("agenthive") === true;
           const authState = surfaceAuthSelectState(surface, surfaceAuthAvailable, surfaceAuthReason);
           return (
             <div key={setting.key} className="rounded-md border border-border p-3">

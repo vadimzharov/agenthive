@@ -87,7 +87,7 @@ export function CapabilitiesStep({
 
   useEffect(() => {
     if (!applySurfaceAuthDefault) return;
-    const next = withDefaultSurfaceAuth(selected, surfaceAuthDefault, surfaceAuthAvailable);
+    const next = withDefaultSurfaceAuth(selected, catalog, surfaceAuthDefault, surfaceAuthAvailable);
     if (JSON.stringify(next) !== JSON.stringify(selected)) onChange?.(next);
   }, [applySurfaceAuthDefault, onChange, selected, surfaceAuthDefault, surfaceAuthAvailable]);
 

@@ -20,12 +20,15 @@ export function surfacePasswordKey(surface) {
   return `surfaces.${surface.capability}.${surface.key}`;
 }
 
-export function withDefaultSurfaceAuth(capabilities, authDefault = "password", available = false) {
+export function withDefaultSurfaceAuth(capabilities, catalog = [], authDefault = "password", available = false) {
   const next = structuredClone(capabilities || {});
-  for (const [capability, key] of [["terminal", "tty"], ["browser", "web"]]) {
-    const part = next[capability]?.[key];
-    if (part?.external === true && !part.auth) {
-      part.auth = available && authDefault === "agenthive" ? "agenthive" : "password";
+  for (const capability of catalog) {
+    for (const setting of capability.settings || []) {
+      if (setting.type !== "surface" || !setting.authModes?.includes("agenthive")) continue;
+      const part = next[capability.id]?.[setting.key];
+      if (part?.external === true && !part.auth) {
+        part.auth = available && authDefault === "agenthive" ? "agenthive" : "password";
+      }
     }
   }
   return next;
@@ -41,9 +44,11 @@ export function surfaceAuthSelectState(surface, available, reason = "") {
   };
 }
 
-export function surfaceAuthIssueLabel(issue) {
+export function surfaceAuthIssueLabel(issue, instance) {
   if (issue?.capability === "terminal" && issue?.key === "tty") return "Terminal";
   if (issue?.capability === "browser" && issue?.key === "web") return "Browser";
+  const surface = extensionSurfaces(instance).find((item) => item.capability === issue?.capability && item.key === issue?.key);
+  if (surface?.label) return surface.label;
   return `${issue?.capability || "Surface"}.${issue?.key || "unknown"}`;
 }
 
@@ -105,7 +110,7 @@ export function passwordButtons(instance) {
       label = "Copy browser password";
     }
     return { label, passwordKey, usernames };
-  }).concat(extensionSurfaces(instance).filter((surface) => surface.password && surface.url).map((surface) => ({
+  }).concat(extensionSurfaces(instance).filter((surface) => surface.password && surface.url && surface.auth !== "agenthive").map((surface) => ({
     label: `Copy ${surface.label} password`,
     passwordKey: surfacePasswordKey(surface),
     usernames: [surface.username || null],
