@@ -1,0 +1,1 @@
+An agent is an isolated worker running in its own Kubernetes namespace, either persistently or for a one-shot task. — **Agents and the Hive view** (/docs/use/agents/)

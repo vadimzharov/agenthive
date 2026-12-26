@@ -222,6 +222,29 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 	}
 }
 
+func TestTaskRunnerAddsOpenCodeTitleOnlyWhenRequested(t *testing.T) {
+	req := TaskRequest{Instructions: "prompt stays in file", TimeoutSeconds: 60, OpenCodeTitle: "AgentHive helper question"}
+	script, err := taskRunnerScript(AgentOpenCode, "0123456789abcdef", "/workspace/tasks/work", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(script, `opencode run --auto --format json --title "AgentHive helper question" -- "$AGENTHIVE_INSTRUCTIONS"`) {
+		for _, line := range strings.Split(script, "\n") {
+			if strings.Contains(line, "opencode run") {
+				t.Fatalf("OpenCode command: %s", line)
+			}
+		}
+		t.Fatal("OpenCode command missing")
+	}
+	other, err := taskRunnerScript(AgentCodex, "0123456789abcdef", "/workspace/tasks/work", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(other, "AgentHive helper question") {
+		t.Fatal("helper title was added to a non-OpenCode command")
+	}
+}
+
 func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
 	id := "01234567-89ab-4cde-8fab-0123456789ab"
 	for _, tc := range []struct {

@@ -1,0 +1,50 @@
+package apiserver
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
+	root := t.TempDir()
+	pageDir := filepath.Join(root, "use", "agents")
+	if err := os.MkdirAll(pageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	page := `<html><head><title>Agents</title></head><body><nav>Navigation</nav><main><h1>Agents</h1><h2 id="tasks">Tasks</h2><p>Built-in text.</p><ul><li>First task</li><li>Second task</li></ul><table><tbody><tr><th>Name</th><th>Value</th></tr><tr><td>Guide</td><td>Tasks</td></tr></tbody></table><pre><code>first line<br/>  indented line</code></pre><h2 id="other">Other section</h2><p>Other text.</p></main></body></html>`
+	if err := os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{docsDir: root}
+	section, pages, err := s.helperDocsPage("/docs/use/agents/#tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(section, "Tasks\nBuilt-in text.\nFirst task\nSecond task") || strings.Contains(section, "Other section") || strings.Contains(section, "Navigation") {
+		t.Fatalf("anchor section = %q", section)
+	}
+	if !strings.Contains(section, "Name\tValue") || !strings.Contains(section, "Guide\tTasks") || !strings.Contains(section, "first line\n  indented line") {
+		t.Fatalf("anchor section lost table or code formatting: %q", section)
+	}
+	wholePage, _, err := s.helperDocsPage("/docs/use/agents/#renamed-anchor")
+	if err != nil || !strings.Contains(wholePage, "Other section\nOther text.") || strings.Contains(wholePage, "Navigation") {
+		t.Fatalf("missing anchor page fallback = %q, %v", wholePage, err)
+	}
+	if len(pages) != 1 || pages[0].Title != "Agents" || pages[0].Path != "/docs/use/agents/" {
+		t.Fatalf("other docs = %#v", pages)
+	}
+	if err := os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(`<html><head><title>Changed</title></head><body><main>Changed</main></body></html>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if cached := s.helperOtherDocs(); len(cached) != 1 || cached[0].Title != "Agents" {
+		t.Fatalf("cached docs pages = %#v; want original title", cached)
+	}
+	if _, _, err := s.helperDocsPage("/docs/../../outside/"); err == nil {
+		t.Fatal("traversal path was accepted")
+	}
+	if _, _, err := s.helperDocsPage("/docs/use/missing/#tasks"); err == nil {
+		t.Fatal("missing page was accepted")
+	}
+}

@@ -1,0 +1,5 @@
+codex
+The page describes an agent as a persistent agent or one-shot task, each running in its own Kubernetes namespace. Documentation page: “Agents and the Hive view” (`/docs/use/agents/`).
+tokens used
+15,420
+The page describes an agent as a persistent agent or one-shot task, each running in its own Kubernetes namespace. Documentation page: “Agents and the Hive view” (`/docs/use/agents/`).

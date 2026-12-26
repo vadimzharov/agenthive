@@ -1,0 +1,1 @@
+An agent is an instance that runs in its own Kubernetes namespace. **Page:** “Agents and the Hive view.”
