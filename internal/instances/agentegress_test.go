@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -202,5 +203,103 @@ func TestReconcileAllAndRetryFailedAgentEgress(t *testing.T) {
 	}
 	if got := reason("healthyaaaaa"); got != "Reconciled" {
 		t.Fatalf("preset change did not reach a healthy agent: reason %q", got)
+	}
+}
+
+func TestEffectiveEgressPresets(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+
+	required := &v1alpha1.EgressPreset{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "req-preset"},
+		Spec:       v1alpha1.EgressPresetSpec{Attach: "required", DisplayName: "Required Preset"},
+	}
+	defaultPreset := &v1alpha1.EgressPreset{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "def-preset"},
+		Spec:       v1alpha1.EgressPresetSpec{Attach: "default", DisplayName: "Default Preset"},
+	}
+	optional := &v1alpha1.EgressPreset{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "opt-preset"},
+		Spec:       v1alpha1.EgressPresetSpec{Attach: "optional", DisplayName: "Optional Preset"},
+	}
+
+	tests := []struct {
+		name      string
+		presets   []v1alpha1.EgressPreset
+		agentList []string
+		wantMap   map[string]string // name -> source
+	}{
+		{
+			name:      "required always appears",
+			presets:   []v1alpha1.EgressPreset{*required},
+			agentList: nil,
+			wantMap:   map[string]string{"req-preset": "required"},
+		},
+		{
+			name:      "default kept in list",
+			presets:   []v1alpha1.EgressPreset{*defaultPreset},
+			agentList: []string{"def-preset"},
+			wantMap:   map[string]string{"def-preset": "default"},
+		},
+		{
+			name:      "default removed from list",
+			presets:   []v1alpha1.EgressPreset{*defaultPreset},
+			agentList: nil,
+			wantMap:   nil,
+		},
+		{
+			name:      "optional chosen",
+			presets:   []v1alpha1.EgressPreset{*optional},
+			agentList: []string{"opt-preset"},
+			wantMap:   map[string]string{"opt-preset": "chosen"},
+		},
+		{
+			name:      "optional not chosen",
+			presets:   []v1alpha1.EgressPreset{*optional},
+			agentList: nil,
+			wantMap:   nil,
+		},
+		{
+			name:      "all three with all selected",
+			presets:   []v1alpha1.EgressPreset{*required, *defaultPreset, *optional},
+			agentList: []string{"def-preset", "opt-preset"},
+			wantMap:   map[string]string{"req-preset": "required", "def-preset": "default", "opt-preset": "chosen"},
+		},
+		{
+			name:      "required plus default removed plus optional not chosen",
+			presets:   []v1alpha1.EgressPreset{*required, *defaultPreset, *optional},
+			agentList: nil,
+			wantMap:   map[string]string{"req-preset": "required"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			objects := make([]client.Object, len(tc.presets))
+			for i, p := range tc.presets {
+				objects[i] = &p
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
+			p := NewProvisioner(nil, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+			p.SetDefinitionClient(c, "agenthive")
+			got := p.EffectiveEgressPresets(context.Background(), StoredSpec{EgressPresets: tc.agentList})
+			if len(got) != len(tc.wantMap) {
+				t.Fatalf("got %d presets, want %d: %+v", len(got), len(tc.wantMap), got)
+			}
+			// Build map for order-independent comparison
+			gotMap := make(map[string]string, len(got))
+			for _, p := range got {
+				gotMap[p.Name] = p.Source
+			}
+			for wantName, wantSource := range tc.wantMap {
+				if gotSrc, ok := gotMap[wantName]; !ok {
+					t.Errorf("missing preset %q", wantName)
+				} else if gotSrc != wantSource {
+					t.Errorf("preset %q source = %q, want %q", wantName, gotSrc, wantSource)
+				}
+			}
+		})
 	}
 }
