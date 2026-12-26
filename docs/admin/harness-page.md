@@ -99,6 +99,20 @@ list" breadcrumb goes back to the catalog. The tabs:
   When a value is overridden, use **Reset to default** to remove the stored
   value and return to the capability definition's default. The image reset
   restores repository, tag, and pull credential together.
+  Each built-in capability's guide explains its fleet settings:
+  [Toolbox](../use/capabilities/toolbox.md),
+  [Terminal](../use/capabilities/terminal.md),
+  [Browser](../use/capabilities/browser.md),
+  [Browser (headless)](../use/capabilities/browser-headless.md),
+  [code-server IDE](../use/capabilities/code-server.md),
+  [Web share](../use/capabilities/web-share.md),
+  [Docker build](../use/capabilities/docker-build.md),
+  [Container registry](../use/capabilities/container-registry.md),
+  [Kubernetes sandbox](../use/capabilities/k8s-sandbox.md),
+  [Kubernetes awareness](../use/capabilities/k8s-awareness.md),
+  [AgentHive access](../use/capabilities/agenthive-access.md),
+  [AgentHive docs](../use/capabilities/agenthive-docs.md), and
+  [Telegram](../use/capabilities/telegram.md).
 - **Skill**: the capability's built-in SKILL.md: name, description, and
   body (Markdown). Editing a core skill marks it **Edited**; choose
   **Revert to built-in** to restore the bundled text. After an upgrade,
