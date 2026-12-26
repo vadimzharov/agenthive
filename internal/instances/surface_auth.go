@@ -43,26 +43,30 @@ func DefaultSurfaceAuthModes(spec *StoredSpec) {
 		return
 	}
 	copied := false
-	for id, key := range map[string]string{"terminal": "tty", "browser": "web"} {
+	for id, rawCapability := range spec.Capabilities {
 		var settings map[string]json.RawMessage
-		if json.Unmarshal(spec.Capabilities[id], &settings) != nil {
+		if json.Unmarshal(rawCapability, &settings) != nil {
 			continue
 		}
-		var surface map[string]json.RawMessage
-		if json.Unmarshal(settings[key], &surface) != nil {
-			continue
-		}
-		var external bool
-		if json.Unmarshal(surface["external"], &external) != nil || !external {
-			continue
-		}
-		if len(surface["auth"]) == 0 {
+		changed := false
+		for key, rawSurface := range settings {
+			var surface map[string]json.RawMessage
+			if json.Unmarshal(rawSurface, &surface) != nil {
+				continue
+			}
+			var external bool
+			if json.Unmarshal(surface["external"], &external) != nil || !external || len(surface["auth"]) > 0 {
+				continue
+			}
 			if !copied {
 				spec.Capabilities = maps.Clone(spec.Capabilities)
 				copied = true
 			}
 			surface["auth"] = json.RawMessage(`"password"`)
 			settings[key], _ = json.Marshal(surface)
+			changed = true
+		}
+		if changed {
 			spec.Capabilities[id], _ = json.Marshal(settings)
 		}
 	}
