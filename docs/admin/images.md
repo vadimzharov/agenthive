@@ -5,13 +5,6 @@ the cluster and pushing them to a registry you control. A toolbox image adds
 tools to agents without rebuilding their agent image. The page has three
 tabs: **Recipes**, **Builds**, and **Build target**.
 
-## Custom code-server images
-
-AgentHive sign-in for the code-server URL requires an image whose repository
-ends in `agenthive-code-server` and whose release tag is v0.1.3 or later.
-Other tags of that image are supported. Custom repositories must use Password,
-so the IDE keeps code-server's own login page.
-
 ## Set the build target
 
 Open **Build target** and enter a **Registry prefix**, such as
@@ -218,3 +211,11 @@ managed.
 - A build that fails at the `FROM` line may not have permission to pull its
   base image. Set a **Pull credential** for **Another image**, or select a
   catalog entry that has a pull credential.
+
+## Custom code-server images
+
+AgentHive sign-in for the code-server URL requires an image whose repository
+ends in `agenthive-code-server` and whose release tag is v0.1.3 or later.
+Other tags of that image are supported. Custom repositories must use Password,
+so the IDE keeps code-server's own login page. Set the image under **Harness →
+Catalog → code-server → Settings**.
