@@ -84,7 +84,9 @@ option appears.
 
 The code-server IDE also supports AgentHive sign-in when its image is
 `agenthive-code-server:v0.1.3` or later. Custom code-server images stay on
-Password. Switching the code-server protection mode restarts the agent.
+Password. After you switch between Password and AgentHive sign-in, restart the
+agent. Until it restarts, the IDE URL shows an error page after switching to
+AgentHive sign-in.
 
 Other addresses use a password. The Agents table's **Copy … password**
 buttons fetch it, and show the username to use. See

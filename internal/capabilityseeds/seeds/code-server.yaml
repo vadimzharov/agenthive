@@ -33,7 +33,7 @@ spec:
     - key: ide
       type: surface
       label: "IDE web UI"
-      help: "Switching between Password and AgentHive sign-in restarts the agent."
+      help: "After you switch between Password and AgentHive sign-in, restart the agent."
       password: true
       defaultExternal: true
       hostSuffix: code

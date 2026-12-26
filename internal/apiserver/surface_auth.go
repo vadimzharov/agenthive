@@ -430,7 +430,7 @@ func checkCodeServerGateResponse(part string, resp *http.Response) error {
 }
 
 func writeCodeServerGateError(w http.ResponseWriter) {
-	http.Error(w, "This IDE image does not support AgentHive sign-in. Update the image or choose Password.", http.StatusBadGateway)
+	http.Error(w, "The IDE isn't ready for AgentHive sign-in. If the agent shows a pending restart, restart it. Otherwise update the code-server image or choose Password.", http.StatusBadGateway)
 }
 
 func rewriteSurfaceProxyRequest(pr *httputil.ProxyRequest, base *url.URL, host, authHeader string, forwardCookies bool) {
