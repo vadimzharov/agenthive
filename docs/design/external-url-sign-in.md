@@ -202,6 +202,39 @@ agent page. It reuses the tabs' signed path and sandbox.
 - **Auth mode `none`:** the path is as open as the rest of the API. The docs
   say so.
 
+## Part 3: an IDE tab with the agent's own hostname (#1300)
+
+Status: **trial done**, not implemented. Planned for v0.10.6.
+
+The tab shows code-server in a frame, loaded from the agent's own hostname
+with AgentHive sign-in. The page keeps its own origin, so it can use cookies
+and browser storage, and it can't reach AgentHive's page or session.
+
+The trial used a real agent, local accounts and Chromium:
+
+- The terminal, editing and saving, the command palette, the service worker
+  and webviews work as in a normal tab. Webviews need a certificate that the
+  browser trusts, in a frame or not.
+- Clipboard and full screen need the frame's `allow` attribute.
+- When only the agent session has expired, sign-in repeats without a prompt.
+  When both are gone, AgentHive's sign-in page shows in the frame.
+- With `frame-ancestors 'self' <main URL>`, the browser refuses other
+  hostnames.
+- opencode's web UI loads the same way.
+- Firefox, Safari and sign-in through an identity provider weren't tested.
+
+What follows for the implementation:
+
+- Only parts with a tab allow framing, and only by the main URL. All other
+  parts keep `frame-ancestors 'none'`.
+- The main URL and the agent's hostname must share a parent domain.
+  Otherwise the browser doesn't send the session cookie in the frame, and
+  the tab offers **Open in new tab** instead.
+- An expired AgentHive session signs in on the whole page, not in the frame,
+  because identity providers may refuse to be framed.
+- The frame is created when the tab is first opened and then kept: every open
+  IDE window uses memory in the agent's IDE container.
+
 ## Shared parts
 
 | Part | #1217 | #736 |
@@ -269,8 +302,9 @@ Made by the maintainer on 2026-12-24:
 1. **Default for new URLs in the UI:** an admin setting that starts as
    **AgentHive sign-in** on new installs and **Password** on upgraded ones.
    API requests that leave `auth` out always get `password`.
-2. **Requiring AgentHive sign-in** isn't part of v0.10.0. It's a follow-up,
-   #1252 (v0.10.3).
+2. **Requiring AgentHive sign-in** isn't planned (#1252, decided on
+   2026-12-26). Users can protect each URL with AgentHive sign-in or a
+   password; an admin sets only the default for new URLs.
 3. **`proxy` auth mode** is included in v0.10.0 if possible. If it needs more
    than the shared flow, it moves to its own issue and doesn't hold up `oidc`
    and `local`; the setting is then refused in `proxy` mode.
