@@ -431,20 +431,25 @@ the documentation page and these values:
 
 | Page | Values |
 |---|---|
+| Agents, Templates, Repositories, Saved configs, Webhooks, API keys, Credentials lists | Record counts and a safe message on screen; no record names or values |
 | New, edit and template dialogs | Agent type, mode, steps that need attention, the message on screen, and the choices of the current step: names of capabilities and presets, sizes, counts, and whether a key is attached |
-| Images | Recipe name, Dockerfile (can be turned off), build error |
+| Images page header | Open tab, recipe and build counts, and a safe message on screen |
+| Images recipe editor or failed build | Recipe name, Dockerfile (can be turned off), build error |
 | Harness | Open tab; for a capability its name, origin, status, number of agents, and its on/off, choice and size settings |
-| Credentials | Kind, new or edit, the message on screen |
+| Credentials form | Kind, new or edit, the message on screen |
 | Network | Ingress and egress mode, number of ingress peers, Cilium found, sign-in off, preset names and Attach modes, the message on screen |
 | Egress preset editor | Name, Attach mode, rules and host names (can be turned off), the message on screen |
+| Settings | Open group |
 | Agent that failed to start | Agent type, mode, phase, failed step, error, hint, and log lines only if the user turns them on |
 
-**What isn't sent:** names and values of credentials, environment variables,
-`opencode.json`, task instructions, and repository settings. Error messages are
-sent as shown and can contain a repository address. A Dockerfile, a preset's
-rules and log lines are sent as they are, so they can contain a secret that
-someone put there. The server also refuses value names that look like a secret,
-and more than 8 KiB of values.
+**What isn't sent:** list-page record names, repository URLs, hostnames, key
+names or values, webhook signing secrets, credentials, tokens, environment
+values, `opencode.json`, task instructions, and repository settings. Messages
+in page lists are filtered to omit URLs, hostnames and text that looks like a
+secret. Some errors in dialogs can contain an address. A Dockerfile, a preset's
+rules and opted-in log lines are sent as entered, so they can contain a secret
+that someone put there. The server also refuses value names that look like a
+secret, and more than 8 KiB of values.
 
 **What the helper can do:** it can't have AgentHive access or a Kubernetes
 sandbox, must be persistent and must have the AgentHive docs capability. This is

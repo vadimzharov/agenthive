@@ -1,9 +1,10 @@
 # Design note: Ask helper
 
 Status: **phase 3 implemented**; the agreed choices are under
-[Decisions](#decisions). The panel is available on Images, the create and edit
-dialogs, Harness, Credentials, Network, and the Status tab for an agent that
-failed to start.
+[Decisions](#decisions). The panel is available on Agents, Templates,
+Repositories, Saved configs, Webhooks, API keys, Credentials, Images, Harness,
+Network, Settings, the create and edit dialogs, and the Status tab for an agent
+that failed to start.
 
 **Conclusion:** a question is a normal **task** on one helper agent that an
 admin chooses. Each agent type that ships with AgentHive (Claude Code, Codex,
@@ -132,9 +133,13 @@ panel says that speed depends on the helper's model and how busy it is.
 One small definition per place, next to `web/src/lib/docsLinks.js`: name, docs
 section, fields to send, suggested questions.
 
-- Only listed fields are sent. A new form field isn't sent until it's added.
+- Only listed fields are sent. Page lists send counts and a safe on-screen
+  message; Images also sends its open tab, and Settings sends its open group.
+  Template dialogs use a place for each step. A new form field isn't sent until
+  it's added.
 - Never sent: credential values, passwords, API keys, custom environment
-  values. Task instructions and `opencode.json` are left out too.
+  values, page record names, repository URLs and hostnames. Task instructions
+  and `opencode.json` are left out too.
 - **Show what is sent** shows the exact text. Larger content, such as a
   Dockerfile, can be switched off.
 

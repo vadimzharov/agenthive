@@ -58,10 +58,11 @@ needs the full development toolbox as its starting point.
 
 ### Ask about a recipe or failed build
 
-With a [helper](ask-helper.md) set up, the recipe editor and a failed build show
-**Ask helper**. The recipe name, the Dockerfile and the build error go with the
-question; the Dockerfile can be turned off. Review a suggested change before you
-use it.
+With a [helper](ask-helper.md) set up, the Images page header shows **Ask
+helper** on all three tabs. In the recipe editor and on a failed build, that
+same button uses the current recipe or error. The recipe name, Dockerfile and
+build error go with the question; the Dockerfile can be turned off. Review a
+suggested change before you use it.
 
 ### Put toolbox files where agents can use them
 
