@@ -128,6 +128,32 @@ func TestDefaultChildEgressPresetsUsesChosenPresets(t *testing.T) {
 	}
 }
 
+// An agent without presets gets an empty list: null is refused as "must be an
+// array of names" (#1285).
+func TestDefaultChildEgressPresetsWithoutPresetsIsEmptyList(t *testing.T) {
+	for name, tc := range map[string]struct {
+		presets      []string
+		config, want string
+	}{
+		"nil presets":        {nil, `{"maxChildren":3}`, `[]`},
+		"empty presets":      {[]string{}, `{"maxChildren":3}`, `[]`},
+		"client's null kept": {nil, `{"childEgressPresets":null}`, `null`},
+		"client's list kept": {[]string{"parent"}, `{"childEgressPresets":["child"]}`, `["child"]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec := StoredSpec{EgressPresets: tc.presets, Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(tc.config)}}
+			defaultChildEgressPresets(&spec)
+			var got map[string]json.RawMessage
+			if err := json.Unmarshal(spec.Capabilities["agenthive-access"], &got); err != nil {
+				t.Fatal(err)
+			}
+			if string(got["childEgressPresets"]) != tc.want {
+				t.Errorf("childEgressPresets = %s, want %s", got["childEgressPresets"], tc.want)
+			}
+		})
+	}
+}
+
 func TestReconcileAllAndRetryFailedAgentEgress(t *testing.T) {
 	ctx := context.Background()
 	kube := k8sfake.NewSimpleClientset()
