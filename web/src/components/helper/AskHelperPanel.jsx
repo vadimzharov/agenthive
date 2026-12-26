@@ -128,7 +128,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
       <h2 className="font-semibold">Ask helper</h2>
       <div className="flex gap-2">{(state.turns?.length || ["answered", "tooSlow", "failed", "cancelled"].includes(state.status)) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
     </header>
-    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
+    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <section className="rounded-md border border-border p-3 text-xs text-muted-foreground">
         <p>Sent with your question: {place.title}</p>
         {place.fields.filter((field) => field.key === "dockerfile").map((field) => {

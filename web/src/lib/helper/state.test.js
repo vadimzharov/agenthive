@@ -79,3 +79,12 @@ test("accepted questions create ordered persisted conversation turns", () => {
   state = helperReducer(state, { type: "accepted", now: 600, question: { id: "q2", status: "Running" } });
   assert.deepEqual(state.turns.map((turn) => turn.question), ["first", "second"]);
 });
+
+test("queue time is not counted as answer time", () => {
+  let state = helperReducer(initialHelperState(), { type: "asking", question: "help", now: 0 });
+  state = helperReducer(state, { type: "accepted", now: 0, question: { id: "q", status: "Queued", queuedAhead: 1 } });
+  state = helperReducer(state, { type: "question", now: 40000, question: { id: "q", status: "Running" } });
+  state = helperReducer(state, { type: "question", now: 47000, question: { id: "q", status: "Succeeded", answer: "done" } });
+  assert.equal(state.elapsedSeconds, 7);
+  assert.equal(state.turns[0].elapsedSeconds, 7);
+});

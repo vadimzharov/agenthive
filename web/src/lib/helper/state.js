@@ -15,11 +15,12 @@ export function helperStateFromQuestion(question, previous = initialHelperState(
   const next = { ...previous, questionID: question.id || previous.questionID, answer: question.answer || "", queuedAhead: question.queuedAhead || 0,
     turns,
     elapsedSeconds: previous.startedAt ? Math.max(0, Math.floor((now - previous.startedAt) / 1000)) : previous.elapsedSeconds };
-  if (question.status === "Queued") return { ...next, status: "queued", sent: true };
+  if (question.status === "Queued") return { ...next, status: "queued", startedAt: 0, elapsedSeconds: 0, sent: true };
   if (question.status === "Running") {
     const startedAt = previous.startedAt || now;
     return { ...next, status: "working", startedAt, elapsedSeconds: Math.max(0, Math.floor((now - startedAt) / 1000)), sent: true };
   }
+  if (previous.startedAt && turns.length) turns[turns.length - 1] = { ...turns.at(-1), elapsedSeconds: Math.max(0, Math.floor((now - previous.startedAt) / 1000)) };
   if (question.errorCode === "time_limit") return { ...next, status: "tooSlow", sent: true };
   if (question.status === "Succeeded") return { ...next, status: "answered", sent: true };
   if (question.status === "Cancelled" || question.status === "Cancelling") return { ...next, status: "cancelled", sent: true };
@@ -42,8 +43,8 @@ export function helperStateFromError(error, previous = initialHelperState()) {
 export function helperReducer(state, event) {
   switch (event.type) {
   case "draft": return { ...state, draft: event.value };
-  case "asking": return { ...state, status: "working", startedAt: event.now || Date.now(), elapsedSeconds: 0, error: "", sent: false, pendingQuestion: event.question || state.draft };
-  case "accepted": return helperStateFromQuestion(event.question, { ...state, questionID: event.question.id, startedAt: event.now || Date.now(), sent: true }, event.now || Date.now());
+  case "asking": return { ...state, status: "working", startedAt: 0, elapsedSeconds: 0, error: "", sent: false, pendingQuestion: event.question || state.draft };
+  case "accepted": return helperStateFromQuestion(event.question, { ...state, questionID: event.question.id, startedAt: 0, sent: true }, event.now || Date.now());
   case "question": return helperStateFromQuestion(event.question, state, event.now || Date.now());
   case "error": return helperStateFromError(event.error, state);
   case "elapsed": return { ...state, elapsedSeconds: event.seconds };
