@@ -9,10 +9,11 @@ import { InstanceDialog } from "../InstanceDialog";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { templateActions } from "./templateActions";
 import { templateAccessLabel, templateOwnerLabel, templateParametersLabel } from "./templateLabels.js";
+import { AskHelperControl } from "../helper/AskHelperControl.jsx";
 
 
-export function TemplatesPage({ user, onCreate }) {
-  const isAdmin = user?.role === "admin";
+export function TemplatesPage({ user, authMode, onCreate, onCreateHelper }) {
+  const isAdmin = authMode === "none" || user?.role === "admin";
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -85,7 +86,7 @@ export function TemplatesPage({ user, onCreate }) {
     catch (err) { throw err; }
   }
   return <div className="space-y-5">
-    <PageHeader title="Templates" subtitle="Saved agent setups. Agents created from a template don't change when the template does." actions={<Button onClick={() => setEditing({})}><Plus className="h-4 w-4"/> New template</Button>} />
+    <PageHeader title="Templates" subtitle="Saved agent setups. Agents created from a template don't change when the template does." actions={<><Button onClick={() => setEditing({})}><Plus className="h-4 w-4"/> New template</Button><AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="templates/list" conversationKey="templates-list" values={{ templateCount: templates.length, message: error }} /></>} />
     {error && <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-end gap-3 border-b border-border p-3">

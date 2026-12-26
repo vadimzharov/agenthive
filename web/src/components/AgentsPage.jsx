@@ -19,6 +19,7 @@ import { updateAllDialogView } from "./updateAllDialog.js";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { TagFilterBar } from "./TagFilterBar";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { filterAgents, readTagState, writeTagState } from "../lib/tagFilter.js";
 
 function canEditInstance(inst, user, showOwners) {
@@ -48,6 +49,8 @@ export function AgentsPage({
   showOwners,
   onTransferOwner,
   user,
+  authMode,
+  onCreateHelper,
   agentNotFound,
   onDismissAgentNotFound,
   initialTemplate,
@@ -317,6 +320,7 @@ export function AgentsPage({
             </button>
           </div>
           <Button onClick={openCreate}><Plus className="h-4 w-4" /> New instance</Button>
+          <AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="agents/list" conversationKey="agents-list" values={{ agentCount: instances.length, message: error || createError }} />
         </>
       } />
       {quotaLabel(quota) && <p className="-mt-4 mb-4 text-xs text-muted-foreground" aria-live="polite">{quotaLabel(quota)}</p>}

@@ -11,6 +11,7 @@ import { Input } from "./ui/input";
 import { api } from "../lib/api";
 import { repoDirName, validateSSHRepoUrl } from "../lib/repos";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 
 const EMPTY = { url: "", name: "", defaultRef: "" };
 
@@ -18,7 +19,7 @@ const EMPTY = { url: "", name: "", defaultRef: "" };
 // Repository tab can pick from (issue #22). No secrets live here -- the
 // SSH key that can actually clone them is a Credentials entry attached
 // per instance.
-export function RepositoriesPage({ user, authMode }) {
+export function RepositoriesPage({ user, authMode, onCreateHelper }) {
   const [repos, setRepos] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -27,7 +28,7 @@ export function RepositoriesPage({ user, authMode }) {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const isAdmin = user?.role === "admin";
+  const isAdmin = authMode === "none" || user?.role === "admin";
   const showOwners = !!authMode && authMode !== "none" && isAdmin;
   const canManage = (repo) => isAdmin || effectiveOwner(repo.owner) === effectiveOwner(user?.subject);
 
@@ -99,7 +100,7 @@ export function RepositoriesPage({ user, authMode }) {
       <PageHeader title="Repositories" subtitle={<>
             SSH repositories the New Instance dialog can clone into an agent's workspace. Only SSH URLs are
             accepted -- the key that clones them is an SSH credential (Credentials page) attached to each instance.
-          </>} actions={<Button onClick={openNew}><Plus className="h-4 w-4" /> New repository</Button>} />
+          </>} actions={<><Button onClick={openNew}><Plus className="h-4 w-4" /> New repository</Button><AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="repositories/list" conversationKey="repositories-list" values={{ repositoryCount: repos.length, message: error || formError }} /></>} />
 
       <Card className="overflow-hidden">
         <Table>

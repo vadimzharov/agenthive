@@ -1,6 +1,7 @@
 import React from "react";
 import { PageHeader } from "../ui/PageHeader";
 import { DOCS } from "../../lib/docsLinks";
+import { AskHelperControl } from "../helper/AskHelperControl.jsx";
 
 // The Settings groups (#1195), in sub-navigation order. The IDs are the
 // URL segment: /settings/<id>.
@@ -20,11 +21,11 @@ export function settingsGroup(id) {
   return SETTINGS_GROUPS.find((g) => g.id === id) || SETTINGS_GROUPS[0];
 }
 
-export function SettingsShell({ group, dirtyGroups, onGroupChange, children, isAdmin = false }) {
+export function SettingsShell({ group, dirtyGroups, onGroupChange, children, isAdmin = false, onCreateHelper }) {
   const current = settingsGroup(group);
   const visibleGroups = SETTINGS_GROUPS.filter((item) => item.id !== "ask-helper" || isAdmin);
   return <div>
-    <PageHeader title="Settings" subtitle={<>Fleet-wide configuration. Changes apply to agents created or updated afterward. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-xs text-accent hover:underline">Learn more</a></>} />
+    <PageHeader title="Settings" subtitle={<>Fleet-wide configuration. Changes apply to agents created or updated afterward. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-xs text-accent hover:underline">Learn more</a></>} actions={<AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="settings/page" conversationKey="settings-page" values={{ group: current.id }} />} />
     <div className="grid grid-cols-1 gap-8 md:grid-cols-[200px_minmax(0,1100px)]">
       <nav aria-label="Settings groups" className="md:sticky md:top-6 md:self-start">
         <ul className="space-y-0.5">

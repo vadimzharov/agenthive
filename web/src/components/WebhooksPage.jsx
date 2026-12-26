@@ -20,6 +20,7 @@ import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { cn } from "../lib/utils";
 import { canManageWebhook, DELIVERY_BADGE, lastDeliveryStatus, webhookEnabledUpdate, webhookSecretRotationRequest } from "../lib/webhookList";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 
 
 function formatTime(iso) {
@@ -40,7 +41,7 @@ function targetLabel(w) {
   return "";
 }
 
-export function WebhooksPage({ user, onNavigate }) {
+export function WebhooksPage({ user, authMode, onNavigate, onCreateHelper }) {
   const [webhooks, setWebhooks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -102,7 +103,7 @@ export function WebhooksPage({ user, onNavigate }) {
     }
   };
 
-  const isAdmin = user?.role === "admin";
+  const isAdmin = authMode === "none" || user?.role === "admin";
 
   if (loading) return <div className="text-muted-foreground">Loading…</div>;
 
@@ -110,7 +111,7 @@ export function WebhooksPage({ user, onNavigate }) {
 
   return (
     <div>
-      <PageHeader title="Webhooks" subtitle={<>Let other systems start work on your agents. <a href={DOCS.webhooks} target="_blank" rel="noopener" className="text-accent hover:underline">Documentation</a></>} actions={!isAdmin && <Button onClick={() => onNavigate({ type: "webhook-detail", id: "new" })}><Plus className="h-4 w-4" /> New webhook</Button>} />
+      <PageHeader title="Webhooks" subtitle={<>Let other systems start work on your agents. <a href={DOCS.webhooks} target="_blank" rel="noopener" className="text-accent hover:underline">Documentation</a></>} actions={<>{!isAdmin && <Button onClick={() => onNavigate({ type: "webhook-detail", id: "new" })}><Plus className="h-4 w-4" /> New webhook</Button>}<AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="webhooks/list" conversationKey="webhooks-list" values={{ webhookCount: webhooks.length, message: error }} /></>} />
 
       {error && (
         <div className="mb-4 p-3 rounded-lg border border-red-900/50 bg-red-950/30 text-red-300 text-sm">{error}</div>

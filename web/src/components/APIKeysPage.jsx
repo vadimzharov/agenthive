@@ -13,6 +13,7 @@ import { api } from "../lib/api";
 import { ownerLabel } from "../lib/owner";
 import { modeHasUsers } from "../lib/authModes";
 import { DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, resolveAPIKeyExpiry, validateAPIKeyExpiry } from "../lib/apiKeyExpiry";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 
 function formatDate(value) {
   if (!value) return "—";
@@ -20,7 +21,7 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
 
-export function APIKeysPage({ user, authMode }) {
+export function APIKeysPage({ user, authMode, onCreateHelper }) {
   const [keys, setKeys] = useState([]);
   const [error, setError] = useState("");
   const [expiryError, setExpiryError] = useState("");
@@ -35,7 +36,7 @@ export function APIKeysPage({ user, authMode }) {
   const [revealError, setRevealError] = useState("");
   const [copied, setCopied] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState(null);
-  const isAdmin = user?.role === "admin";
+  const isAdmin = authMode === "none" || user?.role === "admin";
 
   useEffect(() => {
     refresh();
@@ -128,7 +129,7 @@ export function APIKeysPage({ user, authMode }) {
 
   return (
     <div>
-      <PageHeader title="API keys" subtitle="Create and revoke bearer keys for programmatic access. Key values are shown only once." actions={<Button onClick={openCreate} className="shrink-0"><Plus className="h-4 w-4" /> Create key</Button>} />
+      <PageHeader title="API keys" subtitle="Create and revoke bearer keys for programmatic access. Key values are shown only once." actions={<><Button onClick={openCreate} className="shrink-0"><Plus className="h-4 w-4" /> Create key</Button><AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="api-keys/list" conversationKey="api-keys-list" values={{ entryCount: keys.length, message: error || expiryError }} /></>} />
       {error && <p className="text-sm text-destructive mb-4">{error}</p>}
       {expiryError && <p className="text-sm text-destructive mb-4">{expiryError}</p>}
       <Card className="overflow-hidden">
