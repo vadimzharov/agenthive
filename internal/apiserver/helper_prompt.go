@@ -15,8 +15,9 @@ type helperContextField struct {
 }
 
 type helperDocPage struct {
-	Title string `json:"title"`
-	Path  string `json:"path"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Path        string `json:"path"`
 }
 
 type helperPromptInput struct {

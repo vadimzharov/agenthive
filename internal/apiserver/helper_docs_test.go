@@ -17,6 +17,9 @@ func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(page), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "llms.txt"), []byte("AgentHive\n\n- [Agents](use/agents.md) — Manage agents and their tasks.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	s := &Server{docsDir: root}
 	section, pages, err := s.helperDocsPage("/docs/use/agents/#tasks")
 	if err != nil {
@@ -32,7 +35,7 @@ func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
 	if err != nil || !strings.Contains(wholePage, "Other section\nOther text.") || strings.Contains(wholePage, "Navigation") {
 		t.Fatalf("missing anchor page fallback = %q, %v", wholePage, err)
 	}
-	if len(pages) != 1 || pages[0].Title != "Agents" || pages[0].Path != "/docs/use/agents/" {
+	if len(pages) != 1 || pages[0].Title != "Agents" || pages[0].Description != "Manage agents and their tasks." || pages[0].Path != "/docs/use/agents.md" {
 		t.Fatalf("other docs = %#v", pages)
 	}
 	if err := os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(`<html><head><title>Changed</title></head><body><main>Changed</main></body></html>`), 0o644); err != nil {
@@ -46,5 +49,36 @@ func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
 	}
 	if _, _, err := s.helperDocsPage("/docs/use/missing/#tasks"); err == nil {
 		t.Fatal("missing page was accepted")
+	}
+}
+
+func TestHelperDocsPageListParsesLLMSAndFallsBackWithoutMovedPages(t *testing.T) {
+	index := "" +
+		"- [Browser](use/capabilities/browser.md) — Configure browser access.\n" +
+		"- [Moved page](old-page.md) — Moved to the new guide.\n" +
+		"- [Bad path](../private.md) — Ignore this.\n" +
+		"- [Bad format](/root.md) — Ignore this.\n"
+	got := parseHelperLLMSIndex(index)
+	if len(got) != 1 || got[0].Title != "Browser" || got[0].Description != "Configure browser access." || got[0].Path != "/docs/use/capabilities/browser.md" {
+		t.Fatalf("parsed pages = %#v", got)
+	}
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "use"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "use", "guide.md"), []byte("# Guide\n\nA useful page.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "use", "old.md"), []byte("# Moved old page\n\nMoved to the guide.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "llms.txt"), []byte("not a valid index\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{docsDir: root}
+	pages := s.loadHelperOtherDocs()
+	if len(pages) != 1 || pages[0].Title != "Guide" || pages[0].Description != "A useful page." || pages[0].Path != "/docs/use/guide.md" {
+		t.Fatalf("fallback pages = %#v", pages)
 	}
 }
