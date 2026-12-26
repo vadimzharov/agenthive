@@ -178,6 +178,11 @@ The **Agent egress** toggle has two modes:
   access, the connections its capabilities need, and its egress presets.
   An agent with no presets keeps only its internal connections.
 
+To give every agent internet access and nothing else outside its own features,
+switch to **Restricted** and set the [Attach mode](#attach-modes) of the
+built-in **Internet only** preset to **Required**. You don't need to edit the
+agents.
+
 Claude Code, Codex CLI, and pi definitions normally install their pinned npm
 package when the agent starts. Under **Restricted**, select an egress preset
 that allows the configured npm registry. An administrator can instead build
@@ -249,6 +254,11 @@ buttons for common patterns:
 - **IP range**: an `ipBlock` with a CIDR and optional `except` list
 - **Namespace**: a `namespaceSelector` matching pods in a namespace
 - **Namespace + pods**: a `namespaceSelector` combined with a `podSelector`
+
+**Attach mode** in the editor sets who gets the preset: **Required** means every
+agent, and owners can't remove it; **Default** means new agents start with it,
+and owners can remove it; **Optional** means owners choose it. See
+[Attach modes](#attach-modes).
 
 Example: allowing an in-cluster LLM gateway:
 
