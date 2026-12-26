@@ -292,6 +292,7 @@ var goldenRoutes = []struct {
 	{"POST /api/instances/check", user, false},
 	{"GET /api/instances/{id}", owner, false},
 	{"GET /api/instances/{id}/network", owner, false},
+	{"POST /api/instances/{id}/network/preview", owner, false},
 	{"GET /api/instances/{id}/metrics", owner, false},
 	{"GET /api/instances/{id}/agenthive-access/key", owner, false},
 	{"POST /api/instances/{id}/agenthive-access/rotate", owner, false},

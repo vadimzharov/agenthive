@@ -312,6 +312,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/egress-presets/{name}/reset":     {"200", "401", "403", "404", "500"},
 		"POST /api/egress-presets/{name}/preview":   {"200", "400", "401", "403", "415", "422", "500", "503"},
 		"GET /api/instances/{id}/network":           {"200", "401", "403", "404", "500"},
+		"POST /api/instances/{id}/network/preview":  {"200", "400", "401", "403", "404", "500"},
 		"GET /api/capabilities/{id}/fleet-settings": {"200", "401", "403", "404", "500"},
 		"PUT /api/capabilities/{id}/fleet-settings": {"200", "400", "401", "403", "404", "415"},
 		// Custom skills

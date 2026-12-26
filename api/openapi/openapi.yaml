@@ -2029,6 +2029,47 @@ paths:
         "403": {description: Request failed}
         "404": {description: Not found}
         "500": {description: Request failed}
+  /api/instances/{id}/network/preview:
+    post:
+      operationId: previewInstanceNetwork
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preview an instance's egress preset selection
+      tags: [Instances]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                egressPresets: {type: array, items: {type: string}}
+              required: [egressPresets]
+              additionalProperties: false
+      responses:
+        "200":
+          description: Diagram for the proposed preset selection; no policies are changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  diagrams:
+                    type: object
+                    properties:
+                      agent: {$ref: "#/components/schemas/NetworkDiagram"}
+                      sandbox: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
+                      build: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
+                    required: [agent, sandbox, build]
+                  egressPresets: {type: array, items: {type: string}}
+                required: [diagrams, egressPresets]
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/instances/{id}:
     get:
       operationId: getInstance

@@ -94,6 +94,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"POST /api/instances/check":                           false,
 	"GET /api/instances/{id}":                             true,
 	"GET /api/instances/{id}/network":                     true,
+	"POST /api/instances/{id}/network/preview":            false,
 	"GET /api/instances/{id}/metrics":                     true,
 	"GET /api/instances/{id}/agenthive-access/key":        true,
 	"POST /api/instances/{id}/agenthive-access/rotate":    false,

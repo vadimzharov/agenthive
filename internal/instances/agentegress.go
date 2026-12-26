@@ -606,3 +606,87 @@ func resolveKubeAPIServerIPs(ctx context.Context, host string) ([]netip.Prefix, 
 	}
 	return prefixes, nil
 }
+
+// ValidateEgressPresetSelection applies the same validation used by instance saves.
+func (p *Provisioner) ValidateEgressPresetSelection(ctx context.Context, names []string) error {
+	return p.validateEgressPresetSelection(ctx, names)
+}
+
+// PreviewEgressPolicyObjects builds the policies for a proposed agent preset
+// selection without changing cluster state.
+func (p *Provisioner) PreviewEgressPolicyObjects(ctx context.Context, id string, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
+	if err := p.validateEgressPresetSelection(ctx, names); err != nil {
+		return nil, nil, err
+	}
+	spec, err := p.store.GetByID(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	setting := p.networkPolicySetting.Load()
+	if setting == nil || setting.AgentEgress != "restricted" {
+		return nil, nil, nil
+	}
+	selected := map[string]bool{}
+	for _, name := range names {
+		selected[name] = true
+	}
+	presetRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
+	presetHosts := map[string][]v1alpha1.EgressPresetHost{}
+	var all v1alpha1.EgressPresetList
+	if p.definitionClient != nil {
+		if err := p.definitionClient.List(ctx, &all, client.InNamespace(p.definitionNS)); err != nil {
+			return nil, nil, err
+		}
+		for _, item := range all.Items {
+			if item.Spec.Attach == "required" || selected[item.Name] {
+				presetRules[item.Name] = item.Spec.Egress
+				if p.ciliumCRDExists.Load() {
+					presetHosts[item.Name] = item.Spec.Hosts
+				}
+			}
+		}
+	}
+	requirements, err := p.EgressRequirements(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, buildkit := spec.Capabilities["buildkit"]; buildkit {
+		if _, registry := spec.Capabilities["registry"]; registry {
+			ns := capabilityNamespaceName(spec.Namespace, "registry")
+			requirements = append(requirements, egressrequirements.Requirement{Capability: "buildkit-registry", Workload: egressrequirements.BuildkitWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": ns}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 5000}}})
+		}
+	}
+	var apiIPs []netip.Prefix
+	for _, req := range requirements {
+		if req.Target.Kind == egressrequirements.KubeAPIServerTarget {
+			if p.restConfig == nil {
+				return nil, nil, fmt.Errorf("kube-apiserver endpoint is unavailable")
+			}
+			apiIPs, err = resolveKubeAPIServerIPs(ctx, p.restConfig.Host)
+			if err != nil {
+				return nil, nil, err
+			}
+			break
+		}
+	}
+	var buildNames []string
+	if raw := spec.Capabilities["buildkit"]; len(raw) > 0 {
+		var cfg struct {
+			BuildEgressPresets []string `json:"buildEgressPresets"`
+		}
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			return nil, nil, err
+		}
+		buildNames = cfg.BuildEgressPresets
+	}
+	buildRules, buildHosts := selectedBuildEgressPresets(buildNames, all.Items, p.ciliumCRDExists.Load())
+	buildNS := ""
+	if raw := spec.Capabilities["buildkit"]; len(raw) > 0 && string(raw) != "null" {
+		buildNS = spec.Namespace + "-build"
+	}
+	input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presetRules, PresetHosts: presetHosts, BuildNamespace: buildNS, BuildPresets: buildRules, BuildPresetHosts: buildHosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Capabilities: requirements, KubeAPIServerIPs: apiIPs, Cilium: p.ciliumCRDExists.Load()}
+	if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
+		input.SandboxNamespace = spec.Namespace + "-sandbox"
+	}
+	return egresspolicy.BuildObjects(input)
+}

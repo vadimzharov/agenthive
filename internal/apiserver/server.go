@@ -710,6 +710,7 @@ func (s *Server) routes() {
 	s.route("POST /api/egress-presets/{name}/reset", admin, s.handleResetEgressPreset)
 	s.route("POST /api/egress-presets/{name}/preview", admin, s.handlePreviewEgressPreset)
 	s.route("GET /api/instances/{id}/network", owner, s.handleInstanceNetwork)
+	s.route("POST /api/instances/{id}/network/preview", owner, s.handlePreviewInstanceNetwork)
 
 	s.route("GET /api/settings/capability-namespace-defaults", admin, s.handleGetCapabilityNamespaceDefaults)
 	s.route("PUT /api/settings/capability-namespace-defaults", admin, s.handleSetCapabilityNamespaceDefaults)

@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -416,4 +417,61 @@ func condition(i *instances.Instance, typ string) any {
 		}
 	}
 	return nil
+}
+
+// handlePreviewInstanceNetwork previews an agent's proposed preset selection.
+func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	var req struct {
+		EgressPresets []string `json:"egressPresets"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	policies, cnps, err := s.provisioner.PreviewEgressPolicyObjects(r.Context(), spec.ID, req.EgressPresets)
+	if err != nil {
+		var selectionErr instances.EgressPresetSelectionError
+		if errors.As(err, &selectionErr) {
+			writeError(w, 400, err)
+		} else {
+			writeError(w, 500, err)
+		}
+		return
+	}
+	setting, available, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	ports, err := s.provisioner.ExposedPorts(r.Context(), spec.ID)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	byNS := map[string][]*networkingv1.NetworkPolicy{}
+	for _, policy := range policies {
+		byNS[policy.Namespace] = append(byNS[policy.Namespace], policy)
+	}
+	ciliumByNS := map[string][]*unstructured.Unstructured{}
+	for _, policy := range cnps {
+		ciliumByNS[policy.GetNamespace()] = append(ciliumByNS[policy.GetNamespace()], policy)
+	}
+	diagrams := map[string]any{"sandbox": nil, "build": nil}
+	for _, item := range []struct{ role, namespace string }{{"agent", spec.Namespace}, {"sandbox", spec.Namespace + "-sandbox"}, {"build", spec.Namespace + "-build"}} {
+		include := item.role == "agent"
+		if !include {
+			_, getErr := s.provisioner.KubernetesClient().CoreV1().Namespaces().Get(r.Context(), item.namespace, metav1.GetOptions{})
+			include = getErr == nil
+		}
+		if !include {
+			continue
+		}
+		policies := byNS[item.namespace]
+		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.EffectiveIngressMode(setting.Mode), policies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Policies: policies, Cilium: ciliumByNS[item.namespace], HasCilium: available})}
+	}
+	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets})
 }

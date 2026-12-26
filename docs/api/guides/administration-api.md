@@ -516,6 +516,21 @@ the response listing `agents`, `buildEgress`, `childrenLists`, and
 (admin only) restores a built-in preset to its original contents.
 Returns `200` with the reset preset, or `404` for non-built-in presets.
 
+### Instance network diagrams
+
+`GET /api/instances/{id}/network` returns the effective network policy details
+for an instance. Its `diagrams` object contains `agent`, and `sandbox` and
+`build` when those namespaces exist. Each diagram has `in` and `out` lines.
+A line's `state` is `allowed`, `partly`, `blocked`, `problem`, or
+`ownerCanAdd`; `reason` is a fixed code, while `places`, `presets`, `rules`,
+and `canAdd` identify the policy details behind the state. These states
+summarize the policies AgentHive applies. They do not test live connectivity.
+
+`POST /api/instances/{id}/network/preview` accepts
+`{"egressPresets":["preset-name"]}` and returns the diagrams for that
+selection without changing policies. The owner must supply the full proposed
+preset list. Unknown, duplicate, or invalid preset names return `400`.
+
 ### Network policy preview
 
 `POST /api/settings/network-policy/preview` (admin only) shows which
