@@ -111,7 +111,6 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   async function ask(text = state.draft, continuation = false) {
     if (!text.trim()) return;
     continuation ||= Boolean(state.turns?.length && state.questionID);
-    inputRef.current?.blur();
     setLastQuestion(text);
     dispatch({ type: "asking", question: text });
     try {
