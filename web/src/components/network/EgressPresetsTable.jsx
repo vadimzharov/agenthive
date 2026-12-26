@@ -70,6 +70,10 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                         ? ` · ${spec.description}`
                         : ""}
                   </div>
+                  <div className="mt-2 space-y-1 text-xs md:hidden">
+                    <div><span className="font-medium">Allows: </span>{summaries.slice(0, 3).join("; ") || "No rules"}{summaries.length > 3 ? `; and ${summaries.length - 3} more` : ""}</div>
+                    <div><span className="font-medium">Used by: </span>{users.length ? users.join(", ") : "No agents"}</div>
+                  </div>
                 </Td>
                 <Td>
                   {onAttachChange ? <select aria-label={`Attach mode for ${name}`} className="rounded-md border border-border bg-background px-2 py-1 text-xs" value={attachDraft?.[name] || spec.attach || "optional"} onChange={(event) => onAttachChange(name, event.target.value)}><option value="required">Required</option><option value="default">Default</option><option value="optional">Optional</option></select> : <EgressPresetBadge attach={spec.attach} />}
