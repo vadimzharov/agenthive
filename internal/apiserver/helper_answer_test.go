@@ -229,3 +229,62 @@ func TestHelperAnswerCodexUnmatchedOutputIsPreserved(t *testing.T) {
 		t.Fatalf("unmatched output = %q, want complete output", got)
 	}
 }
+
+func TestHelperClaudeAnswerDropsClaudeCodeWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{
+			name:  "single warning line from the issue",
+			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\",\"query_source\":\"sdk\"}\n**Docker build** provides a BuildKit daemon.",
+			want:  "**Docker build** provides a BuildKit daemon.",
+		},
+		{
+			name:  "two warning lines",
+			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] something\nThe real answer.",
+			want:  "The real answer.",
+		},
+		{
+			name:  "blank lines between warnings and answer",
+			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n\n\nThe answer after blanks.",
+			want:  "The answer after blanks.",
+		},
+		{
+			name:  "leading think block after warnings — helperClaudeAnswer preserves it",
+			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n<think>reasoning</think>\nThe answer after think.",
+			want:  "<think>reasoning</think>\nThe answer after think.",
+		},
+		{
+			name:  "claude-code text later in the answer stays",
+			input: "The answer mentions [claude-code:foo] in the middle.",
+			want:  "The answer mentions [claude-code:foo] in the middle.",
+		},
+		{
+			name:  "only warnings — full output shown",
+			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] another",
+			want:  "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] another",
+		},
+		{
+			name:  "incomplete warning line at end — hidden",
+			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-co",
+			want:  "",
+		},
+		{
+			name:  "no warnings — byte for byte the same",
+			input: "A normal answer with no warnings at all.",
+			want:  "A normal answer with no warnings at all.",
+		},
+		{
+			name:  "warning then answer then warning text in code block",
+			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\nHere is the answer.\n\n```\n[claude-code:example]\n```",
+			want:  "Here is the answer.\n\n```\n[claude-code:example]\n```",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := helperClaudeAnswer(tc.input)
+			if got != tc.want {
+				t.Fatalf("answer = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
