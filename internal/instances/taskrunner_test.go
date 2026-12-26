@@ -1206,6 +1206,16 @@ func TestAutoContinueRunnerLoopGenerated(t *testing.T) {
 	}
 }
 
+func TestTaskAutoContinueInstructionKeepsHandoffContract(t *testing.T) {
+	req := TaskRequest{Handoff: &TaskHandoffRequest{Request: "include validation"}}
+	got := taskAutoContinueInstruction(req, 4096, "0123456789abcdef")
+	for _, want := range []string{"next unfinished step", "write the handoff now", "include validation", "4096 bytes", "/workspace/.agenthive/tasks/0123456789abcdef/handoff.md"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("continuation prompt missing %q", want)
+		}
+	}
+}
+
 type handoffCaptureTaskExec struct {
 	response string
 	endedBy  string

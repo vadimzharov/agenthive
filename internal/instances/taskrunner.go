@@ -449,7 +449,7 @@ func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskR
 	if spec.Task.Session.Generate == "uuid" && req.sessionID != "" {
 		b.WriteString("printf '%s\\n' " + shellQuote(req.sessionID) + " > \"$TASK_DIR/session.id\"\n")
 	}
-	b.WriteString("no_changes=0\nwhile [ \"$round\" -le \"$max_rounds\" ]; do\n  before=$(task_fingerprint 2>/dev/null); before_ok=$?\n  rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\"\n  if [ \"$round\" -gt 1 ]; then printf '%s\\n' \"--- round $round of $max_rounds ---\" >> \"$TASK_DIR/out.log\"; session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session;\n")
+	b.WriteString("no_changes=0\nwhile [ \"$round\" -le \"$max_rounds\" ]; do\n  before=$(task_fingerprint 2>/dev/null); before_ok=$?\n  rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\"\n  if [ \"$round\" -gt 1 ]; then AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/continue-instructions\"); export AGENTHIVE_INSTRUCTIONS; printf '%s\\n' \"--- round $round of $max_rounds ---\" >> \"$TASK_DIR/out.log\"; session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session;\n")
 	writeAutoTaskRound(&b, spec, resume, req.TimeoutSeconds)
 	b.WriteString("  else\n")
 	writeAutoTaskRound(&b, spec, first, req.TimeoutSeconds)
@@ -837,6 +837,12 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 	}
 	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions+taskHandoffInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes), req.ID))); err != nil {
 		return TaskRecord{}, err
+	}
+	if req.Request.AutoContinue != nil {
+		prompt := taskAutoContinueInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes), req.ID)
+		if err = p.writeTaskFile(ctx, target, private, "continue-instructions", []byte(prompt)); err != nil {
+			return TaskRecord{}, err
+		}
 	}
 	runnerRequest.sessionID = req.SessionID
 	runnerRequest.continuedFrom = req.ContinuedFrom
@@ -1315,6 +1321,10 @@ func taskHandoffInstruction(req TaskRequest, maxBytes int, taskID string) string
 		request = req.Handoff.Request
 	}
 	return TaskHandoffContract(request, maxBytes, taskHandoffPath(taskID))
+}
+
+func taskAutoContinueInstruction(req TaskRequest, maxBytes int, taskID string) string {
+	return "Continue with the next unfinished step of this task. If everything is done or you are blocked, write the handoff now. Otherwise keep working and do not write a handoff yet.\n\n" + taskHandoffInstruction(req, maxBytes, taskID)
 }
 
 func firstNonZero(a, b int) int {
