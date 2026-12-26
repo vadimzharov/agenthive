@@ -36,6 +36,9 @@ spec:
       password: true
       defaultExternal: true
       hostSuffix: code
+      signIn:
+        method: basic
+        forwardCookies: true
   fleetSettings:
     - key: image
       type: image
@@ -65,6 +68,8 @@ spec:
         env:
           - name: PASSWORD
             value: "{{ .surfaces.ide.password }}"
+          - name: AGENTHIVE_SURFACE_AUTH
+            value: "{{ .surfaces.ide.auth }}"
           - name: TZ
             value: "{{ .instance.timezone }}"
         volumeMounts:
