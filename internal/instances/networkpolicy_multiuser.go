@@ -205,6 +205,12 @@ func (p *Provisioner) ensureNetworkPoliciesForSpecUnlocked(ctx context.Context, 
 	return err
 }
 
+// SetCiliumAvailableForTest sets the result of the CiliumNetworkPolicy CRD
+// check, which only a real cluster connection can update.
+func (p *Provisioner) SetCiliumAvailableForTest(available bool) {
+	p.ciliumCRDExists.Store(available)
+}
+
 // NetworkPolicySettings initializes the persisted policy from chart defaults
 // once, and returns the saved operator choice thereafter.
 func (p *Provisioner) NetworkPolicySettings(ctx context.Context) (NetworkPolicySetting, bool, error) {
