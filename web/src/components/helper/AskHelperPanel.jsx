@@ -43,13 +43,13 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   const place = HELPER_PLACES[placeID];
   const storageKey = `${placeID}.${conversationKey}`;
   const [state, dispatch] = React.useReducer(helperReducer, storageKey, savedPanel);
-  const [includeDockerfile, setIncludeDockerfile] = useState(true);
+  const [excludedOptional, setExcludedOptional] = useState(() => Object.fromEntries(place.fields.filter((field) => field.canSwitchOff).map((field) => [field.key, !field.defaultOn])));
   const [showContext, setShowContext] = useState(false);
   const [lastQuestion, setLastQuestion] = useState(() => savedPanel(storageKey).lastQuestion || "");
   const inputRef = useRef(null);
   const panelRef = useRef(null);
   const conversationRef = useRef(null);
-  const context = helperPlaceContext(placeID, values, includeDockerfile);
+  const context = helperPlaceContext(placeID, values, excludedOptional);
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
@@ -144,9 +144,9 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
     <div ref={conversationRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <section className="rounded-md border border-border p-3 text-xs text-muted-foreground">
         <p>Sent with your question: {place.title}</p>
-        {place.fields.filter((field) => field.key === "dockerfile").map((field) => {
-          const shown = helperPlaceContext(placeID, values, true).find((item) => item.label === field.label);
-          return <label key={field.label} className="mt-1 flex items-center gap-2"><input type="checkbox" checked={includeDockerfile} onChange={(event) => setIncludeDockerfile(event.target.checked)} />{field.label}{shown?.truncated && <span>(shortened to fit)</span>}</label>;
+        {place.fields.filter((field) => field.canSwitchOff).map((field) => {
+          const shown = helperPlaceContext(placeID, values, {}).find((item) => item.label === field.label);
+          return <label key={field.label} className="mt-1 flex items-center gap-2"><input type="checkbox" checked={!excludedOptional[field.key]} onChange={(event) => setExcludedOptional((current) => ({ ...current, [field.key]: !event.target.checked }))} />{field.label}{shown?.truncated && <span>(shortened to fit)</span>}</label>;
         })}
         <button type="button" className="mt-1 text-accent underline" onClick={() => setShowContext((shown) => !shown)}>{showContext ? "Hide what is sent" : "Show what is sent"}</button>
         {showContext && <div className="mt-3 space-y-2">{context.filter((field) => field.value).map((field) => <div key={field.label}><strong>{field.label}{field.truncated ? " (shortened to fit)" : ""}</strong><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2">{field.value}</pre></div>)}</div>}
