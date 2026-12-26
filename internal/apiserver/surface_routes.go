@@ -623,8 +623,34 @@ func certificatesReferenceSecret(items []unstructured.Unstructured, secretName s
 
 func (s *Server) pruneSurfaceRoutesForApply(ctx context.Context, spec instances.StoredSpec, keep, ready map[string]bool, routeType instances.RouteType) error {
 	var errs []error
-	for _, partName := range []string{"terminal", "browser"} {
-		name := surfaceRouteName(spec.ID, partName)
+	names := map[string]bool{}
+	ingresses, err := s.provisioner.KubernetesClient().NetworkingV1().Ingresses(s.definitionNS).List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"})
+	if err != nil {
+		errs = append(errs, fmt.Errorf("listing surface Ingresses for instance %s: %w", spec.ID, err))
+	} else {
+		for _, ingress := range ingresses.Items {
+			for _, owner := range ingress.OwnerReferences {
+				if owner.Name == spec.ID {
+					names[ingress.Name] = true
+				}
+			}
+		}
+	}
+	resource, routeErr := s.dynamicRoutes()
+	if routeErr != nil {
+		errs = append(errs, routeErr)
+	} else if routes, listErr := resource.List(ctx, metav1.ListOptions{LabelSelector: surfaceRouteLabel + "=true"}); listErr != nil && !apierrors.IsNotFound(listErr) {
+		errs = append(errs, fmt.Errorf("listing surface HTTPRoutes for instance %s: %w", spec.ID, listErr))
+	} else if listErr == nil {
+		for _, route := range routes.Items {
+			for _, owner := range route.GetOwnerReferences() {
+				if owner.Name == spec.ID {
+					names[route.GetName()] = true
+				}
+			}
+		}
+	}
+	for name := range names {
 		keepRoute := keep[name]
 		if keepRoute && !ready[name] {
 			continue
