@@ -13743,7 +13743,40 @@ components:
             reason: {type: string}
             message: {type: string}
         ciliumAvailable: {type: boolean}
-      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, applied, ciliumAvailable]
+        diagrams:
+          type: object
+          properties:
+            agent: {$ref: "#/components/schemas/NetworkDiagram"}
+            sandbox: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
+            build: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
+          required: [agent, sandbox, build]
+      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, applied, ciliumAvailable, diagrams]
+
+    NetworkDiagram:
+      type: object
+      description: Server-computed policy access summary; it describes rules, not observed connectivity.
+      properties:
+        in: {type: array, items: {$ref: "#/components/schemas/NetworkDiagramLine"}}
+        out: {type: array, items: {$ref: "#/components/schemas/NetworkDiagramLine"}}
+      required: [in, out]
+    NetworkDiagramLine:
+      type: object
+      properties:
+        id: {type: string, enum: [agenthive, public, agents, cluster, self, others, internet, private, metadata, own, kubernetes, dns]}
+        state: {type: string, enum: [allowed, partly, blocked, problem, ownerCanAdd]}
+        reason: {type: string, description: Fixed reason code interpreted by the client.}
+        places: {type: array, items: {$ref: "#/components/schemas/NetworkDiagramPlace"}}
+        presets: {type: array, items: {type: string}}
+        rules: {type: array, items: {type: string}}
+        canAdd: {type: array, items: {type: string}}
+      required: [id, state, reason]
+    NetworkDiagramPlace:
+      type: object
+      properties:
+        kind: {type: string, enum: [namespace, pods, cidr, host, gateway]}
+        value: {type: string}
+        ports: {type: array, items: {type: string}}
+      required: [kind, value]
 
     RoutingSettings:
       type: object
