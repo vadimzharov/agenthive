@@ -89,13 +89,18 @@ func TestReconcileConnectsRestoredAgent(t *testing.T) {
 	if _, err := client.CoreV1().Namespaces().Create(ctx, agentNamespace(restoredID, nil), metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	restoredRecord(t, p, restoredSpec(), backup.HoldPending, updatedAt)
+	spec := restoredSpec()
+	spec.Capabilities["terminal"] = json.RawMessage(`{"tty":{"external":true,"auth":"agenthive"}}`)
+	restoredRecord(t, p, spec, backup.HoldPending, updatedAt)
 
 	reconcileRestored(t, p) // helm is nil: rendering anything would panic
 
 	cr, err := p.store.GetCR(ctx, restoredID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := string(cr.Spec.Capabilities["terminal"].Raw); !strings.Contains(got, `"auth":"agenthive"`) {
+		t.Fatalf("restored AgentHive sign-in mode was lost: %s", got)
 	}
 	if _, held := cr.Annotations[backup.HoldAnnotation]; held {
 		t.Error("the hold is still there")
