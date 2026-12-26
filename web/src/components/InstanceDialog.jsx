@@ -31,6 +31,7 @@ import { CustomPodLabelsField } from "./instance-dialog/CustomPodLabelsField.jsx
 import { customPodLabelsPayload, customPodLabelsChanged, validateCustomPodLabelRows } from "./instance-dialog/customPodLabels.js";
 import { CustomEnvStep } from "./instance-dialog/CustomEnvStep.jsx";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
+import { helperPlaceForDialog } from "./instance-dialog/helperPlace.js";
 import { missingEnvCredentialKeys, requiredEnvCredentialKeys } from "./instance-dialog/requiredEnvKeys.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
@@ -1422,7 +1423,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             ? "Fix the marked steps to create."
             : "Ready: every remaining step is optional.";
   const activeStepID = STEPS[activeStep]?.id || "agent";
-  const helperPlaceID = `${activeStepID === "parameters" ? "template" : editingName ? "edit-agent" : "new-agent"}/${({ agent: "agent", repos: "repositories", caps: "capabilities", skills: "skills", creds: "credentials", network: "network", parameters: "parameters", review: "review" })[activeStepID] || "agent"}`;
+  const helperPlaceID = helperPlaceForDialog({ activeStepID, createView, templateMode, editingName });
   // The form is filled with the default image, so compare with that one.
   const imageBefore = editingName ? { repository: instance?.spec?.imageRepository || "", tag: instance?.spec?.imageTag || "" } : autoFilledImage.current;
   const helperInput = {

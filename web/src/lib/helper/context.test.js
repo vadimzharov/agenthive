@@ -69,3 +69,26 @@ test("new page places send counts and safe page context without names or secret 
   assert.equal(buildHelperPlaceValues("settings/page", { group: "group_SECRET_MARKER" }).group, "");
   assert.equal(buildHelperPlaceValues("agents/list", { agentCount: "agent_SECRET_MARKER" }).agentCount, "");
 });
+
+test("template steps use template context and keep credential key names out", () => {
+  const templateSteps = ["agent", "repositories", "capabilities", "skills", "credentials", "network", "review", "parameters"];
+  for (const step of templateSteps) {
+    const placeID = `template/${step}`;
+    assert.equal(HELPER_PLACES[placeID].docsPage, "/docs/use/templates/");
+    const text = JSON.stringify(buildHelperPlaceValues(placeID, {
+      dialog: "Template", agentType: "opencode", mode: "persistent", stepsNeedingFix: "Review",
+      message: "Fix the marked step", modelReach: "available", repositoryCount: 2,
+      enabledCapabilities: "browser", skillCount: 1, sshKeyAttached: "yes", envEntryCount: 2,
+      missingRequiredKeys: "SECRET_ENV_KEY_NAME", reviewSummary: "Agent opencode; 2 repositories",
+      token: "TOKEN_SECRET_MARKER", sshPrivateKey: "PRIVATE_KEY_SECRET_MARKER",
+      webhookSecret: "WEBHOOK_SECRET_MARKER", repositoryURL: "https://host.example.invalid/repo",
+    }));
+    for (const marker of ["SECRET_ENV_KEY_NAME", "TOKEN_SECRET_MARKER", "PRIVATE_KEY_SECRET_MARKER", "WEBHOOK_SECRET_MARKER", "host.example.invalid"]) {
+      assert.ok(!text.includes(marker), `${placeID} sent ${marker}`);
+    }
+  }
+  assert.equal(HELPER_PLACES["new-agent/from-template"].docsPage, "/docs/use/templates/");
+  const fromTemplate = buildHelperPlaceValues("new-agent/from-template", { modelReach: "available", token: "TOKEN_SECRET_MARKER" });
+  assert.equal(fromTemplate.modelReach, "available");
+  assert.equal(fromTemplate.token, undefined);
+});
