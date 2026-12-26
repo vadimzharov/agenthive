@@ -3027,12 +3027,13 @@ append_controller_panic_summary() {
 }
 
 controller_snapshot_from_json() {
-    jq -cer '[.items[]? | select(any(.status.containerStatuses[]?; .name == "agenthive")) | {
+    jq -cer '[.items[]? | select(.metadata.deletionTimestamp == null) | select(any(.status.containerStatuses[]?; .name == "agenthive")) | {
         name:.metadata.name,uid:.metadata.uid,
+        created:.metadata.creationTimestamp,
         restartCount:([.status.containerStatuses[] | select(.name == "agenthive")][0].restartCount // 0),
         lastReason:([.status.containerStatuses[] | select(.name == "agenthive")][0].lastState.terminated.reason // "unknown"),
         lastExitCode:([.status.containerStatuses[] | select(.name == "agenthive")][0].lastState.terminated.exitCode // "unknown")
-    }] | sort_by(.name) | .[0] // empty' <<<"$1"
+    }] | sort_by(.created) | last // empty' <<<"$1"
 }
 
 capture_controller_snapshot() {
@@ -4044,6 +4045,9 @@ v0.5.2")
     RESULTS=(); FAILURES=0
     append_controller_restarts_summary
     assert_eq 'controller restart summary passes unchanged pod' '| controller-restarts | PASS | - | 0 restarts |' "${RESULTS[0]}"
+    _pod_end='{"items":[{"metadata":{"name":"agenthive-old","uid":"uid-old","creationTimestamp":"2026-12-26T01:00:00Z","deletionTimestamp":"2026-12-26T02:00:00Z"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}},{"metadata":{"name":"agenthive-new","uid":"uid-new","creationTimestamp":"2026-12-26T02:00:00Z"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}}]}'
+    _summary_ok=$(controller_snapshot_from_json "$_pod_end" | jq -r '.name + ":" + .uid')
+    assert_eq 'controller snapshot ignores terminating pod and selects newest' 'agenthive-new:uid-new' "$_summary_ok"
     _pod_end='{"items":[{"metadata":{"name":"agenthive-a","uid":"uid-a"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":1,"lastState":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}}]}'
     CONTROLLER_END_SNAPSHOT=$(controller_snapshot_from_json "$_pod_end")
     RESULTS=(); FAILURES=0
