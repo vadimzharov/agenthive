@@ -39,7 +39,7 @@ function alertFor(state) {
   }
 }
 
-export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability, conversationKey = "default" }) {
+export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability, conversationKey = "default", className }) {
   const place = HELPER_PLACES[placeID];
   const storageKey = `${placeID}.${conversationKey}`;
   const [state, dispatch] = React.useReducer(helperReducer, storageKey, savedPanel);
@@ -135,7 +135,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   const waiting = ["queued", "working", "cancelling"].includes(state.status);
   const alert = alertFor(state);
   const announcement = ({ queued: state.queuedAhead === 0 ? "Waiting to start." : `${state.queuedAhead} questions ahead of yours.`, working: "The helper is working.", answered: "The helper answered.", tooSlow: "The helper did not answer within 60 seconds.", cancelling: "Cancelling the question.", cancelled: "The question was cancelled.", helperStopped: "The helper is stopped.", helperUnavailable: "The helper is unavailable.", queueFull: "The helper queue is full.", busy: "You already have an open question.", failed: "The helper could not answer the question.", conversationTooOld: "This conversation is too old to continue." })[state.status] || "";
-  return <aside ref={panelRef} aria-label="Ask helper" className="flex h-[calc(100dvh-2.75rem)] min-h-0 w-full scroll-mt-11 flex-col border-l border-border bg-background lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)] lg:w-[25rem] lg:shrink-0">
+  return <aside ref={panelRef} aria-label="Ask helper" className={className || "flex h-[calc(100dvh-2.75rem)] min-h-0 w-full scroll-mt-11 flex-col border-l border-border bg-background lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)] lg:w-[25rem] lg:shrink-0"}>
     <header className="flex items-center justify-between border-b border-border px-4 py-3">
       <h2 className="font-semibold">Ask helper</h2>
       <div className="flex gap-2">{canStartNewHelperQuestion(state) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>

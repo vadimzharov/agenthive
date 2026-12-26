@@ -51,6 +51,7 @@ export function DialogStepper({
   templateControls,
   templateMode = false,
   templateTitle,
+  headerAction,
   children,
 }) {
   const steps = templateMode ? [...DIALOG_STEPS.slice(0, 5), { id: "parameters", label: "Parameters", sub: "what deployers fill" }, DIALOG_STEPS[5]] : DIALOG_STEPS;
@@ -64,6 +65,7 @@ export function DialogStepper({
             {templateMode ? templateTitle : editing ? "Edit agent" : "New instance"}
           </DialogPrimitive.Title>
           {!editing && templateControls}
+          {headerAction}
           <div className="flex min-w-0 max-w-[380px] flex-[0_1_380px] items-center gap-2">
             {editing ? (
               <>

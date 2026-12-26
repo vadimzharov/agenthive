@@ -68,6 +68,8 @@ import { buildTemplateDeployBody, initialTemplateParameters, missingRequiredTemp
 import { customiseTemplate } from "./templates/templateCustomise.js";
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 import { NetworkStep } from "./instance-dialog/NetworkStep";
+import { AskHelperPanel, HelperPanelBoundary } from "./helper/AskHelperPanel.jsx";
+import { buildHelperPlaceValues } from "../lib/helper/context.js";
 
 const NONE = "__none__";
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
@@ -104,8 +106,8 @@ function CreateViewSwitcher({ view, onChange }) {
 
 // Header row of the template and backup views; same title element and row
 // height as DialogStepper's, so nothing moves when the view changes.
-function CreateViewHeader({ view, onChange }) {
-  return <div className="px-5 pt-4 pr-12"><div className="flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-2"><DialogPrimitive.Title className="m-0 shrink-0 text-[17px] font-semibold text-foreground">New instance</DialogPrimitive.Title><CreateViewSwitcher view={view} onChange={onChange} /></div></div>;
+function CreateViewHeader({ view, onChange, headerAction }) {
+  return <div className="px-5 pt-4 pr-12"><div className="flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-2"><DialogPrimitive.Title className="m-0 shrink-0 text-[17px] font-semibold text-foreground">New instance</DialogPrimitive.Title><CreateViewSwitcher view={view} onChange={onChange} />{headerAction}</div></div>;
 }
 
 function Callout({ tone = "warn", children }) {
@@ -432,6 +434,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // (only used on create when exposeByDefault is false).
   const [hostExposed, setHostExposed] = useState({ ingress: false, codeServer: false, browser: false, terminal: false });
   const [activeStep, setActiveStep] = useState(0);
+  const [helperOpen, setHelperOpen] = useState(false);
+  const [helperAvailability, setHelperAvailability] = useState(null);
+  const helperButtonRef = useRef(null);
   const [nameTouched, setNameTouched] = useState(false);
   const [visitedSteps, setVisitedSteps] = useState(() => new Set(["agent"]));
   // User-field-gating settings (issue #228) -- fetched on open so the
@@ -450,6 +455,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   useEffect(() => {
     if (open && !instance && !templateMode) api.listTemplates().then(setAvailableTemplates).catch(() => setAvailableTemplates([]));
   }, [open, !!instance, !!templateMode]);
+  useEffect(() => {
+    if (!open) return;
+    setHelperOpen(false);
+    api.getHelper().then(setHelperAvailability).catch(() => setHelperAvailability(null));
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     // Each open starts fresh: the template picked last time isn't kept.
@@ -1309,6 +1319,29 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
     return "";
   });
+  const activeStepID = STEPS[activeStep]?.id || "agent";
+  const helperPlaceID = `${activeStepID === "parameters" ? "template" : editingName ? "edit-agent" : "new-agent"}/${({ agent: "agent", repos: "repositories", caps: "capabilities", skills: "skills", creds: "credentials", network: "network", parameters: "parameters", review: "review" })[activeStepID] || "agent"}`;
+  const helperInput = {
+    dialog: templateMode ? "Template" : editingName ? "Edit" : "New", agentType: form.agentType, mode: form.mode,
+    stepsNeedingFix: stepStatuses.map((status, index) => status ? STEPS[index].label : "").filter(Boolean),
+    message: error, errorKind: opencodeJsonError ? "opencode-json" : /environment.*(invalid|required|line)/i.test(error) ? "environment-line" : "",
+    modelReach: llmChoice === "none" ? "none" : llmChoice === CUSTOM_ENDPOINT ? "custom" : "saved endpoint",
+    agentImageChanged: Boolean(form.imageRepository || form.imageTag),
+    cpuMemory: [form.resourceRequestsCpu, form.resourceRequestsMemory, form.resourceLimitsCpu, form.resourceLimitsMemory].filter(Boolean).join(" / "),
+    volumeSizes: [form.storageConfigSize, form.storageDataSize, form.storageWorkspaceSize].filter(Boolean).join(", "), volumeRetention: form.volumeRetentionPolicy,
+    runtimeClass: form.runtimeClassName === NONE ? "default" : form.runtimeClassName, instructionsFilled: Boolean(form.taskInstructions.trim()),
+    repositoryCount: form.repos.length, toolboxEnabled: !toolboxOff, enabledCapabilities: Object.keys(capabilities).join(", "),
+    toolboxImageLabel: harnessToolImages.find((image) => image.repository === form.toolsImageRepository && image.tag === form.toolsImageTag)?.name || "",
+    missingTools: "", skillCount: form.customSkills.length, missingSkills: missingSkills.length,
+    sshKeyAttached: form.sshCredentialId !== NONE, envEntryCount: form.envCredentialIds.length + (form.customEnv?.length || 0),
+    fileEntryCount: form.fileCredentialIds.length, registryEntryCount: registryCredentialIds.length, missingRequiredKeys: missingRequiredEnvKeys.map(({ key }) => key).join(", "),
+    agentPreset: form.egressPresets.join(", "), buildPreset: form.buildEgressPresets.join(", "), childPreset: form.childEgressPresets.join(", "),
+    parameterKinds: Object.entries(parameterModes || {}).map(([name, item]) => `${name}: ${item.mode}`).join(", "),
+    reviewSummary: `Agent ${form.agentType} (${form.mode}); ${form.repos.length} repositories; ${Object.keys(capabilities).length} capabilities; ${form.customSkills.length} skills`,
+  };
+  const helperValues = buildHelperPlaceValues(helperPlaceID, helperInput);
+  const helperCanOpen = helperAvailability && (helperAvailability.available || helperAvailability.reason === "helper_stopped");
+  const helperButton = helperCanOpen && <Button ref={helperButtonRef} type="button" variant="secondary" size="sm" onClick={() => setHelperOpen(true)}>Ask helper</Button>;
   const blockingStepStatuses = STEPS.map((step, i) => {
     if (stepHasError(i)) return "error";
     if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
@@ -1482,21 +1515,22 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           to fit 88vh, and a footer that always stays visible. */}
       <DialogContent
         size="xl"
-        className="max-w-[1120px] rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden sm:h-[min(805px,88vh)]"
+        className={`relative rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden sm:h-[min(805px,88vh)] ${helperOpen ? "max-w-[min(1220px,96vw)]" : "max-w-[1120px]"}`}
         onEscapeKeyDown={(event) => {
+          if (helperOpen) { event.preventDefault(); setHelperOpen(false); return; }
           if (eventTargetIsAgentPickerPopup(event.target)) event.preventDefault();
         }}
       >
         {/* Kept mounted so typed backup values survive switching views; reset on close. */}
-        {!editingName && !templateMode && <div className={createView === "backup" ? "flex min-h-0 flex-1 flex-col" : "hidden"}><CreateViewHeader view={createView} onChange={setCreateView} /><BackupCreateForm instances={instances || []} credentials={backupCredentials} onSubmit={(restored) => { onOpenChange(false); onNavigate?.({ type: "agent", id: restored.spec.id }); }} error={error} onClearError={() => setError("")} /></div>}
-        {createView === "backup" ? null : createView === "template" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <CreateViewHeader view={createView} onChange={setCreateView} />
+        {!editingName && !templateMode && <div className={createView === "backup" ? "flex min-h-0 flex-1 flex-col" : "hidden"}><CreateViewHeader view={createView} onChange={setCreateView} headerAction={helperButton} /><BackupCreateForm instances={instances || []} credentials={backupCredentials} onSubmit={(restored) => { onOpenChange(false); onNavigate?.({ type: "agent", id: restored.spec.id }); }} error={error} onClearError={() => setError("")} /></div>}
+        {createView === "backup" ? null : createView === "template" ? <form onSubmit={handleSubmit} className={`flex min-h-0 flex-1 flex-col ${helperOpen ? "lg:mr-[380px]" : ""}`}>
+          <CreateViewHeader view={createView} onChange={setCreateView} headerAction={helperButton} />
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""} credentials={creds} gateways={llmEndpoints} showRequiredErrors={showTemplateRequiredErrors}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} toolboxImages={harnessToolImages} selectedId={selectedTemplate?.id} onSelect={(template) => { setTemplateValues(initialTemplateParameters(template)); setShowTemplateRequiredErrors(false); setSelectedTemplate(template); }}/></>}
           {error && !error.startsWith("An agent named") && <p role="alert" className="mt-3 text-sm text-destructive">{error}{/credential.*need a value after a restore/i.test(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</p>}
           </div><div className="flex justify-end gap-2 border-t border-border px-5 py-3"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={customiseCurrentTemplate}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
         </form>
-        : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
+        : <form onSubmit={handleSubmit} className={`sm:flex sm:min-h-0 sm:flex-1 sm:flex-col ${helperOpen ? "lg:mr-[380px]" : ""}`}>
           <DialogStepper
             activeStep={STEPS[activeStep].stepperId}
             onStepChange={handleStepChange}
@@ -1513,6 +1547,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             templateMode={!!templateMode}
             templateTitle={templateMode?.template ? "Edit template" : "New template"}
             templateControls={!editingName && !templateMode ? <CreateViewSwitcher view={createView} onChange={setCreateView} /> : null}
+            headerAction={helperButton}
           >
             <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
               <div className="flex min-h-0 flex-col sm:h-[600px] sm:shrink lg:flex-row">
@@ -2467,6 +2502,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
            </DialogFooter>
           </DialogStepper>
         </form>}
+        {helperOpen && helperCanOpen && <div className="fixed inset-0 z-[60] bg-card lg:absolute lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[380px] lg:border-l lg:border-border"><HelperPanelBoundary onClose={() => setHelperOpen(false)}><AskHelperPanel placeID={helperPlaceID} values={helperValues} availability={helperAvailability} conversationKey={editingId || (templateMode ? templateMode.template?.id || "template" : "new-dialog")} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} className="flex h-full min-h-0 w-full flex-col bg-background" /></HelperPanelBoundary></div>}
       </DialogContent>
       <AgentBackupDialog instance={instance} open={upgradeBackupOpen} onOpenChange={setUpgradeBackupOpen} />
       <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} labelsEntered={form.customPodLabelRows.some((row) => row.key.trim() || row.value.trim())} payload={() => buildTemplatePayload({ name: "Setup", instance: buildTemplateInstancePayload(), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
