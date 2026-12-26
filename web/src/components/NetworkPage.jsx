@@ -53,6 +53,7 @@ export function NetworkPage({ setLeaveGuard }) {
       setPresetsError("");
     } else {
       setPresets([]);
+      setAttachDraft({});
       setPresetsError(
         presetsResult.reason.status === 404
           ? "Egress presets are not available on this AgentHive version."
