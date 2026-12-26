@@ -130,7 +130,7 @@ func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req Ta
 		return TaskRecord{}, err
 	}
 	preview := truncate(strings.TrimSpace(req.Instructions), 2048)
-	return TaskRecord{ID: id, Status: "Queued", CreatedAt: &now, RequestedBy: requester, Preview: preview, Workdir: taskWorkdir(req, id), TimeoutSeconds: req.TimeoutSeconds, ContinuedFrom: req.continuedFrom, QueuedCount: len(list.Items) + 1, Handoff: taskHandoffSummary(req)}, nil
+	return TaskRecord{ID: id, Status: "Queued", CreatedAt: &now, RequestedBy: requester, Preview: preview, Workdir: taskWorkdir(req, id), TimeoutSeconds: req.TimeoutSeconds, ContinuedFrom: req.continuedFrom, QueuedCount: len(list.Items) + 1, Handoff: taskHandoffSummary(req), AutoContinue: initialAutoContinueStatus(req)}, nil
 }
 
 func (s *Store) ListTaskRequests(ctx context.Context, instanceID string) ([]*corev1.ConfigMap, error) {
@@ -227,7 +227,7 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 	}
 	var dropped []string
 	if err := s.UpdateStatus(ctx, instanceID, func(st *v1alpha1.AgentInstanceStatus) {
-		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, EndedBy: record.EndedBy, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(record.Handoff.State), Outcome: string(record.Handoff.Outcome)}}
+		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, EndedBy: record.EndedBy, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(record.Handoff.State), Outcome: string(record.Handoff.Outcome)}, AutoContinue: autoContinueStatusToAPI(record.AutoContinue)}
 		found := false
 		for i := range st.Tasks {
 			if st.Tasks[i].ID == record.ID {
@@ -377,5 +377,34 @@ func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 }
 
 func taskRecordFromCR(r v1alpha1.AgentTaskRecord) TaskRecord {
-	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, SessionID: r.SessionID, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom, Handoff: handoffSummaryValue(r.Handoff)}
+	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, SessionID: r.SessionID, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom, Handoff: handoffSummaryValue(r.Handoff), AutoContinue: autoContinueStatusFromAPI(r.AutoContinue)}
+}
+
+func initialAutoContinueStatus(req TaskRequest) *TaskAutoContinueStatus {
+	if req.AutoContinue == nil {
+		return nil
+	}
+	return &TaskAutoContinueStatus{MaxRounds: req.AutoContinue.MaxRounds, Round: 1}
+}
+
+func autoContinueStatusWithReason(req TaskRequest, reason string) *TaskAutoContinueStatus {
+	status := initialAutoContinueStatus(req)
+	if status != nil {
+		status.StopReason = reason
+	}
+	return status
+}
+
+func autoContinueStatusToAPI(status *TaskAutoContinueStatus) *v1alpha1.AgentTaskAutoContinueStatus {
+	if status == nil {
+		return nil
+	}
+	return &v1alpha1.AgentTaskAutoContinueStatus{MaxRounds: status.MaxRounds, Round: status.Round, StopReason: status.StopReason}
+}
+
+func autoContinueStatusFromAPI(status *v1alpha1.AgentTaskAutoContinueStatus) *TaskAutoContinueStatus {
+	if status == nil {
+		return nil
+	}
+	return &TaskAutoContinueStatus{MaxRounds: status.MaxRounds, Round: status.Round, StopReason: status.StopReason}
 }

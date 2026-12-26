@@ -11775,6 +11775,16 @@ components:
             state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
             outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
           required: [state, outcome]
+        autoContinue:
+          type: [object, 'null']
+          description: Auto-continue progress; present only when requested.
+          properties:
+            maxRounds: { type: integer, minimum: 1, maximum: 20 }
+            round: { type: integer, minimum: 1, maximum: 20 }
+            stopReason:
+              type: string
+              enum: [handoff, failed, cancelled, max-rounds, no-changes, no-session]
+          required: [maxRounds, round]
         continuedFrom:
           type: string
           pattern: "^[0-9a-f]{16}$"
