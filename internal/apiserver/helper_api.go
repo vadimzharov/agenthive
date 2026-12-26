@@ -15,6 +15,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/version"
 )
 
 const helperQuestionTimeoutSeconds = 60
@@ -238,7 +239,7 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	prompt := buildHelperPrompt(helperPromptInput{Place: request.Place, DocsPage: request.DocsPage, Fields: request.Fields, DocsSection: docs, OtherPages: pages, Question: request.Question})
+	prompt := buildHelperPrompt(helperPromptInput{Place: request.Place, Role: roleFromContext(r.Context()), Version: version.Version, DocsPage: request.DocsPage, Fields: request.Fields, DocsSection: docs, OtherPages: pages, Question: request.Question})
 	disabled := false
 	taskRequest := instances.TaskRequest{Instructions: prompt, TimeoutSeconds: helperQuestionTimeoutSeconds, Handoff: &instances.TaskHandoffRequest{Enabled: &disabled}, OpenCodeTitle: "AgentHive helper question"}
 	if request.Continue != "" {
