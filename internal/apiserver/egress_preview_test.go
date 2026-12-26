@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -251,5 +252,60 @@ func TestNetworkSettingsValidationPrecedesAttachWrites(t *testing.T) {
 	}
 	if got.Spec.Attach != "optional" {
 		t.Fatalf("attach changed to %q after validation failure", got.Spec.Attach)
+	}
+}
+
+type failPresetUpdateClient struct {
+	client.Client
+	name string
+}
+
+func (c failPresetUpdateClient) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {
+	if preset, ok := obj.(*v1alpha1.EgressPreset); ok && preset.Name == c.name {
+		return fmt.Errorf("injected preset update failure")
+	}
+	return c.Client.Update(ctx, obj, opts...)
+}
+
+func TestNetworkSettingsSaveRepeatsSafely(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	body := `{"mode":"open","ingressFrom":[],"agentEgress":"open","attach":{}}`
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/network", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		ts.handleSetNetworkSettings(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("pass %d status=%d body=%s", i, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestNetworkSettingsSaveReportsPresetFailurePerPart(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "alpha"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}},
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "beta"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}},
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ts.definitionNS, Name: "gamma"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}},
+	).Build()
+	ts.SetDefinitionClient(failPresetUpdateClient{Client: base, name: "beta"})
+	body := `{"mode":"open","ingressFrom":[],"agentEgress":"open","attach":{"alpha":"required","beta":"default","gamma":"required"}}`
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/network", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	ts.handleSetNetworkSettings(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var result struct {
+		Parts map[string]networkSavePart `json:"parts"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Parts["attach:alpha"].Status != "saved" || result.Parts["attach:beta"].Status != "failed" || result.Parts["attach:gamma"].Status != "notAttempted" || result.Parts["network"].Status != "notAttempted" {
+		t.Fatalf("parts=%+v", result.Parts)
 	}
 }

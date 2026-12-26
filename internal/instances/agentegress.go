@@ -357,30 +357,11 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 				return err
 			}
 		}
-		presets := map[string][]networkingv1.NetworkPolicyEgressRule{}
-		presetHosts := map[string][]v1alpha1.EgressPresetHost{}
-		var allPresets []v1alpha1.EgressPreset
-		if p.definitionClient != nil {
-			var all v1alpha1.EgressPresetList
-			if err := p.definitionClient.List(ctx, &all, client.InNamespace(p.definitionNS)); err != nil {
-				return err
-			}
-			allPresets = all.Items
-			selected := map[string]bool{}
-			for _, name := range spec.EgressPresets {
-				selected[name] = true
-			}
-			for _, preset := range all.Items {
-				if preset.Spec.Attach == "required" || selected[preset.Name] {
-					presets[preset.Name] = preset.Spec.Egress
-					if p.ciliumCRDExists.Load() {
-						presetHosts[preset.Name] = preset.Spec.Hosts
-					}
-				}
-			}
+		policies, cnps, err := p.buildEgressPolicyObjects(ctx, spec, spec.EgressPresets)
+		if err != nil {
+			return err
 		}
-		dnsNS, dnsPods := &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}
-		requirements, err := p.capabilityEgressRequirements(ctx, spec)
+		requirements, err := p.EgressRequirements(ctx, spec.ID)
 		if err != nil {
 			return err
 		}
@@ -388,53 +369,6 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			if requirement.Target.Kind == egressrequirements.HostTarget && !p.ciliumCRDExists.Load() {
 				unappliedHostCapabilities[requirement.Capability] = true
 			}
-		}
-		if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
-			requirements = append(requirements, egressrequirements.Requirement{Capability: "agenthive-access", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": p.cfg.AgentHiveNamespace}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: "TCP", Port: 8080}}})
-		}
-		var apiServerIPs []netip.Prefix
-		for _, requirement := range requirements {
-			if requirement.Target.Kind == egressrequirements.KubeAPIServerTarget {
-				if p.restConfig == nil {
-					return fmt.Errorf("capability %q requires kube-apiserver access but the Kubernetes API endpoint is unavailable", requirement.Capability)
-				}
-				apiServerIPs, err = resolveKubeAPIServerIPs(ctx, p.restConfig.Host)
-				if err != nil {
-					return fmt.Errorf("resolving kube-apiserver endpoint: %w", err)
-				}
-				break
-			}
-		}
-		if _, buildkitEnabled := spec.Capabilities["buildkit"]; buildkitEnabled {
-			requirements = append(requirements, buildkitClientEgressRequirement(spec.Namespace))
-			if _, registryEnabled := spec.Capabilities["registry"]; registryEnabled {
-				registryNS := capabilityNamespaceName(spec.Namespace, "registry")
-				requirements = append(requirements, egressrequirements.Requirement{Capability: "buildkit-registry", Workload: egressrequirements.BuildkitWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": registryNS}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: "TCP", Port: 5000}}})
-			}
-		}
-		buildPresetNames := []string{}
-		if raw := spec.Capabilities["buildkit"]; len(raw) > 0 {
-			var config struct {
-				BuildEgressPresets []string `json:"buildEgressPresets"`
-			}
-			if err := json.Unmarshal(raw, &config); err != nil {
-				return fmt.Errorf("decoding buildkit egress presets: %w", err)
-			}
-			buildPresetNames = config.BuildEgressPresets
-		}
-		buildPresets, buildPresetHosts := selectedBuildEgressPresets(buildPresetNames, allPresets, p.ciliumCRDExists.Load())
-		buildNamespace := ""
-		if rawBuildkit := spec.Capabilities["buildkit"]; len(rawBuildkit) > 0 && string(rawBuildkit) != "null" {
-			buildNamespace = spec.Namespace + "-build"
-		}
-		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, PresetHosts: presetHosts, BuildNamespace: buildNamespace, BuildPresets: buildPresets, BuildPresetHosts: buildPresetHosts, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements, KubeAPIServerIPs: apiServerIPs, Cilium: p.ciliumCRDExists.Load()}
-
-		if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
-			input.SandboxNamespace = spec.Namespace + "-sandbox"
-		}
-		policies, cnps, err := egresspolicy.BuildObjects(input)
-		if err != nil {
-			return err
 		}
 		for _, policy := range policies {
 			wantedNP[policy.Namespace+"/"+policy.Name] = policy
@@ -626,6 +560,10 @@ func (p *Provisioner) PreviewEgressPolicyObjects(ctx context.Context, id string,
 	if setting == nil || setting.AgentEgress != "restricted" {
 		return nil, nil, nil
 	}
+	return p.buildEgressPolicyObjects(ctx, *spec, names)
+}
+
+func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredSpec, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
 	selected := map[string]bool{}
 	for _, name := range names {
 		selected[name] = true
@@ -646,7 +584,15 @@ func (p *Provisioner) PreviewEgressPolicyObjects(ctx context.Context, id string,
 			}
 		}
 	}
-	requirements, err := p.EgressRequirements(ctx, id)
+	requirements, err := p.capabilityEgressRequirements(ctx, spec)
+	if err == nil {
+		if _, enabled := spec.Capabilities["buildkit"]; enabled {
+			requirements = append(requirements, buildkitClientEgressRequirement(spec.Namespace))
+		}
+		if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
+			requirements = append(requirements, egressrequirements.Requirement{Capability: "agenthive-access", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": p.cfg.AgentHiveNamespace}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 8080}}})
+		}
+	}
 	if err != nil {
 		return nil, nil, err
 	}

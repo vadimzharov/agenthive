@@ -385,6 +385,14 @@ func buildOpenIngressPolicies(namespace, workloadName string, exposed []int32) [
 	return []*networkingv1.NetworkPolicy{denyAll, allowIngress}
 }
 
+// PreviewIngressPolicyObjects returns the ingress policies for the given setting without writing them.
+func (p *Provisioner) PreviewIngressPolicyObjects(namespace, workloadName, mode string, peers []NetworkPolicyPeer, ports []int32) []*networkingv1.NetworkPolicy {
+	if exposedPortsMode(p.cfg.AuthMode, mode) == "open" {
+		return buildOpenIngressPolicies(namespace, workloadName, ports)
+	}
+	return buildRestrictedIngressPolicies(namespace, workloadName, p.cfg.AgentHiveNamespace, peers, ports)
+}
+
 func (p *Provisioner) ensureNetworkPoliciesOpenPorts(ctx context.Context, namespace, workloadName string, exposed []int32) error {
 	_ = p.deleteAgentHivePolicy(ctx, namespace, "allow-registry-from-same-namespace")
 	for _, np := range buildOpenIngressPolicies(namespace, workloadName, exposed) {
@@ -439,7 +447,7 @@ func (p *Provisioner) ensureNetworkPoliciesRestrictedPorts(ctx context.Context, 
 	if setting := p.networkPolicySetting.Load(); setting != nil {
 		peers = setting.IngressFrom
 	}
-	policies := buildRestrictedIngressPolicies(namespace, workloadName, p.cfg.AgentHiveNamespace, peers, ports)
+	policies := p.PreviewIngressPolicyObjects(namespace, workloadName, "restricted", peers, ports)
 	exposedPorts := networkPolicyPorts(ports)
 
 	for _, np := range policies {
@@ -824,3 +832,6 @@ func ciliumDiscoveryState(resources *metav1.APIResourceList, err error, previous
 	}
 	return true, false
 }
+
+// AgentHiveNamespace returns the namespace selected by the applied ingress policies.
+func (p *Provisioner) AgentHiveNamespace() string { return p.cfg.AgentHiveNamespace }
