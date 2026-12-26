@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeAttachDraft, networkDraftChanged, networkPreviewKey, selectedDiagramLine, lineSelectionKey } from "./networkDraft.js";
+import { canReviewNetworkDraft, mergeAttachDraft, networkDraftChanged, networkPreviewKey, networkSaveResultText, selectedDiagramLine, lineSelectionKey } from "./networkDraft.js";
 
 test("stable preview keys ignore absent attach and preserve null-peer identity", () => {
   const ingressFrom = [];
@@ -26,4 +26,16 @@ test("same line IDs on ingress and egress have independent selections", () => {
   const outgoing = { id: "cluster", reason: "private-ranges" };
   assert.equal(selectedDiagramLine([incoming, outgoing], lineSelectionKey("in", "cluster"), [incoming]), incoming);
   assert.equal(selectedDiagramLine([incoming, outgoing], lineSelectionKey("out", "cluster"), [incoming]), outgoing);
+});
+
+test("review stays disabled for stale, failed, loading, or invalid previews", () => {
+  const ready = { changed: true, previewCurrent: true, previewLoading: false, previewError: "", invalid: false };
+  assert.equal(canReviewNetworkDraft(ready), true);
+  for (const override of [{ previewCurrent: false }, { previewLoading: true }, { previewError: "preview failed" }, { invalid: true }]) {
+    assert.equal(canReviewNetworkDraft({ ...ready, ...override }), false);
+  }
+});
+
+test("partial save keeps a result for every part", () => {
+  assert.equal(networkSaveResultText({ network: { status: "saved" }, attach: { status: "failed", error: "conflict" } }), "network: saved. attach: failed — conflict");
 });

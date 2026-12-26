@@ -9,7 +9,7 @@ import { IngressCard } from "./network/IngressCard";
 import { EgressPresetsTable } from "./network/EgressPresetsTable";
 import { EgressPresetEditor } from "./network/EgressPresetEditor";
 import { NetworkDiagram } from "./network/diagram/NetworkDiagram.jsx";
-import { EMPTY_NETWORK_PEERS, mergeAttachDraft, networkDraftChanged, networkPreviewKey } from "./network/networkDraft.js";
+import { EMPTY_NETWORK_PEERS, canReviewNetworkDraft, mergeAttachDraft, networkDraftChanged, networkPreviewKey, networkSaveResultText } from "./network/networkDraft.js";
 
 function presetName(preset) { return preset.metadata?.name || preset.name; }
 
@@ -95,6 +95,7 @@ export function NetworkPage({ setLeaveGuard }) {
   }, [network, loading, draftMode, draftEgress, draftPeers, attachDraft, ingressDraft?.invalid]);
   const currentPreviewKey = networkPreviewKey({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft });
   const previewCurrent = previewKey === currentPreviewKey;
+  const canReview = canReviewNetworkDraft({ changed, previewCurrent, previewLoading, previewError, invalid: ingressDraft?.invalid });
 
   async function saveAll() {
     setReviewOpen(false);
@@ -102,7 +103,7 @@ export function NetworkPage({ setLeaveGuard }) {
     try {
       const result = await api.saveNetworkSettings({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft });
       const failed = Object.entries(result.parts || {}).filter(([, part]) => part.status !== "saved");
-      setSaveResult(Object.entries(result.parts || {}).map(([name, part]) => `${name}: ${part.status}${part.error ? ` — ${part.error}` : ""}`).join(". "));
+      setSaveResult(networkSaveResultText(result.parts));
       setNotice(failed.length ? `Some network settings were not saved: ${failed.map(([name]) => name).join(", ")}.` : "Network settings saved.");
       const attachSaved = result.parts?.attach?.status === "saved";
       const networkSaved = result.parts?.network?.status === "saved";
@@ -223,7 +224,7 @@ export function NetworkPage({ setLeaveGuard }) {
       {saveResult && <p role="status" className="text-sm text-amber-500">{saveResult}</p>}
       <div className="flex items-center justify-between gap-3 text-sm">
         <span className="text-muted-foreground">{changed ? "The diagram previews these unsaved changes. Agents are not affected until you save." : "Change a setting below to preview it here first."}</span>
-        <div className="flex gap-2"><Button variant="outline" disabled={!changed} onClick={() => { setIngressDraft(null); setEgressDraft(null); setIngressKey((key) => key + 1); setAttachDraft(Object.fromEntries(presets.map((p) => [presetName(p), p.spec?.attach || "optional"]))); }}>Discard</Button><Button disabled={!changed || previewLoading || !previewCurrent || !!previewError || !!ingressDraft?.invalid} onClick={() => setReviewOpen(true)}>Review and save</Button></div>
+        <div className="flex gap-2"><Button variant="outline" disabled={!changed} onClick={() => { setIngressDraft(null); setEgressDraft(null); setIngressKey((key) => key + 1); setAttachDraft(Object.fromEntries(presets.map((p) => [presetName(p), p.spec?.attach || "optional"]))); }}>Discard</Button><Button disabled={!canReview} onClick={() => setReviewOpen(true)}>Review and save</Button></div>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
       <IngressCard key={ingressKey} managedDraft onDraftChange={(value) => { setSaveResult(""); setIngressDraft(value); }} />

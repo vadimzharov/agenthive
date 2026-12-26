@@ -19,6 +19,14 @@ export function networkDraftChanged(network, draft, presets, nameOf) {
     || presets.some((preset) => (draft.attach[nameOf(preset)] || preset.spec?.attach || "optional") !== (preset.spec?.attach || "optional"));
 }
 
+export function canReviewNetworkDraft({ changed, previewCurrent, previewLoading, previewError, invalid }) {
+  return !!changed && !!previewCurrent && !previewLoading && !previewError && !invalid;
+}
+
+export function networkSaveResultText(parts = {}) {
+  return Object.entries(parts).map(([name, part]) => `${name}: ${part.status}${part.error ? ` — ${part.error}` : ""}`).join(". ");
+}
+
 export function lineSelectionKey(side, id) { return `${side}:${id}`; }
 
 export function selectedDiagramLine(lines, key, inboundLines) {
