@@ -12,6 +12,11 @@ export function AskHelperControl({ placeID, values, conversationKey = "page", la
     api.getHelper().then((result) => { if (active) setAvailability(result); }).catch(() => { if (active) setAvailability(null); });
     return () => { active = false; };
   }, []);
+  useEffect(() => {
+    if (!open) return undefined;
+    document.body.classList.add("ask-helper-panel-open");
+    return () => document.body.classList.remove("ask-helper-panel-open");
+  }, [open]);
   if (!availability || (!availability.available && availability.reason === "not_configured" && !isAdmin)) return null;
   return <>
     <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>{label}</Button>
