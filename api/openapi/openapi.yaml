@@ -12102,7 +12102,7 @@ components:
         key: {type: string}
         code:
           type: string
-          enum: [auth-mode-none, public-url-missing, host-reserved, host-conflict, sign-in-unsupported]
+          enum: [auth-mode-none, public-url-missing, host-reserved, host-conflict, sign-in-unsupported, image-unsupported]
         reason: {type: string}
       required: [capability, key, code, reason]
 
