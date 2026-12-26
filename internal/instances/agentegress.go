@@ -93,7 +93,12 @@ func defaultChildEgressPresets(spec *StoredSpec) {
 		config = map[string]json.RawMessage{}
 	}
 	if _, exists := config["childEgressPresets"]; !exists {
-		encoded, _ := json.Marshal(spec.EgressPresets)
+		// A nil slice encodes as null, which validation refuses (#1285).
+		presets := spec.EgressPresets
+		if presets == nil {
+			presets = []string{}
+		}
+		encoded, _ := json.Marshal(presets)
 		config["childEgressPresets"] = encoded
 	}
 	encoded, _ := json.Marshal(config)

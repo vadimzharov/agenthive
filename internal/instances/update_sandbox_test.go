@@ -18,6 +18,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/role"
 )
 
 // errQuotaRejected is injected on the instance namespace's ResourceQuota,
@@ -240,9 +241,10 @@ func TestUpdateRejectedByValidationCreatesNoSandbox(t *testing.T) {
 	spec.ToolboxDisabled = true
 	p, client := newSandboxUpdateProvisioner(t, spec)
 
-	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{Capabilities: map[string]json.RawMessage{"k8s-sandbox": json.RawMessage(`{}`)}}, false)
-	if err == nil {
-		t.Fatal("Update succeeded; want the toolbox validation error")
+	admin := role.With(context.Background(), "admin")
+	_, err := p.Update(admin, testInstanceID, UpdateRequest{Capabilities: map[string]json.RawMessage{"k8s-sandbox": json.RawMessage(`{}`)}}, false)
+	if err == nil || !strings.Contains(err.Error(), "toolbox") {
+		t.Fatalf("Update err = %v; want the toolbox validation error", err)
 	}
 	if ns := sandboxNamespace(t, client); ns != nil {
 		t.Fatalf("sandbox namespace %q exists after a rejected update", ns.Name)

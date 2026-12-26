@@ -51,6 +51,16 @@ func TestCheckUpdateAvailableMergesCapabilityChanges(t *testing.T) {
 	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings, cfg: cfg}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 
+	// The agent has agenthive-access without stored childEgressPresets and no
+	// presets of its own. Neither an unrelated edit nor turning the capability
+	// on may fail on a list the user never set (#1285).
+	if _, err := p.CheckUpdateAvailable(ctx, spec.ID, UpdateRequest{Tags: []string{"edited"}}); err != nil {
+		t.Fatalf("unrelated edit: %v", err)
+	}
+	if _, err := p.CheckUpdateAvailable(ctx, spec.ID, UpdateRequest{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"maxChildren":3}`)}}); err != nil {
+		t.Fatalf("setting agenthive-access: %v", err)
+	}
+
 	// Turning agenthive-access off keeps the toolbox: accepted.
 	if _, err := p.CheckUpdateAvailable(ctx, spec.ID, UpdateRequest{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`null`)}}); err != nil {
 		t.Fatalf("removing agenthive-access: %v", err)
@@ -80,5 +90,28 @@ func TestValidateUpdateCapabilitiesDoesNotMutateExisting(t *testing.T) {
 	_ = p.validateUpdateCapabilities(context.Background(), existing, UpdateRequest{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`null`)}})
 	if _, ok := existing.Capabilities["agenthive-access"]; !ok {
 		t.Fatal("validateUpdateCapabilities deleted agenthive-access from the existing spec's map")
+	}
+}
+
+// Update itself must accept agenthive-access on an agent without egress
+// presets too, and store an empty list for its children (#1285).
+func TestUpdateAddsAgentHiveAccessWithoutEgressPresets(t *testing.T) {
+	spec := baseSandboxSpec()
+	spec.EgressPresets = nil
+	p, _ := newSandboxUpdateProvisioner(t, spec)
+	p.cfg.AuthMode = "local"
+	if _, err := p.Update(context.Background(), testInstanceID, UpdateRequest{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"maxChildren":3}`)}}, false); err != nil {
+		t.Fatalf("adding agenthive-access: %v", err)
+	}
+	stored, err := p.store.GetByID(context.Background(), testInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config map[string]json.RawMessage
+	if err := json.Unmarshal(stored.Capabilities["agenthive-access"], &config); err != nil {
+		t.Fatal(err)
+	}
+	if string(config["childEgressPresets"]) != "[]" {
+		t.Errorf("stored childEgressPresets = %s, want []", config["childEgressPresets"])
 	}
 }
