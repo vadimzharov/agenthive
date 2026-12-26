@@ -22,6 +22,12 @@ test("helper refusal states retain the unsent question", () => {
   }
 });
 
+test("network and unknown server errors keep an open question working", () => {
+  const running = { ...initialHelperState(), status: "working", questionID: "q1", sent: true };
+  assert.equal(helperReducer(running, { type: "error", error: new TypeError("Failed to fetch") }).status, "working");
+  assert.equal(helperReducer(running, { type: "error", error: Object.assign(new Error("gateway"), { status: 503 }) }).status, "working");
+});
+
 test("place context only sends allowlisted fields and applies directional clipping", () => {
   const dockerfile = "D".repeat(9000);
   const error = "E".repeat(3000);

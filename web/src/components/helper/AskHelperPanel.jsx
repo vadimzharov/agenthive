@@ -72,7 +72,14 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
       try {
         const question = await api.readHelperQuestion(state.questionID, 3, controller.signal);
         if (active) dispatch({ type: "question", question });
-      } catch (error) { if (active && error.name !== "AbortError") dispatch({ type: "error", error }); }
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          dispatch({ type: "error", error });
+          if (error.status === 404) return;
+          timer = setTimeout(poll, error instanceof TypeError || (error.status >= 500 && !error.body?.code) ? 5000 : 500);
+          return;
+        }
+      }
       if (active && !document.hidden) timer = setTimeout(poll, 500);
     };
     timer = setTimeout(poll, 500);
