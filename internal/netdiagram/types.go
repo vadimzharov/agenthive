@@ -13,9 +13,10 @@ const (
 
 // Place identifies an address, host, namespace, pod set, or gateway reachable on a line.
 type Place struct {
-	Kind  string   `json:"kind"`
-	Value string   `json:"value"`
-	Ports []string `json:"ports,omitempty"`
+	Kind   string   `json:"kind"`
+	Value  string   `json:"value"`
+	Ports  []string `json:"ports,omitempty"`
+	Except []string `json:"except,omitempty"`
 }
 
 // Line contains the server-computed access state and its policy provenance.

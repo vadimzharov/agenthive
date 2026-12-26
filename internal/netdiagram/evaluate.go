@@ -3,7 +3,7 @@ package netdiagram
 import (
 	"encoding/json"
 	"net/netip"
-	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
@@ -25,12 +25,18 @@ type EgressInput struct {
 // AnalyzeEgress reports broad destination classes from the applied policies.
 // It intentionally describes policy intent, not observed connectivity.
 func AnalyzeEgress(in EgressInput) []Line {
+	presetPolicies := make([]*networkingv1.NetworkPolicy, 0, len(in.Policies))
+	for _, policy := range in.Policies {
+		if policy != nil && policy.Labels[egresspolicy.PresetLabel] != "" {
+			presetPolicies = append(presetPolicies, policy)
+		}
+	}
 	base := map[string]Line{}
 	for _, item := range []struct {
 		id       string
 		prefixes []netip.Prefix
 	}{{"internet", publicPrefixes()}, {"private", privatePrefixes()}, {"metadata", metadataPrefixes()}} {
-		state, places := addressState(item.prefixes, in.Policies)
+		state, places := addressState(item.prefixes, presetPolicies)
 		base[item.id] = Line{ID: item.id, State: state, Reason: "policy", Places: places}
 	}
 	hasPolicy := false
@@ -47,6 +53,7 @@ func AnalyzeEgress(in EgressInput) []Line {
 	}
 	clusterPlaces, agentPlaces, dnsPlaces, kubernetesPlaces, ownPlaces := []Place{}, []Place{}, []Place{}, []Place{}, []Place{}
 	allNamespaces, allPorts, selectorAllNamespaces := false, false, false
+	allDestinationPorts := []string(nil)
 	for _, policy := range in.Policies {
 		if policy == nil || !selectsEgress(policy) {
 			continue
@@ -59,13 +66,8 @@ func AnalyzeEgress(in EgressInput) []Line {
 				if len(ports) == 0 {
 					allPorts = true
 					allNamespaces = true
-					for _, id := range []string{"internet", "private", "metadata"} {
-						base[id] = Line{ID: id, State: StateAllowed, Reason: "policy", Places: []Place{{Kind: "cidr", Value: "all addresses"}}}
-					}
 				} else {
-					for _, id := range []string{"internet", "private", "metadata"} {
-						base[id] = Line{ID: id, State: StatePartly, Reason: "policy", Places: []Place{{Kind: "cidr", Value: "all addresses", Ports: ports}}}
-					}
+					allDestinationPorts = append(allDestinationPorts, ports...)
 				}
 				continue
 			}
@@ -85,20 +87,26 @@ func AnalyzeEgress(in EgressInput) []Line {
 					continue
 				}
 				selector := peer.NamespaceSelector
-				if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 {
+				podSelector := peer.PodSelector
+				podText := ""
+				if podSelector != nil && (len(podSelector.MatchLabels) > 0 || len(podSelector.MatchExpressions) > 0) {
+					encoded, _ := json.Marshal(podSelector)
+					podText = " pods " + string(encoded)
+				}
+				if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 && podText == "" {
 					if len(ports) == 0 {
 						selectorAllNamespaces = true
 					} else {
-						clusterPlaces = append(clusterPlaces, Place{Kind: "pods", Value: "all namespaces", Ports: ports})
+						clusterPlaces = append(clusterPlaces, Place{Kind: "pods", Value: "all namespaces" + podText, Ports: ports})
 					}
 					continue
 				}
 				name := selector.MatchLabels["kubernetes.io/metadata.name"]
-				place := Place{Kind: "namespace", Value: name, Ports: ports}
+				place := Place{Kind: "namespace", Value: name + podText, Ports: ports}
 				if name == "" {
 					encoded, _ := json.Marshal(selector)
 					place.Kind = "pods"
-					place.Value = string(encoded)
+					place.Value = string(encoded) + podText
 				}
 				if preset != "" || (capability == "" && policy.Name != "allow-egress-base") {
 					clusterPlaces = append(clusterPlaces, place)
@@ -124,6 +132,19 @@ func AnalyzeEgress(in EgressInput) []Line {
 			}
 		}
 	}
+	if len(allDestinationPorts) > 0 {
+		for _, id := range []string{"internet", "private", "metadata"} {
+			line := base[id]
+			if line.State != StateAllowed {
+				line.State = StatePartly
+				line.Places = append(line.Places, Place{Kind: "cidr", Value: "all addresses", Ports: allDestinationPorts})
+				base[id] = line
+			}
+		}
+		if !allNamespaces && !selectorAllNamespaces {
+			clusterPlaces = append(clusterPlaces, Place{Kind: "pods", Value: "all namespaces", Ports: allDestinationPorts})
+		}
+	}
 	if allNamespaces || selectorAllNamespaces {
 		base["cluster"] = Line{ID: "cluster", State: StateAllowed, Reason: "policy"}
 		base["agenthive"] = Line{ID: "agenthive", State: StateAllowed, Reason: "policy"}
@@ -144,9 +165,14 @@ func AnalyzeEgress(in EgressInput) []Line {
 		places := ciliumPlaces(in.Cilium)
 		if len(places) > 0 {
 			line := base["internet"]
-			line.State = StatePartly
-			line.Reason = "presets"
-			line.Places = append(line.Places, places...)
+			fullyOpen := line.State == StateAllowed
+			if !fullyOpen {
+				line.State = StatePartly
+				line.Reason = "presets"
+			}
+			if !fullyOpen {
+				line.Places = append(line.Places, places...)
+			}
 			for _, policy := range in.Cilium {
 				if policy == nil {
 					continue
@@ -193,20 +219,16 @@ func AnalyzeEgress(in EgressInput) []Line {
 		}
 	}
 	if len(in.PodCIDRs) > 0 {
-		podState, podPlaces := addressState(in.PodCIDRs, in.Policies)
+		podState, podPlaces := addressState(in.PodCIDRs, presetPolicies)
 		if podState != StateBlocked && !in.HasCilium {
 			base["cluster"] = Line{ID: "cluster", State: podState, Reason: "pod-cidr", Places: podPlaces}
 		}
 	}
-	if len(in.PodCIDRs) == 0 && !in.HasCilium && base["private"].State != StateBlocked {
-		state := StatePartly
-		if base["private"].State == StateAllowed {
-			state = StateAllowed
-		}
-		base["cluster"] = Line{ID: "cluster", State: state, Reason: "private-ranges", Places: base["private"].Places}
+	if len(in.PodCIDRs) == 0 && !in.HasCilium && base["private"].State == StateAllowed {
+		base["cluster"] = Line{ID: "cluster", State: StateAllowed, Reason: "private-ranges"}
 	}
 	if in.HasCilium { // IP ranges do not select pods in the cluster under Cilium.
-		if len(clusterPlaces) == 0 && !allNamespaces {
+		if len(clusterPlaces) == 0 && !allNamespaces && !selectorAllNamespaces {
 			base["cluster"] = Line{ID: "cluster", State: StateBlocked, Reason: "policy"}
 		}
 	}
@@ -266,7 +288,12 @@ func policyPorts(ports []networkingv1.NetworkPolicyPort) []string {
 		if p.Port != nil {
 			value = p.Port.String()
 		}
-		if value != "" {
+		if p.EndPort != nil && p.Port != nil {
+			value += "-" + strconv.FormatInt(int64(*p.EndPort), 10)
+		}
+		if value == "" {
+			out = append(out, proto)
+		} else {
 			out = append(out, proto+" "+value)
 		}
 	}
@@ -394,23 +421,6 @@ func ciliumPorts(rule map[string]any) []string {
 	return out
 }
 
-func uniquePlaces(kind string, values []string) []Place {
-	set := map[string]bool{}
-	for _, v := range values {
-		set[v] = true
-	}
-	keys := make([]string, 0, len(set))
-	for k := range set {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	out := make([]Place, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, Place{Kind: kind, Value: k})
-	}
-	return out
-}
-
 func addressState(targets []netip.Prefix, policies []*networkingv1.NetworkPolicy) (State, []Place) {
 	var allowed []netip.Prefix
 	var places []Place
@@ -435,19 +445,23 @@ func addressState(targets []netip.Prefix, policies []*networkingv1.NetworkPolicy
 						excepts = append(excepts, ex.Masked())
 					}
 				}
-				parts := subtractPrefixes(prefix, excepts)
 				ports := policyPorts(rule.Ports)
+				matches := false
+				parts := subtractPrefixes(prefix, excepts)
 				for _, part := range parts {
 					for _, target := range targets {
 						if prefixOverlaps(part, target) {
-							places = append(places, Place{Kind: "cidr", Value: part.String(), Ports: ports})
-							hasMatch = true
+							matches = true
 							break
 						}
 					}
 					if len(ports) == 0 {
 						allowed = append(allowed, part)
 					}
+				}
+				if matches {
+					hasMatch = true
+					places = append(places, Place{Kind: "cidr", Value: prefix.String(), Ports: ports, Except: peer.IPBlock.Except})
 				}
 			}
 		}
@@ -601,9 +615,12 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 	}
 	agentHive, sameNS, allNamespaces := false, false, false
 	configured := []Place{}
+	agentPeers, clusterPeers, otherPeers := []Place{}, []Place{}, []Place{}
 	for _, peer := range peers {
 		if peer.IPBlock != nil {
-			configured = append(configured, Place{Kind: "cidr", Value: peer.IPBlock.CIDR})
+			place := Place{Kind: "cidr", Value: peer.IPBlock.CIDR}
+			configured = append(configured, place)
+			otherPeers = append(otherPeers, place)
 			continue
 		}
 		if peer.NamespaceSelector == nil && peer.PodSelector != nil {
@@ -618,6 +635,11 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 			allNamespaces = true
 			continue
 		}
+		podSuffix := ""
+		if peer.PodSelector != nil && (len(peer.PodSelector.MatchLabels) > 0 || len(peer.PodSelector.MatchExpressions) > 0) {
+			encoded, _ := json.Marshal(peer.PodSelector)
+			podSuffix = " pods " + string(encoded)
+		}
 		if name := selector.MatchLabels["kubernetes.io/metadata.name"]; name != "" {
 			if name == agentHiveNamespace {
 				agentHive = true
@@ -627,17 +649,22 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 				sameNS = true
 				continue
 			}
-			configured = append(configured, Place{Kind: "namespace", Value: name})
+			place := Place{Kind: "namespace", Value: name + podSuffix}
+			configured = append(configured, place)
+			clusterPeers = append(clusterPeers, place)
+			if strings.HasPrefix(name, "hive-") {
+				agentPeers = append(agentPeers, place)
+			} else {
+				otherPeers = append(otherPeers, place)
+			}
 			continue
 		}
 		encoded, _ := json.Marshal(selector)
-		configured = append(configured, Place{Kind: "pods", Value: string(encoded)})
-	}
-	peerState := StateBlocked
-	if allNamespaces {
-		peerState = StateAllowed
-	} else if len(configured) > 0 {
-		peerState = StatePartly
+		place := Place{Kind: "pods", Value: string(encoded) + podSuffix}
+		configured = append(configured, place)
+		clusterPeers = append(clusterPeers, place)
+		agentPeers = append(agentPeers, place)
+		otherPeers = append(otherPeers, place)
 	}
 	publicState, publicReason := StateProblem, "no-ingress-peer"
 	if len(configured) > 0 || allNamespaces || gateway {
@@ -655,7 +682,16 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 	if sameNS {
 		selfState = StateAllowed
 	}
-	return []Line{{ID: "agenthive", State: agentHiveState, Reason: "policy"}, {ID: "public", State: publicState, Reason: publicReason, Places: publicPlaces}, {ID: "agents", State: peerState, Reason: "policy", Places: configured}, {ID: "cluster", State: peerState, Reason: "policy", Places: configured}, {ID: "self", State: selfState, Reason: "policy"}, {ID: "others", State: peerState, Reason: "policy", Places: configured}}
+	stateFor := func(places []Place) State {
+		if allNamespaces {
+			return StateAllowed
+		}
+		if len(places) > 0 {
+			return StatePartly
+		}
+		return StateBlocked
+	}
+	return []Line{{ID: "agenthive", State: agentHiveState, Reason: "policy"}, {ID: "public", State: publicState, Reason: publicReason, Places: publicPlaces}, {ID: "agents", State: stateFor(agentPeers), Reason: "policy", Places: agentPeers}, {ID: "cluster", State: stateFor(clusterPeers), Reason: "policy", Places: clusterPeers}, {ID: "self", State: selfState, Reason: "policy"}, {ID: "others", State: stateFor(otherPeers), Reason: "policy", Places: otherPeers}}
 }
 func blockedIngress(reason string) []Line {
 	return []Line{{ID: "agenthive", State: StateBlocked, Reason: reason}, {ID: "public", State: StateBlocked, Reason: reason}, {ID: "agents", State: StateBlocked, Reason: reason}, {ID: "cluster", State: StateBlocked, Reason: reason}, {ID: "self", State: StateBlocked, Reason: reason}, {ID: "others", State: StateBlocked, Reason: reason}}
