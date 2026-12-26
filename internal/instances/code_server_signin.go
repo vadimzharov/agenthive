@@ -38,15 +38,13 @@ func (s *AgentSettingsStore) ResolvedCodeServerImage(ctx context.Context) (strin
 	if err != nil {
 		return "", err
 	}
-	for _, key := range []string{"capability.code-server.image.repository", "harness.codeServer.repository"} {
-		if data[key] != "" {
-			image.Repository = data[key]
-		}
+	// The pre-v0.6.5 harness.codeServer.* keys may still hold an old image;
+	// nothing renders from them, so they are ignored here too.
+	if v := data["capability.code-server.image.repository"]; v != "" {
+		image.Repository = v
 	}
-	for _, key := range []string{"capability.code-server.image.tag", "harness.codeServer.tag"} {
-		if data[key] != "" {
-			image.Tag = data[key]
-		}
+	if v := data["capability.code-server.image.tag"]; v != "" {
+		image.Tag = v
 	}
 	encoded, err := json.Marshal(image)
 	return string(encoded), err

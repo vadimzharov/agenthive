@@ -3531,15 +3531,6 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 		if existed && oldPart.External == part.External && oldPart.Host == part.Host {
 			continue
 		}
-		if part.Capability == "code-server" {
-			image, err := p.agentSettings.ResolvedCodeServerImage(ctx)
-			if err != nil {
-				return fmt.Errorf("checking code-server image: %w", err)
-			}
-			if !CodeServerImageSupportsSignIn(image) {
-				return errors.New("This IDE image does not support AgentHive sign-in. Update the image on the Harness page or choose Password.")
-			}
-		}
 		if !part.External {
 			continue
 		}
@@ -3548,6 +3539,15 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 		}
 		if p.cfg.SurfacePublicHost == "" {
 			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive's public URL is not configured", part.Capability, part.Key)
+		}
+		if part.Capability == "code-server" {
+			image, err := p.agentSettings.ResolvedCodeServerImage(ctx)
+			if err != nil {
+				return fmt.Errorf("checking code-server image: %w", err)
+			}
+			if !CodeServerImageSupportsSignIn(image) {
+				return errors.New("This IDE image does not support AgentHive sign-in. Update the image on the Harness page or choose Password.")
+			}
 		}
 		if part.Host == "" {
 			continue
