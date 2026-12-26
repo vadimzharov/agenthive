@@ -102,6 +102,15 @@ func TestUnchangedStoredExtensionAuthDoesNotBlockUnrelatedValidation(t *testing.
 	}
 }
 
+func TestUpdatePrecheckAllowsUnrelatedEditWithUnsupportedStoredAuth(t *testing.T) {
+	protected := json.RawMessage(`{"share":{"external":true,"host":"share.example","auth":"agenthive"}}`)
+	existing := &StoredSpec{ID: "bcdfghjklmnp", AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"web-share": protected}}
+	p := &Provisioner{cfg: ProvisionerConfig{AuthMode: "local", SurfacePublicHost: "agenthive.example"}}
+	if err := p.validateUpdateCapabilities(context.Background(), existing, UpdateRequest{Tags: []string{"team:docs"}}); err != nil {
+		t.Fatalf("unrelated update precheck rejected stored unsupported auth: %v", err)
+	}
+}
+
 func TestSurfaceAuthRequiresAuthModeButStoredValueAllowsUnrelatedUpdate(t *testing.T) {
 	protected := json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`)
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"terminal": protected}}
