@@ -363,8 +363,11 @@ func validateCapabilitySettingsFromInfo(id string, raw json.RawMessage, info *Ca
 		}
 		if schema.Type == "surface" {
 			var surface map[string]json.RawMessage
-			if json.Unmarshal(val, &surface) == nil && len(surface["auth"]) > 0 && !((id == "terminal" && key == "tty") || (id == "browser" && key == "web")) {
-				return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in is supported only for terminal.tty and browser.web", id, key)
+			if json.Unmarshal(val, &surface) == nil && len(surface["auth"]) > 0 {
+				var auth string
+				if json.Unmarshal(surface["auth"], &auth) == nil && auth == "agenthive" && !slices.Contains(schema.AuthModes, "agenthive") {
+					return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in is not supported for this surface", id, key)
+				}
 			}
 		}
 	}

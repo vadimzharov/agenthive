@@ -66,14 +66,18 @@ func TestSurfaceAuthValidation(t *testing.T) {
 	}{
 		{"terminal sign-in", "terminal", `{"tty":{"auth":"agenthive"}}`, ""},
 		{"browser sign-in", "browser", `{"web":{"auth":"agenthive"}}`, ""},
-		{"extension surface", "code-server", `{"ide":{"auth":"agenthive"}}`, "supported only"},
+		{"extension surface without sign-in", "code-server", `{"ide":{"auth":"agenthive"}}`, "not supported for this surface"},
 		{"invalid mode", "browser", `{"web":{"auth":"other"}}`, "must be password or agenthive"},
 		{"wrong type", "browser", `{"web":{"auth":true}}`, "must be a string"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			info := findCapabilityInfo(tc.id, nil)
 			if info == nil {
-				info = &CapabilityInfo{ID: tc.id, Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}
+				modes := []string{"password", "agenthive"}
+				if tc.id == "code-server" {
+					modes = nil
+				}
+				info = &CapabilityInfo{ID: tc.id, Settings: []SettingSchema{{Key: "ide", Type: "surface", AuthModes: modes}}}
 			}
 			err := validateCapabilitySettingsFromInfo(tc.id, json.RawMessage(tc.raw), info)
 			if tc.wantErr == "" && err != nil {
