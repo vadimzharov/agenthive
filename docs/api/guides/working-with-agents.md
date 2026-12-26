@@ -537,7 +537,8 @@ the stored setting was omitted. The instance response also includes
 each protected URL that cannot currently be served. `surfaceAuthReasonCode`
 and each issue's `code` provide stable values for handling these cases:
 `auth-mode-none`, `public-url-missing`, `host-reserved`, `host-conflict`, and
-`sign-in-unsupported`.
+`sign-in-unsupported`, and `image-unsupported` when the code-server image
+does not include the AgentHive password gate.
 
 ## Stop and start a persistent agent
 

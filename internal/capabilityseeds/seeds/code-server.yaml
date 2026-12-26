@@ -29,10 +29,11 @@ spec:
       type: bool
       label: "Use the agent’s configuration"
       default: false
-      description: "Lets IDE users access the agent’s credentials and configuration. The IDE password protects this access."
+      description: "Lets IDE users access the agent’s credentials and configuration."
     - key: ide
       type: surface
       label: "IDE web UI"
+      help: "After you switch between Password and AgentHive sign-in, restart the agent."
       password: true
       defaultExternal: true
       hostSuffix: code
@@ -65,6 +66,8 @@ spec:
         env:
           - name: PASSWORD
             value: "{{ .surfaces.ide.password }}"
+          - name: AGENTHIVE_SURFACE_AUTH
+            value: "{{ .surfaces.ide.auth }}"
           - name: TZ
             value: "{{ .instance.timezone }}"
         volumeMounts:
@@ -97,4 +100,7 @@ spec:
       - key: ide
         port: 8080
         portName: code-server
+        signIn:
+          method: basic
+          forwardCookies: true
     podSecurity: restricted

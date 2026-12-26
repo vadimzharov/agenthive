@@ -380,12 +380,19 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		rewriteSurfaceProxyRequest(pr, base, r.Host, authHeader, forwardCookies)
 	}}
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		if err := checkCodeServerGateResponse(string(target.Part), resp); err != nil {
+			return err
+		}
 		if strings.HasPrefix(string(target.Part), "surfaces:") && resp.StatusCode == http.StatusUnauthorized {
 			return errors.New("upstream rejected surface sign-in credentials")
 		}
 		return modifySurfaceProxyResponse(resp)
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, req *http.Request, err error) {
+		if errors.Is(err, errCodeServerGateMissing) {
+			writeCodeServerGateError(w)
+			return
+		}
 		if !errors.Is(err, context.Canceled) {
 			capability := string(target.Part)
 			if strings.HasPrefix(capability, "surfaces:") {
@@ -407,6 +414,23 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 	}, func() {
 		s.auditSurfaceEvent(r, target, id, "surface.connection.open", http.StatusSwitchingProtocols, "")
 	})
+}
+
+var errCodeServerGateMissing = errors.New("code-server password gate header is missing")
+
+func checkCodeServerGateResponse(part string, resp *http.Response) error {
+	if part != instances.SurfacePartName("code-server", "ide") {
+		return nil
+	}
+	if resp.Header.Get("X-AgentHive-Password-Check") != "1" {
+		return errCodeServerGateMissing
+	}
+	resp.Header.Del("X-AgentHive-Password-Check")
+	return nil
+}
+
+func writeCodeServerGateError(w http.ResponseWriter) {
+	http.Error(w, "The IDE isn't ready for AgentHive sign-in. If the agent shows a pending restart, restart it. Otherwise update the code-server image or choose Password.", http.StatusBadGateway)
 }
 
 func rewriteSurfaceProxyRequest(pr *httputil.ProxyRequest, base *url.URL, host, authHeader string, forwardCookies bool) {

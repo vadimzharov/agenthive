@@ -1,3 +1,8 @@
+FROM --platform=linux/amd64 golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS password-gate-build
+WORKDIR /src
+COPY gate/ ./gate/
+RUN GO111MODULE=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o /out/code-server-gate ./gate
+
 FROM alpine:3.23
 
 ARG CODE_SERVER_VERSION=4.150.0
@@ -5,6 +10,7 @@ ARG CODE_SERVER_VERSION=4.150.0
 LABEL org.opencontainers.image.licenses="MIT"
 
 COPY entrypoint.sh /usr/local/bin/code-server-entrypoint
+COPY --from=password-gate-build /out/code-server-gate /usr/local/bin/code-server-gate
 
 # safe.directory: the workspace volume's root belongs to root, so git refuses
 # the agent's repositories as "dubious ownership" for UID 1000. The agent

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,6 +53,25 @@ func TestSurfaceSignedValuesArePurposeBound(t *testing.T) {
 				t.Errorf("signed value %d was accepted as purpose %q", i, want)
 			}
 		}
+	}
+}
+
+func TestCodeServerGateResponseRequiredAndHidden(t *testing.T) {
+	part := "surfaces:code-server:ide"
+	for _, status := range []int{http.StatusOK, http.StatusSwitchingProtocols} {
+		resp := &http.Response{StatusCode: status, Header: make(http.Header)}
+		if err := checkCodeServerGateResponse(part, resp); !errors.Is(err, errCodeServerGateMissing) {
+			t.Fatalf("status %d missing marker error = %v", status, err)
+		}
+	}
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"X-Agenthive-Password-Check": []string{"1"}}}
+	if err := checkCodeServerGateResponse(part, resp); err != nil || resp.Header.Get("X-AgentHive-Password-Check") != "" {
+		t.Fatalf("supported response marker: err=%v headers=%v", err, resp.Header)
+	}
+	rec := httptest.NewRecorder()
+	writeCodeServerGateError(rec)
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "choose Password") || strings.Contains(strings.ToLower(rec.Body.String()), "password prompt") || rec.Header().Get("WWW-Authenticate") != "" {
+		t.Fatalf("gate error response = %d %q headers=%v", rec.Code, rec.Body.String(), rec.Header())
 	}
 }
 
