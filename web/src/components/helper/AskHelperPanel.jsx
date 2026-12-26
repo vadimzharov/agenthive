@@ -133,7 +133,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
         <p>Sent with your question: {place.title}</p>
         {place.fields.filter((field) => field.key === "dockerfile").map((field) => {
           const shown = helperPlaceContext(placeID, values, true).find((item) => item.label === field.label);
-          return <label key={field.label} className="mt-1 flex items-center gap-2"><input type="checkbox" checked={includeDockerfile} onChange={(event) => setIncludeDockerfile(event.target.checked)} />Dockerfile{shown?.truncated && <span>(shortened)</span>}</label>;
+          return <label key={field.label} className="mt-1 flex items-center gap-2"><input type="checkbox" checked={includeDockerfile} onChange={(event) => setIncludeDockerfile(event.target.checked)} />Dockerfile{shown?.truncated && <span>(shortened to fit)</span>}</label>;
         })}
         <button type="button" className="ml-2 text-accent underline" onClick={() => setShowContext((shown) => !shown)}>{showContext ? "Hide what is sent" : "Show what is sent"}</button>
         {showContext && <div className="mt-3 space-y-2">{context.filter((field) => field.value).map((field) => <div key={field.label}><strong>{field.label}{field.truncated ? " (shortened to fit)" : ""}</strong><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2">{field.value}</pre></div>)}</div>}
