@@ -3,8 +3,8 @@
 The **Settings** page (admins only) holds fleet-wide settings, in groups.
 The sub-navigation on the left lists them under **Configure** (Agent
 defaults, Storage, Hostnames and routing, Agent policies, Users and access,
-Sandbox permissions)
-and **Operate** (Backup and restore, Cluster status). Each group has its own
+Sandbox permissions, Ask helper) and **Operate** (Backup and restore, Cluster
+status). Each group has its own
 address, such as `/settings/users`; `/settings` alone opens Agent defaults.
 
 **Each card saves on its own.** Editing a setting shows **Cancel** and
@@ -167,6 +167,25 @@ every user a new identity; see
 
 **Default (days)** is the lifetime of a new API key unless its creator
 picks another; **Maximum (days)** is the longest a user may request.
+
+## Ask helper {#ask-helper}
+
+Choose a helper agent for questions from the **Images** page. The selected
+agent stays private as an agent: users can ask it questions, but they do not
+get access to its page or controls. Select **Turn off** and save to disable
+the helper.
+
+The helper must be a persistent Claude Code, Codex, opencode or pi agent with
+the AgentHive docs capability. It cannot have AgentHive access or a Kubernetes
+sandbox. Those limits keep a question from asking the helper to change other
+agents or the cluster. The built-in AgentHive helper template has the docs
+capability; choose its model and credential when creating the agent.
+
+Each question uses that agent's model and credential. The model provider may
+charge for its use. The helper's model and how busy it is affect answer speed.
+Questions are not private: the helper's owner and administrators can read
+them. Remind users not to include secrets. If an agent becomes ineligible
+after selection, this card shows its name and why it can no longer be used.
 
 ## Sandbox permissions {#sandbox-permissions}
 

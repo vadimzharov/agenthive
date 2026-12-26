@@ -32,6 +32,7 @@ nav:
       - Work with agents:
           - Agents and the Hive view: use/agents.md
           - Work with an agent: use/agent-page.md
+          - Images and the Ask helper: use/images.md
           - External URLs: use/external-urls.md
           - Put an app on a URL: use/publish-an-app.md
       - Tasks and automation:

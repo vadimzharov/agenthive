@@ -209,6 +209,22 @@ func TestValidateHelperQuestionPlaceUsesRestrictedIdentifier(t *testing.T) {
 	}
 }
 
+func TestValidateHelperContextFieldSizeLimits(t *testing.T) {
+	valid := strings.Repeat("x", 8187) // 5-byte label plus value totals exactly 8 KiB.
+	request := helperQuestionRequest{Place: "images/recipe-editor", DocsPage: "/docs/admin/images/", Question: "help", Fields: []helperContextField{{Label: "Image", Value: valid}}}
+	if err := validateHelperQuestionRequest(request); err != nil {
+		t.Fatalf("8 KiB aggregate context rejected: %v", err)
+	}
+	request.Fields[0].Value += "x"
+	if err := validateHelperQuestionRequest(request); err == nil {
+		t.Fatal("context over the 8 KiB aggregate limit was accepted")
+	}
+	request.Fields[0].Value = strings.Repeat("x", 8193)
+	if err := validateHelperQuestionRequest(request); err == nil {
+		t.Fatal("field over the 8 KiB individual limit was accepted")
+	}
+}
+
 func TestHelperQueuedAheadCountsOnlyEarlierQueuedTasks(t *testing.T) {
 	start := time.Unix(100, 0)
 	target := instances.TaskRecord{ID: "target", Status: "Queued", CreatedAt: &[]time.Time{start.Add(3 * time.Second)}[0], QueuedCount: 9}

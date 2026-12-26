@@ -11,6 +11,7 @@ export const SETTINGS_GROUPS = [
   { id: "policy", title: "Agent policies", description: "What non-admins may set on their own agents. Admins can always set everything." },
   { id: "users", title: "Users and access", description: "Agent limits per user, who owns what, and API key lifetimes." },
   { id: "sandbox-permissions", title: "Sandbox permissions", description: "Permission sets agents can use in their K8s sandbox namespace." },
+  { id: "ask-helper", title: "Ask helper", description: "Choose which agent can answer questions from the app." },
   { id: "backup", heading: "Operate", title: "Backup and restore", description: "One encrypted file with AgentHive's configuration and the list of agents. Agents' volumes aren't in it." },
   { id: "status", title: "Cluster status", description: "Read-only. Set in the agenthive chart; shown here so you can check them.", readOnly: true },
 ];
@@ -19,14 +20,15 @@ export function settingsGroup(id) {
   return SETTINGS_GROUPS.find((g) => g.id === id) || SETTINGS_GROUPS[0];
 }
 
-export function SettingsShell({ group, dirtyGroups, onGroupChange, children }) {
+export function SettingsShell({ group, dirtyGroups, onGroupChange, children, isAdmin = false }) {
   const current = settingsGroup(group);
+  const visibleGroups = SETTINGS_GROUPS.filter((item) => item.id !== "ask-helper" || isAdmin);
   return <div>
     <PageHeader title="Settings" subtitle={<>Fleet-wide configuration. Changes apply to agents created or updated afterward. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-xs text-accent hover:underline">Learn more</a></>} />
     <div className="grid grid-cols-1 gap-8 md:grid-cols-[200px_minmax(0,1100px)]">
       <nav aria-label="Settings groups" className="md:sticky md:top-6 md:self-start">
         <ul className="space-y-0.5">
-          {SETTINGS_GROUPS.map((g) => <li key={g.id}>
+          {visibleGroups.map((g) => <li key={g.id}>
             {g.heading && <div className={`px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground ${g.id === SETTINGS_GROUPS[0].id ? "" : "mt-5"}`}>{g.heading}</div>}
             <a href={`/settings/${g.id}`} aria-current={g.id === current.id ? "page" : undefined}
               onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); if (g.id !== current.id) onGroupChange?.(g.id); }}

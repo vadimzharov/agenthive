@@ -1,7 +1,8 @@
 # Design note: Ask helper
 
-Status: **agreed** with the maintainer on 2026-12-24 (#1015). No code
-exists yet. The choices made explicitly are under [Decisions](#decisions).
+Status: **phase 2 implemented in #1286**; the agreed choices are under
+[Decisions](#decisions). The Images panel and helper selection in Settings are
+implemented; more page locations remain for a later phase.
 
 **Conclusion:** a question is a normal **task** on one helper agent that an
 admin chooses. Each agent type that ships with AgentHive (Claude Code, Codex,
@@ -14,7 +15,7 @@ waiting for the task to end. The helper answers one question at a time.
 
 Goals:
 
-- Ask about what's on screen, from any page, without explaining where you are.
+- Ask about what's on screen on the Images page, without explaining where you are.
 - Works with every agent type that ships with AgentHive.
 - First text of an answer within about 5 seconds on a fast enough model.
 - Users never get access to the helper agent itself.

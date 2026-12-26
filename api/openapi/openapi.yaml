@@ -11536,13 +11536,19 @@ components:
       additionalProperties: false
       properties:
         label: { type: string, minLength: 1, maxLength: 64 }
-        value: { type: string, maxLength: 2048 }
+        value: { type: string, maxLength: 8192, description: At most 8 KiB per field; all field labels and values total at most 8 KiB. }
       required: [label, value]
     HelperQuestionRequest:
       type: object
       additionalProperties: false
       properties:
-        place: { type: string, minLength: 1, maxLength: 100 }
+        place:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: "^[a-z0-9/-]+$"
+          description: Lowercase letters, digits, hyphens, and slashes only.
+          example: images/recipe-editor
         docsPage:
           type: string
           maxLength: 256
