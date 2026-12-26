@@ -613,16 +613,23 @@ type TaskRecord struct {
 }
 
 type TaskRequest struct {
-	Instructions    string              `json:"instructions"`
-	Repos           []RepoSpec          `json:"repos,omitempty"`
-	Workdir         string              `json:"workdir,omitempty"`
-	TimeoutSeconds  int                 `json:"timeoutSeconds,omitempty"`
-	ContinueTask    string              `json:"continueTask,omitempty"`
-	Handoff         *TaskHandoffRequest `json:"handoff,omitempty"`
+	Instructions    string                   `json:"instructions"`
+	Repos           []RepoSpec               `json:"repos,omitempty"`
+	Workdir         string                   `json:"workdir,omitempty"`
+	TimeoutSeconds  int                      `json:"timeoutSeconds,omitempty"`
+	ContinueTask    string                   `json:"continueTask,omitempty"`
+	Handoff         *TaskHandoffRequest      `json:"handoff,omitempty"`
+	AutoContinue    *TaskAutoContinueRequest `json:"autoContinue,omitempty"`
 	sessionID       string
 	continuedFrom   string
 	handoffMaxBytes int
 	OpenCodeTitle   string `json:"-"`
+}
+
+// TaskAutoContinueRequest asks the task runner to start further rounds when
+// a round ends without writing a handoff.
+type TaskAutoContinueRequest struct {
+	MaxRounds int `json:"maxRounds"`
 }
 
 type TaskSummary struct {
