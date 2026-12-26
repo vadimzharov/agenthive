@@ -11,6 +11,7 @@ exclude_docs: |
   architecture.md
   development.md
   release-testing.md
+  release-testing/**
   roadmap.md
   design/**
   requirements.in
@@ -33,6 +34,7 @@ nav:
           - Agents and the Hive view: use/agents.md
           - Work with an agent: use/agent-page.md
           - Images and the Ask helper: use/images.md
+          - Ask helper: use/ask-helper.md
           - External URLs: use/external-urls.md
           - Put an app on a URL: use/publish-an-app.md
       - Tasks and automation:
@@ -72,6 +74,7 @@ nav:
       - Create your own agent: admin/create-your-own-agent.md
       - Hermes Agent example: admin/example-hermes-agent.md
       - Settings: admin/settings.md
+      - Ask helper: admin/ask-helper.md
       - Uninstall AgentHive: admin/uninstall.md
   - Concepts:
       - Security model: concepts/security-model.md

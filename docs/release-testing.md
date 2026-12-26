@@ -112,6 +112,7 @@ unless `--rows` selects a subset.
 | `delete` | DELETE each instance this run created, wait for namespaces gone, poll for instance records gone. | API 404, `hive-<id>`, `-build`, `-sandbox` namespaces gone, no leftover records (polled, timeout 180 s) | — | ~30s |
 | `controller-panics` | Summary row: scan full controller log for panics. | 0 panics | — | instant |
 | `controller-rbac` | Summary row: scan full controller log for `Failed to watch`/`Failed to list` with `is forbidden`. | 0 forbidden watch/list errors | — | instant |
+| `ask-helper` | **Manual; not run by `hack/release-smoke.sh`.** Run `hack/ask-helper-questions.sh` against the test cluster with a real helper agent. Review the Markdown table: every answer should contain its expected points. Fix any docs gaps the answers reveal. | All 18 questions answered with their expected points present in the answer; the two "cannot answer" questions include the helper saying it cannot inspect live state | Helper agent selected and running | ~10 min |
 
 ## Manual security checks
 
