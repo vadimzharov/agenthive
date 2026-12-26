@@ -89,3 +89,8 @@ test("queue time is not counted as answer time", () => {
   assert.equal(state.elapsedSeconds, 7);
   assert.equal(state.turns[0].elapsedSeconds, 7);
 });
+
+test("working seconds update the latest persisted turn", () => {
+  const state = { ...initialHelperState(), status: "working", turns: [{ question: "help", answer: "", elapsedSeconds: 0 }] };
+  assert.equal(helperReducer(state, { type: "elapsed", seconds: 12 }).turns[0].elapsedSeconds, 12);
+});

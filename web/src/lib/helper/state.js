@@ -48,7 +48,11 @@ export function helperReducer(state, event) {
   case "accepted": return helperStateFromQuestion(event.question, { ...state, questionID: event.question.id, startedAt: 0, sent: true }, event.now || Date.now());
   case "question": return helperStateFromQuestion(event.question, state, event.now || Date.now());
   case "error": return helperStateFromError(event.error, state);
-  case "elapsed": return { ...state, elapsedSeconds: event.seconds };
+  case "elapsed": {
+    const turns = [...(state.turns || [])];
+    if (turns.length) turns[turns.length - 1] = { ...turns.at(-1), elapsedSeconds: event.seconds };
+    return { ...state, elapsedSeconds: event.seconds, turns };
+  }
   case "cancelled": return { ...state, status: "cancelled" };
   case "cancelling": return { ...state, status: "cancelling" };
   case "new": return { ...initialHelperState(), draft: state.draft };
