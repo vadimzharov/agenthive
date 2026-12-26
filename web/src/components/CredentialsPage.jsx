@@ -35,6 +35,9 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [activeForm, setActiveForm] = useState(null); // null | "ssh" | "env" | "registry"
+  const [helperPanelOpen, setHelperPanelOpen] = useState(false);
+  const [helperSession, setHelperSession] = useState(0);
+  const [formErrorKind, setFormErrorKind] = useState("");
   const [sshForm, setSshForm] = useState(EMPTY_SSH_FORM);
   const [envForm, setEnvForm] = useState(EMPTY_ENV_FORM);
   const [envMode, setEnvMode] = useState("fields"); // "fields" | "bulk"
@@ -44,6 +47,10 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
   const [shareTarget, setShareTarget] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
   const [showTyped, setShowTyped] = useState(false);
+  useEffect(() => { setHelperPanelOpen(false); setHelperSession((session) => session + 1); }, [activeForm]);
+  const closeHelperOnEscape = (event) => { if (helperPanelOpen) { event.preventDefault(); setHelperPanelOpen(false); } };
+  const helperDialogClass = helperPanelOpen ? "relative h-[88vh] max-w-[min(1050px,96vw)] overflow-hidden" : "";
+  const helperFormClass = helperPanelOpen ? "max-h-[calc(88vh-4.5rem)] overflow-y-auto lg:mr-[380px]" : "";
   const [accessFilter, setAccessFilter] = useState(() =>
     readCredentialFilter(user?.subject),
   );
@@ -68,6 +75,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
     setEditTarget(null);
     setShowTyped(false);
     setError("");
+    setFormErrorKind("");
     setSshForm(EMPTY_SSH_FORM);
     setActiveForm("ssh");
   }
@@ -76,6 +84,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
     setEditTarget(null);
     setShowTyped(false);
     setError("");
+    setFormErrorKind("");
     setEnvForm({ name: "", description: "", rows: [] });
     setEnvMode("fields");
     setActiveForm("env");
@@ -85,12 +94,13 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
     setEditTarget(null);
     setShowTyped(false);
     setError("");
+    setFormErrorKind("");
     setRegistryForm(EMPTY_REGISTRY_FORM);
     setActiveForm("registry");
   }
 
   function editCredential(c) {
-    setError(""); setEditTarget(c); setShowTyped(false);
+    setError(""); setFormErrorKind(""); setEditTarget(c); setShowTyped(false);
     if (c.kind === "ssh") {
       setSshForm({ name: c.name, description: c.description || "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" }); setActiveForm("ssh");
     } else if (c.kind === "env") {
@@ -110,16 +120,17 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
 
   async function submitEnv(ev) {
     ev.preventDefault();
+    setFormErrorKind("");
     let rows = envForm.rows || [];
     // In bulk mode, parse the text into rows first
     if (envMode === "bulk" && !editTarget) {
-      try { rows = parseEnvPaste(envForm.bulkText || ""); } catch (err) { setError(err.message); return; }
+      try { rows = parseEnvPaste(envForm.bulkText || ""); } catch (err) { setFormErrorKind("environment-line"); setError(err.message); return; }
     }
     if (editTarget) {
-      const validation = validateEnvRows(rows); if (validation) { setError(validation); return; }
+      const validation = validateEnvRows(rows); if (validation) { setFormErrorKind("environment-line"); setError(validation); return; }
       return submitUpdate({ name: envForm.name, kind: "env", description: envForm.description, envValues: serializeEnvRows(rows) });
     }
-    const validation = validateEnvRows(rows); if (validation) { setError(validation); return; }
+    const validation = validateEnvRows(rows); if (validation) { setFormErrorKind("environment-line"); setError(validation); return; }
     await submit({ name: envForm.name, kind: "env", description: envForm.description, envValues: Object.fromEntries(rows.map(({key,value}) => [key,value])) });
   }
 
@@ -141,13 +152,14 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
   }
 
   async function submitUpdate(payload) {
-    setError(""); setNotice("");
+    setError(""); setFormErrorKind(""); setNotice("");
     try { await api.updateCredential(editTarget.id, payload); setActiveForm(null); setEditTarget(null); await refresh(); setNotice("Saved. Agents using this credential show an update; apply it to pick up the change."); }
     catch (err) { setError(err.message); }
   }
 
   async function submit(payload) {
     setError("");
+    setFormErrorKind("");
     try {
       await api.createCredential(payload);
       setActiveForm(null);
@@ -343,9 +355,9 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
       </Card>
 
       <Dialog open={activeForm === "ssh"} onOpenChange={(v) => !v && setActiveForm(null)}>
-        <DialogContent>
-          <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} actions={<AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey="credentials-form" values={{ kind: "SSH", operation: editTarget ? "edit" : "new", message: error }} />} />
-          <form onSubmit={submitSSH}>
+        <DialogContent className={helperDialogClass} onEscapeKeyDown={closeHelperOnEscape}>
+          <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} actions={<AskHelperControl insideDialog onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "SSH", operation: editTarget ? "edit" : "new", message: error }} />} />
+          <form className={helperFormClass} onSubmit={submitSSH}>
             <DialogBody>
               <Field label="Name">
                 <Input
@@ -419,9 +431,9 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
       </Dialog>
 
       <Dialog open={activeForm === "env"} onOpenChange={(v) => !v && setActiveForm(null)}>
-        <DialogContent size="xl">
-          <DialogHeader title={editTarget ? `Edit env bundle: ${editTarget.name}` : "New env bundle"} actions={<AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey="credentials-form" values={{ kind: "Env", operation: editTarget ? "edit" : "new", message: error, errorKind: error ? "environment-line" : "" }} />} />
-          <form onSubmit={submitEnv}>
+        <DialogContent size="xl" className={helperDialogClass} onEscapeKeyDown={closeHelperOnEscape}>
+          <DialogHeader title={editTarget ? `Edit env bundle: ${editTarget.name}` : "New env bundle"} actions={<AskHelperControl insideDialog onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "Env", operation: editTarget ? "edit" : "new", message: error, errorKind: formErrorKind }} />} />
+          <form className={helperFormClass} onSubmit={submitEnv}>
             <DialogBody>
               <Field label="Name">
                 <Input
@@ -440,13 +452,13 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
                   <div className="mb-2 inline-flex rounded-md border border-border p-0.5" role="radiogroup" aria-label="Input mode">
                     <button type="button" role="radio" aria-checked={envMode === "fields"} onClick={() => {
                       if (envMode === "bulk") {
-                        try { setEnvForm((f) => ({ ...f, rows: parseEnvPaste(f.bulkText || "") })); setError(""); } catch (err) { setError(err.message); return; }
+                        try { setEnvForm((f) => ({ ...f, rows: parseEnvPaste(f.bulkText || "") })); setError(""); } catch (err) { setFormErrorKind("environment-line"); setError(err.message); return; }
                       }
                       setEnvMode("fields");
                     }} className={`px-3 py-1 text-sm font-medium cursor-pointer rounded ${envMode === "fields" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>Fields</button>
                     <button type="button" role="radio" aria-checked={envMode === "bulk"} onClick={() => {
                       const mlKey = firstMultiLineKey(envForm.rows || []);
-                      if (mlKey) { setError(`${mlKey} has a multi-line value; use Fields`); return; }
+                      if (mlKey) { setFormErrorKind("environment-line"); setError(`${mlKey} has a multi-line value; use Fields`); return; }
                       setEnvForm((f) => ({ ...f, bulkText: formatEnvLines(f.rows || []) }));
                       setEnvMode("bulk");
                     }} className={`px-3 py-1 text-sm font-medium cursor-pointer rounded ${envMode === "bulk" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>Bulk</button>
@@ -464,7 +476,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
                     />
                     <div className="flex flex-wrap items-center gap-2 mt-2">
                       <Button type="button" variant="secondary" size="sm" onClick={() => {
-                        try { setEnvForm((f) => ({ ...f, rows: parseEnvPaste(f.bulkText || "") })); setError(""); } catch (err) { setError(err.message); return; }
+                        try { setEnvForm((f) => ({ ...f, rows: parseEnvPaste(f.bulkText || "") })); setError(""); } catch (err) { setFormErrorKind("environment-line"); setError(err.message); return; }
                         setEnvMode("fields");
                       }}>Switch to Fields</Button>
                     </div>
@@ -473,7 +485,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
                 ) : (
                   <>
                     {(envForm.rows || []).map((row, index) => <div className="flex gap-2 mb-2" key={index}>
-                      <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} className="flex-[2] min-w-0 font-mono" />
+                      <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setFormErrorKind("environment-line"); setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} className="flex-[2] min-w-0 font-mono" />
                       <Input aria-label="Environment value" type={showTyped ? "text" : "password"} placeholder={row.unchanged ? "•••••••• (unchanged)" : "Value"} value={row.value} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,value:e.target.value,unchanged:false } : r) }))} className="flex-[3] min-w-0 font-mono" />
                       <Button type="button" variant="ghost" size="icon" aria-label="Remove row" title="Remove row" onClick={() => setEnvForm((f) => ({ ...f, rows: f.rows.filter((_,i) => i!==index) }))}><Trash2 className="h-4 w-4" /></Button>
                     </div>)}
@@ -500,8 +512,8 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
       </Dialog>
 
       <Dialog open={activeForm === "file"} onOpenChange={(v) => !v && setActiveForm(null)}>
-        <DialogContent><DialogHeader title={editTarget ? `Edit file credential: ${editTarget.name}` : "New file credential"} actions={<AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey="credentials-form" values={{ kind: "File", operation: editTarget ? "edit" : "new", message: error }} />} />
-          <form onSubmit={submitFile}><DialogBody>
+        <DialogContent className={helperDialogClass} onEscapeKeyDown={closeHelperOnEscape}><DialogHeader title={editTarget ? `Edit file credential: ${editTarget.name}` : "New file credential"} actions={<AskHelperControl insideDialog onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "File", operation: editTarget ? "edit" : "new", message: error }} />} />
+          <form className={helperFormClass} onSubmit={submitFile}><DialogBody>
             <Field label="Name"><Input required={!editTarget} readOnly={!!editTarget} value={fileForm.name} onChange={(e) => setFileForm((f) => ({ ...f, name: e.target.value }))} /></Field>
             <Field label="File name"><Input required value={fileForm.fileName} onChange={(e) => setFileForm((f) => ({ ...f, fileName: e.target.value }))} /></Field>
             <Field label="Description"><Input maxLength={500} value={fileForm.description} onChange={(e) => setFileForm((f) => ({ ...f, description: e.target.value }))} /></Field>
@@ -516,9 +528,9 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
       </Dialog>
 
       <Dialog open={activeForm === "registry"} onOpenChange={(v) => !v && setActiveForm(null)}>
-        <DialogContent>
-          <DialogHeader title={editTarget ? `Edit registry credential: ${editTarget.name}` : "New registry credential"} actions={<AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey="credentials-form" values={{ kind: "Registry", operation: editTarget ? "edit" : "new", message: error }} />} />
-          <form onSubmit={submitRegistry}>
+        <DialogContent className={helperDialogClass} onEscapeKeyDown={closeHelperOnEscape}>
+          <DialogHeader title={editTarget ? `Edit registry credential: ${editTarget.name}` : "New registry credential"} actions={<AskHelperControl insideDialog onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "Registry", operation: editTarget ? "edit" : "new", message: error }} />} />
+          <form className={helperFormClass} onSubmit={submitRegistry}>
             <DialogBody>
               <Field label="Name">
                 <Input

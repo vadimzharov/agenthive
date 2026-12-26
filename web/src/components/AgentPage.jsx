@@ -12,6 +12,8 @@ import { ExtensionSurfacePage } from "./ExtensionSurfacePage";
 import { TaskOutputPage } from "./TaskOutputPage";
 import { WorkspacePage } from "./WorkspacePage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
+import { hintFor } from "./statusErrors.js";
+import { failedAgentHelperValues, failedWorkloadLogTails } from "../lib/helper/agentFailure.js";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { UpdateBadge, SkillsOutdatedBadge } from "./InstanceTable";
@@ -487,12 +489,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
           <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null} showBackupProgress={backingUp}>
-            {instance.phase === "Failed" && <div className="mb-3 flex justify-end"><AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="agent/failed" conversationKey={`failed-${instance.spec.id}`} values={{ agentType: instance.spec.agentType, mode: instance.spec.mode, phase: instance.phase, failedStep: stepSummary(instance), error: instance.message || "", hint: instance.hint || "", logs: helperLogLines }} onOptionalToggle={async (key, enabled) => {
+            {instance.phase === "Failed" && <div className="mb-3 flex justify-end"><AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="agent/failed" conversationKey={`failed-${instance.spec.id}`} values={failedAgentHelperValues(instance, stepSummary(instance), hintFor(instance.message || ""), helperLogLines)} onOptionalToggle={async (key, enabled) => {
               if (key !== "logs") return;
               if (!enabled) { setHelperLogLines(""); return; }
               try {
                 const details = await api.getInstanceDetails(instance.spec.id);
-                setHelperLogLines((details?.pods || []).filter((pod) => pod.workload).flatMap((pod) => pod.containers || []).map((container) => container.logTail || "").filter(Boolean).join("\n").slice(-6000));
+                setHelperLogLines(failedWorkloadLogTails(details));
               } catch { setHelperLogLines(""); }
             }} /></div>}
             {(instance.spec.namespace || instance.spec.tags?.length > 0) && <div className="space-y-2 text-xs text-muted-foreground">

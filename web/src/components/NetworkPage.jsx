@@ -124,14 +124,7 @@ export function NetworkPage({ onCreateHelper }) {
   if (editing) {
     return (
       <div className="space-y-4">
-        <div className="flex justify-end"><AskHelperControl isAdmin onCreateHelper={onCreateHelper} placeID="network/preset-editor" conversationKey={`preset-${editing === "new" ? "new" : presetName(editing)}`} values={{
-          presetName: editing === "new" ? "New preset" : presetName(editing),
-          attachMode: editing === "new" ? "optional" : (editing.spec || editing).attach || "optional",
-          rules: JSON.stringify((editing.spec || editing).egress || []),
-          hostnames: JSON.stringify((editing.spec || editing).hosts || []),
-          message: "",
-        }} /></div>
-        <EgressPresetEditor preset={editing === "new" ? null : editing} onCancel={() => setEditing(null)} onSave={savePreset} ciliumAvailable={!!network?.ciliumAvailable} />
+        <EgressPresetEditor preset={editing === "new" ? null : editing} onCancel={() => setEditing(null)} onSave={savePreset} onCreateHelper={onCreateHelper} ciliumAvailable={!!network?.ciliumAvailable} />
       </div>
     );
   }

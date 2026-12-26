@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { helperFleetSettings } from "./harnessSettings.js";
+
+test("helper fleet settings include only safe switch, choice and size types", () => {
+  const schema = [
+    { key: "isolation", label: "Isolation", type: "enum" },
+    { key: "enabled", label: "Enabled", type: "bool" },
+    { key: "resources", label: "Resources", type: "resources" },
+    { key: "quota", label: "Quota", type: "quota" },
+    { key: "endpoint", type: "string" },
+    { key: "secret", type: "credentialRefs" },
+    { key: "image", type: "image" },
+    { key: "object", type: "object" },
+  ];
+  const text = helperFleetSettings(schema, {
+    isolation: "rootless", enabled: true, resources: { cpu: "2", memory: "1Gi" }, quota: 4,
+    endpoint: "GATEWAY_SECRET_MARKER", secret: "CREDENTIAL_SECRET_MARKER", image: "IMAGE_REGISTRY_MARKER", object: "OBJECT_MARKER",
+  });
+  assert.match(text, /Isolation: rootless/);
+  assert.match(text, /Enabled: true/);
+  assert.match(text, /Resources: cpu 2, memory 1Gi/);
+  assert.match(text, /Quota: 4/);
+  for (const forbidden of ["GATEWAY_SECRET_MARKER", "CREDENTIAL_SECRET_MARKER", "IMAGE_REGISTRY_MARKER", "OBJECT_MARKER"]) assert.ok(!text.includes(forbidden));
+});

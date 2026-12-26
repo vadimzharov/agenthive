@@ -146,7 +146,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
       <p><strong>No helper is selected yet.</strong> An administrator can create the built-in AgentHive helper agent and select it in Settings.</p>
       <ol className="list-inside list-decimal space-y-3">
         <li>{insideDialog ? "Create a separate agent from the built-in AgentHive helper template. Your current form stays open." : <><span>Create a helper agent from the built-in template.</span><div className="mt-2"><Button type="button" size="sm" onClick={onCreateHelper}>Create AgentHive helper agent</Button></div></>}</li>
-        <li>Choose that agent in <a className="text-accent underline" href="/settings?group=helper">Settings</a>.</li>
+        <li>Choose that agent in <a className="text-accent underline" href="/settings/ask-helper">Settings</a>.</li>
       </ol>
       <a className="text-accent underline" href="/docs/admin/settings/#ask-helper" target="_blank" rel="noopener">Read the setup and privacy notes</a>
     </div> : <>

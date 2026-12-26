@@ -15,7 +15,7 @@ import { resourcePayload } from "./instance-dialog/resourcePayload";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
 import { SandboxPermissionSetPicker } from "./SandboxPermissionSetPicker";
-import { missingToolReason } from "./instance-dialog/toolboxCompatibility.js";
+import { missingToolReason, missingToolSummary } from "./instance-dialog/toolboxCompatibility.js";
 import { shouldSendToolboxFollowChoice, shouldShowToolboxFollowMode, toolboxFollowModeChanged } from "./instance-dialog/toolboxFollowPayload.js";
 import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload, dropBuiltInCapabilities } from "./instance-dialog/capabilityPayload";
@@ -438,6 +438,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [helperAvailability, setHelperAvailability] = useState(null);
   const [helperConversationKey, setHelperConversationKey] = useState("dialog-closed");
   const helperButtonRef = useRef(null);
+  useEffect(() => { if (createView === "backup") setHelperOpen(false); }, [createView]);
   const [nameTouched, setNameTouched] = useState(false);
   const [visitedSteps, setVisitedSteps] = useState(() => new Set(["agent"]));
   // User-field-gating settings (issue #228) -- fetched on open so the
@@ -1321,12 +1322,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
     return "";
   });
+  const blockingStepStatuses = STEPS.map((step, i) => {
+    if (stepHasError(i)) return "error";
+    if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
+    return "";
+  });
+  const blockingState = computeBlockingState(STEPS, blockingStepStatuses, nameErrors, !!editingName);
   const activeStepID = STEPS[activeStep]?.id || "agent";
   const helperPlaceID = `${activeStepID === "parameters" ? "template" : editingName ? "edit-agent" : "new-agent"}/${({ agent: "agent", repos: "repositories", caps: "capabilities", skills: "skills", creds: "credentials", network: "network", parameters: "parameters", review: "review" })[activeStepID] || "agent"}`;
   const helperInput = {
     dialog: templateMode ? "Template" : editingName ? "Edit" : "New", agentType: form.agentType, mode: form.mode,
     stepsNeedingFix: stepStatuses.map((status, index) => status ? STEPS[index].label : "").filter(Boolean),
-    message: error, errorKind: opencodeJsonError ? "opencode-json" : /environment.*(invalid|required|line)/i.test(error) ? "environment-line" : "",
+    message: blockingState.message || error, errorKind: opencodeJsonError ? "opencode-json" : "",
     modelReach: llmChoice === "none" ? "none" : llmChoice === CUSTOM_ENDPOINT ? "custom" : "saved endpoint",
     agentImageChanged: Boolean(form.imageRepository || form.imageTag),
     cpuMemory: [form.resourceRequestsCpu, form.resourceRequestsMemory, form.resourceLimitsCpu, form.resourceLimitsMemory].filter(Boolean).join(" / "),
@@ -1334,7 +1341,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     runtimeClass: form.runtimeClassName === NONE ? "default" : form.runtimeClassName, instructionsFilled: Boolean(form.taskInstructions.trim()),
     repositoryCount: form.repos.length, toolboxEnabled: !toolboxOff, enabledCapabilities: Object.keys(capabilities).join(", "),
     toolboxImageLabel: harnessToolImages.find((image) => image.repository === form.toolsImageRepository && image.tag === form.toolsImageTag)?.name || "",
-    missingTools: "", skillCount: form.customSkills.length, missingSkills: missingSkills.length,
+    missingTools: missingToolSummary(capabilities, catalog, harnessToolImages.find((image) => image.repository === form.toolsImageRepository && image.tag === form.toolsImageTag)), skillCount: form.customSkills.length, missingSkills: missingSkills.length,
     sshKeyAttached: form.sshCredentialId !== NONE, envEntryCount: form.envCredentialIds.length + (form.customEnv?.length || 0),
     fileEntryCount: form.fileCredentialIds.length, registryEntryCount: registryCredentialIds.length, missingRequiredKeys: missingRequiredEnvKeys.map(({ key }) => key).join(", "),
     agentPreset: form.egressPresets.join(", "), buildPreset: form.buildEgressPresets.join(", "), childPreset: form.childEgressPresets.join(", "),
@@ -1342,19 +1349,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     reviewSummary: `Agent ${form.agentType} (${form.mode}); ${form.repos.length} repositories; ${Object.keys(capabilities).length} capabilities; ${form.customSkills.length} skills`,
   };
   const helperValues = buildHelperPlaceValues(helperPlaceID, helperInput);
-  const helperCanOpen = helperAvailability && (helperAvailability.available || helperAvailability.reason !== "not_configured" || isAdmin);
+  const helperCanOpen = createView !== "backup" && helperAvailability && (helperAvailability.available || helperAvailability.reason !== "not_configured" || isAdmin);
   const helperButton = helperCanOpen && <Button ref={helperButtonRef} type="button" variant="secondary" size="sm" onClick={() => setHelperOpen(true)}>Ask helper</Button>;
-  const blockingStepStatuses = STEPS.map((step, i) => {
-    if (stepHasError(i)) return "error";
-    if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
-    return "";
-  });
-  const { blocked, firstStep, target: blockingTarget, message: blockingMessage } = computeBlockingState(
-    STEPS,
-    blockingStepStatuses,
-    nameErrors,
-    !!editingName,
-  );
+  const { blocked, firstStep, target: blockingTarget, message: blockingMessage } = blockingState;
 
   useEffect(() => {
     // Steps rendered by their own component (Capabilities, Review) have no
