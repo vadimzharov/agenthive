@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -331,4 +333,22 @@ func TestInstanceAttachChangedUsesRequiredEffectiveSelection(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNetworkSettingsPreviewUsesNodePodRanges(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	presets := v1alpha1.EgressPresetList{Items: []v1alpha1.EgressPreset{{ObjectMeta: metav1.ObjectMeta{Name: "pod-range"}, Spec: v1alpha1.EgressPresetSpec{Attach: "required", Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.42.1.0/24"}}}}}}}}}
+	diagram, err := networkSettingsPreviewDiagram(ts.provisioner, []netip.Prefix{netip.MustParsePrefix("10.42.0.0/16")}, "restricted", "restricted", nil, presets, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range diagram.Out {
+		if line.ID == "cluster" {
+			if line.State != netdiagram.StatePartly || len(line.Places) != 1 || line.Places[0].Value != "10.42.1.0/24" {
+				t.Fatalf("cluster preview=%+v", line)
+			}
+			return
+		}
+	}
+	t.Fatal("cluster line missing")
 }
