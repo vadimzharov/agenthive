@@ -764,17 +764,16 @@ check_prefix_unused() {
 # find_instance_by_name reads the instance collection until the exact requested
 # name appears or 60 seconds pass. It is used only after an ambiguous create.
 find_instance_by_name() {
-    local wanted=$1 elapsed=0 instances found limit=${CREATE_LOOKUP_TIMEOUT:-60}
-    while ((elapsed <= limit)); do
+    local wanted=$1 instances found limit=${CREATE_LOOKUP_TIMEOUT:-60} started=$SECONDS
+    while ((SECONDS - started <= limit)); do
         instances=$(ah_curl_short "$AH/api/instances" 2>/dev/null) || instances=""
         found=$(jq -c --arg name "$wanted" '[.[] | select((.spec.name // .name // "") == $name)][0] // empty' <<<"$instances" 2>/dev/null || true)
         if [[ -n "$found" && "$found" != null ]]; then
             printf '%s' "$found"
             return 0
         fi
-        ((elapsed >= limit)) && break
+        ((SECONDS - started >= limit)) && break
         sleep 2
-        elapsed=$((elapsed + 2))
     done
     return 1
 }
