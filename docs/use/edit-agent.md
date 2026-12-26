@@ -26,7 +26,7 @@ between **AgentHive sign-in** and **Password**. Scripts need Password mode.
 | Volume retention, deletion protection | Yes | Right away |
 | Network presets | Yes | Right away |
 | Capabilities | Yes | Usually after a restart |
-| External URL protection | Yes | Right away (code-server changes restart the agent) |
+| External URL protection | Yes | Right away; code-server after a restart |
 | Skills you add or remove | Yes | After a restart |
 | Credentials, environment variables, files | Yes | After a restart |
 | Runtime class, agent image, resources, read-only root filesystem | Yes | After a restart |
