@@ -33,10 +33,15 @@ export function HelperAnswerMarkdown({ children }) {
   const lines = String(children || "").replace(/\r\n?/g, "\n").split("\n");
   const blocks = [];
   let paragraph = [];
-  let list = [];
+  let list = null;
+  const renderList = (value, key) => {
+    if (!value) return null;
+    const Tag = value.type === "ol" ? "ol" : "ul";
+    return <Tag key={key} start={value.type === "ol" ? value.start : undefined} className={`${value.type === "ol" ? "list-decimal" : "list-disc"} space-y-1 pl-5`}>{value.items.map((item, i) => <li key={i}>{inline(item.text, `${key}-${i}`)}{item.children?.length > 0 && <ul className="list-disc space-y-1 pl-5">{item.children.map((child, ci) => <li key={ci}>{inline(child, `${key}-${i}-${ci}`)}</li>)}</ul>}</li>)}</Tag>;
+  };
   let code = null;
   const flushParagraph = () => { if (paragraph.length) { blocks.push(<p key={`p-${blocks.length}`}>{inline(paragraph.join(" "), `p-${blocks.length}`)}</p>); paragraph = []; } };
-  const flushList = () => { if (list.length) { blocks.push(<ul key={`ul-${blocks.length}`} className="list-disc space-y-1 pl-5">{list.map((item, i) => <li key={i}>{inline(item, `li-${i}`)}</li>)}</ul>); list = []; } };
+  const flushList = () => { if (list?.items.length) blocks.push(renderList(list, `list-${blocks.length}`)); list = null; };
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     if (line.trimStart().startsWith("```")) {
@@ -53,7 +58,22 @@ export function HelperAnswerMarkdown({ children }) {
       while (index + 1 < lines.length && lines[index + 1].includes("|") && lines[index + 1].trim()) rows.push(cells(lines[++index]));
       blocks.push(<div key={`table-${blocks.length}`} className="max-w-full overflow-x-auto"><table className="min-w-full border-collapse text-left text-sm"><thead><tr>{head.map((cell, i) => <th key={i} className="border border-border px-2 py-1">{inline(cell, `th-${i}`)}</th>)}</tr></thead><tbody>{rows.map((row, ri) => <tr key={ri}>{head.map((_, ci) => <td key={ci} className="border border-border px-2 py-1">{inline(row[ci] || "", `td-${ri}-${ci}`)}</td>)}</tr>)}</tbody></table></div>);
     }
-    else if (/^\s*[-*+]\s+/.test(line)) { flushParagraph(); list.push(line.replace(/^\s*[-*+]\s+/, "")); }
+    else if (/^\s*(?:[-*+]|\d+\.)\s+/.test(line)) {
+      flushParagraph();
+      const match = line.match(/^(\s*)([-*+]|(\d+)\.)\s+(.*)$/);
+      const indent = match[1].length;
+      const type = match[3] ? "ol" : "ul";
+      if (!list || (indent === 0 && list.indent !== 0)) list = { indent, type, start: Number(match[3] || 1), items: [] };
+      if (indent > list.indent && list.items.length) {
+        const parent = list.items.at(-1);
+        parent.children ||= [];
+        parent.children.push(match[4]);
+      } else {
+        list.indent = indent;
+        list.items.push({ text: match[4] });
+      }
+    }
+    else if (/^\s*#{1,6}\s+/.test(line)) { flushList(); flushParagraph(); blocks.push(<p key={`h-${blocks.length}`}><strong>{inline(line.replace(/^\s*#{1,6}\s+/, ""), `h-${blocks.length}`)}</strong></p>); }
     else if (!line.trim()) { flushParagraph(); flushList(); }
     else { flushList(); paragraph.push(line.trim()); }
   }
