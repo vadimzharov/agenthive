@@ -179,6 +179,13 @@ func TestAnalyzeIngressPeerStates(t *testing.T) {
 			if states["public"] != tc.wantPublic || states["agents"] != tc.wantAgents {
 				t.Fatalf("public=%s agents=%s", states["public"], states["agents"])
 			}
+			if tc.name == "all namespaces" {
+				for _, line := range got {
+					if line.ID == "public" && (len(line.Places) != 1 || line.Places[0].Value != "all namespaces") {
+						t.Fatalf("public places=%+v", line.Places)
+					}
+				}
+			}
 		})
 	}
 }
@@ -199,6 +206,9 @@ func TestBuiltInInternetOnlyMatchesPolicyClasses(t *testing.T) {
 	}
 	for _, line := range lines {
 		if line.ID == "internet" {
+			if len(line.Places) != 0 {
+				t.Fatalf("fully allowed internet line should not list partial places: %+v", line)
+			}
 			if len(line.Presets) == 0 || line.Presets[0] != "internet-only" || len(line.Rules) == 0 {
 				t.Fatalf("internet provenance=%+v", line)
 			}

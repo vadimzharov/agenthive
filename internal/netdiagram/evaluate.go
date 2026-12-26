@@ -37,6 +37,9 @@ func AnalyzeEgress(in EgressInput) []Line {
 		prefixes []netip.Prefix
 	}{{"internet", publicPrefixes()}, {"private", privatePrefixes()}, {"metadata", metadataPrefixes()}} {
 		state, places := addressState(item.prefixes, presetPolicies)
+		if state == StateAllowed {
+			places = nil
+		}
 		base[item.id] = Line{ID: item.id, State: state, Reason: "policy", Places: places}
 	}
 	hasPolicy := false
@@ -638,6 +641,7 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 		if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 {
 			if peer.PodSelector == nil || (len(peer.PodSelector.MatchLabels) == 0 && len(peer.PodSelector.MatchExpressions) == 0) {
 				allNamespaces = true
+				configured = append(configured, Place{Kind: "pods", Value: "all namespaces"})
 				continue
 			}
 			encoded, _ := json.Marshal(peer.PodSelector)
