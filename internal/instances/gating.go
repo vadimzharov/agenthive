@@ -51,14 +51,14 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 
 	// Buildkit
 	if !settings.AllowBuildkit {
-		if capabilityMapEnables(req.Capabilities, "buildkit") {
+		if CapabilityMapEnables(req.Capabilities, "buildkit") {
 			fields = append(fields, "capabilities.buildkit")
 		}
 	}
 
 	// K8s sandbox
 	if !settings.AllowK8sSandbox {
-		if capabilityMapEnables(req.Capabilities, "k8s-sandbox") {
+		if CapabilityMapEnables(req.Capabilities, "k8s-sandbox") {
 			fields = append(fields, "capabilities.k8s-sandbox")
 		}
 	}
@@ -162,14 +162,14 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 
 	// Buildkit: only gate escalation (false → true). De-escalation is allowed.
 	if !settings.AllowBuildkit {
-		if capabilityMapEnables(req.Capabilities, "buildkit") && !capabilityMapEnables(existing.Capabilities, "buildkit") {
+		if CapabilityMapEnables(req.Capabilities, "buildkit") && !CapabilityMapEnables(existing.Capabilities, "buildkit") {
 			fields = append(fields, "capabilities.buildkit")
 		}
 	}
 
 	// K8s sandbox: only gate escalation (false → true). De-escalation is allowed.
 	if !settings.AllowK8sSandbox {
-		if capabilityMapEnables(req.Capabilities, "k8s-sandbox") && !capabilityMapEnables(existing.Capabilities, "k8s-sandbox") {
+		if CapabilityMapEnables(req.Capabilities, "k8s-sandbox") && !CapabilityMapEnables(existing.Capabilities, "k8s-sandbox") {
 			fields = append(fields, "capabilities.k8s-sandbox")
 		}
 	}
@@ -274,7 +274,10 @@ func isValidToolsImage(repo, tag, defaultRepo, defaultTag string, catalog []Harn
 	return false
 }
 
-func capabilityMapEnables(capabilities map[string]json.RawMessage, id string) bool {
+// CapabilityMapEnables reports whether a capability is enabled in the
+// capabilities map. A missing key or a null value means the capability is
+// not enabled; an empty JSON object or a non-null value means it is.
+func CapabilityMapEnables(capabilities map[string]json.RawMessage, id string) bool {
 	raw, ok := capabilities[id]
 	return ok && len(raw) > 0 && string(raw) != "null"
 }

@@ -124,6 +124,7 @@ spec:
         port: 8081
         portName: web-share
         username: share
+        proxy: true
     podSecurity: restricted
   skill:
     name: web-share
@@ -146,14 +147,16 @@ spec:
          directory listing the user can download files from, even when
          the folder has an `index.html`, so link to a site's page itself
          (`$AGENTHIVE_SHARE_URL/site/index.html`).
-      3. If `$AGENTHIVE_SHARE_URL` is empty, the agent's owner hasn't turned
-         on an external URL for the web share yet. Tell them the file
-         is in `/workspace/public/<path>` and that they can turn on the
-         Web share's external URL by editing the agent.
+      3. If `$AGENTHIVE_SHARE_URL` is empty, the web share is only available
+          through AgentHive itself. Tell the user to open the **Web share** tab
+          on the agent page in AgentHive -- it needs no password and shows
+          the same files. The user can also turn on an external URL by
+          editing the agent if they need a direct link.
 
-      The link asks for a username and password: the username is `share`,
-      and the password is under the agent's **Copy share password** button
-      in AgentHive. Never print or guess the password yourself.
+      The external URL link asks for a username and password: the username
+      is `share`, and the password is under the agent's **Copy Web share
+      password** button in AgentHive. Never print or guess the password
+      yourself. The Web share tab inside AgentHive does not need a password.
 
       ## Rules
 

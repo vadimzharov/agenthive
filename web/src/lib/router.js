@@ -172,6 +172,30 @@ export function pathForView(view) {
  */
 const POD_TABS = ["terminal", "shell", "browser"];
 
+/**
+ * Build the list of available tabs for an instance.
+ *
+ * @param {object} instance - The instance object
+ * @returns {Array} Array of tab IDs
+ */
+export function buildAvailableTabs(instance) {
+  const spec = instance?.spec;
+  if (!spec) return ["terminal", "shell", "status", "metrics", "network"];
+  const hasBrowser = spec.capabilities?.browser != null;
+  const proxySurfaces = (instance?.surfaceUrls || []).filter((s) => s.proxy).map((s) => `surface:${s.capability}:${s.key}`);
+  return [
+    "terminal",
+    "shell",
+    ...(spec.mode === "persistent" ? ["files"] : []),
+    ...(hasBrowser ? ["browser"] : []),
+    ...proxySurfaces,
+    ...(spec.mode !== "task" ? ["tasks"] : []),
+    "status",
+    "metrics",
+    "network",
+  ];
+}
+
 export function resolveTab(view, availableTabs, isTask, isFinishedTask = false) {
   if (view.type !== "agent") return view;
 

@@ -95,6 +95,28 @@ For direct browser access, use the signed-in AgentHive UI so the initial
 request can authenticate and mint the iframe token. Do not paste a raw
 tokenized URL into a shared browser or use `curl -v` on it.
 
+### Extension surface proxy {#extension-surface-proxy}
+
+AgentHive can proxy extension surfaces (web share, and any other
+capability with `proxy: true` on its surface definition) through its own URL
+at `GET /api/instances/{id}/surfaces/{capability}/{key}/`. The bare path
+redirects to a short-lived tokenized form, the same way the terminal and
+browser routes work. The tokenized URL is bound to the instance and the
+specific surface (its part is `surfaces:<capability>:<key>`), so a token for
+the terminal or browser won't open an extension surface.
+
+The response includes `Content-Security-Policy: sandbox allow-scripts
+allow-downloads; frame-ancestors 'self'`, giving the iframe an opaque origin
+that can't access the AgentHive session. The proxy strips the caller's
+credential headers and injects the surface's HTTP Basic auth server-side.
+Upstream `WWW-Authenticate` headers are removed so the surface's login
+prompt doesn't reach the user.
+
+A surface without `proxy: true`, a disabled capability, a task agent, or an
+unknown key all return `404`. A stopped agent or a Service that doesn't
+exist yet returns `502`. The proxy re-checks access on WebSocket connections
+every minute and closes the connection if access is revoked.
+
 ### Terminal tabs
 
 Agents with a terminal (persistent Claude Code, Codex and pi, and opencode

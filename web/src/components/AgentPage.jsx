@@ -8,6 +8,7 @@ import { cn } from "../lib/utils";
 import { AgentTerminalPage } from "./AgentTerminalPage";
 import { ShellPage } from "./ShellPage";
 import { AgentBrowserPage } from "./AgentBrowserPage";
+import { ExtensionSurfacePage } from "./ExtensionSurfacePage";
 import { TaskOutputPage } from "./TaskOutputPage";
 import { WorkspacePage } from "./WorkspacePage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
@@ -23,7 +24,7 @@ import { ProcessRestartDialog } from "./ProcessRestartDialog";
 import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
-import { SURFACE_AUTH, surfaceAuthIssueLabel, surfaceUrls } from "../lib/surfaceAuth";
+import { SURFACE_AUTH, surfaceAuthIssueLabel, surfaceUrls, extensionSurfaces } from "../lib/surfaceAuth";
 import { instanceActions, instanceConditions, isRestoreOnHold } from "../lib/instanceActions";
 import { shouldShowRestartAfterSave } from "../lib/agentPage.js";
 import { TasksTab } from "./TasksTab";
@@ -200,6 +201,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     authMode !== "none" && user?.role === "admin" && effectiveOwner(instance.spec.owner) !== user.subject;
   const ownerDisplay = ownerLabel(instance.spec.owner);
   const publicUrls = surfaceUrls(instance);
+  // Proxy surface tabs: one per extension surface with proxy:true.
+  // Tab id is "surface:<capability>:<key>" so the handler can identify it.
+  const proxySurfaces = extensionSurfaces(instance).filter((s) => s.proxy);
   const tabs = [
     ...(isTask ? [{ id: "output", label: "Output" }] : []),
     ...(isFinishedTask ? [{ id: "workspace", label: "Workspace" }] : []),
@@ -207,6 +211,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     { id: "shell", label: "Bash", pod: true },
     ...(!isTask && instance.spec.mode === "persistent" ? [{ id: "files", label: "Files", pod: true }] : []),
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
+    ...proxySurfaces.map((s) => ({ id: `surface:${s.capability}:${s.key}`, label: s.label, pod: true })),
     ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },
     ...(metricsStatus?.enabled ? [{ id: "metrics", label: "Metrics" }] : []),
@@ -526,6 +531,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           {!isStopped && !restoreOnHold && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
           {!isStopped && !restoreOnHold && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
           {!isStopped && !restoreOnHold && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
+          {proxySurfaces.map((s) => (
+            !isStopped && !restoreOnHold && activeTab === `surface:${s.capability}:${s.key}` && <ExtensionSurfacePage key={s.capability + s.key} instance={instance} surface={s} />
+          ))}
         </div>
       </div>
 

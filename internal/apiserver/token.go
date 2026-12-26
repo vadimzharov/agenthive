@@ -116,33 +116,77 @@ func hmacSHA256(key, msg []byte) []byte {
 }
 
 // extractProxyTokenPath finds the part and token in a path like
-// /api/instances/{name}/terminal/t/<token>/… or
-// /api/instances/{name}/browser/t/<token>/….
-// Returns the part, token and remaining subpath after stripping it.
+// /api/instances/{name}/terminal/t/<token>/…,
+// /api/instances/{name}/browser/t/<token>/…, or
+// /api/instances/{name}/surfaces/<capability>/<key>/t/<token>/….
+// Returns the part (e.g. "terminal", "browser", "surfaces:cap:key"),
+// token and remaining subpath after stripping it.
 func extractProxyTokenPath(path string) (part, token, subpath string, ok bool) {
 	segments := strings.Split(path, "/")
 	if len(segments) < 7 || segments[1] != "api" || segments[2] != "instances" ||
-		segments[3] == "" || (segments[4] != "terminal" && segments[4] != "browser") ||
-		segments[5] != "t" || segments[6] == "" {
+		segments[3] == "" {
 		return "", "", "", false
 	}
-	part, token = segments[4], segments[6]
-	if len(segments) == 7 {
-		return part, token, "/", true
+
+	// Core surfaces: /api/instances/{id}/terminal/t/{token}/… or /browser/…
+	if (segments[4] == "terminal" || segments[4] == "browser") &&
+		segments[5] == "t" && segments[6] != "" {
+		part, token = segments[4], segments[6]
+		if len(segments) == 7 {
+			return part, token, "/", true
+		}
+		return part, token, "/" + strings.Join(segments[7:], "/"), true
 	}
-	return part, token, "/" + strings.Join(segments[7:], "/"), true
+
+	// Extension surfaces: /api/instances/{id}/surfaces/{capability}/{key}/t/{token}/…
+	if len(segments) >= 9 && segments[4] == "surfaces" &&
+		segments[5] != "" && segments[6] != "" &&
+		segments[7] == "t" && segments[8] != "" {
+		part = "surfaces:" + segments[5] + ":" + segments[6]
+		token = segments[8]
+		if len(segments) == 9 {
+			return part, token, "/", true
+		}
+		return part, token, "/" + strings.Join(segments[9:], "/"), true
+	}
+
+	return "", "", "", false
 }
 
 // ProxyTokenRedirectPath builds the 302 redirect URL from a bare path like
-// /api/instances/{name}/terminal/ to /api/instances/{name}/terminal/t/<token>/.
+// /api/instances/{name}/terminal/ to /api/instances/{name}/terminal/t/<token>/,
+// or /api/instances/{name}/surfaces/{capability}/{key}/ to
+// /api/instances/{name}/surfaces/{capability}/{key}/t/<token>/.
+// It matches by position (after /api/instances/{id}/), not by substring,
+// so a capability named "terminal" under /surfaces/ is not confused with
+// the built-in terminal tab.
 func ProxyTokenRedirectPath(barePath, token string) string {
-	for _, kind := range []string{"/terminal/", "/browser/"} {
-		idx := strings.Index(barePath, kind)
-		if idx < 0 {
-			continue
+	// Core surfaces: /api/instances/{id}/terminal/ or /browser/
+	// Match by position: the segment after /api/instances/{id}/ must be
+	// exactly "terminal" or "browser".
+	if idx := strings.Index(barePath, "/api/instances/"); idx >= 0 {
+		rest := barePath[idx+len("/api/instances/"):]
+		slash1 := strings.Index(rest, "/")
+		if slash1 < 0 {
+			return ""
 		}
-		prefix := barePath[:idx+len(kind)-1] // strip trailing slash
-		return prefix + "/t/" + token + "/"
+		afterID := rest[slash1+1:]
+		for _, kind := range []string{"terminal/", "browser/"} {
+			if strings.HasPrefix(afterID, kind) {
+				// Build: /api/instances/{id}/{kind}/t/{token}/
+				return barePath[:idx+len("/api/instances/")] + rest[:slash1+1] + kind[:len(kind)-1] + "/t/" + token + "/"
+			}
+		}
+	}
+	// Extension surfaces: /api/instances/{id}/surfaces/{capability}/{key}/
+	if idx := strings.Index(barePath, "/surfaces/"); idx >= 0 {
+		// Verify the pattern: /surfaces/<capability>/<key>/
+		rest := barePath[idx+len("/surfaces/"):]
+		parts := strings.SplitN(rest, "/", 3)
+		if len(parts) >= 3 && parts[0] != "" && parts[1] != "" {
+			prefix := barePath[:idx+len("/surfaces/")+len(parts[0])+1+len(parts[1])]
+			return prefix + "/t/" + token + "/"
+		}
 	}
 	return ""
 }
@@ -163,25 +207,3 @@ const ProxyTokenInvalidBody = "Invalid proxy token."
 // ProxyTokenWrongInstanceBody is the plain-text body returned when a token
 // is valid but not bound to this instance (403).
 const ProxyTokenWrongInstanceBody = "Proxy token is not valid for this instance."
-
-// stripTokenFromPath removes the /t/<token> segment from a tokenized path,
-// returning the bare path for forwarding to the upstream.
-func stripTokenFromPath(path string) string {
-	for _, kind := range []string{"/terminal/t/", "/browser/t/"} {
-		idx := strings.Index(path, kind)
-		if idx < 0 {
-			continue
-		}
-		// bareKind is "/terminal/" or "/browser/" (len(kind)-2 chars)
-		bareKind := kind[:len(kind)-2]
-		before := path[:idx] + bareKind
-		rest := path[idx+len(kind):]
-		slashIdx := strings.Index(rest, "/")
-		if slashIdx < 0 {
-			return before
-		}
-		// rest[slashIdx] is '/' — skip it to avoid double slash
-		return before + rest[slashIdx+1:]
-	}
-	return path
-}

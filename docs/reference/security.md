@@ -639,6 +639,19 @@ from cluster operators.
   or performing cross-origin attacks against the AgentHive UI.
   `frame-ancestors 'self'` ensures only AgentHive itself can frame these
   pages, preventing clickjacking.
+- **Extension surface proxies also sandbox content.** Extension surfaces
+  with `proxy: true` (such as the web share) are proxied through
+  `GET /api/instances/{id}/surfaces/{capability}/{key}/` and delivered in a
+  sandboxed iframe with
+  `Content-Security-Policy: sandbox allow-scripts allow-downloads; frame-ancestors 'self'`.
+  The `allow-downloads` directive lets the browser deliver file downloads
+  from the share. `allow-same-origin` is deliberately excluded: the page
+  must not see the AgentHive origin. The proxy strips caller credentials
+  and injects the surface's HTTP Basic auth server-side. Upstream
+  `WWW-Authenticate` headers are removed so the surface's login prompt
+  doesn't reach the user. Access follows AgentHive's own authorization:
+  whoever can see the agent can open the surface. In `auth.mode: none`,
+  the proxied path is as open as the rest of the API.
 - **Terminal and browser proxies strip caller credentials.** AgentHive's
   reverse proxies for the terminal (`/terminal/`) and browser (`/browser/`)
   embedded views strip the caller's cookies, `Authorization` and identity

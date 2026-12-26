@@ -105,7 +105,7 @@ export function passwordButtons(instance) {
       label = "Copy browser password";
     }
     return { label, passwordKey, usernames };
-  }).concat(extensionSurfaces(instance).filter((surface) => surface.password).map((surface) => ({
+  }).concat(extensionSurfaces(instance).filter((surface) => surface.password && surface.url).map((surface) => ({
     label: `Copy ${surface.label} password`,
     passwordKey: surfacePasswordKey(surface),
     usernames: [surface.username || null],

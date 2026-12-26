@@ -140,7 +140,7 @@ func (p *Provisioner) RestoreNewAgent(ctx context.Context, b *AgentBackup, plan 
 			req.FollowedToolboxImageName = image.Name
 			candidate := StoredSpec{
 				AgentType:            AgentType(req.AgentType),
-				ToolboxDisabled:      !capabilityMapEnables(req.Capabilities, "toolbox"),
+				ToolboxDisabled:      !CapabilityMapEnables(req.Capabilities, "toolbox"),
 				ToolsImageRepository: image.Repository,
 				ToolsImageTag:        image.Tag,
 				Capabilities:         req.Capabilities,

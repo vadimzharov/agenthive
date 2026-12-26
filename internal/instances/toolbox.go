@@ -170,18 +170,18 @@ func validateToolbox(spec StoredSpec) error {
 // from a CreateRequest, so CheckCreateAvailable can run the same rules as
 // Create without assembling a whole spec.
 func toolboxCheckSpec(req CreateRequest) StoredSpec {
-	toolboxDisabled := req.Capabilities != nil && !capabilityMapEnables(req.Capabilities, "toolbox")
+	toolboxDisabled := req.Capabilities != nil && !CapabilityMapEnables(req.Capabilities, "toolbox")
 	return StoredSpec{
 		ToolboxDisabled:         toolboxDisabled,
 		Repos:                   normalizeRepos(req.Repos, req.RepoURL, req.RepoRef),
 		SSHCredentialName:       req.SSHCredentialName,
-		BuildkitEnabled:         capabilityMapEnables(req.Capabilities, "buildkit"),
-		RegistryEnabled:         capabilityMapEnables(req.Capabilities, "registry"),
-		K8sSandboxEnabled:       capabilityMapEnables(req.Capabilities, "k8s-sandbox"),
-		BrowserEnabled:          capabilityMapEnables(req.Capabilities, "browser"),
-		CodeServerEnabled:       capabilityMapEnables(req.Capabilities, "code-server"),
-		K8sAwarenessEnabled:     capabilityMapEnables(req.Capabilities, "k8s-awareness"),
-		OpencodeTerminalEnabled: capabilityMapEnables(req.Capabilities, "terminal"),
+		BuildkitEnabled:         CapabilityMapEnables(req.Capabilities, "buildkit"),
+		RegistryEnabled:         CapabilityMapEnables(req.Capabilities, "registry"),
+		K8sSandboxEnabled:       CapabilityMapEnables(req.Capabilities, "k8s-sandbox"),
+		BrowserEnabled:          CapabilityMapEnables(req.Capabilities, "browser"),
+		CodeServerEnabled:       CapabilityMapEnables(req.Capabilities, "code-server"),
+		K8sAwarenessEnabled:     CapabilityMapEnables(req.Capabilities, "k8s-awareness"),
+		OpencodeTerminalEnabled: CapabilityMapEnables(req.Capabilities, "terminal"),
 	}
 }
 

@@ -330,6 +330,7 @@ var goldenRoutes = []struct {
 	{"GET /api/instances/{id}/terminal/", owner, true},
 	{"GET /api/instances/{id}/terminal-history", owner, true},
 	{"GET /api/instances/{id}/browser/", owner, true},
+	{"GET /api/instances/{id}/surfaces/{capability}/{key}/", owner, true},
 	{"GET /api/instances/{id}/password", owner, true},
 	{"GET /api/instances/{id}/skills/outdated", owner, false},
 	{"GET /api/instances/{id}/shell", owner, true},

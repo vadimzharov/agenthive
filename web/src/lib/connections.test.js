@@ -67,6 +67,16 @@ test("no URLs returns empty items", () => {
   assert.deepEqual(connectionItems(instance({ agentType: "opencode" })), []);
 });
 
+test("proxy-only extension surface with empty url is skipped", () => {
+  const proxyOnly = { capability: "web-share", key: "share", label: "Web share", url: "", proxy: true, password: true };
+  const items = connectionItems(instance(
+    { agentType: "codex" },
+    { url: "https://tty", surfaceUrls: [proxyOnly] },
+  ));
+  // Only Terminal, no Web share entry (proxy-only surfaces are skipped).
+  assert.deepEqual(items.map((i) => i.name), ["Terminal"]);
+});
+
 test("connectionsDisabledReason: empty when items exist", () => {
   assert.equal(
     connectionsDisabledReason(instance(

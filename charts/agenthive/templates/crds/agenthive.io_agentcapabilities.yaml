@@ -733,6 +733,14 @@ spec:
                             Used as the Service targetPort. If empty, Port is used as a numeric
                             targetPort instead.
                           type: string
+                        proxy:
+                          description: |-
+                            Proxy indicates whether AgentHive proxies this surface through
+                            its own URL at /api/instances/{id}/surfaces/{capability}/{key}/.
+                            When true, the Service is always created even without an external
+                            URL. Only one surface per capability may have Proxy set, and only
+                            when the capability defines exactly one surface.
+                          type: boolean
                         username:
                           description: |-
                             Username is the HTTP Basic username the surface's own login asks

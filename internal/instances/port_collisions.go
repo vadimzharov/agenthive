@@ -48,7 +48,7 @@ func enabledCapabilityPortUses(enabled map[string]json.RawMessage, capabilities 
 	var uses []containerPortUse
 	for i := range capabilities {
 		capability := &capabilities[i]
-		if !capabilityMapEnables(enabled, capability.Name) || capability.Spec.Agent == nil {
+		if !CapabilityMapEnables(enabled, capability.Name) || capability.Spec.Agent == nil {
 			continue
 		}
 		for _, sidecar := range capability.Spec.Agent.Sidecars {

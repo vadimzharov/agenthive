@@ -549,6 +549,10 @@ func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, id string) (Brow
 // app, not a terminal), out of scope for TerminalTarget regardless.
 var ErrNoTerminal = fmt.Errorf("this agent type has no embedded terminal")
 
+// ErrNoSurface means this instance doesn't have the requested extension
+// surface enabled or the surface definition has proxy:false.
+var ErrNoSurface = fmt.Errorf("this instance has no such surface enabled")
+
 // TerminalTarget is what apiserver's reverse-proxy handler needs to
 // forward a browser's request for one instance's embedded terminal (see
 // the dashboard's agent-picker-in-sidebar feature) to the real ttyd

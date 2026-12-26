@@ -2,11 +2,21 @@ package apiserver
 
 import "net/http"
 
+// readOnlySurfacesPatterns is a separate block for the extension surface
+// proxy route, so its long key doesn't make gofmt realign the 400-line
+// readOnlyAllowedPatterns map.
+var readOnlySurfacesPatterns = map[string]bool{
+	"GET /api/instances/{id}/surfaces/{capability}/{key}/": false,
+}
+
 // instanceAllowedPatterns is exhaustive: every registered pattern inherits
 // an explicit deny unless it appears in the instance-key allowlist below.
 var instanceAllowedPatterns = func() map[string]bool {
-	m := make(map[string]bool, len(readOnlyAllowedPatterns))
+	m := make(map[string]bool, len(readOnlyAllowedPatterns)+len(readOnlySurfacesPatterns))
 	for pattern := range readOnlyAllowedPatterns {
+		m[pattern] = false
+	}
+	for pattern := range readOnlySurfacesPatterns {
 		m[pattern] = false
 	}
 	for _, pattern := range []string{
@@ -262,6 +272,12 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/image-build-target":        false,
 	"POST /api/settings/image-build-target/check": false,
 	"GET /{path...}":                              false,
+}
+
+func init() {
+	for k, v := range readOnlySurfacesPatterns {
+		readOnlyAllowedPatterns[k] = v
+	}
 }
 
 // scopeEnforcement checks API key scope restrictions after the standard

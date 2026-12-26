@@ -11,6 +11,19 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.10.2: Extension surfaces inside AgentHive {#v0102}
+
+The web share (and any extension surface with `proxy: true` in its
+definition) now has a tab on the [agent's page](../use/agent-page.md).
+The tab shows the share's content in a sandboxed iframe proxied through
+AgentHive, so no surface password is needed — access follows AgentHive's
+own authorization. Pages that use absolute links (like `/style.css`)
+won't load in the tab; use the external URL for those.
+
+Agents with the web share enabled need one **Update** for the new Service
+to appear (proxy surfaces now create a Service even without an external
+URL).
+
 ## v0.10.2: toolbox catalog following {#v0102-toolbox-follow}
 
 New agents follow their selected toolbox catalog image, or the default image
