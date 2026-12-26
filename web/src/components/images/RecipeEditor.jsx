@@ -88,7 +88,7 @@ export function RecipeEditor({
 
   return (
     <div>
-      <div className="mb-4 flex items-center gap-3">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="sm" onClick={onBack}>
           <ArrowLeft className="h-4 w-4" />
           Recipes
@@ -99,7 +99,7 @@ export function RecipeEditor({
             Edited
           </span>
         )}
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           <Button
             variant="secondary"
             disabled={busy}

@@ -55,6 +55,20 @@ export const HELPER_PLACES = {
   },
 };
 
+function clipUTF8(value, maxBytes, fromEnd) {
+  const chars = Array.from(value);
+  const kept = [];
+  let bytes = 0;
+  const source = fromEnd ? chars.slice().reverse() : chars;
+  for (const char of source) {
+    const size = new TextEncoder().encode(char).length;
+    if (bytes + size > maxBytes) break;
+    kept.push(char);
+    bytes += size;
+  }
+  return (fromEnd ? kept.reverse() : kept).join("");
+}
+
 export function helperPlaceContext(placeID, values, includeDockerfile = true) {
   const place = HELPER_PLACES[placeID];
   if (!place) throw new Error("Unknown helper place");
@@ -63,12 +77,12 @@ export function helperPlaceContext(placeID, values, includeDockerfile = true) {
   for (const definition of place.fields) {
     if (definition.key === "dockerfile" && !includeDockerfile) continue;
     const value = String(values?.[definition.key] ?? "");
-    const budget = Math.min(definition.limit, Math.max(0, remaining - definition.label.length));
-    const chars = Array.from(value);
-    const cut = chars.length > budget;
-    const kept = cut ? (definition.trim === "start" ? chars.slice(-budget) : chars.slice(0, budget)) : chars;
-    fields.push({ label: definition.label, value: kept.join(""), truncated: cut });
-    remaining -= definition.label.length + kept.join("").length;
+    const labelBytes = new TextEncoder().encode(definition.label).length;
+    const budget = Math.min(definition.limit, Math.max(0, remaining - labelBytes));
+    const clipped = clipUTF8(value, budget, definition.trim === "start");
+    const cut = clipped !== value;
+    fields.push({ label: definition.label, value: clipped, truncated: cut });
+    remaining -= labelBytes + new TextEncoder().encode(clipped).length;
   }
   return fields;
 }

@@ -528,10 +528,12 @@ export const api = {
       headers: { "Content-Type": "application/json" },
     }).then((result) => {
       _authState.loggedIn = false;
-      for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
-        const key = sessionStorage.key(i);
-        if (key?.startsWith("agenthive.askHelper.")) sessionStorage.removeItem(key);
-      }
+      try {
+        for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+          const key = sessionStorage.key(i);
+          if (key?.startsWith("agenthive.askHelper.")) sessionStorage.removeItem(key);
+        }
+      } catch { /* Signing out must work when browser storage is disabled. */ }
       return result;
     }),
   getMe: () => request("/api/auth/me"),

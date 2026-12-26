@@ -267,7 +267,7 @@ export function ImagesPage({ onNavigate, buildId }) {
       </Card>}
       {addBuild && <AddToolboxDialog build={addBuild} images={toolboxCatalog} onClose={() => setAddBuild(null)} onSave={saveToolboxCatalog} />}
     </main>
-    {helperOpen && helperAvailability && selected && <HelperPanelBoundary key="images-recipe-helper"><AskHelperPanel placeID="images/recipe-editor" values={helperValues || { recipeName: selected.name, dockerfile: selected.dockerfile || "" }} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
+    {helperOpen && helperAvailability && selected && <HelperPanelBoundary key="images-recipe-helper" onClose={() => setHelperOpen(false)}><AskHelperPanel placeID="images/recipe-editor" values={helperValues || { recipeName: selected.name, dockerfile: selected.dockerfile || "" }} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} /></HelperPanelBoundary>}
     </div>
   );
 }

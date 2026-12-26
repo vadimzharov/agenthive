@@ -9,13 +9,14 @@ import { eligibleHelperAgents, helperReasonSentence } from "./helperSettingsLogi
 
 export function HelperSettingsGroup() {
   const form = useSettingForm({ agentId: "", enabled: false, valid: true, reason: "" });
-  const [agents, setAgents] = useState([]);
+  const [allAgents, setAllAgents] = useState([]);
   useEffect(() => {
     form.load(api.getHelperSettings());
-    api.listInstances().then((list) => setAgents(eligibleHelperAgents(list))).catch(() => setAgents([]));
+    api.listInstances().then((list) => setAllAgents(list || [])).catch(() => setAllAgents([]));
   }, []);
   const save = () => form.save((value) => api.setHelperSettings(value.agentId));
-  const selected = agents.find((agent) => agent.spec?.id === form.value.agentId);
+  const agents = eligibleHelperAgents(allAgents);
+  const selected = allAgents.find((agent) => agent.spec?.id === form.value.agentId);
   const selectedName = selected?.spec?.name || selected?.spec?.displayName || form.value.agentId;
   return <>
     <SettingCard id="helper-agent" title="Helper agent" help="Everyone who signs in can ask this agent questions from any page. They don’t get access to the agent itself." form={form} onSave={save}>
@@ -23,7 +24,7 @@ export function HelperSettingsGroup() {
         <div className="flex flex-col gap-2 sm:flex-row">
           <select aria-label="Helper agent" value={form.value.agentId || ""} disabled={form.loading || form.saving} onChange={(event) => form.update({ ...form.value, agentId: event.target.value })} className="h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-3 text-sm">
             <option value="">No helper selected</option>
-            {form.value.agentId && !selected && <option value={form.value.agentId}>{selectedName} · unavailable</option>}
+            {form.value.agentId && !agents.some((agent) => agent.spec?.id === form.value.agentId) && <option value={form.value.agentId}>{selectedName} · unavailable</option>}
             {agents.map((agent) => <option key={agent.spec.id} value={agent.spec.id}>{agent.spec.name || agent.spec.id} · {agent.spec.agentType} · {agent.phase || "unknown"}</option>)}
           </select>
           {form.value.agentId && <Button type="button" variant="secondary" onClick={() => form.update({ ...form.value, agentId: "" })}>Turn off</Button>}
@@ -33,6 +34,6 @@ export function HelperSettingsGroup() {
         {form.error && <p role="alert" className="text-sm text-destructive">{form.error}</p>}
       </CardBody>
     </SettingCard>
-    {!form.value.enabled && <Card className="p-4 text-sm"><strong>No helper yet?</strong> Create one from the built-in AgentHive helper template. <a href={DOCS.settingsPage} className="text-accent underline">Read the setup and privacy notes</a></Card>}
+    {(!form.value.enabled || !form.value.valid) && <Card className="p-4 text-sm"><strong>No helper yet?</strong> Create one from the built-in AgentHive helper template. <a href={DOCS.settingsPage} className="text-accent underline">Read the setup and privacy notes</a></Card>}
   </>;
 }

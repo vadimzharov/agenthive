@@ -44,6 +44,14 @@ test("recipe context omits Dockerfile on request and payload strips local clippi
   });
 });
 
+test("context truncation counts UTF-8 bytes and keeps directional ends", () => {
+  const fields = helperPlaceContext("images/failed-build", { dockerfile: "😀".repeat(3000), error: "é".repeat(2000) });
+  assert.ok(new TextEncoder().encode(fields[1].value).length <= 6000);
+  assert.ok(new TextEncoder().encode(fields[2].value).length <= 1800);
+  assert.equal(fields[1].value, "😀".repeat(1500));
+  assert.equal(fields[2].value, "é".repeat(900));
+});
+
 test("new question clears the prior answer while preserving the new draft", () => {
   const state = { ...initialHelperState(), status: "answered", answer: "old", draft: "follow up" };
   const next = helperReducer(state, { type: "new" });
