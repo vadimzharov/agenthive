@@ -105,16 +105,17 @@ export function howToChange(side, line) {
 export function summarySentence(diagram, subject = "This agent") {
   const labels = { internet: "the internet", private: "your private network", cluster: "other apps in the cluster" };
   const lines = Object.keys(labels).map((id) => diagram?.out?.find((line) => line.id === id)).filter(Boolean);
+  const partly = { internet: "parts of the internet", private: "parts of your private network", cluster: "some other apps in the cluster" };
   const names = (states) => lines.filter((line) => states.includes(line.state)).map((line) => labels[line.id]);
   const open = names(["allowed"]);
-  const some = names(["partly"]);
+  const some = lines.filter((line) => line.state === "partly").map((line) => partly[line.id]);
   const closed = names(["blocked", "ownerCanAdd", "problem"]);
   let sentence = "";
   if (open.length + some.length + closed.length < 3) sentence = `Select a line to see where ${subject.charAt(0).toLowerCase()}${subject.slice(1)} can connect.`;
   else if (open.length === 3) sentence = `${subject} can connect anywhere the cluster allows.`;
   else if (closed.length === 3) sentence = `${subject} can’t reach ${list(closed, "or")}.`;
   else {
-    const reach = [open.length ? list(open, "and") : "", some.length ? `${open.length ? "" : "only "}parts of ${list(some, "and")}` : ""].filter(Boolean).join(", and ");
+    const reach = [open.length ? list(open, "and") : "", some.length ? `${open.length ? "" : "only "}${list(some, "and")}` : ""].filter(Boolean).join(", and ");
     sentence = `${subject} can reach ${reach}${closed.length ? `, but not ${list(closed, "or")}` : ""}.`;
   }
   const broken = diagram?.in?.some((line) => line.id === "public" && line.state === "problem");

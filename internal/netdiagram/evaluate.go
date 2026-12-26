@@ -114,7 +114,9 @@ func AnalyzeEgress(in EgressInput) []Line {
 				if preset != "" || (capability == "" && policy.Name != "allow-egress-base") {
 					clusterPlaces = append(clusterPlaces, place)
 				}
-				if capability == "agenthive-access" || name == in.AgentHiveNamespace {
+				// A preset that opens AgentHive's namespace is a choice, shown on the
+				// cluster line, not a connection the agent always has.
+				if preset == "" && (capability == "agenthive-access" || name == in.AgentHiveNamespace) {
 					agentPlaces = append(agentPlaces, place)
 				}
 				if name == "kube-system" && policy.Name == "allow-egress-base" {

@@ -18,8 +18,8 @@ test("the summary names every destination with its own state", () => {
   assert.equal(summarySentence(out("allowed", "allowed", "allowed")), "This agent can connect anywhere the cluster allows.");
   assert.equal(summarySentence(out("allowed", "ownerCanAdd", "blocked"), "New agents"), "New agents can reach the internet, but not your private network or other apps in the cluster.");
   assert.equal(summarySentence(out("blocked", "allowed", "blocked")), "This agent can reach your private network, but not the internet or other apps in the cluster.");
-  assert.equal(summarySentence(out("partly", "partly", "partly")), "This agent can reach only parts of the internet, your private network and other apps in the cluster.");
-  assert.equal(summarySentence(out("allowed", "blocked", "partly")), "This agent can reach the internet, and parts of other apps in the cluster, but not your private network.");
+  assert.equal(summarySentence(out("partly", "partly", "partly")), "This agent can reach only parts of the internet, parts of your private network and some other apps in the cluster.");
+  assert.equal(summarySentence(out("allowed", "blocked", "partly")), "This agent can reach the internet, and some other apps in the cluster, but not your private network.");
   for (const a of STATES) for (const b of STATES) for (const c of STATES) {
     const text = summarySentence(out(a, b, c));
     const [reach, not = ""] = text.includes("can’t reach") ? ["", text] : text.split("but not");

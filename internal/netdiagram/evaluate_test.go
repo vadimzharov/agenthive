@@ -428,3 +428,28 @@ func TestHostPresetAppearsOnlyInCiliumPolicyOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestPresetThatOpensAgentHiveIsNotAnAlwaysAllowedLine(t *testing.T) {
+	policy := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "allow-egress-preset-gateway", Labels: map[string]string{egresspolicy.PresetLabel: "gateway"}},
+		Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+			Egress: []networkingv1.NetworkPolicyEgressRule{{
+				To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "agenthive"}}}},
+				Ports: []networkingv1.NetworkPolicyPort{{Protocol: ptrProtocol(corev1.ProtocolTCP), Port: ptrInt(8080)}},
+			}},
+		},
+	}
+	cluster := State("")
+	for _, line := range AnalyzeEgress(EgressInput{Namespace: "hive-a", AgentHiveNamespace: "agenthive", Policies: []*networkingv1.NetworkPolicy{policy}}) {
+		if line.ID == "agenthive" {
+			t.Fatalf("preset shown as a built-in connection: %+v", line)
+		}
+		if line.ID == "cluster" {
+			cluster = line.State
+		}
+	}
+	if cluster != StatePartly {
+		t.Fatalf("cluster=%q, want partly", cluster)
+	}
+}

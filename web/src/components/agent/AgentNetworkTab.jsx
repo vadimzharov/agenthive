@@ -298,16 +298,16 @@ export function AgentNetworkTab({ instance, onEdit }) {
   }, [instance.spec.id, instance.spec.agentType]);
 
   if (loading) {
-    return <p className="py-6 text-sm text-muted-foreground">Loading…</p>;
+    return <p className="p-6 text-sm text-muted-foreground">Loading…</p>;
   }
 
   if (error && !network) {
-    return <p className="py-6 text-sm text-destructive">Failed to load network info: {error}</p>;
+    return <p className="p-6 text-sm text-destructive">Failed to load network info: {error}</p>;
   }
 
   // If the API call failed but we can still show something, degrade gracefully.
   if (!network) {
-    return <p className="py-6 text-sm text-muted-foreground">Network details not available yet.</p>;
+    return <p className="p-6 text-sm text-muted-foreground">Network details not available yet.</p>;
   }
 
   const savedDiagrams = network.diagrams || {};
@@ -317,9 +317,10 @@ export function AgentNetworkTab({ instance, onEdit }) {
   const failed = network.applied?.status === "False";
   const applying = !!savedPresets || (network.mode === "restricted" && !network.applied);
   const status = preview ? "Preview, not saved" : applying ? "Rules being applied" : failed ? "Rules not applied" : "Rules applied";
-  return <div className="space-y-4">
+  const subject = { sandbox: "This agent’s sandbox", build: "This agent’s build service" }[currentPart] || "This agent";
+  return <div className="space-y-4 p-4 sm:p-6">
     <NetworkDiagram diagram={diagrams[currentPart]} savedDiagram={preview ? savedDiagrams[currentPart] : undefined} part={currentPart} parts={availableParts} onPartChange={setPart}
-      centerLabel={instance.spec.name} ciliumAvailable={network.ciliumAvailable}
+      subject={subject} centerLabel={instance.spec.name} ciliumAvailable={network.ciliumAvailable}
       presetNames={Object.fromEntries(presets.map((preset) => [preset.metadata?.name || preset.name, preset.spec?.displayName || preset.metadata?.name || preset.name]))}
       actions={onEdit && !preview && !savedPresets && network.mode === "restricted" && <button type="button" onClick={() => setPreview({})} className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted">Edit presets</button>}
       preview={!!preview} status={status} loading={!!preview?.loading}
