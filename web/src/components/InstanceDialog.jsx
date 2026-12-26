@@ -436,6 +436,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [activeStep, setActiveStep] = useState(0);
   const [helperOpen, setHelperOpen] = useState(false);
   const [helperAvailability, setHelperAvailability] = useState(null);
+  const [helperConversationKey, setHelperConversationKey] = useState("dialog-closed");
   const helperButtonRef = useRef(null);
   const [nameTouched, setNameTouched] = useState(false);
   const [visitedSteps, setVisitedSteps] = useState(() => new Set(["agent"]));
@@ -458,6 +459,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   useEffect(() => {
     if (!open) return;
     setHelperOpen(false);
+    setHelperConversationKey(`dialog-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     api.getHelper().then(setHelperAvailability).catch(() => setHelperAvailability(null));
   }, [open]);
   useEffect(() => {
@@ -2502,7 +2504,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
            </DialogFooter>
           </DialogStepper>
         </form>}
-        {helperOpen && helperCanOpen && <div className="fixed inset-0 z-[60] bg-card lg:absolute lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[380px] lg:border-l lg:border-border"><HelperPanelBoundary onClose={() => setHelperOpen(false)}><AskHelperPanel placeID={helperPlaceID} values={helperValues} availability={helperAvailability} conversationKey={editingId || (templateMode ? templateMode.template?.id || "template" : "new-dialog")} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} className="flex h-full min-h-0 w-full flex-col bg-background" /></HelperPanelBoundary></div>}
+        {helperOpen && helperCanOpen && <div className="fixed inset-0 z-[60] bg-card lg:absolute lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[380px] lg:border-l lg:border-border"><HelperPanelBoundary onClose={() => setHelperOpen(false)}><AskHelperPanel placeID={helperPlaceID} values={helperValues} availability={helperAvailability} conversationKey={helperConversationKey} onClose={() => setHelperOpen(false)} returnFocusRef={helperButtonRef} className="flex h-full min-h-0 w-full flex-col bg-background" /></HelperPanelBoundary></div>}
       </DialogContent>
       <AgentBackupDialog instance={instance} open={upgradeBackupOpen} onOpenChange={setUpgradeBackupOpen} />
       <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} labelsEntered={form.customPodLabelRows.some((row) => row.key.trim() || row.value.trim())} payload={() => buildTemplatePayload({ name: "Setup", instance: buildTemplateInstancePayload(), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {

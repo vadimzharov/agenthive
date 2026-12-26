@@ -41,7 +41,7 @@ function alertFor(state) {
 
 export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability, conversationKey = "default", className }) {
   const place = HELPER_PLACES[placeID];
-  const storageKey = `${placeID}.${conversationKey}`;
+  const storageKey = conversationKey;
   const [state, dispatch] = React.useReducer(helperReducer, storageKey, savedPanel);
   const [excludedOptional, setExcludedOptional] = useState(() => Object.fromEntries(place.fields.filter((field) => field.canSwitchOff).map((field) => [field.key, !field.defaultOn])));
   const [showContext, setShowContext] = useState(false);
