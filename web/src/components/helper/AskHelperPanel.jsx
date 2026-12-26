@@ -8,6 +8,16 @@ import { Button } from "../ui/button";
 const PRIVACY_NOTE = "Questions aren’t private: the helper’s owner and admins can read them. Don’t paste secrets.";
 const SPEED_NOTE = "How fast this is depends on the helper’s model and how busy it is.";
 
+function savedPanel(placeID) {
+  try {
+    const raw = sessionStorage.getItem(`agenthive.askHelper.${placeID}`);
+    if (!raw) return initialHelperState();
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== "object" || typeof saved.status !== "string") return initialHelperState();
+    return { ...initialHelperState(), ...saved };
+  } catch { return initialHelperState(); }
+}
+
 export class HelperPanelBoundary extends Component {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
@@ -31,15 +41,18 @@ function alertFor(state) {
 
 export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
   const place = HELPER_PLACES[placeID];
-  const [state, dispatch] = React.useReducer(helperReducer, undefined, initialHelperState);
+  const [state, dispatch] = React.useReducer(helperReducer, placeID, savedPanel);
   const [includeDockerfile, setIncludeDockerfile] = useState(true);
   const [showContext, setShowContext] = useState(false);
-  const [lastQuestion, setLastQuestion] = useState("");
+  const [lastQuestion, setLastQuestion] = useState(() => savedPanel(placeID).lastQuestion || "");
   const inputRef = useRef(null);
   const panelRef = useRef(null);
   const context = helperPlaceContext(placeID, values, includeDockerfile);
 
   useEffect(() => { inputRef.current?.focus(); }, []);
+  useEffect(() => {
+    try { sessionStorage.setItem(`agenthive.askHelper.${placeID}`, JSON.stringify({ ...state, lastQuestion })); } catch { /* Storage can be disabled by the browser. */ }
+  }, [placeID, state, lastQuestion]);
   useEffect(() => {
     function onKeyDown(event) {
       if (event.key === "Escape") { event.stopPropagation(); onClose(); returnFocusRef?.current?.focus(); }
@@ -49,18 +62,26 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
   }, [onClose, returnFocusRef]);
 
   useEffect(() => {
-    if (!state.questionID || !["queued", "working"].includes(state.status) || document.hidden) return undefined;
+    if (!state.questionID || !["queued", "working"].includes(state.status)) return undefined;
     let active = true;
     let timer;
+    let controller;
     const poll = async () => {
+      if (!active || document.hidden) return;
+      controller = new AbortController();
       try {
-        const question = await api.readHelperQuestion(state.questionID, 3);
+        const question = await api.readHelperQuestion(state.questionID, 3, controller.signal);
         if (active) dispatch({ type: "question", question });
-      } catch (error) { if (active) dispatch({ type: "error", error }); }
-      if (active) timer = setTimeout(poll, 500);
+      } catch (error) { if (active && error.name !== "AbortError") dispatch({ type: "error", error }); }
+      if (active && !document.hidden) timer = setTimeout(poll, 500);
     };
     timer = setTimeout(poll, 500);
-    return () => { active = false; clearTimeout(timer); };
+    const visibilityChanged = () => {
+      if (document.hidden) { clearTimeout(timer); controller?.abort(); }
+      else { clearTimeout(timer); void poll(); }
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => { active = false; clearTimeout(timer); controller?.abort(); document.removeEventListener("visibilitychange", visibilityChanged); };
   }, [state.questionID, state.status]);
 
   async function ask(text = state.draft, continuation = false) {

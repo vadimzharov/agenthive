@@ -4,7 +4,8 @@ export const initialHelperState = () => ({
 });
 
 export function helperStateFromQuestion(question, previous = initialHelperState(), now = Date.now()) {
-  const next = { ...previous, questionID: question.id || previous.questionID, answer: question.answer || "", queuedAhead: question.queuedAhead || 0 };
+  const next = { ...previous, questionID: question.id || previous.questionID, answer: question.answer || "", queuedAhead: question.queuedAhead || 0,
+    elapsedSeconds: previous.startedAt ? Math.max(0, Math.floor((now - previous.startedAt) / 1000)) : previous.elapsedSeconds };
   if (question.status === "Queued") return { ...next, status: "queued", sent: true };
   if (question.status === "Running") {
     const startedAt = previous.startedAt || now;

@@ -109,7 +109,7 @@ export const api = {
   checkImageBuildTarget: () => request("/api/settings/image-build-target/check", { method: "POST" }),
   getHelper: () => request("/api/helper"),
   askHelper: (payload) => request("/api/helper/questions", { method: "POST", body: JSON.stringify(payload) }),
-  readHelperQuestion: (id, wait) => request(`/api/helper/questions/${encodeURIComponent(id)}${wait ? `?wait=${encodeURIComponent(wait)}` : ""}`),
+  readHelperQuestion: (id, wait, signal) => request(`/api/helper/questions/${encodeURIComponent(id)}${wait ? `?wait=${encodeURIComponent(wait)}` : ""}`, { signal }),
   cancelHelperQuestion: (id) => request(`/api/helper/questions/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getHelperSettings: () => request("/api/settings/helper"),
   setHelperSettings: (agentId) => request("/api/settings/helper", { method: "PUT", body: JSON.stringify({ agentId }) }),
@@ -526,7 +526,14 @@ export const api = {
     request("/api/auth/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-    }).then((result) => { _authState.loggedIn = false; sessionStorage.removeItem("agenthive.askHelper"); return result; }),
+    }).then((result) => {
+      _authState.loggedIn = false;
+      for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+        const key = sessionStorage.key(i);
+        if (key?.startsWith("agenthive.askHelper.")) sessionStorage.removeItem(key);
+      }
+      return result;
+    }),
   getMe: () => request("/api/auth/me"),
   getAuthConfig: () => request("/api/auth/config"),
   // Deliberately not request(): the version label is cosmetic, so a

@@ -6,7 +6,9 @@ import { helperQuestionPayload, helperReducer, helperStateFromError, helperState
 test("helper state represents queue, work, answer, timeout and terminal failures", () => {
   assert.equal(helperStateFromQuestion({ status: "Queued", queuedAhead: 2 }).status, "queued");
   assert.equal(helperStateFromQuestion({ status: "Running" }, { startedAt: 1000 }, 11000).elapsedSeconds, 10);
-  assert.deepEqual(helperStateFromQuestion({ status: "Succeeded", answer: "done" }).answer, "done");
+  const answered = helperStateFromQuestion({ status: "Succeeded", answer: "done" }, { startedAt: 1000 }, 11000);
+  assert.equal(answered.answer, "done");
+  assert.equal(answered.elapsedSeconds, 10);
   assert.equal(helperStateFromQuestion({ status: "Failed", errorCode: "time_limit" }).status, "tooSlow");
   assert.equal(helperStateFromQuestion({ status: "Failed", errorCode: "task_failed" }).status, "failed");
   assert.equal(helperStateFromQuestion({ status: "Cancelled" }).status, "cancelled");
