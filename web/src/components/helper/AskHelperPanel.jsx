@@ -47,6 +47,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
   const [lastQuestion, setLastQuestion] = useState(() => savedPanel(placeID).lastQuestion || "");
   const inputRef = useRef(null);
   const panelRef = useRef(null);
+  const turnsEndRef = useRef(null);
   const context = helperPlaceContext(placeID, values, includeDockerfile);
 
   useEffect(() => { inputRef.current?.focus({ preventScroll: true }); }, []);
@@ -97,11 +98,13 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
     return () => clearInterval(timer);
   }, [state.startedAt, state.status]);
 
+  useEffect(() => { turnsEndRef.current?.scrollIntoView({ block: "nearest" }); }, [state.turns?.length, state.turns?.at(-1)?.answer]);
+
   async function ask(text = state.draft, continuation = false) {
     if (!text.trim()) return;
     inputRef.current?.blur();
     setLastQuestion(text);
-    dispatch({ type: "asking" });
+    dispatch({ type: "asking", question: text });
     try {
       const payload = helperQuestionPayload(placeID, place, text, context, continuation ? state.questionID : "");
       const question = await api.askHelper(payload);
@@ -135,10 +138,12 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef }) {
         {showContext && <div className="mt-3 space-y-2">{context.filter((field) => field.value).map((field) => <div key={field.label}><strong>{field.label}{field.truncated ? " (shortened to fit)" : ""}</strong><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2">{field.value}</pre></div>)}</div>}
       </section>
       {state.status === "nothingAsked" && place.suggestedQuestions.map((question) => <button key={question} type="button" className="block w-full rounded-md border border-border p-3 text-left text-sm hover:bg-muted" onClick={() => dispatch({ type: "draft", value: question })}>{question}</button>)}
-      {lastQuestion && state.sent && <p className="ml-auto w-fit max-w-[90%] rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm">{lastQuestion}</p>}
+      {state.turns?.map((turn, index) => <React.Fragment key={`${turn.id || index}-${index}`}><p className="ml-auto w-fit max-w-[90%] rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm">{turn.question}</p>{turn.answer && <HelperAnswerMarkdown>{turn.answer}</HelperAnswerMarkdown>}</React.Fragment>)}
+      {lastQuestion && state.sent && !(state.turns || []).length && <p className="ml-auto w-fit max-w-[90%] rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm">{lastQuestion}</p>}
       {state.status === "queued" && <p className="text-sm">🟡 {state.queuedAhead} questions ahead of yours</p>}
       {state.status === "working" && <><p className="text-sm">🟡 Working… {state.elapsedSeconds} s</p><p className="text-xs text-muted-foreground">{SPEED_NOTE}</p></>}
-      {state.answer && <HelperAnswerMarkdown>{state.answer}</HelperAnswerMarkdown>}
+      {!state.turns?.length && state.answer && <HelperAnswerMarkdown>{state.answer}</HelperAnswerMarkdown>}
+      <div ref={turnsEndRef} />
       {state.status === "answered" && <p className="text-xs text-muted-foreground">Answered in {Math.max(1, state.elapsedSeconds)} s by a model. Check it before you use it.</p>}
       {state.status === "tooSlow" && <div className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm">The helper didn’t answer within 60 seconds. Its model may be busy.</div>}
       {alert && <div role="alert" className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm">{alert}</div>}

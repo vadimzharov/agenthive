@@ -1,10 +1,19 @@
 export const initialHelperState = () => ({
   status: "nothingAsked", questionID: "", draft: "", answer: "", queuedAhead: 0,
-  startedAt: 0, elapsedSeconds: 0, error: "", sent: false,
+  startedAt: 0, elapsedSeconds: 0, error: "", sent: false, turns: [], pendingQuestion: "",
 });
 
 export function helperStateFromQuestion(question, previous = initialHelperState(), now = Date.now()) {
+  const turns = [...(previous.turns || [])];
+  if (question.id && previous.pendingQuestion && turns.at(-1)?.question !== previous.pendingQuestion) {
+    turns.push({ question: previous.pendingQuestion, answer: "", elapsedSeconds: 0 });
+  }
+  if (turns.length && (!question.id || turns.at(-1)?.id === question.id || previous.pendingQuestion)) {
+    const last = turns.at(-1);
+    turns[turns.length - 1] = { ...last, id: question.id || last.id, answer: question.answer || last.answer || "" };
+  }
   const next = { ...previous, questionID: question.id || previous.questionID, answer: question.answer || "", queuedAhead: question.queuedAhead || 0,
+    turns,
     elapsedSeconds: previous.startedAt ? Math.max(0, Math.floor((now - previous.startedAt) / 1000)) : previous.elapsedSeconds };
   if (question.status === "Queued") return { ...next, status: "queued", sent: true };
   if (question.status === "Running") {
@@ -33,7 +42,7 @@ export function helperStateFromError(error, previous = initialHelperState()) {
 export function helperReducer(state, event) {
   switch (event.type) {
   case "draft": return { ...state, draft: event.value };
-  case "asking": return { ...state, status: "working", startedAt: event.now || Date.now(), elapsedSeconds: 0, error: "", sent: false };
+  case "asking": return { ...state, status: "working", startedAt: event.now || Date.now(), elapsedSeconds: 0, error: "", sent: false, pendingQuestion: event.question || state.draft };
   case "accepted": return helperStateFromQuestion(event.question, { ...state, questionID: event.question.id, startedAt: event.now || Date.now(), sent: true }, event.now || Date.now());
   case "question": return helperStateFromQuestion(event.question, state, event.now || Date.now());
   case "error": return helperStateFromError(event.error, state);

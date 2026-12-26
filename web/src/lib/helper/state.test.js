@@ -66,3 +66,15 @@ test("new question clears the prior answer while preserving the new draft", () =
   assert.equal(next.answer, "");
   assert.equal(next.draft, "follow up");
 });
+
+test("accepted questions create ordered persisted conversation turns", () => {
+  let state = helperReducer(initialHelperState(), { type: "draft", value: "first" });
+  state = helperReducer(state, { type: "asking", question: "first", now: 100 });
+  state = helperReducer(state, { type: "accepted", now: 100, question: { id: "q1", status: "Running" } });
+  state = helperReducer(state, { type: "question", now: 500, question: { id: "q1", status: "Succeeded", answer: "one" } });
+  assert.deepEqual(state.turns, [{ question: "first", answer: "one", elapsedSeconds: 0, id: "q1" }]);
+  state = helperReducer(state, { type: "draft", value: "second" });
+  state = helperReducer(state, { type: "asking", question: "second", now: 600 });
+  state = helperReducer(state, { type: "accepted", now: 600, question: { id: "q2", status: "Running" } });
+  assert.deepEqual(state.turns.map((turn) => turn.question), ["first", "second"]);
+});
