@@ -98,9 +98,10 @@ Text comes in one to three blocks, not word by word, so the panel shows
 Agents print more than the answer: a banner, the repeated prompt, warnings,
 empty `<think>` tags. AgentHive has a rule in code for each of the four
 built-in types, with tests on recorded output. Codex's answer, for example,
-starts after the line `codex` and ends before `tokens used`. If a rule finds
-no answer, for example after a CLI update, the panel shows the whole output
-instead of nothing.
+starts after the line `codex` and ends before `tokens used`. Claude Code's
+own diagnostic lines (starting with `[claude-code:`) are stripped from the
+start of the output. If a rule finds no answer, for example after a CLI
+update, the panel shows the whole output instead of nothing.
 
 ## API
 
