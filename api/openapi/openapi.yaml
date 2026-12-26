@@ -12101,7 +12101,7 @@ components:
         key: {type: string}
         code:
           type: string
-          enum: [auth-mode-none, public-url-missing, host-reserved, host-conflict]
+          enum: [auth-mode-none, public-url-missing, host-reserved, host-conflict, sign-in-unsupported]
         reason: {type: string}
       required: [capability, key, code, reason]
 

@@ -128,6 +128,12 @@ func (s *Server) freshSurfaceTargetForHost(ctx context.Context, host string) (su
 	if entry.Claims != 1 {
 		return surfaceHostTarget{}, false, nil
 	}
+	if strings.HasPrefix(string(entry.Target.Part), "surfaces:") {
+		parts := strings.SplitN(strings.TrimPrefix(string(entry.Target.Part), "surfaces:"), ":", 2)
+		if len(parts) != 2 || !s.surfaceSignInSupported(ctx, instances.SurfaceAuthPart{Capability: parts[0], Key: parts[1]}) {
+			return surfaceHostTarget{}, false, nil
+		}
+	}
 	return entry.Target, true, nil
 }
 

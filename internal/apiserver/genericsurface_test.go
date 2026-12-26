@@ -17,12 +17,36 @@ import (
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func TestSurfaceSignInSupportFailsClosedForMissingOrInvalidDefinitions(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	valid := &v1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "web-share", Namespace: "agenthive"}, Spec: v1alpha1.AgentCapabilitySpec{Agent: &v1alpha1.AgentSpec{Surfaces: []v1alpha1.SurfaceSpec{{Key: "share", SignIn: &v1alpha1.SurfaceSignInSpec{Method: "basic"}}}}}}
+	apimeta.SetStatusCondition(&valid.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", Message: "ok"})
+	invalid := valid.DeepCopy()
+	invalid.Name = "invalid-cap"
+	apimeta.SetStatusCondition(&invalid.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionFalse, Reason: "Invalid", Message: "invalid"})
+	withoutSignIn := valid.DeepCopy()
+	withoutSignIn.Name = "no-sign-in"
+	withoutSignIn.Spec.Agent.Surfaces[0].SignIn = nil
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(valid, invalid, withoutSignIn).Build()
+	s := &Server{capabilityClient: c, agentSettings: instances.NewAgentSettingsStore(fake.NewSimpleClientset(), "agenthive")}
+	for _, tc := range []struct {
+		id   string
+		want bool
+	}{{"web-share", true}, {"invalid-cap", false}, {"no-sign-in", false}, {"missing", false}} {
+		if got := s.surfaceSignInSupported(context.Background(), instances.SurfaceAuthPart{Capability: tc.id, Key: "share"}); got != tc.want {
+			t.Errorf("support for %s = %v, want %v", tc.id, got, tc.want)
+		}
+	}
+}
 
 func TestExtractProxyTokenPath_Surfaces(t *testing.T) {
 	tests := []struct {

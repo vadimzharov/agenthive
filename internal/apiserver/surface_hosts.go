@@ -9,6 +9,8 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 type surfaceHostTarget struct {
@@ -59,6 +61,9 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		case s.publicURL == "":
 			code = "public-url-missing"
 			reason = "AgentHive sign-in is unavailable because the public URL is not configured."
+		case !s.surfaceSignInSupported(ctx, part):
+			code = "sign-in-unsupported"
+			reason = "This capability definition does not support AgentHive sign-in for this URL. Choose Password or restore a definition with sign-in support."
 		case normalizeSurfaceHost(part.Host) == normalizeSurfaceHost(s.publicURLHost):
 			code = "host-reserved"
 			reason = "This host is AgentHive's own URL."
@@ -91,17 +96,45 @@ func (s *Server) surfaceTargetForHost(ctx context.Context, requestHost string) (
 		return surfaceHostTarget{}, false, nil
 	}
 	s.surfaceHostCacheMu.Lock()
-	defer s.surfaceHostCacheMu.Unlock()
 	if time.Since(s.surfaceHostCacheAt) >= surfaceHostCacheTTL || s.surfaceHostCache == nil {
 		if err := s.refreshSurfaceHostCache(ctx); err != nil {
+			s.surfaceHostCacheMu.Unlock()
 			return surfaceHostTarget{}, false, err
 		}
 	}
 	entry := s.surfaceHostCache[host]
+	s.surfaceHostCacheMu.Unlock()
 	if entry.Claims != 1 {
 		return surfaceHostTarget{}, false, nil
 	}
+	if strings.HasPrefix(string(entry.Target.Part), "surfaces:") {
+		parts := strings.SplitN(strings.TrimPrefix(string(entry.Target.Part), "surfaces:"), ":", 2)
+		if len(parts) != 2 || !s.surfaceSignInSupported(ctx, instances.SurfaceAuthPart{Capability: parts[0], Key: parts[1]}) {
+			return surfaceHostTarget{}, false, nil
+		}
+	}
 	return entry.Target, true, nil
+}
+
+func (s *Server) surfaceSignInSupported(ctx context.Context, part instances.SurfaceAuthPart) bool {
+	partName := instances.SurfacePartName(part.Capability, part.Key)
+	if partName == "terminal" || partName == "browser" {
+		return true
+	}
+	capability, err := getCapabilityCR(ctx, s.capabilityClient, s.agentSettings.Namespace(), part.Capability)
+	if err != nil || capability.Spec.Agent == nil {
+		return false
+	}
+	condition := apiMeta.FindStatusCondition(capability.Status.Conditions, "Valid")
+	if condition == nil || condition.Status != metav1.ConditionTrue {
+		return false
+	}
+	for _, surface := range capability.Spec.Agent.Surfaces {
+		if surface.Key == part.Key && surface.SignIn != nil && surface.SignIn.Method == "basic" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) refreshSurfaceHostCache(ctx context.Context) error {

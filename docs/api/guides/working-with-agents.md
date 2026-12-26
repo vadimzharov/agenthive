@@ -536,7 +536,8 @@ the stored setting was omitted. The instance response also includes
 `surfaceAuthAvailable` and `surfaceAuthReason`; `surfaceAuthIssues` identifies
 each protected URL that cannot currently be served. `surfaceAuthReasonCode`
 and each issue's `code` provide stable values for handling these cases:
-`auth-mode-none`, `public-url-missing`, `host-reserved`, and `host-conflict`.
+`auth-mode-none`, `public-url-missing`, `host-reserved`, `host-conflict`, and
+`sign-in-unsupported`.
 
 ## Stop and start a persistent agent
 
