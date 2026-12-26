@@ -17,7 +17,8 @@ import { HelperSettingsGroup } from "./settings/HelperSettingsGroup";
 // card has unsaved edits, switching group, leaving the page or closing the
 // tab asks first.
 export function SettingsPage({ authMode, isAdmin = false, group = "defaults", onGroupChange, onNavigate, setLeaveGuard }) {
-  const current = settingsGroup(group).id;
+  // No redirect: isAdmin is false until the sign-in state has loaded.
+  const current = settingsGroup(group === "ask-helper" && !isAdmin ? "defaults" : group).id;
   const registry = useMemo(() => createDirtyRegistry(), []);
   const [dirtyGroups, setDirtyGroups] = useState(() => new Set());
   useEffect(() => registry.subscribe(() => setDirtyGroups(registry.dirtyGroups())), [registry]);
@@ -28,7 +29,6 @@ export function SettingsPage({ authMode, isAdmin = false, group = "defaults", on
       window.history.replaceState(window.history.state, "", `/settings/${current}`);
     }
   }, [current]);
-  useEffect(() => { if (current === "ask-helper" && !isAdmin) onGroupChange?.("defaults"); }, [current, isAdmin, onGroupChange]);
 
   // App's navigate() and Back/Forward run this before leaving; switching
   // group goes through navigate() too.
@@ -54,7 +54,7 @@ export function SettingsPage({ authMode, isAdmin = false, group = "defaults", on
       {current === "policy" && <PolicyGroup authMode={authMode} />}
       {current === "users" && <UsersGroup authMode={authMode} />}
       {current === "sandbox-permissions" && <SandboxPermissionsGroup isAdmin={isAdmin} />}
-      {current === "ask-helper" && isAdmin && <HelperSettingsGroup />}
+      {current === "ask-helper" && <HelperSettingsGroup />}
       {current === "backup" && <BackupRestoreTile isAdmin />}
       {current === "status" && <StatusGroup />}
     </SettingsGroupContext.Provider>

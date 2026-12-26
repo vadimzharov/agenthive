@@ -14,9 +14,13 @@ function inline(text, key) {
       const href = helperDocsHref(part);
       return href ? <a key={itemKey} href={href} target="_blank" rel="noopener" className="text-accent underline">{part}</a> : part;
     }
-    if (part.startsWith("`") && part.endsWith("`")) return <code key={itemKey} className="rounded bg-muted px-1 font-mono text-[0.9em]">{part.slice(1, -1)}</code>;
-    if (part.startsWith("**") && part.endsWith("**")) return <strong key={itemKey}>{part.slice(2, -2)}</strong>;
-    if (part.length > 2 && part.startsWith("*") && part.endsWith("*") && index % 2) return <em key={itemKey}>{part.slice(1, -1)}</em>;
+    if (part.startsWith("`") && part.endsWith("`")) {
+      const code = <code key={itemKey} className="rounded bg-muted px-1 font-mono text-[0.9em]">{part.slice(1, -1)}</code>;
+      const href = part.startsWith("`/docs/") ? helperDocsHref(part.slice(1, -1)) : "";
+      return href ? <a key={itemKey} href={href} target="_blank" rel="noopener" className="text-accent underline">{code}</a> : code;
+    }
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={itemKey}>{inline(part.slice(2, -2), itemKey)}</strong>;
+    if (part.length > 2 && part.startsWith("*") && part.endsWith("*") && index % 2) return <em key={itemKey}>{inline(part.slice(1, -1), itemKey)}</em>;
     return part;
   });
 }
