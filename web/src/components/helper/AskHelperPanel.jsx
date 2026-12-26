@@ -144,8 +144,8 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
       {state.status === "nothingAsked" && place.suggestedQuestions.map((question) => <button key={question} type="button" className="block w-full rounded-md border border-border p-3 text-left text-sm hover:bg-muted" onClick={() => dispatch({ type: "draft", value: question })}>{question}</button>)}
       {state.turns?.map((turn, index) => <React.Fragment key={`${turn.id || index}-${index}`}><p className="ml-auto w-fit max-w-[90%] rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm">{turn.question}</p>{turn.answer && <HelperAnswerMarkdown>{turn.answer}</HelperAnswerMarkdown>}</React.Fragment>)}
       {lastQuestion && state.sent && !(state.turns || []).length && <p className="ml-auto w-fit max-w-[90%] rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm">{lastQuestion}</p>}
-      {state.status === "queued" && <p className="text-sm">🟡 {state.queuedAhead} questions ahead of yours</p>}
-      {state.status === "working" && <><p className="text-sm">🟡 Working… {state.elapsedSeconds} s</p><p className="text-xs text-muted-foreground">{SPEED_NOTE}</p></>}
+      {state.status === "queued" && <p className="text-sm"><span aria-hidden="true" className="mr-2 inline-block h-2 w-2 rounded-full bg-amber-400" />{state.queuedAhead === 0 ? "Waiting to start…" : `${state.queuedAhead} question${state.queuedAhead === 1 ? "" : "s"} ahead of yours`}</p>}
+      {state.status === "working" && <><p className="text-sm"><span aria-hidden="true" className="mr-2 inline-block h-2 w-2 rounded-full bg-amber-400" />Working… {state.elapsedSeconds} s</p><p className="text-xs text-muted-foreground">{SPEED_NOTE}</p></>}
       {!state.turns?.length && state.answer && <HelperAnswerMarkdown>{state.answer}</HelperAnswerMarkdown>}
       <div ref={turnsEndRef} />
       {state.status === "answered" && <p className="text-xs text-muted-foreground">Answered in {Math.max(1, state.elapsedSeconds)} s by a model. Check it before you use it.</p>}
