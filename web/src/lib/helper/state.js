@@ -3,6 +3,11 @@ export const initialHelperState = () => ({
   startedAt: 0, elapsedSeconds: 0, error: "", sent: false, turns: [], pendingQuestion: "",
 });
 
+export function canStartNewHelperQuestion(state) {
+  if (["sending", "queued", "working", "cancelling"].includes(state.status)) return false;
+  return Boolean(state.turns?.length || ["answered", "tooSlow", "failed", "cancelled"].includes(state.status));
+}
+
 export function helperStateFromQuestion(question, previous = initialHelperState(), now = Date.now()) {
   const turns = [...(previous.turns || [])];
   if (turns.length && (!question.id || turns.at(-1)?.id === question.id || previous.pendingQuestion)) {

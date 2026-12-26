@@ -1,7 +1,7 @@
 import React, { Component, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { HELPER_PLACES, helperPlaceContext } from "../../lib/docsLinks";
-import { helperQuestionPayload, helperReducer, initialHelperState } from "../../lib/helper/state";
+import { canStartNewHelperQuestion, helperQuestionPayload, helperReducer, initialHelperState } from "../../lib/helper/state";
 import { HelperAnswerMarkdown } from "../../lib/helper/answerMarkdown.jsx";
 import { Button } from "../ui/button";
 
@@ -134,7 +134,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   return <aside ref={panelRef} aria-label="Ask helper" className="flex h-[100dvh] min-h-0 w-full flex-col border-l border-border bg-background lg:sticky lg:top-0 lg:w-[25rem] lg:shrink-0">
     <header className="flex items-center justify-between border-b border-border px-4 py-3">
       <h2 className="font-semibold">Ask helper</h2>
-      <div className="flex gap-2">{(state.turns?.length || ["answered", "tooSlow", "failed", "cancelled"].includes(state.status)) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
+      <div className="flex gap-2">{canStartNewHelperQuestion(state) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
     </header>
     <p className="sr-only" aria-live="polite">{announcement}</p>
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">

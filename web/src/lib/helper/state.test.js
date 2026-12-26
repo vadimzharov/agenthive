@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { helperPlaceContext, HELPER_PLACES } from "../docsLinks.js";
-import { helperQuestionPayload, helperReducer, helperStateFromError, helperStateFromQuestion, initialHelperState } from "./state.js";
+import { canStartNewHelperQuestion, helperQuestionPayload, helperReducer, helperStateFromError, helperStateFromQuestion, initialHelperState } from "./state.js";
 
 test("helper state represents queue, work, answer, timeout and terminal failures", () => {
   assert.equal(helperStateFromQuestion({ status: "Queued", queuedAhead: 2 }).status, "queued");
@@ -125,4 +125,9 @@ test("sending is separate from working and cannot accumulate elapsed time", () =
   assert.equal(state.status, "sending");
   assert.equal(state.startedAt, 0);
   assert.equal(helperReducer(state, { type: "elapsed", seconds: 20 }), state);
+});
+
+test("new question is unavailable while a helper question is open", () => {
+  for (const status of ["sending", "queued", "working", "cancelling"]) assert.equal(canStartNewHelperQuestion({ status, turns: [{ question: "Q1" }] }), false);
+  assert.equal(canStartNewHelperQuestion({ status: "answered", turns: [{ question: "Q1" }] }), true);
 });
