@@ -36,6 +36,7 @@ func TestSurfacePartNamePreservesBuiltInsAndQualifiesExtensions(t *testing.T) {
 	for _, tc := range []struct{ capability, key, want string }{
 		{"terminal", "tty", "terminal"},
 		{"browser", "web", "browser"},
+		{"opencode", "web-ui", "web-ui"},
 		{"web-share", "share", "surfaces:web-share:share"},
 	} {
 		if got := SurfacePartName(tc.capability, tc.key); got != tc.want {
@@ -51,6 +52,7 @@ func TestAgentMainHostRouteForSurfaceAuth(t *testing.T) {
 		want      bool
 	}{
 		{"opencode web UI remains directly routed", AgentOpenCode, true},
+		{"protected opencode web UI is routed through AgentHive", AgentOpenCode, false},
 		{"claude terminal is routed through AgentHive", AgentClaude, false},
 		{"codex terminal is routed through AgentHive", AgentCodex, false},
 	} {
@@ -58,6 +60,10 @@ func TestAgentMainHostRouteForSurfaceAuth(t *testing.T) {
 			spec := StoredSpec{AgentType: tc.agentType, IngressHost: "surface.example", Capabilities: map[string]json.RawMessage{
 				"terminal": json.RawMessage(`{"tty":{"external":true,"host":"surface.example","auth":"agenthive"}}`),
 			}}
+			if tc.name == "protected opencode web UI is routed through AgentHive" {
+				spec.Capabilities = nil
+				spec.IngressAuth = "agenthive"
+			}
 			values := map[string]interface{}{}
 			newRouteValues(RoutingSettings{}).apply(values, "ingress", "httpRoute", spec.IngressHost, agentMainHostRouteEnabled(spec))
 			ingress, _ := values["ingress"].(map[string]interface{})
@@ -65,6 +71,23 @@ func TestAgentMainHostRouteForSurfaceAuth(t *testing.T) {
 				t.Fatalf("main host route enabled = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProtectedOpencodeWebUIIsListedAsSurface(t *testing.T) {
+	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", IngressHost: "ui.example", IngressAuth: "agenthive"}
+	parts := AgentHiveProtectedSurfaces(spec)
+	if len(parts) != 1 || parts[0].Capability != "opencode" || parts[0].Key != "web-ui" || !parts[0].External || parts[0].Host != spec.IngressHost {
+		t.Fatalf("protected opencode URL = %+v", parts)
+	}
+	DefaultSurfaceAuthModes(&spec)
+	if spec.IngressAuth != "agenthive" {
+		t.Fatalf("explicit auth changed to %q", spec.IngressAuth)
+	}
+	spec.IngressAuth = ""
+	DefaultSurfaceAuthModes(&spec)
+	if spec.IngressAuth != "password" {
+		t.Fatalf("default auth = %q, want password", spec.IngressAuth)
 	}
 }
 

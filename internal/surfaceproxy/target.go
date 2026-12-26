@@ -16,6 +16,7 @@ type Part string
 const (
 	Terminal Part = "terminal"
 	Browser  Part = "browser"
+	WebUI    Part = "web-ui"
 )
 
 // Target describes the Service and generated credentials needed to proxy a
@@ -30,6 +31,7 @@ type Target struct {
 type resolver interface {
 	ResolveTerminalTargetByID(context.Context, string) (instances.TerminalTarget, error)
 	ResolveBrowserTargetByID(context.Context, string) (instances.BrowserTarget, error)
+	ResolveWebUITargetByID(context.Context, string) (instances.TerminalTarget, error)
 }
 
 // Resolve finds the requested surface's upstream and generated credentials.
@@ -42,6 +44,9 @@ func Resolve(ctx context.Context, p resolver, id string, part Part) (Target, err
 		t, err := p.ResolveBrowserTargetByID(ctx, id)
 		credentials := base64.StdEncoding.EncodeToString([]byte(t.Username + ":" + t.Password))
 		return Target{Namespace: t.Namespace, ServiceName: "browser", AuthHeader: "Basic " + credentials}, err
+	case WebUI:
+		t, err := p.ResolveWebUITargetByID(ctx, id)
+		return Target{Namespace: t.Namespace, ServiceName: t.ServiceName, AuthHeader: t.AuthHeader}, err
 	default:
 		return Target{}, instances.ErrNotFound
 	}

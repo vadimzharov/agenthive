@@ -133,7 +133,7 @@ func (s *Server) surfaceTargetForHost(ctx context.Context, requestHost string) (
 
 func (s *Server) surfaceSignInSupported(ctx context.Context, part instances.SurfaceAuthPart) (bool, error) {
 	partName := instances.SurfacePartName(part.Capability, part.Key)
-	if partName == "terminal" || partName == "browser" {
+	if partName == "terminal" || partName == "browser" || partName == "web-ui" {
 		return true, nil
 	}
 	capability, err := getCapabilityCR(ctx, s.capabilityClient, s.agentSettings.Namespace(), part.Capability)

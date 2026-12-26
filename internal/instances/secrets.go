@@ -458,7 +458,7 @@ func (p *Provisioner) GetPasswords(ctx context.Context, id string) (InstancePass
 	// Only return passwords for externally exposed surfaces (non-empty host).
 	// The embedded terminal and browser proxies inject credentials server-side
 	// and never call this endpoint.
-	serverPasswordURL := spec.IngressHost != "" && !isTerminalAgent(spec.AgentType)
+	serverPasswordURL := spec.IngressHost != "" && !isTerminalAgent(spec.AgentType) && spec.IngressAuth != "agenthive"
 	if isTerminalAgent(spec.AgentType) && spec.IngressHost != "" && !hasAgentHiveProtectedSurface(*spec, "terminal", "tty") {
 		serverPasswordURL = true
 	}
@@ -645,6 +645,26 @@ func (p *Provisioner) ResolveTerminalTargetByID(ctx context.Context, id string) 
 	}
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
 	return TerminalTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth, Owner: spec.Owner}, nil
+}
+
+// ResolveWebUITargetByID resolves opencode's main web UI Service and generated Basic credentials.
+func (p *Provisioner) ResolveWebUITargetByID(ctx context.Context, id string) (TerminalTarget, error) {
+	spec, err := p.store.GetByID(ctx, id)
+	if apierrors.IsNotFound(err) {
+		return TerminalTarget{}, ErrNotFound
+	}
+	if err != nil {
+		return TerminalTarget{}, err
+	}
+	if spec.AgentType != AgentOpenCode || spec.Mode == "task" {
+		return TerminalTarget{}, ErrNotFound
+	}
+	pw, ok := p.existingServerPassword(ctx, *spec)
+	if !ok {
+		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", id)
+	}
+	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("opencode:"+pw))
+	return TerminalTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, ServiceName: spec.workloadName(), AuthHeader: auth, Owner: spec.Owner}, nil
 }
 
 // ResolveBrowserTargetByID resolves a browser target from an instance ID.

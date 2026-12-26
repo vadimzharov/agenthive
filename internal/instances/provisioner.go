@@ -3525,6 +3525,23 @@ func (p *Provisioner) SetSurfacePublicHosts(public, webhook string) {
 }
 
 func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next StoredSpec, previous *StoredSpec) error {
+	if next.IngressAuth != "" && next.IngressAuth != "password" && next.IngressAuth != "agenthive" {
+		return fmt.Errorf("ingressAuth must be password or agenthive")
+	}
+	if next.IngressAuth == "agenthive" && (next.AgentType != AgentOpenCode || next.Mode == "task") {
+		if isTerminalAgent(next.AgentType) {
+			return fmt.Errorf("ingressAuth is not supported for terminal agents; use capabilities.terminal.tty.auth")
+		}
+		return fmt.Errorf("ingressAuth is supported only for persistent agents using the opencode adapter")
+	}
+	if next.IngressAuth == "agenthive" && (previous == nil || previous.IngressAuth != next.IngressAuth) {
+		if p.cfg.AuthMode == "none" {
+			return fmt.Errorf("ingressAuth: AgentHive sign-in requires an authentication mode other than none")
+		}
+		if p.cfg.SurfacePublicHost == "" {
+			return fmt.Errorf("ingressAuth: AgentHive's public URL is not configured")
+		}
+	}
 	var old map[string]SurfaceAuthPart
 	if previous != nil {
 		old = map[string]SurfaceAuthPart{}
