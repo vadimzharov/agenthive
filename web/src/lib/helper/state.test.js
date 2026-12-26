@@ -94,6 +94,18 @@ test("accepted questions create ordered persisted conversation turns", () => {
   assert.deepEqual(state.turns.map((turn) => turn.question), ["first", "second"]);
 });
 
+test("asking the same question again adds a separate turn", () => {
+  const events = [
+    { type: "asking", question: "Q1" },
+    { type: "accepted", now: 0, question: { id: "a", status: "Queued", queuedAhead: 1 } },
+    { type: "question", now: 9, question: { id: "a", status: "Succeeded", answer: "A1" } },
+    { type: "asking", question: "Q1" },
+    { type: "accepted", now: 10, question: { id: "b", status: "Queued", queuedAhead: 0 } },
+  ];
+  const state = events.reduce(helperReducer, initialHelperState());
+  assert.deepEqual(state.turns.map((turn) => [turn.question, turn.answer]), [["Q1", "A1"], ["Q1", ""]]);
+});
+
 test("queue time is not counted as answer time", () => {
   let state = helperReducer(initialHelperState(), { type: "asking", question: "help", now: 0 });
   state = helperReducer(state, { type: "accepted", now: 0, question: { id: "q", status: "Queued", queuedAhead: 1 } });

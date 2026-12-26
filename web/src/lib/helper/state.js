@@ -5,9 +5,6 @@ export const initialHelperState = () => ({
 
 export function helperStateFromQuestion(question, previous = initialHelperState(), now = Date.now()) {
   const turns = [...(previous.turns || [])];
-  if (question.id && previous.pendingQuestion && turns.at(-1)?.question !== previous.pendingQuestion) {
-    turns.push({ question: previous.pendingQuestion, answer: "", elapsedSeconds: 0 });
-  }
   if (turns.length && (!question.id || turns.at(-1)?.id === question.id || previous.pendingQuestion)) {
     const last = turns.at(-1);
     turns[turns.length - 1] = { ...last, id: question.id || last.id, answer: question.answer || last.answer || "" };
@@ -45,8 +42,11 @@ export function helperStateFromError(error, previous = initialHelperState()) {
 export function helperReducer(state, event) {
   switch (event.type) {
   case "draft": return { ...state, draft: event.value };
-  case "asking": return { ...state, status: "sending", startedAt: 0, elapsedSeconds: 0, error: "", sent: false, pendingQuestion: event.question || state.draft };
-  case "accepted": return helperStateFromQuestion(event.question, { ...state, questionID: event.question.id, startedAt: 0, sent: true }, event.now || Date.now());
+  case "asking": return { ...state, status: "sending", answer: "", startedAt: 0, elapsedSeconds: 0, error: "", sent: false, pendingQuestion: event.question || state.draft };
+  case "accepted": {
+    const turn = { id: event.question.id, question: state.pendingQuestion || state.draft, answer: "", elapsedSeconds: 0 };
+    return helperStateFromQuestion(event.question, { ...state, turns: [...(state.turns || []), turn], pendingQuestion: "", questionID: event.question.id, startedAt: 0, answer: "", sent: true }, event.now || Date.now());
+  }
   case "question": return helperStateFromQuestion(event.question, state, event.now || Date.now());
   case "error": return helperStateFromError(event.error, state);
   case "elapsed": {
