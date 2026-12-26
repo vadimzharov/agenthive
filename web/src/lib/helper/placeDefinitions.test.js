@@ -44,3 +44,10 @@ test("every place has suggested questions and no blocked context labels", () => 
     }
   }
 });
+
+test("failed-agent log context is optional and off by default with a warning", () => {
+  const logs = HELPER_PLACES["agent/failed"].fields.find((field) => field.key === "logs");
+  assert.equal(logs.canSwitchOff, true);
+  assert.equal(logs.defaultOn, false);
+  assert.match(logs.warning, /logs can contain secrets/i);
+});

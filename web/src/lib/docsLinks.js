@@ -78,7 +78,7 @@ export const HELPER_PLACES = {
   "agent/failed": place("Agent that failed to start", "/docs/reference/troubleshooting/", ["Why did this agent fail to start?", "What should I try next?"], [field("agentType", "Agent type"), field("mode", "Mode"), field("phase", "Phase"), field("failedStep", "Failed step"), field("error", "Error", 1800), field("hint", "Hint shown"), field("logs", "Recent log lines", 6000, true, false)]),
 };
 
-function field(key, label, limit = 500, canSwitchOff = false, defaultOn = true) { return { key, label, limit, trim: "end", ...(canSwitchOff ? { canSwitchOff: true, defaultOn } : {}) }; }
+function field(key, label, limit = 500, canSwitchOff = false, defaultOn = true) { return { key, label, limit, trim: "end", ...(canSwitchOff ? { canSwitchOff: true, defaultOn, ...(key === "logs" ? { warning: "Logs can contain secrets." } : {}) } : {}) }; }
 function place(title, docsPage, suggestedQuestions, fields) { return { title, docsPage, fields, suggestedQuestions }; }
 function dialogPlace(title, docsPage, suggestedQuestions, fields) { return place(title, docsPage, suggestedQuestions, [field("dialog", "Dialog"), field("agentType", "Agent type"), field("mode", "Mode"), field("stepsNeedingFix", "Steps needing attention"), field("message", "Message on screen"), ...fields]); }
 
