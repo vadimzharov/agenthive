@@ -44,6 +44,12 @@ test("details name places, ports, exceptions and presets", () => {
   assert.equal(lineDetail("out", { id: "dns", state: "allowed", reason: "open" }), "Allowed");
 });
 
+test("public hostname details include AgentHive proxy traffic", () => {
+  const text = lineExplanation("in", { id: "public", state: "allowed", reason: "policy" });
+  assert.match(text, /ingress controller or gateway/);
+  assert.match(text, /AgentHive then proxies the request to the agent/);
+});
+
 test("unknown values from a newer server stay neutral", () => {
   assert.equal(stateText("future"), "Unknown");
   assert.equal(lineName("out", "future"), "Other connection");
