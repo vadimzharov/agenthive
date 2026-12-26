@@ -26,7 +26,7 @@ func TestAnalyzeEgressOpenAndRestrictedPolicies(t *testing.T) {
 
 func TestAnalyzeIngressEmptyNamespaceSelectorAllowsAllNamespaces(t *testing.T) {
 	policy := &networkingv1.NetworkPolicy{Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}}}}}
-	got := AnalyzeIngress("agent", "restricted", []*networkingv1.NetworkPolicy{policy}, false, true)
+	got := AnalyzeIngress("agent", "agenthive", "restricted", []*networkingv1.NetworkPolicy{policy}, false, true)
 	for _, id := range []string{"agents", "cluster", "others"} {
 		var state State
 		for _, line := range got {
@@ -41,7 +41,7 @@ func TestAnalyzeIngressEmptyNamespaceSelectorAllowsAllNamespaces(t *testing.T) {
 }
 
 func TestAnalyzeIngressTaskHasNoReachablePorts(t *testing.T) {
-	for _, line := range AnalyzeIngress("task", "open", nil, false, false) {
+	for _, line := range AnalyzeIngress("task", "agenthive", "open", nil, false, false) {
 		if line.State != StateBlocked || line.Reason != "no-ports" {
 			t.Fatalf("line = %#v", line)
 		}
@@ -85,5 +85,37 @@ func TestPodCIDRIPBlockOpensClusterOnlyWithoutCilium(t *testing.T) {
 	cilium := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}, PodCIDRs: cidrs, HasCilium: true})
 	if cilium[3].State != StateBlocked {
 		t.Fatalf("Cilium cluster state=%s", cilium[3].State)
+	}
+}
+
+func TestAnalyzeIngressPeerStates(t *testing.T) {
+	policy := func(from ...networkingv1.NetworkPolicyPeer) []*networkingv1.NetworkPolicy {
+		return []*networkingv1.NetworkPolicy{{Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: from}}}}}
+	}
+	cases := []struct {
+		name                   string
+		mode                   string
+		from                   []networkingv1.NetworkPolicyPeer
+		gateway                bool
+		wantPublic, wantAgents State
+	}{
+		{"no peer problem", "restricted", nil, false, StateProblem, StateBlocked},
+		{"one namespace", "restricted", []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress"}}}}, false, StatePartly, StatePartly},
+		{"all namespaces", "restricted", []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}, false, StatePartly, StateAllowed},
+		{"ip block", "restricted", []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "203.0.113.0/24"}}}, false, StatePartly, StatePartly},
+		{"gateway only", "restricted-cilium", nil, true, StatePartly, StateBlocked},
+		{"auth none effective open", "open", nil, false, StateAllowed, StateAllowed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := AnalyzeIngress("agent", "hive-control", tc.mode, policy(tc.from...), tc.gateway, true)
+			states := map[string]State{}
+			for _, line := range got {
+				states[line.ID] = line.State
+			}
+			if states["public"] != tc.wantPublic || states["agents"] != tc.wantAgents {
+				t.Fatalf("public=%s agents=%s", states["public"], states["agents"])
+			}
+		})
 	}
 }

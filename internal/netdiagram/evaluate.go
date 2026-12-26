@@ -11,11 +11,12 @@ import (
 // EgressInput is the policy state for one workload. A nil policy slice means
 // egress is open; an empty but non-nil slice means no policy was found.
 type EgressInput struct {
-	Namespace string
-	PodCIDRs  []netip.Prefix
-	Policies  []*networkingv1.NetworkPolicy
-	Cilium    []*unstructured.Unstructured
-	HasCilium bool
+	Namespace          string
+	AgentHiveNamespace string
+	PodCIDRs           []netip.Prefix
+	Policies           []*networkingv1.NetworkPolicy
+	Cilium             []*unstructured.Unstructured
+	HasCilium          bool
 }
 
 // AnalyzeEgress reports broad destination classes from the applied policies.
@@ -78,7 +79,7 @@ func AnalyzeEgress(in EgressInput) []Line {
 					place.Value = "namespace selector"
 				}
 				clusterPlaces = append(clusterPlaces, place)
-				if name == "agenthive" {
+				if name == in.AgentHiveNamespace {
 					agentPlaces = append(agentPlaces, place)
 				}
 				if name == "kube-system" {
@@ -349,7 +350,7 @@ func parsePrefixes(values ...string) []netip.Prefix {
 
 // AnalyzeIngress derives source lines from the ingress policy applied to a
 // workload. mode is the effective fleet ingress mode.
-func AnalyzeIngress(namespace, mode string, policies []*networkingv1.NetworkPolicy, gateway bool, hasPorts bool) []Line {
+func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*networkingv1.NetworkPolicy, gateway bool, hasPorts bool) []Line {
 	if !hasPorts {
 		return []Line{{ID: "agenthive", State: StateBlocked, Reason: "no-ports"}, {ID: "public", State: StateBlocked, Reason: "no-ports"}, {ID: "agents", State: StateBlocked, Reason: "no-ports"}, {ID: "cluster", State: StateBlocked, Reason: "no-ports"}, {ID: "self", State: StateBlocked, Reason: "no-ports"}, {ID: "others", State: StateBlocked, Reason: "no-ports"}}
 	}
@@ -373,6 +374,10 @@ func AnalyzeIngress(namespace, mode string, policies []*networkingv1.NetworkPoli
 	agentHive, sameNS, allNamespaces := false, false, false
 	var places []Place
 	for _, peer := range peers {
+		if peer.IPBlock != nil {
+			places = append(places, Place{Kind: "cidr", Value: peer.IPBlock.CIDR})
+			continue
+		}
 		if peer.NamespaceSelector == nil && peer.PodSelector != nil {
 			sameNS = true
 			continue
@@ -387,14 +392,17 @@ func AnalyzeIngress(namespace, mode string, policies []*networkingv1.NetworkPoli
 		}
 		if name := selector.MatchLabels["kubernetes.io/metadata.name"]; name != "" {
 			places = append(places, Place{Kind: "namespace", Value: name})
-			if name == "agenthive" {
+			if name == agentHiveNamespace {
 				agentHive = true
 			}
 		}
 	}
 	publicState, publicReason := StateBlocked, "no-peers"
-	if len(places) > 0 {
+	if len(places) > 0 || allNamespaces {
 		publicState, publicReason = StatePartly, "ingress-peers"
+		if allNamespaces {
+			places = append(places, Place{Kind: "pods", Value: "all namespaces"})
+		}
 	}
 	if gateway {
 		publicState, publicReason = StatePartly, "gateway"

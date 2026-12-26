@@ -824,3 +824,6 @@ func ciliumDiscoveryState(resources *metav1.APIResourceList, err error, previous
 	}
 	return true, false
 }
+
+// AgentHiveNamespace returns the namespace selected by the applied ingress policies.
+func (p *Provisioner) AgentHiveNamespace() string { return p.cfg.AgentHiveNamespace }
