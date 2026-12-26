@@ -162,7 +162,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
       {state.status === "helperStopped" && <a className="text-sm text-accent underline" href={place.docsPage} target="_blank" rel="noopener">Read the docs for this page</a>}
     </div>
     <form className="space-y-2 border-t border-border p-4" onSubmit={(event) => { event.preventDefault(); void ask(state.draft, Boolean(state.turns?.length)); }}>
-      <textarea ref={inputRef} value={state.draft} onChange={(event) => dispatch({ type: "draft", value: event.target.value })} placeholder={state.status === "answered" ? "Ask a follow-up…" : "Ask about this page…"} className="min-h-20 w-full resize-y rounded-md border border-border bg-background p-3 text-sm" />
+      <textarea ref={inputRef} value={state.draft} disabled={state.status === "sending"} onChange={(event) => dispatch({ type: "draft", value: event.target.value })} placeholder={state.status === "answered" ? "Ask a follow-up…" : "Ask about this page…"} className="min-h-20 w-full resize-y rounded-md border border-border bg-background p-3 text-sm" />
       <p className="text-xs text-muted-foreground">{PRIVACY_NOTE}</p>
       <div className="flex justify-end">{state.status === "sending" ? <Button type="button" disabled>Sending…</Button> : waiting ? <Button type="button" variant="secondary" disabled={state.status === "cancelling"} onClick={() => void cancel()}>{state.status === "cancelling" ? "Cancelling…" : "Cancel"}</Button> : <Button type="submit">Ask</Button>}</div>
     </form>
