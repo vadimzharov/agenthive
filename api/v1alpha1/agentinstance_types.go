@@ -231,6 +231,9 @@ type AgentInstanceSpec struct {
 
 	// +optional
 	IngressHost string `json:"ingressHost,omitempty"`
+	// IngressAuth protects opencode's public web UI with AgentHive sign-in.
+	// +optional
+	IngressAuth string `json:"ingressAuth,omitempty"`
 
 	// ---- Capabilities ----
 

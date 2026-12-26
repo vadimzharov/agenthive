@@ -67,6 +67,7 @@ func fullSpec() StoredSpec {
 		VolumeRetentionPolicy: "retain",
 		OpencodeConfigJSON:    `{"a":1}`, LLMBaseURL: "http://llm", LLMModels: []string{"m1", "m2"}, LLMSetDefault: true,
 		IngressHost:       "ui.example.com",
+		IngressAuth:       "agenthive",
 		CodeServerEnabled: true, CodeServerHost: "code.example.com",
 		BrowserEnabled: true, BrowserHost: "browser.example.com",
 		BrowserHeadlessEnabled: true,

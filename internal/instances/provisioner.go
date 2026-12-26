@@ -832,6 +832,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 	}
+	if req.IngressAuth != nil {
+		spec.IngressAuth = *req.IngressAuth
+	}
 	if mode == "task" {
 		spec.TaskInstructions = req.TaskInstructions
 		spec.TaskStatus = "Running"
@@ -1667,6 +1670,9 @@ func (p *Provisioner) effectiveDefaultMemoryLimit(ctx context.Context, agentType
 }
 
 func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
+	if req.IngressAuth != nil {
+		spec.IngressAuth = *req.IngressAuth
+	}
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 		if isTerminalAgent(spec.AgentType) {

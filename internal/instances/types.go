@@ -282,6 +282,8 @@ type StoredSpec struct {
 	// historical/API-stability reasons, not because it's tied to the
 	// classic Ingress resource specifically.
 	IngressHost string `json:"ingressHost"`
+	// IngressAuth is the auth mode for opencode's public web UI. Empty means Password.
+	IngressAuth string `json:"ingressAuth,omitempty"`
 
 	// CodeServerEnabled/CodeServerHost control the code-server (VS Code in
 	// the browser) sidecar -- see charts/agenthive-instance/values.yaml's
@@ -732,6 +734,7 @@ type CreateRequest struct {
 	// see applyDefaultHosts), "" means "no public hostname", anything else
 	// is used as-is.
 	IngressHost *string `json:"ingressHost,omitempty"`
+	IngressAuth *string `json:"ingressAuth,omitempty"`
 
 	// DefaultHosts lists surface names ("ingress", "opencodeTerminal",
 	// "codeServer", "browser") for which the server should generate the
@@ -929,6 +932,7 @@ type UpdateRequest struct {
 	// This pointer semantics allows clearing a host, which was impossible
 	// with the previous plain string (where "" meant "keep current").
 	IngressHost *string `json:"ingressHost,omitempty"`
+	IngressAuth *string `json:"ingressAuth,omitempty"`
 
 	ResourceRequestsCPU           string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory        string `json:"resourceRequestsMemory"`
