@@ -5,7 +5,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { CardBody, SettingCard } from "./SettingCard";
 import { useSettingForm } from "./useSettingForm";
-import { eligibleHelperAgents, helperReasonSentence } from "./helperSettingsLogic.js";
+import { eligibleHelperAgents, helperCandidateReason, helperReasonSentence } from "./helperSettingsLogic.js";
 
 export function HelperSettingsGroup() {
   const form = useSettingForm({ agentId: "", enabled: false, valid: true, reason: "" });
@@ -17,6 +17,7 @@ export function HelperSettingsGroup() {
   }, []);
   const save = () => form.save((value) => api.setHelperSettings(value.agentId));
   const agents = eligibleHelperAgents(allAgents);
+  const candidates = allAgents.filter((agent) => ["claude", "codex", "opencode", "pi"].includes(agent.spec?.agentType) && agent.spec?.mode !== "task");
   const selected = allAgents.find((agent) => agent.spec?.id === form.value.agentId);
   const selectedName = selected?.spec?.name || selected?.spec?.displayName || form.value.agentId;
   return <>
@@ -26,7 +27,10 @@ export function HelperSettingsGroup() {
           <select aria-label="Helper agent" value={form.value.agentId || ""} disabled={form.loading || form.saving} onChange={(event) => form.update({ ...form.value, agentId: event.target.value })} className="h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-3 text-sm">
             <option value="">No helper selected</option>
             {form.value.agentId && !agents.some((agent) => agent.spec?.id === form.value.agentId) && <option value={form.value.agentId}>{selectedName} · unavailable</option>}
-            {agents.map((agent) => <option key={agent.spec.id} value={agent.spec.id}>{agent.spec.name || agent.spec.id} · {agent.spec.agentType} · {agent.phase || "unknown"}</option>)}
+            {candidates.map((agent) => {
+              const reason = helperCandidateReason(agent);
+              return <option key={agent.spec.id} value={agent.spec.id} disabled={Boolean(reason)}>{agent.spec.name || agent.spec.id} · {agent.spec.agentType}{reason ? ` (${reason})` : ` · ${agent.phase || "unknown"}`}</option>;
+            })}
           </select>
           {form.value.agentId && <Button type="button" variant="secondary" onClick={() => form.update({ ...form.value, agentId: "" })}>Turn off</Button>}
         </div>

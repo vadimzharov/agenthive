@@ -8,6 +8,14 @@ export function eligibleHelperAgents(instances) {
   });
 }
 
+export function helperCandidateReason({ spec } = {}) {
+  const capabilities = spec?.capabilities || {};
+  if (capabilities["agenthive-access"] != null) return "has AgentHive access";
+  if (spec?.k8sSandboxEnabled) return "has a Kubernetes sandbox";
+  if (capabilities["agenthive-docs"] == null) return "missing AgentHive docs capability";
+  return "";
+}
+
 export function helperReasonSentence(reason) {
   return ({
     agent_not_found: "The selected agent no longer exists.",
