@@ -35,3 +35,11 @@ type Diagram struct {
 	In  []Line `json:"in"`
 	Out []Line `json:"out"`
 }
+
+// AddressFamily identifies a cluster address family used for destination state evaluation.
+type AddressFamily string
+
+const (
+	AddressFamilyIPv4 AddressFamily = "ipv4"
+	AddressFamilyIPv6 AddressFamily = "ipv6"
+)

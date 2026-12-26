@@ -17,6 +17,7 @@ type EgressInput struct {
 	Namespace          string
 	AgentHiveNamespace string
 	PodCIDRs           []netip.Prefix
+	AddressFamilies    []AddressFamily
 	Policies           []*networkingv1.NetworkPolicy
 	Cilium             []*unstructured.Unstructured
 	HasCilium          bool
@@ -25,6 +26,7 @@ type EgressInput struct {
 // AnalyzeEgress reports broad destination classes from the applied policies.
 // It intentionally describes policy intent, not observed connectivity.
 func AnalyzeEgress(in EgressInput) []Line {
+	families := addressFamilies(in)
 	presetPolicies := make([]*networkingv1.NetworkPolicy, 0, len(in.Policies))
 	for _, policy := range in.Policies {
 		if policy != nil && policy.Labels[egresspolicy.PresetLabel] != "" {
@@ -35,8 +37,11 @@ func AnalyzeEgress(in EgressInput) []Line {
 	for _, item := range []struct {
 		id       string
 		prefixes []netip.Prefix
-	}{{"internet", publicPrefixes()}, {"private", privatePrefixes()}, {"metadata", metadataPrefixes()}} {
+	}{{"internet", filterAddressFamilies(publicPrefixes(), families)}, {"private", filterAddressFamilies(privatePrefixes(), families)}, {"metadata", filterAddressFamilies(metadataPrefixes(), families)}} {
 		state, places := addressState(item.prefixes, presetPolicies)
+		if state == StateAllowed {
+			places = nil
+		}
 		base[item.id] = Line{ID: item.id, State: state, Reason: "policy", Places: places}
 	}
 	hasPolicy := false
@@ -144,6 +149,11 @@ func AnalyzeEgress(in EgressInput) []Line {
 		}
 		if !allNamespaces && !selectorAllNamespaces {
 			clusterPlaces = append(clusterPlaces, Place{Kind: "pods", Value: "all namespaces", Ports: allDestinationPorts})
+		}
+	}
+	if allPorts {
+		for _, id := range []string{"internet", "private", "metadata"} {
+			base[id] = Line{ID: id, State: StateAllowed, Reason: "policy"}
 		}
 	}
 	if allNamespaces || selectorAllNamespaces {
@@ -264,6 +274,57 @@ func AnalyzeEgress(in EgressInput) []Line {
 	return orderedLines(base)
 }
 
+func AddressFamiliesFromPodCIDRs(cidrs []netip.Prefix) []AddressFamily {
+	set := map[AddressFamily]bool{}
+	for _, cidr := range cidrs {
+		if cidr.Addr().Is4() {
+			set[AddressFamilyIPv4] = true
+		} else if cidr.IsValid() {
+			set[AddressFamilyIPv6] = true
+		}
+	}
+	out := make([]AddressFamily, 0, len(set))
+	if set[AddressFamilyIPv4] {
+		out = append(out, AddressFamilyIPv4)
+	}
+	if set[AddressFamilyIPv6] {
+		out = append(out, AddressFamilyIPv6)
+	}
+	return out
+}
+
+func addressFamilies(in EgressInput) map[AddressFamily]bool {
+	families := map[AddressFamily]bool{}
+	for _, family := range in.AddressFamilies {
+		if family == AddressFamilyIPv4 || family == AddressFamilyIPv6 {
+			families[family] = true
+		}
+	}
+	if len(families) == 0 {
+		for _, family := range AddressFamiliesFromPodCIDRs(in.PodCIDRs) {
+			families[family] = true
+		}
+	}
+	if len(families) == 0 {
+		families[AddressFamilyIPv4] = true
+	}
+	return families
+}
+
+func filterAddressFamilies(prefixes []netip.Prefix, families map[AddressFamily]bool) []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(prefixes))
+	for _, prefix := range prefixes {
+		family := AddressFamilyIPv6
+		if prefix.Addr().Is4() {
+			family = AddressFamilyIPv4
+		}
+		if families[family] {
+			out = append(out, prefix)
+		}
+	}
+	return out
+}
+
 func orderedLines(lines map[string]Line) []Line {
 	ids := []string{"internet", "private", "metadata", "cluster", "own", "kubernetes", "agenthive", "dns"}
 	out := make([]Line, 0, len(ids))
@@ -347,13 +408,14 @@ func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in Egr
 		return false
 	}
 	var targets []netip.Prefix
+	families := addressFamilies(in)
 	switch id {
 	case "internet":
-		targets = publicPrefixes()
+		targets = filterAddressFamilies(publicPrefixes(), families)
 	case "private":
-		targets = privatePrefixes()
+		targets = filterAddressFamilies(privatePrefixes(), families)
 	case "metadata":
-		targets = metadataPrefixes()
+		targets = filterAddressFamilies(metadataPrefixes(), families)
 	default:
 		return false
 	}
@@ -638,6 +700,7 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 		if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 {
 			if peer.PodSelector == nil || (len(peer.PodSelector.MatchLabels) == 0 && len(peer.PodSelector.MatchExpressions) == 0) {
 				allNamespaces = true
+				configured = append(configured, Place{Kind: "pods", Value: "all namespaces"})
 				continue
 			}
 			encoded, _ := json.Marshal(peer.PodSelector)

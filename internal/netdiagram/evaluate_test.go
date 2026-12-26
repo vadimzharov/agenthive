@@ -22,11 +22,29 @@ func TestAnalyzeEgressOpenAndRestrictedPolicies(t *testing.T) {
 	}
 	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "test"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}}}
 	got := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}})
-	if got[0].State != StatePartly || got[1].State != StatePartly || got[2].State != StatePartly {
+	if got[0].State != StateAllowed || got[1].State != StateAllowed || got[2].State != StateAllowed {
 		t.Fatalf("IPv4-only policy states = %s, %s, %s", got[0].State, got[1].State, got[2].State)
 	}
-	if got[3].State != StateBlocked {
+	if got[3].State != StateAllowed {
 		t.Fatalf("IPv4-only cluster state without known pod range = %s", got[3].State)
+	}
+}
+
+func TestAddressFamiliesControlPublicPrivateAndMetadataCoverage(t *testing.T) {
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "wide-v4"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}}}}
+	lines := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}, AddressFamilies: []AddressFamily{AddressFamilyIPv4}})
+	for _, line := range lines {
+		if line.ID == "internet" || line.ID == "private" || line.ID == "metadata" {
+			if line.State != StateAllowed {
+				t.Errorf("IPv4-only %s=%s", line.ID, line.State)
+			}
+		}
+	}
+	lines = AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{policy}, AddressFamilies: []AddressFamily{AddressFamilyIPv4, AddressFamilyIPv6}})
+	for _, line := range lines {
+		if line.ID == "internet" && line.State != StatePartly {
+			t.Errorf("dual-stack internet=%s", line.State)
+		}
 	}
 }
 
@@ -100,6 +118,23 @@ func TestCustomCapabilityKubernetesTargetAndPortAreReported(t *testing.T) {
 		}
 	}
 	t.Fatal("custom kube-apiserver capability was not reported")
+}
+
+func TestEmptyDestinationAndPortsOpensAddressClassesWithAndWithoutCilium(t *testing.T) {
+	rule := networkingv1.NetworkPolicyEgressRule{}
+	for _, cilium := range []bool{false, true} {
+		policies, cnps, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "agent", Presets: map[string][]networkingv1.NetworkPolicyEgressRule{"all": {rule}}, Cilium: cilium})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range AnalyzeEgress(EgressInput{Policies: policies, Cilium: cnps, HasCilium: cilium}) {
+			if line.ID == "internet" || line.ID == "private" || line.ID == "metadata" {
+				if line.State != StateAllowed || len(line.Places) != 0 {
+					t.Errorf("cilium=%v %s=%+v", cilium, line.ID, line)
+				}
+			}
+		}
+	}
 }
 
 func TestAnalyzeIngressTaskHasNoReachablePorts(t *testing.T) {
@@ -179,6 +214,13 @@ func TestAnalyzeIngressPeerStates(t *testing.T) {
 			if states["public"] != tc.wantPublic || states["agents"] != tc.wantAgents {
 				t.Fatalf("public=%s agents=%s", states["public"], states["agents"])
 			}
+			if tc.name == "all namespaces" {
+				for _, line := range got {
+					if line.ID == "public" && (len(line.Places) != 1 || line.Places[0].Value != "all namespaces") {
+						t.Fatalf("public places=%+v", line.Places)
+					}
+				}
+			}
 		})
 	}
 }
@@ -199,6 +241,9 @@ func TestBuiltInInternetOnlyMatchesPolicyClasses(t *testing.T) {
 	}
 	for _, line := range lines {
 		if line.ID == "internet" {
+			if len(line.Places) != 0 {
+				t.Fatalf("fully allowed internet line should not list partial places: %+v", line)
+			}
 			if len(line.Presets) == 0 || line.Presets[0] != "internet-only" || len(line.Rules) == 0 {
 				t.Fatalf("internet provenance=%+v", line)
 			}
