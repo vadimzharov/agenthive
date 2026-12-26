@@ -153,6 +153,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
       {state.status === "queued" && <p className="text-sm"><span aria-hidden="true" className="mr-2 inline-block h-2 w-2 rounded-full bg-amber-400" />{state.queuedAhead === 0 ? "Waiting to start…" : `${state.queuedAhead} question${state.queuedAhead === 1 ? "" : "s"} ahead of yours`}</p>}
       {state.status === "sending" && <p className="text-sm">Sending…</p>}
       {state.status === "working" && <><p className="text-sm"><span aria-hidden="true" className="mr-2 inline-block h-2 w-2 rounded-full bg-amber-400" />Working… {state.elapsedSeconds} s</p><p className="text-xs text-muted-foreground">{SPEED_NOTE}</p></>}
+      {state.status === "cancelled" && <p className="text-sm text-muted-foreground">Question cancelled.</p>}
       {!state.turns?.length && state.answer && <HelperAnswerMarkdown>{state.answer}</HelperAnswerMarkdown>}
       <div ref={turnsEndRef} />
       {state.status === "answered" && <p className="text-xs text-muted-foreground">Answered in {Math.max(1, state.elapsedSeconds)} s by a model. Check it before you use it.</p>}
