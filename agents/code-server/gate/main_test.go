@@ -4,7 +4,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -60,5 +62,28 @@ func TestPasswordGate(t *testing.T) {
 func TestEmptyPasswordFailsClosed(t *testing.T) {
 	if _, err := newPasswordHandler("", "/tmp/code-server.sock"); err == nil {
 		t.Fatal("expected empty password to fail")
+	}
+}
+
+func TestChildArgumentsAndEnvironment(t *testing.T) {
+	got := childArgs([]string{"--bind-addr", "0.0.0.0:8080", "--user-data-dir", "/home/coder"}, "/private/server.sock")
+	want := []string{"--user-data-dir", "/home/coder", "--auth", "none", "--socket", "/private/server.sock", "--socket-mode", "600"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("child args = %#v, want %#v", got, want)
+	}
+	env := childEnvironment([]string{"PATH=/bin", "PASSWORD=secret", "HASHED_PASSWORD=hash", "AGENTHIVE_CODE_SERVER_SOCKET=/tmp/sock", "HOME=/home/coder"})
+	if !reflect.DeepEqual(env, []string{"PATH=/bin", "HOME=/home/coder"}) {
+		t.Fatalf("child environment = %#v", env)
+	}
+}
+
+func TestProcessExitCode(t *testing.T) {
+	if got := processCode(nil); got != 0 {
+		t.Fatalf("success exit code = %d", got)
+	}
+	cmd := exec.Command("sh", "-c", "exit 7")
+	err := cmd.Run()
+	if got := processCode(err); got != 7 {
+		t.Fatalf("child exit code = %d, want 7", got)
 	}
 }

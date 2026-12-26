@@ -11,21 +11,154 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
 	"time"
 )
 
 const passwordCheckHeader = "X-AgentHive-Password-Check"
 
 func main() {
-	password := os.Getenv("PASSWORD")
-	socket := os.Getenv("AGENTHIVE_CODE_SERVER_SOCKET")
+	code, err := runCodeServer("code-server", os.Args[1:], os.Environ())
+	if err != nil {
+		log.Print(err)
+	}
+	os.Exit(code)
+}
+
+func runCodeServer(program string, args, environ []string) (int, error) {
+	password := envValue(environ, "PASSWORD")
+	if password == "" {
+		return 1, errors.New("PASSWORD must be set")
+	}
+	socketDir, err := os.MkdirTemp("", "agenthive-code-server-")
+	if err != nil {
+		return 1, err
+	}
+	defer os.RemoveAll(socketDir)
+	socket := filepath.Join(socketDir, "code-server.sock")
+	child := exec.Command(program, childArgs(args, socket)...)
+	child.Env = childEnvironment(environ)
+	if err := child.Start(); err != nil {
+		return 1, err
+	}
+	wait := make(chan error, 1)
+	go func() { wait <- child.Wait() }()
+	ready, childErr := waitForSocket(socket, wait)
+	if !ready {
+		if childErr == nil {
+			_ = child.Process.Kill()
+			childErr = <-wait
+			return processCode(childErr), errors.New("code-server socket did not become ready")
+		}
+		return processCode(childErr), childErr
+	}
 	handler, err := newPasswordHandler(password, socket)
 	if err != nil {
-		log.Fatal(err)
+		_ = child.Process.Kill()
+		return processCode(<-wait), err
 	}
-	if err := http.ListenAndServe("0.0.0.0:8080", handler); err != nil {
-		log.Fatal("password gate stopped")
+	listener, err := net.Listen("tcp", "0.0.0.0:8080")
+	if err != nil {
+		_ = child.Process.Kill()
+		return processCode(<-wait), err
 	}
+	server := &http.Server{Handler: handler}
+	serveDone := make(chan error, 1)
+	go func() { serveDone <- server.Serve(listener) }()
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(signals)
+	select {
+	case sig := <-signals:
+		_ = child.Process.Signal(sig.(syscall.Signal))
+		err := <-wait
+		_ = server.Close()
+		<-serveDone
+		return processCode(err), err
+	case err := <-wait:
+		_ = server.Close()
+		<-serveDone
+		return processCode(err), err
+	case err := <-serveDone:
+		_ = child.Process.Kill()
+		childErr := <-wait
+		if err == http.ErrServerClosed {
+			return processCode(childErr), childErr
+		}
+		return 1, err
+	}
+}
+
+func envValue(environ []string, key string) string {
+	prefix := key + "="
+	for _, entry := range environ {
+		if strings.HasPrefix(entry, prefix) {
+			return strings.TrimPrefix(entry, prefix)
+		}
+	}
+	return ""
+}
+
+func childEnvironment(environ []string) []string {
+	result := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		if strings.HasPrefix(entry, "PASSWORD=") || strings.HasPrefix(entry, "HASHED_PASSWORD=") || strings.HasPrefix(entry, "AGENTHIVE_CODE_SERVER_SOCKET=") {
+			continue
+		}
+		result = append(result, entry)
+	}
+	return result
+}
+
+func childArgs(args []string, socket string) []string {
+	filtered := make([]string, 0, len(args)+6)
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--bind-addr" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(args[i], "--bind-addr=") {
+			continue
+		}
+		filtered = append(filtered, args[i])
+	}
+	return append(filtered, "--auth", "none", "--socket", socket, "--socket-mode", "600")
+}
+
+func waitForSocket(socket string, childDone <-chan error) (bool, error) {
+	deadline := time.NewTimer(2 * time.Minute)
+	defer deadline.Stop()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		conn, err := net.DialTimeout("unix", socket, 100*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			return true, nil
+		}
+		select {
+		case err := <-childDone:
+			return false, err
+		case <-deadline.C:
+			return false, nil
+		case <-ticker.C:
+		}
+	}
+}
+
+func processCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode()
+	}
+	return 1
 }
 
 func newPasswordHandler(password, socket string) (http.Handler, error) {
