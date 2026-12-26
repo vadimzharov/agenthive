@@ -5,6 +5,9 @@ agent. This page covers what's on by default, how to keep users' agents
 apart, how to let only your proxy reach AgentHive, and what agents can
 reach on their way out.
 
+Use **Ask helper** on this page or in the egress preset editor for help with
+the current network settings.
+
 **NetworkPolicies need a CNI that enforces them.** NetworkPolicies are only
 rules: your cluster's network plugin (CNI) applies them. Calico, Cilium,
 kube-router and others do. Plain flannel doesn't, and then every policy on
