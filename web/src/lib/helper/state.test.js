@@ -42,6 +42,7 @@ test("recipe context omits Dockerfile on request and payload strips local clippi
   assert.deepEqual(helperQuestionPayload("images/recipe-editor", place, "help", fields), {
     place: "images/recipe-editor", docsPage: "/docs/admin/images/", fields: [{ label: "Recipe name", value: "custom" }], question: "help",
   });
+  assert.deepEqual(helperQuestionPayload("images/recipe-editor", place, "help", [{ label: "Recipe name", value: "" }, { label: "Dockerfile", value: "FROM alpine" }]).fields, [{ label: "Dockerfile", value: "FROM alpine" }]);
 });
 
 test("context truncation counts UTF-8 bytes and keeps directional ends", () => {

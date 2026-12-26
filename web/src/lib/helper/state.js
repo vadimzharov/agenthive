@@ -47,7 +47,7 @@ export function helperQuestionPayload(placeID, place, question, fields, continue
   return {
     place: placeID,
     docsPage: place.docsPage,
-    fields: fields.map(({ label, value }) => ({ label, value })),
+    fields: fields.filter(({ value }) => value).map(({ label, value }) => ({ label, value })),
     question,
     ...(continueID ? { continue: continueID } : {}),
   };
