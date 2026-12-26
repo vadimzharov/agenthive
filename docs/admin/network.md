@@ -216,7 +216,7 @@ Restricted:
 | Attach | What it does |
 |---|---|
 | **Required** | Every agent receives this preset; owners can't remove it. Making a preset Required attaches it to every existing agent immediately. |
-| **Default** | New agents start with this preset selected; owners can remove it. |
+| **Default** | New agents start with this preset selected; owners can remove it. When egress is switched to Restricted, existing agents without any preset also get the Default presets. |
 | **Optional** | Owners can choose whether to add this preset. Not attached to existing agents automatically. |
 
 Required presets are applied by AgentHive, not stored on the agent. Making

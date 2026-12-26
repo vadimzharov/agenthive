@@ -13701,12 +13701,27 @@ components:
         mode: {type: string, enum: [open, restricted]}
         effectivePresets:
           type: array
+          description: >
+            Presets that apply to this agent. `required` means the preset's
+            attach mode is Required. `default` means the preset's attach mode
+            is Default and the agent's list still contains it (the owner has
+            not removed it). `chosen` means the preset's attach mode is
+            Optional and the owner selected it. A Default preset the owner
+            removed is not listed.
           items:
             type: object
             properties:
               name: {type: string}
               displayName: {type: string}
-              source: {type: string, enum: [required, default, chosen]}
+              source:
+                type: string
+                enum: [required, default, chosen]
+                description: >
+                  How this preset is applied to the agent. `required` means
+                  the preset's attach mode is Required (applies to every
+                  agent). `default` means the preset's attach mode is Default
+                  and the agent's list still contains it. `chosen` means the
+                  preset's attach mode is Optional and the owner selected it.
             required: [name, displayName, source]
         buildEgress: {type: array, items: {type: string}}
         childrenList: {type: array, items: {type: string}}
