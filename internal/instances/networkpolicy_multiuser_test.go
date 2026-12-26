@@ -1205,3 +1205,28 @@ func TestIngressDiagramUsesProvisionerPolicyBuilder(t *testing.T) {
 		})
 	}
 }
+
+func TestRestrictedSaveUsesProposedDefaultAttachDespiteStalePresetClient(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	ctx := context.Background()
+	if err := p.store.Reserve(ctx, StoredSpec{ID: "agentid123456", Name: "agent", Namespace: "hive-agentid123456"}, "req"); err != nil {
+		t.Fatal(err)
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	preset := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "new-default"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}}
+	p.SetDefinitionClient(fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(preset).Build(), "agenthive")
+	setting := NetworkPolicySetting{Mode: "open", AgentEgress: "restricted", IngressFrom: []NetworkPolicyPeer{}}
+	if _, _, err := p.SetNetworkPolicySettingsWithAttach(ctx, setting, map[string]string{"new-default": "default"}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := p.store.GetByID(ctx, "agentid123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.EgressPresets) != 1 || saved.EgressPresets[0] != "new-default" {
+		t.Fatalf("agent presets after transition=%v", saved.EgressPresets)
+	}
+}
