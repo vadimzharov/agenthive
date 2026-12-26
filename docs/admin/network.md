@@ -5,6 +5,9 @@ agent. This page covers what's on by default, how to keep users' agents
 apart, how to let only your proxy reach AgentHive, and what agents can
 reach on their way out.
 
+Use **Ask helper** on this page or in the egress preset editor for help with
+the current network settings.
+
 **NetworkPolicies need a CNI that enforces them.** NetworkPolicies are only
 rules: your cluster's network plugin (CNI) applies them. Calico, Cilium,
 kube-router and others do. Plain flannel doesn't, and then every policy on
@@ -228,7 +231,7 @@ Restricted:
 | Attach | What it does |
 |---|---|
 | **Required** | Every agent receives this preset; owners can't remove it. Making a preset Required attaches it to every existing agent immediately. |
-| **Default** | New agents start with this preset selected; owners can remove it. |
+| **Default** | New agents start with this preset selected; owners can remove it. When egress is switched to Restricted, existing agents without any preset also get the Default presets. |
 | **Optional** | Owners can choose whether to add this preset. Not attached to existing agents automatically. |
 
 Required presets are applied by AgentHive, not stored on the agent. Making

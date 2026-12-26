@@ -28,6 +28,12 @@ html {
   scrollbar-gutter: stable;
 }
 
+@media (min-width: 1024px) {
+  body.ask-helper-panel-open main {
+    margin-right: 25rem;
+  }
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--border)) transparent;

@@ -39,17 +39,25 @@ function alertFor(state) {
   }
 }
 
-export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability, conversationKey = "default" }) {
+export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability, conversationKey = "default", className, insideDialog = false, onCreateHelper, onOptionalToggle }) {
   const place = HELPER_PLACES[placeID];
-  const storageKey = `${placeID}.${conversationKey}`;
+  const storageKey = conversationKey;
   const [state, dispatch] = React.useReducer(helperReducer, storageKey, savedPanel);
-  const [includeDockerfile, setIncludeDockerfile] = useState(true);
+  const [excludedOptional, setExcludedOptional] = useState(() => Object.fromEntries(place.fields.filter((field) => field.canSwitchOff).map((field) => [field.key, !field.defaultOn])));
+  const [optionalErrors, setOptionalErrors] = useState({});
   const [showContext, setShowContext] = useState(false);
   const [lastQuestion, setLastQuestion] = useState(() => savedPanel(storageKey).lastQuestion || "");
   const inputRef = useRef(null);
   const panelRef = useRef(null);
   const conversationRef = useRef(null);
-  const context = helperPlaceContext(placeID, values, includeDockerfile);
+  const context = helperPlaceContext(placeID, values, excludedOptional);
+
+  async function toggleOptional(field, enabled) {
+    setExcludedOptional((current) => ({ ...current, [field.key]: !enabled }));
+    setOptionalErrors((current) => ({ ...current, [field.key]: "" }));
+    try { await onOptionalToggle?.(field.key, enabled); }
+    catch (error) { setOptionalErrors((current) => ({ ...current, [field.key]: error.userMessage || "Log lines couldn't be loaded." })); }
+  }
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
@@ -58,6 +66,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   useEffect(() => {
     if (availability?.reason === "helper_stopped") dispatch({ type: "error", error: { body: { code: "helper_stopped" } } });
     else if (availability?.available) dispatch({ type: "available" });
+    else if (availability && availability.reason !== "not_configured") dispatch({ type: "error", error: { body: { code: "helper_unavailable" } } });
   }, [availability?.available, availability?.reason]);
   useEffect(() => {
     try { sessionStorage.setItem(`agenthive.askHelper.${storageKey}`, JSON.stringify({ ...state, lastQuestion })); } catch { /* Storage can be disabled by the browser. */ }
@@ -135,18 +144,26 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   const waiting = ["queued", "working", "cancelling"].includes(state.status);
   const alert = alertFor(state);
   const announcement = ({ queued: state.queuedAhead === 0 ? "Waiting to start." : `${state.queuedAhead} questions ahead of yours.`, working: "The helper is working.", answered: "The helper answered.", tooSlow: "The helper did not answer within 60 seconds.", cancelling: "Cancelling the question.", cancelled: "The question was cancelled.", helperStopped: "The helper is stopped.", helperUnavailable: "The helper is unavailable.", queueFull: "The helper queue is full.", busy: "You already have an open question.", failed: "The helper could not answer the question.", conversationTooOld: "This conversation is too old to continue." })[state.status] || "";
-  return <aside ref={panelRef} aria-label="Ask helper" className="flex h-[calc(100dvh-2.75rem)] min-h-0 w-full scroll-mt-11 flex-col border-l border-border bg-background lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)] lg:w-[25rem] lg:shrink-0">
+  return <aside ref={panelRef} aria-label="Ask helper" className={className || "flex h-[calc(100dvh-2.75rem)] min-h-0 w-full scroll-mt-11 flex-col border-l border-border bg-background lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)] lg:w-[25rem] lg:shrink-0"}>
     <header className="flex items-center justify-between border-b border-border px-4 py-3">
       <h2 className="font-semibold">Ask helper</h2>
-      <div className="flex gap-2">{canStartNewHelperQuestion(state) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
+      <div className="flex gap-2">{availability?.available && canStartNewHelperQuestion(state) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
     </header>
     <p className="sr-only" aria-live="polite">{announcement}</p>
+    {availability?.reason === "not_configured" ? <div className="flex-1 space-y-4 overflow-y-auto p-4 text-sm">
+      <p><strong>No helper is selected yet.</strong> An administrator can create the built-in AgentHive helper agent and select it in Settings.</p>
+      <ol className="list-inside list-decimal space-y-3">
+        <li>{insideDialog ? "Create a separate agent from the built-in AgentHive helper template. Your current form stays open." : <><span>Create a helper agent from the built-in template.</span><div className="mt-2"><Button type="button" size="sm" onClick={onCreateHelper}>Create AgentHive helper agent</Button></div></>}</li>
+        <li>Choose that agent in <a className="text-accent underline" href="/settings/ask-helper">Settings</a>.</li>
+      </ol>
+      <a className="text-accent underline" href="/docs/admin/settings/#ask-helper" target="_blank" rel="noopener">Read the setup and privacy notes</a>
+    </div> : <>
     <div ref={conversationRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <section className="rounded-md border border-border p-3 text-xs text-muted-foreground">
         <p>Sent with your question: {place.title}</p>
-        {place.fields.filter((field) => field.key === "dockerfile").map((field) => {
-          const shown = helperPlaceContext(placeID, values, true).find((item) => item.label === field.label);
-          return <label key={field.label} className="mt-1 flex items-center gap-2"><input type="checkbox" checked={includeDockerfile} onChange={(event) => setIncludeDockerfile(event.target.checked)} />{field.label}{shown?.truncated && <span>(shortened to fit)</span>}</label>;
+        {place.fields.filter((field) => field.canSwitchOff).map((field) => {
+          const shown = helperPlaceContext(placeID, values, {}).find((item) => item.label === field.label);
+          return <div key={field.label} className="mt-1"><label className="flex items-center gap-2"><input type="checkbox" checked={!excludedOptional[field.key]} onChange={(event) => toggleOptional(field, event.target.checked)} />{field.label}{shown?.truncated && <span>(shortened to fit)</span>}{field.warning && <span className="text-amber-400">{field.warning}</span>}</label>{optionalErrors[field.key] && <p role="alert" className="mt-1 text-xs text-destructive">{optionalErrors[field.key]}</p>}</div>;
         })}
         <button type="button" className="mt-1 text-accent underline" onClick={() => setShowContext((shown) => !shown)}>{showContext ? "Hide what is sent" : "Show what is sent"}</button>
         {showContext && <div className="mt-3 space-y-2">{context.filter((field) => field.value).map((field) => <div key={field.label}><strong>{field.label}{field.truncated ? " (shortened to fit)" : ""}</strong><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2">{field.value}</pre></div>)}</div>}
@@ -170,5 +187,6 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
       <p className="text-xs text-muted-foreground">{PRIVACY_NOTE}</p>
       <div className="flex justify-end">{state.status === "sending" ? <Button type="button" disabled>Sending…</Button> : waiting ? <Button type="button" variant="secondary" disabled={state.status === "cancelling"} onClick={() => void cancel()}>{state.status === "cancelling" ? "Cancelling…" : "Cancel"}</Button> : <Button type="submit">Ask</Button>}</div>
     </form>
+    </>}
   </aside>;
 }

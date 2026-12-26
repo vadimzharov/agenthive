@@ -21,6 +21,8 @@ type helperDocPage struct {
 
 type helperPromptInput struct {
 	Place       string
+	Role        string
+	Version     string
 	DocsPage    string
 	Fields      []helperContextField
 	DocsSection string
@@ -39,9 +41,11 @@ func buildHelperPrompt(input helperPromptInput) string {
 	}
 	contextJSON, _ := json.Marshal(struct {
 		Place    string               `json:"place"`
+		Role     string               `json:"role"`
+		Version  string               `json:"version"`
 		DocsPage string               `json:"docsPage"`
 		Fields   []helperContextField `json:"fields"`
-	}{input.Place, input.DocsPage, input.Fields})
+	}{input.Place, input.Role, input.Version, input.DocsPage, input.Fields})
 	for {
 		pagesJSON, _ := json.Marshal(otherPages)
 		docsJSON, _ := json.Marshal(docs)

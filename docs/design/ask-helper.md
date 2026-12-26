@@ -1,8 +1,9 @@
 # Design note: Ask helper
 
-Status: **phase 2 implemented in #1286**; the agreed choices are under
-[Decisions](#decisions). The Images panel and helper selection in Settings are
-implemented; more page locations remain for a later phase.
+Status: **phase 3 implemented**; the agreed choices are under
+[Decisions](#decisions). The panel is available on Images, the create and edit
+dialogs, Harness, Credentials, Network, and the Status tab for an agent that
+failed to start.
 
 **Conclusion:** a question is a normal **task** on one helper agent that an
 admin chooses. Each agent type that ships with AgentHive (Claude Code, Codex,
@@ -163,8 +164,8 @@ without a helper see a setup step; other users don't see the button.
    the Claude Code and Codex failure, and a test of `--title` to stop
    opencode's extra request.
 2. **Panel on Images**, with every state.
-3. **More places:** create and edit dialog, Harness, Credentials, Network, a
-   failed agent. Setup step for admins.
+3. **More places:** implemented in #1257. Create and edit dialog, Harness,
+   Credentials, Network, a failed agent, and the setup step for admins.
 4. **Docs and tests:** user and admin guide, security reference, test
    questions per place. The docs gaps can be fixed earlier.
 

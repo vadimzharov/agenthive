@@ -8,6 +8,10 @@ instructions.
 This page goes through the dialog step by step. For the details of a single
 setting, see [All agent options](../reference/agent-options.md).
 
+Use **Ask helper** in the dialog header to ask about the step you are on. It
+opens beside the form on a wide screen and covers the form on a phone without
+clearing your choices.
+
 **First time?** [Your first agent](../get-started/first-agent.md) is a shorter
 walkthrough with one complete example.
 

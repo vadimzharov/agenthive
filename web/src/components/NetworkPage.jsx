@@ -9,11 +9,12 @@ import { IngressCard } from "./network/IngressCard";
 import { EgressPresetsTable } from "./network/EgressPresetsTable";
 import { EgressPresetEditor } from "./network/EgressPresetEditor";
 import { NetworkDiagram } from "./network/diagram/NetworkDiagram.jsx";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { attachWithEdits, canReviewNetworkDraft, EMPTY_NETWORK_PEERS, networkDraftChanged, networkPreviewKey, networkReviewItems, networkSaveResultText } from "./network/networkDraft.js";
 
 function presetName(preset) { return preset.metadata?.name || preset.name; }
 
-export function NetworkPage({ setLeaveGuard }) {
+export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
   const [network, setNetwork] = useState(null);
   const [presets, setPresets] = useState([]);
   const [networkError, setNetworkError] = useState("");
@@ -172,12 +173,9 @@ export function NetworkPage({ setLeaveGuard }) {
 
   if (editing) {
     return (
-      <EgressPresetEditor
-        preset={editing === "new" ? null : editing}
-        onCancel={() => setEditing(null)}
-        onSave={savePreset}
-        ciliumAvailable={!!network?.ciliumAvailable}
-      />
+      <div className="space-y-4">
+        <EgressPresetEditor preset={editing === "new" ? null : editing} onCancel={() => setEditing(null)} onSave={savePreset} onCreateHelper={onCreateHelper} ciliumAvailable={!!network?.ciliumAvailable} />
+      </div>
     );
   }
 
@@ -191,7 +189,15 @@ export function NetworkPage({ setLeaveGuard }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Network" subtitle="Manage ingress, agent egress, and reusable egress presets." />
+      <PageHeader title="Network" subtitle="Manage ingress, agent egress, and reusable egress presets." actions={<AskHelperControl isAdmin onCreateHelper={onCreateHelper} placeID="network/page" conversationKey="network-page" values={{
+        ingressMode: network?.mode || "",
+        ingressPeerCount: network?.ingressFrom?.length || 0,
+        egressMode,
+        ciliumFound: !!network?.ciliumAvailable,
+        signInOff: authMode === "none",
+        presets: presets.map((preset) => `${presetName(preset)} (${(preset.spec || preset).attach || "optional"})`).join(", "),
+        message: networkError || presetsError,
+      }} />} />
 
       {notice && (
         <div
@@ -235,7 +241,6 @@ export function NetworkPage({ setLeaveGuard }) {
               Where agents may connect to. Applies to every agent’s namespace, its sandbox and its build namespace.
             </p>
           </div>
-          <span className="rounded border border-border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{egressMode}</span>
         </div>
         <div className="px-5 py-4">
           <div
@@ -295,7 +300,7 @@ export function NetworkPage({ setLeaveGuard }) {
           <div>
             <h3 className="text-sm font-semibold">Egress presets ({sortedPresets.length} presets)</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Required presets apply to every agent; Default presets apply to new and existing agents; Optional presets are chosen by owners.
+              Required presets apply to every agent; new agents start with the Default presets, and owners can remove them; Optional presets are chosen by owners. Switching egress to Restricted adds the Default presets to agents that have none.
             </p>
           </div>
           <Button

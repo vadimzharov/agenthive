@@ -30,15 +30,18 @@ export function DialogContent({ className, children, size = "md", ...props }) {
   );
 }
 
-export function DialogHeader({ title, description }) {
+export function DialogHeader({ title, description, actions }) {
   return (
-    <div className="px-6 pt-6 pb-2">
+    <div className="flex items-start justify-between gap-3 px-6 pt-6 pb-2">
+      <div>
       <DialogPrimitive.Title className="text-lg font-semibold text-foreground">{title}</DialogPrimitive.Title>
       {description ? (
         <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">
           {description}
         </DialogPrimitive.Description>
       ) : null}
+      </div>
+      {actions}
     </div>
   );
 }

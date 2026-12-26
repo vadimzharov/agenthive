@@ -5,6 +5,9 @@ tab shows the current phase, the reason, recent events and, when available,
 container logs. A pod is the Kubernetes unit that runs an agent or one of its
 supporting services.
 
+When an agent fails to start, use **Ask helper** on its **Status** tab to ask
+about the failure. Recent log lines are optional and may contain secrets.
+
 ## An agent stays in Provisioning or becomes Degraded
 
 **What you see:** The phase badge stays **Provisioning** or changes to

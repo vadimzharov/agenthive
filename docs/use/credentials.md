@@ -6,6 +6,9 @@ ones you need before your first agent.
 
 ## Credentials {#credentials}
 
+Use **Ask helper** in a credential form to ask about its kind and the message
+shown on screen. Credential values are not sent.
+
 ![Credentials page](../images/credentials.png)
 
 Credentials you create once and attach to many agents:
