@@ -293,7 +293,7 @@ History is kept for seven days. Deleting an agent deletes its metrics during cle
 
 ## Network
 
-![The Network tab under Restricted egress: the Agent, Sandbox and Build sections with internal connections, presets and the Applied status](../images/agent-network-tab.png)
+![The Network tab: who can connect to the agent on the left, where it can connect on the right, with allowed, partly allowed and blocked lines](../images/agent-network-tab.png)
 
 The **Network** tab shows who can connect to the agent and where it can
 connect, under Open and Restricted egress. Select a line to see why the rules
@@ -302,13 +302,14 @@ allow or block it and how to change the rules. **Agent**, **Sandbox** and
 what AgentHive's rules allow, not a connection test; blocked access depends on
 the cluster's network plugin enforcing NetworkPolicies.
 
-The existing policy details are under **Show rules**. Each preset shows a
+The rules themselves are under **Show rules**. Each preset shows a
 summary of its rules and where it comes from: required, default or chosen. If
 applying the policies failed, those details show the error and "retrying":
-AgentHive retries every minute. **Edit presets** opens the edit dialog on
-its Network step. Changes apply without a restart.
-While editing an existing agent, the diagram previews the selected presets
-before you save; the preview is available to owners as well as admins.
+AgentHive retries every minute.
+
+Under Restricted egress, **Edit presets** lists the presets below the diagram.
+Tick or clear one, and the diagram shows what would change. Nothing changes
+until you click **Save**. The new rules apply within seconds, without a restart.
 
 ## The page header
 

@@ -67,7 +67,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
   const draftEgress = egressDraft || network?.agentEgress || "open";
   const attachDraft = useMemo(() => attachWithEdits(presets, attachEdits, presetName), [presets, attachEdits]);
   const draft = { mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft };
-  const changed = networkDraftChanged(network, draft, presets, presetName);
+  const changed = !!ingressDraft?.invalid || networkDraftChanged(network, draft, presets, presetName);
   const discard = () => { setIngressDraft(null); setEgressDraft(null); setAttachEdits({}); setSaveResult(""); setIngressKey((key) => key + 1); };
   useEffect(() => {
     if (!changed) return undefined;

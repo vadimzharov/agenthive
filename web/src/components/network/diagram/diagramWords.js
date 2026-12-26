@@ -115,7 +115,7 @@ export function summarySentence(diagram, subject = "This agent") {
   else if (open.length === 3) sentence = `${subject} can connect anywhere the cluster allows.`;
   else if (closed.length === 3) sentence = `${subject} can’t reach ${list(closed, "or")}.`;
   else {
-    const reach = [open.length ? list(open, "and") : "", some.length ? `${open.length ? "" : "only "}${list(some, "and")}` : ""].filter(Boolean).join(", and ");
+    const reach = [open.length ? list(open, "and") : "", some.length ? `${open.length ? "" : "only "}${list(some, "and")}` : ""].filter(Boolean).join(" and ");
     sentence = `${subject} can reach ${reach}${closed.length ? `, but not ${list(closed, "or")}` : ""}.`;
   }
   const broken = diagram?.in?.some((line) => line.id === "public" && line.state === "problem");

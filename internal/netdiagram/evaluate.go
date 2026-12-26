@@ -465,12 +465,22 @@ func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in Egr
 	if id == "cluster" {
 		for _, rule := range policy.Spec.Egress {
 			for _, peer := range rule.To {
-				if peer.NamespaceSelector != nil || peer.IPBlock != nil {
+				if peer.NamespaceSelector != nil {
 					return true
 				}
 			}
 		}
-		return false
+		// An IP range opens cluster pods only without Cilium, and only if it
+		// covers their addresses: "Internet only" leaves them out.
+		if in.HasCilium {
+			return false
+		}
+		if len(in.PodCIDRs) > 0 {
+			state, _ := addressState(in.PodCIDRs, []*networkingv1.NetworkPolicy{policy})
+			return state != StateBlocked
+		}
+		state, _ := addressState(filterAddressFamilies(privatePrefixes(), addressFamilies(in)), []*networkingv1.NetworkPolicy{policy})
+		return state == StateAllowed
 	}
 	var targets []netip.Prefix
 	families := addressFamilies(in)

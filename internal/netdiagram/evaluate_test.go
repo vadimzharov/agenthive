@@ -453,3 +453,38 @@ func TestPresetThatOpensAgentHiveIsNotAnAlwaysAllowedLine(t *testing.T) {
 		t.Fatalf("cluster=%q, want partly", cluster)
 	}
 }
+
+func TestClusterLineNamesOnlyThePresetsThatOpenIt(t *testing.T) {
+	policy := func(name string, peer networkingv1.NetworkPolicyPeer) *networkingv1.NetworkPolicy {
+		return &networkingv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{Name: "allow-egress-preset-" + name, Labels: map[string]string{egresspolicy.PresetLabel: name}},
+			Spec: networkingv1.NetworkPolicySpec{
+				PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+				Egress:      []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{peer}}},
+			},
+		}
+	}
+	policies := []*networkingv1.NetworkPolicy{
+		policy("internet-only", networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0", Except: []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"}}}),
+		policy("gateway", networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "litellm"}}}),
+		policy("pods", networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}),
+	}
+	for _, tt := range []struct {
+		name   string
+		cilium bool
+		pods   []netip.Prefix
+		want   string
+	}{
+		{"cilium", true, []netip.Prefix{netip.MustParsePrefix("10.246.0.0/24")}, "gateway"},
+		{"no cilium", false, []netip.Prefix{netip.MustParsePrefix("10.246.0.0/24")}, "gateway,pods"},
+		{"no cilium, unknown pod range", false, nil, "gateway"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, line := range AnalyzeEgress(EgressInput{Namespace: "hive-a", AgentHiveNamespace: "agenthive", HasCilium: tt.cilium, PodCIDRs: tt.pods, Policies: policies}) {
+				if line.ID == "cluster" && strings.Join(line.Presets, ",") != tt.want {
+					t.Fatalf("presets=%v, want %s", line.Presets, tt.want)
+				}
+			}
+		})
+	}
+}

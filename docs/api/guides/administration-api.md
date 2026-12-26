@@ -537,9 +537,10 @@ preset list. Unknown, duplicate, or invalid preset names return `400`.
 
 `PUT /api/settings/network` saves ingress mode and peers, egress mode, and
 preset attach modes together. The server validates all fields before writing.
-The response's `parts` reports `saved`, `failed` (with `error`), or
-`notAttempted` for `attach` and `network`; later parts are not attempted after
-a failure. Attach modes are written first, then network settings, which
+The response's `parts` has `network` and one `attach:<preset-name>` for each
+preset, with the status `saved`, `failed` (with `error`) or `notAttempted`;
+later parts are not attempted after a failure. `appliedFailures` lists the
+namespaces where the saved rules couldn't be applied yet. Attach modes are written first, then network settings, which
 reconcile existing agents once.
 
 ### Network policy preview
