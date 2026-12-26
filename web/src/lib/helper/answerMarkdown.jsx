@@ -1,10 +1,9 @@
 import React from "react";
 import { Copy } from "lucide-react";
-import { helperDocsHref } from "./answerSafety.js";
+import { helperDocsHref, helperInlineParts } from "./answerSafety.js";
 
 function inline(text, key) {
-  const pattern = /(\[[^\]]+\]\([^\s)]+\)|\/docs\/[A-Za-z0-9_/#?=&%-]+|`[^`]+`|\*\*[^*]+\*\*)/g;
-  return text.split(pattern).map((part, index) => {
+  return helperInlineParts(text).map((part, index) => {
     const itemKey = `${key}-${index}`;
     const link = part.match(/^\[([^\]]+)\]\(([^\s)]+)\)$/);
     if (link) {
@@ -17,6 +16,7 @@ function inline(text, key) {
     }
     if (part.startsWith("`") && part.endsWith("`")) return <code key={itemKey} className="rounded bg-muted px-1 font-mono text-[0.9em]">{part.slice(1, -1)}</code>;
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={itemKey}>{part.slice(2, -2)}</strong>;
+    if (part.length > 2 && part.startsWith("*") && part.endsWith("*") && index % 2) return <em key={itemKey}>{part.slice(1, -1)}</em>;
     return part;
   });
 }
@@ -47,7 +47,7 @@ export function HelperAnswerMarkdown({ children }) {
     if (line.trimStart().startsWith("```")) {
       flushParagraph(); flushList();
       if (code === null) code = [];
-      else { const source = code.join("\n"); blocks.push(<pre key={`pre-${blocks.length}`} className="relative overflow-x-auto rounded-md bg-muted p-3 pr-16 font-mono text-xs"><code>{source}</code><CopyCode code={source} /></pre>); code = null; }
+      else { const source = code.join("\n"); blocks.push(<pre key={`pre-${blocks.length}`} className="relative whitespace-pre-wrap break-words rounded-md bg-muted p-3 pr-20 font-mono text-xs"><code>{source}</code><CopyCode code={source} /></pre>); code = null; }
     } else if (code !== null) code.push(line);
     else if (line.includes("|") && index + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[index + 1])) {
       flushParagraph(); flushList();
@@ -78,6 +78,6 @@ export function HelperAnswerMarkdown({ children }) {
     else { flushList(); paragraph.push(line.trim()); }
   }
   flushParagraph(); flushList();
-  if (code !== null) { const source = code.join("\n"); blocks.push(<pre key={`pre-${blocks.length}`} className="relative overflow-x-auto rounded-md bg-muted p-3 pr-16 font-mono text-xs"><code>{source}</code><CopyCode code={source} /></pre>); }
+  if (code !== null) { const source = code.join("\n"); blocks.push(<pre key={`pre-${blocks.length}`} className="relative whitespace-pre-wrap break-words rounded-md bg-muted p-3 pr-20 font-mono text-xs"><code>{source}</code><CopyCode code={source} /></pre>); }
   return <div className="space-y-3">{blocks}</div>;
 }

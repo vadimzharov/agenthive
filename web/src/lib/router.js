@@ -51,7 +51,7 @@ export function parseLocation(location) {
 
   // /settings/<group>
   if (segments.length === 2 && segments[0] === "settings") {
-    const groups = ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "backup", "status"];
+    const groups = ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "ask-helper", "backup", "status"];
     return { type: "settings", group: groups.includes(segments[1]) ? segments[1] : "defaults" };
   }
 

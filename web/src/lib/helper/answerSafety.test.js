@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { helperDocsHref } from "./answerSafety.js";
+import { helperDocsHref, helperInlineParts } from "./answerSafety.js";
 
 test("only safe local documentation paths become links", () => {
   assert.equal(helperDocsHref("/docs/admin/images/"), "/docs/admin/images/");
@@ -15,4 +15,10 @@ test("script schemes, protocol-relative URLs, HTML and traversal are not links",
   for (const value of ["javascript:alert(1)", "//host/docs/use/", `${docs}../api/keys`, `${docs}%2e%2e/api/keys`, `${docs}<img>`, " /docs/use/"]) {
     assert.equal(helperDocsHref(value), "", `${value} should remain text`);
   }
+});
+
+test("italic text is marked, a lone star is not", () => {
+  assert.deepEqual(helperInlineParts("the *Build target* tab"), ["the ", "*Build target*", " tab"]);
+  assert.deepEqual(helperInlineParts("**bold** and `a*b*c`"), ["", "**bold**", " and ", "`a*b*c`", ""]);
+  for (const text of ["2 * 3 * 4", "*.js and *.ts", "a*b*c"]) assert.deepEqual(helperInlineParts(text), [text]);
 });

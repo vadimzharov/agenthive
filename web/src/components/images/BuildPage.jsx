@@ -104,7 +104,7 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
           <p className="break-all font-mono text-xs">{digestRef}</p>
         )}
         {build.error && <div className="rounded border border-destructive/40 bg-destructive/5 p-3 text-sm">
-          <p>{build.error}</p>{line && <p className="mt-1 text-xs">Dockerfile line {line}</p>}
+          <p className="break-words">{build.error}</p>{line && <p className="mt-1 text-xs">Dockerfile line {line}</p>}
         </div>}
         <div className="flex flex-wrap gap-2">
           {ACTIVE.has(build.status) && <Button variant="danger" onClick={() => setCancelOpen(true)}>Cancel build</Button>}

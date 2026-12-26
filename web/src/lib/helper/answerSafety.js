@@ -15,3 +15,11 @@ export function helperDocsHref(value, origin = "") {
   if (decodedPath.split("/").some((part) => part === "." || part === "..")) return "";
   return path;
 }
+
+// Links, docs paths, code, bold and *italic* are at the odd positions, plain
+// text at the even ones. A lone * (a glob, a multiplication) stays text.
+const INLINE = /(\[[^\]]+\]\([^\s)]+\)|\/docs\/[A-Za-z0-9_/#?=&%-]+|`[^`]+`|\*\*[^*]+\*\*|(?<![\w*])\*(?=[^\s*.])[^*]*[^\s*]\*(?![\w*]))/g;
+
+export function helperInlineParts(text) {
+  return text.split(INLINE);
+}
