@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -353,6 +355,11 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 	namespaces := make([]map[string]any, 0, 3)
 	diagrams := map[string]any{"sandbox": nil, "build": nil}
+	podCIDRs, err := clusterPodCIDRs(r.Context(), s.provisioner.KubernetesClient())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
 	ports, err := s.provisioner.ExposedPorts(r.Context(), spec.ID)
 	if err != nil {
 		writeError(w, 500, err)
@@ -401,7 +408,7 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 			includeDiagram = namespaceErr == nil
 		}
 		if includeDiagram {
-			diagrams[entry.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(ns, effectiveMode, policyObjects, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Policies: policyObjects, Cilium: ciliumItems, HasCilium: available})}
+			diagrams[entry.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(ns, effectiveMode, policyObjects, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: ns, PodCIDRs: podCIDRs, Policies: policyObjects, Cilium: ciliumItems, HasCilium: available})}
 		}
 	}
 	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effective, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available, "diagrams": diagrams})
@@ -483,6 +490,11 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 		ciliumByNS[policy.GetNamespace()] = append(ciliumByNS[policy.GetNamespace()], policy)
 	}
 	diagrams := map[string]any{"sandbox": nil, "build": nil}
+	podCIDRs, err := clusterPodCIDRs(r.Context(), s.provisioner.KubernetesClient())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
 	for _, item := range []struct{ role, namespace string }{{"agent", spec.Namespace}, {"sandbox", spec.Namespace + "-sandbox"}, {"build", spec.Namespace + "-build"}} {
 		include := item.role == "agent"
 		if !include {
@@ -493,7 +505,7 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 			continue
 		}
 		policies := byNS[item.namespace]
-		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.EffectiveIngressMode(setting.Mode), policies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Policies: policies, Cilium: ciliumByNS[item.namespace], HasCilium: available})}
+		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.EffectiveIngressMode(setting.Mode), policies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: item.namespace, PodCIDRs: podCIDRs, Policies: policies, Cilium: ciliumByNS[item.namespace], HasCilium: available})}
 	}
 	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets})
 }
@@ -565,4 +577,27 @@ func networkSettingsPreviewDiagram(mode, egress string, ingressFrom []instances.
 		}
 	}
 	return netdiagram.Diagram{In: netdiagram.AnalyzeIngress("network-preview", mode, ingressPolicies, gateway, true), Out: out}
+}
+
+func clusterPodCIDRs(ctx context.Context, kube kubernetes.Interface) ([]netip.Prefix, error) {
+	list, err := kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	out := []netip.Prefix{}
+	for _, node := range list.Items {
+		values := append([]string{}, node.Spec.PodCIDRs...)
+		if node.Spec.PodCIDR != "" {
+			values = append(values, node.Spec.PodCIDR)
+		}
+		for _, raw := range values {
+			prefix, e := netip.ParsePrefix(raw)
+			if e == nil && !seen[prefix.Masked().String()] {
+				seen[prefix.Masked().String()] = true
+				out = append(out, prefix.Masked())
+			}
+		}
+	}
+	return out, nil
 }

@@ -11,6 +11,8 @@ import (
 // EgressInput is the policy state for one workload. A nil policy slice means
 // egress is open; an empty but non-nil slice means no policy was found.
 type EgressInput struct {
+	Namespace string
+	PodCIDRs  []netip.Prefix
 	Policies  []*networkingv1.NetworkPolicy
 	Cilium    []*unstructured.Unstructured
 	HasCilium bool
@@ -19,75 +21,144 @@ type EgressInput struct {
 // AnalyzeEgress reports broad destination classes from the applied policies.
 // It intentionally describes policy intent, not observed connectivity.
 func AnalyzeEgress(in EgressInput) []Line {
-	hasEgressPolicy := false
-	for _, policy := range in.Policies {
-		if policy != nil && selectsEgress(policy) {
-			hasEgressPolicy = true
-		}
-	}
-	if !hasEgressPolicy && len(in.Cilium) == 0 {
-		return []Line{
-			{ID: "internet", State: StateAllowed, Reason: "open"},
-			{ID: "private", State: StateAllowed, Reason: "open"},
-			{ID: "metadata", State: StateAllowed, Reason: "open"},
-			{ID: "cluster", State: StateAllowed, Reason: "open"},
-			{ID: "own", State: StateAllowed, Reason: "open"},
-			{ID: "kubernetes", State: StateAllowed, Reason: "open"},
-			{ID: "agenthive", State: StateAllowed, Reason: "open"},
-			{ID: "dns", State: StateAllowed, Reason: "open"},
-		}
-	}
-	all := []Line{}
+	base := map[string]Line{}
 	for _, item := range []struct {
 		id       string
 		prefixes []netip.Prefix
 	}{{"internet", publicPrefixes()}, {"private", privatePrefixes()}, {"metadata", metadataPrefixes()}} {
 		state, places := addressState(item.prefixes, in.Policies)
-		if in.HasCilium && item.id == "internet" && len(in.Cilium) > 0 {
-			state, places = StatePartly, ciliumPlaces(in.Cilium)
-		}
-		all = append(all, Line{ID: item.id, State: state, Reason: "policy", Places: places})
+		base[item.id] = Line{ID: item.id, State: state, Reason: "policy", Places: places}
 	}
-	// Selector destinations are reported from the actual egress peers.
-	var namespaces, pods []string
-	for _, p := range in.Policies {
-		if p == nil || !selectsEgress(p) {
+	hasPolicy := false
+	for _, policy := range in.Policies {
+		if policy != nil && selectsEgress(policy) {
+			hasPolicy = true
+		}
+	}
+	if !hasPolicy && len(in.Cilium) == 0 {
+		for _, id := range []string{"internet", "private", "metadata", "cluster", "own", "kubernetes", "agenthive", "dns"} {
+			base[id] = Line{ID: id, State: StateAllowed, Reason: "open"}
+		}
+		return orderedLines(base)
+	}
+	clusterPlaces, agentPlaces, dnsPlaces, kubernetesPlaces, ownPlaces := []Place{}, []Place{}, []Place{}, []Place{}, []Place{}
+	allNamespaces, allPorts := false, false
+	for _, policy := range in.Policies {
+		if policy == nil || !selectsEgress(policy) {
 			continue
 		}
-		for _, rule := range p.Spec.Egress {
+		for _, rule := range policy.Spec.Egress {
 			if len(rule.To) == 0 {
-				all = append(all[:3], Line{ID: "internet", State: StateAllowed, Reason: "policy"}, Line{ID: "private", State: StateAllowed, Reason: "policy"}, Line{ID: "metadata", State: StateAllowed, Reason: "policy"})
+				if len(rule.Ports) == 0 {
+					allPorts = true
+					allNamespaces = true
+				}
 				continue
 			}
+			ports := policyPorts(rule.Ports)
 			for _, peer := range rule.To {
-				if peer.NamespaceSelector != nil {
-					namespaces = append(namespaces, "namespace selector")
+				if peer.IPBlock != nil {
+					continue
 				}
-				if peer.PodSelector != nil && peer.NamespaceSelector == nil {
-					pods = append(pods, "same namespace")
+				if peer.NamespaceSelector == nil && peer.PodSelector != nil {
+					ownPlaces = append(ownPlaces, Place{Kind: "pods", Value: "same namespace", Ports: ports})
+					continue
+				}
+				if peer.NamespaceSelector == nil {
+					continue
+				}
+				selector := peer.NamespaceSelector
+				if len(selector.MatchLabels) == 0 && len(selector.MatchExpressions) == 0 {
+					allNamespaces = true
+					continue
+				}
+				name := selector.MatchLabels["kubernetes.io/metadata.name"]
+				place := Place{Kind: "namespace", Value: name, Ports: ports}
+				if name == "" {
+					place.Value = "namespace selector"
+				}
+				clusterPlaces = append(clusterPlaces, place)
+				if name == "agenthive" {
+					agentPlaces = append(agentPlaces, place)
+				}
+				if name == "kube-system" {
+					dnsPlaces = append(dnsPlaces, Place{Kind: "pods", Value: "kube-system/kube-dns", Ports: ports})
+					kubernetesPlaces = append(kubernetesPlaces, place)
+				}
+				if name != "" && in.Namespace != "" && name == in.Namespace+"-build" {
+					ownPlaces = append(ownPlaces, place)
 				}
 			}
 		}
 	}
-	clusterState := StateBlocked
-	if len(namespaces) > 0 {
-		clusterState = StatePartly
+	if allNamespaces {
+		base["cluster"] = Line{ID: "cluster", State: StateAllowed, Reason: "policy"}
+		base["agenthive"] = Line{ID: "agenthive", State: StateAllowed, Reason: "policy"}
+		base["dns"] = Line{ID: "dns", State: StateAllowed, Reason: "policy"}
+		base["kubernetes"] = Line{ID: "kubernetes", State: StateAllowed, Reason: "policy"}
+	} else {
+		base["cluster"] = lineForPlaces("cluster", clusterPlaces)
+		base["agenthive"] = lineForPlaces("agenthive", agentPlaces)
+		base["dns"] = lineForPlaces("dns", dnsPlaces)
+		base["kubernetes"] = lineForPlaces("kubernetes", kubernetesPlaces)
 	}
-	if in.HasCilium {
-		// Cilium IP ranges do not select cluster pods; only explicit selectors do.
-		clusterState = StateBlocked
-		if len(namespaces) > 0 {
-			clusterState = StatePartly
+	if allPorts {
+		base["own"] = Line{ID: "own", State: StateAllowed, Reason: "policy"}
+	} else {
+		base["own"] = lineForPlaces("own", ownPlaces)
+	}
+	if in.HasCilium && len(in.Cilium) > 0 {
+		places := ciliumPlaces(in.Cilium)
+		if len(places) > 0 {
+			base["internet"] = Line{ID: "internet", State: StatePartly, Reason: "presets", Places: places}
 		}
 	}
-	all = append(all,
-		Line{ID: "cluster", State: clusterState, Reason: "policy", Places: uniquePlaces("namespace", namespaces)},
-		Line{ID: "own", State: StatePartly, Reason: "same-namespace", Places: []Place{{Kind: "pods", Value: "same namespace"}}},
-		Line{ID: "kubernetes", State: StateBlocked, Reason: "policy"},
-		Line{ID: "agenthive", State: StateBlocked, Reason: "policy"},
-		Line{ID: "dns", State: StatePartly, Reason: "policy", Places: []Place{{Kind: "pods", Value: "kube-system/kube-dns", Ports: []string{"UDP 53", "TCP 53"}}}},
-	)
-	return all
+	if len(in.PodCIDRs) > 0 {
+		podState, podPlaces := addressState(in.PodCIDRs, in.Policies)
+		if podState != StateBlocked && !in.HasCilium {
+			base["cluster"] = Line{ID: "cluster", State: podState, Reason: "pod-cidr", Places: podPlaces}
+		}
+	}
+	if in.HasCilium { // IP ranges do not select pods in the cluster under Cilium.
+		if len(clusterPlaces) == 0 && !allNamespaces {
+			base["cluster"] = Line{ID: "cluster", State: StateBlocked, Reason: "policy"}
+		}
+	}
+	return orderedLines(base)
+}
+
+func orderedLines(lines map[string]Line) []Line {
+	ids := []string{"internet", "private", "metadata", "cluster", "own", "kubernetes", "agenthive", "dns"}
+	out := make([]Line, 0, len(ids))
+	for _, id := range ids {
+		if line, ok := lines[id]; ok {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+func policyPorts(ports []networkingv1.NetworkPolicyPort) []string {
+	out := make([]string, 0, len(ports))
+	for _, p := range ports {
+		proto := "TCP"
+		if p.Protocol != nil {
+			proto = string(*p.Protocol)
+		}
+		value := ""
+		if p.Port != nil {
+			value = p.Port.String()
+		}
+		if value != "" {
+			out = append(out, proto+" "+value)
+		}
+	}
+	return out
+}
+func lineForPlaces(id string, places []Place) Line {
+	if len(places) == 0 {
+		return Line{ID: id, State: StateBlocked, Reason: "policy"}
+	}
+	return Line{ID: id, State: StatePartly, Reason: "policy", Places: places}
 }
 
 func selectsEgress(p *networkingv1.NetworkPolicy) bool {
@@ -142,39 +213,85 @@ func uniquePlaces(kind string, values []string) []Place {
 
 func addressState(targets []netip.Prefix, policies []*networkingv1.NetworkPolicy) (State, []Place) {
 	var allowed []netip.Prefix
+	var places []Place
+	hasMatch := false
 	for _, p := range policies {
 		if p == nil || !selectsEgress(p) {
 			continue
 		}
 		for _, rule := range p.Spec.Egress {
 			for _, peer := range rule.To {
-				if peer.IPBlock != nil {
-					prefix, err := netip.ParsePrefix(peer.IPBlock.CIDR)
-					if err == nil {
-						allowed = append(allowed, prefix.Masked())
+				if peer.IPBlock == nil {
+					continue
+				}
+				prefix, err := netip.ParsePrefix(peer.IPBlock.CIDR)
+				if err != nil {
+					continue
+				}
+				prefix = prefix.Masked()
+				excepts := []netip.Prefix{}
+				for _, raw := range peer.IPBlock.Except {
+					if ex, e := netip.ParsePrefix(raw); e == nil {
+						excepts = append(excepts, ex.Masked())
 					}
+				}
+				parts := subtractPrefixes(prefix, excepts)
+				ports := policyPorts(rule.Ports)
+				for _, part := range parts {
+					places = append(places, Place{Kind: "cidr", Value: part.String(), Ports: ports})
+					if len(ports) == 0 {
+						allowed = append(allowed, part)
+					}
+				}
+				if len(parts) > 0 {
+					hasMatch = true
 				}
 			}
 		}
 	}
-	if len(allowed) == 0 {
+	if !hasMatch {
 		return StateBlocked, nil
 	}
-	covered := true
+	fully := true
 	for _, target := range targets {
 		if !prefixCovered(target, allowed) {
-			covered = false
+			fully = false
 			break
 		}
 	}
-	places := make([]Place, 0, len(allowed))
-	for _, p := range allowed {
-		places = append(places, Place{Kind: "cidr", Value: p.String()})
-	}
-	if covered {
+	if fully {
 		return StateAllowed, places
 	}
 	return StatePartly, places
+}
+
+func subtractPrefixes(root netip.Prefix, excludes []netip.Prefix) []netip.Prefix {
+	blocked := false
+	overlap := false
+	for _, ex := range excludes {
+		if ex.Addr().Is4() != root.Addr().Is4() {
+			continue
+		}
+		if ex.Bits() <= root.Bits() && ex.Contains(root.Addr()) {
+			blocked = true
+			break
+		}
+		if root.Bits() <= ex.Bits() && root.Contains(ex.Addr()) {
+			overlap = true
+		}
+	}
+	if blocked {
+		return nil
+	}
+	if !overlap {
+		return []netip.Prefix{root}
+	}
+	if root.Bits() == root.Addr().BitLen() {
+		return nil
+	}
+	left, right := split(root)
+	out := subtractPrefixes(left, excludes)
+	return append(out, subtractPrefixes(right, excludes)...)
 }
 
 func prefixCovered(target netip.Prefix, allowed []netip.Prefix) bool {
