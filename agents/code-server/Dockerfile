@@ -1,7 +1,7 @@
 FROM --platform=linux/amd64 golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS password-gate-build
 WORKDIR /src
 COPY gate/ ./gate/
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o /out/code-server-gate ./gate
+RUN GO111MODULE=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o /out/code-server-gate ./gate
 
 FROM alpine:3.23
 
