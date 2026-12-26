@@ -17,5 +17,5 @@ another conversation. If a request was not sent, its text stays in the box.
 **Questions aren't private.** The helper's owner and administrators can read
 them. Do not include passwords, keys or other secrets. Answers come from the
 helper's model, can take longer when it is busy, and should be checked before
-you use them. The [Images guide for administrators](../admin/images.md#ask-about-a-recipe-or-failed-build)
-has more about the context sent with each question.
+you use them. The [Ask helper guide](ask-helper.md) has the full details,
+including the context sent with each question.

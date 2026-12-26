@@ -73,7 +73,7 @@ clickable. Review its suggestions before using them.
 **Questions aren't private.** The helper's owner and admins can read them. Do
 not include passwords, keys or other secrets. Answers use the helper agent's
 model and credential, so provider charges may apply. The model and its current
-load determine how quickly it answers. See [Ask helper settings](settings.md#ask-helper).
+load determine how quickly it answers. See [Ask helper](ask-helper.md).
 
 ### Put toolbox files where agents can use them
 
