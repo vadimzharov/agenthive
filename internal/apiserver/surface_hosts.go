@@ -127,15 +127,9 @@ func buildSurfaceHostCache(specs []instances.StoredSpec) map[string]surfaceHostC
 			cache[host] = entry
 		}
 		for _, part := range instances.AgentHiveProtectedSurfaces(spec) {
-			partName := ""
-			if part.Capability == "terminal" && part.Key == "tty" {
-				partName = string(surfaceproxy.Terminal)
-			}
-			if part.Capability == "browser" && part.Key == "web" {
-				partName = string(surfaceproxy.Browser)
-			}
+			partName := instances.SurfacePartName(part.Capability, part.Key)
 			host := normalizeSurfaceHost(part.Host)
-			if partName == "" || !part.External || host == "" {
+			if !part.External || host == "" {
 				continue
 			}
 			entry := cache[host]

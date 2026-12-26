@@ -24,6 +24,19 @@ import (
 	controllerfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
+func TestExtensionSurfaceRouteNamesAreBoundedAndStable(t *testing.T) {
+	part := instances.SurfaceAuthPart{Capability: "web-share", Key: "share"}
+	name := surfaceRouteName("agent-id", surfacePartName(part))
+	if name != surfaceRouteName("agent-id", surfacePartName(part)) || len(name) > 63 {
+		t.Fatalf("extension route name is not stable or DNS length bounded: %q", name)
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			t.Fatalf("extension route name contains invalid DNS character: %q", name)
+		}
+	}
+}
+
 func TestSurfaceRouteReconciliationSwitchesRouteAndDeletesTLSSecret(t *testing.T) {
 	k8s := fake.NewSimpleClientset()
 	instanceGVR := schema.GroupVersionResource{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}

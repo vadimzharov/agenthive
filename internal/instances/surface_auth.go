@@ -15,6 +15,18 @@ type SurfaceAuthPart struct {
 	Host       string
 }
 
+// SurfacePartName returns the stable route and token part for a capability
+// surface. Built-in names remain unchanged for existing sessions.
+func SurfacePartName(capability, key string) string {
+	if capability == "terminal" && key == "tty" {
+		return "terminal"
+	}
+	if capability == "browser" && key == "web" {
+		return "browser"
+	}
+	return "surfaces:" + capability + ":" + key
+}
+
 // SurfaceAuthDefaultIsPassword keeps upgraded installs on Password when any
 // persisted AgentHive data predates initialization of the new default.
 func SurfaceAuthDefaultIsPassword(hasAgents, hasSettings, hasDefinitions bool) bool {
@@ -31,13 +43,13 @@ func DefaultSurfaceAuthModes(spec *StoredSpec) {
 		return
 	}
 	copied := false
-	for _, capability := range []struct{ id, key string }{{"terminal", "tty"}, {"browser", "web"}} {
+	for id, key := range map[string]string{"terminal": "tty", "browser": "web"} {
 		var settings map[string]json.RawMessage
-		if json.Unmarshal(spec.Capabilities[capability.id], &settings) != nil {
+		if json.Unmarshal(spec.Capabilities[id], &settings) != nil {
 			continue
 		}
 		var surface map[string]json.RawMessage
-		if json.Unmarshal(settings[capability.key], &surface) != nil {
+		if json.Unmarshal(settings[key], &surface) != nil {
 			continue
 		}
 		var external bool
@@ -50,8 +62,8 @@ func DefaultSurfaceAuthModes(spec *StoredSpec) {
 				copied = true
 			}
 			surface["auth"] = json.RawMessage(`"password"`)
-			settings[capability.key], _ = json.Marshal(surface)
-			spec.Capabilities[capability.id], _ = json.Marshal(settings)
+			settings[key], _ = json.Marshal(surface)
+			spec.Capabilities[id], _ = json.Marshal(settings)
 		}
 	}
 }
@@ -66,9 +78,6 @@ func AgentHiveProtectedSurfaces(spec StoredSpec) []SurfaceAuthPart {
 			continue
 		}
 		for key, rawPart := range settings {
-			if !((capability == "terminal" && key == "tty") || (capability == "browser" && key == "web")) {
-				continue
-			}
 			var fields map[string]json.RawMessage
 			if json.Unmarshal(rawPart, &fields) != nil {
 				continue
