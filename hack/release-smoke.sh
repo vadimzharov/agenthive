@@ -72,11 +72,13 @@ VALID_ROWS=(
 )
 
 # Summary rows: appended after all selected rows, never selectable with --rows.
-SUMMARY_ROWS=(controller-panics controller-rbac)
+SUMMARY_ROWS=(controller-panics controller-restarts controller-rbac)
 CONTROLLER_PANIC_COUNT=0
 declare -A CONTROLLER_PANIC_IDS=()
 CONTROLLER_RBAC_COUNT=0
 CONTROLLER_RBAC_FIRST_LINE=""
+CONTROLLER_START_SNAPSHOT=""
+CONTROLLER_END_SNAPSHOT=""
 
 usage() {
     printf '%s\n' \
@@ -84,7 +86,7 @@ usage() {
         '  --namespace NS          AgentHive namespace (default: agenthive)' \
         '  --rows LIST             Comma-separated row names or all (default: all). Names are' \
         '                          validated before any cluster call. Summary rows' \
-        '                          (controller-panics, controller-rbac) are always added and' \
+        '                          (controller-panics, controller-restarts, controller-rbac) are always added and' \
         '                          cannot be selected with --rows.' \
         '  --prefix PREFIX         Explicit unique instance-name prefix' \
         '  --phase PHASE           all, pre-upgrade, post-upgrade, or cleanup (default: all)' \
@@ -3051,6 +3053,46 @@ append_controller_panic_summary() {
     fi
 }
 
+controller_snapshot_from_json() {
+    jq -cer '[.items[]? | select(any(.status.containerStatuses[]?; .name == "agenthive")) | {
+        name:.metadata.name,uid:.metadata.uid,
+        restartCount:([.status.containerStatuses[] | select(.name == "agenthive")][0].restartCount // 0),
+        lastReason:([.status.containerStatuses[] | select(.name == "agenthive")][0].lastState.terminated.reason // "unknown"),
+        lastExitCode:([.status.containerStatuses[] | select(.name == "agenthive")][0].lastState.terminated.exitCode // "unknown")
+    }] | sort_by(.name) | .[0] // empty' <<<"$1"
+}
+
+capture_controller_snapshot() {
+    local pods
+    pods=$(kubectl -n "$NAMESPACE" get pods -l app=agenthive -o json 2>/dev/null) || return 1
+    controller_snapshot_from_json "$pods"
+}
+
+append_controller_restarts_summary() {
+    local start_name start_uid start_count end_name end_uid end_count restarts reason exit_code
+    if [[ -z "$CONTROLLER_START_SNAPSHOT" || -z "$CONTROLLER_END_SNAPSHOT" ]]; then
+        fail_row controller-restarts - 'could not read AgentHive pod at run start or end'
+        return
+    fi
+    start_name=$(jq -r '.name' <<<"$CONTROLLER_START_SNAPSHOT")
+    start_uid=$(jq -r '.uid' <<<"$CONTROLLER_START_SNAPSHOT")
+    start_count=$(jq -r '.restartCount' <<<"$CONTROLLER_START_SNAPSHOT")
+    end_name=$(jq -r '.name' <<<"$CONTROLLER_END_SNAPSHOT")
+    end_uid=$(jq -r '.uid' <<<"$CONTROLLER_END_SNAPSHOT")
+    end_count=$(jq -r '.restartCount' <<<"$CONTROLLER_END_SNAPSHOT")
+    if [[ "$start_uid" != "$end_uid" ]]; then
+        fail_row controller-restarts - "pod replaced ($start_name → $end_name)"
+    elif [[ "$start_count" == "$end_count" ]]; then
+        pass_row controller-restarts - '0 restarts'
+    else
+        restarts=$((end_count - start_count))
+        ((restarts < 0)) && restarts=$((0 - restarts))
+        reason=$(jq -r '.lastReason' <<<"$CONTROLLER_END_SNAPSHOT")
+        exit_code=$(jq -r '.lastExitCode' <<<"$CONTROLLER_END_SNAPSHOT")
+        fail_row controller-restarts - "$restarts restart(s); last termination $reason (exit code $exit_code)"
+    fi
+}
+
 append_controller_rbac_summary() {
     if ((CONTROLLER_RBAC_COUNT == 0)); then
         pass_row controller-rbac - '0 forbidden watch/list errors'
@@ -3926,6 +3968,34 @@ v0.5.2")
     fi
     rm -f "$_vr_err"
 
+    # ---- controller restart summary self-tests ----
+    local _pod_start _pod_end _summary_ok
+    _pod_start='{"items":[{"metadata":{"name":"agenthive-a","uid":"uid-a"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}}]}'
+    _pod_end='{"items":[{"metadata":{"name":"agenthive-a","uid":"uid-a"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}}]}'
+    CONTROLLER_START_SNAPSHOT=$(controller_snapshot_from_json "$_pod_start")
+    CONTROLLER_END_SNAPSHOT=$(controller_snapshot_from_json "$_pod_end")
+    RESULTS=(); FAILURES=0
+    append_controller_restarts_summary
+    assert_eq 'controller restart summary passes unchanged pod' '| controller-restarts | PASS | - | 0 restarts |' "${RESULTS[0]}"
+    _pod_end='{"items":[{"metadata":{"name":"agenthive-a","uid":"uid-a"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":1,"lastState":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}}]}'
+    CONTROLLER_END_SNAPSHOT=$(controller_snapshot_from_json "$_pod_end")
+    RESULTS=(); FAILURES=0
+    append_controller_restarts_summary
+    assert_eq 'controller restart summary reports OOMKilled and exit code' '| controller-restarts | FAIL | - | 1 restart(s); last termination OOMKilled (exit code 137) |' "${RESULTS[0]}"
+    _pod_end='{"items":[{"metadata":{"name":"agenthive-b","uid":"uid-b"},"status":{"containerStatuses":[{"name":"agenthive","restartCount":0}]}}]}'
+    CONTROLLER_END_SNAPSHOT=$(controller_snapshot_from_json "$_pod_end")
+    RESULTS=(); FAILURES=0
+    append_controller_restarts_summary
+    _summary_ok=false
+    [[ "${RESULTS[0]}" == *'pod replaced'* ]] && _summary_ok=true
+    assert_eq 'controller restart summary reports replaced pod' true "$_summary_ok"
+    CONTROLLER_END_SNAPSHOT=""
+    RESULTS=(); FAILURES=0
+    append_controller_restarts_summary
+    _summary_ok=false
+    [[ "${RESULTS[0]}" == *'could not read AgentHive pod'* ]] && _summary_ok=true
+    assert_eq 'controller restart summary fails unreadable pod' true "$_summary_ok"
+
     # Test: trailing comma (empty field) rejected with otherwise valid names
     ROWS=create-buildkit,
     _vr_err=$(mktemp)
@@ -3983,6 +4053,15 @@ v0.5.2")
         selftest_fail 'validate_rows should reject controller-rbac'
     else
         printf 'PASS validate_rows rejects controller-rbac\n'
+        count=$((count + 1))
+    fi
+    rm -f "$_vr_err"
+    ROWS=controller-restarts
+    _vr_err=$(mktemp)
+    if validate_rows 2>"$_vr_err"; then
+        selftest_fail 'validate_rows should reject controller-restarts'
+    else
+        printf 'PASS validate_rows rejects controller-restarts\n'
         count=$((count + 1))
     fi
     rm -f "$_vr_err"
@@ -4176,6 +4255,7 @@ main() {
     init_port_forward
     start_port_forward || die "port-forward failed; see ${TMPDIR:-/tmp}/release-smoke-pf.log"
     ah_curl_short "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
+    CONTROLLER_START_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_START_SNAPSHOT=""
     check_prefix_unused
 
     if [[ "$PHASE" == all && ( ",$ROWS," == *,all,* || "$ROWS" == all || "$ROWS" == *create-opencode-browser-* || "$ROWS" == *create-claude-browser-* || "$ROWS" == *create-codex-browser-* || "$ROWS" == *create-pi-browser-* || "$ROWS" == *create-task* || "$ROWS" == *upgrade-rerender* ) ]]; then
@@ -4239,6 +4319,10 @@ main() {
         fi
 
         trap - EXIT INT TERM
+        CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
+        append_controller_restarts_summary
+        append_controller_panic_summary
+        append_controller_rbac_summary
         stop_port_forward
         TABLE_PRINTED=true
         render_results
@@ -4396,6 +4480,10 @@ main() {
             rm -rf "$manifest_dir"
         fi
 
+        CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
+        append_controller_restarts_summary
+        append_controller_panic_summary
+        append_controller_rbac_summary
         TABLE_PRINTED=true
         render_results
         return "$FAILURES"
@@ -4428,6 +4516,10 @@ main() {
             printf 'Removed manifest dir: %s\n' "$manifest_dir"
         fi
         stop_port_forward
+        CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
+        append_controller_restarts_summary
+        append_controller_panic_summary
+        append_controller_rbac_summary
         printf 'State file: %s\n' "$STATE_PATH"
         return 0
     fi
@@ -4443,6 +4535,8 @@ main() {
         run_row "$row"
         CURRENT_ROW=""
     done
+    CONTROLLER_END_SNAPSHOT=$(capture_controller_snapshot) || CONTROLLER_END_SNAPSHOT=""
+    append_controller_restarts_summary
     append_controller_panic_summary
     append_controller_rbac_summary
     TABLE_PRINTED=true
