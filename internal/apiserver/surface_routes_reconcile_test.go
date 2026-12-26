@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
@@ -99,6 +100,50 @@ func TestSurfaceRouteReconciliationSwitchesRouteAndDeletesTLSSecret(t *testing.T
 	}
 	if _, err := dyn.Resource(routeGVR).Namespace(apiKeyE2ENamespace).Get(context.Background(), "surface-agent-one-id-terminal", metav1.GetOptions{}); err == nil {
 		t.Fatal("HTTPRoute remains with auth mode none")
+	}
+}
+
+func TestSurfaceRouteReconcilersKeepRoutesOnCapabilityReadErrors(t *testing.T) {
+	for _, applyHook := range []bool{false, true} {
+		name := "scheduled"
+		if applyHook {
+			name = "apply hook"
+		}
+		t.Run(name, func(t *testing.T) {
+			server := newSurfaceTestServer(t)
+			ctx := context.Background()
+			server.authMode = AuthModeLocal
+			server.publicURL = "https://agenthive.example"
+			server.publicURLHost = "agenthive.example"
+			if err := server.provisioner.SetRoutingSettings(ctx, instances.RoutingSettings{Type: instances.RouteTypeIngress}); err != nil {
+				t.Fatal(err)
+			}
+			spec := server.addInstance(t, "share", "bcdfghjklmnp", "persistent", map[string]json.RawMessage{
+				"web-share": json.RawMessage(`{"share":{"external":true,"host":"share.example","auth":"agenthive"}}`),
+			})
+			server.surfaceHostCache = buildSurfaceHostCache([]instances.StoredSpec{spec})
+			server.surfaceHostCacheAt = time.Now()
+			routeName := surfaceRouteName(spec.ID, "surfaces:web-share:share")
+			_, err := server.provisioner.KubernetesClient().NetworkingV1().Ingresses(server.definitionNS).Create(ctx, &networkingv1.Ingress{
+				ObjectMeta: metav1.ObjectMeta{Name: routeName, Namespace: server.definitionNS, Labels: map[string]string{surfaceRouteLabel: "true"}, OwnerReferences: []metav1.OwnerReference{{Name: spec.ID}}},
+				Spec:       networkingv1.IngressSpec{Rules: []networkingv1.IngressRule{{Host: "share.example"}}},
+			}, metav1.CreateOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			server.capabilityClient = &failOnceCapabilityClient{Client: server.capabilityClient, fail: true}
+			if applyHook {
+				err = server.reconcileSurfaceRoutesForApply(ctx, spec)
+			} else {
+				err = server.reconcileSurfaceRoutes(ctx)
+			}
+			if !applyHook && err == nil {
+				t.Fatal("reconcile did not report the transient capability read error")
+			}
+			if _, err := server.provisioner.KubernetesClient().NetworkingV1().Ingresses(server.definitionNS).Get(ctx, routeName, metav1.GetOptions{}); err != nil {
+				t.Fatalf("existing route was pruned after a read error: %v", err)
+			}
+		})
 	}
 }
 

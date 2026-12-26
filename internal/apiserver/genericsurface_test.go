@@ -22,8 +22,22 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+type failOnceCapabilityClient struct {
+	ctrlclient.Client
+	fail bool
+}
+
+func (c *failOnceCapabilityClient) Get(ctx context.Context, key ctrlclient.ObjectKey, obj ctrlclient.Object, opts ...ctrlclient.GetOption) error {
+	if c.fail && key.Name == "web-share" {
+		c.fail = false
+		return errors.New("temporary capability read failure")
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
 
 func TestSurfaceSignInSupportFailsClosedForMissingOrInvalidDefinitions(t *testing.T) {
 	scheme := runtime.NewScheme()
@@ -39,12 +53,26 @@ func TestSurfaceSignInSupportFailsClosedForMissingOrInvalidDefinitions(t *testin
 	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(valid, invalid, withoutSignIn).Build()
 	s := &Server{capabilityClient: c, agentSettings: instances.NewAgentSettingsStore(fake.NewSimpleClientset(), "agenthive")}
 	for _, tc := range []struct {
-		id   string
-		want bool
-	}{{"web-share", true}, {"invalid-cap", false}, {"no-sign-in", false}, {"missing", false}} {
-		if got := s.surfaceSignInSupported(context.Background(), instances.SurfaceAuthPart{Capability: tc.id, Key: "share"}); got != tc.want {
-			t.Errorf("support for %s = %v, want %v", tc.id, got, tc.want)
+		id      string
+		want    bool
+		wantErr bool
+	}{{"web-share", true, false}, {"invalid-cap", false, false}, {"no-sign-in", false, false}, {"missing", false, false}} {
+		got, err := s.surfaceSignInSupported(context.Background(), instances.SurfaceAuthPart{Capability: tc.id, Key: "share"})
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("support for %s = %v, %v; want %v, error %v", tc.id, got, err, tc.want, tc.wantErr)
 		}
+	}
+}
+
+func TestSurfaceSignInSupportReturnsReadErrors(t *testing.T) {
+	s := newSurfaceTestServer(t)
+	s.capabilityClient = &failOnceCapabilityClient{Client: s.capabilityClient, fail: true}
+	part := instances.SurfaceAuthPart{Capability: "web-share", Key: "share"}
+	if supported, err := s.surfaceSignInSupported(context.Background(), part); err == nil || supported {
+		t.Fatalf("first support lookup = %v, %v; want an error", supported, err)
+	}
+	if supported, err := s.surfaceSignInSupported(context.Background(), part); err != nil || !supported {
+		t.Fatalf("retry support lookup = %v, %v; want supported", supported, err)
 	}
 }
 

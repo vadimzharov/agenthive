@@ -72,6 +72,7 @@ func (s *Server) reconcileSurfaceRoutesLocked(ctx context.Context) error {
 				partName := surfacePartName(part)
 				target, ok, err := s.surfaceTargetForHost(ctx, part.Host)
 				if err != nil {
+					desired[surfaceRouteName(spec.ID, partName)] = desiredSurfaceRoute{}
 					reconcileErrors = append(reconcileErrors, fmt.Errorf("resolving protected host %q: %w", part.Host, err))
 					continue
 				}
@@ -130,7 +131,14 @@ func (s *Server) freshSurfaceTargetForHost(ctx context.Context, host string) (su
 	}
 	if strings.HasPrefix(string(entry.Target.Part), "surfaces:") {
 		parts := strings.SplitN(strings.TrimPrefix(string(entry.Target.Part), "surfaces:"), ":", 2)
-		if len(parts) != 2 || !s.surfaceSignInSupported(ctx, instances.SurfaceAuthPart{Capability: parts[0], Key: parts[1]}) {
+		if len(parts) != 2 {
+			return surfaceHostTarget{}, false, nil
+		}
+		supported, err := s.surfaceSignInSupported(ctx, instances.SurfaceAuthPart{Capability: parts[0], Key: parts[1]})
+		if err != nil {
+			return surfaceHostTarget{}, false, err
+		}
+		if !supported {
 			return surfaceHostTarget{}, false, nil
 		}
 	}
@@ -171,6 +179,7 @@ func (s *Server) reconcileSurfaceRoutesForApply(ctx context.Context, spec instan
 			target, ok, targetErr := s.freshSurfaceTargetForHost(ctx, part.Host)
 			if targetErr != nil {
 				log.Printf("fresh surface host lookup for instance %s: %v", spec.ID, targetErr)
+				keep[surfaceRouteName(spec.ID, partName)] = true
 				continue
 			}
 			if !ok || target.Spec.ID != spec.ID || string(target.Part) != partName {

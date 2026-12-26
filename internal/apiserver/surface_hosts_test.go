@@ -3,7 +3,10 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -66,5 +69,30 @@ func TestRestoredUnsupportedSurfaceAuthIsReported(t *testing.T) {
 	}
 	if inst.SurfaceAuthIssues[0].Reason == "" {
 		t.Fatal("unsupported restored auth did not include a user-facing reason")
+	}
+}
+
+func TestSurfaceHandlerReturnsServiceUnavailableOnCapabilityReadError(t *testing.T) {
+	s := newSurfaceTestServer(t)
+	s.authMode = AuthModeLocal
+	s.publicURL = "https://agenthive.example"
+	s.publicURLHost = "agenthive.example"
+	spec := instances.StoredSpec{ID: "bcdfghjklmnp", Name: "share", AgentType: instances.AgentOpenCode, Capabilities: map[string]json.RawMessage{
+		"web-share": json.RawMessage(`{"share":{"external":true,"host":"share.example","auth":"agenthive"}}`),
+	}}
+	s.surfaceHostCache = buildSurfaceHostCache([]instances.StoredSpec{spec})
+	s.surfaceHostCacheAt = time.Now()
+	s.capabilityClient = &failOnceCapabilityClient{Client: s.capabilityClient, fail: true}
+	inst := &instances.Instance{Spec: spec}
+	s.addSurfaceAuthIssues(context.Background(), inst)
+	if len(inst.SurfaceAuthIssues) != 0 {
+		t.Fatalf("transient read error was reported as an unsupported definition: %+v", inst.SurfaceAuthIssues)
+	}
+	s.capabilityClient.(*failOnceCapabilityClient).fail = true
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://share.example/", nil)
+	s.SurfaceHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("surface response = %d %q, want 503", rec.Code, rec.Body.String())
 	}
 }

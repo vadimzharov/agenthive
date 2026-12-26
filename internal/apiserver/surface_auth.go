@@ -124,7 +124,12 @@ func (s *Server) handleSurfaceAuthStart(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	target, ok, err := s.surfaceTargetForHost(r.Context(), host)
-	if err != nil || !ok {
+	if err != nil {
+		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.signin.refused", http.StatusServiceUnavailable, "surface_lookup_failed")
+		http.Error(w, "surface lookup unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !ok {
 		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.signin.refused", http.StatusNotFound, "unknown_or_ambiguous_host")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -205,7 +210,12 @@ func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target, ok, err := s.surfaceTargetForHost(r.Context(), r.Host)
-	if err != nil || !ok {
+	if err != nil {
+		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.request.refused", http.StatusServiceUnavailable, "surface_lookup_failed")
+		http.Error(w, "surface lookup unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !ok {
 		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.request.refused", http.StatusNotFound, "unknown_or_ambiguous_host")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -266,7 +276,12 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target, ok, err := s.surfaceTargetForHost(r.Context(), r.Host)
-	if err != nil || !ok {
+	if err != nil {
+		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.signin.refused", http.StatusServiceUnavailable, "surface_lookup_failed")
+		http.Error(w, "surface lookup unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !ok {
 		s.auditSurfaceEvent(r, surfaceHostTarget{}, Identity{}, "surface.signin.refused", http.StatusNotFound, "unknown_or_ambiguous_host")
 		http.Error(w, "not found", http.StatusNotFound)
 		return
