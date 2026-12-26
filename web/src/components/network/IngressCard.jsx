@@ -25,7 +25,16 @@ export function IngressCard({ managedDraft = false, onDraftChange }) {
   }
   function changeMode(mode) {
     setSetting((s) => ({ ...s, mode }));
-    if (managedDraft) onDraftChange?.({ mode, ingressFrom: setting.ingressFrom });
+    if (managedDraft) {
+      try {
+        const ingressFrom = YAML.parse(peersText);
+        if (!Array.isArray(ingressFrom)) throw new Error("Ingress peers must be a YAML or JSON list");
+        onDraftChange?.({ mode, ingressFrom });
+      } catch (e) {
+        setError(e.message);
+        onDraftChange?.({ mode, invalid: true });
+      }
+    }
   }
   function changePeers(value) {
     setPeersText(value);
