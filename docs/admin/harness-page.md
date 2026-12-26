@@ -5,6 +5,9 @@ given: agent definitions, the capability catalog, toolbox images, and custom
 skills.
 [The harness](../concepts/harness.md) explains the model behind it.
 
+Use **Ask helper** in the page header for help with the open Harness tab or
+capability.
+
 ![Harness — Capabilities catalog](../images/harness.png)
 
 The page has four tabs: **Agents**, **Capabilities**, **Toolbox**, and **Skills**.

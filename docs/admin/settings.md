@@ -170,8 +170,10 @@ picks another; **Maximum (days)** is the longest a user may request.
 
 ## Ask helper {#ask-helper}
 
-Choose a helper agent for questions from the **Images** page. The selected
-agent stays private as an agent: users can ask it questions, but they do not
+Choose a helper agent for questions from **Images**, the create and edit
+dialogs, **Harness**, **Credentials**, **Network**, and the **Status** tab of
+an agent that failed to start. The selected agent stays private as an agent:
+users can ask it questions, but they do not
 get access to its page or controls. Select **Turn off** and save to disable
 the helper.
 
@@ -180,6 +182,8 @@ the AgentHive docs capability. It cannot have AgentHive access or a Kubernetes
 sandbox. Those limits keep a question from asking the helper to change other
 agents or the cluster. The built-in AgentHive helper template has the docs
 capability; choose its model and credential when creating the agent.
+When no helper is selected, an administrator can open the built-in template
+from an **Ask helper** panel, create the agent, then return here to select it.
 
 Each question uses that agent's model and credential. The model provider may
 charge for its use. The helper's model and how busy it is affect answer speed.

@@ -50,8 +50,11 @@ export function AgentsPage({
   user,
   agentNotFound,
   onDismissAgentNotFound,
+  initialTemplate,
+  onHelperTemplateOpened,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
+  const [dialogTemplate, setDialogTemplate] = useState(null);
   const [quota, setQuota] = useState(null);
   useEffect(() => {
     let live = true;
@@ -97,6 +100,13 @@ export function AgentsPage({
     );
   }, [tagState]);
   const [editingInstance, setEditingInstance] = useState(null);
+  useEffect(() => {
+    if (!initialTemplate) return;
+    setEditingInstance(null);
+    setDialogTemplate(initialTemplate);
+    setInstanceDialogOpen(true);
+    onHelperTemplateOpened?.();
+  }, [initialTemplate, onHelperTemplateOpened]);
   const [view, setView] = useState(() => {
     if (typeof localStorage !== "undefined") {
       try {
@@ -206,9 +216,11 @@ export function AgentsPage({
 
   function openCreate() {
     setEditingInstance(null);
+    setDialogTemplate(null);
     setInstanceDialogOpen(true);
   }
   function openEdit(inst) {
+    setDialogTemplate(null);
     setEditingInstance(inst);
     setInstanceDialogOpen(true);
   }
@@ -431,8 +443,9 @@ export function AgentsPage({
       <InstanceDialog
         onCreate={handleCreate}
         open={instanceDialogOpen}
-        onOpenChange={setInstanceDialogOpen}
+        onOpenChange={(next) => { setInstanceDialogOpen(next); if (!next) setDialogTemplate(null); }}
         instance={editingInstance}
+        initialTemplate={dialogTemplate}
         onSaved={handleSaved}
         onApplyingInBackground={() => onRefresh()}
         user={user}

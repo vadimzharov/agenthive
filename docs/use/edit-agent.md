@@ -8,6 +8,9 @@ created the agent with, filled in with its current settings.
 
 Task agents can't be edited. [Re-run](tasks.md#re-run) one, or create a new one.
 
+Use **Ask helper** in the dialog header to ask about the step you are on. Your
+form stays open while you read the answer.
+
 For an external Terminal or Browser URL, **Protected by** lets you switch
 between **AgentHive sign-in** and **Password**. Scripts need Password mode.
 

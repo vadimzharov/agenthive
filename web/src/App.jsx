@@ -58,6 +58,7 @@ export default function App() {
   const [instancesLoading, setInstancesLoading] = useState(true);
   const [instancesError, setInstancesError] = useState("");
   const [createError, setCreateError] = useState("");
+  const [helperTemplateToOpen, setHelperTemplateToOpen] = useState(null);
   // Set by a page with something to lose on leaving (ConfigFilesPage's
   // open "Access files" session): returns false to cancel navigation.
   const [leaveGuard, setLeaveGuard] = useState(null);
@@ -97,6 +98,15 @@ export default function App() {
     if (router) router.navigate(next, { force: true, replace });
     else setView(next);
   }, []);
+  const openHelperTemplate = useCallback(async () => {
+    try {
+      const templates = await api.listTemplates();
+      const template = (templates || []).find((item) => item.builtIn && item.name === "AgentHive helper");
+      if (!template) { setCreateError("The built-in AgentHive helper template is unavailable."); return; }
+      setHelperTemplateToOpen(template);
+      navigate({ type: "agents" }, { force: true });
+    } catch (error) { setCreateError(error.message || "Could not load the AgentHive helper template."); }
+  }, [navigate]);
 
   // Check auth on mount (issues #224, #225).
   useEffect(() => {
@@ -391,6 +401,7 @@ export default function App() {
         onRefresh={refreshInstances}
         onOpenAgent={(child) => navigate({ type: "agent", id: child.spec.id })}
         onNavigate={navigate}
+        onCreateHelper={openHelperTemplate}
         user={user}
         authMode={authMode}
         onTransferOwner={handleTransferOwner}
@@ -399,9 +410,9 @@ export default function App() {
   } else if (activeView.type === "settings") {
     page = <SettingsPage authMode={authMode} isAdmin={authMode === "none" || user?.role === "admin"} group={activeView.group} onGroupChange={(group) => navigate({ type: "settings", group })} onNavigate={navigate} setLeaveGuard={setLeaveGuard} />;
   } else if (activeView.type === "network") {
-    page = <NetworkPage />;
+    page = <NetworkPage authMode={authMode} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "credentials") {
-    page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} />;
+    page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} onCreate={handleCreate} />;
   } else if (activeView.type === "webhooks") {
@@ -424,7 +435,7 @@ export default function App() {
       />
     );
   } else if (activeView.type === "harness") {
-    page = <HarnessPage instances={instances} onNavigate={navigate} />;
+    page = <HarnessPage instances={instances} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "images" || activeView.type === "image-build") {
     page = <ImagesPage onNavigate={navigate} buildId={activeView.type === "image-build" ? activeView.id : null} />;
   } else if (permissionError) {
@@ -455,6 +466,8 @@ export default function App() {
         user={user}
         agentNotFound={agentNotFound}
         onDismissAgentNotFound={() => setAgentNotFound("")}
+        initialTemplate={helperTemplateToOpen}
+        onHelperTemplateOpened={() => setHelperTemplateToOpen(null)}
       />
     );
   }
