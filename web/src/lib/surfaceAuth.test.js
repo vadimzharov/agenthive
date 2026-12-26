@@ -177,6 +177,6 @@ test("unavailable sign-in keeps the stored selection visible and permits switchi
 test("protected surface issue labels use Terminal and Browser", () => {
   assert.equal(surfaceAuthIssueLabel({ capability: "terminal", key: "tty" }), "Terminal");
   assert.equal(surfaceAuthIssueLabel({ capability: "browser", key: "web" }), "Browser");
-  assert.equal(surfaceAuthIssueLabel({ capability: "opencode", key: "web-ui" }), "opencode web UI");
+  assert.equal(surfaceAuthIssueLabel({ capability: "agent", key: "web-ui" }), "opencode web UI");
   assert.equal(surfaceAuthIssueLabel({ capability: "web-share", key: "share" }, { surfaceUrls: [{ capability: "web-share", key: "share", label: "Web share" }] }), "Web share");
 });

@@ -3561,6 +3561,7 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 		}
 	}
 	for _, part := range AgentHiveProtectedSurfaces(next) {
+		field := protectedSurfaceAuthField(part)
 		oldPart, existed := old[part.Capability+"."+part.Key]
 		if existed && oldPart.External == part.External && oldPart.Host == part.Host {
 			continue
@@ -3569,16 +3570,16 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 			continue
 		}
 		if p.cfg.AuthMode == "none" {
-			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive sign-in requires an authentication mode other than none", part.Capability, part.Key)
+			return fmt.Errorf("%s: AgentHive sign-in requires an authentication mode other than none", field)
 		}
 		if p.cfg.SurfacePublicHost == "" {
-			return fmt.Errorf("capabilities.%s.%s.auth: AgentHive's public URL is not configured", part.Capability, part.Key)
+			return fmt.Errorf("%s: AgentHive's public URL is not configured", field)
 		}
 		if part.Host == "" {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.SurfacePublicHost, ".")) || strings.EqualFold(strings.TrimSuffix(part.Host, "."), strings.TrimSuffix(p.cfg.WebhookPublicHost, ".")) {
-			return fmt.Errorf("capabilities.%s.%s.auth: the host is reserved for AgentHive", part.Capability, part.Key)
+			return fmt.Errorf("%s: the host is reserved for AgentHive", field)
 		}
 		if p.store == nil {
 			continue
@@ -3593,12 +3594,19 @@ func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next 
 			}
 			for _, host := range ExposedHostNames(other) {
 				if strings.EqualFold(strings.TrimSuffix(host, "."), strings.TrimSuffix(part.Host, ".")) {
-					return fmt.Errorf("capabilities.%s.%s.auth: host %q is already used by another agent", part.Capability, part.Key, part.Host)
+					return fmt.Errorf("%s: host %q is already used by another agent", field, part.Host)
 				}
 			}
 		}
 	}
 	return nil
+}
+
+func protectedSurfaceAuthField(part SurfaceAuthPart) string {
+	if part.Capability == "agent" && part.Key == "web-ui" {
+		return "ingressAuth"
+	}
+	return fmt.Sprintf("capabilities.%s.%s.auth", part.Capability, part.Key)
 }
 
 // validateCapabilityRequirements checks what the enabled capabilities declare

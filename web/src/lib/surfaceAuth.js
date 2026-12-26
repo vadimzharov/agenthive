@@ -55,7 +55,7 @@ export function surfaceAuthSelectState(surface, available, reason = "") {
 export function surfaceAuthIssueLabel(issue, instance) {
   if (issue?.capability === "terminal" && issue?.key === "tty") return "Terminal";
   if (issue?.capability === "browser" && issue?.key === "web") return "Browser";
-  if (issue?.capability === "opencode" && issue?.key === "web-ui") return "opencode web UI";
+  if (issue?.capability === "agent" && issue?.key === "web-ui") return "opencode web UI";
   const surface = extensionSurfaces(instance).find((item) => item.capability === issue?.capability && item.key === issue?.key);
   if (surface?.label) return surface.label;
   return `${issue?.capability || "Surface"}.${issue?.key || "unknown"}`;

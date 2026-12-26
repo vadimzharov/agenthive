@@ -145,6 +145,15 @@ func TestOpencodeWebUIAuthValidationAndOmittedUpdate(t *testing.T) {
 	}
 }
 
+func TestOpencodeWebUIHostValidationNamesIngressAuth(t *testing.T) {
+	protected := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", IngressHost: "hive.example", IngressAuth: "agenthive"}
+	p := &Provisioner{cfg: ProvisionerConfig{AuthMode: "local", SurfacePublicHost: "hive.example"}}
+	err := p.validateSurfaceAuthAvailability(context.Background(), protected, nil)
+	if err == nil || !strings.Contains(err.Error(), "ingressAuth") || strings.Contains(err.Error(), "capabilities.") {
+		t.Fatalf("protected host error = %v, want ingressAuth field", err)
+	}
+}
+
 func TestSurfaceAuthRejectsUnavailableAndClaimedHosts(t *testing.T) {
 	protected := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{
 		"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example","auth":"agenthive"}}`),
