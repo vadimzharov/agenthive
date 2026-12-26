@@ -63,6 +63,14 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		if supportErr != nil {
 			continue
 		}
+		imageUnsupported := false
+		if supported && part.Capability == "code-server" && s.agentSettings != nil {
+			image, imageErr := s.agentSettings.ResolvedCodeServerImage(ctx)
+			if imageErr != nil {
+				continue
+			}
+			imageUnsupported = !instances.CodeServerImageSupportsSignIn(image)
+		}
 		switch {
 		case s.authMode == AuthModeNone:
 			code = "auth-mode-none"
@@ -73,6 +81,9 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		case !supported:
 			code = "sign-in-unsupported"
 			reason = "This capability definition does not support AgentHive sign-in for this URL. Choose Password or restore a definition with sign-in support."
+		case imageUnsupported:
+			code = "image-unsupported"
+			reason = "This IDE image does not support AgentHive sign-in. Update the image on the Harness page or choose Password."
 		case normalizeSurfaceHost(part.Host) == normalizeSurfaceHost(s.publicURLHost):
 			code = "host-reserved"
 			reason = "This host is AgentHive's own URL."

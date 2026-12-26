@@ -589,6 +589,39 @@ func TestCodeServerFleetSettingsNewKeysOnly(t *testing.T) {
 	}
 }
 
+func TestResolvedCodeServerImageSignInSupport(t *testing.T) {
+	for _, tc := range []struct {
+		name, repository, tag string
+		want                  bool
+	}{
+		{name: "older tag override", tag: "v0.1.2", want: false},
+		{name: "tag override", tag: "v0.1.3", want: true},
+		{name: "both overrides", repository: "mirror/agenthive-code-server", tag: "sha-abcd", want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			client := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"}, Data: map[string]string{
+				// Leftovers from before v0.6.5 must not win over the current keys.
+				harnessCodeServerRepositoryKey: "codercom/code-server",
+				harnessCodeServerTagKey:        "4.140.0",
+			}})
+			store := NewAgentSettingsStore(client, "ns")
+			if tc.repository != "" || tc.tag != "" {
+				if err := store.SetHarnessCapabilityImages(ctx, HarnessCapabilityImages{CodeServerRepository: tc.repository, CodeServerTag: tc.tag}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			image, err := store.ResolvedCodeServerImage(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := CodeServerImageSupportsSignIn(image); got != tc.want {
+				t.Fatalf("resolved image %s support = %v, want %v", image, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCapabilityNamespaceDefaultsDefaults(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")

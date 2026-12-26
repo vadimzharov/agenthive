@@ -270,6 +270,12 @@ before forwarding. Missing or invalid sessions are redirected to the main
 AgentHive sign-in flow for page loads; WebSocket and non-GET requests require
 a valid session and matching `Origin`.
 
+The code-server IDE uses its own password gate behind this listener. AgentHive
+sign-in is enabled only for the AgentHive code-server image v0.1.3 or later;
+custom images keep code-server's password login. The gate removes the
+authorization header before forwarding to code-server and marks its responses
+so AgentHive can reject images without the gate.
+
 Sessions last one hour. Signing out on the main URL does not revoke an
 already issued agent-host session immediately; access ends within an hour.
 Open responses and WebSockets are rechecked every minute and end within 12 hours.

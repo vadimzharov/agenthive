@@ -23,8 +23,13 @@ Turning code-server on or off updates the agent pod and may restart it. Its data
 ## How to access it
 
 code-server has no tab inside AgentHive. You must set an external URL to
-reach it. The address asks for a password; copy it from the Agents table's
-**Copy code-server password** button.
+reach it. Choose **Password** or **AgentHive sign-in** in Configure.
+Password remains the default and is required for custom images. AgentHive
+sign-in requires the AgentHive code-server image v0.1.3 or later. After you
+switch between Password and AgentHive sign-in, restart the agent. Until it
+restarts, the IDE URL shows an error page after switching to AgentHive sign-in.
+With Password, copy the credential from the
+Agents table's **Copy code-server password** button.
 
 ## Prerequisites
 
