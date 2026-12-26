@@ -245,3 +245,41 @@ func TestSurfaceProxyRechecksRealUpgradedConnections(t *testing.T) {
 		})
 	}
 }
+
+func TestMonitorLongSurfaceResponseChecksRevocationAndNormalEnd(t *testing.T) {
+	upgraded := make(chan struct{})
+	done := make(chan struct{})
+	checks := 0
+	cancel := make(chan bool, 1)
+	go func() {
+		cancel <- monitorLongSurfaceResponse(context.Background(), done, upgraded, time.Millisecond, time.Second, time.Second, func(context.Context) (bool, error) {
+			checks++
+			return false, nil
+		})
+	}()
+	select {
+	case shouldCancel := <-cancel:
+		if !shouldCancel || checks != 1 {
+			t.Fatalf("cancel = %v, checks = %d", shouldCancel, checks)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("revocation was not checked")
+	}
+
+	done = make(chan struct{})
+	close(done)
+	if monitorLongSurfaceResponse(context.Background(), done, upgraded, time.Millisecond, time.Second, time.Second, func(context.Context) (bool, error) {
+		t.Fatal("completed response was checked")
+		return false, nil
+	}) {
+		t.Fatal("completed response requested cancellation")
+	}
+}
+
+func TestMonitorLongSurfaceResponseEnforcesLifetime(t *testing.T) {
+	if !monitorLongSurfaceResponse(context.Background(), make(chan struct{}), make(chan struct{}), time.Hour, time.Second, time.Millisecond, func(context.Context) (bool, error) {
+		return true, nil
+	}) {
+		t.Fatal("lifetime expiry did not cancel response")
+	}
+}

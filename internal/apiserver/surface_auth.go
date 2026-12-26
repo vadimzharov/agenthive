@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -391,25 +390,18 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		}
 		return modifySurfaceProxyResponse(resp)
 	}
-	tracked := &proxyAccessWriter{ResponseWriter: w, conn: make(chan net.Conn, 1)}
-	tracked.onHijack = func() {
+	s.serveSurfaceProxyWithLifetime(w, r, proxy, 12*time.Hour, func(checkCtx context.Context) (bool, error) {
+		current, found, lookupErr := s.surfaceTargetForHost(checkCtx, r.Host)
+		if lookupErr != nil {
+			return false, lookupErr
+		}
+		if !found || current.Spec.ID != target.Spec.ID || current.Part != target.Part {
+			return false, nil
+		}
+		return s.surfaceUserAllowed(checkCtx, current.Spec, id), nil
+	}, func() {
 		s.auditSurfaceEvent(r, target, id, "surface.connection.open", http.StatusSwitchingProtocols, "")
-		s.proxyAccessMonitorWG.Add(1)
-		go func() {
-			defer s.proxyAccessMonitorWG.Done()
-			monitorProxyAccessWithCheck(r.Context(), tracked.conn, s.proxyAccessCheckInterval, s.proxyAccessCheckTimeout, 12*time.Hour, func(checkCtx context.Context) (bool, error) {
-				current, found, lookupErr := s.surfaceTargetForHost(checkCtx, r.Host)
-				if lookupErr != nil {
-					return false, lookupErr
-				}
-				if !found || current.Spec.ID != target.Spec.ID || current.Part != target.Part {
-					return false, nil
-				}
-				return s.surfaceUserAllowed(checkCtx, current.Spec, id), nil
-			})
-		}()
-	}
-	proxy.ServeHTTP(tracked, r)
+	})
 }
 
 func filterSurfaceCookies(header string) string {
