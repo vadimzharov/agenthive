@@ -94,10 +94,11 @@ func AnalyzeEgress(in EgressInput) []Line {
 					continue
 				}
 				selector := peer.NamespaceSelector
+				name := selector.MatchLabels["kubernetes.io/metadata.name"]
 				podSelector := peer.PodSelector
 				podLabels := selectorLabels(podSelector, false)
 				namespaceLabels := selectorLabels(selector, true)
-				if len(namespaceLabels) == 0 && len(podLabels) == 0 {
+				if name == "" && len(namespaceLabels) == 0 && len(podLabels) == 0 {
 					if len(ports) == 0 {
 						selectorAllNamespaces = true
 					} else {
@@ -105,7 +106,6 @@ func AnalyzeEgress(in EgressInput) []Line {
 					}
 					continue
 				}
-				name := selector.MatchLabels["kubernetes.io/metadata.name"]
 				place := Place{Kind: "namespace", Value: name, Namespace: name, NamespaceLabels: namespaceLabels, PodLabels: podLabels, Ports: ports}
 				if name == "" {
 					place.Kind = "pods"
@@ -760,9 +760,10 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 			continue
 		}
 		selector := peer.NamespaceSelector
+		name := selector.MatchLabels["kubernetes.io/metadata.name"]
 		namespaceLabels := selectorLabels(selector, true)
 		podLabels := selectorLabels(peer.PodSelector, false)
-		if len(namespaceLabels) == 0 {
+		if name == "" && len(namespaceLabels) == 0 {
 			if len(podLabels) == 0 {
 				allNamespaces = true
 				configured = append(configured, Place{Kind: "pods", Value: "all namespaces"})
@@ -775,7 +776,7 @@ func AnalyzeIngress(namespace, agentHiveNamespace, mode string, policies []*netw
 			otherPeers = append(otherPeers, place)
 			continue
 		}
-		if name := selector.MatchLabels["kubernetes.io/metadata.name"]; name != "" {
+		if name != "" {
 			if name == agentHiveNamespace {
 				agentHive = true
 				continue
