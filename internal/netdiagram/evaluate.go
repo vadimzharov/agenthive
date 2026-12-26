@@ -233,7 +233,18 @@ func AnalyzeEgress(in EgressInput) []Line {
 	if len(in.PodCIDRs) > 0 {
 		podState, podPlaces := addressState(in.PodCIDRs, presetPolicies)
 		if podState != StateBlocked && !in.HasCilium {
-			base["cluster"] = Line{ID: "cluster", State: podState, Reason: "pod-cidr", Places: podPlaces}
+			current := base["cluster"]
+			switch {
+			case current.State == StateAllowed:
+				// A CIDR rule cannot reduce access already opened by a namespace selector.
+			case podState == StateAllowed:
+				base["cluster"] = Line{ID: "cluster", State: StateAllowed, Reason: "pod-cidr"}
+			case current.State == StateBlocked:
+				base["cluster"] = Line{ID: "cluster", State: StatePartly, Reason: "pod-cidr", Places: podPlaces}
+			default:
+				current.Places = mergePlaces(current.Places, podPlaces)
+				base["cluster"] = current
+			}
 		}
 	}
 	if len(in.PodCIDRs) == 0 && !in.HasCilium && base["private"].State == StateAllowed {
@@ -369,6 +380,23 @@ func lineForRequirement(id string, places []Place) Line {
 		return Line{ID: id, State: StateBlocked, Reason: "policy"}
 	}
 	return Line{ID: id, State: StateAllowed, Reason: "policy", Places: places}
+}
+
+func mergePlaces(existing, additional []Place) []Place {
+	out := append([]Place(nil), existing...)
+	for _, place := range additional {
+		found := false
+		for _, prior := range out {
+			if prior.Kind == place.Kind && prior.Value == place.Value && strings.Join(prior.Ports, "\x00") == strings.Join(place.Ports, "\x00") && strings.Join(prior.Except, "\x00") == strings.Join(place.Except, "\x00") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			out = append(out, place)
+		}
+	}
+	return out
 }
 
 func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in EgressInput) bool {

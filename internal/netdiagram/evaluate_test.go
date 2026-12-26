@@ -62,6 +62,39 @@ func TestIPv4AllRouteOpensClusterWhenPodRangesAreUnknown(t *testing.T) {
 	t.Fatal("cluster line missing")
 }
 
+func TestClusterMergesNamespaceAndPodRangeAccessWithoutLoweringAllowed(t *testing.T) {
+	makePolicy := func(peer networkingv1.NetworkPolicyPeer) *networkingv1.NetworkPolicy {
+		return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{egresspolicy.PresetLabel: "sample"}}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{peer}}}}}
+	}
+	peer := func(name string) networkingv1.NetworkPolicyPeer {
+		return networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": name}}}
+	}
+	cidr := networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: "10.42.1.0/24"}}
+	cases := []struct {
+		name   string
+		peer   networkingv1.NetworkPolicyPeer
+		want   State
+		places int
+	}{
+		{"specific namespace plus partial pod range", peer("litellm"), StatePartly, 2},
+		{"all namespaces stay allowed", networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{}}, StateAllowed, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := AnalyzeEgress(EgressInput{Policies: []*networkingv1.NetworkPolicy{makePolicy(tc.peer), makePolicy(cidr)}, PodCIDRs: parsePrefixes("10.42.0.0/16")})
+			for _, line := range lines {
+				if line.ID == "cluster" {
+					if line.State != tc.want || len(line.Places) != tc.places {
+						t.Fatalf("cluster=%+v, want state=%s places=%d", line, tc.want, tc.places)
+					}
+					return
+				}
+			}
+			t.Fatal("cluster line missing")
+		})
+	}
+}
+
 func TestAnalyzeIngressEmptyNamespaceSelectorAllowsAllNamespaces(t *testing.T) {
 	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-exposed-ports"}, Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}}}}}
 	got := AnalyzeIngress("agent", "agenthive", "restricted", []*networkingv1.NetworkPolicy{policy}, false, true)
