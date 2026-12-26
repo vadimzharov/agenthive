@@ -32,4 +32,5 @@ test("every place builder sends only that place's defined fields", () => {
 test("opencode and environment validation messages use fixed text", () => {
   assert.equal(buildHelperPlaceValues("new-agent/agent", { errorKind: "opencode-json", message: "bad SECRET_KEY syntax" }).message, "opencode.json isn't valid JSON");
   assert.equal(buildHelperPlaceValues("credentials/form", { errorKind: "environment-line", message: "API_KEY=SECRET_VALUE" }).message, "An environment line isn't valid");
+  assert.equal(buildHelperPlaceValues("credentials/form", { errorKind: "environment-line", message: "" }).message, undefined);
 });

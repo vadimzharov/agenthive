@@ -13,3 +13,14 @@ export function helperFleetSettings(schema = [], values = {}) {
     return "";
   }).filter(Boolean).join("; ");
 }
+
+export function buildHarnessHelperValues(capability, fleetSettingsResponse, tab, agentCount) {
+  return {
+    name: capability?.displayName || capability?.id || "",
+    origin: capability?.source || "",
+    tab: tab || "",
+    status: capability?.definitionStatus?.message || capability?.unavailableReason || "",
+    agentCount: Number(agentCount) || 0,
+    settings: helperFleetSettings(fleetSettingsResponse?.schema, fleetSettingsResponse?.values),
+  };
+}

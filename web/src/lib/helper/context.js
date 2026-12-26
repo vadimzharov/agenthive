@@ -21,6 +21,7 @@ function valueText(value) {
 }
 
 function safeMessage(source) {
+  if (!valueText(source.message)) return "";
   if (source.errorKind === "opencode-json") return "opencode.json isn't valid JSON";
   if (source.errorKind === "environment-line") return "An environment line isn't valid";
   return valueText(source.message);

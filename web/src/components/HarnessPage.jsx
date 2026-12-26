@@ -22,7 +22,7 @@ import { DefinitionTab } from "./capabilities/DefinitionTab";
 import { ToolboxImagesTable } from "./capabilities/ToolboxImagesTable";
 import { AgentDefinitionsSection } from "./AgentDefinitionsSection";
 import { AskHelperControl } from "./helper/AskHelperControl.jsx";
-import { helperFleetSettings } from "../lib/helper/harnessSettings.js";
+import { buildHarnessHelperValues } from "../lib/helper/harnessSettings.js";
 
 const MAX_HEX_LABEL_LEN = 6;
 
@@ -38,7 +38,7 @@ export function HarnessPage({ instances = [], onNavigate, onCreateHelper }) {
   const [detailId, setDetailId] = useState(null);
   const [detailTab, setDetailTab] = useState("overview");
   const [capabilityDetail, setCapabilityDetail] = useState(null);
-  const [helperFleetSettings, setHelperFleetSettings] = useState("");
+  const [helperFleetSettingsResponse, setHelperFleetSettingsResponse] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   // Full definition of the open extension ({spec, builtIn, status}); drives
   // the banners. definitionRevision remounts the Definition tab after a reset.
@@ -57,17 +57,15 @@ export function HarnessPage({ instances = [], onNavigate, onCreateHelper }) {
   }, [instances, detailId]);
 
   useEffect(() => {
-    if (!detailId) { setCapabilityDetail(null); setDefinition(null); setHelperFleetSettings(""); return; }
+    if (!detailId) { setCapabilityDetail(null); setDefinition(null); setHelperFleetSettingsResponse(null); return; }
     setDetailLoading(true);
     setDefinition(null);
-    setHelperFleetSettings("");
+    setHelperFleetSettingsResponse(null);
     api.getCapability(detailId).then((detail) => {
       setCapabilityDetail(detail);
       if (detail.tier === "extension") reloadDefinition(detailId);
     }).catch(() => setCapabilityDetail(null)).finally(() => setDetailLoading(false));
-    api.getCapabilityFleetSettings(detailId).then(({ schema = [], values = {} }) => {
-      setHelperFleetSettings(helperFleetSettings(schema, values));
-    }).catch(() => setHelperFleetSettings(""));
+    api.getCapabilityFleetSettings(detailId).then(setHelperFleetSettingsResponse).catch(() => {});
   }, [detailId]);
 
   // After a definition save or reset, the header (name, summary, facts)
@@ -97,13 +95,8 @@ export function HarnessPage({ instances = [], onNavigate, onCreateHelper }) {
         <a href={DOCS.harnessPage} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
         {harnessOutdatedCount > 0 && <span className="block text-xs text-amber-300 mt-1">{harnessOutdatedCount} agent{harnessOutdatedCount !== 1 ? "s use" : " uses"} older settings — <a href="#agents" className="underline hover:text-amber-200">update on Agents page</a></span>}
       </>} actions={<AskHelperControl isAdmin onCreateHelper={onCreateHelper} placeID={detailId ? "harness/capability" : "harness/list"} conversationKey="harness" values={detailId ? {
-        name: capabilityDetail?.name || detailId,
-        origin: capabilityDetail?.source || (capabilityDetail?.tier === "core" ? "built-in" : "custom"),
-        tab: detailTab,
-        status: capabilityDetail?.definitionStatus?.message || capabilityDetail?.unavailableReason || "",
-        agentCount,
-        settings: helperFleetSettings,
-      } : { tab }} />} />
+      ...buildHarnessHelperValues(capabilityDetail, helperFleetSettingsResponse, detailTab, agentCount),
+    } : { tab }} />} />
 
       <div className="flex gap-6 border-b border-border mb-6">
         {TABS.map((t) => (

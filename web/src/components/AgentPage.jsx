@@ -13,7 +13,7 @@ import { TaskOutputPage } from "./TaskOutputPage";
 import { WorkspacePage } from "./WorkspacePage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { hintFor } from "./statusErrors.js";
-import { failedAgentHelperValues, failedWorkloadLogTails } from "../lib/helper/agentFailure.js";
+import { failedAgentHelperValues, failedAgentLogTails } from "../lib/helper/agentFailure.js";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { UpdateBadge, SkillsOutdatedBadge } from "./InstanceTable";
@@ -494,8 +494,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               if (!enabled) { setHelperLogLines(""); return; }
               try {
                 const details = await api.getInstanceDetails(instance.spec.id);
-                setHelperLogLines(failedWorkloadLogTails(details));
-              } catch { setHelperLogLines(""); }
+                setHelperLogLines(failedAgentLogTails(details));
+              } catch (error) { setHelperLogLines(""); throw error; }
             }} /></div>}
             {(instance.spec.namespace || instance.spec.tags?.length > 0) && <div className="space-y-2 text-xs text-muted-foreground">
               {instance.spec.namespace && <p className="break-all">Kubernetes namespace: <span className="font-mono">{instance.spec.namespace}</span></p>}

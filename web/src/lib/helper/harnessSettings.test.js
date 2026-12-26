@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { helperFleetSettings } from "./harnessSettings.js";
+import { buildHarnessHelperValues, helperFleetSettings } from "./harnessSettings.js";
 
 test("helper fleet settings include only safe switch, choice and size types", () => {
   const schema = [
@@ -22,4 +22,22 @@ test("helper fleet settings include only safe switch, choice and size types", ()
   assert.match(text, /Resources: cpu 2, memory 1Gi/);
   assert.match(text, /Quota: 4/);
   for (const forbidden of ["GATEWAY_SECRET_MARKER", "CREDENTIAL_SECRET_MARKER", "IMAGE_REGISTRY_MARKER", "OBJECT_MARKER"]) assert.ok(!text.includes(forbidden));
+});
+
+test("Harness helper values use CapabilityInfo and fleet settings API response shapes", () => {
+  const capability = {
+    id: "buildkit", tier: "core", source: "builtin", displayName: "Buildkit",
+    definitionStatus: { message: "definition status marker" }, unavailableReason: "unavailable marker",
+  };
+  const response = {
+    schema: [{ key: "isolation", type: "enum", label: "Isolation" }, { key: "password", type: "credentialRefs" }],
+    values: { isolation: "rootless", password: "DO_NOT_SEND" },
+    overridden: ["isolation"],
+  };
+  const values = buildHarnessHelperValues(capability, response, "fleet-settings", 3);
+  assert.deepEqual(values, {
+    name: "Buildkit", origin: "builtin", tab: "fleet-settings", status: "definition status marker",
+    agentCount: 3, settings: "Isolation: rootless",
+  });
+  assert.ok(!JSON.stringify(values).includes("DO_NOT_SEND"));
 });

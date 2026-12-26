@@ -15,7 +15,7 @@ test("capabilities without tool requirements are compatible", () => {
 });
 
 test("selected capability and toolbox catalog shapes produce the helper missing-tools value", () => {
-  const catalog = [{ id: "kubernetes", name: "Kubernetes", requires: { tools: ["kubectl", "helm"] } }];
+  const catalog = [{ id: "kubernetes", tier: "core", source: "builtin", displayName: "Kubernetes", requires: { tools: ["kubectl", "helm"] } }];
   const selected = { kubernetes: { enabled: true } };
   const image = { name: "Minimal", repository: "example.invalid/tools", tag: "1", tools: ["git"] };
   assert.match(missingToolSummary(selected, catalog, image), /Kubernetes: Needs kubectl, helm/);

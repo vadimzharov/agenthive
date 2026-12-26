@@ -10,9 +10,8 @@ export function failedAgentHelperValues(instance, failedStep, hint, logLines = "
   };
 }
 
-export function failedWorkloadLogTails(details) {
+export function failedAgentLogTails(details) {
   return (details?.pods || [])
-    .filter((pod) => pod.workload)
     .flatMap((pod) => pod.containers || [])
     .map((container) => container.logTail || "")
     .filter(Boolean)

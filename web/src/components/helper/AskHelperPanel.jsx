@@ -44,12 +44,20 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   const storageKey = conversationKey;
   const [state, dispatch] = React.useReducer(helperReducer, storageKey, savedPanel);
   const [excludedOptional, setExcludedOptional] = useState(() => Object.fromEntries(place.fields.filter((field) => field.canSwitchOff).map((field) => [field.key, !field.defaultOn])));
+  const [optionalErrors, setOptionalErrors] = useState({});
   const [showContext, setShowContext] = useState(false);
   const [lastQuestion, setLastQuestion] = useState(() => savedPanel(storageKey).lastQuestion || "");
   const inputRef = useRef(null);
   const panelRef = useRef(null);
   const conversationRef = useRef(null);
   const context = helperPlaceContext(placeID, values, excludedOptional);
+
+  async function toggleOptional(field, enabled) {
+    setExcludedOptional((current) => ({ ...current, [field.key]: !enabled }));
+    setOptionalErrors((current) => ({ ...current, [field.key]: "" }));
+    try { await onOptionalToggle?.(field.key, enabled); }
+    catch { setOptionalErrors((current) => ({ ...current, [field.key]: "Log lines couldn't be loaded." })); }
+  }
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
@@ -155,7 +163,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
         <p>Sent with your question: {place.title}</p>
         {place.fields.filter((field) => field.canSwitchOff).map((field) => {
           const shown = helperPlaceContext(placeID, values, {}).find((item) => item.label === field.label);
-          return <label key={field.label} className="mt-1 flex items-center gap-2"><input type="checkbox" checked={!excludedOptional[field.key]} onChange={(event) => { const enabled = event.target.checked; setExcludedOptional((current) => ({ ...current, [field.key]: !enabled })); onOptionalToggle?.(field.key, enabled); }} />{field.label}{shown?.truncated && <span>(shortened to fit)</span>}{field.warning && <span className="text-amber-400">{field.warning}</span>}</label>;
+          return <div key={field.label} className="mt-1"><label className="flex items-center gap-2"><input type="checkbox" checked={!excludedOptional[field.key]} onChange={(event) => toggleOptional(field, event.target.checked)} />{field.label}{shown?.truncated && <span>(shortened to fit)</span>}{field.warning && <span className="text-amber-400">{field.warning}</span>}</label>{optionalErrors[field.key] && <p role="alert" className="mt-1 text-xs text-destructive">{optionalErrors[field.key]}</p>}</div>;
         })}
         <button type="button" className="mt-1 text-accent underline" onClick={() => setShowContext((shown) => !shown)}>{showContext ? "Hide what is sent" : "Show what is sent"}</button>
         {showContext && <div className="mt-3 space-y-2">{context.filter((field) => field.value).map((field) => <div key={field.label}><strong>{field.label}{field.truncated ? " (shortened to fit)" : ""}</strong><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2">{field.value}</pre></div>)}</div>}
