@@ -87,6 +87,9 @@ func (s *Server) reconcileSurfaceRoutesLocked(ctx context.Context) error {
 		return err
 	}
 	for name, route := range desired {
+		if route.spec.ID == "" {
+			continue // the lookup failed: keep the existing route as it is
+		}
 		if err := s.ensureSurfaceRoute(ctx, name, route, settings); err != nil {
 			reconcileErrors = append(reconcileErrors, fmt.Errorf("ensuring protected route %q: %w", name, err))
 		} else {
