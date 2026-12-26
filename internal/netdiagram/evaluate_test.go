@@ -4,6 +4,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
+	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"net/netip"
 	"testing"
 
@@ -77,6 +78,28 @@ func TestIngressPeerClassificationKeepsAgentsAndOtherAppsDistinct(t *testing.T) 
 			t.Fatalf("peer classification: %+v", lines)
 		}
 	}
+}
+
+func TestCustomCapabilityKubernetesTargetAndPortAreReported(t *testing.T) {
+	policies, cnps, err := egresspolicy.BuildObjects(egresspolicy.Input{
+		Namespace:        "agent",
+		Capabilities:     []egressrequirements.Requirement{{Capability: "custom-control", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.KubeAPIServerTarget}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 6443}}}},
+		KubeAPIServerIPs: parsePrefixes("192.0.2.10/32"),
+		Cilium:           true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := AnalyzeEgress(EgressInput{Policies: policies, Cilium: cnps, HasCilium: true})
+	for _, line := range lines {
+		if line.ID == "kubernetes" {
+			if line.State != StateAllowed || len(line.Places) != 1 || len(line.Places[0].Ports) != 1 || line.Places[0].Ports[0] != "TCP 6443" {
+				t.Fatalf("Kubernetes target line=%+v", line)
+			}
+			return
+		}
+	}
+	t.Fatal("custom kube-apiserver capability was not reported")
 }
 
 func TestAnalyzeIngressTaskHasNoReachablePorts(t *testing.T) {
