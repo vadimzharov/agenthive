@@ -40,13 +40,14 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		Mode        string                         `json:"mode"`
 		IngressFrom *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
 		AgentEgress string                         `json:"agentEgress"`
+		Attach      map[string]string              `json:"attach"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, 400, err)
 		return
 	}
-	if req.Mode != "open" && req.Mode != "restricted" {
-		writeError(w, 422, fmt.Errorf("mode must be open or restricted"))
+	if req.Mode != "open" && req.Mode != "restricted" && req.Mode != "restricted-cilium" {
+		writeError(w, 422, fmt.Errorf("mode must be open, restricted, or restricted-cilium"))
 		return
 	}
 	if req.IngressFrom == nil {
@@ -59,7 +60,9 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	presetRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
+	presetHosts := map[string][]v1alpha1.EgressPresetHost{}
 	presetAttach := map[string]string{}
+	currentPresetAttach := map[string]string{}
 	if s.definitionClient != nil {
 		var all v1alpha1.EgressPresetList
 		if err := s.definitionClient.List(r.Context(), &all, client.InNamespace(s.definitionNS)); err != nil {
@@ -68,7 +71,9 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		}
 		for _, preset := range all.Items {
 			presetRules[preset.Name] = preset.Spec.Egress
+			presetHosts[preset.Name] = preset.Spec.Hosts
 			presetAttach[preset.Name] = preset.Spec.Attach
+			currentPresetAttach[preset.Name] = preset.Spec.Attach
 		}
 	}
 	npmRegistry := "https://registry.npmjs.org"
@@ -82,13 +87,28 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 			npmRegistry = configured
 		}
 	}
-	current, _, err := s.provisioner.NetworkPolicySettings(r.Context())
+	current, available, err := s.provisioner.NetworkPolicySettings(r.Context())
 	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
 	if req.AgentEgress == "" {
 		req.AgentEgress = current.AgentEgress
+	}
+	if req.Mode == "restricted-cilium" && !available {
+		writeError(w, 422, fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD"))
+		return
+	}
+	for name, attach := range req.Attach {
+		if _, ok := presetAttach[name]; !ok {
+			writeError(w, 400, fmt.Errorf("unknown egress preset %q", name))
+			return
+		}
+		if attach != "required" && attach != "default" && attach != "optional" {
+			writeError(w, 400, fmt.Errorf("attach[%q] must be required, default, or optional", name))
+			return
+		}
+		presetAttach[name] = attach
 	}
 	if req.AgentEgress != "open" && req.AgentEgress != "restricted" {
 		writeError(w, 422, fmt.Errorf("agentEgress must be open or restricted"))
@@ -97,7 +117,7 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 	changed := make([]egressPreviewAgent, 0)
 	warnings := make([]map[string]any, 0)
 	for _, i := range list {
-		if current.Mode != req.Mode || current.AgentEgress != req.AgentEgress || !reflect.DeepEqual(current.IngressFrom, *req.IngressFrom) {
+		if current.Mode != req.Mode || current.AgentEgress != req.AgentEgress || !reflect.DeepEqual(current.IngressFrom, *req.IngressFrom) || instanceAttachChanged(i, req.Attach, currentPresetAttach) {
 			changed = append(changed, previewAgent(i))
 		}
 		urls := []string{i.Spec.RepoURL}
@@ -164,7 +184,9 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		}
 		sort.Strings(defaults)
 	}
-	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings})
+	diagram := networkSettingsPreviewDiagram(req.Mode, req.AgentEgress, *req.IngressFrom, presetListFromMaps(presetRules, presetHosts, presetAttach), available)
+	savedDiagram := networkSettingsPreviewDiagram(current.Mode, current.AgentEgress, current.IngressFrom, presetListFromMaps(presetRules, presetHosts, currentPresetAttach), available)
+	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram})
 }
 
 func presetAllowsIP(ip netip.Addr, names []string, presets map[string][]networkingv1.NetworkPolicyEgressRule) bool {
@@ -474,4 +496,73 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.EffectiveIngressMode(setting.Mode), policies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Policies: policies, Cilium: ciliumByNS[item.namespace], HasCilium: available})}
 	}
 	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets})
+}
+
+func instanceAttachChanged(agent *instances.Instance, proposed, saved map[string]string) bool {
+	for name, mode := range proposed {
+		if saved[name] != mode {
+			for _, effective := range agent.EffectiveEgressPresets {
+				if effective == name {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func presetListFromMaps(rules map[string][]networkingv1.NetworkPolicyEgressRule, hosts map[string][]v1alpha1.EgressPresetHost, attach map[string]string) v1alpha1.EgressPresetList {
+	list := v1alpha1.EgressPresetList{}
+	for name, mode := range attach {
+		list.Items = append(list.Items, v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.EgressPresetSpec{Attach: mode, Egress: rules[name], Hosts: hosts[name]}})
+	}
+	return list
+}
+
+func networkSettingsPreviewDiagram(mode, egress string, ingressFrom []instances.NetworkPolicyPeer, presets v1alpha1.EgressPresetList, cilium bool) netdiagram.Diagram {
+	var ingressPolicies []*networkingv1.NetworkPolicy
+	gateway := mode == "restricted-cilium" && cilium
+	if mode != "open" {
+		peers := make([]networkingv1.NetworkPolicyPeer, 0, len(ingressFrom)+2)
+		peers = append(peers,
+			networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "agenthive"}}},
+			networkingv1.NetworkPolicyPeer{PodSelector: &metav1.LabelSelector{}},
+		)
+		for _, peer := range ingressFrom {
+			peers = append(peers, networkingv1.NetworkPolicyPeer{NamespaceSelector: peer.NamespaceSelector, PodSelector: peer.PodSelector, IPBlock: peer.IPBlock})
+		}
+		allow := &networkingv1.NetworkPolicy{Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+			Ingress:     []networkingv1.NetworkPolicyIngressRule{{From: peers}},
+		}}
+		ingressPolicies = append(ingressPolicies, allow)
+	}
+	out := netdiagram.AnalyzeEgress(netdiagram.EgressInput{})
+	if egress == "restricted" {
+		selected := map[string][]networkingv1.NetworkPolicyEgressRule{}
+		hosts := map[string][]v1alpha1.EgressPresetHost{}
+		for _, preset := range presets.Items {
+			if preset.Spec.Attach == "required" || preset.Spec.Attach == "default" {
+				selected[preset.Name] = preset.Spec.Egress
+				if cilium {
+					hosts[preset.Name] = preset.Spec.Hosts
+				}
+			}
+		}
+		policies, cnps, _ := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "network-preview", Presets: selected, PresetHosts: hosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Cilium: cilium})
+		out = netdiagram.AnalyzeEgress(netdiagram.EgressInput{Policies: policies, Cilium: cnps, HasCilium: cilium})
+		for i := range out {
+			if out[i].State != netdiagram.StateBlocked {
+				continue
+			}
+			for _, preset := range presets.Items {
+				if preset.Spec.Attach == "optional" {
+					out[i].State = netdiagram.StateOwnerCanAdd
+					out[i].Reason = "optional-preset"
+					out[i].CanAdd = append(out[i].CanAdd, preset.Name)
+				}
+			}
+		}
+	}
+	return netdiagram.Diagram{In: netdiagram.AnalyzeIngress("network-preview", mode, ingressPolicies, gateway, true), Out: out}
 }

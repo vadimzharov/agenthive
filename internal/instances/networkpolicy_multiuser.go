@@ -273,6 +273,24 @@ func sameNetworkPolicyPeers(a, b []NetworkPolicyPeer) bool {
 	return string(left) == string(right)
 }
 
+// ValidateNetworkPolicySetting checks a proposed setting without persisting it.
+func (p *Provisioner) ValidateNetworkPolicySetting(ctx context.Context, setting NetworkPolicySetting) error {
+	p.CheckCiliumCRD(ctx)
+	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {
+		return NetworkPolicyValidationError{fmt.Errorf("mode must be open, restricted, or restricted-cilium")}
+	}
+	if setting.AgentEgress != "open" && setting.AgentEgress != "restricted" {
+		return NetworkPolicyValidationError{fmt.Errorf("agentEgress must be open or restricted")}
+	}
+	if setting.Mode == "restricted-cilium" && !p.ciliumCRDExists.Load() {
+		return NetworkPolicyValidationError{fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD")}
+	}
+	if err := p.validateNetworkPolicyPeers(ctx, setting.IngressFrom); err != nil {
+		return NetworkPolicyValidationError{err}
+	}
+	return nil
+}
+
 func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting) (int, []NetworkPolicyFailure, error) {
 	p.CheckCiliumCRD(ctx)
 	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {

@@ -695,6 +695,7 @@ func (s *Server) routes() {
 	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)
 	s.route("GET /api/settings/network-policy", admin, s.handleGetNetworkPolicySettings)
 	s.route("PUT /api/settings/network-policy", admin, s.handleSetNetworkPolicySettings)
+	s.route("PUT /api/settings/network", admin, s.handleSetNetworkSettings)
 	s.route("GET /api/settings/agent-quota", admin, s.handleGetAgentQuotaSettings)
 	s.route("PUT /api/settings/agent-quota", admin, s.handleSetAgentQuotaSettings)
 	s.route("GET /api/settings/sandbox-permission-sets", user, s.handleSandboxPermissionSets)

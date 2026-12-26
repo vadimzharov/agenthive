@@ -414,6 +414,7 @@ var goldenRoutes = []struct {
 	{"PUT /api/settings/routing", admin, false},
 	{"GET /api/settings/network-policy", admin, false},
 	{"PUT /api/settings/network-policy", admin, false},
+	{"PUT /api/settings/network", admin, false},
 	{"GET /api/settings/agent-quota", admin, false},
 	{"PUT /api/settings/agent-quota", admin, false},
 	{"GET /api/settings/sandbox-permission-sets", user, false},

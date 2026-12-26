@@ -7704,6 +7704,50 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "500": { $ref: "#/components/responses/InternalError" }
 
+  /api/settings/network:
+    put:
+      operationId: setNetworkSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Save ingress, egress, and preset attach settings
+      tags: [Settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, ingressFrom, agentEgress, attach]
+              properties:
+                mode: {type: string, enum: [open, restricted, restricted-cilium]}
+                ingressFrom: {type: array, items: {$ref: "#/components/schemas/NetworkPolicyPeer"}}
+                agentEgress: {type: string, enum: [open, restricted]}
+                attach: {type: object, additionalProperties: {type: string, enum: [required, default, optional]}}
+              additionalProperties: false
+      responses:
+        "200":
+          description: Result for each save part. A failed part prevents later parts from being attempted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parts:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        status: {type: string, enum: [saved, failed, notAttempted]}
+                        error: {type: string}
+                      required: [status]
+                  appliedFailures: {type: array, items: {type: object, additionalProperties: true}}
+                required: [parts]
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "415": {$ref: "#/components/responses/UnsupportedMediaType"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/settings/network-policy/preview:
     post:
       operationId: previewNetworkPolicySettings
@@ -7719,14 +7763,15 @@ paths:
               type: object
               required: [mode, ingressFrom]
               properties:
-                mode: {type: string, enum: [open, restricted]}
+                mode: {type: string, enum: [open, restricted, restricted-cilium]}
                 ingressFrom:
                   type: array
                   items: {$ref: "#/components/schemas/NetworkPolicyPeer"}
                 agentEgress: {type: string, enum: [open, restricted]}
+                attach: {type: object, additionalProperties: {type: string, enum: [required, default, optional]}}
       responses:
         "200":
-          description: "Changed agents, default presets and likely access warnings"
+          description: "Changed agents, default presets, warnings, and proposed/saved diagrams"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/NetworkPolicyPreview"}
@@ -13721,7 +13766,9 @@ components:
               agent: {$ref: "#/components/schemas/EgressPreviewAgent"}
               reason: {type: string}
             required: [agent, reason]
-      required: [changedAgents, defaultPresetsAdded, warnings]
+        diagram: {$ref: "#/components/schemas/NetworkDiagram"}
+        savedDiagram: {$ref: "#/components/schemas/NetworkDiagram"}
+      required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram]
     EgressPresetPreview:
       type: object
       properties:

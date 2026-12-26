@@ -226,6 +226,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/routing":                           false,
 	"GET /api/settings/network-policy":                    false,
 	"PUT /api/settings/network-policy":                    false,
+	"PUT /api/settings/network":                           false,
 	"GET /api/settings/agent-quota":                       false,
 	"PUT /api/settings/agent-quota":                       false,
 	"POST /api/settings/network-policy/preview":           false,

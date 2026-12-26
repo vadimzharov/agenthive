@@ -286,6 +286,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/settings/agent-quota":             {"200", "401", "403", "500"},
 		"PUT /api/settings/agent-quota":             {"200", "400", "401", "403", "415", "500"},
 		"POST /api/settings/network-policy/preview": {"200", "400", "401", "403", "415", "422", "500"},
+		"PUT /api/settings/network":                 {"200", "400", "401", "403", "415", "500"},
 		// Credentials
 		"GET /api/credentials":             {"200"},
 		"POST /api/credentials":            {"201", "400", "403", "409", "415"},

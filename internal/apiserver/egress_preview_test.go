@@ -11,8 +11,11 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -110,13 +113,18 @@ func TestNetworkPolicyPreviewWarnsForPrivateRemoteAndNPMAgent(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var got struct {
-		Warnings []struct {
+		Diagram      netdiagram.Diagram `json:"diagram"`
+		SavedDiagram netdiagram.Diagram `json:"savedDiagram"`
+		Warnings     []struct {
 			Agent  egressPreviewAgent `json:"agent"`
 			Reason string             `json:"reason"`
 		} `json:"warnings"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
+	}
+	if len(got.Diagram.In) == 0 || len(got.Diagram.Out) == 0 || len(got.SavedDiagram.Out) == 0 {
+		t.Fatalf("preview diagrams missing: %+v", got)
 	}
 	private, npm := false, false
 	for _, warning := range got.Warnings {
@@ -210,5 +218,38 @@ func TestInstanceNetworkResponseShape(t *testing.T) {
 	}
 	if target, ok := got[0]["target"].(map[string]any); !ok || target["kind"] != "kube-apiserver" {
 		t.Fatalf("requirement target = %v", got[0]["target"])
+	}
+}
+
+func TestNetworkPolicyPreviewRejectsRestrictedCiliumWithoutCRD(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/settings/network-policy/preview", strings.NewReader(`{"mode":"restricted-cilium","ingressFrom":[]}`))
+	rec := httptest.NewRecorder()
+	ts.handlePreviewNetworkPolicy(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestNetworkSettingsValidationPrecedesAttachWrites(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	definitions := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "demo"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}}).Build()
+	ts.SetDefinitionClient(definitions)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/network", strings.NewReader(`{"mode":"invalid","ingressFrom":[],"agentEgress":"open","attach":{"demo":"required"}}`))
+	rec := httptest.NewRecorder()
+	ts.handleSetNetworkSettings(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var got v1alpha1.EgressPreset
+	if err := definitions.Get(context.Background(), client.ObjectKey{Namespace: testNS, Name: "demo"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Spec.Attach != "optional" {
+		t.Fatalf("attach changed to %q after validation failure", got.Spec.Attach)
 	}
 }
