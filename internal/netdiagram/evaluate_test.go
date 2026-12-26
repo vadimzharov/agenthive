@@ -400,7 +400,7 @@ func TestBuiltInPresetMatrixUsesGeneratedPolicies(t *testing.T) {
 }
 
 func TestHostPresetAppearsOnlyInCiliumPolicyOutput(t *testing.T) {
-	host := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "github"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", Hosts: []v1alpha1.EgressPresetHost{{Names: []string{"github.com"}, Ports: []networkingv1.NetworkPolicyPort{{Protocol: ptrProtocol(corev1.ProtocolTCP), Port: ptrInt(443)}}}}}}
+	host := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "github"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", Hosts: []v1alpha1.EgressPresetHost{{Names: []string{"github.com", "*.githubusercontent.com"}, Ports: []networkingv1.NetworkPolicyPort{{Protocol: ptrProtocol(corev1.ProtocolTCP), Port: ptrInt(443)}}}}}}
 	for _, cilium := range []bool{false, true} {
 		selectedHosts := map[string][]v1alpha1.EgressPresetHost{}
 		if cilium {
@@ -419,6 +419,9 @@ func TestHostPresetAppearsOnlyInCiliumPolicyOutput(t *testing.T) {
 		}
 		if cilium && (internet.State != StatePartly || len(internet.Places) == 0 || internet.Places[0].Value != "github.com") {
 			t.Fatalf("Cilium host line=%+v", internet)
+		}
+		if cilium && (!oracleCanReachCiliumHost("github.com", corev1.ProtocolTCP, 443, cnps) || !oracleCanReachCiliumHost("api.githubusercontent.com", corev1.ProtocolTCP, 443, cnps) || oracleCanReachCiliumHost("githubusercontent.com", corev1.ProtocolTCP, 443, cnps)) {
+			t.Fatal("Cilium host policy did not match exact names, wildcard subdomains, and ports as expected")
 		}
 		if !cilium && internet.State != StateBlocked {
 			t.Fatalf("host without Cilium internet=%s", internet.State)
