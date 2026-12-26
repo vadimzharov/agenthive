@@ -1,0 +1,38 @@
+import React, { useEffect, useState } from "react";
+import { api } from "../../lib/api";
+import { DOCS } from "../../lib/docsLinks";
+import { Button } from "../ui/button";
+import { Card } from "../ui/card";
+import { CardBody, SettingCard } from "./SettingCard";
+import { useSettingForm } from "./useSettingForm";
+import { eligibleHelperAgents, helperReasonSentence } from "./helperSettingsLogic.js";
+
+export function HelperSettingsGroup() {
+  const form = useSettingForm({ agentId: "", enabled: false, valid: true, reason: "" });
+  const [agents, setAgents] = useState([]);
+  useEffect(() => {
+    form.load(api.getHelperSettings());
+    api.listInstances().then((list) => setAgents(eligibleHelperAgents(list))).catch(() => setAgents([]));
+  }, []);
+  const save = () => form.save((value) => api.setHelperSettings(value.agentId));
+  const selected = agents.find((agent) => agent.spec?.id === form.value.agentId);
+  const selectedName = selected?.spec?.name || selected?.spec?.displayName || form.value.agentId;
+  return <>
+    <SettingCard id="helper-agent" title="Helper agent" help="Everyone who signs in can ask this agent questions from any page. They don’t get access to the agent itself." form={form} onSave={save}>
+      <CardBody className="space-y-3">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <select aria-label="Helper agent" value={form.value.agentId || ""} disabled={form.loading || form.saving} onChange={(event) => form.update({ ...form.value, agentId: event.target.value })} className="h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-3 text-sm">
+            <option value="">No helper selected</option>
+            {form.value.agentId && !selected && <option value={form.value.agentId}>{selectedName} · unavailable</option>}
+            {agents.map((agent) => <option key={agent.spec.id} value={agent.spec.id}>{agent.spec.name || agent.spec.id} · {agent.spec.agentType} · {agent.phase || "unknown"}</option>)}
+          </select>
+          {form.value.agentId && <Button type="button" variant="secondary" onClick={() => form.update({ ...form.value, agentId: "" })}>Turn off</Button>}
+        </div>
+        <p className="text-xs text-muted-foreground">Choose a persistent Claude Code, Codex, opencode or pi agent with the AgentHive docs capability. It cannot have AgentHive access or a Kubernetes sandbox. Each question uses the agent’s own model and credential. Answer speed depends on that model and how busy it is.</p>
+        {form.value.agentId && !form.value.valid && <p role="alert" className="rounded-md border border-destructive bg-destructive/10 p-3 text-sm"><strong>Can’t use {selectedName}:</strong> {helperReasonSentence(form.value.reason)}</p>}
+        {form.error && <p role="alert" className="text-sm text-destructive">{form.error}</p>}
+      </CardBody>
+    </SettingCard>
+    {!form.value.enabled && <Card className="p-4 text-sm"><strong>No helper yet?</strong> Create one from the built-in AgentHive helper template. <a href={DOCS.settingsPage} className="text-accent underline">Read the setup and privacy notes</a></Card>}
+  </>;
+}

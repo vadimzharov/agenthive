@@ -10,6 +10,7 @@ import { PolicyGroup } from "./settings/PolicyGroup";
 import { UsersGroup } from "./settings/UsersGroup";
 import { StatusGroup } from "./settings/StatusGroup";
 import { SandboxPermissionsGroup } from "./settings/SandboxPermissionsGroup";
+import { HelperSettingsGroup } from "./settings/HelperSettingsGroup";
 
 // The Settings page (#1195): one group of setting cards at a time, chosen in
 // the sub-navigation (/settings/<group>). Each card saves on its own. While a
@@ -27,6 +28,7 @@ export function SettingsPage({ authMode, isAdmin = false, group = "defaults", on
       window.history.replaceState(window.history.state, "", `/settings/${current}`);
     }
   }, [current]);
+  useEffect(() => { if (current === "ask-helper" && !isAdmin) onGroupChange?.("defaults"); }, [current, isAdmin, onGroupChange]);
 
   // App's navigate() and Back/Forward run this before leaving; switching
   // group goes through navigate() too.
@@ -44,7 +46,7 @@ export function SettingsPage({ authMode, isAdmin = false, group = "defaults", on
   }, [dirty]);
 
   const context = useMemo(() => ({ group: current, registry }), [current, registry]);
-  return <SettingsShell group={current} dirtyGroups={dirtyGroups} onGroupChange={onGroupChange}>
+  return <SettingsShell group={current} dirtyGroups={dirtyGroups} onGroupChange={onGroupChange} isAdmin={isAdmin}>
     <SettingsGroupContext.Provider value={context}>
       {current === "defaults" && <AgentDefaultsGroup />}
       {current === "storage" && <StorageGroup />}
@@ -52,6 +54,7 @@ export function SettingsPage({ authMode, isAdmin = false, group = "defaults", on
       {current === "policy" && <PolicyGroup authMode={authMode} />}
       {current === "users" && <UsersGroup authMode={authMode} />}
       {current === "sandbox-permissions" && <SandboxPermissionsGroup isAdmin={isAdmin} />}
+      {current === "ask-helper" && isAdmin && <HelperSettingsGroup />}
       {current === "backup" && <BackupRestoreTile isAdmin />}
       {current === "status" && <StatusGroup />}
     </SettingsGroupContext.Provider>
