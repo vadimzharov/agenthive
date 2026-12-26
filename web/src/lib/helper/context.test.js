@@ -34,3 +34,38 @@ test("opencode and environment validation messages use fixed text", () => {
   assert.equal(buildHelperPlaceValues("credentials/form", { errorKind: "environment-line", message: "API_KEY=SECRET_VALUE" }).message, "An environment line isn't valid");
   assert.equal(buildHelperPlaceValues("credentials/form", { errorKind: "environment-line", message: "" }).message, undefined);
 });
+
+test("new page places send counts and safe page context without names or secret values", () => {
+  const secretMarkers = [
+    "AGENT_NAME_SECRET_MARKER", "TEMPLATE_NAME_SECRET_MARKER", "REPOSITORY_URL_SECRET_MARKER",
+    "CONFIG_NAME_SECRET_MARKER", "WEBHOOK_SECRET_MARKER", "API_KEY_SECRET_MARKER",
+    "CREDENTIAL_VALUE_SECRET_MARKER", "https://private.example.invalid/path", "secret=PRIVATE_VALUE",
+  ];
+  const safeValues = {
+    "agents/list": { agentCount: 8 },
+    "templates/list": { templateCount: 3 },
+    "repositories/list": { repositoryCount: 2 },
+    "saved-configs/list": { configCount: 4 },
+    "webhooks/list": { webhookCount: 5 },
+    "api-keys/list": { entryCount: 6 },
+    "credentials/list": { entryCount: 7 },
+    "images/page": { tab: "Build target", recipeCount: 9, buildCount: 10 },
+    "settings/page": { group: "ask-helper" },
+  };
+  for (const [placeID, values] of Object.entries(safeValues)) {
+    const source = {
+      ...values,
+      message: `Request failed: ${secretMarkers.join(" ")}`,
+      name: secretMarkers[0], url: secretMarkers[2], keyValue: secretMarkers[5],
+      token: secretMarkers[5], password: secretMarkers[8], credentialValue: secretMarkers[6],
+    };
+    const text = JSON.stringify(buildHelperPlaceValues(placeID, source));
+    for (const marker of secretMarkers) assert.ok(!text.includes(marker), `${placeID} sent ${marker}`);
+    for (const key of Object.keys(source).filter((key) => key.endsWith("Count") || key === "entryCount")) {
+      if (key in values) assert.match(text, new RegExp(`${values[key]}`));
+    }
+  }
+  assert.equal(buildHelperPlaceValues("images/page", { tab: "tab_SECRET_MARKER" }).tab, "");
+  assert.equal(buildHelperPlaceValues("settings/page", { group: "group_SECRET_MARKER" }).group, "");
+  assert.equal(buildHelperPlaceValues("agents/list", { agentCount: "agent_SECRET_MARKER" }).agentCount, "");
+});
