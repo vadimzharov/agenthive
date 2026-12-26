@@ -107,6 +107,12 @@ export const api = {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
   checkImageBuildTarget: () => request("/api/settings/image-build-target/check", { method: "POST" }),
+  getHelper: () => request("/api/helper"),
+  askHelper: (payload) => request("/api/helper/questions", { method: "POST", body: JSON.stringify(payload) }),
+  readHelperQuestion: (id, wait) => request(`/api/helper/questions/${encodeURIComponent(id)}${wait ? `?wait=${encodeURIComponent(wait)}` : ""}`),
+  cancelHelperQuestion: (id) => request(`/api/helper/questions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  getHelperSettings: () => request("/api/settings/helper"),
+  setHelperSettings: (agentId) => request("/api/settings/helper", { method: "PUT", body: JSON.stringify({ agentId }) }),
 
   getMetricsStatus: () => request("/api/metrics/status"),
   getMetricsSummary: () => request("/api/metrics/summary"),
@@ -520,7 +526,7 @@ export const api = {
     request("/api/auth/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-    }).then((result) => { _authState.loggedIn = false; return result; }),
+    }).then((result) => { _authState.loggedIn = false; sessionStorage.removeItem("agenthive.askHelper"); return result; }),
   getMe: () => request("/api/auth/me"),
   getAuthConfig: () => request("/api/auth/config"),
   // Deliberately not request(): the version label is cosmetic, so a

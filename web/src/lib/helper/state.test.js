@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { helperPlaceContext, HELPER_PLACES } from "../docsLinks.js";
+import { helperQuestionPayload, helperReducer, helperStateFromError, helperStateFromQuestion, initialHelperState } from "./state.js";
+
+test("helper state represents queue, work, answer, timeout and terminal failures", () => {
+  assert.equal(helperStateFromQuestion({ status: "Queued", queuedAhead: 2 }).status, "queued");
+  assert.equal(helperStateFromQuestion({ status: "Running" }, { startedAt: 1000 }, 11000).elapsedSeconds, 10);
+  assert.deepEqual(helperStateFromQuestion({ status: "Succeeded", answer: "done" }).answer, "done");
+  assert.equal(helperStateFromQuestion({ status: "Failed", errorCode: "time_limit" }).status, "tooSlow");
+  assert.equal(helperStateFromQuestion({ status: "Failed", errorCode: "task_failed" }).status, "failed");
+  assert.equal(helperStateFromQuestion({ status: "Cancelled" }).status, "cancelled");
+});
+
+test("helper refusal states retain the unsent question", () => {
+  for (const [code, expected] of [["queue_full", "queueFull"], ["user_busy", "busy"], ["helper_busy", "busy"], ["helper_stopped", "helperStopped"], ["helper_unavailable", "helperUnavailable"], ["conversation_too_old", "conversationTooOld"]]) {
+    const state = helperStateFromError({ body: { code } }, { ...initialHelperState(), draft: "keep me" });
+    assert.equal(state.status, expected);
+    assert.equal(state.draft, "keep me");
+  }
+});
+
+test("place context only sends allowlisted fields and applies directional clipping", () => {
+  const dockerfile = "D".repeat(9000);
+  const error = "E".repeat(3000);
+  const fields = helperPlaceContext("images/failed-build", { dockerfile, error, password: "never" });
+  assert.deepEqual(fields.map(({ label }) => label), ["Recipe name", "Dockerfile", "Build error"]);
+  assert.equal(fields[1].value, dockerfile.slice(0, 6000));
+  assert.equal(fields[1].truncated, true);
+  assert.equal(fields[2].value, error.slice(-1800));
+  assert.equal(fields[2].truncated, true);
+  assert.ok(fields.reduce((n, field) => n + field.label.length + field.value.length, 0) <= 8192);
+  assert.throws(() => helperPlaceContext("other", {}), /Unknown helper place/);
+});
+
+test("recipe context omits Dockerfile on request and payload strips local clipping flags", () => {
+  const place = HELPER_PLACES["images/recipe-editor"];
+  const fields = helperPlaceContext("images/recipe-editor", { recipeName: "custom", dockerfile: "FROM alpine" }, false);
+  assert.deepEqual(fields.map((field) => field.label), ["Recipe name"]);
+  assert.deepEqual(helperQuestionPayload("images/recipe-editor", place, "help", fields), {
+    place: "images/recipe-editor", docsPage: "/docs/admin/images/", fields: [{ label: "Recipe name", value: "custom" }], question: "help",
+  });
+});
+
+test("new question clears the prior answer while preserving the new draft", () => {
+  const state = { ...initialHelperState(), status: "answered", answer: "old", draft: "follow up" };
+  const next = helperReducer(state, { type: "new" });
+  assert.equal(next.status, "nothingAsked");
+  assert.equal(next.answer, "");
+  assert.equal(next.draft, "follow up");
+});
