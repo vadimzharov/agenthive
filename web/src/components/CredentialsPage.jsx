@@ -50,7 +50,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
   const [showTyped, setShowTyped] = useState(false);
   useEffect(() => { setHelperPanelOpen(false); setHelperSession((session) => session + 1); }, [activeForm]);
   const closeHelperOnEscape = (event) => { if (helperPanelOpen) { event.preventDefault(); setHelperPanelOpen(false); } };
-  const helperDialogClass = helperPanelOpen ? "relative h-[88vh] max-w-[min(1050px,96vw)] overflow-hidden" : "";
+  const helperDialogClass = helperPanelOpen ? "h-[88vh] max-w-[min(1050px,96vw)] overflow-hidden" : "";
   const helperFormClass = helperPanelOpen ? "max-h-[calc(88vh-4.5rem)] overflow-y-auto lg:mr-[380px]" : "";
   const [accessFilter, setAccessFilter] = useState(() =>
     readCredentialFilter(user?.subject),
@@ -352,7 +352,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
 
       <Dialog open={activeForm === "ssh"} onOpenChange={(v) => !v && setActiveForm(null)}>
         <DialogContent className={helperDialogClass} onEscapeKeyDown={closeHelperOnEscape}>
-          <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} actions={<AskHelperControl insideDialog onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "SSH", operation: editTarget ? "edit" : "new", message: error }} />} />
+          <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} actions={<AskHelperControl insideDialog panelOpen={helperPanelOpen} onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "SSH", operation: editTarget ? "edit" : "new", message: error }} />} />
           <form className={helperFormClass} onSubmit={submitSSH}>
             <DialogBody>
               <Field label="Name">
@@ -428,7 +428,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
 
       <Dialog open={activeForm === "env"} onOpenChange={(v) => !v && setActiveForm(null)}>
         <DialogContent size="xl" className={helperDialogClass} onEscapeKeyDown={closeHelperOnEscape}>
-          <DialogHeader title={editTarget ? `Edit env bundle: ${editTarget.name}` : "New env bundle"} actions={<AskHelperControl insideDialog onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "Env", operation: editTarget ? "edit" : "new", message: error, errorKind: formErrorKind }} />} />
+          <DialogHeader title={editTarget ? `Edit env bundle: ${editTarget.name}` : "New env bundle"} actions={<AskHelperControl insideDialog panelOpen={helperPanelOpen} onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "Env", operation: editTarget ? "edit" : "new", message: error, errorKind: formErrorKind }} />} />
           <form className={helperFormClass} onSubmit={submitEnv}>
             <DialogBody>
               <Field label="Name">
@@ -448,7 +448,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
                   <div className="mb-2 inline-flex rounded-md border border-border p-0.5" role="radiogroup" aria-label="Input mode">
                     <button type="button" role="radio" aria-checked={envMode === "fields"} onClick={() => {
                       if (envMode === "bulk") {
-                        try { setEnvForm((f) => ({ ...f, rows: parseEnvPaste(f.bulkText || "") })); setError(""); } catch (err) { setError(err.message, "environment-line"); return; }
+                        try { const rows = parseEnvPaste(envForm.bulkText || ""); setEnvForm((f) => ({ ...f, rows })); setError(""); } catch (err) { setError(err.message, "environment-line"); return; }
                       }
                       setEnvMode("fields");
                     }} className={`px-3 py-1 text-sm font-medium cursor-pointer rounded ${envMode === "fields" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>Fields</button>
@@ -472,7 +472,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
                     />
                     <div className="flex flex-wrap items-center gap-2 mt-2">
                       <Button type="button" variant="secondary" size="sm" onClick={() => {
-                        try { setEnvForm((f) => ({ ...f, rows: parseEnvPaste(f.bulkText || "") })); setError(""); } catch (err) { setError(err.message, "environment-line"); return; }
+                        try { const rows = parseEnvPaste(envForm.bulkText || ""); setEnvForm((f) => ({ ...f, rows })); setError(""); } catch (err) { setError(err.message, "environment-line"); return; }
                         setEnvMode("fields");
                       }}>Switch to Fields</Button>
                     </div>
@@ -508,7 +508,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
       </Dialog>
 
       <Dialog open={activeForm === "file"} onOpenChange={(v) => !v && setActiveForm(null)}>
-        <DialogContent className={helperDialogClass} onEscapeKeyDown={closeHelperOnEscape}><DialogHeader title={editTarget ? `Edit file credential: ${editTarget.name}` : "New file credential"} actions={<AskHelperControl insideDialog onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "File", operation: editTarget ? "edit" : "new", message: error }} />} />
+        <DialogContent className={helperDialogClass} onEscapeKeyDown={closeHelperOnEscape}><DialogHeader title={editTarget ? `Edit file credential: ${editTarget.name}` : "New file credential"} actions={<AskHelperControl insideDialog panelOpen={helperPanelOpen} onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "File", operation: editTarget ? "edit" : "new", message: error }} />} />
           <form className={helperFormClass} onSubmit={submitFile}><DialogBody>
             <Field label="Name"><Input required={!editTarget} readOnly={!!editTarget} value={fileForm.name} onChange={(e) => setFileForm((f) => ({ ...f, name: e.target.value }))} /></Field>
             <Field label="File name"><Input required value={fileForm.fileName} onChange={(e) => setFileForm((f) => ({ ...f, fileName: e.target.value }))} /></Field>
@@ -525,7 +525,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
 
       <Dialog open={activeForm === "registry"} onOpenChange={(v) => !v && setActiveForm(null)}>
         <DialogContent className={helperDialogClass} onEscapeKeyDown={closeHelperOnEscape}>
-          <DialogHeader title={editTarget ? `Edit registry credential: ${editTarget.name}` : "New registry credential"} actions={<AskHelperControl insideDialog onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "Registry", operation: editTarget ? "edit" : "new", message: error }} />} />
+          <DialogHeader title={editTarget ? `Edit registry credential: ${editTarget.name}` : "New registry credential"} actions={<AskHelperControl insideDialog panelOpen={helperPanelOpen} onPanelOpenChange={setHelperPanelOpen} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="credentials/form" conversationKey={`credentials-${helperSession}`} values={{ kind: "Registry", operation: editTarget ? "edit" : "new", message: error }} />} />
           <form className={helperFormClass} onSubmit={submitRegistry}>
             <DialogBody>
               <Field label="Name">

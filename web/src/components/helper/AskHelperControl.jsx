@@ -4,11 +4,14 @@ import { buildHelperPlaceValues } from "../../lib/helper/context.js";
 import { AskHelperPanel, HelperPanelBoundary } from "./AskHelperPanel.jsx";
 import { Button } from "../ui/button";
 
-export function AskHelperControl({ placeID, values, conversationKey = "page", label = "Ask helper", isAdmin = false, onCreateHelper, onOptionalToggle, insideDialog = false, onPanelOpenChange }) {
+export function AskHelperControl({ placeID, values, conversationKey = "page", label = "Ask helper", isAdmin = false, onCreateHelper, onOptionalToggle, insideDialog = false, panelOpen = false, onPanelOpenChange }) {
   const [availability, setAvailability] = useState(null);
-  const [open, setOpen] = useState(false);
+  const [pageOpen, setPageOpen] = useState(false);
+  // Inside a dialog the dialog owns the state: its Escape handler closes the
+  // panel wherever the focus is.
+  const open = insideDialog ? panelOpen : pageOpen;
   const buttonRef = useRef(null);
-  const setPanelOpen = (next) => { setOpen(next); onPanelOpenChange?.(next); };
+  const setPanelOpen = (next) => { setPageOpen(next); onPanelOpenChange?.(next); };
   useEffect(() => {
     let active = true;
     api.getHelper().then((result) => { if (active) setAvailability(result); }).catch(() => { if (active) setAvailability(null); });

@@ -12,7 +12,7 @@ import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 
 function presetName(preset) { return preset.metadata?.name || preset.name; }
 
-export function NetworkPage({ onCreateHelper }) {
+export function NetworkPage({ authMode, onCreateHelper }) {
   const [network, setNetwork] = useState(null);
   const [presets, setPresets] = useState([]);
   const [networkError, setNetworkError] = useState("");
@@ -144,7 +144,7 @@ export function NetworkPage({ onCreateHelper }) {
         ingressPeerCount: network?.ingressFrom?.length || 0,
         egressMode,
         ciliumFound: !!network?.ciliumAvailable,
-        signInOff: network?.authMode === "none",
+        signInOff: authMode === "none",
         presets: presets.map((preset) => `${presetName(preset)} (${(preset.spec || preset).attach || "optional"})`).join(", "),
         message: networkError || presetsError,
       }} />} />

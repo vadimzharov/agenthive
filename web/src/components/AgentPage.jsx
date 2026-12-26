@@ -494,7 +494,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               if (!enabled) { setHelperLogLines(""); return; }
               try {
                 const details = await api.getInstanceDetails(instance.spec.id);
-                setHelperLogLines(failedAgentLogTails(details));
+                const lines = failedAgentLogTails(details);
+                if (!lines) throw Object.assign(new Error("no log lines"), { userMessage: "This agent has no log lines yet." });
+                setHelperLogLines(lines);
               } catch (error) { setHelperLogLines(""); throw error; }
             }} /></div>}
             {(instance.spec.namespace || instance.spec.tags?.length > 0) && <div className="space-y-2 text-xs text-muted-foreground">

@@ -56,7 +56,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
     setExcludedOptional((current) => ({ ...current, [field.key]: !enabled }));
     setOptionalErrors((current) => ({ ...current, [field.key]: "" }));
     try { await onOptionalToggle?.(field.key, enabled); }
-    catch { setOptionalErrors((current) => ({ ...current, [field.key]: "Log lines couldn't be loaded." })); }
+    catch (error) { setOptionalErrors((current) => ({ ...current, [field.key]: error.userMessage || "Log lines couldn't be loaded." })); }
   }
 
   useEffect(() => {

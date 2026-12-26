@@ -1327,31 +1327,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
     return "";
   });
-  const blockingState = computeBlockingState(STEPS, blockingStepStatuses, nameErrors, !!editingName);
-  const activeStepID = STEPS[activeStep]?.id || "agent";
-  const helperPlaceID = `${activeStepID === "parameters" ? "template" : editingName ? "edit-agent" : "new-agent"}/${({ agent: "agent", repos: "repositories", caps: "capabilities", skills: "skills", creds: "credentials", network: "network", parameters: "parameters", review: "review" })[activeStepID] || "agent"}`;
-  const helperInput = {
-    dialog: templateMode ? "Template" : editingName ? "Edit" : "New", agentType: form.agentType, mode: form.mode,
-    stepsNeedingFix: stepStatuses.map((status, index) => status ? STEPS[index].label : "").filter(Boolean),
-    message: blockingState.message || error, errorKind: opencodeJsonError ? "opencode-json" : "",
-    modelReach: llmChoice === "none" ? "none" : llmChoice === CUSTOM_ENDPOINT ? "custom" : "saved endpoint",
-    agentImageChanged: Boolean(form.imageRepository || form.imageTag),
-    cpuMemory: [form.resourceRequestsCpu, form.resourceRequestsMemory, form.resourceLimitsCpu, form.resourceLimitsMemory].filter(Boolean).join(" / "),
-    volumeSizes: [form.storageConfigSize, form.storageDataSize, form.storageWorkspaceSize].filter(Boolean).join(", "), volumeRetention: form.volumeRetentionPolicy,
-    runtimeClass: form.runtimeClassName === NONE ? "default" : form.runtimeClassName, instructionsFilled: Boolean(form.taskInstructions.trim()),
-    repositoryCount: form.repos.length, toolboxEnabled: !toolboxOff, enabledCapabilities: Object.keys(capabilities).join(", "),
-    toolboxImageLabel: harnessToolImages.find((image) => image.repository === form.toolsImageRepository && image.tag === form.toolsImageTag)?.name || "",
-    missingTools: missingToolSummary(capabilities, catalog, harnessToolImages.find((image) => image.repository === form.toolsImageRepository && image.tag === form.toolsImageTag)), skillCount: form.customSkills.length, missingSkills: missingSkills.length,
-    sshKeyAttached: form.sshCredentialId !== NONE, envEntryCount: form.envCredentialIds.length + (form.customEnv?.length || 0),
-    fileEntryCount: form.fileCredentialIds.length, registryEntryCount: registryCredentialIds.length, missingRequiredKeys: missingRequiredEnvKeys.map(({ key }) => key).join(", "),
-    agentPreset: form.egressPresets.join(", "), buildPreset: form.buildEgressPresets.join(", "), childPreset: form.childEgressPresets.join(", "),
-    parameterKinds: Object.entries(parameterModes || {}).map(([name, item]) => `${name}: ${item.mode}`).join(", "),
-    reviewSummary: `Agent ${form.agentType} (${form.mode}); ${form.repos.length} repositories; ${Object.keys(capabilities).length} capabilities; ${form.customSkills.length} skills`,
-  };
-  const helperValues = buildHelperPlaceValues(helperPlaceID, helperInput);
-  const helperCanOpen = createView !== "backup" && helperAvailability && (helperAvailability.available || helperAvailability.reason !== "not_configured" || isAdmin);
-  const helperButton = helperCanOpen && <Button ref={helperButtonRef} type="button" variant="secondary" size="sm" onClick={() => setHelperOpen(true)}>Ask helper</Button>;
-  const { blocked, firstStep, target: blockingTarget, message: blockingMessage } = blockingState;
+  const { blocked, firstStep, target: blockingTarget, message: blockingMessage } = computeBlockingState(STEPS, blockingStepStatuses, nameErrors, !!editingName);
 
   useEffect(() => {
     // Steps rendered by their own component (Capabilities, Review) have no
@@ -1428,6 +1404,31 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           : stepStatuses.includes("error")
             ? "Fix the marked steps to create."
             : "Ready: every remaining step is optional.";
+  const activeStepID = STEPS[activeStep]?.id || "agent";
+  const helperPlaceID = `${activeStepID === "parameters" ? "template" : editingName ? "edit-agent" : "new-agent"}/${({ agent: "agent", repos: "repositories", caps: "capabilities", skills: "skills", creds: "credentials", network: "network", parameters: "parameters", review: "review" })[activeStepID] || "agent"}`;
+  // The form is filled with the default image, so compare with that one.
+  const imageBefore = editingName ? { repository: instance?.spec?.imageRepository || "", tag: instance?.spec?.imageTag || "" } : autoFilledImage.current;
+  const helperInput = {
+    dialog: templateMode ? "Template" : editingName ? "Edit" : "New", agentType: form.agentType, mode: form.mode,
+    stepsNeedingFix: stepStatuses.map((status, index) => status ? STEPS[index].label : "").filter(Boolean),
+    message: [error, footerMessage].filter(Boolean).join(" "), errorKind: opencodeJsonError ? "opencode-json" : "",
+    modelReach: llmChoice === "none" ? "none" : llmChoice === CUSTOM_ENDPOINT ? "custom" : "saved endpoint",
+    agentImageChanged: form.imageRepository !== imageBefore.repository || form.imageTag !== imageBefore.tag,
+    cpuMemory: [form.resourceRequestsCpu, form.resourceRequestsMemory, form.resourceLimitsCpu, form.resourceLimitsMemory].filter(Boolean).join(" / "),
+    volumeSizes: [form.storageConfigSize, form.storageDataSize, form.storageWorkspaceSize].filter(Boolean).join(", "), volumeRetention: form.volumeRetentionPolicy,
+    runtimeClass: form.runtimeClassName === NONE ? "default" : form.runtimeClassName, instructionsFilled: Boolean(form.taskInstructions.trim()),
+    repositoryCount: form.repos.length, toolboxEnabled: !toolboxOff, enabledCapabilities: Object.keys(capabilities).join(", "),
+    toolboxImageLabel: harnessToolImages.find((image) => image.repository === form.toolsImageRepository && image.tag === form.toolsImageTag)?.name || "",
+    missingTools: missingToolSummary(capabilities, catalog, harnessToolImages.find((image) => image.repository === form.toolsImageRepository && image.tag === form.toolsImageTag)), skillCount: form.customSkills.length, missingSkills: missingSkills.length,
+    sshKeyAttached: form.sshCredentialId !== NONE, envEntryCount: form.envCredentialIds.length + (form.customEnv?.length || 0),
+    fileEntryCount: form.fileCredentialIds.length, registryEntryCount: registryCredentialIds.length, missingRequiredKeys: missingRequiredEnvKeys.map(({ key }) => key).join(", "),
+    agentPreset: form.egressPresets.join(", "), buildPreset: form.buildEgressPresets.join(", "), childPreset: form.childEgressPresets.join(", "),
+    parameterKinds: Object.entries(parameterModes || {}).map(([name, item]) => `${name}: ${item.mode}`).join(", "),
+    reviewSummary: `Agent ${form.agentType} (${form.mode}); ${form.repos.length} repositories; ${Object.keys(capabilities).length} capabilities; ${form.customSkills.length} skills`,
+  };
+  const helperValues = buildHelperPlaceValues(helperPlaceID, helperInput);
+  const helperCanOpen = createView !== "backup" && helperAvailability && (helperAvailability.available || helperAvailability.reason !== "not_configured" || isAdmin);
+  const helperButton = helperCanOpen && <Button ref={helperButtonRef} type="button" variant="secondary" size="sm" onClick={() => setHelperOpen(true)}>Ask helper</Button>;
 
 
   // The Toolbox's settings, shown when its row is configured in the
@@ -1514,7 +1515,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           to fit 88vh, and a footer that always stays visible. */}
       <DialogContent
         size="xl"
-        className={`relative rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden sm:h-[min(805px,88vh)] ${helperOpen ? "max-w-[min(1220px,96vw)]" : "max-w-[1120px]"}`}
+        className={`rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden sm:h-[min(805px,88vh)] ${helperOpen ? "max-w-[min(1220px,96vw)]" : "max-w-[1120px]"}`}
         onEscapeKeyDown={(event) => {
           if (helperOpen) { event.preventDefault(); setHelperOpen(false); return; }
           if (eventTargetIsAgentPickerPopup(event.target)) event.preventDefault();

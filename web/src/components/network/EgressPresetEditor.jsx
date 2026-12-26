@@ -181,7 +181,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
             <div className="rounded-lg border border-border p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><label className="text-sm font-medium">Rules</label><p className="text-xs text-muted-foreground">Standard Kubernetes NetworkPolicy, any network plugin</p></div>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
                 {Object.entries(ruleExamples()).map(([label, example]) => (
                   <Button
                     key={label}
