@@ -1156,6 +1156,33 @@ func TestTaskCommandUsesDefinitionSessionContract(t *testing.T) {
 	}
 }
 
+func TestValidateAutoContinue(t *testing.T) {
+	disabled := false
+	valid := func(rounds int) TaskRequest {
+		return TaskRequest{AutoContinue: &TaskAutoContinueRequest{MaxRounds: rounds}}
+	}
+	for _, tc := range []struct {
+		name string
+		req  TaskRequest
+		spec *v1alpha1.AgentDefinitionSpec
+		want bool
+	}{
+		{"disabled", TaskRequest{}, nil, false},
+		{"valid", valid(1), agentSpecFor(AgentOpenCode), false},
+		{"max", valid(20), agentSpecFor(AgentClaude), false},
+		{"zero", valid(0), agentSpecFor(AgentClaude), true},
+		{"over max", valid(21), agentSpecFor(AgentClaude), true},
+		{"handoff disabled", TaskRequest{AutoContinue: &TaskAutoContinueRequest{MaxRounds: 2}, Handoff: &TaskHandoffRequest{Enabled: &disabled}}, agentSpecFor(AgentClaude), true},
+		{"no session", valid(2), &v1alpha1.AgentDefinitionSpec{Task: &v1alpha1.AgentTaskSpec{}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateAutoContinue(tc.req, tc.spec); (err != nil) != tc.want {
+				t.Fatalf("validateAutoContinue() error=%v, want error %v", err, tc.want)
+			}
+		})
+	}
+}
+
 type handoffCaptureTaskExec struct {
 	response string
 	endedBy  string

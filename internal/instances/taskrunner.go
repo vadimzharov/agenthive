@@ -185,6 +185,22 @@ func taskCommandShell(args []string) string {
 
 func continuingRequest(req TaskRequest) bool { return req.ContinueTask != "" }
 
+func validateAutoContinue(req TaskRequest, spec *v1alpha1.AgentDefinitionSpec) error {
+	if req.AutoContinue == nil {
+		return nil
+	}
+	if req.AutoContinue.MaxRounds < 1 || req.AutoContinue.MaxRounds > 20 {
+		return fmt.Errorf("%w: autoContinue.maxRounds must be between 1 and 20", ErrTaskInvalid)
+	}
+	if !taskHandoffEnabled(req.Handoff) {
+		return fmt.Errorf("%w: autoContinue requires handoff to be enabled", ErrTaskInvalid)
+	}
+	if spec == nil || spec.Task == nil || spec.Task.Session == nil {
+		return fmt.Errorf("%w: autoContinue requires an agent definition with task.session", ErrTaskInvalid)
+	}
+	return nil
+}
+
 func taskCommand(spec *v1alpha1.AgentDefinitionSpec, sessionID string, continuing bool) ([]string, error) {
 	if spec == nil || spec.Task == nil || len(spec.Task.Command) == 0 {
 		return nil, fmt.Errorf("agent definition has no task command")
@@ -429,6 +445,9 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 	}
 	if spec.Stopped {
 		return TaskRecord{}, fmt.Errorf("%w: the agent is stopped", ErrTaskConflict)
+	}
+	if err := validateAutoContinue(req, agentSpecFor(AgentType(cr.Spec.AgentType))); err != nil {
+		return TaskRecord{}, err
 	}
 	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
 		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
