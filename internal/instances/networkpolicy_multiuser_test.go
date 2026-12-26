@@ -1185,9 +1185,9 @@ func TestIngressDiagramUsesProvisionerPolicyBuilder(t *testing.T) {
 		wantPublic, wantAgents netdiagram.State
 	}{
 		{"no peers", "restricted", nil, false, netdiagram.StateProblem, netdiagram.StateBlocked},
-		{"namespace", "restricted", []NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress"}}}}, false, netdiagram.StatePartly, netdiagram.StatePartly},
+		{"namespace", "restricted", []NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress"}}}}, false, netdiagram.StatePartly, netdiagram.StateBlocked},
 		{"all namespaces", "restricted", []NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}, false, netdiagram.StatePartly, netdiagram.StateAllowed},
-		{"ip block", "restricted", []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "203.0.113.0/24"}}}, false, netdiagram.StatePartly, netdiagram.StatePartly},
+		{"ip block", "restricted", []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "203.0.113.0/24"}}}, false, netdiagram.StatePartly, netdiagram.StateBlocked},
 		{"gateway", "restricted-cilium", nil, true, netdiagram.StatePartly, netdiagram.StateBlocked},
 		{"open", "open", nil, false, netdiagram.StateAllowed, netdiagram.StateAllowed},
 	}
