@@ -411,15 +411,44 @@ addition to the configured proxy peers; arbitrary agents remain blocked.
 
 ## Helper questions {#helper-questions}
 
-Questions submitted to the documentation helper are shared data, not private
-conversations. The helper runs in one persistent agent workspace, so its owner
-and administrators may be able to read task prompts and output left there.
-The question routes enforce per-caller ownership and return the same `404`
-for another user's question and an unknown ID. They reveal no helper identity
-or task list and refuse API keys and agent tokens. The audit log records the
-caller, UI place and result without question or answer text. The server reads
-only built-in documentation pages and labelled page fields; it does not read
-stored credential values into a question prompt.
+[Ask helper](../use/ask-helper.md) sends questions to one persistent agent that an
+admin chose.
+
+**Questions are shared data.** They run as tasks in the helper's workspace. Its
+owner and the admins can read questions and answers there. Other users can't: a
+question that belongs to someone else answers `404`, like an unknown ID. The
+audit log records the caller, the page and the result, not the text.
+
+**What is sent:** the question, the page, the user's role, the AgentHive version,
+the documentation page and these values:
+
+| Page | Values |
+|---|---|
+| New, edit and template dialogs | Agent type, mode, steps that need attention, the message on screen, and the choices of the current step: names of capabilities and presets, sizes, counts, and whether a key is attached |
+| Images | Recipe name, Dockerfile (can be turned off), build error |
+| Harness | Open tab; for a capability its name, origin, status, number of agents, and its on/off, choice and size settings |
+| Credentials | Kind, new or edit, the message on screen |
+| Network | Ingress and egress mode, number of ingress peers, Cilium found, sign-in off, preset names and Attach modes, the message on screen |
+| Egress preset editor | Name, Attach mode, rules and host names (can be turned off), the message on screen |
+| Agent that failed to start | Agent type, mode, phase, failed step, error, hint, and log lines only if the user turns them on |
+
+**What isn't sent:** names and values of credentials, environment variables,
+`opencode.json`, task instructions, and repository settings. Error messages are
+sent as shown and can contain a repository address. A Dockerfile, a preset's
+rules and log lines are sent as they are, so they can contain a secret that
+someone put there. The server also refuses value names that look like a secret,
+and more than 8 KiB of values.
+
+**What the helper can do:** it can't have AgentHive access or a Kubernetes
+sandbox, must be persistent and must have the AgentHive docs capability. This is
+checked for every question. It still has the network access and credentials you
+gave it, so attach only its model key.
+
+**Who can ask:** every signed-in user in the browser. API keys and agent tokens
+are refused.
+
+**Answers** are shown as Markdown without HTML and images. Only links to the
+built-in documentation are clickable.
 
 ## Agent-host listener
 

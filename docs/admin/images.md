@@ -58,22 +58,10 @@ needs the full development toolbox as its starting point.
 
 ### Ask about a recipe or failed build
 
-When an administrator has selected a helper in **Settings → Ask helper**, the
-recipe editor and failed build page show **Ask helper**. Choose a suggested
-question or write your own. The helper sees the current recipe name and
-Dockerfile, or the failed build's error and Dockerfile. **Show what is sent**
-lists the exact text, and the Dockerfile can be left out. Long Dockerfiles and
-errors are shortened to fit.
-
-Closing the panel keeps the question and answer available when you reopen it
-in the same tab. A failed request leaves your question in the box. A helper
-answer is Markdown text; only links to this AgentHive installation's docs are
-clickable. Review its suggestions before using them.
-
-**Questions aren't private.** The helper's owner and admins can read them. Do
-not include passwords, keys or other secrets. Answers use the helper agent's
-model and credential, so provider charges may apply. The model and its current
-load determine how quickly it answers. See [Ask helper settings](settings.md#ask-helper).
+With a [helper](ask-helper.md) set up, the recipe editor and a failed build show
+**Ask helper**. The recipe name, the Dockerfile and the build error go with the
+question; the Dockerfile can be turned off. Review a suggested change before you
+use it.
 
 ### Put toolbox files where agents can use them
 

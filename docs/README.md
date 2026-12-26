@@ -29,7 +29,8 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Use AgentHive](use/index.md) | What to set up before the first agent, and a map of the UI. |
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |
-| [Images and the Ask helper](use/images.md) | Ask about a recipe or failed image build and review the context sent. |
+| [Images](use/images.md) | Get help with a recipe or a failed image build. |
+| [Ask helper](use/ask-helper.md) | Ask about the page you are on, and see what is sent. |
 | [Put an app on a URL](use/publish-an-app.md) | Let an agent deploy an app to its sandbox and open it to other people. |
 | [Tasks](use/tasks.md) | Task agents and tasks queued on persistent agents. |
 | [Examples](examples/index.md) | Overview of the complete setups to copy. |
@@ -45,6 +46,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Images](admin/images.md) | Build custom images, manage recipes and builds, and add toolbox images to the catalog. |
 | [Create your own agent](admin/create-your-own-agent.md) | Define, validate and use a custom coding agent. |
 | [Settings](admin/settings.md) | The fleet-wide Settings page. |
+| [Set up Ask helper](admin/ask-helper.md) | Create and select the helper agent, choose its model. |
 | [Create an agent](use/create-agent.md) | Step-by-step guide to the create dialog, and what to do when creating fails. |
 | [Edit an agent](use/edit-agent.md) | What you can change later, when it applies, and missing credentials. |
 | [All agent options](reference/agent-options.md) | Every setting in the create and edit dialog. |

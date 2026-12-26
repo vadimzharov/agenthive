@@ -37,6 +37,9 @@ An admin can [limit some of these](../admin/users-and-access.md#field-gating-for
 for non-admin users. [All agent options](../reference/agent-options.md) explains
 each setting.
 
+If you remove every network preset, the agent keeps only the connections its own
+features need and any presets marked **Required**.
+
 The Toolbox card shows whether the agent follows its Harness catalog image or
 is pinned to the exact version. A catalog image you select becomes the
 followed image. Use **Pin this exact version** to keep the currently rendered

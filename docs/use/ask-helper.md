@@ -1,0 +1,62 @@
+# Ask helper
+
+**Ask helper** answers questions about the page you are on. An AI agent that
+your admin has chosen reads the built-in documentation and explains it for your
+situation. If you don't see the button, no helper is set up.
+
+The helper knows the documentation and the few values the page sends with your
+question. It can't look at your agents, change anything, or click for you.
+
+## Where you find it
+
+| Page | Where |
+|---|---|
+| **New instance**, **Edit** and templates | In the dialog header, for the step you are on |
+| **Credentials** | In the form for a new or existing entry |
+| **Images** | In the recipe editor and on a failed build |
+| **Harness**, **Network** (admins) | In the page header, also for one capability and in the preset editor |
+| An agent that failed to start | On its **Status** tab |
+
+## Ask a question
+
+1. Click **Ask helper**. The panel opens beside the page and keeps what you
+   typed in a form. On a phone it covers the form.
+2. Pick a suggested question or type your own, and click **Ask**.
+3. Read the answer and check it before you use it. It comes from a model and can
+   be wrong. The page it's based on is usually linked.
+
+Type again to ask a follow-up. In a dialog, the conversation continues when you
+go to the next step. **New question** starts over. You can close the panel and
+open it again in the same browser tab without losing the conversation.
+
+A question may take up to 60 seconds. You can have one open question at a time.
+
+## What is sent
+
+**Show what is sent** lists every value that goes with your question, such as the
+agent type, the current step and the message on screen. AgentHive adds your role
+(admin or user) and its version.
+
+| You can turn off | Where | At the start |
+|---|---|---|
+| Dockerfile | Images | On |
+| Rules, host names | Egress preset editor | On |
+| Recent log lines | Agent that failed to start | Off, because logs can contain secrets |
+
+Values of credentials, environment variables, `opencode.json`, task instructions
+and repository settings are never sent. An error message is sent as you see it,
+so it can contain the address of a repository, for example.
+
+**Questions aren't private.** The helper's owner and the admins can read them.
+Don't paste passwords, keys or other secrets.
+
+## If it doesn't work
+
+| You see | What to do |
+|---|---|
+| The helper didn't answer within 60 seconds | Try again. Its model may be busy. |
+| Too many questions are waiting | Your question wasn't sent. Try again in a minute. |
+| You already have an open question | Wait for the answer, or cancel it. It may be in another tab. |
+| The helper isn't running | Ask an admin to start it. The panel links to the documentation of the page. |
+| This conversation is too old to continue | Start a new question. |
+| The answer is wrong or too general | Name the setting or the error in a follow-up, or open the linked page. |
