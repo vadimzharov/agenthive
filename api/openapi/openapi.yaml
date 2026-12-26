@@ -13863,6 +13863,9 @@ components:
       properties:
         kind: {type: string, enum: [namespace, pods, cidr, host, gateway]}
         value: {type: string}
+        namespace: {type: string}
+        namespaceLabels: {type: array, items: {type: string}, description: Namespace selector labels and expressions in readable form.}
+        podLabels: {type: array, items: {type: string}, description: Pod selector labels and expressions in readable form.}
         ports: {type: array, items: {type: string}}
         except: {type: array, items: {type: string}, description: CIDR ranges excluded from this allowed IP block.}
       required: [kind, value]
