@@ -70,6 +70,23 @@ func TestBuiltInSurfaceExposureDefaults(t *testing.T) {
 	}
 }
 
+func TestWebShareSeedDeclaresAgentHiveSignIn(t *testing.T) {
+	for _, seed := range Seeds() {
+		if seed.ID != "web-share" {
+			continue
+		}
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatal(err)
+		}
+		if cap.Spec.Agent == nil || len(cap.Spec.Agent.Surfaces) != 1 || cap.Spec.Agent.Surfaces[0].SignIn == nil || cap.Spec.Agent.Surfaces[0].SignIn.Method != "basic" {
+			t.Fatalf("web-share surface signIn = %+v", cap.Spec.Agent)
+		}
+		return
+	}
+	t.Fatal("web-share seed not found")
+}
+
 func TestSeedIdempotent(t *testing.T) {
 	c := newTestClient()
 	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
