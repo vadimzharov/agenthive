@@ -132,3 +132,8 @@ test("template steps use template context and keep credential key names out", ()
   assert.equal(fromTemplate.modelReach, "available");
   assert.equal(fromTemplate.token, undefined);
 });
+
+test("agent page sends an agent type added by an admin, but only an identifier", () => {
+  assert.equal(buildHelperPlaceValues("agent/page", { agentType: "team-agent" }).agentType, "team-agent");
+  assert.equal(buildHelperPlaceValues("agent/page", { agentType: "see https://host" }).agentType, "");
+});

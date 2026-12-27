@@ -454,8 +454,9 @@ secret. Some errors in dialogs can contain an address. A Dockerfile, a preset's
 rules and opted-in log lines are sent as entered, so they can contain a secret
 that someone put there. The server also refuses value names that look like a
 secret, and more than 8 KiB of values. For an agent page, each field is checked
-against its closed value list or an identifier limit. Capability IDs and preset
-names can be created by an admin; they are untrusted text in the prompt.
+against its closed value list or an identifier limit. Agent types, capability
+IDs and preset names can be created by an admin; they are untrusted text in
+the prompt.
 
 **What the helper can do:** it can't have AgentHive access or a Kubernetes
 sandbox, must be persistent and must have the AgentHive docs capability. This is

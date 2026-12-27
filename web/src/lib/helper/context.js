@@ -44,9 +44,15 @@ function safeChoice(value, choices) {
   return choices.includes(choice) ? choice : "";
 }
 
+// Admins can add agent types, capabilities and presets, so these have no
+// closed list: only text in the form of an identifier is sent.
+function safeAgentPageIdentifier(value) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(value) ? value : "";
+}
+
 function safeAgentPageIdentifiers(value) {
   if (!Array.isArray(value)) return "[]";
-  const identifiers = value.filter((item) => typeof item === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(item)).slice(0, 64);
+  const identifiers = value.filter(safeAgentPageIdentifier).slice(0, 64);
   return JSON.stringify([...new Set(identifiers)]);
 }
 
@@ -96,7 +102,7 @@ const BUILDERS = {
   "network/preset-editor": (form) => pick(form, ["presetName", "attachMode", "rules", "hostnames", "message"]),
   "agent/failed": (form) => pick(form, ["agentType", "mode", "phase", "failedStep", "error", "hint", "logs"]),
   "agent/page": (form) => ({
-    agentType: safeChoice(form.agentType, ["opencode", "claude", "codex", "pi"]),
+    agentType: safeAgentPageIdentifier(form.agentType),
     mode: safeChoice(form.mode, ["persistent", "task"]),
     state: safeChoice(form.state, ["provisioning", "running", "degraded", "deleting", "updating", "stopping", "stopped", "starting", "backing-up", "restoring", "not-deployed", "unknown", "succeeded", "failed", "on-hold"]),
     tab: safeChoice(form.tab, ["output", "workspace", "status", "metrics", "network", "tasks", "terminal", "shell", "files", "browser", "ide", "extension"]),

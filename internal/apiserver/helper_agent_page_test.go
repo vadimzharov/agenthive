@@ -21,11 +21,15 @@ func TestValidateAgentPageHelperFields(t *testing.T) {
 	if err := validateAgentPageHelperFields(fields); err != nil {
 		t.Fatalf("valid fields rejected: %v", err)
 	}
+	if err := validateAgentPageHelperFields([]helperContextField{{Label: "Agent type", Value: "team-agent"}}); err != nil {
+		t.Fatalf("an agent type added by an admin was rejected: %v", err)
+	}
 	for _, tc := range []struct {
 		name   string
 		fields []helperContextField
 	}{
 		{"unknown field", append(append([]helperContextField{}, fields...), helperContextField{Label: "Agent name", Value: "private"})},
+		{"agent type with other text", []helperContextField{{Label: "Agent type", Value: "team agent"}}},
 		{"unknown state", []helperContextField{{Label: "State", Value: "running at example.invalid"}}},
 		{"unlisted state", []helperContextField{{Label: "State", Value: "running at example.invalid"}}},
 		{"invalid capability identifier", []helperContextField{{Label: "Capabilities enabled", Value: `["agent secret"]`}}},

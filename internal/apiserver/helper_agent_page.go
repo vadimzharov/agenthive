@@ -9,7 +9,7 @@ import (
 var helperAgentPageIdentifier = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 var helperAgentPageFields = map[string]func(string) bool{
-	"Agent type":              oneOfHelperValues("opencode", "claude", "codex", "pi"),
+	"Agent type":              helperAgentPageIdentifier.MatchString, // admins can add agent types
 	"Mode":                    oneOfHelperValues("persistent", "task"),
 	"State":                   oneOfHelperValues("provisioning", "running", "degraded", "deleting", "updating", "stopping", "stopped", "starting", "backing-up", "restoring", "not-deployed", "unknown", "succeeded", "failed", "on-hold"),
 	"Open tab":                oneOfHelperValues("output", "workspace", "status", "metrics", "network", "tasks", "terminal", "shell", "files", "browser", "ide", "extension"),
