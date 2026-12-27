@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,26 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+func TestRunEndedTaskErrorsOnlyHideMissingRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"missing task", instances.ErrTaskNotFound, http.StatusNotFound},
+		{"missing agent", instances.ErrNotFound, http.StatusNotFound},
+		{"temporary storage error", errors.New("storage unavailable"), http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			writeRunEndedTaskError(w, tc.err)
+			if w.Code != tc.want {
+				t.Fatalf("status=%d want=%d", w.Code, tc.want)
+			}
+		})
+	}
+}
 
 func addRunningPersistentTaskAgent(t *testing.T, s *testServer) string {
 	t.Helper()

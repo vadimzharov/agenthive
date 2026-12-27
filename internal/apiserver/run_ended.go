@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -23,7 +24,11 @@ func (s *Server) handleRunEnded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	record, err := s.provisioner.TaskRecord(r.Context(), id.Instance, r.PathValue("id"))
-	if err != nil || record.Status != "Running" {
+	if err != nil {
+		writeRunEndedTaskError(w, err)
+		return
+	}
+	if record.Status != "Running" {
 		writeError(w, http.StatusNotFound, instances.ErrTaskNotFound)
 		return
 	}
@@ -32,6 +37,14 @@ func (s *Server) handleRunEnded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func writeRunEndedTaskError(w http.ResponseWriter, err error) {
+	if errors.Is(err, instances.ErrTaskNotFound) || errors.Is(err, instances.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	writeError(w, http.StatusInternalServerError, err)
 }
 
 func (s *Server) scheduleRunEndedNudge(ctx context.Context, agentID string) error {
