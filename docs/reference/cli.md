@@ -184,6 +184,11 @@ Running a plain `ah wait <id>` on a persistent agent without a task returns an
 error immediately and suggests `ah wait --running <id>` and
 `ah wait <id>/<task>`.
 
+When a task succeeds without a handoff, `ah wait` writes a stderr hint that
+the work may be unfinished and suggests `continueTask` or `autoContinue`. For
+an auto-continue task, it also reports how many rounds ran and the stop reason.
+The table columns stay the same; `--json` may include a `notice` field.
+
 ```
 ah wait k85zc54fnlx6 9xxpwlmxwgck/551e98223759197e
 ID                             STATUS     HANDOFF  TOOK
@@ -247,6 +252,16 @@ ah task abc123 --instructions "Run the tests" --handoff "Test results and blocke
 ```
 
 Prints the new task ID on success.
+
+`-f` sends the JSON request body as provided, including `autoContinue`:
+
+```json
+{"instructions":"Implement and verify the change","handoff":{"request":"Report the result"},"autoContinue":{"maxRounds":10}}
+```
+
+`autoContinue.maxRounds` is required when the option is present and must be
+between 1 and 20. Every round uses tokens, and the chain can take up to
+`maxRounds` times `timeoutSeconds`.
 
 ### `ah tasks <id>`
 

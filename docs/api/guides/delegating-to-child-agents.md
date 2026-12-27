@@ -18,7 +18,8 @@ For a persistent child, submit a task with a specific `handoff.request`:
   "instructions": "Run the focused tests for the parser and report the result.",
   "handoff": {
     "request": "State the test command and result, list changed files, and call out anything still blocked."
-  }
+  },
+  "autoContinue": {"maxRounds": 10}
 }
 ```
 
@@ -81,6 +82,14 @@ valid handoff.
   off. For these states, use the task output or logs if you need more detail.
 - `pending` means the task has not finished yet. Continue waiting or inspect
   its status; do not treat it as a final result.
+
+For longer tasks on a persistent child, `autoContinue.maxRounds` lets the
+runner start another round in the same task when a round ends without a
+handoff. Each round uses tokens, and the chain can take up to `maxRounds`
+times `timeoutSeconds`; the timeout applies to each round. A missing handoff
+or a submitted `partial` handoff may need more work: continue the newest task
+with `continueTask` and stop after a few rounds without progress. `partial`,
+`invalid`, `blocked`, and `failed` handoffs end an auto-continue chain.
 
 Task output and logs can contain sensitive information and may be much larger
 than a handoff. Fetch them only when the handoff is missing, invalid,
