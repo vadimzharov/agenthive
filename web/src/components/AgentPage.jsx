@@ -587,7 +587,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
       {focusModeActive && focusChromeForTab(activeTab) === "bar" && (
         <div className="flex h-7 shrink-0 items-center justify-between border-b border-border bg-card px-3 text-xs">
-          <span className="truncate font-medium">{name}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-medium">{name}</span>
+            {focusWarningText && <Tip text={focusWarningText}><span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" /></Tip>}
+          </span>
           <button type="button" aria-label="Exit focus mode" onClick={() => setFocusPreference(false)} className="rounded px-2 py-0.5 font-semibold hover:bg-muted">Exit <Minimize2 className="ml-1 inline h-3 w-3" /></button>
         </div>
       )}
