@@ -113,6 +113,11 @@ func TestRunEndedRequiresOwnActiveTaskAndAgentKey(t *testing.T) {
 		s.handleRunEnded(w, r)
 		return w
 	}
+	initialCR, err := s.store.GetCR(context.Background(), agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialNudge := initialCR.Annotations["agenthive.io/task-nudge"]
 	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusAccepted {
 		t.Fatalf("own active run status=%d, want 202", got)
 	}
@@ -125,6 +130,9 @@ func TestRunEndedRequiresOwnActiveTaskAndAgentKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstNudge := cr.Annotations["agenthive.io/task-nudge"]
+	if firstNudge == initialNudge {
+		t.Fatal("run-end report did not create the task-controller wake annotation")
+	}
 	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusAccepted {
 		t.Fatalf("second own active report status=%d, want 202", got)
 	}
