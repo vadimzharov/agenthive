@@ -19,7 +19,7 @@ export function AskHelperControl({ placeID, values, conversationKey = "page", la
   }, [insideDialog, open]);
   if (!helperCanBeOpened(availability, isAdmin)) return null;
   return <>
-    <Button ref={buttonRef} className={open && insideDialog ? "relative z-[70]" : undefined} variant="secondary" size="sm" onClick={() => setPanelOpen(true)}>{label}</Button>
+    <Button ref={buttonRef} className={open && insideDialog ? "relative z-[70]" : undefined} variant="secondary" size="sm" aria-expanded={open} onClick={() => setPanelOpen(!open)}>{open && insideDialog ? "Hide helper" : label}</Button>
     {open && <div className={insideDialog ? "absolute inset-0 z-[60] bg-card lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[380px] lg:border-l lg:border-border" : "fixed inset-0 z-[60] bg-card lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[25rem] lg:border-l lg:border-border"}>
       <HelperPanelBoundary onClose={() => setPanelOpen(false)}>
         <AskHelperPanel placeID={placeID} values={buildHelperPlaceValues(placeID, values)} availability={availability} conversationKey={`${insideDialog ? "dialog" : "page"}-${conversationKey}`} onClose={() => setPanelOpen(false)} returnFocusRef={buttonRef} onCreateHelper={onCreateHelper} onOptionalToggle={onOptionalToggle} insideDialog={insideDialog} className="flex h-full min-h-0 w-full flex-col bg-background" />

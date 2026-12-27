@@ -1446,7 +1446,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   };
   const helperValues = buildHelperPlaceValues(helperPlaceID, helperInput);
   const helperCanOpen = createView !== "backup" && helperCanBeOpened(helperAvailability, isAdmin);
-  const helperButton = helperCanOpen && <Button ref={helperButtonRef} className={helperOpen ? "relative z-[70]" : undefined} type="button" variant="secondary" size="sm" onClick={() => setHelperOpen(true)}>Ask helper</Button>;
+  const helperButton = helperCanOpen && <Button ref={helperButtonRef} className={helperOpen ? "relative z-[70]" : undefined} type="button" variant="secondary" size="sm" aria-expanded={helperOpen} onClick={() => setHelperOpen((open) => !open)}>{helperOpen ? "Hide helper" : "Ask helper"}</Button>;
 
 
   // The Toolbox's settings, shown when its row is configured in the
