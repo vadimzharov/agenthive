@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1602,10 +1603,13 @@ func (contextWaitTaskExec) Run(ctx context.Context, _ ShellTarget, _ []string, _
 	return "", ctx.Err()
 }
 
-type signalingWaitTaskExec struct{ started chan struct{} }
+type signalingWaitTaskExec struct {
+	started chan struct{}
+	once    *sync.Once
+}
 
 func (e signalingWaitTaskExec) Run(ctx context.Context, _ ShellTarget, _ []string, _ io.Reader) (string, error) {
-	close(e.started)
+	e.once.Do(func() { close(e.started) })
 	<-ctx.Done()
 	return "", ctx.Err()
 }
@@ -1665,7 +1669,7 @@ func TestTaskMonitorTimeoutLeavesRunActiveAndReleasesLocks(t *testing.T) {
 	taskExecCheckTimeout = 10 * time.Millisecond
 	defer func() { taskExecCheckTimeout = oldTimeout }()
 	monitorStarted := make(chan struct{})
-	p := &Provisioner{store: store, k8s: store.client, taskExecutor: signalingWaitTaskExec{started: monitorStarted}}
+	p := &Provisioner{store: store, k8s: store.client, taskExecutor: signalingWaitTaskExec{started: monitorStarted, once: &sync.Once{}}}
 	req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}
 	runDone := make(chan error, 1)
 	go func() {
@@ -1697,6 +1701,13 @@ func TestTaskMonitorTimeoutLeavesRunActiveAndReleasesLocks(t *testing.T) {
 		t.Fatalf("task-state lock remained held after monitor timeout: %v", err)
 	} else {
 		release()
+	}
+	deleteStarted := time.Now()
+	if _, err := p.Delete(ctx, *spec, false); err != nil {
+		t.Fatalf("Delete after monitor timeout: %v", err)
+	}
+	if elapsed := time.Since(deleteStarted); elapsed > time.Second {
+		t.Fatalf("Delete waited beyond the shortened task exec deadline: %s", elapsed)
 	}
 }
 
