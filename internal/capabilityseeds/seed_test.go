@@ -88,6 +88,34 @@ func TestWebShareSeedDeclaresAgentHiveSignIn(t *testing.T) {
 	t.Fatal("web-share seed not found")
 }
 
+func TestWebShareSkillDescribesBothExternalSignInMethods(t *testing.T) {
+	for _, seed := range Seeds() {
+		if seed.ID != "web-share" {
+			continue
+		}
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatal(err)
+		}
+		if cap.Spec.Skill == nil {
+			t.Fatal("web-share skill is missing")
+		}
+		for _, want := range []string{
+			"AgentHive sign-in",
+			"the agent's owner or an",
+			"username `share`",
+			"Copy Web share password",
+			"Never print or",
+		} {
+			if !strings.Contains(cap.Spec.Skill.Content, want) {
+				t.Errorf("web-share skill does not mention %q", want)
+			}
+		}
+		return
+	}
+	t.Fatal("web-share seed not found")
+}
+
 func TestCodeServerSeedDeclaresSignInOnSurface(t *testing.T) {
 	for _, seed := range Seeds() {
 		if seed.ID != "code-server" {
