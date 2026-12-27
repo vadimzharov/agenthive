@@ -276,7 +276,9 @@ func taskCommand(spec *v1alpha1.AgentDefinitionSpec, sessionID string, continuin
 //   - error events are printed as "opencode error: <message>";
 //   - lines that aren't JSON objects (the CLI's stderr) pass through, so
 //     errors like an unknown --session stay visible;
-//   - other events (step_start, step_finish, tool parts) are dropped.
+//   - other events (step_start, step_finish, tool parts) are dropped. The
+//     event's own type is the first "type" in the line: a tool result can hold
+//     {"type":"text"} parts of its own.
 //
 // POSIX/busybox awk only: the agent image has no jq unless the toolbox
 // is on.
@@ -323,9 +325,10 @@ substr($0, 1, 1) != "{" { print; fflush(); next }
     sid = jstr($0, "sessionID")
     if (sid != "") { print sid > sidfile; close(sidfile); have_sid = 1 }
   }
-  if (index($0, "\"type\":\"text\"") && index($0, "\"text\":\"")) {
+  type = jstr($0, "type")
+  if (type == "text" && index($0, "\"text\":\"")) {
     print jstr($0, "text"); fflush()
-  } else if (index($0, "\"type\":\"error\"")) {
+  } else if (type == "error") {
     msg = jstr($0, "message")
     if (msg == "") msg = $0
     print "opencode error: " msg; fflush()

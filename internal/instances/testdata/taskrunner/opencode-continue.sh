@@ -55,9 +55,10 @@ substr($0, 1, 1) != "{" { print; fflush(); next }
     sid = jstr($0, "sessionID")
     if (sid != "") { print sid > sidfile; close(sidfile); have_sid = 1 }
   }
-  if (index($0, "\"type\":\"text\"") && index($0, "\"text\":\"")) {
+  type = jstr($0, "type")
+  if (type == "text" && index($0, "\"text\":\"")) {
     print jstr($0, "text"); fflush()
-  } else if (index($0, "\"type\":\"error\"")) {
+  } else if (type == "error") {
     msg = jstr($0, "message")
     if (msg == "") msg = $0
     print "opencode error: " msg; fflush()

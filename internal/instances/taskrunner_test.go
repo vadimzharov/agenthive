@@ -927,6 +927,15 @@ func TestOpenCodeJSONProjection(t *testing.T) {
 			wantSID: "ses_err",
 		},
 		{
+			name: "tool results with text parts are dropped",
+			events: `{"type":"tool_use","sessionID":"ses_tool","part":{"type":"tool","tool":"skill","state":{"status":"completed","output":"x","content":[{"type":"text","text":"<skill_content>"}]}}}
+{"type":"tool_use","sessionID":"ses_tool","part":{"type":"tool","tool":"bash","state":{"status":"error","content":[{"type":"error","message":"no such page"}]}}}
+{"type":"text","sessionID":"ses_tool","part":{"type":"text","text":"The answer"}}
+`,
+			wantOut: "The answer\n",
+			wantSID: "ses_tool",
+		},
+		{
 			name:    "a continuation keeps its known session id",
 			events:  `{"type":"text","sessionID":"ses_other","part":{"type":"text","text":"PELICAN"}}` + "\n",
 			presid:  "ses_parent\n",
