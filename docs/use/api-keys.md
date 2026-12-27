@@ -25,8 +25,9 @@ key, which reaches only the agents it creates.
    default and maximum set by your admin.
 5. Click **Create key**, then **Copy**.
 
-**Copy the key before you close the window.** AgentHive shows it only once and
-can't show it again. If you lose it, revoke it and create another.
+**Copy the key value before you close the window.** AgentHive shows the key
+value only once, at creation, and can't show it again. If you lose it, revoke
+it and create another.
 
 If **API keys** isn't in your sidebar, this install runs without sign-in, and
 keys aren't available.

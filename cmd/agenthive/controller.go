@@ -28,6 +28,21 @@ import (
 
 const childCleanupInterval = 5 * time.Minute
 
+// Leader election timings (issue #1330). The chart keeps replicas at 1, so
+// there is normally no second copy to take over. These values protect
+// against a slow Kubernetes API: a 60-second lease gives the leader enough
+// time to renew even when etcd is slow, and a 40-second renew deadline
+// means a single 30-second API outage won't cause the process to exit.
+// A clean shutdown (SIGTERM) releases the lock immediately via
+// LeaderElectionReleaseOnCancel, so a rolling upgrade doesn't wait.
+// After an unclean exit the next start waits up to the LeaseDuration
+// (60 s) for the old lock to expire before it can become leader.
+var (
+	leaderLeaseDuration = 60 * time.Second
+	leaderRenewDeadline = 40 * time.Second
+	leaderRetryPeriod   = 5 * time.Second
+)
+
 type workspaceReaperRunnable struct{ provisioner *instances.Provisioner }
 
 func (r workspaceReaperRunnable) Start(ctx context.Context) error {
@@ -152,6 +167,9 @@ func newControllerManager(restConfig *rest.Config, namespace string) (ctrl.Manag
 		LeaderElectionID:              "agenthive-controller",
 		LeaderElectionNamespace:       namespace,
 		LeaderElectionReleaseOnCancel: true,
+		LeaseDuration:                 &leaderLeaseDuration,
+		RenewDeadline:                 &leaderRenewDeadline,
+		RetryPeriod:                   &leaderRetryPeriod,
 		// AgentInstances live in AgentHive's namespace. The agents'
 		// StatefulSets and task Jobs live in their own namespaces; only
 		// the ones carrying the instance-ID label are cached (#141).

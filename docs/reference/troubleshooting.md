@@ -361,3 +361,53 @@ in the cluster (host names need Cilium).
 **What to do:** remove the host names from the preset, or install
 Cilium. Agents that already use the preset keep their other rules. See
 [Agent egress presets](../admin/network.md#agent-egress-presets).
+
+## AgentHive stays "not ready" at startup
+
+**What you see:** The AgentHive pod is running but the readiness probe
+fails (the `/readyz` endpoint returns 503). The logs show retry messages
+like `connecting to the Kubernetes API: dial tcp: connection refused
+(retrying in 1s)`. The UI is not available.
+
+**Why:** The Kubernetes API is unreachable or very slow during startup.
+Common causes are a slow etcd disk, API server restart, or network
+issues between the AgentHive pod and the API server. Since v0.10.6,
+AgentHive retries startup steps with a growing delay (1 s up to 15 s)
+and keeps the liveness probe responding, so the pod is not restarted
+while it waits. Before v0.10.6, it would exit immediately on the first
+error and restart in a loop.
+
+**What to do:** Check the Kubernetes API server health. If etcd is slow
+(single disk writes taking several seconds), AgentHive's logs will show
+retry messages — let it finish starting rather than killing the pod. If
+the API stays unreachable for over two minutes (cumulative back-off
+delay), check etcd disk latency and node health.
+
+### AgentHive waits after an unclean restart
+
+**What you see:** After a crash or OOM kill, the new pod's logs are
+silent for up to 60 seconds, then startup continues normally. The
+readiness probe fails during this wait.
+
+**Why:** The leader election lock (60-second lease) from the crashed
+process has not expired yet. The new process must wait for the old lock
+to expire before it can become leader and start serving. This is normal
+behavior.
+
+**What to do:** Nothing. Let it finish; the pod starts normally once the
+lock expires (up to 60 seconds).
+
+### AgentHive exits with "leader election lost"
+
+**What you see:** A running process's log shows
+`AgentInstance controller stopped: leader election lost` and the process
+exits. Kubernetes restarts it.
+
+**Why:** The process lost its leader election lease — this only happens
+if the lease could not be renewed within the renew deadline (40 seconds).
+A slow Kubernetes API that blocks renew requests for more than 40 seconds
+causes this. With the default timings (60-second lease, 40-second renew
+deadline), a 30-second API outage is not enough to trigger it.
+
+**What to do:** Check the Kubernetes API server health and etcd disk
+latency. AgentHive starts again by itself once the API answers.

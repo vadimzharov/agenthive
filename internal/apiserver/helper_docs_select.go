@@ -67,6 +67,18 @@ func selectHelperMarkdownRanked(markdown, anchor, pagePath string, limit int, qu
 		order = append(order, 0)
 	}
 
+	// Build the full order: matching sections first (by relevance), then
+	// remaining sections in page order. This way we fill available space
+	// with non-matching content instead of omitting it.
+	allOrder := make([]int, 0, len(sections))
+	allOrder = append(allOrder, order...)
+	for i := range sections {
+		if !selected[i] {
+			allOrder = append(allOrder, i)
+		}
+	}
+
+	// Build omitted list (only sections that truly don't fit)
 	var omitted []string
 	for i, section := range sections {
 		if !selected[i] {
@@ -85,7 +97,7 @@ func selectHelperMarkdownRanked(markdown, anchor, pagePath string, limit int, qu
 		if notice != "" {
 			budget -= len([]rune(notice)) + 2
 		}
-		content, overflow := helperSelectedContent(sections, order, budget)
+		content, overflow := helperSelectedContent(sections, allOrder, budget)
 		if len(overflow) == 0 {
 			if notice == "" {
 				return content

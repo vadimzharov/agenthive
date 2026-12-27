@@ -131,11 +131,22 @@ from changes you haven't saved yet. Settings left at their defaults, such as
 the toolbox image and disk sizes, aren't pinned: agents created later get the
 defaults current at that time.
 
+**Network presets are saved.** When the fleet's agent egress is set to
+**Restricted** ([network presets](../admin/network.md#agent-egress-presets)), the
+presets chosen for the agent are stored in the template. Agents created from
+the template start with those presets. If a saved preset no longer exists when
+the template is used, the create fails with "unknown egress preset" — edit the
+template to remove the missing preset, or use **Customise…** to fix the
+settings before creating. When egress is **Open**, presets are not applied, so
+the saved values have no effect.
+
 ## Create or edit a template
 
 Choose **New template**, or **Edit** beside one of your templates. The editor uses the same steps as **New instance**. Enter a template name in the dialog header, then choose the agent type, mode, and settings to save. Add an optional description to help people recognize the template in the list.
 
 The **Access** setting controls whether the template is personal or shared with every user. Only admins can change this setting. Shared templates can use only shared credentials and shared repositories, and cannot use a saved config. Hostnames use the defaults configured by AgentHive.
+
+When the fleet's agent egress is **Restricted**, the preset picker in the **Network** step saves the chosen presets with the template. See [Network presets](#save-an-agent-as-a-template) above for how they work.
 
 ## Set open fields
 
@@ -166,5 +177,7 @@ Everything else stays fixed in the template: agent type, mode, capabilities, ski
 ## Agents created from a template
 
 An agent created from a template shows "from template *name*" below its name in the agent list and on its agent page. The template reference is recorded at creation and is not affected by later template edits.
+
+When the fleet's agent egress is **Restricted**, the agent inherits the presets saved in the template. See [Network presets](#save-an-agent-as-a-template) for how presets in templates work.
 
 ![Agent row showing "from template go-fixer" beneath the agent name](../images/templates-agent-row.png)
