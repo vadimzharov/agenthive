@@ -166,6 +166,11 @@ RUN set -eu; \
 # `exec: "sh": executable file not found in $PATH` the moment the init
 # container tries to start). A plain small Alpine base is enough.
 FROM alpine:3.24
+# GNU tar as "gtar": its checkpoints let the toolbox-copy init container flush
+# in steps. "tar" must stay BusyBox: GNU tar can't unpack into the root-owned
+# volume as UID 1000, and agents on an older chart unpack with "tar".
+RUN apk add --no-cache tar && mv "$(command -v tar)" /usr/local/bin/gtar \
+    && ln -sf /bin/busybox /bin/tar && tar --help 2>&1 | grep -q BusyBox
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=fetch-static /opt/agent-tools /opt/agent-tools
 COPY --from=fetch-apkroot /opt/agent-tools-root /opt/agent-tools-root

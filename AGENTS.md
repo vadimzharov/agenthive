@@ -302,8 +302,11 @@ Don't commit straight to `main` for issue work. Per issue:
      behavior change on existing instances. Say what changed and what to do.
      The release workflow copies these sections into the release notes
      (`RELEASING.md`, "Release notes"), and agents upgrading an install read
-     them there. Omit the section, or write "None", when there's nothing to
-     say. Breaking changes also get `!` in the title.
+     them there. Before each release, check that
+     `docs/admin/upgrade-notes.md` has an entry for every release PR with
+     upgrade notes; versions without upgrade notes need no entry. Omit the
+     section, or write "None", when there's nothing to say. Breaking changes
+     also get `!` in the title.
    - A **`## Docs`** section, always (it's in the PR template): the
      result of step 6 in one of three forms. **Updated in this PR:** the files and what changed in
      them. **Follow-up #N:** the docs work left out, and why. **Not

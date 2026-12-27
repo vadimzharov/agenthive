@@ -12,8 +12,8 @@ import (
 //
 //   - the agent-runtime image (agents/agent-runtime), ALWAYS mounted: the
 //     only source of what the pod needs to boot and serve its terminal
-//     (tini, su-exec, tmux, ttyd, terminfo, ps) plus the Claude/Codex CLIs,
-//     each running on the runtime's own libraries;
+//     (tini, su-exec, tmux, ttyd, terminfo, ps), each running on the
+//     runtime's own libraries; agent CLIs come from their definitions;
 //   - the toolbox (agents/agent-tools, or a user-built image with the same
 //     layout), OPTIONAL: it only adds tools on PATH. Nothing in the pod's
 //     startup depends on it, so a custom toolbox that lacks the runtime's

@@ -1,5 +1,7 @@
 # Upgrade notes by version
 
+Versions without an entry need no action.
+
 Extra steps and changes for particular versions, newest first. Read every entry
 between the version you run and the one you're upgrading to. The [release
 notes](https://github.com/vadimzharov/agenthive/releases) have the full list for

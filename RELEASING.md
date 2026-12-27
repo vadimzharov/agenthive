@@ -155,7 +155,16 @@ sets the built-in code-server fleet image default to `v0.1.1`.
 
 1. `main` contains everything in the milestone, and the current `main`
    build has been running on k8s03 without problems.
-2. Open a release PR (`chore(release): vX.Y.Z`) that only:
+2. Before opening the release PR, read each included PR's `## Docs` section.
+   Check that it covers the changed behavior, including older docs pages that
+   may describe the same behavior. Search for the old wording with `git grep`
+   and update any page that still describes the previous behavior. For each PR
+   with an `## Upgrade notes` section, check that
+   `docs/admin/upgrade-notes.md` has an entry for the release version. Add a
+   missing entry in a separate docs PR before the release PR. The docs site is
+   published from the release tag, so an entry added after the tag won't appear
+   in that version's docs.
+3. Open a release PR (`chore(release): vX.Y.Z`) that only:
    - sets `version: X.Y.Z` and `appVersion: "vX.Y.Z"` in
      `charts/agenthive/Chart.yaml`;
    - updates `instanceDefaults.toolsImage.tag` (and
@@ -191,10 +200,10 @@ sets the built-in code-server fleet image default to `v0.1.1`.
      PRs: anything breaking or that renames chart values should already have
      Upgrade notes; add them here if one doesn't.
    Squash-merge it.
-3. Optional release candidate: tag `vX.Y.Z-rc.1` from `main` (bump
+4. Optional release candidate: tag `vX.Y.Z-rc.1` from `main` (bump
    `appVersion`/`version` to match in the release PR first), install it on
    k8s03 from GHCR, then continue.
-4. Tag the release-PR merge commit, preview the
+5. Tag the release-PR merge commit, preview the
    [release notes](#release-notes), and push:
    ```sh
    git switch main && git pull --ff-only
@@ -202,12 +211,12 @@ sets the built-in code-server fleet image default to `v0.1.1`.
    python3 .github/scripts/release_notes.py vX.Y.Z
    git push origin vX.Y.Z
    ```
-5. Wait for the workflow (`gh run watch`), then check:
+6. Wait for the workflow (`gh run watch`), then check:
    ```sh
    helm show chart oci://ghcr.io/vadimzharov/charts/agenthive --version X.Y.Z
    ```
    and read the published release notes; edit them on GitHub if needed.
-6. Upgrade production:
+7. Upgrade production:
    ```sh
    helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
      --version X.Y.Z -n agenthive --reuse-values
@@ -242,7 +251,13 @@ Ask, with a recommendation for each:
 Preview the notes for the proposed tag on a local tag, and delete it
 afterwards (`git tag -a vX.Y.Z -m preview && python3
 .github/scripts/release_notes.py vX.Y.Z; git tag -d vX.Y.Z`). Show the
-Upgrade notes to the maintainer.
+Upgrade notes to the maintainer. For each PR with an `## Upgrade notes`
+section, check that `docs/admin/upgrade-notes.md` has an entry for the
+release version. Read each PR's `## Docs` section and search the docs for
+older pages that describe the changed behavior; for example, use `git grep`
+to find old wording that may still need updating. If the upgrade notes page
+is missing an entry or an older docs page needs an update, make a separate
+docs PR before the release PR.
 
 **2. agent-tools (if agreed).** Tag `main`, preview, push. After the
 workflow passes, check:

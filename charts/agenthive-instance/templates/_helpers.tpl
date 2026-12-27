@@ -146,7 +146,8 @@ Agent toolchain (issue #102). Every agent container gets two layers:
 
 - the agent-runtime (runtimeImage, agents/agent-runtime) -- ALWAYS mounted,
   and the only source of what the pod needs to boot and serve its terminal:
-  tini, su-exec, tmux, ttyd, terminfo, procps ps, the Claude/Codex CLIs.
+  tini, su-exec, tmux, ttyd, terminfo and procps ps. Agent CLIs come
+  from their definitions.
   Its binaries run through wrappers that use the runtime's own musl loader
   and libraries, so nothing of it goes on LD_LIBRARY_PATH and no toolbox
   (ours, a user-built one, or none) can break the terminal.
@@ -362,6 +363,10 @@ key), ready to be merged with nindent.
 {{- end }}
 {{- end -}}
 
+{{- define "agenthive-instance.gentleCopyScript" -}}
+{{- .Files.Get "files/gentle-copy.sh" -}}
+{{- end -}}
+
 {{/*
 The whole `initContainers:` key for copy delivery (empty for image-volume):
 populates the agent-runtime emptyDir, and the agent-tools one when the
@@ -397,7 +402,8 @@ initContainers:
       - -c
       - |
         set -euo pipefail
-        tar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . | tar -C /mnt/agent-runtime -xf -
+        {{- include "agenthive-instance.gentleCopyScript" . | nindent 8 }}
+        copy_tree /opt/agent-runtime /mnt/agent-runtime --exclude=./root/lib/apk/exec
     volumeMounts:
       {{- if .Values.readOnlyRootFilesystem }}
       - name: tmp
@@ -423,9 +429,10 @@ initContainers:
       - -c
       - |
         set -euo pipefail
-        tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -
+        {{- include "agenthive-instance.gentleCopyScript" . | nindent 8 }}
+        copy_tree /opt/agent-tools /mnt/agent-tools
         mkdir -p /mnt/agent-tools/root
-        tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
+        copy_tree /opt/agent-tools-root /mnt/agent-tools/root --exclude=./lib/apk/exec
     volumeMounts:
       {{- if .Values.readOnlyRootFilesystem }}
       - name: tmp

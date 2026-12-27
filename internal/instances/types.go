@@ -166,8 +166,8 @@ type StoredSpec struct {
 	// instance's pod entirely (issue #102). The agent then has only the
 	// always-mounted agent-runtime image (AgentSettingsStore.
 	// GetRuntimeImage, agents/agent-runtime/Dockerfile) -- what the pod
-	// needs to boot and serve its terminal plus the Claude/Codex CLIs, with
-	// no git, ssh, compilers, package managers or kubectl/buildctl. Stored inverted
+	// needs to boot and serve its terminal, with no git, ssh, compilers,
+	// package managers or kubectl/buildctl. Agent CLIs come from definitions. Stored inverted
 	// (false = toolbox on) so every instance created before this field
 	// existed keeps the toolbox without a migration. Capabilities that
 	// call toolbox binaries (Capability.RequiresToolbox), repo clones and

@@ -700,9 +700,11 @@ the "one entry here, one chart branch" its own doc comment already
 promised: `AgentCodex`, `node:22-alpine` (same reasoning as Claude --
 no vendor image of its own either), npm-installed into `toolsImage`
 (`agents/agent-tools/Dockerfile`'s `fetch-codex-cli` stage, identical
-shape to Claude's own `fetch-claude-cli`). Both CLIs have since moved to
+shape to Claude's own `fetch-claude-cli`). Both CLIs later moved to
 the agent-runtime image (#125), and agent-tools no longer ships them
-(#161). `codex exec "<instructions>"
+(#161). Since #640, the built-in definitions install pinned CLI packages
+from npm onto the data volume at startup; the runtime image no longer
+contains either CLI. `codex exec "<instructions>"
 --dangerously-bypass-approvals-and-sandbox` confirmed task mode's
 one-shot-invocation assumption genuinely generalizes -- the real,
 documented non-interactive flag, found by reading Codex's own docs, not
@@ -778,7 +780,8 @@ inside the pod — which fails with an npm ICU error in the node:22-alpine
 runtime and would bypass AgentHive's controlled image rollouts. The entrypoint
 also sets `updater.autoUpdateEnabled = false` in the managed app-server
 settings so the daemon does not download a new ~420 MiB package over the
-pinned version in `agent-runtime`. This does not disable the shared daemon,
+pinned CLI version installed on the data volume. This does not disable the
+shared daemon,
 plugins, or the CLI's initial installation of a missing daemon package.
 The same system config defaults Codex to `sandbox_mode = "danger-full-access"`, exposes all
 
@@ -839,8 +842,14 @@ real clone through the injected toolbox, not just checking `--version`.
 
 `templates/statefulset.yaml`'s new `agent-tools-copy` initContainer
 populates a shared `emptyDir` from `toolsImage` before the main
-container starts; the main container mounts it read-only and gets it
-onto `PATH`/`LD_LIBRARY_PATH`/`GIT_EXEC_PATH` via pod env (everything
+container starts; when the source image has GNU tar as `gtar` and
+`sync -f`, the copy flushes that volume after each 8 MiB of archive
+records. Custom images without them keep the original tar-stream behavior.
+`tar` itself stays BusyBox: GNU tar can't unpack into the root-owned volume
+as UID 1000, and agents on an older chart unpack with `tar`. One file can exceed a step because archive
+checkpoints fall between tar records. The main container mounts the
+result read-only and gets it onto `PATH`/`LD_LIBRARY_PATH`/`GIT_EXEC_PATH`
+via pod env (everything
 that used to be a Dockerfile `ENV` line, moved to values that don't need
 a rebuild to change). The vendor images' own ENTRYPOINT knows nothing
 about the chown-then-drop-privileges dance the old custom images baked
@@ -968,16 +977,16 @@ mechanical.
 optional toolbox that only adds tools (issue #102).** Before this, the
 agent-tools toolbox was the only injected image, and it supplied the pieces
 every pod needs to start: `tini` as PID 1, `su-exec` for the entrypoints'
-root-to-agent-user drop, `tmux`/`ttyd`/terminfo for the terminal, and the
-Claude and Codex CLIs themselves (they run on plain `node:22-alpine`). So the
+root-to-agent-user drop, and `tmux`/`ttyd`/terminfo for the terminal. So the
 toolbox couldn't be optional, and a user-built toolbox had to carry all of
-that too, or the agent and its TTY stopped working.
+that too, or the agent and its TTY stopped working. The Claude and Codex
+CLIs now come from their agent definitions, independently of the toolbox.
 
 The split:
 
 | Layer | Image | Mounted | Provides |
 |---|---|---|---|
-| Agent runtime | `agents/agent-runtime`, fleet-wide (`GET`/`PUT /api/settings/harness-runtime-image`, seeded from `instanceDefaults.runtimeImage`) | Always, at `/opt/agent-runtime` | static `tini`; `su-exec`, `tmux`, `ttyd`, procps `ps` (wrapped, see below); terminfo; CA certificates; the Claude and Codex CLIs |
+| Agent runtime | `agents/agent-runtime`, fleet-wide (`GET`/`PUT /api/settings/harness-runtime-image`, seeded from `instanceDefaults.runtimeImage`) | Always, at `/opt/agent-runtime` | static `tini`; `su-exec`, `tmux`, `ttyd`, procps `ps` (wrapped, see below); terminfo; CA certificates |
 | Toolbox | `agents/agent-tools` or any image with its layout, per instance (Harness catalog) | Only when `capabilities.toolbox` is enabled (default), at `/opt/agent-tools` | everything else: git, ssh, compilers, package managers, kubectl, helm, buildctl, crane, … |
 
 Both are delivered the same way (`toolsDeliveryMode`): one copy init
