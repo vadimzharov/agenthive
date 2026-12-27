@@ -81,6 +81,11 @@ func TestAutoContinueSessionCaptureKinds(t *testing.T) {
 			t.Fatalf("follower did not stay connected across %s rounds: %q", tc.agent, got.followOutput)
 		}
 	}
+	continued := runAutoContinueFixture(t, AgentCodex, "continue-no-output", 2, 10)
+	continuedArgs := strings.Split(strings.TrimSpace(continued.args), "\n")
+	if continued.reason != "max-rounds" || len(continuedArgs) != 2 || !strings.Contains(continuedArgs[1], "22222222-3333-4444-8555-666666666666") {
+		t.Fatalf("continued task lost its known session ID: %+v", continued)
+	}
 }
 
 func TestAutoContinueCancellationDuringRoundTwoStopsRunner(t *testing.T) {
@@ -132,7 +137,7 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 		"  cancel-second) if [ \"$n\" -eq 1 ]; then printf 'change\\n' > round-1; else touch \"$TASK_CANCEL_STARTED\"; sleep 20; fi;;\n" +
 		"  failed) exit 7;;\n" +
 		"esac\n" +
-		"if [ \"$TASK_TEST_MODE\" != no-session ]; then echo 'session id: 01234567-89ab-4cde-8fab-0123456789ab'; fi\n"
+		"if [ \"$TASK_TEST_MODE\" != no-session ] && [ \"$TASK_TEST_MODE\" != continue-no-output ]; then echo 'session id: 01234567-89ab-4cde-8fab-0123456789ab'; fi\n"
 	cliName := "codex"
 	if agent == AgentClaude {
 		cliName = "claude"
@@ -162,6 +167,10 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 	req := TaskRequest{Instructions: "not embedded", TimeoutSeconds: timeoutSeconds, AutoContinue: &TaskAutoContinueRequest{MaxRounds: maxRounds}}
 	if agent == AgentClaude {
 		req.sessionID = "11111111-2222-4333-8444-555555555555"
+	}
+	if mode == "continue-no-output" {
+		req.sessionID = "22222222-3333-4444-8555-666666666666"
+		req.ContinueTask = "fedcba9876543210"
 	}
 	script, err := taskRunnerScript(agent, "0123456789abcdef", workdir, req)
 	if err != nil {

@@ -501,7 +501,7 @@ func writeAutoTaskRound(b *strings.Builder, spec *v1alpha1.AgentDefinitionSpec, 
 	if spec.Task.Session.FromOutput != "" {
 		pattern := strings.ReplaceAll(spec.Task.Session.FromOutput, "/", `\/`)
 		pattern = strings.ReplaceAll(pattern, "'", `'\''`)
-		b.WriteString("  sed -n -E 's/.*" + pattern + ".*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"\n")
+		b.WriteString("  if [ ! -s \"$TASK_DIR/session.id\" ]; then sed -n -E 's/.*" + pattern + ".*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"; fi\n")
 	}
 }
 
