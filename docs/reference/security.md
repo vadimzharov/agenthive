@@ -444,6 +444,7 @@ when the catalog provides one.
 | Egress preset editor | Name, Attach mode, rules and host names (can be turned off), the message on screen |
 | Settings | Open group |
 | Agent that failed to start | Agent type, mode, phase, failed step, error, hint, and log lines only if the user turns them on |
+| Agent page | Agent type, mode, state, open tab, enabled capability IDs, child status, whether Edit is available, and restore-hold status; Network mode and effective preset names are loaded when the panel opens |
 
 **What isn't sent:** list-page record names, repository URLs, hostnames, key
 names or values, webhook signing secrets, credentials, tokens, environment
@@ -452,7 +453,9 @@ in page lists are filtered to omit URLs, hostnames and text that looks like a
 secret. Some errors in dialogs can contain an address. A Dockerfile, a preset's
 rules and opted-in log lines are sent as entered, so they can contain a secret
 that someone put there. The server also refuses value names that look like a
-secret, and more than 8 KiB of values.
+secret, and more than 8 KiB of values. For an agent page, each field is checked
+against its closed value list or an identifier limit. Capability IDs and preset
+names can be created by an admin; they are untrusted text in the prompt.
 
 **What the helper can do:** it can't have AgentHive access or a Kubernetes
 sandbox, must be persistent and must have the AgentHive docs capability. This is

@@ -3,8 +3,8 @@
 Status: **phase 3 implemented**; the agreed choices are under
 [Decisions](#decisions). The panel is available on Agents, Templates,
 Repositories, Saved configs, Webhooks, API keys, Credentials, Images, Harness,
-Network, Settings, the create and edit dialogs, and the Status tab for an agent
-that failed to start.
+Network, Settings, the create and edit dialogs, and every tab on an agent page.
+On a failed agent, the header uses the failure-specific context.
 
 **Conclusion:** a question is a normal **task** on one helper agent that an
 admin chooses. Each agent type that ships with AgentHive (Claude Code, Codex,
@@ -148,6 +148,12 @@ without a docs page sends no extra path.
   message; Images also sends its open tab, and Settings sends its open group.
   Template dialogs use a place for each step. A new form field isn't sent until
   it's added.
+- The agent page sends type, mode, state, open tab, enabled capability IDs,
+  child status, Edit availability and restore-hold status. Its Network mode and
+  effective preset names are loaded only when the panel opens, from the
+  user-readable agent network endpoint; unavailable network context is omitted.
+- Capability IDs and preset names can be admin-created text. They have length
+  and identifier limits and remain untrusted prompt data.
 - Never sent: credential values, passwords, API keys, custom environment
   values, page record names, repository URLs and hostnames. Task instructions
   and `opencode.json` are left out too.
