@@ -622,7 +622,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateAgentDefinitionMode(ctx, agentType, mode); err != nil {
 		return nil, err
 	}
-	toolsDeliveryMode := firstNonEmpty(capabilityToolboxDelivery(req.Capabilities), "copy")
+	toolsDeliveryMode := firstNonEmpty(capabilityToolboxDelivery(req.Capabilities), p.cfg.DefaultToolsDeliveryMode, "copy")
 	if toolsDeliveryMode != "copy" && toolsDeliveryMode != "image-volume" {
 		return nil, fmt.Errorf(`toolsDeliveryMode must be "copy" or "image-volume" (or omitted), got %q`, toolsDeliveryMode)
 	}

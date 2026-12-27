@@ -189,6 +189,27 @@ func TestSelectingToolboxImagePreservesDeliverySetting(t *testing.T) {
 	}
 }
 
+func TestCreateUsesConfiguredToolsDeliveryDefault(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	p.cfg.DefaultToolsDeliveryMode = "image-volume"
+	created, err := p.Create(ctx, CreateRequest{Name: "default-delivery", AgentType: "opencode", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Spec.ToolsDeliveryMode != "image-volume" {
+		t.Fatalf("created delivery mode = %q, want image-volume", created.Spec.ToolsDeliveryMode)
+	}
+
+	created, err = p.Create(ctx, CreateRequest{Name: "explicit-copy", AgentType: "opencode", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy"}`)}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Spec.ToolsDeliveryMode != "copy" {
+		t.Fatalf("explicit delivery mode = %q, want copy", created.Spec.ToolsDeliveryMode)
+	}
+}
+
 func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
 	ctx := role.With(context.Background(), "admin")
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
