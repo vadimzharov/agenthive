@@ -79,6 +79,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const currentAgentIdRef = useRef(instance?.spec?.id);
   currentAgentIdRef.current = instance?.spec?.id;
   const currentIDESurface = ideSurface(instance);
+  const currentIDEEmbeddable = canEmbedIDE(instance, window.location.origin, authMode);
   const currentIDEReady = Boolean(instance && instanceActions(instance).podTabsEnabled && !instance.spec.stopped && !isRestoreOnHold(instance) && instance.phase !== "BackingUp");
   const uploadAbortRef = useRef(null);
   useEffect(() => () => {
@@ -192,7 +193,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       if (ideSession.id === id && ideSession.state === "passed") setIDESession({ id, state: "idle", error: "" });
       return;
     }
-    if (tab !== "ide" || !canEmbedIDE(instance) || openedIDEId === id || ideSession.id === id && ideSession.state !== "idle") return;
+    if (tab !== "ide" || !currentIDEEmbeddable || openedIDEId === id || ideSession.id === id && ideSession.state !== "idle") return;
     setIDESession({ id, state: "checking", error: "" });
     api.getMe().then(() => {
       if (currentAgentIdRef.current !== id) return;
@@ -203,7 +204,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       if (err.status === 401) window.dispatchEvent(new CustomEvent("auth-401"));
       setIDESession({ id, state: "failed", error: err.message || "Could not check the AgentHive session." });
     });
-  }, [instance?.spec?.id, currentIDESurface?.url, currentIDESurface?.frameOrigin, currentIDEReady, tab, openedIDEId, ideSession]);
+  }, [instance?.spec?.id, currentIDESurface?.url, currentIDESurface?.frameOrigin, currentIDESurface?.auth, currentIDEEmbeddable, currentIDEReady, tab, openedIDEId, ideSession]);
 
   if (loading) {
     return (
@@ -264,7 +265,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     if (t?.pod || effectiveTab === "terminal") effectiveTab = "status";
   }
   const activeTab = effectiveTab;
-  const ideCanEmbed = canEmbedIDE(instance);
+  const ideCanEmbed = currentIDEEmbeddable;
   const ownerWarning = effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`;
   const privilegedBuildkit = instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged";
   const focusWarningText = [
@@ -596,8 +597,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           {!isStopped && !restoreOnHold && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
           {!isStopped && !restoreOnHold && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
           {!isStopped && !restoreOnHold && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
-          {shouldMountIDEFrame(openedIDEId, instance.spec.id, ideCanEmbed, actions.podTabsEnabled && !isStopped && !restoreOnHold && !backingUp, ideSession.id === instance.spec.id && ideSession.state === "passed") && (
-            <AgentIDEPage instance={instance} reloadKey={ideReloadKey} active={activeTab === "ide"} />
+          {!isStopped && !restoreOnHold && !backingUp && actions.podTabsEnabled && (activeTab === "ide" || shouldMountIDEFrame(openedIDEId, instance.spec.id, ideCanEmbed, true, ideSession.id === instance.spec.id && ideSession.state === "passed")) && (
+            <AgentIDEPage instance={instance} reloadKey={ideReloadKey} active={activeTab === "ide"} frameEnabled={shouldMountIDEFrame(openedIDEId, instance.spec.id, ideCanEmbed, true, ideSession.id === instance.spec.id && ideSession.state === "passed")} authMode={authMode} sessionError={ideSession.state === "failed" ? ideSession.error : ""} onEdit={canEdit ? openEdit : null} />
           )}
           {proxySurfaces.map((s) => (
             !isStopped && !restoreOnHold && activeTab === `surface:${s.capability}:${s.key}` && <ExtensionSurfacePage key={s.capability + s.key} instance={instance} surface={s} />

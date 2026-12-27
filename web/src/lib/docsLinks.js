@@ -21,6 +21,7 @@ export const DOCS = {
   createEditAgentBrowser: "/docs/use/capabilities/browser/",
   createEditAgentOcjson: "/docs/reference/agent-options/#opencode-json",
   externalUrls: "/docs/use/external-urls/",
+  externalUrlsSignIn: "/docs/use/external-urls/#sign-in-to-an-external-url",
   securityPSA: "/docs/reference/security/#namespaces-and-pod-security-admission",
   harnessPage: "/docs/admin/harness-page/",
   credentials: "/docs/use/credentials/#credentials",
