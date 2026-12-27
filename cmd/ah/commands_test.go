@@ -117,6 +117,22 @@ func TestRunEndedDoesNotRetryClientErrors(t *testing.T) {
 	}
 }
 
+func TestRunEndedBoundsHangingRequests(t *testing.T) {
+	var calls atomic.Int32
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		<-r.Context().Done()
+	})
+	started := time.Now()
+	_ = captureStderr(func() { _ = cmdRun(c, []string{"ended", "run-1"}, false) })
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("calls = %d, want 3", got)
+	}
+	if elapsed := time.Since(started); elapsed > 11*time.Second {
+		t.Fatalf("hanging request retries took %s", elapsed)
+	}
+}
+
 func TestMeJSON(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"subject": "user-123", "role": "admin"})

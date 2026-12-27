@@ -197,6 +197,7 @@ func printUsage() {
 	fmt.Println("  handoff <id>              Show handoff state and body")
 	fmt.Println("  logs <id>                 Show instance or task logs")
 	fmt.Println("  task <id> -f FILE         Start a task on a persistent agent")
+	fmt.Println("  run ended <id>            Report that a task run ended")
 	fmt.Println("  tasks <id>                List tasks for a persistent agent")
 	fmt.Println("  delete <id>               Delete an instance")
 	fmt.Println("  version                   Show client and server version")

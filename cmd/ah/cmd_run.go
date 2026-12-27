@@ -16,9 +16,6 @@ func cmdRun(c *apiClient, args []string, _ bool) int {
 	if len(args) < 2 || args[0] != "ended" {
 		return fail(fmt.Errorf("usage: ah run ended <id> [--check]"), 2)
 	}
-	if len(args) == 3 && args[1] == "--check" && args[2] == "" {
-		return 0
-	}
 	if len(args) == 2 && args[1] == "--check" {
 		return 0
 	}
