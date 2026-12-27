@@ -741,6 +741,8 @@ func (p *Provisioner) TaskOutput(ctx context.Context, instanceID, taskID string)
 }
 
 func (p *Provisioner) CancelTask(ctx context.Context, instanceID, taskID string) (bool, error) {
+	release := p.lockAgentTask(instanceID)
+	defer release()
 	r, err := p.TaskRecord(ctx, instanceID, taskID)
 	if err != nil {
 		return false, err

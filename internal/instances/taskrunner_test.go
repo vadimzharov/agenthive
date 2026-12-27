@@ -811,6 +811,43 @@ func TestTaskNudgeWakesOnlyAgentRunController(t *testing.T) {
 	}
 }
 
+func TestCancelTaskSerializesWithRunReconciliation(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	record, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "cancel me", TimeoutSeconds: 60}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{store: store, k8s: store.client}
+	release, ok := p.tryAgentTaskLock(id)
+	if !ok {
+		t.Fatal("could not acquire test lock")
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, cancelErr := p.CancelTask(ctx, id, record.ID)
+		done <- cancelErr
+	}()
+	select {
+	case err := <-done:
+		release()
+		t.Fatalf("cancel bypassed the run lock: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancel did not resume after run reconciliation released the lock")
+	}
+	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, record.ID), metav1.GetOptions{})
+	if err != nil || cm.Labels[taskStateLabel] != "cancel-requested" {
+		t.Fatalf("cancel state = %v, err=%v", cm, err)
+	}
+}
+
 type failingTaskExec struct{}
 
 func (failingTaskExec) Run(context.Context, ShellTarget, []string, io.Reader) (string, error) {
