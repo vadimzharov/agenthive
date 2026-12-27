@@ -267,6 +267,10 @@ func (p *Provisioner) DynamicClient() (dynamic.Interface, error) {
 	}
 	return nil, errors.New("dynamic Kubernetes client is unavailable")
 }
+func (p *Provisioner) DefaultToolsDeliveryMode() string {
+	return firstNonEmpty(p.cfg.DefaultToolsDeliveryMode, "copy")
+}
+
 func (p *Provisioner) RESTConfig() (*rest.Config, error) {
 	if p.restConfig == nil {
 		return nil, errors.New("Kubernetes REST config is unavailable")

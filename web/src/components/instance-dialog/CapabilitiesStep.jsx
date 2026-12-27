@@ -18,6 +18,7 @@ import { AgentHiveChildrenSettings } from "../capabilities/AgentHiveChildrenSett
 import { missingToolReason } from "./toolboxCompatibility.js";
 import { missingEnvCredentialKeys, requiredEnvCredentialKeys } from "./requiredEnvKeys.js";
 import { initialCapabilitySettings } from "./capabilityDefaults.js";
+import { toolsDeliveryDefault } from "./toolboxDelivery.js";
 
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
@@ -158,6 +159,8 @@ export function CapabilitiesStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notAdded, unavailable, toolboxEnabled, toolboxImage, isAdmin]);
 
+  const deliveryDefault = toolsDeliveryDefault(catalog);
+
   function handleAdd(item) {
     if (isChild && item.id === "agenthive-access") return;
     if (!item.available) return;
@@ -180,7 +183,7 @@ export function CapabilitiesStep({
       }
     }
     // The Toolbox keeps the delivery default the old Agent-step checkbox set.
-    onChange({ ...selected, [item.id]: item.id === "toolbox" ? { delivery: "copy" } : initialCapabilitySettings(cap, domain) });
+    onChange({ ...selected, [item.id]: item.id === "toolbox" ? { delivery: deliveryDefault } : initialCapabilitySettings(cap, domain) });
     // Adding opens the new capability's settings in place.
     setPickerOpen(false);
     setOpenId(item.id);
