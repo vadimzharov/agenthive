@@ -8,6 +8,7 @@ import { cn } from "../lib/utils";
 import { AgentTerminalPage } from "./AgentTerminalPage";
 import { ShellPage } from "./ShellPage";
 import { AgentBrowserPage } from "./AgentBrowserPage";
+import { AgentIDEPage } from "./AgentIDEPage";
 import { ExtensionSurfacePage } from "./ExtensionSurfacePage";
 import { TaskOutputPage } from "./TaskOutputPage";
 import { WorkspacePage } from "./WorkspacePage";
@@ -48,6 +49,7 @@ import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
 import { focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
+import { ideSurface } from "../lib/ideEmbedding.js";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -71,6 +73,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [copyError, setCopyError] = useState("");
   const [uploadState, setUploadState] = useState(null);
   const [pendingInsert, setPendingInsert] = useState("");
+  const [ideReloadKey, setIdeReloadKey] = useState(0);
   const uploadAbortRef = useRef(null);
   useEffect(() => () => {
     uploadAbortRef.current?.abort();
@@ -351,6 +354,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
       </div>
     );
+  } else if (activeTab === "ide") {
+    const ide = ideSurface(instance);
+    headerRight = (
+      <div className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
+        {ide?.url && <a href={ide.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1.5 hover:text-foreground" title="Open in new tab">
+          <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
+        </a>}
+        <button type="button" onClick={() => setIdeReloadKey((key) => key + 1)} className="flex items-center gap-1 hover:text-foreground" title="Reload IDE">
+          <RotateCw className="h-3 w-3" /> Reload
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -547,6 +562,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           {!isStopped && !restoreOnHold && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
           {!isStopped && !restoreOnHold && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
           {!isStopped && !restoreOnHold && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
+          {!isStopped && !restoreOnHold && activeTab === "ide" && <AgentIDEPage instance={instance} reloadKey={ideReloadKey} />}
           {proxySurfaces.map((s) => (
             !isStopped && !restoreOnHold && activeTab === `surface:${s.capability}:${s.key}` && <ExtensionSurfacePage key={s.capability + s.key} instance={instance} surface={s} />
           ))}
