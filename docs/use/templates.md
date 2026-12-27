@@ -131,11 +131,21 @@ from changes you haven't saved yet. Settings left at their defaults, such as
 the toolbox image and disk sizes, aren't pinned: agents created later get the
 defaults current at that time.
 
+**Network presets are saved.** When the fleet's agent egress is set to
+**Restricted** ([network presets](../admin/network.md#agent-egress-presets)), the
+presets chosen for the agent are stored in the template. Agents created from
+the template start with those presets. If a saved preset no longer exists when
+the template is used, the missing preset is skipped and the agent is created
+with the remaining ones. When egress is **Open**, presets are not applied, so
+the saved values have no effect.
+
 ## Create or edit a template
 
 Choose **New template**, or **Edit** beside one of your templates. The editor uses the same steps as **New instance**. Enter a template name in the dialog header, then choose the agent type, mode, and settings to save. Add an optional description to help people recognize the template in the list.
 
 The **Access** setting controls whether the template is personal or shared with every user. Only admins can change this setting. Shared templates can use only shared credentials and shared repositories, and cannot use a saved config. Hostnames use the defaults configured by AgentHive.
+
+When the fleet's agent egress is **Restricted**, the preset picker in the **Network** step saves the chosen presets with the template. Agents created from it start with those presets for the agent itself, its image builds, and its child agents (where those apply). See [network presets](../admin/network.md#agent-egress-presets).
 
 ## Set open fields
 
@@ -166,5 +176,7 @@ Everything else stays fixed in the template: agent type, mode, capabilities, ski
 ## Agents created from a template
 
 An agent created from a template shows "from template *name*" below its name in the agent list and on its agent page. The template reference is recorded at creation and is not affected by later template edits.
+
+When the fleet's agent egress is **Restricted**, the agent inherits the presets saved in the template. The owner can change them after creation. If a preset the template references no longer exists, the agent is created without it. When egress is **Open**, presets are not applied and the saved values have no effect.
 
 ![Agent row showing "from template go-fixer" beneath the agent name](../images/templates-agent-row.png)
