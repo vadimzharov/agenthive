@@ -11,7 +11,7 @@ key, which reaches only the agents it creates.
 
 ![API keys page with a documentation example key](../images/api-keys.png)
 
-## Create a key and see its value
+## Create a key
 
 1. Open **API keys** in the sidebar and click **Create key**.
 2. Give it a **Name** that says where you'll use it, such as `laptop` or

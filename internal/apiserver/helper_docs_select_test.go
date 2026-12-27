@@ -118,12 +118,18 @@ func TestHelperSlugMatchesDocsSiteAnchorsForRealHeadings(t *testing.T) {
 func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
 	markdown := "# Browser\n\nGeneral browser setup.\n\n## Fleet settings\n\nSet browser mode to enabled.\n\n## Troubleshooting\n\nRestart the browser pod.\n"
 	selected := selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", nil)
-	if !strings.Contains(selected, "Set browser mode to enabled") || strings.Contains(selected, "Restart the browser pod") || !strings.Contains(selected, "Documentation omitted") {
-		t.Fatalf("anchor selection = %q", selected)
+	// With the fix, non-matching sections fill remaining space when they fit.
+	// The anchor section (Fleet settings) comes first, then remaining sections.
+	if !strings.Contains(selected, "Set browser mode to enabled") || !strings.Contains(selected, "Restart the browser pod") {
+		t.Fatalf("anchor selection should include all sections that fit: %q", selected)
+	}
+	// Matching section should come before non-matching ones
+	if strings.Index(selected, "Set browser mode") > strings.Index(selected, "Restart the browser pod") {
+		t.Fatalf("anchor section should precede non-matching section: %q", selected)
 	}
 	selected = selectHelperMarkdown(markdown, "", "/docs/use/capabilities/browser.md", []string{"what should I set for browser capability fleet settings"})
-	if !strings.Contains(selected, "Set browser mode to enabled") || strings.Contains(selected, "Restart the browser pod") {
-		t.Fatalf("hint selection = %q", selected)
+	if !strings.Contains(selected, "Set browser mode to enabled") || !strings.Contains(selected, "Restart the browser pod") {
+		t.Fatalf("hint selection should include all sections that fit: %q", selected)
 	}
 	selected = selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", []string{"troubleshooting browser pod"})
 	if strings.Index(selected, "Set browser mode") < 0 || strings.Index(selected, "Set browser mode") > strings.Index(selected, "Restart the browser pod") {
