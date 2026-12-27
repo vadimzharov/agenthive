@@ -33,7 +33,9 @@ For an agent using **Image volume** delivery, also see
 ## An agent does not start with Image volume delivery
 
 **What you see:** The agent stays in **Provisioning** or becomes **Degraded**.
-Its container logs include `tini: no such file`.
+Its **Status** tab shows `StartError`, and an entry under **Recent events**
+contains `tini: no such file or directory`. The container logs are empty,
+because the container never starts.
 
 **Why:** The Kubernetes API server accepted an image volume but did not keep it
 in the pod, or the container runtime on the selected node cannot use image
