@@ -2,8 +2,8 @@ package instances
 
 import "context"
 
-// tryAgentTaskLock does not wait. The reference count removes entries once
-// no reconciler owns or is attempting to acquire an agent's lock.
+// tryAgentReconcileLock does not wait. The reference count removes entries
+// once no reconciler owns or is attempting to acquire an agent's lock.
 func (p *Provisioner) tryAgentReconcileLock(id string) (func(), bool) {
 	p.taskLocksMu.Lock()
 	if p.taskLocks == nil {

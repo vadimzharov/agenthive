@@ -72,6 +72,14 @@ func TestTaskWorkChangedPredicate(t *testing.T) {
 	if pred.Update(event.UpdateEvent{ObjectOld: base, ObjectNew: changedSpec}) {
 		t.Fatal("spec update should not directly trigger agentrun")
 	}
+	ready := base.DeepCopy()
+	now := metav1.Now()
+	ready.Status.CreatedAt = &now
+	ready.Status.ObservedRequest = ready.Annotations[requestAnnotation]
+	ready.Status.ObservedGeneration = ready.Generation
+	if !pred.Update(event.UpdateEvent{ObjectOld: base, ObjectNew: ready}) {
+		t.Fatal("transition to runnable did not trigger agentrun")
+	}
 }
 
 func TestTasksMayRunOnlyAfterApply(t *testing.T) {
