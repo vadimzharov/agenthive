@@ -699,6 +699,21 @@ from cluster operators.
   doesn't reach the user. Access follows AgentHive's own authorization:
   whoever can see the agent can open the surface. In `auth.mode: none`,
   the proxied path is as open as the rest of the API.
+- **Only the protected IDE can be framed from AgentHive's main URL.** The
+  code-server IDE on its own hostname gets
+  `Content-Security-Policy: frame-ancestors 'self' <AgentHive-origin>` only
+  when AgentHive sign-in is available, the IDE host and main URL share a
+  registrable domain, and no sign-in issue blocks that URL. The policy keeps
+  `'self'` so code-server can frame its own webviews. Every other agent-host
+  page, including other IDE protection modes, keeps `frame-ancestors 'none'`.
+  AgentHive preserves any framing policy sent by the upstream as an additional
+  policy, so the upstream can further restrict framing.
+- **The framed IDE cannot use the viewer's AgentHive session.** It loads from
+  the agent's hostname, a different origin from AgentHive. Browser same-origin
+  rules prevent it from reading the AgentHive page or its host-only session
+  cookie. AgentHive's own sign-in pages may be framed by AgentHive, while
+  redirects and refusal pages on the agent hostname use the same IDE-only
+  framing rule. The agent-host session cookie remains `SameSite=Lax`.
 - **Terminal and browser proxies strip caller credentials.** AgentHive's
   reverse proxies for the terminal (`/terminal/`) and browser (`/browser/`)
   embedded views strip the caller's cookies, `Authorization` and identity

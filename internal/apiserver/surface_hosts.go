@@ -5,11 +5,13 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
+	"golang.org/x/net/publicsuffix"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -51,6 +53,7 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		inst.SurfaceAuthReasonCode = ""
 		inst.SurfaceAuthReason = ""
 	}
+	ideSignInWorks := false
 	for _, part := range instances.AgentHiveProtectedSurfaces(inst.Spec) {
 		if !part.External || part.Host == "" {
 			continue
@@ -102,8 +105,62 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		}
 		if reason != "" {
 			inst.SurfaceAuthIssues = append(inst.SurfaceAuthIssues, instances.SurfaceAuthIssue{Capability: part.Capability, Key: part.Key, Code: code, Reason: reason})
+		} else if part.Capability == "code-server" && part.Key == "ide" {
+			ideSignInWorks = true
 		}
 	}
+	s.setSurfaceFrameOrigins(inst, ideSignInWorks)
+}
+
+// setSurfaceFrameOrigins marks the code-server IDE as embeddable only when
+// AgentHive sign-in is available and no per-surface sign-in issue applies.
+// The registrable-domain check is kept in sameRegistrableDomain so the
+// public-suffix-list rule is shared and testable.
+func (s *Server) setSurfaceFrameOrigins(inst *instances.Instance, ideSignInWorks bool) {
+	mainURL, err := url.Parse(s.publicURL)
+	if err != nil || mainURL.Scheme != "https" || mainURL.Host == "" || !inst.SurfaceAuthAvailable || !ideSignInWorks {
+		return
+	}
+	origin := mainURL.Scheme + "://" + mainURL.Host
+	for i := range inst.SurfaceURLs {
+		surface := &inst.SurfaceURLs[i]
+		if surface.Capability != "code-server" || surface.Key != "ide" || surface.URL == "" || surface.Auth != "agenthive" {
+			continue
+		}
+		surfaceURL, err := url.Parse(surface.URL)
+		if err != nil || !sameRegistrableDomain(surfaceURL.Hostname(), mainURL.Hostname()) {
+			continue
+		}
+		blocked := false
+		for _, issue := range inst.SurfaceAuthIssues {
+			if issue.Capability == surface.Capability && issue.Key == surface.Key {
+				blocked = true
+				break
+			}
+		}
+		if !blocked {
+			surface.FrameOrigin = origin
+		}
+	}
+}
+
+// sameRegistrableDomain compares hosts using the public suffix list, including
+// its private section. IPs, single-label names, and public suffixes do not
+// match another host; identical normalized hosts do match.
+func sameRegistrableDomain(a, b string) bool {
+	a, b = normalizeSurfaceHost(a), normalizeSurfaceHost(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if net.ParseIP(a) != nil || net.ParseIP(b) != nil || !strings.Contains(a, ".") || !strings.Contains(b, ".") {
+		return false
+	}
+	aDomain, aErr := publicsuffix.EffectiveTLDPlusOne(a)
+	bDomain, bErr := publicsuffix.EffectiveTLDPlusOne(b)
+	return aErr == nil && bErr == nil && aDomain == bDomain
 }
 
 const surfaceHostCacheTTL = 5 * time.Second

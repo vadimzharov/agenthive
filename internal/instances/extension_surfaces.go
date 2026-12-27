@@ -189,6 +189,9 @@ type SurfaceURL struct {
 	Label string `json:"label"`
 	// URL is https://<host>, empty when the surface is proxy-only.
 	URL string `json:"url"`
+	// FrameOrigin is the origin of AgentHive's main URL when it may embed
+	// this surface in a frame. Omitted when framing is not available.
+	FrameOrigin string `json:"frameOrigin,omitempty"`
 	// Auth is the protection mode used by the external URL.
 	Auth string `json:"auth"`
 	// Username is the HTTP Basic username the surface's login asks for;

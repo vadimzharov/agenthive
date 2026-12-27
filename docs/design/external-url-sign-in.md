@@ -204,7 +204,8 @@ agent page. It reuses the tabs' signed path and sandbox.
 
 ## Part 3: an IDE tab with the agent's own hostname (#1300)
 
-Status: **trial done**, not implemented. Planned for v0.10.6.
+Status: **trial done**. The server support is implemented in PR 1 of #1300;
+the IDE tab is implemented in the paired UI PR.
 
 The tab shows code-server in a frame, loaded from the agent's own hostname
 with AgentHive sign-in. The page keeps its own origin, so it can use cookies
@@ -223,17 +224,23 @@ The trial used a real agent, local accounts and Chromium:
 - opencode's web UI loads the same way.
 - Firefox, Safari and sign-in through an identity provider weren't tested.
 
-What follows for the implementation:
+Server behavior:
 
-- Only parts with a tab allow framing, and only by the main URL. All other
-  parts keep `frame-ancestors 'none'`.
-- The main URL and the agent's hostname must share a parent domain.
-  Otherwise the browser doesn't send the session cookie in the frame, and
-  the tab offers **Open in new tab** instead.
-- An expired AgentHive session signs in on the whole page, not in the frame,
-  because identity providers may refuse to be framed.
-- The frame is created when the tab is first opened and then kept: every open
-  IDE window uses memory in the agent's IDE container.
+- The `surfaceUrls` entry for code-server's `ide` includes `frameOrigin` only
+  when it uses AgentHive sign-in, sign-in is available without a per-URL
+  issue, its host shares a registrable domain with the HTTPS main URL, and
+  the IDE has an external host. The UI compares this value with its current
+  origin before embedding.
+- Only that IDE response and its agent-host sign-in redirects, callbacks and
+  error pages allow framing. Their policy names `'self'` and the exact
+  AgentHive main origin. Every other agent-host response keeps
+  `frame-ancestors 'none'`; an upstream framing policy remains in force too.
+- The IDE is served from its own origin. It can use its own cookies and
+  browser storage, but browser same-origin rules prevent it from reading the
+  AgentHive page or the viewer's AgentHive session cookie. The surface session
+  cookie remains `SameSite=Lax`.
+- The UI creates the frame when the IDE tab is first opened and keeps it
+  mounted while the user stays on that agent's page.
 
 ## Shared parts
 
@@ -302,9 +309,9 @@ Made by the maintainer on 2026-12-24:
 1. **Default for new URLs in the UI:** an admin setting that starts as
    **AgentHive sign-in** on new installs and **Password** on upgraded ones.
    API requests that leave `auth` out always get `password`.
-2. **Requiring AgentHive sign-in** isn't planned (#1252, decided on
-   2026-12-26). Users can protect each URL with AgentHive sign-in or a
-   password; an admin sets only the default for new URLs.
+2. **Requiring AgentHive sign-in** isn't planned. Users can protect each URL
+   with AgentHive sign-in or a password; an admin sets only the default for
+   new URLs.
 3. **`proxy` auth mode** is included in v0.10.0 if possible. If it needs more
    than the shared flow, it moves to its own issue and doesn't hold up `oidc`
    and `local`; the setting is then refused in `proxy` mode.

@@ -220,6 +220,7 @@ func (s *Server) handleSurfaceRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	writeSurfaceFramePolicy(w, s.surfaceFrameOrigin(r.Context(), target))
 	cookie, err := r.Cookie(surfaceSessionCookie)
 	claims := surfaceSessionClaims{}
 	if err != nil || verifySurfaceValue(s.surfaceKey(), cookie.Value, &claims) != nil || claims.Purpose != "session" || claims.Host != target.Host || claims.InstanceID != target.Spec.ID || claims.Part != string(target.Part) || claims.Expiry < time.Now().Unix() {
@@ -250,6 +251,7 @@ func isHTTPUpgrade(r *http.Request) bool {
 }
 
 func (s *Server) startSurfaceSignIn(w http.ResponseWriter, r *http.Request, target surfaceHostTarget) {
+	writeSurfaceFramePolicy(w, s.surfaceFrameOrigin(r.Context(), target))
 	if s.publicURL == "" || s.authMode == AuthModeNone {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -286,6 +288,7 @@ func (s *Server) handleSurfaceCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	writeSurfaceFramePolicy(w, s.surfaceFrameOrigin(r.Context(), target))
 	codeValue := r.URL.Query().Get("code")
 	code := surfaceCodeClaims{}
 	if verifySurfaceValue(s.surfaceKey(), codeValue, &code) != nil || code.Purpose != "code" || code.Host != target.Host || code.Expiry < time.Now().Unix() || code.InstanceID != target.Spec.ID || code.Part != string(target.Part) {
@@ -386,7 +389,7 @@ func (s *Server) forwardSurface(w http.ResponseWriter, r *http.Request, target s
 		if (strings.HasPrefix(string(target.Part), "surfaces:") || target.Part == surfaceproxy.WebUI) && resp.StatusCode == http.StatusUnauthorized {
 			return errors.New("upstream rejected surface sign-in credentials")
 		}
-		return modifySurfaceProxyResponse(resp)
+		return modifySurfaceProxyResponse(resp, s.surfaceFrameOrigin(r.Context(), target))
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, req *http.Request, err error) {
 		if errors.Is(err, errCodeServerGateMissing) {
@@ -469,9 +472,9 @@ func filterSurfaceCookies(header string) string {
 	return strings.Join(kept, "; ")
 }
 
-func modifySurfaceProxyResponse(resp *http.Response) error {
+func modifySurfaceProxyResponse(resp *http.Response, frameOrigin string) error {
 	resp.Header.Del("Access-Control-Allow-Origin")
-	resp.Header.Add("Content-Security-Policy", "frame-ancestors 'none'")
+	resp.Header.Add("Content-Security-Policy", surfaceFramePolicy(frameOrigin))
 	cookies := resp.Header.Values("Set-Cookie")
 	resp.Header.Del("Set-Cookie")
 	for _, cookie := range cookies {
@@ -480,4 +483,32 @@ func modifySurfaceProxyResponse(resp *http.Response) error {
 		}
 	}
 	return nil
+}
+
+func (s *Server) surfaceFrameOrigin(ctx context.Context, target surfaceHostTarget) string {
+	if string(target.Part) != instances.SurfacePartName("code-server", "ide") || s.authMode == AuthModeNone || s.publicURL == "" {
+		return ""
+	}
+	mainURL, err := url.Parse(s.publicURL)
+	if err != nil || mainURL.Scheme != "https" || !sameRegistrableDomain(target.Host, mainURL.Hostname()) {
+		return ""
+	}
+	if s.agentSettings != nil {
+		image, err := s.agentSettings.ResolvedCodeServerImage(ctx)
+		if err != nil || !instances.CodeServerImageSupportsSignIn(image) {
+			return ""
+		}
+	}
+	return mainURL.Scheme + "://" + mainURL.Host
+}
+
+func surfaceFramePolicy(frameOrigin string) string {
+	if frameOrigin == "" {
+		return "frame-ancestors 'none'"
+	}
+	return "frame-ancestors 'self' " + frameOrigin
+}
+
+func writeSurfaceFramePolicy(w http.ResponseWriter, frameOrigin string) {
+	w.Header().Set("Content-Security-Policy", surfaceFramePolicy(frameOrigin))
 }
