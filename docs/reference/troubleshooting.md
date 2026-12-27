@@ -361,3 +361,26 @@ in the cluster (host names need Cilium).
 **What to do:** remove the host names from the preset, or install
 Cilium. Agents that already use the preset keep their other rules. See
 [Agent egress presets](../admin/network.md#agent-egress-presets).
+
+## AgentHive restarts in a loop at startup
+
+**What you see:** The AgentHive pod restarts repeatedly, or its logs show
+messages like `connecting to the Kubernetes API: dial tcp: connection
+refused (retrying in 1s)`. The UI is not available.
+
+**Why:** The Kubernetes API is unreachable or very slow. Common causes are
+a slow etcd disk, API server restart, or network issues between the
+AgentHive pod and the API server. Before v0.10.6, AgentHive would exit
+immediately on the first error. Since v0.10.6, it retries startup steps
+with a growing delay (1 s up to 15 s) and keeps the liveness probe
+responding, so the pod is not restarted while it waits.
+
+**What to do:** Check the Kubernetes API server health. If etcd is slow
+(single disk writes taking several seconds), AgentHive's logs will show
+retry messages — let it finish starting rather than killing the pod. If
+the API stays unreachable for over two minutes (cumulative back-off
+delay), check etcd disk latency and node health.
+If an upgrade followed by a clean exit fails with messages like
+`AgentInstance controller stopped: leader election lost`, the new pod is
+waiting for the old leader lock to expire (up to 60 seconds). Let it
+finish; it will start normally once the lock expires.
