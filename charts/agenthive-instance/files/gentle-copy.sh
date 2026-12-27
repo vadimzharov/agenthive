@@ -3,7 +3,7 @@
 # hook; without gtar or sync -f, this is the plain tar stream.
 # Always unpack with the image's own tar: GNU tar fails as UID 1000 when it
 # can't set the mode and time of the root-owned target folder.
-COPY_STEP_MIB=32
+COPY_STEP_MIB=8
 COPY_STEP_RECORDS=$((COPY_STEP_MIB * 1024 * 1024 / (20 * 512)))
 
 copy_tree() {

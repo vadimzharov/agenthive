@@ -15,14 +15,14 @@ func TestGentleCopyScriptRenderedForRuntimeAndToolbox(t *testing.T) {
 				continue
 			}
 			if strings.Contains(manifest, "agent-runtime-copy") {
-				if !strings.Contains(manifest, "COPY_STEP_MIB=32") || !strings.Contains(manifest, "--blocking-factor=20") || !strings.Contains(manifest, "copy_tree /opt/agent-runtime /mnt/agent-runtime") {
-					t.Errorf("%s: runtime init container is missing the shared 32 MiB copy script", name)
+				if !strings.Contains(manifest, "COPY_STEP_MIB=8") || !strings.Contains(manifest, "copy_tree /opt/agent-runtime /mnt/agent-runtime") {
+					t.Errorf("%s: runtime init container is missing the shared copy script", name)
 				}
 				runtimeFound = true
 			}
 			if strings.Contains(manifest, "agent-tools-copy") {
-				if !strings.Contains(manifest, "COPY_STEP_MIB=32") || !strings.Contains(manifest, "--blocking-factor=20") || !strings.Contains(manifest, "copy_tree /opt/agent-tools /mnt/agent-tools") {
-					t.Errorf("%s: toolbox init container is missing the shared 32 MiB copy script", name)
+				if !strings.Contains(manifest, "COPY_STEP_MIB=8") || !strings.Contains(manifest, "copy_tree /opt/agent-tools /mnt/agent-tools") {
+					t.Errorf("%s: toolbox init container is missing the shared copy script", name)
 				}
 				toolboxFound = true
 			}

@@ -840,7 +840,7 @@ real clone through the injected toolbox, not just checking `--version`.
 `templates/statefulset.yaml`'s new `agent-tools-copy` initContainer
 populates a shared `emptyDir` from `toolsImage` before the main
 container starts; when the source image has GNU tar as `gtar` and
-`sync -f`, the copy flushes that volume after each 32 MiB of archive
+`sync -f`, the copy flushes that volume after each 8 MiB of archive
 records. Custom images without them keep the original tar-stream behavior.
 `tar` itself stays BusyBox: GNU tar can't unpack into the root-owned volume
 as UID 1000, and agents on an older chart unpack with `tar`. One file can exceed a step because archive
