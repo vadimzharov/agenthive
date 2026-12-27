@@ -37,9 +37,17 @@ func TestSurfaceFrameOriginRequiresProtectedIDEWithoutAuthIssue(t *testing.T) {
 			{Capability: "web-share", Key: "share", URL: "https://share.example.com", Auth: "agenthive"},
 		},
 	}
-	s.setSurfaceFrameOrigins(inst)
+	s.setSurfaceFrameOrigins(inst, true)
 	if got := inst.SurfaceURLs[0].FrameOrigin; got != "https://agenthive.example.com" {
 		t.Fatalf("IDE frameOrigin = %q", got)
+	}
+	withoutConfirmedSignIn := &instances.Instance{
+		SurfaceAuthAvailable: true,
+		SurfaceURLs:          []instances.SurfaceURL{{Capability: "code-server", Key: "ide", URL: "https://ide.example.com", Auth: "agenthive"}},
+	}
+	s.setSurfaceFrameOrigins(withoutConfirmedSignIn, false)
+	if got := withoutConfirmedSignIn.SurfaceURLs[0].FrameOrigin; got != "" {
+		t.Fatalf("IDE without confirmed sign-in frameOrigin = %q", got)
 	}
 	for _, index := range []int{1, 2, 3} {
 		if got := inst.SurfaceURLs[index].FrameOrigin; got != "" {
@@ -49,7 +57,7 @@ func TestSurfaceFrameOriginRequiresProtectedIDEWithoutAuthIssue(t *testing.T) {
 
 	inst.SurfaceAuthIssues = []instances.SurfaceAuthIssue{{Capability: "code-server", Key: "ide", Code: "host-conflict"}}
 	inst.SurfaceURLs[0].FrameOrigin = ""
-	s.setSurfaceFrameOrigins(inst)
+	s.setSurfaceFrameOrigins(inst, true)
 	if got := inst.SurfaceURLs[0].FrameOrigin; got != "" {
 		t.Fatalf("IDE with auth issue frameOrigin = %q, want omitted", got)
 	}
@@ -118,7 +126,7 @@ func TestSurfaceFrameOriginEligibilityCases(t *testing.T) {
 				inst.SurfaceAuthIssues = []instances.SurfaceAuthIssue{{Capability: tc.capability, Key: tc.key, Code: "host-conflict"}}
 			}
 			s := &Server{publicURL: publicURL}
-			s.setSurfaceFrameOrigins(inst)
+			s.setSurfaceFrameOrigins(inst, tc.name == "protected IDE")
 			if got := inst.SurfaceURLs[0].FrameOrigin; got != tc.want {
 				t.Errorf("frameOrigin = %q, want %q", got, tc.want)
 			}

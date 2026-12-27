@@ -53,6 +53,7 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		inst.SurfaceAuthReasonCode = ""
 		inst.SurfaceAuthReason = ""
 	}
+	ideSignInWorks := false
 	for _, part := range instances.AgentHiveProtectedSurfaces(inst.Spec) {
 		if !part.External || part.Host == "" {
 			continue
@@ -104,18 +105,20 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		}
 		if reason != "" {
 			inst.SurfaceAuthIssues = append(inst.SurfaceAuthIssues, instances.SurfaceAuthIssue{Capability: part.Capability, Key: part.Key, Code: code, Reason: reason})
+		} else if part.Capability == "code-server" && part.Key == "ide" {
+			ideSignInWorks = true
 		}
 	}
-	s.setSurfaceFrameOrigins(inst)
+	s.setSurfaceFrameOrigins(inst, ideSignInWorks)
 }
 
 // setSurfaceFrameOrigins marks the code-server IDE as embeddable only when
 // AgentHive sign-in is available and no per-surface sign-in issue applies.
 // The registrable-domain check is kept in sameRegistrableDomain so the
 // public-suffix-list rule is shared and testable.
-func (s *Server) setSurfaceFrameOrigins(inst *instances.Instance) {
+func (s *Server) setSurfaceFrameOrigins(inst *instances.Instance, ideSignInWorks bool) {
 	mainURL, err := url.Parse(s.publicURL)
-	if err != nil || mainURL.Scheme != "https" || mainURL.Host == "" || !inst.SurfaceAuthAvailable {
+	if err != nil || mainURL.Scheme != "https" || mainURL.Host == "" || !inst.SurfaceAuthAvailable || !ideSignInWorks {
 		return
 	}
 	origin := mainURL.Scheme + "://" + mainURL.Host
