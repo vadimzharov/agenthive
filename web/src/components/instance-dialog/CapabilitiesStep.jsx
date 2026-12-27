@@ -57,6 +57,7 @@ export function CapabilitiesStep({
   isAdmin,
   toolboxEnabled,
   toolboxImage,
+  defaultToolsDeliveryMode,
   credentials = [],
   envCredentialIds = [],
   buildkitIsolation,
@@ -159,7 +160,7 @@ export function CapabilitiesStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notAdded, unavailable, toolboxEnabled, toolboxImage, isAdmin]);
 
-  const deliveryDefault = toolsDeliveryDefault(catalog);
+  const deliveryDefault = defaultToolsDeliveryMode || toolsDeliveryDefault(catalog);
 
   function handleAdd(item) {
     if (isChild && item.id === "agenthive-access") return;

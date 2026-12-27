@@ -499,7 +499,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const activeDefinition = definitionFor(agentDefinitions, form.agentType);
-  const deliveryDefault = toolsDeliveryDefault(catalog);
+  const deliveryDefault = instance && !templateMode
+    ? instance.toolsDeliveryMode || "copy"
+    : toolsDeliveryDefault(catalog);
   
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const requiredEnvKeys = requiredEnvCredentialKeys(capabilities, catalog);
@@ -2261,6 +2263,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     isAdmin={isAdmin}
                     toolboxEnabled={!toolboxOff}
                     toolboxImage={harnessToolImages.find((img) => img.repository === form.toolsImageRepository && img.tag === form.toolsImageTag) || null}
+                    defaultToolsDeliveryMode={deliveryDefault}
                     credentials={creds}
                     envCredentialIds={form.envCredentialIds}
                     buildkitIsolation={buildkitIsolationSetting}
