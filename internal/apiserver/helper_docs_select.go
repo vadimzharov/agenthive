@@ -33,6 +33,10 @@ func selectHelperMarkdownLimit(markdown, anchor, pagePath string, limit int, hin
 			if section.anchor == anchor || helperSlug(section.heading) == anchor {
 				selected[i] = true
 				order = append(order, i)
+				for child := i + 1; child < len(sections) && sections[child].level > section.level; child++ {
+					selected[child] = true
+					order = append(order, child)
+				}
 				break
 			}
 		}

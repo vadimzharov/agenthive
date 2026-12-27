@@ -50,6 +50,19 @@ func TestMarkdownCodeHeadingsDoNotSplitSections(t *testing.T) {
 	}
 }
 
+func TestAnchoredSectionIncludesSubsectionsUntilNextPeer(t *testing.T) {
+	markdown := "## Capability detail {#capability-detail}\n\nOverview.\n### Fleet settings\n\nResources apply to agents.\n#### Defaults\n\nReset returns defaults.\n## Other capability\n\nOther text.\n"
+	selected := selectHelperMarkdown(markdown, "capability-detail", "/docs/admin/harness-page.md", nil)
+	for _, expected := range []string{"Overview.", "Fleet settings", "Resources apply", "Defaults", "Reset returns defaults"} {
+		if !strings.Contains(selected, expected) {
+			t.Errorf("anchored section omitted %q: %q", expected, selected)
+		}
+	}
+	if strings.Contains(selected, "Other text.") {
+		t.Fatalf("anchored section ran past its peer heading: %q", selected)
+	}
+}
+
 func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
 	markdown := "# Browser\n\nGeneral browser setup.\n\n## Fleet settings\n\nSet browser mode to enabled.\n\n## Troubleshooting\n\nRestart the browser pod.\n"
 	selected := selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", nil)
