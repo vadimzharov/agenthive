@@ -11,8 +11,9 @@ import (
 const runEndedNudgeInterval = time.Second
 
 type runEndedNudgeState struct {
-	lastNudge time.Time
-	timer     *time.Timer
+	lastNudge  time.Time
+	timer      *time.Timer
+	generation uint64
 }
 
 func (s *Server) handleRunEnded(w http.ResponseWriter, r *http.Request) {
@@ -45,16 +46,23 @@ func (s *Server) scheduleRunEndedNudge(ctx context.Context, agentID string) erro
 		s.runEnded[agentID] = state
 	}
 	if state.lastNudge.IsZero() || now.Sub(state.lastNudge) >= runEndedNudgeInterval {
+		if state.timer != nil {
+			state.timer.Stop()
+			state.timer = nil
+			state.generation++
+		}
 		state.lastNudge = now
 		s.runEndedMu.Unlock()
 		return s.provisioner.NudgeTaskCheck(ctx, agentID)
 	}
 	if state.timer == nil {
 		delay := time.Until(state.lastNudge.Add(runEndedNudgeInterval))
+		state.generation++
+		generation := state.generation
 		state.timer = time.AfterFunc(delay, func() {
 			s.runEndedMu.Lock()
 			current := s.runEnded[agentID]
-			if current == nil || current != state {
+			if current == nil || current != state || current.generation != generation || current.timer == nil {
 				s.runEndedMu.Unlock()
 				return
 			}
