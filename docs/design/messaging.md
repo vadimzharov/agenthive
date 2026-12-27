@@ -1,10 +1,10 @@
 # Design note: chat and teams, messages to and between agents
 
 Status: **agreed** with the maintainer on 2026-12-27 (tracking issues #190 and
-#103), except for the points marked **[trial]**, which need the
-[trial](#trial-on-k8s03). Decisions marked *(maintainer)* were made explicitly
-in the discussion; the others were proposed here and reviewed with it. No code
-exists yet.
+#103). Decisions marked *(maintainer)* were made explicitly in the discussion;
+the others were proposed here and reviewed with it. The
+[trial](#trial-on-k8s03) ran the same day; what it left open is marked
+**[open]**. No code exists yet.
 
 **Conclusion:** a message to an agent starts an **unattended run that
 continues the conversation's session**, the way a continued task works today.
@@ -156,13 +156,17 @@ and 5, so the architect could even ask the developer something back.
 If a run sent a question and ended, its handoff **isn't** the answer yet. The
 conversation shows "waiting for the architect". The answer is the handoff of
 the run that has no question left open. Without this rule, step 2 of the
-example would send Alice "I asked the architect" as the final answer.
+example would send Alice "I asked the architect" as the final answer. In the
+trial, 13 of 14 runs that asked something also wrote a handoff.
+
+An agent may send the same question twice in one run, which happened once in the
+trial. `ah ask` ignores an exact repeat within a run.
 
 ### A run without a handoff
 
 The sender gets "finished without an answer", with a link to the output for the
-owner. How often this happens with each agent type is **[trial]**. If it's
-often, the same rules that find Ask helper's answer in the output can fill in.
+owner. In the trial, every run that gave an answer wrote a handoff (24 of 24),
+so there's no fallback that searches the output for an answer.
 
 ### From the terminal
 
@@ -172,8 +176,9 @@ for up to 10 minutes. After that it prints a command to fetch the reply later.
 `ah` knows the difference, so the agent doesn't need to: a run has
 `AGENTHIVE_RUN_ID` set, and AgentHive checks that this run is active.
 
-Agents also limit how long one command may take. Whether each type can wait
-for minutes is **[trial]**.
+All four built-in agent types waited 9.5 minutes for a command in the trial and
+then used its answer. Codex calls the model now and then while it waits. The
+trial used unattended runs; the open terminal wasn't tried.
 
 ## Conversations and sessions
 
@@ -193,7 +198,7 @@ session with Alice, because that's where the question came from.
 
 A long conversation makes each run slower and more expensive, since the agent
 reads its history again. What the CLIs do when the history no longer fits is
-**[trial]**. **New conversation** is the way to start clean.
+**[open]**. **New conversation** is the way to start clean.
 
 ## When a message can't be delivered
 
@@ -402,6 +407,7 @@ Proposed defaults. Admins can change those marked *.
 |---|---|---|
 | Messages between two agents without the owner * | 20, then the conversation is **paused** | Two agents can't talk forever. The owner is asked to continue or stop. |
 | Runs started by chat at the same time, per user * | 5 | One user can't use all of the cluster or the LLM budget. |
+| Runs started by chat at the same time, whole install * | no limit (proposed) | A model gateway may serve only a few sessions at once. More messages wait in the queue. |
 | Messages per agent and hour * | 60 | As above. |
 | Waiting messages per agent | 20 | Then the sender gets "too many waiting messages". |
 | Length of a run * | 60 minutes | As for tasks. |
@@ -506,19 +512,34 @@ chat:
 
 ## Trial on k8s03
 
-Before phase 1, with tasks as they are today and a script in place of the chat
-service. Two agents of different types exchange at least 10 messages, then the
-other pairs do a shorter round. No product code.
+Run on 2026-12-27 with v0.10.5, tasks as they are today and a script in place of
+the chat service. A Codex developer asked a Claude Code architect 10 questions,
+with a restart of both after the fifth. An opencode developer asked a pi
+architect 4. All 38 runs succeeded, waiting tests included, and both developers finished their code
+with passing tests.
 
-| # | Question | Would change |
+| # | Question | Result |
 |---|---|---|
-| 1 | Does a continued session still know the earlier messages after 10 rounds, a restart, and a day? | decision 1 |
-| 2 | How long from question to reply, and how much of it isn't the model? | the UI's promises |
-| 3 | How many tokens does message 1 cost, and message 10? | limits, history length |
-| 4 | How often does a run end without a handoff, for each agent type? | the fallback |
-| 5 | Does the agent end its run after `ah ask`, or keep going? | the skill's text |
-| 6 | Can a command in the terminal wait 10 minutes, for each agent type? | [waiting in the terminal](#from-the-terminal) |
-| 7 | How does AgentHive behave with 25, 50 and 100 busy agents? | whether phase 1 is needed first |
+| 1 | Does a continued session still know the earlier messages? | **Yes**, after 10 questions and a restart. All four agents repeated the first facts and decisions without reading files. A pause of a day wasn't tried **[open]**. |
+| 2 | How long from question to reply? | Usually 11 to 27 seconds for short answers. A run starts within a second, but AgentHive notices its end only after about 4 seconds (6.5 at most). |
+| 3 | What does a message cost? | Input per architect message grew from 21,500 to 32,500 tokens over 10 questions, mostly cached. The developer's context grew from 12,000 to 40,000 tokens. |
+| 4 | How often does a run end without a handoff? | Once, in a run that had just asked its question. |
+| 5 | Does the agent end its run after asking? | **Yes**, in all 14 runs. |
+| 6 | Can a command wait 10 minutes? | **Yes**, 9.5 minutes with all four types. |
+| 7 | How does AgentHive behave with 25, 50 and 100 busy agents? | **Not answered [open].** See below. |
+
+Reply times depend on the model gateway, which served two sessions at a time.
+One opencode run took over 3 minutes for no known reason.
+
+**The load test failed before it measured anything.** Creating 25 small test
+agents overloaded the cluster, which has a single node. etcd took up to 19
+seconds for one disk write, and the Kubernetes API and AgentHive restarted. CPU
+and memory weren't the limit. Creating just the first four agents had already
+made AgentHive restart once. This is about creating many agents at once, not
+about tracking runs, so it doesn't show whether today's tracking is too slow.
+Measure that with simulated agents or on a larger cluster.
+
+Phase 1 still comes first: it removes the delay in row 2.
 
 ## Phasing
 
