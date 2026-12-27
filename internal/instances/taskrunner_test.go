@@ -1737,6 +1737,13 @@ func TestTaskMonitorTimeoutLeavesRunActiveAndReleasesLocks(t *testing.T) {
 	if err != nil || got.Status != "Running" {
 		t.Fatalf("queued task after applied edit = %q, err=%v; want Running", got.Status, err)
 	}
+	if _, err := p.Stop(ctx, id); err != nil {
+		t.Fatalf("Stop while the queued run is active: %v", err)
+	}
+	got, err = p.TaskRecord(ctx, id, queued.ID)
+	if err != nil || got.Status != "Cancelled" {
+		t.Fatalf("Stop/run final state = %q, err=%v; want Cancelled", got.Status, err)
+	}
 	deleteStarted := time.Now()
 	if _, err := p.Delete(ctx, *spec, false); err != nil {
 		t.Fatalf("Delete after monitor timeout: %v", err)
