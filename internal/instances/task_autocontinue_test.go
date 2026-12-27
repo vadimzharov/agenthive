@@ -50,8 +50,19 @@ func TestAutoContinueRunnerStopReasons(t *testing.T) {
 
 func TestAutoContinueRunnerReportsEachRound(t *testing.T) {
 	got := runAutoContinueFixture(t, AgentCodex, "change", 2, 10)
-	if lines := strings.Count(got.reports, "0123456789abcdef\n"); lines != 3 {
-		t.Fatalf("run-end reports = %d, want two round reports and final report: %q", lines, got.reports)
+	if got.reports != "2\n2\n" {
+		t.Fatalf("run-end reports observed rounds %q, want round 2 and final round 2", got.reports)
+	}
+}
+
+func TestAutoContinueHangingIntermediateReportDoesNotDelayNextRound(t *testing.T) {
+	started := time.Now()
+	got := runAutoContinueFixture(t, AgentCodex, "report-hang-second", 3, 10)
+	if got.calls != "3" {
+		t.Fatalf("CLI rounds = %q, want 3 despite hanging report", got.calls)
+	}
+	if elapsed := time.Since(started); elapsed >= 3*time.Second {
+		t.Fatalf("hanging intermediate report delayed the runner: %s", elapsed)
 	}
 }
 
@@ -178,7 +189,7 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 		"{ printf '%s:' \"$n\"; for arg do printf ' <%s>' \"$arg\"; done; printf '\\n'; } >> \"$TASK_ARGS_LOG\"\n" +
 		"case \"$TASK_TEST_MODE\" in\n" +
 		"  handoff) printf 'captured\\n' > \"$AGENTHIVE_HANDOFF_FILE\";;\n" +
-		"  change) printf '%s\\n' \"$n\" > \"round-$n\";;\n" +
+		"  change|report-hang-second) printf '%s\\n' \"$n\" > \"round-$n\";;\n" +
 		"  untracked) if [ \"$n\" -eq 1 ]; then printf 'new\\n' > first-round-file; fi;;\n" +
 		"  unicode-untracked) if [ \"$n\" -eq 1 ]; then printf 'new\\n' > 'café.txt'; fi;;\n" +
 		"  outside-subdir) if [ \"$n\" -eq 1 ]; then printf 'changed\\n' > \"$TASK_OUTSIDE_FILE\"; fi;;\n" +
@@ -200,7 +211,7 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 		t.Fatal(err)
 	}
 	reportPath := filepath.Join(root, "run-end-reports")
-	ah := "#!/bin/sh\nif [ \"$3\" = --check ]; then exit 0; fi\nprintf '%s\\n' \"$3\" >> \"$AH_REPORT\"\n"
+	ah := "#!/bin/sh\nif [ \"$3\" = --check ]; then exit 0; fi\nround=$(cat \"$TASK_DIR/autoContinue.round\")\nprintf '%s\\n' \"$round\" >> \"$AH_REPORT\"\nif [ \"$AH_MODE\" = report-hang-second ] && [ \"$round\" = 2 ]; then /bin/sleep 3; fi\n"
 	if err := os.WriteFile(filepath.Join(bin, "ah"), []byte(ah), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +251,7 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 	launch := "cd \"$1\" || exit; nohup setsid " + runnerShell + " \"$1/runner.sh\" > out.log 2>&1 </dev/null & pid=$!; printf '%s\\n' \"$pid\" > \"$1/pid\"; printf '%s\\n' \"$pid\""
 	cmd := exec.CommandContext(ctx, "sh", "-c", launch, "task-launch", private)
 	cancelStarted := filepath.Join(root, "cancel-started")
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TASK_CALL_COUNT="+calls, "TASK_ARGS_LOG="+argsLog, "TASK_TEST_MODE="+mode, "TASK_CANCEL_STARTED="+cancelStarted, "TASK_OUTSIDE_FILE="+outsideFile, "AH_REPORT="+reportPath, "AGENTHIVE_TASK_IDLE_SECONDS=300")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TASK_CALL_COUNT="+calls, "TASK_ARGS_LOG="+argsLog, "TASK_TEST_MODE="+mode, "TASK_CANCEL_STARTED="+cancelStarted, "TASK_OUTSIDE_FILE="+outsideFile, "AH_REPORT="+reportPath, "AH_MODE="+mode, "AGENTHIVE_TASK_IDLE_SECONDS=300")
 	if _, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal(err)
 	}
