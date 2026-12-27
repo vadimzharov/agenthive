@@ -49,4 +49,5 @@ test("IDE fallback explains each setup and address case", () => {
   assert.match(ideEmbeddingReason(instance(base), "https://app.example.test", "none"), /not available on this install/);
   assert.match(ideEmbeddingReason(instance({ ...base, frameOrigin: "https://main.example.test" }), "https://alternate.example.test"), /main URL/);
   assert.match(ideEmbeddingReason(instance(base)), /Open it in a new tab/);
+  assert.equal(ideEmbeddingReason(instance({ ...base, frameOrigin: "https://app.example.test" }), "https://app.example.test", "local", "temporary check failure"), "Could not verify the AgentHive session: temporary check failure");
 });
