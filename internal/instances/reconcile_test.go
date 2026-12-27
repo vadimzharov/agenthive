@@ -58,6 +58,53 @@ func TestWorkChangedPredicate(t *testing.T) {
 	}
 }
 
+func TestTaskWorkChangedPredicate(t *testing.T) {
+	pred := taskWorkChanged()
+	base := crObj(1, map[string]string{requestAnnotation: "a"}, false, teardownFinalizer)
+	nudge := base.DeepCopy()
+	nudge.Annotations[taskNudgeAnnotation] = "next"
+	changedSpec := base.DeepCopy()
+	changedSpec.Generation++
+	if !pred.Update(event.UpdateEvent{ObjectOld: base, ObjectNew: nudge}) {
+		t.Fatal("task nudge did not trigger agentrun")
+	}
+	if pred.Update(event.UpdateEvent{ObjectOld: base, ObjectNew: changedSpec}) {
+		t.Fatal("spec update should not directly trigger agentrun")
+	}
+}
+
+func TestTasksMayRunOnlyAfterApply(t *testing.T) {
+	cr := crObj(2, map[string]string{requestAnnotation: "req"}, false, teardownFinalizer)
+	now := metav1.Now()
+	cr.Status.CreatedAt = &now
+	cr.Status.ObservedRequest = "req"
+	cr.Status.ObservedGeneration = 2
+	if !tasksMayRun(cr) {
+		t.Fatal("applied instance should allow task handling")
+	}
+	cases := []struct {
+		name string
+		edit func(*v1alpha1.AgentInstance)
+	}{
+		{"deleting", func(c *v1alpha1.AgentInstance) { c.DeletionTimestamp = &now }},
+		{"restored without finalizer", func(c *v1alpha1.AgentInstance) { c.Finalizers = nil }},
+		{"not initialized", func(c *v1alpha1.AgentInstance) { c.Status.CreatedAt = nil }},
+		{"provisioning", func(c *v1alpha1.AgentInstance) { c.Status.Provisioning = true }},
+		{"request pending", func(c *v1alpha1.AgentInstance) { c.Annotations[requestAnnotation] = "next" }},
+		{"generation pending", func(c *v1alpha1.AgentInstance) { c.Generation++ }},
+		{"failed apply", func(c *v1alpha1.AgentInstance) { c.Status.ReconcileError = "failed" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			copy := cr.DeepCopy()
+			tc.edit(copy)
+			if tasksMayRun(copy) {
+				t.Fatal("task handling allowed before apply completed")
+			}
+		})
+	}
+}
+
 func TestCloneHookStatus(t *testing.T) {
 	const ns = "hive-clone-status"
 	now := time.Now()

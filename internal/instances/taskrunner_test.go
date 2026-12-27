@@ -789,12 +789,15 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 	}
 }
 
-func TestWorkChangedAllowsTaskNudgeOnly(t *testing.T) {
+func TestTaskNudgeWakesOnlyAgentRunController(t *testing.T) {
 	old := &v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{requestAnnotation: "same", taskNudgeAnnotation: "1"}}}
 	new := old.DeepCopy()
 	new.Annotations[taskNudgeAnnotation] = "2"
-	if !workChanged().Update(event.UpdateEvent{ObjectOld: old, ObjectNew: new}) {
-		t.Fatal("task nudge update was filtered")
+	if workChanged().Update(event.UpdateEvent{ObjectOld: old, ObjectNew: new}) {
+		t.Fatal("task nudge woke the agentinstance controller")
+	}
+	if !taskWorkChanged().Update(event.UpdateEvent{ObjectOld: old, ObjectNew: new}) {
+		t.Fatal("task nudge did not wake the agentrun controller")
 	}
 	new = old.DeepCopy()
 	new.Annotations[requestAnnotation] = "changed"

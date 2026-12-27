@@ -91,11 +91,60 @@ func workChanged() predicate.Predicate {
 			o, n := e.ObjectOld, e.ObjectNew
 			return o.GetGeneration() != n.GetGeneration() ||
 				o.GetAnnotations()[requestAnnotation] != n.GetAnnotations()[requestAnnotation] ||
-				o.GetAnnotations()[taskNudgeAnnotation] != n.GetAnnotations()[taskNudgeAnnotation] ||
 				(o.GetDeletionTimestamp() == nil) != (n.GetDeletionTimestamp() == nil) ||
 				!slices.Equal(o.GetFinalizers(), n.GetFinalizers())
 		},
 	}
+}
+
+const agentRunWorkers = 8
+
+// SetupAgentRunController registers the independent task/run controller.
+func (p *Provisioner) SetupAgentRunController(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		Named("agentrun").
+		For(&v1alpha1.AgentInstance{}, builder.WithPredicates(taskWorkChanged())).
+		Watches(&appsv1.StatefulSet{}, p.workloadToInstance()).
+		WithOptions(controller.Options{MaxConcurrentReconciles: agentRunWorkers}).
+		Complete(&agentRunReconciler{p: p})
+}
+
+func taskWorkChanged() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return true },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return true },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			return e.ObjectOld.GetAnnotations()[taskNudgeAnnotation] != e.ObjectNew.GetAnnotations()[taskNudgeAnnotation]
+		},
+	}
+}
+
+type agentRunReconciler struct{ p *Provisioner }
+
+func (r *agentRunReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+	if req.Namespace != r.p.store.namespace {
+		return reconcile.Result{}, nil
+	}
+	cr, err := r.p.store.GetCR(ctx, req.Name)
+	if errors.Is(err, ErrNotFound) {
+		return reconcile.Result{}, nil
+	}
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if !tasksMayRun(cr) {
+		return reconcile.Result{RequeueAfter: taskTransitionRequeue}, nil
+	}
+	_, result, err := (&instanceReconciler{p: r.p}).reconcileTasks(ctx, cr)
+	return result, err
+}
+
+func tasksMayRun(cr *v1alpha1.AgentInstance) bool {
+	return cr.DeletionTimestamp == nil && slices.Contains(cr.Finalizers, teardownFinalizer) &&
+		cr.Status.CreatedAt != nil && !cr.Status.Provisioning &&
+		cr.Annotations[requestAnnotation] == cr.Status.ObservedRequest &&
+		cr.Generation == cr.Status.ObservedGeneration && cr.Status.ReconcileError == ""
 }
 
 type instanceReconciler struct{ p *Provisioner }
@@ -190,16 +239,9 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	}
 	if !st.Provisioning && request == st.ObservedRequest && cr.Generation == st.ObservedGeneration && st.ReconcileError == "" {
 		// Nothing to apply; a watched workload (or the CR) changed.
-		taskHandled, taskResult, taskErr := r.reconcileTasks(ctx, cr)
 		observeResult, observeErr := p.observeResult(ctx, cr.Name)
-		if taskErr != nil {
-			return taskResult, taskErr
-		}
 		if observeErr != nil {
 			return observeResult, observeErr
-		}
-		if taskHandled {
-			return smallerRequeue(taskResult, observeResult), nil
 		}
 		return observeResult, nil
 	}
