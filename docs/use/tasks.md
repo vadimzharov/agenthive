@@ -166,6 +166,8 @@ The Run task dialog takes:
   Repositories already attached to the agent are pre-checked.
 - **Working directory**, by default `/workspace/tasks/<id>`.
 - **Timeout**: 30 minutes, 60 minutes (the default), or 2 hours.
+- **Continue until the agent hands off**, off by default, with **Maximum
+  rounds**, 1 to 20. See [Run a task over several rounds](#several-rounds).
 
 Errors appear in the dialog: a full queue (10 waiting tasks), a stopped
 agent, or an agent that isn't Running.
@@ -245,3 +247,33 @@ Task agents retain the report for each run; use **Handoff run** to switch
 between them.
 
 ![Task agent output with its two-run handoff selector](../images/task-mode-handoffs.png)
+
+### Run a task over several rounds {#several-rounds}
+
+An agent sometimes stops before the work is done. Turn on **Continue until
+the agent hands off** in the Run task or Continue task dialog, and AgentHive
+starts another round whenever a round ends without a handoff. All rounds
+belong to the same task and continue the same session. Every round uses
+tokens, and the timeout applies to each round, so a task can run for up to
+**Maximum rounds** times the timeout.
+
+The option needs an agent type that can continue a session. **Run again**
+keeps the setting of the original task.
+
+The Tasks tab shows, for example, **Round 2 of 10** while the task runs.
+Afterwards it shows the number of rounds and why the task stopped:
+
+| Text | Meaning |
+|---|---|
+| handed off | The agent wrote its handoff. |
+| a round failed | A round ended with an error or ran into the timeout. |
+| cancelled | Someone cancelled the task. |
+| reached the maximum without a handoff | The last allowed round ended without a handoff. |
+| stopped after 3 rounds without changes | Three rounds in a row changed nothing in the task's Git folder. |
+| stopped: no session to continue | The agent didn't report a session that the next round could use. |
+
+After the last three, the work may be unfinished. Read the output, then select
+**Continue** to go on in the same session, if the button is there.
+
+To use the option from a script, see the
+[Tasks API guide](../api/guides/tasks.md).

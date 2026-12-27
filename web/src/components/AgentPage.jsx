@@ -622,6 +622,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onTaskStarted={() => { setRunTaskOpen(false); setRunTaskPrefill(null); onRefresh?.(); }}
         repositories={repositories}
         prefillTask={runTaskPrefill}
+        definition={cachedDefinition(instance.spec.agentType)}
       />
       <RestartDialog
         instance={restartTarget}
