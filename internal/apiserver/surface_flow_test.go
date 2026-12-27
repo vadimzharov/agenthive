@@ -63,9 +63,15 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 		req.Header.Set("Accept", "text/html")
 		rec := httptest.NewRecorder()
 		server.SurfaceHandler().ServeHTTP(rec, req)
+		if got := rec.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Fatalf("surface sign-in redirect CSP = %q", got)
+		}
 		var state *http.Cookie
 		if len(rec.Result().Cookies()) > 0 {
 			state = rec.Result().Cookies()[0]
+			if state.SameSite != http.SameSiteLaxMode {
+				t.Fatalf("surface state cookie SameSite = %v, want Lax", state.SameSite)
+			}
 		}
 		return rec, state
 	}
@@ -108,6 +114,9 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	if callbackRec.Code != http.StatusFound || callbackRec.Header().Get("Location") != "/a//b?x=1" {
 		t.Fatalf("callback status/location = %d %q", callbackRec.Code, callbackRec.Header().Get("Location"))
 	}
+	if got := callbackRec.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+		t.Fatalf("surface callback CSP = %q", got)
+	}
 	var surfaceCookie *http.Cookie
 	for _, cookie := range callbackRec.Result().Cookies() {
 		if cookie.Name == surfaceSessionCookie {
@@ -116,6 +125,9 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	}
 	if surfaceCookie == nil {
 		t.Fatal("callback did not set surface session")
+	}
+	if surfaceCookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("surface session cookie SameSite = %v, want Lax", surfaceCookie.SameSite)
 	}
 	codeValue := callbackURL.Query().Get("code")
 	for _, secret := range []string{stateAlice.Value, codeValue, surfaceCookie.Value} {
@@ -127,6 +139,9 @@ func TestSurfaceSignInHTTPFlowAndRefusals(t *testing.T) {
 	server.SurfaceHandler().ServeHTTP(replay, callback)
 	if replay.Code != http.StatusNotFound {
 		t.Fatalf("reused code status = %d", replay.Code)
+	}
+	if got := replay.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+		t.Fatalf("surface callback refusal CSP = %q", got)
 	}
 
 	_, aliceStateAgain := start("one.example.com")
