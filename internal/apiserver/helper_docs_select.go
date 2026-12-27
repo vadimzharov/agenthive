@@ -241,7 +241,7 @@ func helperWords(value string) []string {
 func helperSlug(value string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(value) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' {
 			b.WriteRune(r)
 		} else if unicode.IsSpace(r) && b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
 			b.WriteByte('-')

@@ -90,6 +90,31 @@ func TestQuestionMatchesPrecedeContextAndCommonWordsAreIgnored(t *testing.T) {
 	}
 }
 
+func TestHelperSlugMatchesDocsSiteAnchorsForRealHeadings(t *testing.T) {
+	for _, tc := range []struct{ file, heading, anchor string }{
+		{"admin/network.md", "Built-in presets", "built-in-presets"},
+		{"admin/network.md", "Agent egress: Open and Restricted", "agent-egress-open-and-restricted"},
+		{"reference/egress-preset.md", "Built-in presets", "built-in-presets"},
+	} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "docs", filepath.FromSlash(tc.file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, section := range splitHelperMarkdownSections(string(data)) {
+			if section.heading == tc.heading {
+				found = true
+				if got := helperSlug(section.heading); got != tc.anchor {
+					t.Errorf("%s heading %q slug = %q, want docs-site anchor %q", tc.file, tc.heading, got, tc.anchor)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("heading %q not found in docs/%s", tc.heading, tc.file)
+		}
+	}
+}
+
 func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
 	markdown := "# Browser\n\nGeneral browser setup.\n\n## Fleet settings\n\nSet browser mode to enabled.\n\n## Troubleshooting\n\nRestart the browser pod.\n"
 	selected := selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", nil)
