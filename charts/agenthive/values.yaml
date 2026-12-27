@@ -173,7 +173,7 @@ instanceDefaults:
   # instance then fails with a clear error until one exists.
   toolsImage:
     repository: ghcr.io/vadimzharov/agenthive-agent-tools
-    tag: v0.2.1
+    tag: v0.2.2
   # The "agent-runtime" image (agents/agent-runtime/Dockerfile, issue
   # #102), mounted into EVERY agent pod: tini, su-exec, tmux, ttyd and the
   # other files needed to boot the pod and serve its terminal. Agent CLIs
@@ -184,7 +184,7 @@ instanceDefaults:
   # creating or editing any instance fails with a clear error.
   runtimeImage:
     repository: ghcr.io/vadimzharov/agenthive-agent-runtime
-    tag: v0.1.1
+    tag: v0.1.2
   # Gateway API parentRefs every agent HTTPRoute points at. Empty means
   # agent routes default to classic Ingress instead.
   gatewayParentRefs: []
