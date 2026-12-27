@@ -6,13 +6,44 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 
 	html "golang.org/x/net/html"
 )
 
-func (s *Server) helperDocsPage(reference string) (string, []helperDocPage, error) {
+func (s *Server) helperDocsPage(reference string, hints ...string) (string, []helperDocPage, error) {
+	return s.helperDocsPageLimit(reference, maxHelperDocsCharacters, hints...)
+}
+
+func (s *Server) helperCapabilityDocs(reference string, hints ...string) string {
+	return s.helperCapabilityDocsForQuestion(reference, "", hints...)
+}
+
+func (s *Server) helperCapabilityDocsForQuestion(reference, question string, contextHints ...string) string {
+	if _, _, ok := parseHelperDocsReference(reference); !ok {
+		return ""
+	}
+	section, _, err := s.helperDocsPageRankedLimit(reference, maxHelperDocsCharacters*3/5, question, contextHints...)
+	if err != nil {
+		return ""
+	}
+	return section
+}
+
+func helperDocsPageBudget(capabilityDocs string) int {
+	if capabilityDocs == "" {
+		return maxHelperDocsCharacters
+	}
+	return max(0, maxHelperDocsCharacters-len([]rune(capabilityDocs))-2)
+}
+
+func (s *Server) helperDocsPageLimit(reference string, limit int, hints ...string) (string, []helperDocPage, error) {
+	return s.helperDocsPageRankedLimit(reference, limit, "", hints...)
+}
+
+func (s *Server) helperDocsPageRankedLimit(reference string, limit int, question string, contextHints ...string) (string, []helperDocPage, error) {
 	pagePath, anchor, ok := parseHelperDocsReference(reference)
 	if !ok {
 		return "", nil, fmt.Errorf("docs page must be a built-in /docs/ page with an optional anchor")
@@ -23,6 +54,17 @@ func (s *Server) helperDocsPage(reference string) (string, []helperDocPage, erro
 	}
 	defer root.Close()
 	rel := strings.TrimPrefix(pagePath, "/docs/")
+	markdownRel := strings.TrimSuffix(rel, "/") + ".md"
+	if rel == "" {
+		markdownRel = "index.md"
+	}
+	if markdown, openErr := root.Open(markdownRel); openErr == nil {
+		data, readErr := io.ReadAll(io.LimitReader(markdown, 2<<20))
+		_ = markdown.Close()
+		if readErr == nil {
+			return selectHelperMarkdownRanked(string(data), anchor, "/docs/"+markdownRel, limit, question, contextHints), s.helperOtherDocs(), nil
+		}
+	}
 	if rel == "" {
 		rel = "index.html"
 	} else {
@@ -55,6 +97,10 @@ func (s *Server) helperDocsPage(reference string) (string, []helperDocPage, erro
 	section := strings.TrimSpace(helperHTMLText(target))
 	if anchor != "" && isHelperHeading(target) {
 		section = helperHTMLHeadingSection(target)
+	}
+	if len([]rune(section)) > limit {
+		notice := "[Documentation omitted: remaining text from " + reference + "]"
+		section = helperParagraphPrefix(section, max(0, limit-len([]rune(notice))-2)) + "\n\n" + notice
 	}
 	return section, s.helperOtherDocs(), nil
 }
@@ -194,12 +240,56 @@ func (s *Server) helperOtherDocs() []helperDocPage {
 }
 
 func (s *Server) loadHelperOtherDocs() []helperDocPage {
+	index, err := os.ReadFile(filepath.Join(s.docsDir, "llms.txt"))
+	if err == nil {
+		if pages := parseHelperLLMSIndex(string(index)); len(pages) > 0 {
+			return pages
+		}
+	}
+	return s.loadHelperMarkdownFallback()
+}
+
+var helperLLMSLink = regexp.MustCompile(`^\s*- \[([^\]]+)\]\(([^)]+\.md)\)(?:\s+—\s+(.+))?\s*$`)
+
+func parseHelperLLMSIndex(index string) []helperDocPage {
+	var pages []helperDocPage
+	for _, line := range strings.Split(index, "\n") {
+		match := helperLLMSLink.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		title, relPath, description := strings.TrimSpace(match[1]), strings.TrimSpace(match[2]), strings.TrimSpace(match[3])
+		if title == "" || !safeHelperMarkdownPath(relPath) || helperMovedPage(title, description) {
+			continue
+		}
+		pages = append(pages, helperDocPage{Title: truncateHelperRunes(title, 120), Description: truncateHelperRunes(description, 240), Path: relPath})
+	}
+	return pages
+}
+
+func safeHelperMarkdownPath(value string) bool {
+	if strings.HasPrefix(value, "/") || strings.ContainsAny(value, "?#%\\") || strings.Contains(value, "..") || !strings.HasSuffix(value, ".md") {
+		return false
+	}
+	for _, r := range value {
+		if !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '/' || r == '-' || r == '_' || r == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+func helperMovedPage(title, description string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(title)), "moved") || strings.HasPrefix(strings.ToLower(strings.TrimSpace(description)), "moved ")
+}
+
+func (s *Server) loadHelperMarkdownFallback() []helperDocPage {
 	var pages []helperDocPage
 	_ = filepath.WalkDir(s.docsDir, func(file string, entry os.DirEntry, err error) error {
 		if err != nil || len(pages) >= 500 {
 			return nil
 		}
-		if entry.IsDir() || entry.Name() != "index.html" {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
 			return nil
 		}
 		rel, err := filepath.Rel(s.docsDir, file)
@@ -210,22 +300,47 @@ func (s *Server) loadHelperOtherDocs() []helperDocPage {
 		if err != nil {
 			return nil
 		}
-		doc, err := html.Parse(strings.NewReader(string(data)))
-		if err != nil {
-			return nil
-		}
-		title := helperHTMLTitle(doc)
+		title := helperMarkdownTitle(string(data))
 		if title == "" {
 			return nil
 		}
-		urlPath := "/docs/" + strings.TrimSuffix(filepath.ToSlash(filepath.Dir(rel)), ".") + "/"
-		if urlPath == "/docs/./" || urlPath == "/docs//" {
-			urlPath = "/docs/"
+		description := helperMarkdownDescription(string(data))
+		if helperMovedPage(title, description) {
+			return nil
 		}
-		pages = append(pages, helperDocPage{Title: truncateHelperRunes(title, 120), Path: urlPath})
+		pages = append(pages, helperDocPage{Title: truncateHelperRunes(title, 120), Description: truncateHelperRunes(description, 240), Path: filepath.ToSlash(rel)})
 		return nil
 	})
 	return pages
+}
+
+func helperMarkdownTitle(value string) string {
+	for _, line := range strings.Split(value, "\n") {
+		if strings.HasPrefix(line, "# ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "# "))
+		}
+	}
+	return ""
+}
+
+func helperMarkdownDescription(value string) string {
+	lines := strings.Split(value, "\n")
+	started := false
+	var words []string
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if !started {
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			started = true
+		}
+		if line == "" {
+			break
+		}
+		words = append(words, line)
+	}
+	return strings.Join(words, " ")
 }
 
 func helperHTMLTitle(n *html.Node) string {

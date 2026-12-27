@@ -23,6 +23,7 @@ export function buildHarnessHelperValues(capability, fleetSettingsResponse, tab,
     agentCount: Number(agentCount) || 0,
     settings: helperFleetSettings(fleetSettingsResponse?.schema, fleetSettingsResponse?.values),
   };
+  if (typeof capability?.docs === "string" && capability.docs.startsWith("/docs/")) result.capabilityDocs = capability.docs;
   if (capability?.description) {
     result.description = capability.description;
   } else if (capability?.summary) {

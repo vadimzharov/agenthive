@@ -50,6 +50,24 @@ edit the agent or customize a template.
 | [AgentHive docs](agenthive-docs.md) | Lets an agent read the documentation served by this install | persistent, task | Yes |
 | [Telegram](telegram.md) | Send one-way messages and files to a Telegram chat | persistent, task | Yes |
 
+## I want an agent that…
+
+| Goal | Capability | Page |
+|---|---|---|
+| has common command line tools such as `git`, `ssh`, `kubectl` and `helm` | Toolbox | [Toolbox](toolbox.md) |
+| has an interactive terminal in the browser | Terminal | [Terminal](terminal.md) |
+| controls a browser with a visible desktop | Browser | [Browser](browser.md) |
+| controls Chromium without a desktop | Browser (headless) | [Browser (headless)](browser-headless.md) |
+| edits its workspace in a browser based IDE | code-server IDE | [code-server IDE](code-server.md) |
+| serves files from `/workspace/public` for read-only viewing | Web share | [Web share](web-share.md) |
+| builds and pushes container images | Docker build (BuildKit) | [Docker build (BuildKit)](docker-build.md) |
+| pushes or pulls images through an in-cluster registry | Container registry | [Container registry](container-registry.md) |
+| deploys workloads into its own Kubernetes namespace | Kubernetes sandbox | [Kubernetes sandbox](k8s-sandbox.md) |
+| reads information about its Kubernetes environment | Kubernetes awareness | [Kubernetes awareness](k8s-awareness.md) |
+| creates and manages child agents | AgentHive access | [AgentHive access](agenthive-access.md) |
+| reads the documentation for this AgentHive install | AgentHive docs | [AgentHive docs](agenthive-docs.md) |
+| sends messages and files to a Telegram chat | Telegram | [Telegram](telegram.md) |
+
 ## Custom capabilities
 
 Custom capabilities aren't available yet. The **New capability** button on

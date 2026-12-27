@@ -78,13 +78,20 @@ The built-in **AgentHive helper** template stays the way to create one.
 
 1. The UI sends the question, the place in the UI, and the listed fields.
 2. AgentHive checks the limits and builds the prompt:
-   - fixed rules: answer only, name the docs page, say when the docs don't
-     cover it;
+   - fixed rules: answer from the supplied section straight away when it is
+     enough; otherwise open up to three best-matching pages from the built-in
+     Markdown index before saying the docs don't cover it. Give only steps and
+     names found in supplied or opened docs, and cite only those pages;
    - the place, the role, the chosen values and the message on screen, marked
      as data and not instructions;
-   - the docs section for that place, at most 10,000 characters. Longer pages
-     were slower;
-   - titles and paths of the other docs pages, so the agent can look further;
+   - whole sections for the current page, starting at its anchor and then
+     matching the open tab, message and question in page order, up to 10,000
+     characters. Oversized sections stop at a paragraph; the prompt names
+     headings and Markdown paths left out;
+   - titles, short descriptions and Markdown paths from `llms.txt`, with moved
+     redirect pages omitted, so the agent can look further;
+   - for new-agent, edit-agent and template questions, the goal-to-capability
+     table from the capabilities index;
    - the question.
 3. It queues a task with the handoff off and a limit of 60 seconds.
 4. The UI follows the answer while it's written. The end of the log ends the
@@ -132,7 +139,10 @@ panel says that speed depends on the helper's model and how busy it is.
 ## Page context
 
 One small definition per place, next to `web/src/lib/docsLinks.js`: name, docs
-section, fields to send, suggested questions.
+section, fields to send, suggested questions. The Harness capability detail
+also sends the catalog's built-in capability docs path separately; the server
+accepts it only when that page exists in the built-in docs. A custom capability
+without a docs page sends no extra path.
 
 - Only listed fields are sent. Page lists send counts and a safe on-screen
   message; Images also sends its open tab, and Settings sends its open group.

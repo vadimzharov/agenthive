@@ -22,11 +22,12 @@ const helperQuestionTimeoutSeconds = 60
 const helperQuestionReservationTimeout = 30 * time.Second
 
 type helperQuestionRequest struct {
-	Place    string               `json:"place"`
-	DocsPage string               `json:"docsPage"`
-	Fields   []helperContextField `json:"fields,omitempty"`
-	Question string               `json:"question"`
-	Continue string               `json:"continue,omitempty"`
+	Place          string               `json:"place"`
+	DocsPage       string               `json:"docsPage"`
+	CapabilityDocs string               `json:"capabilityDocs,omitempty"`
+	Fields         []helperContextField `json:"fields,omitempty"`
+	Question       string               `json:"question"`
+	Continue       string               `json:"continue,omitempty"`
 }
 
 type helperQuestionResponse struct {
@@ -176,7 +177,16 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	docs, pages, err := s.helperDocsPage(request.DocsPage)
+	hints := []string{request.Place}
+	for _, field := range request.Fields {
+		hints = append(hints, field.Label, field.Value)
+	}
+	capabilityDocs := ""
+	if request.CapabilityDocs != "" {
+		capabilityDocs = s.helperCapabilityDocsForQuestion(request.CapabilityDocs, request.Question, hints...)
+	}
+	var err error
+	docs, pages, err := s.helperDocsPageRankedLimit(request.DocsPage, helperDocsPageBudget(capabilityDocs), request.Question, hints...)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_docs_page", Error: err.Error()})
 		return
@@ -239,7 +249,14 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	prompt := buildHelperPrompt(helperPromptInput{Place: request.Place, Role: roleFromContext(r.Context()), Version: version.Version, DocsPage: request.DocsPage, Fields: request.Fields, DocsSection: docs, OtherPages: pages, Question: request.Question})
+	if capabilityDocs != "" {
+		docs = capabilityDocs + "\n\n" + docs
+	}
+	goals := ""
+	if helperPlaceHasCapabilityGoals(request.Place) {
+		goals = s.helperCapabilityGoals()
+	}
+	prompt := buildHelperPrompt(helperPromptInput{Place: request.Place, Role: roleFromContext(r.Context()), Version: version.Version, DocsPage: request.DocsPage, Fields: request.Fields, DocsSection: docs, CapabilityGoals: goals, OtherPages: pages, Question: request.Question})
 	disabled := false
 	taskRequest := instances.TaskRequest{Instructions: prompt, TimeoutSeconds: helperQuestionTimeoutSeconds, Handoff: &instances.TaskHandoffRequest{Enabled: &disabled}, OpenCodeTitle: "AgentHive helper question"}
 	if request.Continue != "" {

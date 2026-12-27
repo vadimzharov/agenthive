@@ -110,6 +110,38 @@ func TestHelperAnswersPreserveTokensUsedText(t *testing.T) {
 	}
 }
 
+func TestNormalizeHelperDocsMarkdownLinks(t *testing.T) {
+	for _, tc := range []struct{ name, input, want string }{
+		{"page", "[Tasks](/docs/use/tasks.md)", "[Tasks](/docs/use/tasks/)"},
+		{"anchor", "[Capabilities](/docs/use/create-agent.md#step-3-capabilities)", "[Capabilities](/docs/use/create-agent/#step-3-capabilities)"},
+		{"index", "[Overview](/docs/use/index.md#overview)", "[Overview](/docs/use/#overview)"},
+		{"external", "[Guide](https://example.invalid/docs/use/tasks.md#step)", "[Guide](https://example.invalid/docs/use/tasks.md#step)"},
+		{"other markdown", "[Guide](/guides/tasks.md#step)", "[Guide](/guides/tasks.md#step)"},
+		{"slash after md", "[Credentials](/docs/use/credentials.md/)", "[Credentials](/docs/use/credentials/)"},
+		{"bare paths", "from [/docs/use/tasks.md] and /docs/use/agents.md#list, or /docs/use/agents.md.", "from [/docs/use/tasks/] and /docs/use/agents/#list, or /docs/use/agents/."},
+		{"inline code", "Fetch `/docs/use/tasks.md`", "Fetch `/docs/use/tasks.md`"},
+		{"site link", "[Tasks](/docs/use/tasks/)", "[Tasks](/docs/use/tasks/)"},
+		{"code fence", "```md\n[Guide](/docs/use/tasks.md)\n```", "```md\n[Guide](/docs/use/tasks.md)\n```"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := normalizeHelperDocsLinks(tc.input); got != tc.want {
+				t.Fatalf("normalized = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHelperOpenCodeAnswerDropsThinkBlocksBetweenSteps(t *testing.T) {
+	output := "<think>\n\n</think>\n\nLet me open the page.\n<think>\nplan\n</think>\n\n<think>\n\n</think>\n\nOpen **API keys**.\n"
+	if got, want := helperAnswer(instances.AgentOpenCode, output, true), "Let me open the page.\n\nOpen **API keys**."; got != want {
+		t.Fatalf("answer = %q, want %q", got, want)
+	}
+	inline := "Some models write `<think>` and `</think>` tags."
+	if got := helperAnswer(instances.AgentOpenCode, inline, true); got != inline {
+		t.Fatalf("answer = %q, want it unchanged", got)
+	}
+}
+
 func TestHelperAnswerMentionsTokensUsed(t *testing.T) {
 	answer := "The Metrics tab shows:\ntokens used 500\nand memory."
 	if got := helperPiAnswer("<think>x</think>\n" + answer); got != answer {

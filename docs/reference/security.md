@@ -427,7 +427,10 @@ question that belongs to someone else answers `404`, like an unknown ID. The
 audit log records the caller, the page and the result, not the text.
 
 **What is sent:** the question, the page, the user's role, the AgentHive version,
-the documentation page and these values:
+the documentation page and these values. The helper also receives the bounded
+built-in page index: titles, short descriptions and Markdown paths. On the
+Harness capability detail, a built-in capability's documentation path is sent
+when the catalog provides one.
 
 | Page | Values |
 |---|---|
