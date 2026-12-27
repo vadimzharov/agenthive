@@ -2648,8 +2648,15 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 		}
 	}
 
+	var releaseTaskLock func()
 	if restart {
-		if err := p.cancelActiveTask(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		releaseTaskLock = p.lockAgentTask(id)
+		defer func() {
+			if releaseTaskLock != nil {
+				releaseTaskLock()
+			}
+		}()
+		if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 			return nil, err
 		}
 	}
@@ -2682,6 +2689,10 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 		if err := p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
 			return nil, fmt.Errorf("requesting update: %w", err)
 		}
+	}
+	if releaseTaskLock != nil {
+		releaseTaskLock()
+		releaseTaskLock = nil
 	}
 
 	inst, err := p.finishRequest(ctx, *spec, reqID, true)
@@ -2758,6 +2769,15 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	if cr.Annotations[deletionProtectionAnnotation] == "true" && cr.DeletionTimestamp == nil {
 		return nil, ErrDeletionProtected
 	}
+	var releaseTaskLock func()
+	if cr.DeletionTimestamp == nil {
+		releaseTaskLock = p.lockAgentTask(spec.ID)
+		defer func() {
+			if releaseTaskLock != nil {
+				releaseTaskLock()
+			}
+		}()
+	}
 	// Revoke only once the delete will go ahead: a refused (protected)
 	// delete must leave the agent's key working.
 	if p.instanceKeys != nil {
@@ -2769,10 +2789,10 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 		return nil, err
 	}
 	if cr.DeletionTimestamp == nil {
-		if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		if err := p.cancelActiveTaskUnlocked(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 			return nil, err
 		}
-		if err := p.cancelQueuedTasks(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		if err := p.cancelQueuedTasksUnlocked(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 			return nil, err
 		}
 	}
@@ -2786,6 +2806,8 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 		if err := p.store.RequestDelete(ctx, cr, reqID); err != nil {
 			return nil, fmt.Errorf("deleting instance record: %w", err)
 		}
+		releaseTaskLock()
+		releaseTaskLock = nil
 	}
 	if wait {
 		return nil, p.store.WaitForDeletion(ctx, spec.ID, reqID)

@@ -46,6 +46,8 @@ func (p *Provisioner) Stop(ctx context.Context, id string) (*Instance, error) {
 	if spec.Stopped {
 		return nil, ErrAlreadyStopped
 	}
+	release := p.lockAgentTask(id)
+	defer release()
 
 	// Persist stopped=true.
 	spec.Stopped = true
@@ -53,8 +55,8 @@ func (p *Provisioner) Stop(ctx context.Context, id string) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	_ = p.cancelActiveTask(ctx, id, "the agent was stopped")
-	_ = p.cancelQueuedTasks(ctx, id, "the agent was stopped")
+	_ = p.cancelActiveTaskUnlocked(ctx, id, "the agent was stopped")
+	_ = p.cancelQueuedTasksUnlocked(ctx, id, "the agent was stopped")
 	if err := p.store.SaveSpec(ctx, *spec, reqID); err != nil {
 		return nil, err
 	}
