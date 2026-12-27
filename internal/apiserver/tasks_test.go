@@ -143,6 +143,13 @@ func TestRunEndedRequiresOwnActiveTaskAndAgentKey(t *testing.T) {
 	if cr.Annotations["agenthive.io/task-nudge"] == firstNudge {
 		t.Fatal("last report within the one-second window did not trigger a later nudge")
 	}
+	time.Sleep(1100 * time.Millisecond)
+	s.runEndedMu.Lock()
+	_, retained := s.runEnded[agentID]
+	s.runEndedMu.Unlock()
+	if retained {
+		t.Fatal("run-end rate-limit state was retained after its cooldown")
+	}
 	for name, id := range map[string]Identity{
 		"user session":    {Via: "local", Subject: "local:alice"},
 		"user API key":    {Via: "api-key", APIKeyScope: "full"},

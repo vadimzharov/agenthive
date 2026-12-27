@@ -15,6 +15,7 @@ type runEndedNudgeState struct {
 	lastNudge  time.Time
 	timer      *time.Timer
 	generation uint64
+	pending    bool
 }
 
 func (s *Server) handleRunEnded(w http.ResponseWriter, r *http.Request) {
@@ -59,34 +60,51 @@ func (s *Server) scheduleRunEndedNudge(ctx context.Context, agentID string) erro
 		s.runEnded[agentID] = state
 	}
 	if state.lastNudge.IsZero() || now.Sub(state.lastNudge) >= runEndedNudgeInterval {
-		if state.timer != nil {
-			state.timer.Stop()
-			state.timer = nil
-			state.generation++
-		}
+		stopRunEndedNudgeTimer(state)
+		state.pending = false
 		state.lastNudge = now
+		s.scheduleRunEndedTimerLocked(agentID, state, runEndedNudgeInterval)
 		s.runEndedMu.Unlock()
 		return s.provisioner.NudgeTaskCheck(ctx, agentID)
 	}
+	state.pending = true
 	if state.timer == nil {
-		delay := time.Until(state.lastNudge.Add(runEndedNudgeInterval))
-		state.generation++
-		generation := state.generation
-		state.timer = time.AfterFunc(delay, func() {
-			s.runEndedMu.Lock()
-			current := s.runEnded[agentID]
-			if current == nil || current != state || current.generation != generation || current.timer == nil {
-				s.runEndedMu.Unlock()
-				return
-			}
-			current.timer = nil
-			current.lastNudge = time.Now()
-			s.runEndedMu.Unlock()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = s.provisioner.NudgeTaskCheck(ctx, agentID)
-		})
+		s.scheduleRunEndedTimerLocked(agentID, state, time.Until(state.lastNudge.Add(runEndedNudgeInterval)))
 	}
 	s.runEndedMu.Unlock()
 	return nil
+}
+
+func stopRunEndedNudgeTimer(state *runEndedNudgeState) {
+	if state.timer != nil {
+		state.timer.Stop()
+		state.timer = nil
+		state.generation++
+	}
+}
+
+func (s *Server) scheduleRunEndedTimerLocked(agentID string, state *runEndedNudgeState, delay time.Duration) {
+	state.generation++
+	generation := state.generation
+	state.timer = time.AfterFunc(delay, func() {
+		s.runEndedMu.Lock()
+		current := s.runEnded[agentID]
+		if current != state || current.generation != generation || current.timer == nil {
+			s.runEndedMu.Unlock()
+			return
+		}
+		current.timer = nil
+		if !current.pending {
+			delete(s.runEnded, agentID)
+			s.runEndedMu.Unlock()
+			return
+		}
+		current.pending = false
+		current.lastNudge = time.Now()
+		s.scheduleRunEndedTimerLocked(agentID, current, runEndedNudgeInterval)
+		s.runEndedMu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = s.provisioner.NudgeTaskCheck(ctx, agentID)
+	})
 }
