@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +42,11 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 		cmd.Env = []string{"TMUX_TMPDIR=" + tmpdir, "HOME=" + root}
 		_ = cmd.Run()
 	})
+	// A toolbox's GNU grep can't load its libraries when ttyd starts the
+	// launcher, so the launcher must not need it.
+	if err := os.WriteFile(filepath.Join(bin, "grep"), []byte("#!/bin/sh\nexit 127\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	run := func(name string, detach bool) error {
 		cmd := exec.Command(script, "-q", "-e", "-c", "/bin/sh "+launcher+" "+name, "/dev/null")
 		detachValue := ""
@@ -77,5 +83,13 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 	}
 	if err := run("tab-2", true); err != nil {
 		t.Fatalf("tab-2 refused while tab-23 exists (prefix match): %v", err)
+	}
+	for _, name := range []string{"-x", "Tab", "a_b", "a.b", strings.Repeat("a", 33)} {
+		if err := run(name, true); err == nil {
+			t.Errorf("session name %q was accepted", name)
+		}
+	}
+	if err := run(strings.Repeat("a", 32), true); err != nil {
+		t.Errorf("a 32-character name was refused: %v", err)
 	}
 }

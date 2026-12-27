@@ -6,7 +6,10 @@ usage() { echo 'usage: agenthive-session [name]' >&2; exit 2; }
 detach=${AGENTHIVE_SESSION_DETACH:-}
 [ "$#" -le 1 ] || usage
 name=${1:-agent}
-printf '%s' "$name" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$' || usage
+# No toolbox command before tmux: ttyd starts this script with the runtime's
+# library path, and a toolbox's GNU grep can't load its libraries from there.
+case "$name" in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) usage ;; esac
+[ "${#name}" -le 32 ] || usage
 
 # Exec and ttyd clients both receive the same pod environment. Recreate
 # entrypoint-only locale setup before the first tmux server is started.
