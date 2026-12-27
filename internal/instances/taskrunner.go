@@ -1212,6 +1212,9 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 }
 
 func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record TaskRecord, status, reason string, target ShellTarget) error {
+	if status != "Cancelled" {
+		p.taskReadTimedOut(instanceID, record.ID, time.Now())
+	}
 	if endedBy, err := p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"cat", taskPrivateDir(record.ID) + "/ended-by"}, nil); err == nil && strings.TrimSpace(endedBy) == "handoff" {
 		record.EndedBy = "handoff"
 	}
