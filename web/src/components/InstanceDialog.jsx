@@ -305,7 +305,7 @@ const EMPTY_FORM = {
   childEgressPresets: [],
 };
 
-export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate, onNavigate, instances }) {
+export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, authMode, templateMode, initialTemplate, onNavigate, instances }) {
   const editingId = instance && !templateMode ? instance.spec.id : null;
   const editingName = instance && !templateMode ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
@@ -449,7 +449,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // dialog can hide/disable controls for non-admin users.
   const [gatingSettings, setGatingSettings] = useState(null);
   const [modeAgentNotice, setModeAgentNotice] = useState("");
-  const isAdmin = user?.role === "admin";
+  const isAdmin = authMode === "none" || user?.role === "admin";
   // Gating: compute derived values for the UI controls. When
   // gatingSettings hasn't loaded yet (null), defer to isAdmin so the
   // dialog renders immediately without a flash.
@@ -2537,7 +2537,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} labelsEntered={form.customPodLabelRows.some((row) => row.key.trim() || row.value.trim())} payload={() => buildTemplatePayload({ name: "Setup", instance: buildTemplateInstancePayload(), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
         if (openParameters) setCreatedTemplate(template);
       }}/>
-      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
+      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} authMode={authMode} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
       <ToolboxImagePicker
         open={toolboxPickerOpen}
         onOpenChange={setToolboxPickerOpen}

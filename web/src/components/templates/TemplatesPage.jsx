@@ -114,8 +114,8 @@ export function TemplatesPage({ user, authMode, onCreate, onCreateHelper }) {
       </Tbody></Table>
     </Card>
     <p className="text-xs text-muted-foreground"><b>Open fields</b> are supplied when a template is used; * marks required fields. <b>Used by</b> lists the orchestrators that may create agents from a template.</p>
-    <InstanceDialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)} user={user} instance={editing?.instance ? { spec: editing.instance } : null} templateMode={{ template: editing?.id ? editing : undefined, saving, onSaved: saveTemplate }}/>
-    <InstanceDialog open={!!using} onOpenChange={(open) => !open && setUsing(null)} user={user} onCreate={onCreate} initialTemplate={using}/>
+    <InstanceDialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)} user={user} authMode={authMode} instance={editing?.instance ? { spec: editing.instance } : null} templateMode={{ template: editing?.id ? editing : undefined, saving, onSaved: saveTemplate }}/>
+    <InstanceDialog open={!!using} onOpenChange={(open) => !open && setUsing(null)} user={user} authMode={authMode} onCreate={onCreate} initialTemplate={using}/>
     <ConfirmDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)} title={`Delete template “${deleting?.name || ""}”?`} description={deleting?.usedBy?.length ? `Used by ${deleting.usedBy.join(", ")}.` : "Agents already created from it are not affected."} onConfirm={deleteTemplate}/>
     <ConfirmDialog open={!!resetting} onOpenChange={(open) => !open && setResetting(null)} title={`Reset “${resetting?.name || ""}” to its default?`} description="This replaces the built-in template's description, setup, and open fields. Hidden status is preserved." confirmLabel="Reset to default" destructive={false} onConfirm={resetTemplate}/>
     <ConfirmDialog open={!!hiding} onOpenChange={(open) => !open && setHiding(null)} title={`Hide “${hiding?.name || ""}”?`} description="The template will disappear from users' lists and cannot be deployed while hidden. You can show it again later." confirmLabel="Hide template" onConfirm={hideTemplate}/>

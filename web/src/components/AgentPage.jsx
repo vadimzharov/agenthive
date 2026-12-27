@@ -458,6 +458,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               showOwners={!restoreOnHold && user?.role === "admin" && authMode !== "none"}
               includeStartStop
               user={user}
+              authMode={authMode}
               onRunTask={() => { setRunTaskPrefill(null); setRunTaskOpen(true); }}
               onDelete={() => setDeleteOpen(true)}
               onTransferOwner={onTransferOwner}

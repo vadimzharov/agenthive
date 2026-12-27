@@ -453,6 +453,7 @@ export function AgentsPage({
         onSaved={handleSaved}
         onApplyingInBackground={() => onRefresh()}
         user={user}
+        authMode={authMode}
         onNavigate={onNavigate}
         instances={instances}
       />
