@@ -90,7 +90,7 @@ func TestIsTemporaryError(t *testing.T) {
 
 func TestRetryWithBackoffSucceedsAfterRetries(t *testing.T) {
 	callCount := 0
-	fn := func() error {
+	fn := func(context.Context) error {
 		callCount++
 		if callCount < 3 {
 			return &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
@@ -110,7 +110,7 @@ func TestRetryWithBackoffSucceedsAfterRetries(t *testing.T) {
 }
 
 func TestRetryWithBackoffFailsOnRealError(t *testing.T) {
-	fn := func() error {
+	fn := func(context.Context) error {
 		return apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "test", errors.New("forbidden"))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -123,7 +123,7 @@ func TestRetryWithBackoffFailsOnRealError(t *testing.T) {
 }
 
 func TestRetryWithBackoffCancelsOnContextDone(t *testing.T) {
-	fn := func() error {
+	fn := func(context.Context) error {
 		return &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -139,7 +139,7 @@ func TestRetryWithBackoffExitsOnContextCanceled(t *testing.T) {
 	// After a temporary error, if the parent context is cancelled,
 	// the retry loop should exit with context.Canceled, not retry forever.
 	callCount := 0
-	fn := func() error {
+	fn := func(context.Context) error {
 		callCount++
 		return &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
 	}
@@ -161,5 +161,22 @@ func TestRetryWithBackoffExitsOnContextCanceled(t *testing.T) {
 	// Should not have retried more than expected.
 	if callCount > 3 {
 		t.Fatalf("too many retries after cancel: %d", callCount)
+	}
+}
+
+func TestRetryWithBackoffEndsAHangingAttempt(t *testing.T) {
+	old := startupAttemptTimeout
+	startupAttemptTimeout = 20 * time.Millisecond
+	defer func() { startupAttemptTimeout = old }()
+	calls := 0
+	err := retryWithBackoff(context.Background(), "test", time.Millisecond, time.Millisecond, func(ctx context.Context) error {
+		if calls++; calls == 1 {
+			<-ctx.Done()
+			return errors.New("client rate limiter: would exceed context deadline")
+		}
+		return nil
+	})
+	if err != nil || calls != 2 {
+		t.Fatalf("err=%v calls=%d, want a second attempt that succeeds", err, calls)
 	}
 }

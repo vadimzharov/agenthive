@@ -145,18 +145,27 @@ func isTemporaryError(err error) bool {
 	return false
 }
 
+// startupAttemptTimeout limits one attempt of a startup step. A step can make
+// many requests (one per agent or definition), so this is well above the time
+// a slow API needs for all of them.
+var startupAttemptTimeout = 2 * time.Minute
+
 // retryWithBackoff calls fn until it succeeds, ctx is cancelled, or the
 // maximum delay is reached. Delays grow from startDelay (1 s) to maxDelay
 // (15 s), doubling each time. Each failure is logged with msg.
 //
-// The rest.Config used by all API clients has a 30-second default timeout
-// (see internal/k8sutil), so a single hanging request cannot block the
-// retry loop indefinitely. If the parent ctx is cancelled (SIGTERM), the
-// loop exits immediately with context.Canceled.
-func retryWithBackoff(ctx context.Context, msg string, startDelay, maxDelay time.Duration, fn func() error) error {
+// Each attempt gets its own deadline, so a request that hangs ends in a
+// retry instead of blocking startup. The limit is on the attempt and not on
+// rest.Config, whose Timeout would also cut watches and followed logs. If
+// the parent ctx is cancelled (SIGTERM), the loop ends with its error.
+func retryWithBackoff(ctx context.Context, msg string, startDelay, maxDelay time.Duration, fn func(context.Context) error) error {
 	delay := startDelay
 	for {
-		err := fn()
+		attempt, cancel := context.WithTimeout(ctx, startupAttemptTimeout)
+		err := fn(attempt)
+		// Some clients report the deadline as plain text, so ask the context.
+		timedOut := attempt.Err() != nil
+		cancel()
 		if err == nil {
 			return nil
 		}
@@ -164,7 +173,7 @@ func retryWithBackoff(ctx context.Context, msg string, startDelay, maxDelay time
 		if ctx.Err() != nil {
 			return fmt.Errorf("%s: %w", msg, ctx.Err())
 		}
-		if !isTemporaryError(err) {
+		if !timedOut && !isTemporaryError(err) {
 			return fmt.Errorf("%s: %w", msg, err)
 		}
 		log.Printf("%s: %v (retrying in %s)", msg, err, delay)
@@ -182,7 +191,7 @@ func retryWithBackoff(ctx context.Context, msg string, startDelay, maxDelay time
 
 // startupRetry is a convenience wrapper for retryWithBackoff with the
 // standard startup timings (1 s initial delay, 15 s maximum).
-func startupRetry(ctx context.Context, msg string, fn func() error) error {
+func startupRetry(ctx context.Context, msg string, fn func(context.Context) error) error {
 	return retryWithBackoff(ctx, msg, time.Second, 15*time.Second, fn)
 }
 
@@ -196,7 +205,7 @@ func startupRetry(ctx context.Context, msg string, fn func() error) error {
 //
 // The step is retried on temporary errors so that a slow API doesn't leave
 // work undone until the next restart.
-func startupRetryWarn(ctx context.Context, msg string, fn func() error) {
+func startupRetryWarn(ctx context.Context, msg string, fn func(context.Context) error) {
 	err := retryWithBackoff(ctx, msg, time.Second, 15*time.Second, fn)
 	if err != nil {
 		log.Printf("warning: %s: %v", msg, err)
