@@ -1,7 +1,7 @@
 import React from "react";
 import { canEmbedIDE, ideSurface } from "../lib/ideEmbedding.js";
 
-export function AgentIDEPage({ instance, reloadKey = 0 }) {
+export function AgentIDEPage({ instance, reloadKey = 0, active = true }) {
   const surface = ideSurface(instance);
   if (!canEmbedIDE(instance)) return null;
 
@@ -11,7 +11,9 @@ export function AgentIDEPage({ instance, reloadKey = 0 }) {
       src={surface.url}
       title={`${instance.spec.name} IDE`}
       allow="clipboard-read; clipboard-write; fullscreen"
-      className="h-full w-full border-0"
+      aria-hidden={!active}
+      inert={!active}
+      className={`h-full w-full border-0 ${active ? "" : "hidden"}`}
     />
   );
 }

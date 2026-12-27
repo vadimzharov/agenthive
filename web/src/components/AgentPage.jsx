@@ -49,7 +49,7 @@ import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
 import { focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
-import { ideSurface } from "../lib/ideEmbedding.js";
+import { canEmbedIDE, ideSurface, shouldMountIDEFrame } from "../lib/ideEmbedding.js";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -74,6 +74,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [uploadState, setUploadState] = useState(null);
   const [pendingInsert, setPendingInsert] = useState("");
   const [ideReloadKey, setIdeReloadKey] = useState(0);
+  const [openedIDEId, setOpenedIDEId] = useState(null);
   const uploadAbortRef = useRef(null);
   useEffect(() => () => {
     uploadAbortRef.current?.abort();
@@ -171,6 +172,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     if (!runTaskOpen) return;
     api.listRepositories().then(setRepositories).catch(() => setRepositories([]));
   }, [runTaskOpen]);
+  useEffect(() => {
+    if (!instance) {
+      if (openedIDEId) setOpenedIDEId(null);
+      return;
+    }
+    if (openedIDEId && openedIDEId !== instance.spec.id) setOpenedIDEId(null);
+    const ready = instanceActions(instance).podTabsEnabled && !instance.spec.stopped && !isRestoreOnHold(instance) && instance.phase !== "BackingUp";
+    if (tab === "ide" && canEmbedIDE(instance) && ready && openedIDEId !== instance.spec.id) setOpenedIDEId(instance.spec.id);
+  }, [instance, tab, openedIDEId]);
 
   if (loading) {
     return (
@@ -231,6 +241,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     if (t?.pod || effectiveTab === "terminal") effectiveTab = "status";
   }
   const activeTab = effectiveTab;
+  const ideCanEmbed = canEmbedIDE(instance);
   const ownerWarning = effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`;
   const privilegedBuildkit = instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged";
   const focusWarningText = [
@@ -562,7 +573,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           {!isStopped && !restoreOnHold && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
           {!isStopped && !restoreOnHold && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
           {!isStopped && !restoreOnHold && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
-          {!isStopped && !restoreOnHold && activeTab === "ide" && <AgentIDEPage instance={instance} reloadKey={ideReloadKey} />}
+          {shouldMountIDEFrame(openedIDEId, instance.spec.id, ideCanEmbed, actions.podTabsEnabled && !isStopped && !restoreOnHold && !backingUp) && (
+            <AgentIDEPage instance={instance} reloadKey={ideReloadKey} active={activeTab === "ide"} />
+          )}
           {proxySurfaces.map((s) => (
             !isStopped && !restoreOnHold && activeTab === `surface:${s.capability}:${s.key}` && <ExtensionSurfacePage key={s.capability + s.key} instance={instance} surface={s} />
           ))}

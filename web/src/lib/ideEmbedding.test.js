@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canEmbedIDE, ideSurface } from "./ideEmbedding.js";
+import { canEmbedIDE, ideSurface, shouldMountIDEFrame } from "./ideEmbedding.js";
 
 const instance = (surface) => ({ surfaceUrls: Array.isArray(surface) ? surface : [surface] });
 
@@ -18,4 +18,11 @@ test("IDE cannot embed without its URL or frame origin", () => {
 test("ideSurface selects the code-server IDE entry", () => {
   const ide = { capability: "code-server", key: "ide", url: "https://ide.example.test" };
   assert.equal(ideSurface(instance([{ capability: "web-share", key: "share" }, ide])), ide);
+});
+
+test("IDE frame remains mounted across tab switches and is removed when unavailable", () => {
+  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", true, true), true);
+  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", false, true), false);
+  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", true, false), false);
+  assert.equal(shouldMountIDEFrame("agent-1", "agent-2", true, true), false);
 });
