@@ -86,3 +86,11 @@ func TestAgentPageHelperPromptContainsOnlyAllowlistedContext(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentPageQuestionGetsTheEditAgentPage(t *testing.T) {
+	s := &Server{docsDir: "../../docs"}
+	docs := s.helperCapabilityDocsForQuestion(helperEditAgentDocs, "How do I add a skill to this agent?", "agent/page")
+	if !strings.Contains(docs, "What you can change") || !strings.Contains(docs, "Restart pending") {
+		t.Fatalf("the edit page isn't supplied: %q", docs)
+	}
+}

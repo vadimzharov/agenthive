@@ -187,8 +187,13 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 		hints = append(hints, field.Label, field.Value)
 	}
 	capabilityDocs := ""
-	if request.CapabilityDocs != "" {
-		capabilityDocs = s.helperCapabilityDocsForQuestion(request.CapabilityDocs, request.Question, hints...)
+	extraDocs := request.CapabilityDocs
+	if request.Place == "agent/page" {
+		// Most questions on an agent's page are about changing the agent.
+		extraDocs = helperEditAgentDocs
+	}
+	if extraDocs != "" {
+		capabilityDocs = s.helperCapabilityDocsForQuestion(extraDocs, request.Question, hints...)
 	}
 	var err error
 	docs, pages, err := s.helperDocsPageRankedLimit(request.DocsPage, helperDocsPageBudget(capabilityDocs), request.Question, hints...)

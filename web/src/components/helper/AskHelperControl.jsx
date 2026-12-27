@@ -37,7 +37,7 @@ export function AskHelperControl({ placeID, values, conversationKey = "page", la
   return <>
     <Button ref={buttonRef} className={`${open && insideDialog ? "relative z-[70] " : ""}${compact ? "shrink-0" : ""}`} variant="secondary" size="sm" aria-label={compact ? (open && insideDialog ? "Hide helper" : label) : undefined} title={compact ? (open && insideDialog ? "Hide helper" : label) : undefined} aria-expanded={open} onClick={() => setPanelOpen(!open)}>
       {compact && <CircleHelp className="h-4 w-4" aria-hidden="true" />}
-      <span className={compact ? "hidden sm:inline" : undefined}>{open && insideDialog ? "Hide helper" : label}</span>
+      <span className={compact ? "agent-helper-label hidden md:inline" : undefined}>{open && insideDialog ? "Hide helper" : label}</span>
     </Button>
     {open && <div className={insideDialog ? "absolute inset-0 z-[60] bg-card lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[380px] lg:border-l lg:border-border" : "fixed inset-0 z-[60] bg-card lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[25rem] lg:border-l lg:border-border"}>
       <HelperPanelBoundary onClose={() => setPanelOpen(false)}>

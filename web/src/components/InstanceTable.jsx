@@ -369,7 +369,7 @@ export function UpdateBadge({ updateAvailable, onUpdate, onRestart, inst, compac
         role="button"
         tabIndex={0}
       >
-        <ArrowDownCircle className={compact ? "h-2.5 w-2.5" : "h-3 w-3"} /> {compact ? "Update" : "Update available"}
+        <ArrowDownCircle className={compact ? "h-2.5 w-2.5" : "h-3 w-3"} /> {compact ? "Update" : <span>Update<span className="agent-update-more hidden md:inline"> available</span></span>}
       </span>
       {inst?.restartPending && (
         <span

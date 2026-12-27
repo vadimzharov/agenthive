@@ -6,6 +6,8 @@ import (
 	"regexp"
 )
 
+const helperEditAgentDocs = "/docs/use/edit-agent/"
+
 var helperAgentPageIdentifier = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 var helperAgentPageFields = map[string]func(string) bool{

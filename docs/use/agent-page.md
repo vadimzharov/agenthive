@@ -336,8 +336,8 @@ until you click **Save**. The new rules apply within seconds, without a restart.
 The header is the same on every tab. Its buttons do what the matching actions
 in the [Agents table](agents.md#row-actions) do, without leaving the page.
 
-**Ask helper** is in the header on every tab. On a phone it uses an icon with
-the accessible name **Ask helper**. The panel opens beside the page so you can
+**Ask helper** is in the header on every tab. When there's little room, only
+its question mark icon is shown. The panel opens beside the page so you can
 read steps while keeping the terminal or IDE open. It answers about the agent
 and the tab you have open, can explain which capability or network preset may
 help, and says when a change takes effect. It only explains; it does not change

@@ -497,7 +497,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 md:gap-3">
             <ConnectionsButton inst={instance} labelClassName="agent-connections-label" />
             {(isStopped || instance.phase === "NotDeployed") && canEdit && !restoreOnHold && !backingUp && (
               <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
@@ -515,13 +515,13 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               } catch (error) { setHelperLogLines(""); throw error; }
             }} />}
             {canEdit && !restoreOnHold && (
-              <Button variant="ghost" size="sm" onClick={openEdit} title="Edit">
-                <Pencil className="h-3.5 w-3.5" /> Edit
+              <Button variant="ghost" size="sm" onClick={openEdit} title="Edit" aria-label="Edit">
+                <Pencil className="h-3.5 w-3.5" /> <span className="hidden md:inline">Edit</span>
               </Button>
             )}
             {!restoreOnHold && actions.processRestartEnabled && (
-              <Button variant="ghost" size="sm" onClick={() => setProcessRestartTarget(instance)} title="Restart agent process">
-                <RotateCw className="h-3.5 w-3.5" /> Restart agent
+              <Button variant="ghost" size="sm" onClick={() => setProcessRestartTarget(instance)} title="Restart agent process" aria-label="Restart agent">
+                <RotateCw className="h-3.5 w-3.5" /> <span className="hidden md:inline">Restart agent</span>
               </Button>
             )}
             {!restoreOnHold && instance.updateAvailable && (
