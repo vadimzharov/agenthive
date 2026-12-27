@@ -87,6 +87,7 @@ func TestTasksMayRunOnlyAfterApply(t *testing.T) {
 		edit func(*v1alpha1.AgentInstance)
 	}{
 		{"deleting", func(c *v1alpha1.AgentInstance) { c.DeletionTimestamp = &now }},
+		{"stopped", func(c *v1alpha1.AgentInstance) { c.Spec.Stopped = true }},
 		{"restored without finalizer", func(c *v1alpha1.AgentInstance) { c.Finalizers = nil }},
 		{"not initialized", func(c *v1alpha1.AgentInstance) { c.Status.CreatedAt = nil }},
 		{"provisioning", func(c *v1alpha1.AgentInstance) { c.Status.Provisioning = true }},

@@ -146,7 +146,7 @@ func (r *agentRunReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 }
 
 func tasksMayRun(cr *v1alpha1.AgentInstance) bool {
-	return cr.DeletionTimestamp == nil && slices.Contains(cr.Finalizers, teardownFinalizer) &&
+	return cr.DeletionTimestamp == nil && !cr.Spec.Stopped && slices.Contains(cr.Finalizers, teardownFinalizer) &&
 		cr.Status.CreatedAt != nil && !cr.Status.Provisioning &&
 		cr.Annotations[requestAnnotation] == cr.Status.ObservedRequest &&
 		cr.Generation == cr.Status.ObservedGeneration && cr.Status.ReconcileError == ""
