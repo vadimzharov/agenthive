@@ -423,7 +423,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 func taskRunEndSupport(id string) string {
 	return "AH_BIN=''; if [ -x /opt/agenthive/cli/ah ]; then AH_BIN=/opt/agenthive/cli/ah; else AH_BIN=$(command -v ah 2>/dev/null || :); fi\n" +
 		"if [ -n \"$AH_BIN\" ] && timeout -k 1s 2s \"$AH_BIN\" run ended --check >/dev/null 2>&1; then : > \"$TASK_DIR/run-ended-supported\"; fi\n" +
-		"report_run_ended() { [ ! -f \"$TASK_DIR/run-ended-supported\" ] || timeout -k 1s 15s \"$AH_BIN\" run ended " + shellQuote(id) + " >/dev/null 2>&1 || :; }\n"
+		"report_run_ended() { [ ! -f \"$TASK_DIR/run-ended-supported\" ] || timeout -k 1s 14s \"$AH_BIN\" run ended " + shellQuote(id) + " >/dev/null 2>&1 || :; }\n"
 }
 
 const autoContinueSessionMarker = "__AGENTHIVE_AUTO_SESSION_ID__"

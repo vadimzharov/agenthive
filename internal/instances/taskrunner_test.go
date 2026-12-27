@@ -228,7 +228,7 @@ func TestTaskRunnersIncludeRunEndSupport(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"/opt/agenthive/cli/ah", "run ended --check", "run-ended-supported", "timeout -k 1s 15s", "run ended '0123456789abcdef'", "exit.code"} {
+		for _, want := range []string{"/opt/agenthive/cli/ah", "run ended --check", "run-ended-supported", "timeout -k 1s 14s", "run ended '0123456789abcdef'", "exit.code"} {
 			if !strings.Contains(script, want) {
 				t.Errorf("%s runner missing %q", agent, want)
 			}
