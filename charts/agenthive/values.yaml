@@ -165,15 +165,15 @@ instanceDefaults:
   #    requestsCpu: 250m
   #    requestsMemory: 512Mi
   #    limitsMemory: 2Gi
+  # How the toolbox and runtime reach new agents. image-volume requires
+  # Kubernetes and a container runtime that support image volumes.
+  toolsDeliveryMode: copy
   # The shared "agent-tools" toolbox image (agents/agent-tools/Dockerfile)
   # copied into every agent pod. Seeds the Harness page's catalog on first
   # use. Versioned independently of AgentHive itself (git tags
   # agent-tools-vX.Y.Z) -- this pins the release a chart ships with. Set
   # repository to "" to configure it only in the UI instead -- creating an
   # instance then fails with a clear error until one exists.
-  # How the toolbox and runtime reach new agents. image-volume requires
-  # Kubernetes and a container runtime that support image volumes.
-  toolsDeliveryMode: copy
   toolsImage:
     repository: ghcr.io/vadimzharov/agenthive-agent-tools
     tag: v0.2.2
