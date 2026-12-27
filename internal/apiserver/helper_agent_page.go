@@ -8,14 +8,26 @@ import (
 
 const helperEditAgentDocs = "/docs/use/edit-agent/"
 const helperAgentStartupDocs = "/docs/reference/troubleshooting/#an-agent-does-not-start-with-image-volume-delivery"
+const helperAgentTroubleDocs = "/docs/reference/troubleshooting/#an-agent-stays-in-provisioning-or-becomes-degraded"
 
 var helperAgentPageIdentifier = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 func agentPageExtraDocs(fields []helperContextField) string {
+	state := ""
+	deliveryMode := ""
 	for _, field := range fields {
-		if field.Label == "State" && (field.Value == "provisioning" || field.Value == "degraded") {
+		switch field.Label {
+		case "State":
+			state = field.Value
+		case "Toolbox delivery":
+			deliveryMode = field.Value
+		}
+	}
+	if state == "provisioning" || state == "degraded" {
+		if deliveryMode == "image-volume" {
 			return helperAgentStartupDocs
 		}
+		return helperAgentTroubleDocs
 	}
 	return helperEditAgentDocs
 }

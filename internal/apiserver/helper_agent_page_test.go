@@ -98,20 +98,32 @@ func TestAgentPageQuestionGetsTheEditAgentPage(t *testing.T) {
 }
 
 func TestAgentPageStartupGetsCompleteTroubleshootingSection(t *testing.T) {
-	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "degraded"}}); got != helperAgentStartupDocs {
-		t.Fatalf("degraded agent extra docs = %q", got)
+	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "degraded"}, {Label: "Toolbox delivery", Value: "image-volume"}}); got != helperAgentStartupDocs {
+		t.Fatalf("degraded image-volume agent extra docs = %q", got)
 	}
-	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "running"}}); got != helperEditAgentDocs {
+	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "degraded"}, {Label: "Toolbox delivery", Value: "copy"}}); got != helperAgentTroubleDocs {
+		t.Fatalf("degraded copy agent extra docs = %q", got)
+	}
+	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "running"}, {Label: "Toolbox delivery", Value: "image-volume"}}); got != helperEditAgentDocs {
 		t.Fatalf("running agent extra docs = %q", got)
 	}
 	s := &Server{docsDir: "../../docs"}
-	docs := s.helperCapabilityDocsForQuestion(helperAgentStartupDocs, "Why is my agent not starting?", "State", "degraded", "Toolbox delivery", "image-volume")
-	for _, want := range []string{"tini: no such file", "Edit the agent and choose **Copy**", "instanceDefaults.toolsDeliveryMode"} {
-		if !strings.Contains(docs, want) {
-			t.Errorf("selected troubleshooting docs omitted %q", want)
+	for _, tc := range []struct {
+		mode string
+		ref  string
+		want []string
+	}{
+		{mode: "image-volume", ref: helperAgentStartupDocs, want: []string{"tini: no such file", "Edit the agent and choose **Copy**", "instanceDefaults.toolsDeliveryMode"}},
+		{mode: "copy", ref: helperAgentTroubleDocs, want: []string{"pod events", "before any container starts", "storage capacity"}},
+	} {
+		docs := s.helperCapabilityDocsForQuestion(tc.ref, "Why is my agent not starting?", "State", "degraded", "Toolbox delivery", tc.mode)
+		for _, want := range tc.want {
+			if !strings.Contains(docs, want) {
+				t.Errorf("%s troubleshooting docs omitted %q", tc.mode, want)
+			}
 		}
-	}
-	if len([]rune(docs)) > maxHelperDocsCharacters*3/5 {
-		t.Fatalf("troubleshooting docs exceed helper extra-doc budget: %d", len([]rune(docs)))
+		if len([]rune(docs)) > maxHelperDocsCharacters*3/5 {
+			t.Errorf("%s troubleshooting docs exceed helper extra-doc budget: %d", tc.mode, len([]rune(docs)))
+		}
 	}
 }
