@@ -11021,6 +11021,12 @@ components:
           description: ID of the webhook that created this task agent, when applicable.
         spec:
           $ref: "#/components/schemas/StoredSpec"
+        toolsDeliveryMode:
+          type: string
+          enum: [copy, image-volume]
+          description: >-
+            Resolved toolbox and runtime delivery mode. An empty stored legacy
+            mode is reported as `copy`; this also applies when the toolbox is off.
         systemTags:
           type: array
           items:

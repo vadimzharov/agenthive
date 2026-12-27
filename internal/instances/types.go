@@ -1049,6 +1049,7 @@ type Instance struct {
 	EffectiveEgressPresets []string                  `json:"effectiveEgressPresets,omitempty"`
 	TaskHandoff            *TaskModeHandoffSummary   `json:"taskHandoff,omitempty"`
 	Spec                   StoredSpec                `json:"spec"`
+	ToolsDeliveryMode      string                    `json:"toolsDeliveryMode"`
 	SystemTags             []string                  `json:"systemTags"`
 	ChildCount             int                       `json:"childCount"`
 	Volumes                map[string]InstanceVolume `json:"volumes,omitempty"`

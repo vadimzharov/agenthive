@@ -3906,7 +3906,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	}
 	readClient := reader.Client()
 	phase, msg := computeStatus(ctx, readClient, spec)
-	inst := &Instance{WebhookID: spec.WebhookID, Spec: spec, SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg, AgentReady: computeAgentReady(ctx, readClient, spec), TaskPod: spec.TaskPod}
+	inst := &Instance{WebhookID: spec.WebhookID, Spec: spec, ToolsDeliveryMode: firstNonEmpty(spec.ToolsDeliveryMode, "copy"), SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg, AgentReady: computeAgentReady(ctx, readClient, spec), TaskPod: spec.TaskPod}
 	inst.EffectiveEgressPresets = p.effectiveEgressPresetNames(ctx, spec)
 	var instancePVCs *corev1.PersistentVolumeClaimList
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
