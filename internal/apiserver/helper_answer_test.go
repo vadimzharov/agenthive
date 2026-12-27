@@ -117,6 +117,10 @@ func TestNormalizeHelperDocsMarkdownLinks(t *testing.T) {
 		{"index", "[Overview](/docs/use/index.md#overview)", "[Overview](/docs/use/#overview)"},
 		{"external", "[Guide](https://example.invalid/docs/use/tasks.md#step)", "[Guide](https://example.invalid/docs/use/tasks.md#step)"},
 		{"other markdown", "[Guide](/guides/tasks.md#step)", "[Guide](/guides/tasks.md#step)"},
+		{"slash after md", "[Credentials](/docs/use/credentials.md/)", "[Credentials](/docs/use/credentials/)"},
+		{"bare paths", "from [/docs/use/tasks.md] and /docs/use/agents.md#list, or /docs/use/agents.md.", "from [/docs/use/tasks/] and /docs/use/agents/#list, or /docs/use/agents/."},
+		{"inline code", "Fetch `/docs/use/tasks.md`", "Fetch `/docs/use/tasks.md`"},
+		{"site link", "[Tasks](/docs/use/tasks/)", "[Tasks](/docs/use/tasks/)"},
 		{"code fence", "```md\n[Guide](/docs/use/tasks.md)\n```", "```md\n[Guide](/docs/use/tasks.md)\n```"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

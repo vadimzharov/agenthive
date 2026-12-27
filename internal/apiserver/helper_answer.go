@@ -24,7 +24,10 @@ func helperAnswer(agent instances.AgentType, output string) string {
 	return normalizeHelperDocsLinks(helperWithoutLeadingThink(answer))
 }
 
-var helperDocsMarkdownLink = regexp.MustCompile(`(\]\()(/docs/(?:[\p{L}\p{N}_-]+/)*)([\p{L}\p{N}_-]+\.md)(#[\p{L}\p{N}_-]+)?(\))`)
+// helperDocsMarkdownLink matches a site path that ends in .md, as a link target
+// or bare in the text, but not inside inline code or another host's URL. Models
+// also add a slash after .md.
+var helperDocsMarkdownLink = regexp.MustCompile("(^|[^\\p{L}\\p{N}_./:`-])(/docs/(?:[\\p{L}\\p{N}_-]+/)*)([\\p{L}\\p{N}_-]+)\\.md\\b/?")
 
 func normalizeHelperDocsLinks(answer string) string {
 	lines := strings.Split(answer, "\n")
@@ -50,11 +53,10 @@ func normalizeHelperDocsLinks(answer string) string {
 		}
 		lines[i] = helperDocsMarkdownLink.ReplaceAllStringFunc(line, func(link string) string {
 			parts := helperDocsMarkdownLink.FindStringSubmatch(link)
-			path := parts[2]
-			if parts[3] != "index.md" {
-				path += strings.TrimSuffix(parts[3], ".md") + "/"
+			if parts[3] == "index" {
+				return parts[1] + parts[2]
 			}
-			return parts[1] + path + parts[4] + parts[5]
+			return parts[1] + parts[2] + parts[3] + "/"
 		})
 	}
 	return strings.Join(lines, "\n")
