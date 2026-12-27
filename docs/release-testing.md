@@ -130,7 +130,7 @@ unless `--rows` selects a subset.
 | `controller-panics` | Summary row: scan full controller log for panics. | 0 panics | — | instant |
 | `controller-restarts` | Summary row: compare the AgentHive pod UID and `agenthive` container restart count from the start and end of this phase. | No change; otherwise FAIL with restart details, pod replacement, or unreadable snapshot | — | instant |
 | `controller-rbac` | Summary row: scan full controller log for `Failed to watch`/`Failed to list` with `is forbidden`. | 0 forbidden watch/list errors | — | instant |
-| `ask-helper` | **Manual; not run by `hack/release-smoke.sh`.** Select a running helper agent, then run `node hack/ask-helper-questions.mjs --url <url>`. With sign-in, put the session cookie in `AGENTHIVE_COOKIE`; `--role user` asks the questions meant for a non-admin session. Read the answers: the script only looks for words. | Every question answered within 60 s, answers correct, the unanswerable ones say so | Helper with a working model | ~15 min |
+| `ask-helper` | **Manual; not run by `hack/release-smoke.sh`.** Select a running helper agent, then run `node hack/ask-helper-questions.mjs --url <url>`. With sign-in, put the session cookie in `AGENTHIVE_COOKIE`; `--role user` asks the questions meant for a non-admin session. Read the answers: the script only looks for words. After the table it lists docs links whose page doesn't exist and answers that say a section was left out or omitted; the script exits non-zero for either. | Every question answered within 60 s, answers correct, the unanswerable ones say so, no missing docs pages, no omitted sections | Helper with a working model | ~15 min |
 
 ## Manual security checks
 
