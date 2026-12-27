@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -102,6 +103,35 @@ func (s *Server) addSurfaceAuthIssues(ctx context.Context, inst *instances.Insta
 		}
 		if reason != "" {
 			inst.SurfaceAuthIssues = append(inst.SurfaceAuthIssues, instances.SurfaceAuthIssue{Capability: part.Capability, Key: part.Key, Code: code, Reason: reason})
+		}
+	}
+	s.setSurfaceFrameOrigins(inst)
+}
+
+// setSurfaceFrameOrigins marks the code-server IDE as embeddable only when
+// AgentHive sign-in is available and no per-surface sign-in issue applies.
+// The registrable-domain check is kept in sameRegistrableDomain so the
+// public-suffix-list rule is shared and testable.
+func (s *Server) setSurfaceFrameOrigins(inst *instances.Instance) {
+	mainURL, err := url.Parse(s.publicURL)
+	if err != nil || mainURL.Scheme != "https" || mainURL.Host == "" || !inst.SurfaceAuthAvailable {
+		return
+	}
+	origin := mainURL.Scheme + "://" + mainURL.Host
+	for i := range inst.SurfaceURLs {
+		surface := &inst.SurfaceURLs[i]
+		if surface.Capability != "code-server" || surface.Key != "ide" || surface.URL == "" || surface.Auth != "agenthive" {
+			continue
+		}
+		blocked := false
+		for _, issue := range inst.SurfaceAuthIssues {
+			if issue.Capability == surface.Capability && issue.Key == surface.Key {
+				blocked = true
+				break
+			}
+		}
+		if !blocked {
+			surface.FrameOrigin = origin
 		}
 	}
 }

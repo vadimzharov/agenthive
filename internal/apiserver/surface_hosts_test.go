@@ -26,6 +26,35 @@ func TestNormalizeSurfaceHost(t *testing.T) {
 	}
 }
 
+func TestSurfaceFrameOriginRequiresProtectedIDEWithoutAuthIssue(t *testing.T) {
+	s := &Server{publicURL: "https://agenthive.example.com/path"}
+	inst := &instances.Instance{
+		SurfaceAuthAvailable: true,
+		SurfaceURLs: []instances.SurfaceURL{
+			{Capability: "code-server", Key: "ide", URL: "https://ide.example.com", Auth: "agenthive"},
+			{Capability: "terminal", Key: "tty", URL: "https://tty.example.com", Auth: "agenthive"},
+			{Capability: "code-server", Key: "ide", URL: "https://password.example.com", Auth: "password"},
+			{Capability: "web-share", Key: "share", URL: "https://share.example.com", Auth: "agenthive"},
+		},
+	}
+	s.setSurfaceFrameOrigins(inst)
+	if got := inst.SurfaceURLs[0].FrameOrigin; got != "https://agenthive.example.com" {
+		t.Fatalf("IDE frameOrigin = %q", got)
+	}
+	for _, index := range []int{1, 2, 3} {
+		if got := inst.SurfaceURLs[index].FrameOrigin; got != "" {
+			t.Errorf("surface %d frameOrigin = %q, want omitted", index, got)
+		}
+	}
+
+	inst.SurfaceAuthIssues = []instances.SurfaceAuthIssue{{Capability: "code-server", Key: "ide", Code: "host-conflict"}}
+	inst.SurfaceURLs[0].FrameOrigin = ""
+	s.setSurfaceFrameOrigins(inst)
+	if got := inst.SurfaceURLs[0].FrameOrigin; got != "" {
+		t.Fatalf("IDE with auth issue frameOrigin = %q, want omitted", got)
+	}
+}
+
 func TestSurfaceHostCacheCountsPasswordAndOtherSurfaceClaims(t *testing.T) {
 	protected := instances.StoredSpec{
 		ID: "protected", AgentType: instances.AgentClaude, IngressHost: "shared.example",
