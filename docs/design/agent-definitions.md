@@ -80,8 +80,9 @@ An agent type is hardcoded in four layers:
   definition fields. A generic entrypoint sources per-agent setup from
   `setup.sh` and dispatches commands through `agent-commands.sh`. The chart
   still has opencode-specific terminal Service/routes.
-- **agent-runtime image.** Unpinned `npm install` of the Claude Code and
-  Codex CLIs, shared by every pod (#250).
+- **agent-runtime image.** Shared boot and terminal tools, mounted into
+  every pod. The Claude Code and Codex CLIs moved to definition-managed,
+  pinned npm installs in #640.
 - **UI.** About 19 checks of `agentType === "claude"` and similar in
   `web/src` (terminal-only agents, opencode JSON editor, gateway key name,
   restore hints, Hive table).
@@ -334,9 +335,9 @@ like any definition change. An owner can't pick a different version per
 agent (see [Smaller decisions](#smaller-decisions)).
 
 **agent-runtime** keeps tini, su-exec, tmux, ttyd, terminfo, ps and CA
-certificates. The `claude-cli`/`codex-cli` folders are dropped in the
-agent-runtime release after v0.7.5, once no shipped definition uses them.
-A runtime that still has them does no harm.
+certificates. Its old `claude-cli` and `codex-cli` folders are removed.
+Definitions, recipes, or scripts that used those folders must install the
+CLI through the definition, as the built-in definitions do.
 
 ## The generic pod
 

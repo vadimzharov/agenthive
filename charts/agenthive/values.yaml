@@ -176,8 +176,9 @@ instanceDefaults:
     tag: v0.2.1
   # The "agent-runtime" image (agents/agent-runtime/Dockerfile, issue
   # #102), mounted into EVERY agent pod: tini, su-exec, tmux, ttyd and the
-  # Claude/Codex CLIs -- what boots the pod and serves its terminal. The
-  # toolbox above is optional on top of it. Versioned independently (git
+  # other files needed to boot the pod and serve its terminal. Agent CLIs
+  # come from their definitions. The toolbox above is optional on top of it.
+  # Versioned independently (git
   # tags agent-runtime-vX.Y.Z); the tag is set in a release PR. The Harness
   # page (Toolbox tab) can override either field. With no tag anywhere,
   # creating or editing any instance fails with a clear error.

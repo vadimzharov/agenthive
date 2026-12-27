@@ -146,7 +146,8 @@ Agent toolchain (issue #102). Every agent container gets two layers:
 
 - the agent-runtime (runtimeImage, agents/agent-runtime) -- ALWAYS mounted,
   and the only source of what the pod needs to boot and serve its terminal:
-  tini, su-exec, tmux, ttyd, terminfo, procps ps, the Claude/Codex CLIs.
+  tini, su-exec, tmux, ttyd, terminfo and procps ps. Agent CLIs come
+  from their definitions.
   Its binaries run through wrappers that use the runtime's own musl loader
   and libraries, so nothing of it goes on LD_LIBRARY_PATH and no toolbox
   (ours, a user-built one, or none) can break the terminal.

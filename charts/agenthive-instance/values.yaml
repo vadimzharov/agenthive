@@ -71,8 +71,7 @@ task:
 #
 # Everything these vendor images are missing comes from two injected
 # images instead of a rebuilt one: runtimeImage (tini/su-exec for the
-# root-then-drop-privileges dance, tmux/ttyd, the claude/codex CLIs) and,
-# optionally, toolsImage (kubectl, helm, git, ...) -- see
+# root-then-drop-privileges dance, tmux/ttyd) and, optionally, toolsImage (kubectl, helm, git, ...) -- see
 # agents/agent-runtime and agents/agent-tools for what's in them and why
 # this works (short version: Kubernetes Image Volumes would be the
 # cleaner mechanism for this, but need a feature gate this cluster
@@ -116,8 +115,9 @@ toolbox:
 
 # The minimal agent-runtime image (agents/agent-runtime), mounted into
 # EVERY agent pod (toolbox on or off) at /opt/agent-runtime: tini, su-exec,
-# tmux, ttyd, terminfo, procps ps and the Claude/Codex CLIs, each running
-# on the runtime's own libraries. Required -- rendering fails without it.
+# tmux, ttyd, terminfo and procps ps, each running on the runtime's own
+# libraries. Agent CLIs come from their definitions. Required -- rendering
+# fails without it.
 # No default here: AgentHive sets it from the Harness page's runtime image
 # (seeded from the agenthive chart's instanceDefaults.runtimeImage).
 runtimeImage:

@@ -201,9 +201,9 @@ function HarnessRuntimeImageSection({ onNavigate }) {
     <div className="mt-8">
       <p className="text-sm font-semibold">Agent runtime</p>
       <p className="text-xs text-muted-foreground mt-0.5 mb-3 leading-relaxed">
-        Mounted into every agent pod, with or without a toolbox: tini, tmux, ttyd and the Claude/Codex CLIs --
-        everything the agent and its terminal need to run, nothing else. A toolbox (above) only adds tools on top,
-        so a custom toolbox doesn't need any of these. Applies to an instance when it's next created or edited. Leave
+        Mounted into every agent pod, with or without a toolbox: tini, tmux, ttyd and the files needed to run the
+        terminal. Agent CLIs come from their definitions. A toolbox (above) only adds tools on top, so a custom
+        toolbox doesn't need any of these. Applies to an instance when it's next created or edited. Leave
         a field empty to use the agenthive chart's <code>instanceDefaults.runtimeImage</code>.
       </p>
       {!img ? (
