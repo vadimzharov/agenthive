@@ -141,8 +141,11 @@ RUN set -eu; B=/mnt/x/opt/agent-runtime/bin; \
 
 # Not scratch: the copy initContainer needs sh/cp.
 FROM alpine:3.24
-# GNU tar checkpoints let the runtime-copy init container flush in steps.
-RUN apk add --no-cache tar
+# GNU tar as "gtar": its checkpoints let the runtime-copy init container flush
+# in steps. "tar" must stay BusyBox: GNU tar can't unpack into the root-owned
+# volume as UID 1000, and agents on an older chart unpack with "tar".
+RUN apk add --no-cache tar && mv "$(command -v tar)" /usr/local/bin/gtar \
+    && ln -sf /bin/busybox /bin/tar && tar --help 2>&1 | grep -q BusyBox
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=verify /verified /tmp/.agent-runtime-verified
 COPY --from=build /opt/agent-runtime /opt/agent-runtime
