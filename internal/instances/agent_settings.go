@@ -1361,12 +1361,13 @@ func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []
 			// inside the retry callback so a concurrent change is caught.
 			if stored, ok := data[harnessToolImagesKey]; ok && stored != "" {
 				var current []HarnessToolImage
-				if err := json.Unmarshal([]byte(stored), &current); err == nil {
-					assignLegacyToolImageIDs(current)
-					currentETag := ComputeHarnessToolImageETag(current)
-					if *ifMatch != currentETag && *ifMatch != "*" {
-						return ErrCatalogChanged
-					}
+				if err := json.Unmarshal([]byte(stored), &current); err != nil {
+					return fmt.Errorf("decoding stored harness tool images for If-Match check: %w", err)
+				}
+				assignLegacyToolImageIDs(current)
+				currentETag := ComputeHarnessToolImageETag(current)
+				if *ifMatch != currentETag && *ifMatch != "*" {
+					return ErrCatalogChanged
 				}
 			} else if ifMatchStr := *ifMatch; ifMatchStr != "" && ifMatchStr != "*" {
 				// No stored catalog but the caller sent an ETag — means

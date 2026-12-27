@@ -110,33 +110,33 @@ export function ImagesPage({ onNavigate, buildId, isAdmin = false, onCreateHelpe
     return build;
   }
   async function saveToolboxCatalog(entry) {
-    const latest = await api.getHarnessToolImages();
+    const { images: latest, etag } = await api.getHarnessToolImagesWithETag();
     const rows = mergeToolboxCatalogEntry(latest || [], entry);
     if (rows === latest) {
       setToolboxCatalog(latest || []);
       return;
     }
     try {
-      const saved = await api.setHarnessToolImages(rows);
-      setToolboxCatalog(saved || rows);
+      const result = await api.setHarnessToolImagesWithETag(rows, etag);
+      setToolboxCatalog(result.images || rows);
     } catch (err) {
       if (err.status === 412) {
         // Catalog changed — re-fetch and merge again once.
-        const fresh = await api.getHarnessToolImages();
+        const { images: fresh, etag: freshEtag } = await api.getHarnessToolImagesWithETag();
         const merged = mergeToolboxCatalogEntry(fresh || [], entry);
         if (merged !== fresh) {
           try {
-            const saved = await api.setHarnessToolImages(merged);
-            setToolboxCatalog(saved || merged);
+            const saved = await api.setHarnessToolImagesWithETag(merged, freshEtag);
+            setToolboxCatalog(saved.images || merged);
             return;
           } catch (innerErr) {
-            setError(innerErr.message);
+            throw innerErr;
           }
         } else {
           setToolboxCatalog(fresh || []);
         }
       } else {
-        setError(err.message);
+        throw err;
       }
     }
   }

@@ -1897,9 +1897,15 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 		ifMatch = &ifMatchStr
 	}
 
-	existing, _, err := s.agentSettings.GetHarnessToolImages(r.Context())
+	existing, currentETag, err := s.agentSettings.GetHarnessToolImages(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Check If-Match before any other validation so that a stale list
+	// gets 412 instead of confusing errors about entries it never saw.
+	if ifMatch != nil && *ifMatch != "*" && *ifMatch != currentETag {
+		writeError(w, http.StatusPreconditionFailed, fmt.Errorf("toolbox catalog has changed; re-read and retry"))
 		return
 	}
 	oldCredentials := map[string]string{}
@@ -1917,13 +1923,6 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 		if _, ok := byID[image.ID]; !ok {
-			// If If-Match was sent and the ID is unknown, the catalog may
-			// have changed (the entry was renamed or removed). Return 412
-			// instead of 400 so the client re-reads first.
-			if ifMatch != nil {
-				writeError(w, http.StatusPreconditionFailed, fmt.Errorf("toolbox catalog has changed; re-read and retry"))
-				return
-			}
 			writeError(w, http.StatusBadRequest, fmt.Errorf("unknown toolbox image ID %q", image.ID))
 			return
 		}

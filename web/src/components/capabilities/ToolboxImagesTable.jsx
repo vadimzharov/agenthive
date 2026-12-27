@@ -56,8 +56,7 @@ function imagePayload(images) {
 const conflictMessage = "The toolbox catalog was changed in the meantime. Check the updated list and try again.";
 
 async function loadCatalog() {
-  const images = await api.getHarnessToolImages();
-  const etag = images ? "" : "";
+  const { images, etag } = await api.getHarnessToolImagesWithETag();
   return { images: images || [], etag };
 }
 
@@ -82,9 +81,10 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     if (validation) throw new Error(validation);
     setError("");
     try {
-      const saved = await api.setHarnessToolImages(imagePayload(next), etagToUse);
-      setImages(saved || next);
-      return saved || next;
+      const result = await api.setHarnessToolImagesWithETag(imagePayload(next), etagToUse);
+      setImages(result.images || next);
+      setEtag(result.etag);
+      return result.images || next;
     } catch (err) {
       if (err.status === 412) {
         const { images: fresh, etag: freshEtag } = await loadCatalog();
@@ -106,8 +106,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     if (editingImage?.id) {
       next = replaceToolboxImageByID(images, editingImage.id, image);
       if (next === null) {
-        setError(`The entry "${image.name}" was removed in the meantime.`);
-        return;
+        throw new Error(`The entry "${image.name}" was removed in the meantime.`);
       }
     } else {
       next = addToolboxImage(images, image);
@@ -119,11 +118,11 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
       }
     } catch (err) {
       if (err.status === 412) {
-        // Keep the edit dialog open so the user can retry on the fresh catalog.
-        setError(conflictMessage);
-      } else {
-        setError(err.message);
+        // Re-open the edit dialog with fresh follower count from the reloaded catalog.
+        const freshImage = images.find((img) => img.id === editingImage?.id) || image;
+        setEditing({ image: freshImage });
       }
+      throw err;
     }
   }
 

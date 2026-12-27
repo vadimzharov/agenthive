@@ -67,24 +67,6 @@ export function deleteToolboxImageByID(images, id) {
   return next;
 }
 
-// Legacy index-based functions kept for backward compatibility in tests.
-export function replaceToolboxImage(images, index, image) {
-  return images.map((entry, current) => current === index
-    ? normalizeToolboxImage({ ...entry, ...image, isDefault: entry.isDefault })
-    : entry);
-}
-
-export function setDefaultToolboxImage(images, index) {
-  return images.map((image, current) => ({ ...image, isDefault: current === index }));
-}
-
-export function deleteToolboxImage(images, index) {
-  const wasDefault = !!images[index]?.isDefault;
-  const next = images.filter((_, current) => current !== index);
-  if (wasDefault && next.length) next[0] = { ...next[0], isDefault: true };
-  return next;
-}
-
 // toolboxImagePayload keeps only the fields PUT /api/settings/harness-tool-images
 // accepts: the server rejects unknown fields (DisallowUnknownFields), and the
 // edit form carries UI-only state such as toolsText.

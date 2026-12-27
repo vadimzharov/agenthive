@@ -405,6 +405,29 @@ export const api = {
     }),
 
   getHarnessToolImages: () => request("/api/settings/harness-tool-images"),
+
+  // getHarnessToolImagesWithETag returns the catalog and its ETag header.
+  // Used by the Toolbox table for conflict detection (issue #1355).
+  getHarnessToolImagesWithETag: async () => {
+    const res = await requestResponse("/api/settings/harness-tool-images");
+    const body = res.status === 204 ? null : (res.headers.get("content-length") === "0" ? null : JSON.parse(await res.text()));
+    return { images: body, etag: res.headers.get("etag") || "" };
+  },
+
+  // setHarnessToolImagesWithETag saves the catalog with If-Match and returns
+  // the new ETag from the response. Used by the Toolbox table (issue #1355).
+  setHarnessToolImagesWithETag: async (payload, etag) => {
+    const headers = { "Content-Type": "application/json" };
+    if (etag) headers["If-Match"] = etag;
+    const res = await requestResponse("/api/settings/harness-tool-images", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const body = res.status === 204 ? null : (res.headers.get("content-length") === "0" ? null : JSON.parse(await res.text()));
+    return { images: body, etag: res.headers.get("etag") || "" };
+  },
+
   setHarnessToolImages: (payload, etag) =>
     request("/api/settings/harness-tool-images", {
       method: "PUT",

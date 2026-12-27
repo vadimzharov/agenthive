@@ -1,17 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addToolboxImage, deleteToolboxImage, replaceToolboxImage, setDefaultToolboxImage, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
-import { replaceToolboxImageByID, setDefaultToolboxImageByID, deleteToolboxImageByID } from "./toolboxCatalog.js";
+import { addToolboxImage, replaceToolboxImageByID, setDefaultToolboxImageByID, deleteToolboxImageByID, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
 
 const first = { name: "Default", repository: "repo/default", tag: "v1", isDefault: true, tools: ["git"] };
 const second = { name: "Extra", repository: "repo/extra", tag: "v2", isDefault: false };
 
 test("add, replace, default, and delete preserve one default image", () => {
-  const added = addToolboxImage([first], { name: "Next", repository: "repo/next", tag: "v3" });
-  assert.equal(added[1].isDefault, false);
-  assert.equal(replaceToolboxImage(added, 1, { ...added[1], description: "More tools" })[1].description, "More tools");
-  assert.deepEqual(setDefaultToolboxImage(added, 1).map((image) => image.isDefault), [false, true]);
-  assert.deepEqual(deleteToolboxImage(added, 0).map((image) => image.isDefault), [true]);
+  const withIDs = [{ ...first, id: "id-1" }, { ...second, id: "id-2" }];
+  const added = addToolboxImage(withIDs, { name: "Next", repository: "repo/next", tag: "v3" });
+  assert.equal(added[2].isDefault, false);
+  assert.equal(replaceToolboxImageByID(added, "id-2", { ...added[1], description: "More tools" })[1].description, "More tools");
+  assert.deepEqual(setDefaultToolboxImageByID(added, "id-2").map((image) => image.isDefault), [false, true, false]);
+  assert.deepEqual(deleteToolboxImageByID(added, "id-1").map((image) => image.isDefault), [true, false]);
 });
 
 test("validation matches required catalog constraints", () => {

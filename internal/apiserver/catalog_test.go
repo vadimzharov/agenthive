@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -1199,5 +1200,197 @@ func TestHarnessToolImageConcurrentChange(t *testing.T) {
 	s.mux.ServeHTTP(rec3, req)
 	if rec3.Code != http.StatusPreconditionFailed {
 		t.Fatalf("concurrent PUT status = %d, body = %s", rec3.Code, rec3.Body.String())
+	}
+}
+
+// TestHarnessToolImagePUTETagMatchesNextGET verifies that the ETag returned
+// by a successful PUT equals the ETag returned by the subsequent GET,
+// confirming the client can use the PUT response ETag directly.
+func TestHarnessToolImagePUTETagMatchesNextGET(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// GET to obtain images and ETag.
+	rec := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec.Code)
+	}
+	var images []instances.HarnessToolImage
+	if err := json.NewDecoder(rec.Body).Decode(&images); err != nil {
+		t.Fatal(err)
+	}
+	oldETag := rec.Header().Get("ETag")
+
+	// PUT with matching If-Match.
+	images[0].Tag = "changed"
+	data, _ := json.Marshal(images)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", oldETag)
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", rec2.Code, rec2.Body.String())
+	}
+	putETag := rec2.Header().Get("ETag")
+
+	// GET again — ETag must match the PUT response ETag.
+	rec3 := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("second GET status = %d", rec3.Code)
+	}
+	getETag := rec3.Header().Get("ETag")
+	if putETag != getETag {
+		t.Fatalf("PUT ETag %q != GET ETag %q", putETag, getETag)
+	}
+}
+
+// TestHarnessToolImagePUTETagMatchesNextGET_NoTools tests the same invariant
+// for an entry that has no tools field (empty tools array).
+func TestHarnessToolImagePUTETagMatchesNextGET_NoTools(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// First set a catalog with an entry that has no tools.
+	images := []instances.HarnessToolImage{{Name: "Minimal", Repository: "repo/minimal", Tag: "v1", IsDefault: true}}
+	payload, _ := json.Marshal(images)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(payload)))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("initial PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	// GET to obtain ETag.
+	rec2 := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec2.Code)
+	}
+	var current []instances.HarnessToolImage
+	if err := json.NewDecoder(rec2.Body).Decode(&current); err != nil {
+		t.Fatal(err)
+	}
+	etag := rec2.Header().Get("ETag")
+
+	// PUT with matching If-Match, changing the tag.
+	current[0].Tag = "v2"
+	data, _ := json.Marshal(current)
+	req = httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", etag)
+	rec3 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec3, req)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", rec3.Code, rec3.Body.String())
+	}
+	putETag := rec3.Header().Get("ETag")
+
+	// GET again — ETag must match.
+	rec4 := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec4.Code != http.StatusOK {
+		t.Fatalf("second GET status = %d", rec4.Code)
+	}
+	getETag := rec4.Header().Get("ETag")
+	if putETag != getETag {
+		t.Fatalf("PUT ETag %q != GET ETag %q (no-tools entry)", putETag, getETag)
+	}
+}
+
+// TestHarnessToolImageConcurrentChangeViaReactor uses a reactor on the fake
+// k8s client to simulate a concurrent change between the handler's initial
+// read and the ConfigMap update write. The reactor on the second GET of the
+// ConfigMap (inside updateConfigMapDataWithError) returns a modified catalog,
+// so the If-Match check inside the update callback sees a different catalog.
+func TestHarnessToolImageConcurrentChangeViaReactor(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, "agenthive")
+
+	agentSettings := instances.NewAgentSettingsStore(k8s, "agenthive")
+	ctx := context.Background()
+
+	for _, at := range instances.AllAgentTypes() {
+		if err := agentSettings.Set(ctx, at, "default-repo", "default-tag"); err != nil {
+			t.Fatalf("set agent defaults %s: %v", at, err)
+		}
+	}
+	agentSettings.SetDefaultToolsImage("ghcr.io/vadimzharov/agent-tools", "v1.0.0")
+	agentSettings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, agentSettings, nil, instances.ProvisionerConfig{}, nil)
+	srv := &Server{
+		provisioner:   prov,
+		agentSettings: agentSettings,
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	srv.routes()
+
+	// Seed initial catalog.
+	images := []instances.HarnessToolImage{{Name: "Default", Repository: "repo/default", Tag: "v1", IsDefault: true}}
+	data, _ := json.Marshal(images)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	srv.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("seed PUT status = %d", rec.Code)
+	}
+
+	// GET to obtain ETag.
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodGet, "/api/settings/harness-tool-images", nil)
+	srv.mux.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec2.Code)
+	}
+	var current []instances.HarnessToolImage
+	if err := json.NewDecoder(rec2.Body).Decode(&current); err != nil {
+		t.Fatal(err)
+	}
+	etag := rec2.Header().Get("ETag")
+
+	// Install a reactor that, on the second GET of the ConfigMap (the one
+	// inside updateConfigMapDataWithError), returns a modified catalog.
+	// The first GET is the handler's read; the second is inside the update.
+	getCount := 0
+	k8s.PrependReactor("get", "configmaps", func(action ktesting.Action) (bool, runtime.Object, error) {
+		getCount++
+		if getCount == 2 {
+			// Second GET (inside updateConfigMapDataWithError): return
+			// a concurrent version of the catalog.
+			concurrentImages := []instances.HarnessToolImage{{Name: "Default", Repository: "repo/default", Tag: "v2-concurrent", IsDefault: true}}
+			concurrentData, _ := json.Marshal(concurrentImages)
+			cm := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "agenthive-settings",
+					Namespace: "agenthive",
+					ResourceVersion: "999",
+				},
+				Data: map[string]string{
+					"harness.toolImages": string(concurrentData),
+				},
+			}
+			return true, cm, nil
+		}
+		return false, nil, nil
+	})
+
+	// PUT with the original ETag — the handler's early If-Match check passes
+	// (same catalog at read time), but the GET inside the update callback
+	// returns a different catalog, so the callback's If-Match check fails.
+	current[0].Tag = "v1-changed"
+	data, _ = json.Marshal(current)
+	req = httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", etag)
+	rec3 := httptest.NewRecorder()
+	srv.mux.ServeHTTP(rec3, req)
+	if rec3.Code != http.StatusPreconditionFailed {
+		t.Fatalf("concurrent PUT (via reactor) status = %d, body = %s", rec3.Code, rec3.Body.String())
 	}
 }
