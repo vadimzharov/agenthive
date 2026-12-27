@@ -49,7 +49,7 @@ import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
 import { focusAvailableForTab, focusChromeForTab, focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
-import { canEmbedIDE, ideSurface, shouldMountIDEFrame } from "../lib/ideEmbedding.js";
+import { canEmbedIDE, ideSurface, shouldMountIDEFrame, shouldResetOpenedIDE } from "../lib/ideEmbedding.js";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -187,6 +187,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     const id = instance.spec.id;
     if (openedIDEId && openedIDEId !== id) setOpenedIDEId(null);
     if (ideSession.id && ideSession.id !== id) setIDESession({ id: null, state: "idle", error: "" });
+    if (!currentIDEEmbeddable) {
+      if (shouldResetOpenedIDE(openedIDEId, id, currentIDEEmbeddable)) setOpenedIDEId(null);
+      if (ideSession.id === id && ideSession.state !== "idle") setIDESession({ id, state: "idle", error: "" });
+      return;
+    }
     const ready = currentIDEReady;
     if (!ready) {
       if (openedIDEId === id) setOpenedIDEId(null);

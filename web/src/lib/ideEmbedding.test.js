@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canEmbedIDE, ideEmbeddingReason, ideSurface, shouldMountIDEFrame } from "./ideEmbedding.js";
+import { canEmbedIDE, ideEmbeddingReason, ideSurface, shouldMountIDEFrame, shouldResetOpenedIDE } from "./ideEmbedding.js";
 
 const instance = (surface) => ({ surfaceUrls: Array.isArray(surface) ? surface : [surface] });
 
@@ -33,6 +33,12 @@ test("IDE frame remains mounted across tab switches and is removed when unavaila
   assert.equal(shouldMountIDEFrame("agent-1", "agent-1", false, true, true), false);
   assert.equal(shouldMountIDEFrame("agent-1", "agent-1", true, false, true), false);
   assert.equal(shouldMountIDEFrame("agent-1", "agent-2", true, true, true), false);
+});
+
+test("opened IDE state resets when embedding becomes impossible", () => {
+  assert.equal(shouldResetOpenedIDE("agent-1", "agent-1", false), true);
+  assert.equal(shouldResetOpenedIDE("agent-1", "agent-1", true), false);
+  assert.equal(shouldResetOpenedIDE("agent-1", "agent-2", false), false);
 });
 
 test("IDE fallback explains each setup and address case", () => {

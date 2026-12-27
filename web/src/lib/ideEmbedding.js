@@ -23,3 +23,7 @@ export function ideEmbeddingReason(instance, locationOrigin = globalThis.locatio
 export function shouldMountIDEFrame(openedForID, instanceID, embeddable, running, sessionPassed) {
   return openedForID === instanceID && embeddable && running && sessionPassed;
 }
+
+export function shouldResetOpenedIDE(openedForID, instanceID, embeddable) {
+  return openedForID === instanceID && !embeddable;
+}
