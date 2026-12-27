@@ -11841,7 +11841,7 @@ components:
             Optional terminal task ID on this instance. Continues its captured
             Claude, Codex, or OpenCode session; inherits that task's workdir unless overridden.
         autoContinue:
-          type: object
+          type: [object, 'null']
           additionalProperties: false
           required: [maxRounds]
           properties:
