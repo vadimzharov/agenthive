@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -53,6 +54,11 @@ func NewConfig() (*rest.Config, error) {
 func tuned(cfg *rest.Config) *rest.Config {
 	cfg.QPS = 100
 	cfg.Burst = 300
+	// (issue #1330) Default request timeout so a single hanging API
+	// request doesn't block a goroutine indefinitely. Watches and log
+	// streams use their own context deadlines and are not affected by
+	// this value.
+	cfg.Timeout = 30 * time.Second
 	return cfg
 }
 
