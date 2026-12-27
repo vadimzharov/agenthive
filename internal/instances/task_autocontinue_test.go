@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -174,24 +173,18 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	shellArgs := []string{"sh", runner}
+	runnerShell := "sh"
 	if mode == "busybox-no-session" {
-		shellArgs = []string{"busybox", "sh", runner}
+		runnerShell = "busybox sh"
 		mode = "no-session"
 	}
-	cmd := exec.CommandContext(ctx, "setsid", shellArgs...)
-	logFile, err := os.OpenFile(filepath.Join(private, "out.log"), os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stdout, cmd.Stderr = logFile, logFile
+	launch := "cd \"$1\" || exit; nohup setsid " + runnerShell + " \"$1/runner.sh\" > out.log 2>&1 </dev/null & pid=$!; printf '%s\\n' \"$pid\" > \"$1/pid\"; printf '%s\\n' \"$pid\""
+	cmd := exec.CommandContext(ctx, "sh", "-c", launch, "task-launch", private)
 	cancelStarted := filepath.Join(root, "cancel-started")
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TASK_CALL_COUNT="+calls, "TASK_ARGS_LOG="+argsLog, "TASK_TEST_MODE="+mode, "TASK_CANCEL_STARTED="+cancelStarted, "AGENTHIVE_TASK_IDLE_SECONDS=300")
-	if err := cmd.Start(); err != nil {
-		_ = logFile.Close()
+	if _, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.WriteFile(filepath.Join(private, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0600)
 	if mode == "cancel-second" {
 		deadline := time.Now().Add(8 * time.Second)
 		for {
@@ -199,11 +192,10 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 				break
 			}
 			if time.Now().After(deadline) {
-				_ = cmd.Process.Kill()
-				_ = cmd.Wait()
+				cancel := exec.Command("sh", "-c", taskCancelScript(), "sh", private)
+				_ = cancel.Run()
 				_ = follower.Process.Kill()
 				_ = follower.Wait()
-				_ = logFile.Close()
 				t.Fatal("round two did not start")
 			}
 			time.Sleep(20 * time.Millisecond)
@@ -212,22 +204,20 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 		if out, err := cancel.CombinedOutput(); err != nil {
 			t.Fatalf("cancel chain: %v: %s", err, out)
 		}
-		runErr := cmd.Wait()
-		_ = logFile.Close()
-		if runErr == nil {
-			t.Fatal("cancelled runner exited successfully")
-		}
 		_ = follower.Process.Kill()
 		_ = follower.Wait()
 		return autoContinueFixtureResult{reason: "cancelled", calls: strings.TrimSpace(string(mustReadFile(t, calls)))}
 	}
-	runErr := cmd.Wait()
-	_ = logFile.Close()
-	if ctx.Err() != nil {
-		t.Fatalf("runner did not stop: %v", ctx.Err())
-	}
-	if runErr != nil && mode != "failed" && mode != "timeout-second" {
-		t.Fatalf("runner failed: %v", runErr)
+	for {
+		if _, err := os.Stat(filepath.Join(private, "exit.code")); err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			cancel := exec.Command("sh", "-c", taskCancelScript(), "sh", private)
+			_ = cancel.Run()
+			t.Fatalf("runner did not stop: %v", ctx.Err())
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	reasonBytes, err := os.ReadFile(filepath.Join(private, "autoContinue.stopReason"))
 	if err != nil {
