@@ -623,3 +623,39 @@ func TestSurfaceAuthSurvivesAgentInstanceRoundTrip(t *testing.T) {
 		t.Fatalf("browser auth = %q, want password", auth)
 	}
 }
+
+func TestExistingDeliveryModeIgnoresChangedCreateDefault(t *testing.T) {
+	// The chart default is consumed only by Create. Existing specs without a
+	// stored value resolve to the historical copy behavior during normalization.
+	spec := StoredSpec{AgentType: AgentOpenCode, Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)}}
+	normalizeCapabilities(&spec)
+	if spec.ToolsDeliveryMode != "copy" {
+		t.Fatalf("legacy stored mode = %q, want copy", spec.ToolsDeliveryMode)
+	}
+
+	// An edit that does not mention delivery keeps the stored value.
+	req := UpdateRequest{Tags: []string{"edited"}}
+	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	normalizeCapabilities(&spec)
+	if spec.ToolsDeliveryMode != "copy" {
+		t.Fatalf("mode after unrelated edit = %q, want copy", spec.ToolsDeliveryMode)
+	}
+}
+
+func TestToolboxTogglePreservesStoredDeliveryMode(t *testing.T) {
+	spec := StoredSpec{AgentType: AgentOpenCode, ToolsDeliveryMode: "image-volume", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"image-volume"}`)}}
+	// Turning the toolbox off omits it from the capability map, but keeps the
+	// stored delivery choice for when it is enabled again.
+	spec.Capabilities = map[string]json.RawMessage{}
+	normalizeCapabilities(&spec)
+	if !spec.ToolboxDisabled || spec.ToolsDeliveryMode != "image-volume" {
+		t.Fatalf("toolbox-off state = disabled:%t mode:%q", spec.ToolboxDisabled, spec.ToolsDeliveryMode)
+	}
+	spec.Capabilities = map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)}
+	normalizeCapabilities(&spec)
+	if spec.ToolboxDisabled || spec.ToolsDeliveryMode != "image-volume" {
+		t.Fatalf("toolbox-on state = disabled:%t mode:%q", spec.ToolboxDisabled, spec.ToolsDeliveryMode)
+	}
+}
