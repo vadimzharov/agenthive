@@ -11,6 +11,19 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.10.6 {#v0106}
+
+- The AgentHive runtime image no longer includes the Claude Code and Codex
+  CLI copies at `/opt/agent-runtime/claude-cli` and
+  `/opt/agent-runtime/codex-cli` (or under
+  `/mnt/agent-runtime-image/`). Custom agent definitions, recipes or scripts
+  that use those paths must install the CLI through the definition instead.
+- AgentHive retries temporary Kubernetes API failures during startup. After
+  an unclean exit, the next start can wait up to 60 seconds for the previous
+  leader lock to expire.
+- Existing agents get the gentler runtime and toolbox file copy with their
+  next **Update**.
+
 ## v0.10.5 {#v0105}
 
 AgentHive's UI and built-in docs can no longer be shown in a frame on a page
