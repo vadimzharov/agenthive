@@ -131,6 +131,17 @@ func TestNormalizeHelperDocsMarkdownLinks(t *testing.T) {
 	}
 }
 
+func TestHelperOpenCodeAnswerDropsThinkBlocksBetweenSteps(t *testing.T) {
+	output := "<think>\n\n</think>\n\nLet me open the page.\n<think>\nplan\n</think>\n\n<think>\n\n</think>\n\nOpen **API keys**.\n"
+	if got, want := helperAnswer(instances.AgentOpenCode, output, true), "Let me open the page.\n\nOpen **API keys**."; got != want {
+		t.Fatalf("answer = %q, want %q", got, want)
+	}
+	inline := "Some models write `<think>` and `</think>` tags."
+	if got := helperAnswer(instances.AgentOpenCode, inline, true); got != inline {
+		t.Fatalf("answer = %q, want it unchanged", got)
+	}
+}
+
 func TestHelperAnswerMentionsTokensUsed(t *testing.T) {
 	answer := "The Metrics tab shows:\ntokens used 500\nand memory."
 	if got := helperPiAnswer("<think>x</think>\n" + answer); got != answer {
