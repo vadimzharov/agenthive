@@ -807,7 +807,7 @@ these defaults when an agent type is picked.
 (`ghcr.io/anomalyco/opencode`, plain `node:22-alpine`) instead of a
 custom-built wrapper, with missing tools (kubectl, helm, git, the
 `claude` CLI itself, ...) supplied by an init container instead of a
-Dockerfile. Kubernetes Image Volumes (`spec.volumes[].image`, KEP-4639)
+Dockerfile.** Kubernetes Image Volumes (`spec.volumes[].image`, KEP-4639)
 can mount an OCI image without copying its files. Support depends on both
 the Kubernetes API server and each node's container runtime. The chart
 therefore keeps `instanceDefaults.toolsDeliveryMode` at `copy`, which works
