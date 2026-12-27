@@ -50,7 +50,11 @@ func (p *Provisioner) Stop(ctx context.Context, id string) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer release()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 
 	// Persist stopped=true.
 	spec.Stopped = true
@@ -63,6 +67,8 @@ func (p *Provisioner) Stop(ctx context.Context, id string) (*Instance, error) {
 	if err := p.store.SaveSpec(ctx, *spec, reqID); err != nil {
 		return nil, err
 	}
+	release()
+	release = nil
 
 	// Scale sandbox workloads to zero.
 	if err := p.ScaleSandboxToZero(ctx, *spec); err != nil {

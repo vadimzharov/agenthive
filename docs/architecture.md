@@ -134,9 +134,12 @@ ID, or pass `?wait=true` (see [api/reference/](api/index.md)).
 Task tracking runs in a separate leader-elected `agentrun` controller with
 eight workers. This keeps task start and run checks from consuming the four
 `agentinstance` workers that apply create, edit, restart and delete requests.
-Both controllers use the same per-agent, non-waiting lock: if the other
-controller owns it, the request is retried after about one second. The lock is
-read again from the API server after acquisition and is removed when idle.
+The controllers arbitrate with a per-agent, non-waiting lock: if the other
+controller owns it, the request is retried after about one second. The record
+is read again from the API server after acquisition. A second per-agent lock
+protects one task-state check or cancellation at a time; API callers wait on
+that lock only until their request context ends. Both lock maps discard idle
+entries.
 
 The run controller checks an agent only after its latest requested change is
 applied, its record is initialized, and it is not stopping, deleting or in a
