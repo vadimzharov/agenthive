@@ -336,6 +336,12 @@ until you click **Save**. The new rules apply within seconds, without a restart.
 The header is the same on every tab. Its buttons do what the matching actions
 in the [Agents table](agents.md#row-actions) do, without leaving the page.
 
+**Ask helper** answers questions about the agent and the tab you have open. It
+can explain which capability or network preset may help and when the change
+takes effect. It only explains; it does not change the agent. On an agent that
+failed to start, the helper also gets the error and the optional recent log
+lines shown on the **Status** tab.
+
 - **Edit** opens the [edit dialog](edit-agent.md#edit-mode). You can
   edit an agent if you own it, if you're an admin, or if sign-in is turned off.
   If a change needs a restart, you're asked to confirm it after you save.

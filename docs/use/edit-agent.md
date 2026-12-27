@@ -11,6 +11,11 @@ Task agents can't be edited. [Re-run](tasks.md#re-run) one, or create a new one.
 Use **Ask helper** in the dialog header to ask about the step you are on. Your
 form stays open while you read the answer.
 
+On an agent's page, **Ask helper** can explain what you can change and when it
+takes effect. Capability and skill changes usually need a restart; network
+preset changes apply right away. If a restored agent is **On hold**, resolve
+the hold before editing it.
+
 For an external Terminal or Browser URL, **Protected by** lets you switch
 between **AgentHive sign-in** and **Password**. Scripts need Password mode.
 
