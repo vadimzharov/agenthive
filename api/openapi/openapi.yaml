@@ -12121,6 +12121,11 @@ components:
         url:
           type: string
           description: The surface's external URL (`https://<host>`), empty when proxy-only.
+        frameOrigin:
+          type: string
+          description: >
+            Origin of AgentHive's main URL when this IDE surface may be framed
+            there. Omitted when framing is unavailable.
         auth:
           type: string
           enum: [password, agenthive]
