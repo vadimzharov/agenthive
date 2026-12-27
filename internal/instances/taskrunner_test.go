@@ -1604,17 +1604,18 @@ func (contextWaitTaskExec) Run(ctx context.Context, _ ShellTarget, _ []string, _
 }
 
 type signalingWaitTaskExec struct {
+	continuationTaskExec
 	started chan struct{}
 	once    *sync.Once
 }
 
-func (e signalingWaitTaskExec) Run(ctx context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+func (e signalingWaitTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
 	if len(command) > 2 && strings.Contains(command[2], "autoContinue.stopReason") {
 		e.once.Do(func() { close(e.started) })
 		<-ctx.Done()
 		return "", ctx.Err()
 	}
-	return "", nil
+	return e.continuationTaskExec.Run(ctx, target, command, stdin)
 }
 
 func TestTaskExecTimeoutCancelsUnderlyingCall(t *testing.T) {
@@ -1672,7 +1673,7 @@ func TestTaskMonitorTimeoutLeavesRunActiveAndReleasesLocks(t *testing.T) {
 	taskExecCheckTimeout = 10 * time.Millisecond
 	defer func() { taskExecCheckTimeout = oldTimeout }()
 	monitorStarted := make(chan struct{})
-	p := &Provisioner{store: store, k8s: store.client, taskExecutor: signalingWaitTaskExec{started: monitorStarted, once: &sync.Once{}}}
+	p := &Provisioner{store: store, k8s: store.client, taskExecutor: signalingWaitTaskExec{continuationTaskExec: continuationTaskExec{files: map[string]string{}}, started: monitorStarted, once: &sync.Once{}}}
 	req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}
 	runDone := make(chan error, 1)
 	go func() {
@@ -1724,6 +1725,17 @@ func TestTaskMonitorTimeoutLeavesRunActiveAndReleasesLocks(t *testing.T) {
 	got, err = p.TaskRecord(ctx, id, record.ID)
 	if err != nil || got.Status != "Cancelled" {
 		t.Fatalf("cancel/end final state = %q, err=%v; want Cancelled", got.Status, err)
+	}
+	queued, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "next after edit"}, "local:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.TaskRecord(ctx, id, queued.ID)
+	if err != nil || got.Status != "Running" {
+		t.Fatalf("queued task after applied edit = %q, err=%v; want Running", got.Status, err)
 	}
 	deleteStarted := time.Now()
 	if _, err := p.Delete(ctx, *spec, false); err != nil {
