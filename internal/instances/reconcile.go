@@ -1231,13 +1231,3 @@ func nsConditionReason(ns *corev1.Namespace) string {
 	}
 	return "namespace is terminating"
 }
-
-func smallerRequeue(a, b reconcile.Result) reconcile.Result {
-	if a.RequeueAfter == 0 {
-		return b
-	}
-	if b.RequeueAfter == 0 || a.RequeueAfter < b.RequeueAfter {
-		return a
-	}
-	return b
-}
