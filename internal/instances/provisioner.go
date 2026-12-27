@@ -73,6 +73,8 @@ type Provisioner struct {
 	instanceKeys             *apikeys.Store
 	instanceKeyAudit         func(context.Context, string, StoredSpec, string, string, error)
 	childCreateLocks         sync.Map
+	taskLocksMu              sync.Mutex
+	taskLocks                map[string]*agentTaskLock
 	ownerQuotaLocks          sync.Map
 	parentDeletes            sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
@@ -114,6 +116,11 @@ type Provisioner struct {
 	instanceListGeneration uint64
 	instanceListFlight     singleflight.Group
 	buildCacheResets       sync.Map
+}
+
+type agentTaskLock struct {
+	mu   sync.Mutex
+	refs int
 }
 
 // SetBeforeRenderHook installs a control-plane callback before an agent Helm

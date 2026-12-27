@@ -126,6 +126,11 @@ func (r *agentRunReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	if req.Namespace != r.p.store.namespace {
 		return reconcile.Result{}, nil
 	}
+	release, ok := r.p.tryAgentTaskLock(req.Name)
+	if !ok {
+		return reconcile.Result{RequeueAfter: taskTransitionRequeue}, nil
+	}
+	defer release()
 	cr, err := r.p.store.GetCR(ctx, req.Name)
 	if errors.Is(err, ErrNotFound) {
 		return reconcile.Result{}, nil
@@ -154,6 +159,11 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	if req.Namespace != p.store.namespace {
 		return reconcile.Result{}, nil
 	}
+	release, ok := p.tryAgentTaskLock(req.Name)
+	if !ok {
+		return reconcile.Result{RequeueAfter: taskTransitionRequeue}, nil
+	}
+	defer release()
 	// Read straight from the API server, not the cache: the API waits on
 	// what this writes, and the cache can lag behind its own writes.
 	cr, err := p.store.GetCR(ctx, req.Name)
@@ -376,7 +386,7 @@ func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentIns
 		return nil
 	}
 	spec := crToSpec(cr)
-	if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
+	if err := p.cancelActiveTaskUnlocked(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
 		log.Printf("controller: instance %q: cancelling task during finalize: %v", spec.Name, err)
 	}
 	if err := p.cancelQueuedTasks(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {

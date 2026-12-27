@@ -1250,6 +1250,12 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 // cancelActiveTask terminates active work before an intentional workload
 // replacement. Queued requests remain durable and run after the Pod is ready.
 func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) error {
+	release := p.lockAgentTask(id)
+	defer release()
+	return p.cancelActiveTaskUnlocked(ctx, id, reason)
+}
+
+func (p *Provisioner) cancelActiveTaskUnlocked(ctx context.Context, id, reason string) error {
 	cr, err := p.store.GetCR(ctx, id)
 	if err != nil {
 		return err
