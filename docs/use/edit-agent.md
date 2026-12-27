@@ -13,8 +13,10 @@ form stays open while you read the answer.
 
 On an agent's page, **Ask helper** can explain what you can change and when it
 takes effect. Capability and skill changes usually need a restart; network
-preset changes apply right away. If a restored agent is **On hold**, resolve
-the hold before editing it.
+preset changes apply right away. You can't
+edit a restored agent that is **On hold**: an administrator has to resolve the
+restore issue first. The tooltip of **On hold** gives the reason, and until
+then you can only delete the agent.
 
 For an external Terminal or Browser URL, **Protected by** lets you switch
 between **AgentHive sign-in** and **Password**. Scripts need Password mode.
