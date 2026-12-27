@@ -1614,6 +1614,69 @@ func TestTaskExecTimeoutCancelsUnderlyingCall(t *testing.T) {
 	}
 }
 
+func TestTaskMonitorTimeoutLeavesRunActiveAndReleasesLocks(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	cr, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EnsureFinalizer(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := store.GetByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: spec.podName(), Namespace: spec.Namespace, UID: "pod-uid"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}}
+	if _, err := store.client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	record, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "still running", TimeoutSeconds: 60}, "local:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, record.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm.Labels[taskStateLabel] = "running"
+	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	started := metav1.Now()
+	if err := store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) {
+		created := metav1.Now()
+		status.CreatedAt = &created
+		status.ObservedRequest = cr.Annotations[requestAnnotation]
+		status.ObservedGeneration = cr.Generation
+		status.Tasks = []v1alpha1.AgentTaskRecord{{ID: record.ID, Status: "Running", StartedAt: &started, PodUID: "pod-uid"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	oldTimeout := taskExecCheckTimeout
+	taskExecCheckTimeout = 10 * time.Millisecond
+	defer func() { taskExecCheckTimeout = oldTimeout }()
+	p := &Provisioner{store: store, k8s: store.client, taskExecutor: contextWaitTaskExec{}}
+	req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}
+	if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.TaskRecord(ctx, id, record.ID)
+	if err != nil || got.Status != "Running" {
+		t.Fatalf("timed-out monitor changed task state: status=%q err=%v", got.Status, err)
+	}
+	if release, ok := p.tryAgentReconcileLock(id); !ok {
+		t.Fatal("controller lock remained held after monitor timeout")
+	} else {
+		release()
+	}
+	if release, err := p.lockAgentTaskState(ctx, id); err != nil {
+		t.Fatalf("task-state lock remained held after monitor timeout: %v", err)
+	} else {
+		release()
+	}
+}
+
 func (e *monitoredTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
 	if len(command) == 3 && command[2] != "" && strings.Contains(command[2], "autoContinue.stopReason") {
 		return e.state, nil
