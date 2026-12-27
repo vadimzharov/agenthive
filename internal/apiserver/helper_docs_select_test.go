@@ -77,6 +77,19 @@ func TestSelectHelperMarkdownNeverExceedsSmallRuneLimit(t *testing.T) {
 	}
 }
 
+func TestQuestionMatchesPrecedeContextAndCommonWordsAreIgnored(t *testing.T) {
+	markdown := "## Dockerfile configuration\n\nOnly the Dockerfile context is here.\n## Browser policy\n\nBrowser isolation applies per agent.\n"
+	selected := selectHelperMarkdownRanked(markdown, "", "/docs/page.md", 1000, "where does browser isolation apply", []string{"Dockerfile"})
+	questionAt := strings.Index(selected, "## Browser policy")
+	contextAt := strings.Index(selected, "## Dockerfile configuration")
+	if questionAt < 0 || contextAt < 0 || questionAt > contextAt {
+		t.Fatalf("question section should come before context section: %q", selected)
+	}
+	if heading, body := helperSectionMatch(helperMarkdownSection{heading: "General", text: "General settings"}, []string{"what does this agent have with your settings"}); heading || body {
+		t.Fatalf("common words matched a section: heading=%v body=%v", heading, body)
+	}
+}
+
 func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
 	markdown := "# Browser\n\nGeneral browser setup.\n\n## Fleet settings\n\nSet browser mode to enabled.\n\n## Troubleshooting\n\nRestart the browser pod.\n"
 	selected := selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", nil)

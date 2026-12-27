@@ -23,6 +23,10 @@ func selectHelperMarkdown(markdown, anchor, pagePath string, hints []string) str
 }
 
 func selectHelperMarkdownLimit(markdown, anchor, pagePath string, limit int, hints []string) string {
+	return selectHelperMarkdownRanked(markdown, anchor, pagePath, limit, "", hints)
+}
+
+func selectHelperMarkdownRanked(markdown, anchor, pagePath string, limit int, question string, contextHints []string) string {
 	sections := splitHelperMarkdownSections(markdown)
 	if len(sections) == 0 {
 		return truncateHelperRunes(markdown, limit)
@@ -42,12 +46,22 @@ func selectHelperMarkdownLimit(markdown, anchor, pagePath string, limit int, hin
 			}
 		}
 	}
-	for i, section := range sections {
-		if !selected[i] && helperSectionMatches(section, hints) {
-			selected[i] = true
-			order = append(order, i)
+	appendMatches := func(hints []string, headingOnly bool) {
+		for i, section := range sections {
+			if selected[i] {
+				continue
+			}
+			headingMatch, textMatch := helperSectionMatch(section, hints)
+			if headingMatch || !headingOnly && textMatch {
+				selected[i] = true
+				order = append(order, i)
+			}
 		}
 	}
+	appendMatches([]string{question}, true)
+	appendMatches([]string{question}, false)
+	appendMatches(contextHints, true)
+	appendMatches(contextHints, false)
 	if !anyHelperSelected(selected) {
 		selected[0] = true
 		order = append(order, 0)
@@ -181,26 +195,36 @@ func splitHelperMarkdownSections(markdown string) []helperMarkdownSection {
 }
 
 func helperSectionMatches(section helperMarkdownSection, hints []string) bool {
+	heading, text := helperSectionMatch(section, hints)
+	return heading || text
+}
+
+var helperCommonWords = map[string]struct{}{
+	"what": {}, "does": {}, "with": {}, "this": {}, "that": {}, "from": {}, "have": {}, "which": {}, "when": {}, "your": {}, "agent": {}, "agents": {},
+}
+
+func helperSectionMatch(section helperMarkdownSection, hints []string) (bool, bool) {
 	heading := strings.ToLower(section.heading)
 	body := strings.ToLower(section.text)
+	headingMatch := false
+	bodyMatches := 0
 	for _, hint := range hints {
-		bodyMatches := 0
 		for _, word := range helperWords(hint) {
 			if len([]rune(word)) < 4 {
 				continue
 			}
+			if _, common := helperCommonWords[word]; common {
+				continue
+			}
 			if strings.Contains(heading, word) {
-				return true
+				headingMatch = true
 			}
 			if strings.Contains(body, word) {
 				bodyMatches++
 			}
 		}
-		if bodyMatches >= 2 {
-			return true
-		}
 	}
-	return false
+	return headingMatch, bodyMatches >= 2
 }
 
 func helperWords(value string) []string {

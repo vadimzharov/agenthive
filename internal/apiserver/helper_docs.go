@@ -18,10 +18,14 @@ func (s *Server) helperDocsPage(reference string, hints ...string) (string, []he
 }
 
 func (s *Server) helperCapabilityDocs(reference string, hints ...string) string {
+	return s.helperCapabilityDocsForQuestion(reference, "", hints...)
+}
+
+func (s *Server) helperCapabilityDocsForQuestion(reference, question string, contextHints ...string) string {
 	if _, _, ok := parseHelperDocsReference(reference); !ok {
 		return ""
 	}
-	section, _, err := s.helperDocsPageLimit(reference, maxHelperDocsCharacters*3/5, hints...)
+	section, _, err := s.helperDocsPageRankedLimit(reference, maxHelperDocsCharacters*3/5, question, contextHints...)
 	if err != nil {
 		return ""
 	}
@@ -36,6 +40,10 @@ func helperDocsPageBudget(capabilityDocs string) int {
 }
 
 func (s *Server) helperDocsPageLimit(reference string, limit int, hints ...string) (string, []helperDocPage, error) {
+	return s.helperDocsPageRankedLimit(reference, limit, "", hints...)
+}
+
+func (s *Server) helperDocsPageRankedLimit(reference string, limit int, question string, contextHints ...string) (string, []helperDocPage, error) {
 	pagePath, anchor, ok := parseHelperDocsReference(reference)
 	if !ok {
 		return "", nil, fmt.Errorf("docs page must be a built-in /docs/ page with an optional anchor")
@@ -54,7 +62,7 @@ func (s *Server) helperDocsPageLimit(reference string, limit int, hints ...strin
 		data, readErr := io.ReadAll(io.LimitReader(markdown, 2<<20))
 		_ = markdown.Close()
 		if readErr == nil {
-			return selectHelperMarkdownLimit(string(data), anchor, "/docs/"+markdownRel, limit, hints), s.helperOtherDocs(), nil
+			return selectHelperMarkdownRanked(string(data), anchor, "/docs/"+markdownRel, limit, question, contextHints), s.helperOtherDocs(), nil
 		}
 	}
 	if rel == "" {

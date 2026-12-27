@@ -177,16 +177,16 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	hints := []string{request.Place, request.Question}
+	hints := []string{request.Place}
 	for _, field := range request.Fields {
 		hints = append(hints, field.Label, field.Value)
 	}
 	capabilityDocs := ""
 	if request.CapabilityDocs != "" {
-		capabilityDocs = s.helperCapabilityDocs(request.CapabilityDocs, hints...)
+		capabilityDocs = s.helperCapabilityDocsForQuestion(request.CapabilityDocs, request.Question, hints...)
 	}
 	var err error
-	docs, pages, err := s.helperDocsPageLimit(request.DocsPage, helperDocsPageBudget(capabilityDocs), hints...)
+	docs, pages, err := s.helperDocsPageRankedLimit(request.DocsPage, helperDocsPageBudget(capabilityDocs), request.Question, hints...)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_docs_page", Error: err.Error()})
 		return
