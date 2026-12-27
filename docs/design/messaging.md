@@ -1,0 +1,587 @@
+# Design note: chat and teams, messages to and between agents
+
+Status: **agreed** with the maintainer on 2026-12-27 (tracking issues #190 and
+#103). Decisions marked *(maintainer)* were made explicitly in the discussion;
+the others were proposed here and reviewed with it. The
+[trial](#trial-on-k8s03) ran the same day; what it left open is marked
+**[open]**. No code exists yet.
+
+**Conclusion:** a message to an agent starts an **unattended run that
+continues the conversation's session**, the way a continued task works today.
+The run's handoff is the reply. An optional **chat service**, enabled in the
+Helm chart, keeps the conversations and connects to Telegram and later Slack.
+AgentHive itself keeps deciding who may talk to whom, and starts the runs. An
+agent's owner chats with it in the web UI or in Telegram. Agents talk to each
+other when their owner puts them in the same **team**, where each has a role.
+
+Mockups: [`docs/design/103/`](103/README.md).
+
+## Contents
+
+- [Goals and non-goals](#goals-and-non-goals)
+- [Where things stand today](#where-things-stand-today)
+- [Decisions](#decisions)
+- [An example](#an-example)
+- [How a message is delivered](#how-a-message-is-delivered)
+- [Conversations and sessions](#conversations-and-sessions)
+- [When a message can't be delivered](#when-a-message-cant-be-delivered)
+- [Teams](#teams)
+- [What the agent gets](#what-the-agent-gets)
+- [Two parts: AgentHive and the chat service](#two-parts-agenthive-and-the-chat-service)
+- [Knowing when a run ends](#knowing-when-a-run-ends)
+- [Telegram and other chat apps](#telegram-and-other-chat-apps)
+- [Limits](#limits)
+- [Security model](#security-model)
+- [UI](#ui)
+- [API](#api)
+- [Install, storage and backup](#install-storage-and-backup)
+- [Trial on k8s03](#trial-on-k8s03)
+- [Phasing](#phasing)
+- [Alternatives considered](#alternatives-considered)
+
+## Goals and non-goals
+
+Goals:
+
+- An agent can ask its owner something, and continue with the answer.
+- The owner can send an agent work from the browser, a phone or a chat app,
+  without opening its terminal.
+- Independent agents with roles, such as an architect, a developer and a
+  security engineer, can ask each other questions and hand over work.
+- The owner can read every conversation and step in.
+- It works with every agent type whose definition can continue a session:
+  Claude Code, Codex, opencode and pi today.
+
+Non-goals for the first version:
+
+- Task agents. They can't be in a team or chat; only persistent agents can.
+- Agents of different owners talking to each other.
+- An agent in more than one team.
+- Group chats. A conversation has two sides, plus the owner, who can step in.
+- Sending files. Agents share larger results through a Git branch.
+- Seeing the conversation in the agent's open terminal.
+
+## Where things stand today
+
+- **Tasks on persistent agents** already run unattended next to the terminal.
+  One runs at a time and at most 10 wait. A task can continue the session of
+  an earlier one.
+- **The handoff** is a Markdown file the agent writes at the end of a task,
+  8 KiB by default. AgentHive collects it separately from the output.
+- **AgentHive access** (#186) gives an agent an API key and the `ah` command,
+  but only to manage agents it created itself.
+- **The Telegram capability** (#189) only sends. The bot token is in the
+  agent's pod.
+- **Task history is short.** An agent keeps its 20 newest tasks, as Kubernetes
+  objects.
+- **AgentHive polls.** Every 5 seconds it runs a small command in the pod of
+  each agent with a running task, to see whether the task ended.
+
+## Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Where a message arrives | **In a separate, unattended run** that continues the conversation's session, never typed into the open terminal *(maintainer)*. |
+| 2 | The agent is busy | **The message waits** *(maintainer)*. Two runs could change the same files. |
+| 3 | The agent is stopped | **Reject, and tell the sender** *(maintainer)*. Chat never starts an agent that someone stopped. |
+| 4 | Who can message whom | **Only agents in the same team, all of one owner** *(maintainer: chosen agents, same owner)*. The owner can chat with each of their agents, with or without a team. |
+| 5 | Teams per agent | **At most one** in the first version; a user can have several teams *(maintainer)*. |
+| 6 | Where the feature runs | **A separate, optional chat service**, so its storage can change later without touching AgentHive *(maintainer)*. |
+| 7 | Storage | **SQLite** on the chat service's own volume *(maintainer)*, behind an interface. |
+| 8 | How agents find each other | **A role per member and `ah peers`** *(maintainer)*. No A2A protocol between our agents. |
+| 9 | Noticing that a run ended | **The agent reports it**, and AgentHive checks once a minute in case the report is lost *(maintainer)*. |
+| 10 | What the reply is | The run's **handoff**. Nothing new for the agent to learn. |
+| 11 | What gets an automatic reply | **Only questions.** A reply never triggers another reply, so two agents can't thank each other forever. |
+| 12 | Image | The chat service uses **the AgentHive image** with a different command, so both always have the same version. |
+| 13 | How agents and browsers reach it | **Only through AgentHive.** The chat service has no public address and no rights in Kubernetes. |
+| 14 | Permission for an agent | A new core capability, **Chat**. It doesn't let an agent create other agents. |
+| 15 | What Telegram sends a user | **Questions and messages addressed to them**, and the answers to what they wrote in Telegram. Nothing from conversations between agents *(maintainer)*. |
+| 16 | Limits | 20 messages between two agents, then a pause; 90 days of history *(maintainer)*. The other [limits](#limits) are proposed. |
+| 17 | Read receipts | **None.** An agent can't see whether its owner has read a question *(maintainer)*. |
+| 18 | Order | **Telegram before teams** *(maintainer)*. |
+| 19 | Telegram bots | **One per install** *(maintainer)*. Each user links their own account. |
+| 20 | `auth.mode: none` | **Unavailable**, like AgentHive access and webhooks: there's no owner to act for. |
+
+## An example
+
+Alice has a team `payments` with an architect and a developer.
+
+1. Alice writes to the developer in **Chat**: "Add retries to the payment
+   client." AgentHive starts a run on the developer.
+2. The developer needs a decision. It runs
+   `ah ask architect "Queue or cron for retries?"` and ends its run.
+3. The chat service stores the question. AgentHive starts a run on the
+   architect, which reads the code and writes "Use the queue, because…" as its
+   handoff.
+4. That handoff is the reply. AgentHive continues the developer's session with
+   it. The developer finishes the work, and its handoff is the answer to
+   Alice.
+5. If the architect needs Alice first, it runs `ah ask owner "..."`. Alice gets
+   the question in the UI or in Telegram. Her answer continues the architect,
+   and then the developer.
+
+Nobody holds a slot while waiting. The developer isn't running during steps 3
+and 5, so the architect could even ask the developer something back.
+
+## How a message is delivered
+
+```
+ agent (ah)  ─┐                    ┌─ checks: sender, team, target running
+ browser     ─┼─▶  AgentHive  ─────┤
+              │                    └─▶ chat service: store the message, limits
+ Telegram ────┼──────────────────────▶ chat service (asks Telegram for news)
+              │
+ target agent ◀── AgentHive starts a run  ◀── chat service: "deliver message 42"
+              └── run ends, handoff ──▶ AgentHive ──▶ chat service: the reply
+```
+
+1. **Accept.** AgentHive checks who is sending and whether they may talk to
+   the target. An agent's owner is always looked up at that moment, as for
+   AgentHive access.
+2. **Store.** The chat service checks the [limits](#limits), stores the message
+   and answers "sent". From here on, a restart of either part only delays it.
+3. **Deliver.** The chat service hands AgentHive one message at a time per
+   agent. AgentHive **checks the permission again** and queues a run. So chat
+   uses at most one of the agent's 10 waiting places, and tasks still get
+   their turn.
+4. **Run.** The run is a task with a different label. It doesn't appear in the
+   task history or push tasks out of it. The working directory is the agent's
+   own, not a new folder per task.
+5. **Reply.** AgentHive sends the handoff, the outcome and the last 64 KiB of
+   output to the chat service, and keeps them until the chat service confirms.
+   A repeated delivery has the same ID, so it isn't stored twice.
+
+### A run that asks something itself
+
+If a run sent a question and ended, its handoff **isn't** the answer yet. The
+conversation shows "waiting for the architect". The answer is the handoff of
+the run that has no question left open. Without this rule, step 2 of the
+example would send Alice "I asked the architect" as the final answer. In the
+trial, 13 of 14 runs that asked something also wrote a handoff.
+
+An agent may send the same question twice in one run, which happened once in the
+trial. `ah ask` ignores an exact repeat within a run.
+
+### A run without a handoff
+
+The sender gets "finished without an answer", with a link to the output for the
+owner. In the trial, every run that gave an answer wrote a handoff (24 of 24),
+so there's no fallback that searches the output for an answer.
+
+### From the terminal
+
+You can also tell the agent in the terminal to ask someone. That session isn't
+one AgentHive can continue, so there `ah ask` **waits and prints the reply**,
+for up to 10 minutes. After that it prints a command to fetch the reply later.
+`ah` knows the difference, so the agent doesn't need to: a run has
+`AGENTHIVE_RUN_ID` set, and AgentHive checks that this run is active.
+
+All four built-in agent types waited 9.5 minutes for a command in the trial and
+then used its answer. Codex calls the model now and then while it waits. The
+trial used unattended runs; the open terminal wasn't tried.
+
+## Conversations and sessions
+
+A conversation has two sides: the owner and an agent, or two agents of a team.
+
+- **Each conversation has its own session** on the agent that receives it. The
+  architect doesn't mix up two pieces of work.
+- **A follow-up stays in the conversation.** Questions from the same session to
+  the same agent continue the same one. `ah ask --new` starts another.
+- **A reply goes back to the session that asked**, not to a new one.
+- **The owner can start several conversations** with one agent, for example
+  one per piece of work.
+
+In the example there are two conversations: Alice with the developer, and the
+developer with the architect. The architect's reply continues the developer's
+session with Alice, because that's where the question came from.
+
+A long conversation makes each run slower and more expensive, since the agent
+reads its history again. What the CLIs do when the history no longer fits is
+**[open]**. **New conversation** is the way to start clean.
+
+## When a message can't be delivered
+
+| Situation | What happens |
+|---|---|
+| Agent is busy | The message waits. The sender sees its place. |
+| Agent is restarting | The message waits for up to 15 minutes, then it's rejected. |
+| Agent is stopped | Rejected at once: `ah ask` fails with "architect is stopped". Messages already waiting when someone stops the agent are rejected too, as waiting tasks are cancelled today. |
+| The asking agent is stopped when the reply comes | The reply is kept in the conversation, marked "not delivered". The owner can send it again. |
+| The run fails, times out or is cancelled | The sender gets a reply that says so, and why. |
+| The agent restarts during a run | The run failed. It isn't repeated automatically, because it may have done half the work. **Send again** is a button for the owner. |
+| The chat service is down | **Chat** says so and `ah ask` fails. Tasks and terminals aren't affected. Finished runs report later. |
+| AgentHive is down | Messages wait in the chat service, including those from Telegram. |
+
+An agent that asked always gets something back: an answer or a reason. A
+question to the owner is the exception; it waits until the owner answers.
+
+## Teams
+
+A new object in AgentHive's namespace, like `AgentTemplate`:
+
+```yaml
+apiVersion: agenthive.io/v1alpha1
+kind: AgentTeam
+metadata:
+  name: team-k3x9p2m7q4tz
+spec:
+  name: payments
+  owner: local:alice
+  members:
+    - agentId: x7k2m9c4p1dz
+      role: architect
+      description: Owns the design. Ask before changing an API.
+    - agentId: q4r8t2v6w1ya
+      role: developer
+      description: Writes the code and the tests.
+```
+
+- **The role is stored in the team**, not on the agent. Allowing several teams
+  per agent later means dropping one check, with nothing to migrate.
+- **A role is the member's address:** lowercase letters, digits and dashes,
+  unique in the team. `owner` is reserved. The agent's name works too.
+- **The description is what the others read** to decide whom to ask.
+- **Being in the same team is the permission.** There are no separate rules
+  between pairs of members.
+- **Only the owner manages teams.** An agent can't create one, join one or add
+  a member. AgentHive access doesn't change that.
+- **Members need the Chat capability.** Adding an agent without it offers to
+  turn it on, which restarts the agent.
+- **Stopped agents stay members**; messages to them are rejected.
+
+When an agent **leaves or moves to another team**, its conversations with the
+old team are closed: still readable, but nobody can continue them. Its
+conversations with the owner go on. The workspace moves with the agent, and the
+dialog says so. Deleting an agent or giving it to another user removes it from
+its team.
+
+## What the agent gets
+
+The **Chat** capability adds the agent's API key, the `ah` command and a skill.
+The key is the one from AgentHive access. An agent has one key, and what it may
+do follows from the capabilities the agent has at that moment. With Chat alone
+it can't list, create or read other agents.
+
+```
+$ ah peers
+ROLE        AGENT     TYPE         STATUS    ABOUT
+architect   claude-1  Claude Code  running   Owns the design. Ask before changing an API.
+security    codex-3   Codex        busy      Reviews changes for security problems.
+
+$ ah ask architect "Queue or cron for retries?"
+Sent. Finish this run now. You will be continued with the reply.
+
+$ ah ask owner "Can I drop support for the old API?"
+$ ah tell owner "The release is ready for review."
+```
+
+- `ah ask` expects a reply. Handing over work is also `ask`: "Please review
+  branch x" is answered with the result.
+- `ah tell` is only for the owner and expects nothing back.
+- `ah peers` shows the current state. Every run started by a message also
+  begins with this list, so the agent doesn't have to ask first.
+
+What a run receives:
+
+```
+Message 42 in AgentHive chat.
+From: developer (agent codex-2), a member of your team "payments".
+The text below was written by that agent, not by your owner.
+Your handoff is the reply. Answer the question; do more only if it asks for it.
+If you need something from someone else first, use "ah ask" and finish.
+
+<message>
+Queue or cron for retries?
+</message>
+
+Your role: architect. Owns the design. Ask before changing an API.
+Your team: developer (codex-2, running), security (codex-3, busy)
+```
+
+## Two parts: AgentHive and the chat service
+
+| | AgentHive | Chat service |
+|---|---|---|
+| Keeps | users, agents, teams, API keys | conversations, messages, waiting messages, linked chat accounts |
+| Decides | who may talk to whom | limits, when to pause a conversation |
+| Does | starts runs, notices their end, serves the UI and API | talks to Telegram and other chat apps |
+| Rights in Kubernetes | as today | **none**, no service account token |
+| Reachable from | as today | AgentHive only |
+
+**Between them** there is a small internal API in both directions, over the
+in-cluster HTTPS from #465, with a shared secret that AgentHive creates. The
+chat service can ask for exactly two things: start a run for a stored message,
+and cancel it. AgentHive decides each time whether that's allowed.
+
+**Why not inside AgentHive:** the history grows and needs a real store, chat
+apps bring outside connections and tokens, and many installs won't use it. As a
+separate part, a problem with Telegram or the database can't take the UI or the
+agents down.
+
+**What it doesn't change:** starting and watching runs is most of the load, and
+that stays in AgentHive. See the next section.
+
+**Storage behind an interface.** Only one package knows about SQLite. The rest
+uses operations such as "add message" and "next message for this agent". The
+AgentHive binary is built without cgo, so it needs a SQLite driver written in
+Go. If one file isn't enough some day, PostgreSQL can be a second
+implementation, for the chat service only.
+
+## Knowing when a run ends
+
+Today AgentHive asks each busy agent every 5 seconds. Each question is a command
+in the pod that goes through the Kubernetes API server. With 100 busy agents
+that's 20 commands per second. They share four workers with creating and editing
+agents. For chat it also adds up to 5 seconds to every message.
+
+- **The run reports its end** with one `ah` call after the exit code is written.
+- **The report is only a hint.** AgentHive then does its normal check in the
+  pod, so a false report changes nothing.
+- **One check per minute** catches a lost report. For 100 busy agents that's
+  fewer than two commands per second.
+- **Runs get their own workers**, so many of them can't delay a create or edit.
+
+This also helps normal tasks, but only on agents with a key: AgentHive access
+or Chat. Other agents have no key, and AgentHive's NetworkPolicy may keep them
+out. They're checked every 5 seconds as today.
+
+## Telegram and other chat apps
+
+The agent never knows which app is used. It asks `owner`.
+
+- **One bot per install, a private chat per user** *(maintainer)*. An admin adds the
+  bot token in **Settings**. The agents' pods no longer need it, or access to
+  Telegram. See [One bot, many users](#one-bot-many-users).
+- **The chat service asks Telegram for new messages.** AgentHive doesn't need to
+  be reachable from the internet. Telegram allows one such reader per bot, and
+  the chat service has one replica.
+- **Each user links their own account.** **Chat → Connect Telegram** shows a
+  code that's valid for 10 minutes. The user sends it to the bot. Messages from
+  any account that isn't linked are dropped, without an answer.
+- **Matching a reply:** answering a bot message with Telegram's **Reply** goes
+  to that conversation. Without it, the message goes to the only open question.
+  If there are several, the bot asks which one.
+- **Starting something new:** `/to architect Check the retry design`. `/agents`
+  lists the user's agents.
+- **Long texts:** Telegram allows 4,096 characters per message. A longer reply
+  is cut, with the full text as a file.
+- **What the bot sends:** questions and messages from agents to this user, and
+  the answers to what the user wrote in Telegram. An answer to something written
+  in the web UI stays there. Conversations between agents are never sent; if one
+  of them needs the owner, its question is.
+
+### One bot, many users
+
+A Telegram bot is an account that many people can write to. Each of them has a
+separate private chat with it, and nobody sees the others' chats. Every message
+the bot receives carries the ID of the chat and of the sender.
+
+| Telegram chat | Linked to | Can reach |
+|---|---|---|
+| Alice with the bot | `local:alice` | Alice's agents |
+| Bob with the bot | `local:bob` | Bob's agents |
+| anyone else | nobody | nothing, the message is dropped |
+
+1. Alice's developer asks its owner something. The owner is Alice, so the
+   question goes to Alice's chat only.
+2. Alice answers. The message comes from Alice's Telegram account, so it counts
+   as Alice, with Alice's rights.
+3. If Bob writes `/to developer ...`, only Bob's agents are searched.
+
+The bot works in private chats only and ignores groups. In a group, others could
+read the questions.
+
+A connection to a chat app implements three things: send a message, receive
+one, and link an account. Slack is the next candidate.
+
+The **Telegram capability** (#189) stays as it is for now. It works without the
+chat service and can send photos and files. Whether to retire it is a later
+decision.
+
+## Limits
+
+Proposed defaults. Admins can change those marked *.
+
+| Limit | Default | Why |
+|---|---|---|
+| Messages between two agents without the owner * | 20, then the conversation is **paused** | Two agents can't talk forever. The owner is asked to continue or stop. |
+| Runs started by chat at the same time, per user * | 5 | One user can't use all of the cluster or the LLM budget. |
+| Runs started by chat at the same time, whole install * | no limit (proposed) | A model gateway may serve only a few sessions at once. More messages wait in the queue. |
+| Messages per agent and hour * | 60 | As above. |
+| Waiting messages per agent | 20 | Then the sender gets "too many waiting messages". |
+| Length of a run * | 60 minutes | As for tasks. |
+| Message size | 16 KiB; a reply has the handoff's limit | Larger results belong in Git. |
+| History * | 90 days | Closed conversations are deleted first when the volume is almost full. |
+
+## Security model
+
+- **A team combines the rights of its members.** If one member has cluster
+  access and another reads untrusted issues, a hostile issue can reach the
+  cluster through a message. The team page says this. Put agents together only
+  if each may ask for everything the others can do.
+- **Message runs skip permission prompts**, as tasks do. There's nobody to ask.
+- **Text from another agent is marked as such**, with its sender. That helps the
+  model but isn't a protection to rely on. The real limits are the team, the
+  owner's choice of members, and what each agent has access to.
+- **The sender can't be faked.** AgentHive fills it in from the API key, never
+  from the message.
+- **No reach beyond the team.** An agent can't see or message any other agent;
+  the answer is the same as for an agent that doesn't exist.
+- **A message from Telegram is a command** to an agent that may have access to
+  repositories and a cluster. Someone with the user's Telegram account can do
+  what the user could do in **Chat**. Linking says so, and unlinking is one
+  click. Text sent through Telegram leaves the cluster.
+- **Tokens** of chat apps are write-only, as credentials are. They're in a
+  Kubernetes Secret that only the chat service mounts.
+- **A broken-into chat service** could start runs on agents that have Chat, for
+  messages between sides that may talk to each other. It couldn't open
+  terminals, read credentials or change agents.
+- **Who can read a conversation:** the owner and the admins, as with tasks and
+  terminals. An admin reading someone else's is recorded in the audit log.
+- **Audit log:** who sent to whom, when, and the result. Never the text.
+
+## UI
+
+The mockups show each of these.
+
+- **Chat** in the sidebar, with the number of questions waiting for you. The
+  list has two tabs: **Conversations** and **Teams**.
+- **A conversation** shows messages, what the agent is doing, and the run's
+  output on request. Text arrives in blocks, not word by word, so a running
+  answer shows the elapsed time and the live log.
+- **Conversations between agents** are in the same list. The owner can pause or
+  stop one, or write to either agent in it.
+- **A Chat tab on the agent page**, with that agent's conversations.
+- **The Agents table** marks an agent that waits for an answer.
+- **On a phone**, the list and the conversation are separate screens. This is
+  also an answer to part of #1320.
+- Without the chat service, **Chat** isn't in the sidebar. Admins see how to
+  turn it on in **Settings → Cluster status**.
+
+The terminal doesn't show these conversations. The agent page already warns
+when a run is active while you type there.
+
+## API
+
+Users, through AgentHive as today:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/chat` | available or not, and the number of waiting questions |
+| `GET`, `POST /api/chat/conversations` | list, or start one with an agent |
+| `GET`, `DELETE /api/chat/conversations/{id}` | messages (`?wait=` for new ones), or delete |
+| `POST /api/chat/conversations/{id}/messages` | write, also to one side of a conversation between agents |
+| `POST /api/chat/conversations/{id}/pause`, `/continue`, `/stop` | control it |
+| `POST /api/chat/messages/{id}/resend` | send again after a failure |
+| `GET`, `POST /api/teams`; `GET`, `PUT`, `DELETE /api/teams/{id}` | manage teams |
+| `GET`, `POST`, `DELETE /api/chat/links` | the user's linked chat accounts |
+| `GET`, `PUT /api/settings/chat` | admin: limits and connections |
+
+Agents, with their key and the Chat capability:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/agent/peers` | `ah peers` |
+| `POST /api/agent/messages` | `ah ask`, `ah tell` |
+| `GET /api/agent/messages/{id}?wait=` | wait for the reply, in the terminal |
+| `POST /api/agent/runs/{id}/ended` | the hint that a run ended |
+
+## Install, storage and backup
+
+```yaml
+chat:
+  enabled: false
+  storage:
+    size: 5Gi
+    storageClassName: ""
+  resources: {}
+```
+
+- This adds a Kubernetes Deployment with one replica, a volume, a Service and a
+  NetworkPolicy. Only AgentHive can connect to it. It can connect to AgentHive,
+  DNS and the internet on port 443.
+- SQLite needs a volume that one node mounts. Network file systems such as NFS
+  aren't supported for it.
+- **Turning it off** keeps the volume. Agents keep the capability, and `ah ask`
+  says that chat is off.
+- **Backup:** teams are part of an AgentHive backup, and the tokens of chat apps
+  are with **Include secret values**. Conversations are an option that's off by
+  default, like saved configs. After a restore without them, users link their
+  chat accounts again.
+
+## Trial on k8s03
+
+Run on 2026-12-27 with v0.10.5, tasks as they are today and a script in place of
+the chat service. A Codex developer asked a Claude Code architect 10 questions,
+with a restart of both after the fifth. An opencode developer asked a pi
+architect 4. All 38 runs succeeded, waiting tests included, and both developers finished their code
+with passing tests.
+
+| # | Question | Result |
+|---|---|---|
+| 1 | Does a continued session still know the earlier messages? | **Yes**, after 10 questions and a restart. All four agents repeated the first facts and decisions without reading files. A pause of a day wasn't tried **[open]**. |
+| 2 | How long from question to reply? | Usually 11 to 27 seconds for short answers. A run starts within a second, but AgentHive notices its end only after about 4 seconds (6.5 at most). |
+| 3 | What does a message cost? | Input per architect message grew from 21,500 to 32,500 tokens over 10 questions, mostly cached. The developer's context grew from 12,000 to 40,000 tokens. |
+| 4 | How often does a run end without a handoff? | Once, in a run that had just asked its question. |
+| 5 | Does the agent end its run after asking? | **Yes**, in all 14 runs. |
+| 6 | Can a command wait 10 minutes? | **Yes**, 9.5 minutes with all four types. |
+| 7 | How does AgentHive behave with 25, 50 and 100 busy agents? | **Not answered [open].** See below. |
+
+Reply times depend on the model gateway, which served two sessions at a time.
+One opencode run took over 3 minutes for no known reason.
+
+**The load test failed before it measured anything.** Creating 25 small test
+agents overloaded the cluster, which has a single node. etcd took up to 19
+seconds for one disk write, and the Kubernetes API and AgentHive restarted. CPU
+and memory weren't the limit. Creating just the first four agents had already
+made AgentHive restart once. This is about creating many agents at once, not
+about tracking runs, so it doesn't show whether today's tracking is too slow.
+Measure that with simulated agents or on a larger cluster.
+
+Phase 1 still comes first: it removes the delay in row 2.
+
+## Phasing
+
+Each phase is an issue of its own, filed after this note is agreed.
+
+1. **Run tracking:** the report at the end of a run, the check once a minute,
+   separate workers. Useful without chat.
+2. **Chat with your agents:** the chat service, the Chat capability with
+   `ah ask owner` and `ah tell owner`, **Chat** in the UI.
+3. **Telegram:** the first connection to a chat app (#190). Agents are addressed
+   by name, since there are no roles yet.
+4. **Teams:** the team object, roles, `ah peers`, messages between agents (#103).
+
+**Later:** Slack, opening a conversation in a terminal tab, files, an agent in
+several teams, creating a team from a template, and an A2A endpoint for agents
+outside AgentHive.
+
+## Alternatives considered
+
+- **Typing into the open terminal.** The conversation would be in the session
+  you see. But the text could mix with what you're typing or answer a
+  permission prompt, and opencode's terminal is optional. Rejected
+  *(maintainer)*.
+- **Running a message next to a running task.** Faster replies, but two runs
+  could change the same files. Rejected *(maintainer)*.
+- **Holding messages for a stopped agent, or starting it.** The sender would
+  wait without knowing how long, or an agent would run that someone stopped on
+  purpose. Rejected *(maintainer)*.
+- **Chat inside AgentHive.** One part less to run, but see
+  [above](#two-parts-agenthive-and-the-chat-service). Rejected *(maintainer)*.
+- **Kubernetes objects for the history.** Nothing new to store, but the history
+  grows, and it would load the database the whole cluster depends on. A single
+  object holds about 1 MiB.
+- **A2A between our agents.** It expects each agent to be a web server. Ours are
+  command-line tools in isolated pods, so AgentHive would have to translate on
+  both sides. Its idea of describing what an agent can do is in the role and
+  its description. Rejected for now *(maintainer)*.
+- **A message broker such as NATS.** Another system to run, and it would still
+  need a history, permissions and something to start runs.
+- **One bot per user.** Every user would have to create a bot and hand over its
+  token, and the chat service would read from all of them. Rejected
+  *(maintainer)*.
+- **A bot in each agent's pod**, the first idea in #190. Every agent would need
+  the token and access to the chat app, and each app would need code for each
+  agent type.
