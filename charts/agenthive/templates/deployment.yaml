@@ -179,6 +179,10 @@ spec:
               value: {{ .Values.image.pullPolicy | quote }}
             # values.yaml's instanceDefaults -- read once at startup by
             # cmd/agenthive.
+            {{- $deliveryMode := .Values.instanceDefaults.toolsDeliveryMode | default "copy" }}
+            {{- if not (has $deliveryMode (list "copy" "image-volume")) }}{{ fail "instanceDefaults.toolsDeliveryMode must be copy or image-volume" }}{{ end }}
+            - name: AGENTHIVE_DEFAULT_TOOLS_DELIVERY_MODE
+              value: {{ $deliveryMode | quote }}
             {{- with .Values.instanceDefaults.toolsImage }}
             {{- if and .repository .tag }}
             - name: AGENTHIVE_DEFAULT_TOOLS_IMAGE_REPOSITORY

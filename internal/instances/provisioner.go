@@ -267,6 +267,10 @@ func (p *Provisioner) DynamicClient() (dynamic.Interface, error) {
 	}
 	return nil, errors.New("dynamic Kubernetes client is unavailable")
 }
+func (p *Provisioner) DefaultToolsDeliveryMode() string {
+	return firstNonEmpty(p.cfg.DefaultToolsDeliveryMode, "copy")
+}
+
 func (p *Provisioner) RESTConfig() (*rest.Config, error) {
 	if p.restConfig == nil {
 		return nil, errors.New("Kubernetes REST config is unavailable")
@@ -622,7 +626,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateAgentDefinitionMode(ctx, agentType, mode); err != nil {
 		return nil, err
 	}
-	toolsDeliveryMode := firstNonEmpty(capabilityToolboxDelivery(req.Capabilities), "copy")
+	toolsDeliveryMode := firstNonEmpty(capabilityToolboxDelivery(req.Capabilities), p.cfg.DefaultToolsDeliveryMode, "copy")
 	if toolsDeliveryMode != "copy" && toolsDeliveryMode != "image-volume" {
 		return nil, fmt.Errorf(`toolsDeliveryMode must be "copy" or "image-volume" (or omitted), got %q`, toolsDeliveryMode)
 	}
@@ -3902,7 +3906,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	}
 	readClient := reader.Client()
 	phase, msg := computeStatus(ctx, readClient, spec)
-	inst := &Instance{WebhookID: spec.WebhookID, Spec: spec, SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg, AgentReady: computeAgentReady(ctx, readClient, spec), TaskPod: spec.TaskPod}
+	inst := &Instance{WebhookID: spec.WebhookID, Spec: spec, ToolsDeliveryMode: firstNonEmpty(spec.ToolsDeliveryMode, "copy"), SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg, AgentReady: computeAgentReady(ctx, readClient, spec), TaskPod: spec.TaskPod}
 	inst.EffectiveEgressPresets = p.effectiveEgressPresetNames(ctx, spec)
 	var instancePVCs *corev1.PersistentVolumeClaimList
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {

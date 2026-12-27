@@ -49,10 +49,6 @@ function ImageDialog({ image, followerCount = 0, onClose, onSave, onNavigate }) 
   </Dialog>;
 }
 
-function imagePayload(images) {
-  return images.map((image) => toolboxImagePayload(image));
-}
-
 const conflictMessage = "The toolbox catalog was changed in the meantime. Check the updated list and try again.";
 
 async function loadCatalog() {
@@ -168,7 +164,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
       await saveList(next, etag);
       if (previousAgents.length) setMoving({ agents: previousAgents, target: target.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: defaultImageChangePrompt(previousAgents.length) });
     } catch (err) {
-      setError(conflictMessage);
+      setError(err.message);
     }
   }
 
@@ -184,7 +180,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
       await saveList(next, etag);
       setDeleting(null);
     } catch (err) {
-      setError(conflictMessage);
+      setError(err.message);
       setDeleting(null);
     }
   }

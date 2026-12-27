@@ -7,12 +7,35 @@ import (
 )
 
 const helperEditAgentDocs = "/docs/use/edit-agent/"
+const helperAgentStartupDocs = "/docs/reference/troubleshooting/#an-agent-does-not-start-with-image-volume-delivery"
+const helperAgentTroubleDocs = "/docs/reference/troubleshooting/#an-agent-stays-in-provisioning-or-becomes-degraded"
 
 var helperAgentPageIdentifier = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+func agentPageExtraDocs(fields []helperContextField) string {
+	state := ""
+	deliveryMode := ""
+	for _, field := range fields {
+		switch field.Label {
+		case "State":
+			state = field.Value
+		case "Toolbox delivery":
+			deliveryMode = field.Value
+		}
+	}
+	if state == "provisioning" || state == "degraded" {
+		if deliveryMode == "image-volume" {
+			return helperAgentStartupDocs
+		}
+		return helperAgentTroubleDocs
+	}
+	return helperEditAgentDocs
+}
 
 var helperAgentPageFields = map[string]func(string) bool{
 	"Agent type":              helperAgentPageIdentifier.MatchString, // admins can add agent types
 	"Mode":                    oneOfHelperValues("persistent", "task"),
+	"Toolbox delivery":        oneOfHelperValues("copy", "image-volume"),
 	"State":                   oneOfHelperValues("provisioning", "running", "degraded", "deleting", "updating", "stopping", "stopped", "starting", "backing-up", "restoring", "not-deployed", "unknown", "succeeded", "failed", "on-hold"),
 	"Open tab":                oneOfHelperValues("output", "workspace", "status", "metrics", "network", "tasks", "terminal", "shell", "files", "browser", "ide", "extension"),
 	"Child agent":             oneOfHelperValues("yes", "no"),

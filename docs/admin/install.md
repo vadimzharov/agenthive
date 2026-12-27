@@ -87,6 +87,45 @@ definition ID on first initialization. After initialization, values saved in
 **Settings → Agent defaults → Agent resources** are authoritative and chart upgrades do not
 replace them.
 
+### Toolbox delivery for new agents
+
+`instanceDefaults.toolsDeliveryMode` controls how new agents receive the
+Toolbox and agent runtime. It defaults to `copy`, which works on every
+cluster. Set it to `image-volume` only when Kubernetes and the container
+runtime on each eligible node support image volumes. An agent's explicit
+choice wins, and existing agents keep their saved mode when AgentHive is
+upgraded.
+
+Check whether the Kubernetes API server keeps an image volume with a server
+dry run. If supported, the command prints the image reference; if the output
+is empty, the API server did not keep the volume:
+
+```sh
+kubectl create --dry-run=server -f - -o jsonpath='{.spec.volumes[*].image.reference}' <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: image-volume-check
+spec:
+  containers:
+    - name: check
+      image: registry.k8s.io/pause:3.10
+      command: ["sleep", "3600"]
+      volumeMounts:
+        - name: probe
+          mountPath: /probe
+  volumes:
+    - name: probe
+      image:
+        reference: registry.k8s.io/pause:3.10
+EOF
+```
+
+The dry run cannot check image-volume support in each node's container
+runtime. Before changing the default, create one test agent with **Image
+volume** delivery and confirm it starts. If it does not, edit that agent and
+choose **Copy**, and set the chart value back to `copy` for new agents.
+
 `publicURL` sets AgentHive's public HTTPS URL for sign-in flows that return
 from an agent's hostname. When it is empty, the chart uses the origin of
 `auth.oidc.redirectURL`, then the hostname from the enabled AgentHive

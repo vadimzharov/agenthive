@@ -20,13 +20,15 @@ test("release-testing questions use values their place sends", () => {
   }
 });
 
-test("agent page release questions cover child access, both network modes, skills, and restore hold", () => {
+test("agent page release questions cover delivery, child access, both network modes, skills, and restore hold", () => {
   const pageQuestions = questions.filter((question) => question.place === "agent/page");
-  assert.equal(pageQuestions.length, 6);
+  assert.equal(pageQuestions.length, 8);
   assert.ok(pageQuestions.some(({ values, question }) => values.isChild === false && /child agents/i.test(question)));
   assert.ok(pageQuestions.some(({ values }) => values.isChild === true));
   assert.ok(pageQuestions.some(({ values }) => values.networkMode === "open"));
   assert.ok(pageQuestions.some(({ values }) => values.networkMode === "restricted"));
+  assert.ok(pageQuestions.some(({ values }) => values.toolsDeliveryMode === "image-volume"));
+  assert.ok(pageQuestions.some(({ values }) => values.toolsDeliveryMode === "copy"));
   assert.ok(pageQuestions.some(({ question }) => /skill/i.test(question)));
   assert.ok(pageQuestions.some(({ values }) => values.restoreOnHold === true && values.editAvailable === false));
 });

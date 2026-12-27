@@ -2878,6 +2878,7 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 	entries := make([]instances.CapabilityInfo, 0, len(instances.AllCatalogCapabilities()))
 	for _, c := range instances.AllCatalogCapabilities() {
 		info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
+		s.applyToolsDeliveryDefault(&info)
 		if err := s.applyAgentHiveAccessSchema(r.Context(), &info); err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
@@ -3083,11 +3084,25 @@ func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
 	}
 
 	info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
+	s.applyToolsDeliveryDefault(&info)
 	if err := s.applyAgentHiveAccessSchema(r.Context(), &info); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) applyToolsDeliveryDefault(info *instances.CapabilityInfo) {
+	if info.ID != "toolbox" || s.provisioner == nil {
+		return
+	}
+	for i := range info.Settings {
+		if info.Settings[i].Key == "delivery" {
+			value, _ := json.Marshal(s.provisioner.DefaultToolsDeliveryMode())
+			info.Settings[i].Default = value
+			return
+		}
+	}
 }
 
 func (s *Server) applyAgentHiveAccessSchema(ctx context.Context, info *instances.CapabilityInfo) error {

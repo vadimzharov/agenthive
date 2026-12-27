@@ -1392,5 +1392,47 @@ func TestHarnessToolImageConcurrentChangeViaReactor(t *testing.T) {
 	srv.mux.ServeHTTP(rec3, req)
 	if rec3.Code != http.StatusPreconditionFailed {
 		t.Fatalf("concurrent PUT (via reactor) status = %d, body = %s", rec3.Code, rec3.Body.String())
+
+	}
+}
+
+func TestCapabilityCatalogReportsConfiguredDeliveryDefault(t *testing.T) {
+	s := newCatalogTestServer(t)
+	cfg := instances.DefaultConfig()
+	cfg.DefaultToolsDeliveryMode = "image-volume"
+	s.provisioner = instances.NewProvisioner(s.k8s, nil, nil, nil, s.store, nil, s.agentSettings, nil, cfg, nil)
+	for _, path := range []string{"/api/capabilities", "/api/capabilities/toolbox"} {
+		rec := doCatalogRequest(s, "GET", path, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", path, rec.Code, rec.Body.String())
+		}
+		var entries []instances.CapabilityInfo
+		if strings.HasSuffix(path, "/toolbox") {
+			var entry instances.CapabilityInfo
+			if err := json.NewDecoder(rec.Body).Decode(&entry); err != nil {
+				t.Fatal(err)
+			}
+			entries = []instances.CapabilityInfo{entry}
+		} else if err := json.NewDecoder(rec.Body).Decode(&entries); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, entry := range entries {
+			if entry.ID != "toolbox" {
+				continue
+			}
+			for _, setting := range entry.Settings {
+				if setting.Key == "delivery" {
+					var got string
+					if err := json.Unmarshal(setting.Default, &got); err != nil || got != "image-volume" {
+						t.Fatalf("%s delivery default = %s, want image-volume", path, setting.Default)
+					}
+					found = true
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("%s omitted toolbox delivery setting", path)
+		}
 	}
 }
