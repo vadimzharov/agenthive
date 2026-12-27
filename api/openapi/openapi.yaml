@@ -6442,7 +6442,10 @@ paths:
       description: >
         Returns the capability catalog in its defined order. Entries include
         settings schemas, defaults, compatibility, and caller-specific
-        availability. Entries may include a same-origin documentation link
+        availability. The toolbox delivery setting's default follows the
+        AgentHive chart's `instanceDefaults.toolsDeliveryMode` value (which
+        defaults to `copy`) and applies to new agents; an explicit per-agent
+        choice takes precedence. Entries may include a same-origin documentation link
         when a guide is available. The list omits the full description and
         skill content; use the detail operation for those. Admin responses may
         include definition status for seeded extension capabilities.
@@ -11018,6 +11021,12 @@ components:
           description: ID of the webhook that created this task agent, when applicable.
         spec:
           $ref: "#/components/schemas/StoredSpec"
+        toolsDeliveryMode:
+          type: string
+          enum: [copy, image-volume]
+          description: >-
+            Resolved toolbox and runtime delivery mode. An empty stored legacy
+            mode is reported as `copy`; this also applies when the toolbox is off.
         systemTags:
           type: array
           items:

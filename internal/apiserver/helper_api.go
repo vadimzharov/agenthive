@@ -189,8 +189,8 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 	capabilityDocs := ""
 	extraDocs := request.CapabilityDocs
 	if request.Place == "agent/page" {
-		// Most questions on an agent's page are about changing the agent.
-		extraDocs = helperEditAgentDocs
+		// Startup problems need delivery-mode troubleshooting context.
+		extraDocs = agentPageExtraDocs(request.Fields)
 	}
 	if extraDocs != "" {
 		capabilityDocs = s.helperCapabilityDocsForQuestion(extraDocs, request.Question, hints...)

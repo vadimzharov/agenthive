@@ -41,10 +41,17 @@ either way.
 - **Toolbox image**: from the images an admin configured on
   [the Harness page](../../admin/harness-page.md#toolbox).
 - **Delivery method**:
-  - **Copy** (default): the toolbox is copied into the agent's pod when it
-    starts. Works on any cluster.
-  - **Image volume**: mounts the toolbox image directly as a volume. Needs
-    cluster support for image volumes.
+  - **Copy**: the toolbox is copied into the agent's pod when it starts.
+    This works on every cluster and is the default unless an administrator
+    sets another default in `instanceDefaults.toolsDeliveryMode`.
+  - **Image volume**: mounts the toolbox image directly as a volume. It needs
+    Kubernetes and the container runtime on the selected node to support image
+    volumes. See [Troubleshooting](../../reference/troubleshooting.md#an-agent-does-not-start-with-image-volume-delivery) if an agent with this mode does not start.
+
+An administrator can set `instanceDefaults.toolsDeliveryMode` in the
+AgentHive Helm chart to choose the default for new agents. A choice made for
+an agent takes precedence. Existing agents keep their saved mode when
+AgentHive is upgraded.
 
 ## Prerequisites
 

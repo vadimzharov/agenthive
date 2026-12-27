@@ -51,10 +51,13 @@ function renderHTML(str) {
   return { __html: str };
 }
 
-export function HintButton({ tip, className, agentType, agentDefinition }) {
+export function HintButton({ tip, className, agentType, agentDefinition, deliveryDefault = "copy" }) {
   const tipData = TIPS[tip];
   if (!tipData) return null;
   const definitionHint = tip === "agent" ? agentDefinition?.interactive?.web ? "This agent has a web interface." : agentDefinition?.interactive?.terminal ? "This agent uses a terminal." : "" : tip === "restore" && agentDefinition?.saveConfig?.enabled ? "Saved config files follow this definition’s save rules and may include sign-in state." : "";
+  const what = tip === "delivery"
+    ? `How the toolbox reaches the agent: copied by an init container${deliveryDefault === "copy" ? " (the configured default)" : ""}, or mounted as an image volume${deliveryDefault === "image-volume" ? " (the configured default)" : ""}.`
+    : tipData.what;
   const impacts = tip === "llm" && agentType
     ? [...(tipData.impact || []), ["key", `Add the key as an environment secret named <code>${gatewayCredentialKey(agentType)}</code>.`]]
     : tipData?.impact;
@@ -87,7 +90,7 @@ export function HintButton({ tip, className, agentType, agentDefinition }) {
               <p className="mb-1 text-sm font-semibold">{tipData.t}</p>
               <p
                 className="mb-2 text-xs leading-relaxed text-muted-foreground"
-                dangerouslySetInnerHTML={renderHTML(tipData.what)}
+                dangerouslySetInnerHTML={renderHTML(what)}
               />
               {definitionHint && (
                 <p className="mb-2 text-xs leading-relaxed text-muted-foreground">{definitionHint}</p>

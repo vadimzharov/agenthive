@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { failedAgentHelperValues, failedAgentLogTails } from "./agentFailure.js";
+import { agentPageHelperValues, failedAgentHelperValues, failedAgentLogTails } from "./agentFailure.js";
+
+test("agent page helper values use the resolved delivery mode from the instance API", () => {
+  const instance = {
+    spec: { agentType: "opencode", mode: "persistent", capabilities: { toolbox: {} } },
+    toolsDeliveryMode: "image-volume",
+    phase: "Running",
+  };
+  const values = agentPageHelperValues(instance, "status", true, false);
+  assert.equal(values.toolsDeliveryMode, "image-volume");
+  assert.equal(values.state, "running");
+});
 import { buildHelperPlaceValues } from "./context.js";
 
 test("failed agent helper values use instance and pod detail shapes", () => {
@@ -17,6 +28,7 @@ test("failed agent helper values use instance and pod detail shapes", () => {
   const source = failedAgentHelperValues(instance, "Failed at Helm release (2/2)", "Check the image", "");
   const safe = buildHelperPlaceValues("agent/failed", source);
   assert.equal(safe.agentType, "claude-code");
+  assert.equal(safe.toolsDeliveryMode, "copy");
   assert.equal(safe.failedStep, "Failed at Helm release (2/2)");
   assert.equal(safe.hint, "Check the image");
   assert.equal(safe.logs, undefined);

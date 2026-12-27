@@ -572,3 +572,23 @@ func TestAgentEgressPresetSelectionDoesNotAffectFingerprint(t *testing.T) {
 		t.Fatalf("build egress-only change reported Update available: %+v", update)
 	}
 }
+
+func TestChangingToolsDeliveryDefaultDoesNotMarkExistingAgentUpdated(t *testing.T) {
+	spec := StoredSpec{
+		AgentType: AgentOpenCode, Mode: "persistent", ToolsDeliveryMode: "copy",
+		Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy"}`)},
+	}
+	inputs := renderInputs{}
+	rendered := computeRenderedWith(spec, inputs)
+	if rendered == nil {
+		t.Fatal("persistent agent fingerprint is missing")
+	}
+	spec.RenderedWithCR = rendered.toCR()
+	for _, defaultMode := range []string{"copy", "image-volume"} {
+		cfg := DefaultConfig()
+		cfg.DefaultToolsDeliveryMode = defaultMode
+		if got := computeUpdateAvailable(spec, inputs, nil, rendered.ChartHash); got != nil {
+			t.Errorf("default %q marked existing mode copy updated: %v", cfg.DefaultToolsDeliveryMode, got.Reasons)
+		}
+	}
+}

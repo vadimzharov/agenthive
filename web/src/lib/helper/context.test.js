@@ -33,7 +33,7 @@ test("agent page payload excludes names, repositories, hosts, credentials, envir
   const placeID = "agent/page";
   const place = HELPER_PLACES[placeID];
   const source = {
-    agentType: "opencode", mode: "persistent", state: "running", tab: "network",
+    agentType: "opencode", mode: "persistent", toolsDeliveryMode: "image-volume", state: "running", tab: "network",
     capabilities: ["browser", "agenthive-access"], isChild: false,
     networkMode: "restricted", networkPresets: ["internet-only"],
     editAvailable: true, restoreOnHold: false,
@@ -53,6 +53,11 @@ test("agent page payload excludes names, repositories, hosts, credentials, envir
   }
   assert.equal(values.capabilities, '["browser","agenthive-access"]');
   assert.equal(values.networkPresets, '["internet-only"]');
+});
+
+test("agent page delivery mode is restricted to supported choices", () => {
+  assert.equal(buildHelperPlaceValues("agent/page", { toolsDeliveryMode: "image-volume" }).toolsDeliveryMode, "image-volume");
+  assert.equal(buildHelperPlaceValues("agent/page", { toolsDeliveryMode: "unknown" }).toolsDeliveryMode, "");
 });
 
 test("agent page network context uses only mode and safe effective preset names", () => {

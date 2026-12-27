@@ -121,6 +121,7 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | Value | Default |
 |---|---|
 | `instanceDefaults.agentResources` | `{}` |
+| `instanceDefaults.toolsDeliveryMode` | `copy` |
 | `instanceDefaults.toolsImage.repository` | *the chart's default image repository* |
 | `instanceDefaults.toolsImage.tag` | `v0.2.2` |
 | `instanceDefaults.runtimeImage.repository` | *the chart's default image repository* |
