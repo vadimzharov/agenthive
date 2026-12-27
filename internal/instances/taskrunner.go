@@ -26,6 +26,15 @@ import (
 
 const taskPollInterval = 5 * time.Second
 
+var taskExecCheckTimeout = 15 * time.Second
+var taskExecStartTimeout = 60 * time.Second
+
+func (p *Provisioner) runTaskExec(ctx context.Context, timeout time.Duration, target ShellTarget, command []string, stdin io.Reader) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return p.taskExec().Run(ctx, target, command, stdin)
+}
+
 // TaskExec is the non-interactive exec boundary used by the task controller.
 // Tests can replace it without creating a pod exec stream.
 type TaskExec interface {
@@ -830,7 +839,7 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 	// The path check is performed in the pod after creating the requested
 	// directory, so symlinks cannot escape /workspace.
 	check := []string{"sh", "-c", "mkdir -p -- \"$1\" && realpath \"$1\"", "sh", workdir}
-	resolved, err := p.taskExec().Run(ctx, target, check, nil)
+	resolved, err := p.runTaskExec(ctx, taskExecCheckTimeout, target, check, nil)
 	if err != nil {
 		return TaskRecord{}, fmt.Errorf("resolving task workdir: %w", err)
 	}
@@ -839,10 +848,10 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 		return TaskRecord{}, fmt.Errorf("workdir must resolve inside /workspace")
 	}
 	private := taskPrivateDir(req.ID)
-	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", "mkdir -p -- \"$1\"", "sh", private}, nil); err != nil {
+	if _, err = p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"sh", "-c", "mkdir -p -- \"$1\"", "sh", private}, nil); err != nil {
 		return TaskRecord{}, err
 	}
-	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", taskPruneScript, "sh", "/workspace/.agenthive/tasks", req.ID, fmt.Sprint(maxTaskHistory), fmt.Sprint(req.Request.TimeoutSeconds)}, nil); err != nil {
+	if _, err = p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"sh", "-c", taskPruneScript, "sh", "/workspace/.agenthive/tasks", req.ID, fmt.Sprint(maxTaskHistory), fmt.Sprint(req.Request.TimeoutSeconds)}, nil); err != nil {
 		log.Printf("prune old task folders for %s: %v", instanceID, err)
 	}
 	runnerRequest := req.Request
@@ -875,7 +884,7 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 		return TaskRecord{}, err
 	}
 	launch := "cd \"$1\" || exit; nohup setsid sh \"$1/runner.sh\" > out.log 2>&1 </dev/null & pid=$!; printf '%s\\n' \"$pid\" > \"$1/pid\"; printf '%s\\n' \"$pid\""
-	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", launch, "sh", private}, nil); err != nil {
+	if _, err = p.runTaskExec(ctx, taskExecStartTimeout, target, []string{"sh", "-c", launch, "sh", private}, nil); err != nil {
 		return TaskRecord{}, err
 	}
 	now := time.Now().UTC()
@@ -888,14 +897,14 @@ func (p *Provisioner) writeTaskFile(ctx context.Context, target ShellTarget, dir
 	// write and must not be lost).
 	command := []string{"sh", "-c", "chmod 700 \"$1\" && umask 077 && cat > \"$1/\"\"$2\"; got=$(wc -c < \"$1/\"\"$2\" | tr -d ' '); printf '%s' \"$got\"", "sh", dir, name}
 	for attempt := 0; attempt < 2; attempt++ {
-		gotText, err := p.taskExec().Run(ctx, target, command, strings.NewReader(string(contents)))
+		gotText, err := p.runTaskExec(ctx, taskExecStartTimeout, target, command, strings.NewReader(string(contents)))
 		if err != nil {
 			return err
 		}
 		got, parseErr := strconv.Atoi(strings.TrimSpace(gotText))
 		if parseErr == nil && got == len(contents) {
 			if name == "runner.sh" {
-				_, err = p.taskExec().Run(ctx, target, []string{"chmod", "700", path.Join(dir, name)}, nil)
+				_, err = p.runTaskExec(ctx, taskExecStartTimeout, target, []string{"chmod", "700", path.Join(dir, name)}, nil)
 			}
 			return err
 		}
@@ -1021,7 +1030,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
 		if request.Labels[taskStateLabel] == "cancel-requested" {
-			_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(active.ID)}, nil)
+			_, _ = p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(active.ID)}, nil)
 			active.Status = "Cancelled"
 			if active.AutoContinue != nil {
 				active.AutoContinue.StopReason = "cancelled"
@@ -1029,7 +1038,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			now := time.Now().UTC()
 			active.CompletedAt = &now
 			active.Reason = truncate("cancelled by "+firstNonEmpty(request.Annotations[taskCancelActorAnnotation], "requester"), 1024)
-			output, _ := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(active.ID)}, nil)
+			output, _ := p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(active.ID)}, nil)
 			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, *active, output)
 		}
 		pod, terr := p.k8s.CoreV1().Pods(target.Namespace).Get(ctx, target.PodName, metav1.GetOptions{})
@@ -1040,7 +1049,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "the agent restarted during the task", target)
 		}
 		monitor := taskMonitorScript(active.ID)
-		state, terr := p.taskExec().Run(ctx, target, []string{"sh", "-c", monitor}, nil)
+		state, terr := p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"sh", "-c", monitor}, nil)
 		if terr != nil {
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
@@ -1081,7 +1090,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 				status = "Failed"
 				reason = taskExitReason(code)
 				if reason == "task setup failed" {
-					if output, _ := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(active.ID)}, nil); strings.Contains(output, "repository clone failed") {
+					if output, _ := p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(active.ID)}, nil); strings.Contains(output, "repository clone failed") {
 						reason = "repository clone failed"
 					}
 				}
@@ -1096,7 +1105,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if len(fields) > 3 && fields[0] == "RUN" && fields[2] == "1" && fields[3] == "1" {
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
-		_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(active.ID)}, nil)
+		_, _ = p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(active.ID)}, nil)
 		return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", target)
 	}
 	// Recover a task launched just before AgentHive restarted. The request
@@ -1176,7 +1185,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 }
 
 func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record TaskRecord, status, reason string, target ShellTarget) error {
-	if endedBy, err := p.taskExec().Run(ctx, target, []string{"cat", taskPrivateDir(record.ID) + "/ended-by"}, nil); err == nil && strings.TrimSpace(endedBy) == "handoff" {
+	if endedBy, err := p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"cat", taskPrivateDir(record.ID) + "/ended-by"}, nil); err == nil && strings.TrimSpace(endedBy) == "handoff" {
 		record.EndedBy = "handoff"
 	}
 
@@ -1198,7 +1207,7 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 		command = `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"`
 	}
 	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskHandoffPath(record.ID), taskPrivateDir(record.ID), nonce, fmt.Sprint(limit)}
-	output, err := p.taskExec().Run(ctx, target, args, nil)
+	output, err := p.runTaskExec(ctx, taskExecCheckTimeout, target, args, nil)
 	if err != nil {
 		output = ""
 	}
@@ -1298,7 +1307,7 @@ func (p *Provisioner) cancelActiveTaskUnlocked(ctx context.Context, id, reason s
 				target, e = p.ResolveShellTargetByID(ctx, id)
 			}
 			if e == nil {
-				_, execErr := p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(req.ID)}, nil)
+				_, execErr := p.runTaskExec(ctx, taskExecCheckTimeout, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(req.ID)}, nil)
 				if execErr != nil {
 					log.Printf("tasks: best-effort cancellation of task %s failed: %v", req.ID, execErr)
 				}

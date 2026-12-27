@@ -1595,6 +1595,25 @@ type monitoredTaskExec struct {
 	state string
 }
 
+type contextWaitTaskExec struct{}
+
+func (contextWaitTaskExec) Run(ctx context.Context, _ ShellTarget, _ []string, _ io.Reader) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func TestTaskExecTimeoutCancelsUnderlyingCall(t *testing.T) {
+	p := &Provisioner{taskExecutor: contextWaitTaskExec{}}
+	started := time.Now()
+	_, err := p.runTaskExec(context.Background(), 10*time.Millisecond, ShellTarget{}, []string{"check"}, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("exec error = %v, want context deadline", err)
+	}
+	if time.Since(started) > time.Second {
+		t.Fatalf("bounded exec took too long: %s", time.Since(started))
+	}
+}
+
 func (e *monitoredTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
 	if len(command) == 3 && command[2] != "" && strings.Contains(command[2], "autoContinue.stopReason") {
 		return e.state, nil
