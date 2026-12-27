@@ -63,6 +63,20 @@ func TestAnchoredSectionIncludesSubsectionsUntilNextPeer(t *testing.T) {
 	}
 }
 
+func TestSelectHelperMarkdownNeverExceedsSmallRuneLimit(t *testing.T) {
+	markdown := "## A\n\nA.\n## B\n\nB.\n"
+	for _, limit := range []int{0, 1, 12, 48} {
+		selected := selectHelperMarkdownLimit(markdown, "", "/docs/page.md", limit, []string{"A", "B"})
+		if got := utf8.RuneCountInString(selected); got > limit {
+			t.Errorf("limit %d produced %d runes: %q", limit, got, selected)
+		}
+	}
+	selected := selectHelperMarkdownLimit("## A\n\n"+strings.Repeat("word ", 20)+"\n\n## B\n\nB text.\n", "", "/docs/page.md", 48, []string{"A", "B"})
+	if got := utf8.RuneCountInString(selected); got > 48 {
+		t.Fatalf("49-rune edge exceeded limit: %d", got)
+	}
+}
+
 func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
 	markdown := "# Browser\n\nGeneral browser setup.\n\n## Fleet settings\n\nSet browser mode to enabled.\n\n## Troubleshooting\n\nRestart the browser pod.\n"
 	selected := selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", nil)

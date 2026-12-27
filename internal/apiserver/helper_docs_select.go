@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -53,39 +54,75 @@ func selectHelperMarkdownLimit(markdown, anchor, pagePath string, limit int, hin
 	}
 
 	var omitted []string
-	var out strings.Builder
 	for i, section := range sections {
 		if !selected[i] {
 			omitted = append(omitted, section.heading)
 		}
 	}
+	for range len(sections) + 1 {
+		notice := ""
+		if len(omitted) > 0 {
+			notice = truncateHelperRunes("[Documentation omitted: headings "+strings.Join(omitted, ", ")+" from "+pagePath+"]", 500)
+			if len([]rune(notice))+2 > limit {
+				return truncateHelperRunes(notice, limit)
+			}
+		}
+		budget := limit
+		if notice != "" {
+			budget -= len([]rune(notice)) + 2
+		}
+		content, overflow := helperSelectedContent(sections, order, budget)
+		if len(overflow) == 0 {
+			if notice == "" {
+				return content
+			}
+			return content + "\n\n" + notice
+		}
+		added := false
+		for _, heading := range overflow {
+			if !slices.Contains(omitted, heading) {
+				omitted = append(omitted, heading)
+				added = true
+			}
+		}
+		if !added {
+			if notice == "" {
+				return truncateHelperRunes(content, limit)
+			}
+			return content + "\n\n" + notice
+		}
+	}
+	return ""
+}
+
+func helperSelectedContent(sections []helperMarkdownSection, order []int, budget int) (string, []string) {
+	var out strings.Builder
+	var overflow []string
 	for _, i := range order {
 		section := sections[i]
 		text := strings.TrimSpace(section.text)
-		remaining := limit - len([]rune(out.String()))
+		separator := 0
+		if out.Len() > 0 {
+			separator = 2
+		}
+		remaining := budget - len([]rune(out.String())) - separator
 		if remaining <= 0 {
-			omitted = append(omitted, section.heading)
+			overflow = append(overflow, section.heading)
 			continue
 		}
 		if len([]rune(text)) > remaining {
 			text = helperParagraphPrefix(text, remaining)
-			omitted = append(omitted, section.heading)
+			overflow = append(overflow, section.heading)
 		}
-		if text != "" {
-			if out.Len() > 0 {
-				out.WriteString("\n\n")
-			}
-			out.WriteString(text)
+		if text == "" {
+			continue
 		}
+		if out.Len() > 0 {
+			out.WriteString("\n\n")
+		}
+		out.WriteString(text)
 	}
-	if len(omitted) > 0 {
-		notice := truncateHelperRunes("[Documentation omitted: headings "+strings.Join(omitted, ", ")+" from "+pagePath+"]", 500)
-		current := out.String()
-		budget := limit - len([]rune(notice)) - 2
-		current = truncateHelperRunes(current, budget)
-		return current + "\n\n" + notice
-	}
-	return out.String()
+	return out.String(), overflow
 }
 
 func splitHelperMarkdownSections(markdown string) []helperMarkdownSection {
