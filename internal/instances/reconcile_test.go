@@ -108,6 +108,35 @@ func TestTasksMayRunOnlyAfterApply(t *testing.T) {
 	}
 }
 
+func TestTaskReadinessRequeuePolicy(t *testing.T) {
+	cr := crObj(2, map[string]string{requestAnnotation: "req"}, false, teardownFinalizer)
+	now := metav1.Now()
+	cr.Status.CreatedAt = &now
+	cr.Status.ObservedRequest = "req"
+	cr.Status.ObservedGeneration = 2
+	cases := []struct {
+		name string
+		edit func(*v1alpha1.AgentInstance)
+		want bool
+	}{
+		{"creating", func(c *v1alpha1.AgentInstance) { c.Status.CreatedAt = nil }, true},
+		{"unapplied edit", func(c *v1alpha1.AgentInstance) { c.Generation++ }, true},
+		{"stopped", func(c *v1alpha1.AgentInstance) { c.Spec.Stopped = true; c.Generation++ }, false},
+		{"deleting", func(c *v1alpha1.AgentInstance) { c.DeletionTimestamp = &now }, false},
+		{"restore hold", func(c *v1alpha1.AgentInstance) { c.Annotations[backup.HoldAnnotation] = backup.HoldPending }, false},
+		{"failed apply", func(c *v1alpha1.AgentInstance) { c.Status.ReconcileError = "failed" }, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			copy := cr.DeepCopy()
+			tc.edit(copy)
+			if got := tasksMayRetryReadiness(copy); got != tc.want {
+				t.Fatalf("readiness retry = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestControllersYieldWhenAgentTaskLockIsBusy(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	p := &Provisioner{store: store}

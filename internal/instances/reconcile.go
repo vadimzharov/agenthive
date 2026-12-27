@@ -100,6 +100,8 @@ func workChanged() predicate.Predicate {
 
 const agentRunWorkers = 8
 
+const taskReadinessRequeue = 30 * time.Second
+
 // SetupAgentRunController registers the independent task/run controller.
 func (p *Provisioner) SetupAgentRunController(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
@@ -116,7 +118,13 @@ func taskWorkChanged() predicate.Predicate {
 		DeleteFunc:  func(event.DeleteEvent) bool { return false },
 		GenericFunc: func(event.GenericEvent) bool { return true },
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			return e.ObjectOld.GetAnnotations()[taskNudgeAnnotation] != e.ObjectNew.GetAnnotations()[taskNudgeAnnotation]
+			oldCR, oldOK := e.ObjectOld.(*v1alpha1.AgentInstance)
+			newCR, newOK := e.ObjectNew.(*v1alpha1.AgentInstance)
+			if !oldOK || !newOK {
+				return false
+			}
+			return oldCR.Annotations[taskNudgeAnnotation] != newCR.Annotations[taskNudgeAnnotation] ||
+				(!tasksMayRun(oldCR) && tasksMayRun(newCR))
 		},
 	}
 }
@@ -140,10 +148,19 @@ func (r *agentRunReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		return reconcile.Result{}, err
 	}
 	if !tasksMayRun(cr) {
-		return reconcile.Result{RequeueAfter: taskTransitionRequeue}, nil
+		if tasksMayRetryReadiness(cr) {
+			return reconcile.Result{RequeueAfter: taskReadinessRequeue}, nil
+		}
+		return reconcile.Result{}, nil
 	}
 	_, result, err := (&instanceReconciler{p: r.p}).reconcileTasks(ctx, cr)
 	return result, err
+}
+
+func tasksMayRetryReadiness(cr *v1alpha1.AgentInstance) bool {
+	return cr.DeletionTimestamp == nil && !cr.Spec.Stopped && cr.Annotations[backup.HoldAnnotation] == "" &&
+		(cr.Status.CreatedAt == nil || cr.Status.Provisioning ||
+			cr.Annotations[requestAnnotation] != cr.Status.ObservedRequest || cr.Generation != cr.Status.ObservedGeneration)
 }
 
 func tasksMayRun(cr *v1alpha1.AgentInstance) bool {
