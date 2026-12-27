@@ -76,8 +76,9 @@ when creating.)
 
 ## Sign in to an external URL
 
-Terminal, Browser, opencode's web UI, and supported capability addresses can use either
-**Password** or **AgentHive sign-in**. The create and edit dialogs show
+The terminal, browser, opencode's web UI, code-server IDE, web share, and
+capability addresses whose definitions support it can use either **Password**
+or **AgentHive sign-in**. The create and edit dialogs show
 **Protected by** beside each host. AgentHive sign-in requires an AgentHive
 session and access to that agent. The Connections menu says **Sign in with
 AgentHive** and does not offer a password for those addresses. Scripts
@@ -91,8 +92,15 @@ Password. After you switch between Password and AgentHive sign-in, restart the
 agent. Until it restarts, the IDE URL shows an error page after switching to
 AgentHive sign-in.
 
-Other addresses use a password. The Agents table's **Copy … password**
-buttons fetch it, and show the username to use. See
+For an external URL set to **Password**, the web share asks for username
+`share` and the password from the Agents table's **Copy Web share password**
+button. An external web share set to **AgentHive sign-in** instead uses your
+AgentHive session and does not ask for that password. The web share tab on
+the agent's page also uses your AgentHive access without a password.
+
+Other addresses that don't support AgentHive sign-in use a password. The
+Agents table's **Copy … password** buttons fetch it, and show the username to
+use. See
 [Row actions](agents.md#row-actions).
 
 AgentHive checks access on every request. Signing out on AgentHive ends
@@ -143,8 +151,9 @@ chart or a zip file, and to reply with its link, for example
 - A page opens in the browser. A folder's address shows a list of its
   files to download, even when the folder has an `index.html`, so open a
   site through its page's own link.
-- The address asks for a username, `share`, and a password: the Agents
-  table's **Copy Web share password** button.
+- With **Password** protection, the address asks for username `share` and
+  the password from the Agents table's **Copy Web share password** button.
+  With **AgentHive sign-in**, it uses your AgentHive session instead.
 - Only `/workspace/public` is served. The rest of the workspace, the
   agent's config and its credentials are not reachable through it.
 - The server only hands out files; it doesn't run anything the agent puts
