@@ -397,7 +397,17 @@ initContainers:
       - -c
       - |
         set -euo pipefail
-        tar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . | tar -C /mnt/agent-runtime -xf -
+        COPY_STEP_MIB=32
+        COPY_STEP_RECORDS=$((COPY_STEP_MIB * 2048))
+        if tar --help 2>&1 | grep -q -- '--checkpoint-action' && sync -f /mnt/agent-runtime 2>/dev/null; then
+          tar -C /opt/agent-runtime --exclude=./root/lib/apk/exec \
+            --checkpoint="$COPY_STEP_RECORDS" \
+            --checkpoint-action='exec=sync -f /mnt/agent-runtime' -cf - . \
+            | tar -C /mnt/agent-runtime -xf -
+        else
+          tar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . \
+            | tar -C /mnt/agent-runtime -xf -
+        fi
     volumeMounts:
       {{- if .Values.readOnlyRootFilesystem }}
       - name: tmp
@@ -423,9 +433,22 @@ initContainers:
       - -c
       - |
         set -euo pipefail
-        tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -
+        COPY_STEP_MIB=32
+        COPY_STEP_RECORDS=$((COPY_STEP_MIB * 2048))
+        copy_tree() {
+          source="$1"
+          target="$2"
+          shift 2
+          if tar --help 2>&1 | grep -q -- '--checkpoint-action' && sync -f "$target" 2>/dev/null; then
+            tar -C "$source" "$@" --checkpoint="$COPY_STEP_RECORDS" \
+              --checkpoint-action="exec=sync -f $target" -cf - . | tar -C "$target" -xf -
+          else
+            tar -C "$source" "$@" -cf - . | tar -C "$target" -xf -
+          fi
+        }
+        copy_tree /opt/agent-tools /mnt/agent-tools
         mkdir -p /mnt/agent-tools/root
-        tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
+        copy_tree /opt/agent-tools-root /mnt/agent-tools/root --exclude=./lib/apk/exec
     volumeMounts:
       {{- if .Values.readOnlyRootFilesystem }}
       - name: tmp
