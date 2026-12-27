@@ -90,7 +90,10 @@ func (p *Provisioner) RestartProcess(ctx context.Context, id string) (*Instance,
 	}
 
 	// Cancel any active task before restarting
-	releaseTaskLock := p.lockAgentTask(id)
+	releaseTaskLock, err := p.lockAgentTaskState(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	defer releaseTaskLock()
 	if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent process restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 		return nil, fmt.Errorf("cancelling active task: %w", err)

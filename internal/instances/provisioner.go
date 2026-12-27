@@ -75,6 +75,8 @@ type Provisioner struct {
 	childCreateLocks         sync.Map
 	taskLocksMu              sync.Mutex
 	taskLocks                map[string]*agentTaskLock
+	taskStateLocksMu         sync.Mutex
+	taskStateLocks           map[string]*agentTaskStateLock
 	ownerQuotaLocks          sync.Map
 	parentDeletes            sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
@@ -120,6 +122,11 @@ type Provisioner struct {
 
 type agentTaskLock struct {
 	mu   sync.Mutex
+	refs int
+}
+
+type agentTaskStateLock struct {
+	sem  chan struct{}
 	refs int
 }
 
@@ -2650,7 +2657,10 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 
 	var releaseTaskLock func()
 	if restart {
-		releaseTaskLock = p.lockAgentTask(id)
+		releaseTaskLock, err = p.lockAgentTaskState(ctx, id)
+		if err != nil {
+			return nil, err
+		}
 		defer func() {
 			if releaseTaskLock != nil {
 				releaseTaskLock()
@@ -2771,7 +2781,10 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	}
 	var releaseTaskLock func()
 	if cr.DeletionTimestamp == nil {
-		releaseTaskLock = p.lockAgentTask(spec.ID)
+		releaseTaskLock, err = p.lockAgentTaskState(ctx, spec.ID)
+		if err != nil {
+			return nil, err
+		}
 		defer func() {
 			if releaseTaskLock != nil {
 				releaseTaskLock()

@@ -135,11 +135,16 @@ func (r *agentRunReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	if req.Namespace != r.p.store.namespace {
 		return reconcile.Result{}, nil
 	}
-	release, ok := r.p.tryAgentTaskLock(req.Name)
+	release, ok := r.p.tryAgentReconcileLock(req.Name)
 	if !ok {
 		return reconcile.Result{RequeueAfter: taskTransitionRequeue}, nil
 	}
 	defer release()
+	stateRelease, err := r.p.lockAgentTaskState(ctx, req.Name)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	defer stateRelease()
 	cr, err := r.p.store.GetCR(ctx, req.Name)
 	if errors.Is(err, ErrNotFound) {
 		return reconcile.Result{}, nil
@@ -177,7 +182,7 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	if req.Namespace != p.store.namespace {
 		return reconcile.Result{}, nil
 	}
-	release, ok := p.tryAgentTaskLock(req.Name)
+	release, ok := p.tryAgentReconcileLock(req.Name)
 	if !ok {
 		return reconcile.Result{RequeueAfter: taskTransitionRequeue}, nil
 	}
@@ -404,10 +409,10 @@ func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentIns
 		return nil
 	}
 	spec := crToSpec(cr)
-	if err := p.cancelActiveTaskUnlocked(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
+	if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
 		log.Printf("controller: instance %q: cancelling task during finalize: %v", spec.Name, err)
 	}
-	if err := p.cancelQueuedTasksUnlocked(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
+	if err := p.cancelQueuedTasks(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
 		return err
 	}
 	// The sandbox exists if status recorded it, whatever spec now says.

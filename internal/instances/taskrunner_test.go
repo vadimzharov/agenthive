@@ -820,9 +820,9 @@ func TestCancelTaskSerializesWithRunReconciliation(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &Provisioner{store: store, k8s: store.client}
-	release, ok := p.tryAgentTaskLock(id)
-	if !ok {
-		t.Fatal("could not acquire test lock")
+	release, err := p.lockAgentTaskState(ctx, id)
+	if err != nil {
+		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -832,7 +832,7 @@ func TestCancelTaskSerializesWithRunReconciliation(t *testing.T) {
 	select {
 	case err := <-done:
 		release()
-		t.Fatalf("cancel bypassed the run lock: %v", err)
+		t.Fatalf("cancel bypassed the task-state lock: %v", err)
 	case <-time.After(20 * time.Millisecond):
 	}
 	release()
@@ -847,6 +847,15 @@ func TestCancelTaskSerializesWithRunReconciliation(t *testing.T) {
 	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, record.ID), metav1.GetOptions{})
 	if err != nil || cm.Labels[taskStateLabel] != "cancel-requested" {
 		t.Fatalf("cancel state = %v, err=%v", cm, err)
+	}
+
+	controllerRelease, ok := p.tryAgentReconcileLock(id)
+	if !ok {
+		t.Fatal("could not hold simulated slow-apply controller lock")
+	}
+	defer controllerRelease()
+	if _, err := p.CancelTask(ctx, id, record.ID); err != nil {
+		t.Fatalf("cancel waited for the controller lock: %v", err)
 	}
 }
 

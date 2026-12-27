@@ -140,7 +140,7 @@ func TestTaskReadinessRequeuePolicy(t *testing.T) {
 func TestControllersYieldWhenAgentTaskLockIsBusy(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	p := &Provisioner{store: store}
-	release, ok := p.tryAgentTaskLock(id)
+	release, ok := p.tryAgentReconcileLock(id)
 	if !ok {
 		t.Fatal("could not acquire test lock")
 	}

@@ -224,7 +224,12 @@ func TestStopStartIdempotent(t *testing.T) {
 	}
 
 	// Idempotent stop
+	controllerRelease, ok := p.tryAgentReconcileLock(spec.ID)
+	if !ok {
+		t.Fatal("could not hold simulated slow-apply controller lock")
+	}
 	_, err = p.Stop(ctx, spec.ID)
+	controllerRelease()
 	if err != ErrAlreadyStopped {
 		t.Errorf("Idempotent stop: err = %v, want ErrAlreadyStopped", err)
 	}

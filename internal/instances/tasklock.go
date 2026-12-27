@@ -1,8 +1,10 @@
 package instances
 
+import "context"
+
 // tryAgentTaskLock does not wait. The reference count removes entries once
 // no reconciler owns or is attempting to acquire an agent's lock.
-func (p *Provisioner) tryAgentTaskLock(id string) (func(), bool) {
+func (p *Provisioner) tryAgentReconcileLock(id string) (func(), bool) {
 	p.taskLocksMu.Lock()
 	if p.taskLocks == nil {
 		p.taskLocks = make(map[string]*agentTaskLock)
@@ -25,22 +27,36 @@ func (p *Provisioner) tryAgentTaskLock(id string) (func(), bool) {
 	}, true
 }
 
-func (p *Provisioner) lockAgentTask(id string) func() {
-	p.taskLocksMu.Lock()
-	if p.taskLocks == nil {
-		p.taskLocks = make(map[string]*agentTaskLock)
+func (p *Provisioner) lockAgentTaskState(ctx context.Context, id string) (func(), error) {
+	p.taskStateLocksMu.Lock()
+	if p.taskStateLocks == nil {
+		p.taskStateLocks = make(map[string]*agentTaskStateLock)
 	}
-	lock := p.taskLocks[id]
+	lock := p.taskStateLocks[id]
 	if lock == nil {
-		lock = &agentTaskLock{}
-		p.taskLocks[id] = lock
+		lock = &agentTaskStateLock{sem: make(chan struct{}, 1)}
+		p.taskStateLocks[id] = lock
 	}
 	lock.refs++
-	p.taskLocksMu.Unlock()
-	lock.mu.Lock()
+	p.taskStateLocksMu.Unlock()
+	select {
+	case lock.sem <- struct{}{}:
+	case <-ctx.Done():
+		p.releaseAgentTaskStateLockRef(id, lock)
+		return nil, ctx.Err()
+	}
 	return func() {
-		lock.mu.Unlock()
-		p.releaseAgentTaskLockRef(id, lock)
+		<-lock.sem
+		p.releaseAgentTaskStateLockRef(id, lock)
+	}, nil
+}
+
+func (p *Provisioner) releaseAgentTaskStateLockRef(id string, lock *agentTaskStateLock) {
+	p.taskStateLocksMu.Lock()
+	defer p.taskStateLocksMu.Unlock()
+	lock.refs--
+	if lock.refs == 0 {
+		delete(p.taskStateLocks, id)
 	}
 }
 

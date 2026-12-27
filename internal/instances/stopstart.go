@@ -46,7 +46,10 @@ func (p *Provisioner) Stop(ctx context.Context, id string) (*Instance, error) {
 	if spec.Stopped {
 		return nil, ErrAlreadyStopped
 	}
-	release := p.lockAgentTask(id)
+	release, err := p.lockAgentTaskState(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	defer release()
 
 	// Persist stopped=true.

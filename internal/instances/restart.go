@@ -640,7 +640,10 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 		}
 		targets = []workloadRestartState{{kind: "StatefulSet", name: spec.workloadName(), onDelete: onDelete, selector: sel}}
 	}
-	releaseTaskLock := p.lockAgentTask(id)
+	releaseTaskLock, err := p.lockAgentTaskState(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	defer releaseTaskLock()
 	if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 		return nil, fmt.Errorf("cancelling agent task before restart: %w", err)
