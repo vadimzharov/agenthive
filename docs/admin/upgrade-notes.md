@@ -26,6 +26,11 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 - Existing agents get the gentler runtime and toolbox file copy with their
   next **Update**. It needs the runtime and toolbox images shipped with this
   release. Older or your own images without `gtar` are copied as before.
+- If the **TTY** tab of an agent with the **Minimal** or **Kubernetes**
+  toolbox shows an error about `libpcre2`, **Update** the agent and restart it.
+- Agents with **Web share** get the corrected skill text with their next
+  **Update** and a restart. A built-in **Web share** definition edited by an
+  admin keeps its text until it is reset in **Harness → Catalog → Web share**.
 
 ## v0.10.5 {#v0105}
 
