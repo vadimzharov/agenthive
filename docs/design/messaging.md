@@ -94,7 +94,7 @@ Non-goals for the first version:
 | 11 | What gets an automatic reply | **Only questions.** A reply never triggers another reply, so two agents can't thank each other forever. |
 | 12 | Image | The chat service uses **the AgentHive image** with a different command, so both always have the same version. |
 | 13 | How agents and browsers reach it | **Only through AgentHive.** The chat service has no public address and no rights in Kubernetes. |
-| 14 | Permission for an agent | A new core capability, **Chat**. It doesn't let an agent create other agents. |
+| 14 | Permission for an agent | A new core capability, **Chat**, off for new agents and only for persistent ones *(maintainer)*. It doesn't let an agent create other agents. |
 | 15 | What Telegram sends a user | **Questions and messages addressed to them**, and the answers to what they wrote in Telegram. Nothing from conversations between agents *(maintainer)*. |
 | 16 | Limits | 20 messages between two agents, then a pause; 90 days of history *(maintainer)*. The other [limits](#limits) are proposed. |
 | 17 | Read receipts | **None.** An agent can't see whether its owner has read a question *(maintainer)*. |
@@ -262,6 +262,18 @@ The **Chat** capability adds the agent's API key, the `ah` command and a skill.
 The key is the one from AgentHive access. An agent has one key, and what it may
 do follows from the capabilities the agent has at that moment. With Chat alone
 it can't list, create or read other agents.
+
+**Chat is a choice for each agent** *(maintainer)*:
+
+- **New agents don't have it** unless their owner or the template adds it. Chat
+  gives the agent a key, and message runs skip permission prompts.
+- **Only persistent agents can have it.** For a task agent the capability isn't
+  offered.
+- **If the chat service is off,** the capability is shown but can't be added, with
+  the reason "Chat isn't enabled on this AgentHive". An agent that already has it
+  keeps it, and the owner can still remove it.
+- **Without it,** nobody can start a conversation with the agent, and it can't be
+  in a team.
 
 ```
 $ ah peers
