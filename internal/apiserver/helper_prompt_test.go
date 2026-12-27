@@ -47,6 +47,17 @@ func TestBuildHelperPromptHasAnswerAndSourceRules(t *testing.T) {
 	}
 }
 
+func TestBuildHelperPromptStaysWithinTotalByteLimit(t *testing.T) {
+	pages := make([]helperDocPage, 500)
+	for i := range pages {
+		pages[i] = helperDocPage{Title: strings.Repeat("Title ", 12), Description: strings.Repeat("description ", 30), Path: "/docs/" + strings.Repeat("nested/", 18) + "page.md"}
+	}
+	prompt := buildHelperPrompt(helperPromptInput{Place: "harness/list", DocsSection: strings.Repeat("界", maxHelperDocsCharacters), OtherPages: pages, Question: "help"})
+	if len(prompt) > maxHelperPromptBytes {
+		t.Fatalf("prompt has %d bytes, limit is %d", len(prompt), maxHelperPromptBytes)
+	}
+}
+
 func TestParseHelperDocsReference(t *testing.T) {
 	for _, tc := range []struct {
 		value string

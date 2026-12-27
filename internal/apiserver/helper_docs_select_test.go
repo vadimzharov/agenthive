@@ -16,6 +16,10 @@ func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
 	if !strings.Contains(selected, "Set browser mode to enabled") || strings.Contains(selected, "Restart the browser pod") {
 		t.Fatalf("hint selection = %q", selected)
 	}
+	selected = selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", []string{"troubleshooting browser pod"})
+	if strings.Index(selected, "Set browser mode") < 0 || strings.Index(selected, "Set browser mode") > strings.Index(selected, "Restart the browser pod") {
+		t.Fatalf("anchor section should precede matching section: %q", selected)
+	}
 }
 
 func TestSelectHelperMarkdownReportsOmittedSectionsAndRespectsRuneLimit(t *testing.T) {

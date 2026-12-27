@@ -24,23 +24,25 @@ func selectHelperMarkdownLimit(markdown, anchor, pagePath string, limit int, hin
 		return truncateHelperRunes(markdown, limit)
 	}
 	selected := make([]bool, len(sections))
+	order := make([]int, 0, len(sections))
 	if anchor != "" {
 		for i, section := range sections {
 			if helperSlug(section.heading) == anchor || section.heading == anchor {
 				selected[i] = true
+				order = append(order, i)
 				break
 			}
 		}
-		if !anyHelperSelected(selected) {
-			selected[0] = true
+	}
+	for i, section := range sections {
+		if !selected[i] && helperSectionMatches(section, hints) {
+			selected[i] = true
+			order = append(order, i)
 		}
-	} else {
-		for i, section := range sections {
-			selected[i] = helperSectionMatches(section, hints)
-		}
-		if !anyHelperSelected(selected) {
-			selected[0] = true
-		}
+	}
+	if !anyHelperSelected(selected) {
+		selected[0] = true
+		order = append(order, 0)
 	}
 
 	var omitted []string
@@ -48,8 +50,10 @@ func selectHelperMarkdownLimit(markdown, anchor, pagePath string, limit int, hin
 	for i, section := range sections {
 		if !selected[i] {
 			omitted = append(omitted, section.heading)
-			continue
 		}
+	}
+	for _, i := range order {
+		section := sections[i]
 		text := strings.TrimSpace(section.text)
 		remaining := limit - len([]rune(out.String()))
 		if remaining <= 0 {

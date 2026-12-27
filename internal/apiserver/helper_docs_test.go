@@ -81,4 +81,35 @@ func TestHelperDocsPageListParsesLLMSAndFallsBackWithoutMovedPages(t *testing.T)
 	if len(pages) != 1 || pages[0].Title != "Guide" || pages[0].Description != "A useful page." || pages[0].Path != "/docs/use/guide.md" {
 		t.Fatalf("fallback pages = %#v", pages)
 	}
+	if err := os.Remove(filepath.Join(root, "llms.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if pages := (&Server{docsDir: root}).loadHelperOtherDocs(); len(pages) != 1 || pages[0].Path != "/docs/use/guide.md" {
+		t.Fatalf("missing-index fallback pages = %#v", pages)
+	}
+	if _, _, err := s.helperDocsPageLimit("/docs/use/not-a-doc-page/", 100, "capability"); err == nil {
+		t.Fatal("capability reference to a missing built-in docs page was accepted")
+	}
+}
+
+func TestHelperDocsMarkdownIndexPathOpensThroughHelper(t *testing.T) {
+	root := t.TempDir()
+	pageDir := filepath.Join(root, "use")
+	if err := os.MkdirAll(pageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "llms.txt"), []byte("- [Agents](use/agents.md) — Manage agents.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pageDir, "agents.md"), []byte("# Agents\n\n## Tasks\n\nRun a task.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{docsDir: root}
+	section, pages, err := s.helperDocsPage("/docs/use/agents/#tasks")
+	if err != nil || !strings.Contains(section, "Run a task") {
+		t.Fatalf("indexed Markdown page = %q, %v", section, err)
+	}
+	if len(pages) != 1 || pages[0].Path != "/docs/use/agents.md" {
+		t.Fatalf("index pages = %#v", pages)
+	}
 }
