@@ -108,7 +108,10 @@ func (p *Provisioner) SetupAgentRunController(mgr ctrl.Manager) error {
 		Named("agentrun").
 		For(&v1alpha1.AgentInstance{}, builder.WithPredicates(taskWorkChanged())).
 		Watches(&appsv1.StatefulSet{}, p.workloadToInstance()).
-		WithOptions(controller.Options{MaxConcurrentReconciles: agentRunWorkers}).
+		WithOptions(controller.Options{
+			MaxConcurrentReconciles: agentRunWorkers,
+			RateLimiter:             workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](time.Second, time.Minute),
+		}).
 		Complete(&agentRunReconciler{p: p})
 }
 
