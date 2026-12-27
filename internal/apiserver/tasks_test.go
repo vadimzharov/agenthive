@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
@@ -93,6 +94,29 @@ func TestRunEndedRequiresOwnActiveTaskAndAgentKey(t *testing.T) {
 	}
 	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusAccepted {
 		t.Fatalf("own active run status=%d, want 202", got)
+	}
+	cr, err := s.store.GetCR(context.Background(), agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstNudge := cr.Annotations["agenthive.io/task-nudge"]
+	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusAccepted {
+		t.Fatalf("second own active report status=%d, want 202", got)
+	}
+	cr, err = s.store.GetCR(context.Background(), agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Annotations["agenthive.io/task-nudge"] != firstNudge {
+		t.Fatal("reports within one second caused more than one immediate nudge")
+	}
+	time.Sleep(1100 * time.Millisecond)
+	cr, err = s.store.GetCR(context.Background(), agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Annotations["agenthive.io/task-nudge"] == firstNudge {
+		t.Fatal("last report within the one-second window did not trigger a later nudge")
 	}
 	for name, id := range map[string]Identity{
 		"user session":    {Via: "local", Subject: "local:alice"},
