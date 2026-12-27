@@ -119,7 +119,7 @@ func TestSurfaceProxyResponseHeadersAreFiltered(t *testing.T) {
 	response.Header.Set("Access-Control-Allow-Origin", "*")
 	response.Header.Add("Set-Cookie", "agent-session=opaque; Path=/")
 	response.Header.Add("Set-Cookie", "__Host-agenthive-session=blocked; Path=/")
-	if err := modifySurfaceProxyResponse(response); err != nil {
+	if err := modifySurfaceProxyResponse(response, ""); err != nil {
 		t.Fatal(err)
 	}
 	policies := response.Header.Values("Content-Security-Policy")
@@ -132,6 +132,36 @@ func TestSurfaceProxyResponseHeadersAreFiltered(t *testing.T) {
 	cookies := response.Header.Values("Set-Cookie")
 	if len(cookies) != 1 || cookies[0] != "agent-session=opaque; Path=/" {
 		t.Fatalf("cookies = %#v", cookies)
+	}
+}
+
+func TestSurfaceFramePolicyAllowsOnlyEligibleIDE(t *testing.T) {
+	s := &Server{authMode: AuthModeLocal, publicURL: "https://agenthive.example.com"}
+	ide := surfaceHostTarget{Host: "ide.example.com", Part: "surfaces:code-server:ide"}
+	if got := s.surfaceFrameOrigin(context.Background(), ide); got != "https://agenthive.example.com" {
+		t.Fatalf("IDE frame origin = %q", got)
+	}
+	for _, target := range []surfaceHostTarget{
+		{Host: "tty.example.com", Part: "terminal"},
+		{Host: "share.example.com", Part: "surfaces:web-share:share"},
+		{Host: "ide.other.com", Part: "surfaces:code-server:ide"},
+	} {
+		if got := s.surfaceFrameOrigin(context.Background(), target); got != "" {
+			t.Errorf("target %+v frame origin = %q, want empty", target, got)
+		}
+	}
+	s.authMode = AuthModeNone
+	if got := s.surfaceFrameOrigin(context.Background(), ide); got != "" {
+		t.Fatalf("IDE frame origin with auth disabled = %q", got)
+	}
+}
+
+func TestSurfaceFramePolicy(t *testing.T) {
+	if got := surfaceFramePolicy(""); got != "frame-ancestors 'none'" {
+		t.Fatalf("empty frame policy = %q", got)
+	}
+	if got := surfaceFramePolicy("https://agenthive.example.com"); got != "frame-ancestors 'self' https://agenthive.example.com" {
+		t.Fatalf("IDE frame policy = %q", got)
 	}
 }
 
