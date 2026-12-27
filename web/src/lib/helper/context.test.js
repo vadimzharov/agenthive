@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { HELPER_PLACES, helperPlaceContext } from "../docsLinks.js";
-import { buildHelperPlaceValues } from "./context.js";
+import { agentPageNetworkHelperValues, buildHelperPlaceValues } from "./context.js";
 import { helperQuestionPayload } from "./state.js";
 
 test("every place builder sends only that place's defined fields", () => {
@@ -53,6 +53,20 @@ test("agent page payload excludes names, repositories, hosts, credentials, envir
   }
   assert.equal(values.capabilities, '["browser","agenthive-access"]');
   assert.equal(values.networkPresets, '["internet-only"]');
+});
+
+test("agent page network context uses only mode and safe effective preset names", () => {
+  const network = agentPageNetworkHelperValues({
+    mode: "restricted",
+    effectivePresets: [{ name: "internet-only" }, { name: "git-host" }, { name: "https://private.example.invalid" }],
+    namespaces: [{ name: "SECRET_NAMESPACE_MARKER" }],
+  });
+  const values = buildHelperPlaceValues("agent/page", network);
+  assert.equal(values.networkMode, "restricted");
+  assert.equal(values.networkPresets, '["internet-only","git-host"]');
+  const unavailable = buildHelperPlaceValues("agent/page", agentPageNetworkHelperValues(null));
+  assert.equal(unavailable.networkMode, "");
+  assert.equal(unavailable.networkPresets, "");
 });
 
 test("opencode and environment validation messages use fixed text", () => {

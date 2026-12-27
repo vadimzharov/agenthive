@@ -31,6 +31,7 @@ import { SURFACE_AUTH, surfaceAuthIssueLabel, surfaceUrls, extensionSurfaces } f
 import { instanceActions, instanceConditions, isRestoreOnHold } from "../lib/instanceActions";
 import { shouldShowRestartAfterSave } from "../lib/agentPage.js";
 import { HELPER_PLACES } from "../lib/docsLinks.js";
+import { agentPageNetworkHelperValues } from "../lib/helper/context.js";
 import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
@@ -503,7 +504,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
                 <Play className="h-3.5 w-3.5" /> {instance.phase === "NotDeployed" && isTask ? "Run task again" : "Start agent"}
               </Button>
             )}
-            {!focusModeActive && <AskHelperControl compact isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID={helperPlaceID} conversationKey={`${helperPlaceID}-${instance.spec.id}`} values={helperValues} suggestedQuestions={helperQuestions} onOptionalToggle={async (key, enabled) => {
+            {!focusModeActive && <AskHelperControl compact isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID={helperPlaceID} conversationKey={`${helperPlaceID}-${instance.spec.id}`} values={helperValues} suggestedQuestions={helperQuestions} onLoadContext={helperPlaceID === "agent/page" ? async () => agentPageNetworkHelperValues(await api.getInstanceNetwork(instance.spec.id)) : undefined} onOptionalToggle={async (key, enabled) => {
               if (key !== "logs") return;
               if (!enabled) { setHelperLogLines(""); return; }
               try {

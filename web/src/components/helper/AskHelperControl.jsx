@@ -5,14 +5,29 @@ import { AskHelperPanel, HelperPanelBoundary } from "./AskHelperPanel.jsx";
 import { helperCanBeOpened, useHelperAvailability } from "./useHelperAvailability.js";
 import { Button } from "../ui/button";
 
-export function AskHelperControl({ placeID, values, conversationKey = "page", label = "Ask helper", isAdmin = false, onCreateHelper, onOptionalToggle, insideDialog = false, panelOpen = false, onPanelOpenChange, compact = false, suggestedQuestions }) {
+export function AskHelperControl({ placeID, values, conversationKey = "page", label = "Ask helper", isAdmin = false, onCreateHelper, onOptionalToggle, onLoadContext, insideDialog = false, panelOpen = false, onPanelOpenChange, compact = false, suggestedQuestions }) {
   const { availability } = useHelperAvailability();
   const [pageOpen, setPageOpen] = useState(false);
+  const [loadedValues, setLoadedValues] = useState({});
+  const loadContextSequence = useRef(0);
   // Inside a dialog the dialog owns the state: its Escape handler closes the
   // panel wherever the focus is.
   const open = insideDialog ? panelOpen : pageOpen;
   const buttonRef = useRef(null);
-  const setPanelOpen = (next) => { setPageOpen(next); onPanelOpenChange?.(next); };
+  const setPanelOpen = (next) => {
+    setPageOpen(next);
+    onPanelOpenChange?.(next);
+    const sequence = ++loadContextSequence.current;
+    if (!next) { setLoadedValues({}); return; }
+    if (onLoadContext) {
+      setLoadedValues({});
+      Promise.resolve().then(onLoadContext).then((nextValues) => {
+        if (sequence === loadContextSequence.current) setLoadedValues(nextValues || {});
+      }).catch(() => {
+        if (sequence === loadContextSequence.current) setLoadedValues({});
+      });
+    }
+  };
   useEffect(() => {
     if (!open) return undefined;
     if (!insideDialog) document.body.classList.add("ask-helper-panel-open");
@@ -26,7 +41,7 @@ export function AskHelperControl({ placeID, values, conversationKey = "page", la
     </Button>
     {open && <div className={insideDialog ? "absolute inset-0 z-[60] bg-card lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[380px] lg:border-l lg:border-border" : "fixed inset-0 z-[60] bg-card lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[25rem] lg:border-l lg:border-border"}>
       <HelperPanelBoundary onClose={() => setPanelOpen(false)}>
-        <AskHelperPanel placeID={placeID} values={buildHelperPlaceValues(placeID, values)} availability={availability} conversationKey={`${insideDialog ? "dialog" : "page"}-${conversationKey}`} onClose={() => setPanelOpen(false)} returnFocusRef={buttonRef} onCreateHelper={onCreateHelper} onOptionalToggle={onOptionalToggle} suggestedQuestions={suggestedQuestions} insideDialog={insideDialog} className="flex h-full min-h-0 w-full flex-col bg-background" />
+        <AskHelperPanel placeID={placeID} values={buildHelperPlaceValues(placeID, { ...values, ...loadedValues })} availability={availability} conversationKey={`${insideDialog ? "dialog" : "page"}-${conversationKey}`} onClose={() => setPanelOpen(false)} returnFocusRef={buttonRef} onCreateHelper={onCreateHelper} onOptionalToggle={onOptionalToggle} suggestedQuestions={suggestedQuestions} insideDialog={insideDialog} className="flex h-full min-h-0 w-full flex-col bg-background" />
       </HelperPanelBoundary>
     </div>}
   </>;

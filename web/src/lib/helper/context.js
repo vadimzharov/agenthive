@@ -123,3 +123,11 @@ export function buildHelperPlaceValues(placeID, form = {}) {
   if (!builder || !HELPER_PLACES[placeID]) throw new Error("Unknown helper place");
   return builder(form);
 }
+
+export function agentPageNetworkHelperValues(network) {
+  const effectivePresets = Array.isArray(network?.effectivePresets) ? network.effectivePresets : [];
+  return {
+    networkMode: network?.mode,
+    networkPresets: effectivePresets.map((preset) => preset?.name).filter((name) => typeof name === "string"),
+  };
+}
