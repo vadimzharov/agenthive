@@ -8,9 +8,10 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from ".
 import { Checkbox } from "./ui/checkbox";
 import { api } from "../lib/api";
 import { MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, validateInstructions } from "../lib/taskHelpers";
+import { buildAutoContinue, validateMaxRounds, agentSupportsAutoContinue, prefillAutoContinue, AUTO_CONTINUE_DEFAULT } from "../lib/autoContinue";
 
 // RunTaskDialog: submit a new task to a persistent agent.
-export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, repositories, prefillTask }) {
+export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, repositories, prefillTask, definition }) {
   const [instructions, setInstructions] = useState("");
   const [workdir, setWorkdir] = useState("");
   const [timeoutSeconds, setTimeoutSeconds] = useState(DEFAULT_TIMEOUT);
@@ -19,6 +20,11 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
   const [error, setError] = useState("");
   const [showRepos, setShowRepos] = useState(false);
   const [selectedRepoIds, setSelectedRepoIds] = useState([]);
+  const [autoContinueEnabled, setAutoContinueEnabled] = useState(false);
+  const [maxRounds, setMaxRounds] = useState(AUTO_CONTINUE_DEFAULT);
+  const [maxRoundsError, setMaxRoundsError] = useState("");
+
+  const supportsAutoContinue = agentSupportsAutoContinue(definition);
 
   const instanceId = instance?.spec.id;
   const instanceRepos = instance?.spec.repos || [];
@@ -27,14 +33,20 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
   useEffect(() => {
     if (!open) return;
     setError("");
+    setMaxRoundsError("");
     if (prefillTask) {
       setInstructions(prefillTask.continueTask ? "" : (prefillTask.preview || ""));
       setWorkdir(prefillTask.workdir || "");
       setTimeoutSeconds(prefillTask.timeoutSeconds || DEFAULT_TIMEOUT);
+      const prefill = prefillAutoContinue(prefillTask);
+      setAutoContinueEnabled(prefill.enabled);
+      setMaxRounds(prefill.maxRounds);
     } else {
       setInstructions("");
       setWorkdir("");
       setTimeoutSeconds(DEFAULT_TIMEOUT);
+      setAutoContinueEnabled(false);
+      setMaxRounds(AUTO_CONTINUE_DEFAULT);
     }
     setPending(false);
   }, [open]);
@@ -79,6 +91,15 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
       return;
     }
 
+    // Validate maxRounds when auto-continue is enabled.
+    if (autoContinueEnabled) {
+      const mrError = validateMaxRounds(maxRounds);
+      if (mrError) {
+        setMaxRoundsError(mrError);
+        return;
+      }
+    }
+
     setPending(true);
     try {
       const payload = {
@@ -100,6 +121,12 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
       // Add workdir if provided.
       if (workdir.trim()) {
         payload.workdir = workdir.trim();
+      }
+
+      // Add autoContinue if enabled.
+      const auto = buildAutoContinue(autoContinueEnabled, maxRounds);
+      if (auto) {
+        payload.autoContinue = auto;
       }
 
       await api.startTask(instanceId, payload);
@@ -199,6 +226,47 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
                   </SelectContent>
                 </Select>
               </Field>
+            </div>
+
+            {/* Auto-continue option */}
+            <div className="mt-4">
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={autoContinueEnabled}
+                  onCheckedChange={(checked) => {
+                    setAutoContinueEnabled(Boolean(checked));
+                    setMaxRoundsError("");
+                  }}
+                  disabled={!supportsAutoContinue}
+                />
+                <span>Continue until the agent hands off</span>
+              </label>
+              {!supportsAutoContinue && (
+                <p className="ml-6 mt-1 text-[10px] text-muted-foreground">
+                  This agent type does not support sessions, so auto-continue is not available.
+                </p>
+              )}
+              {autoContinueEnabled && supportsAutoContinue && (
+                <div className="ml-6 mt-2 space-y-1.5">
+                  <Field label="Maximum rounds">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={maxRounds}
+                      onChange={(e) => {
+                        setMaxRounds(e.target.value);
+                        setMaxRoundsError("");
+                      }}
+                      className="font-mono text-sm w-24"
+                    />
+                    {maxRoundsError && <p className="text-[10px] text-destructive mt-0.5">{maxRoundsError}</p>}
+                  </Field>
+                  <p className="text-[10px] text-muted-foreground">
+                    If a round ends without a handoff, AgentHive starts the next one in the same session. Every round uses tokens. Longest run: {maxRounds} &times; {timeoutSeconds >= 3600 ? `${timeoutSeconds / 3600} h` : `${timeoutSeconds / 60} min`}.
+                  </p>
+                </div>
+              )}
             </div>
 
             {error && <p className="mt-3 text-sm text-destructive">{error}</p>}

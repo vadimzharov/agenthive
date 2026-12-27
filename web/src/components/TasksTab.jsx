@@ -6,6 +6,7 @@ import { formatDuration, formatShortTime, formatLocalTime } from "../lib/taskTim
 import { DOCS } from "../lib/docsLinks";
 import { STATUS_STYLES, formatTaskDuration, stripAnsi, taskSourceLabel } from "../lib/taskHelpers";
 import { canContinueTask } from "../lib/taskActions";
+import { formatAutoContinueSummary, stopReasonMayBeUnfinished } from "../lib/autoContinue";
 import { HandoffBadge, HandoffPanel } from "./handoffs/HandoffPanel";
 
 // TasksTab: shows running task with live log, queue, and history.
@@ -211,6 +212,11 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                   Cancel
                 </Button>
               </div>
+              {runningTask.autoContinue && (
+                <div className="mt-1 text-[10px] text-muted-foreground">
+                  {formatAutoContinueSummary(runningTask.autoContinue, runningTask.status)}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -282,6 +288,9 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                       {task.completedAt ? formatShortTime(new Date(task.completedAt)) : task.status}
                       {task.exitCode != null && ` · exit ${task.exitCode}`}
                     </span>
+                    {task.autoContinue && (
+                      <span className="text-[10px] text-muted-foreground">{formatAutoContinueSummary(task.autoContinue, task.status)}</span>
+                    )}
                     <div className="flex items-center gap-0.5">
                       {canContinueTask(task, definition) && <Button variant="ghost" size="sm" className="h-5 px-1.5 text-[10px]" title="Continue this task" aria-label="Continue this task" onClick={(e) => { e.stopPropagation(); onRunTask(task, true); }}><GitBranch className="h-2.5 w-2.5" /></Button>}
                       <Button
@@ -353,6 +362,12 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                 )}
                 {selectedTask.exitCode != null && <span>· exit {selectedTask.exitCode}</span>}
                 {selectedTask.reason && <span className="text-destructive">· {selectedTask.reason}</span>}
+                {selectedTask.autoContinue && (
+                  <span>· {formatAutoContinueSummary(selectedTask.autoContinue, selectedTask.status)}</span>
+                )}
+                {selectedTask.autoContinue && !["Running", "Queued"].includes(selectedTask.status) && stopReasonMayBeUnfinished(selectedTask.autoContinue.stopReason) && canContinueTask(selectedTask, definition) && (
+                  <span className="text-amber-400">The work may be unfinished. <Button variant="link" size="sm" className="h-auto p-0 text-amber-400 text-xs" onClick={() => onRunTask(selectedTask, true)}>Continue</Button> picks it up.</span>
+                )}
                 {selectedTask.status === "Running" && (
                   <Button
                     variant="secondary"
