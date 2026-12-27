@@ -39,6 +39,22 @@ func NewConfig() (*rest.Config, error) {
 	return tuned(cfg), nil
 }
 
+// detectDeadConnections makes client-go notice a connection whose packets are
+// dropped after 15 seconds. Its default (30 s idle, then 15 s for the ping) is
+// longer than the leader election's 40-second renew deadline, so an outage of
+// 30 seconds would cost AgentHive its lock. client-go reads these only from
+// the environment; values set by the admin win.
+func detectDeadConnections() {
+	for name, seconds := range map[string]string{
+		"HTTP2_READ_IDLE_TIMEOUT_SECONDS": "10",
+		"HTTP2_PING_TIMEOUT_SECONDS":      "5",
+	} {
+		if os.Getenv(name) == "" {
+			_ = os.Setenv(name, seconds)
+		}
+	}
+}
+
 // tuned raises client-go's default rate limit (QPS 5, burst 10) --
 // controller-ish defaults from a different era that AgentHive actually
 // hit in practice: the dashboard's polling plus any bursty handler
@@ -51,6 +67,7 @@ func NewConfig() (*rest.Config, error) {
 // client and still nowhere near what API Priority and Fairness would
 // care about server-side.
 func tuned(cfg *rest.Config) *rest.Config {
+	detectDeadConnections()
 	cfg.QPS = 100
 	cfg.Burst = 300
 	return cfg

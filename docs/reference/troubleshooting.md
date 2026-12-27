@@ -410,5 +410,4 @@ causes this. With the default timings (60-second lease, 40-second renew
 deadline), a 30-second API outage is not enough to trigger it.
 
 **What to do:** Check the Kubernetes API server health and etcd disk
-latency. If renew requests are consistently slow, the renew deadline may
-need to be increased.
+latency. AgentHive starts again by itself once the API answers.

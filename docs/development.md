@@ -130,6 +130,9 @@ point it at one you already have access to:
 > a single disk) does not cause the process to exit. The per-request
 > timeout for the leader election client is 20 seconds (RenewDeadline/2),
 > so a single hanging request cannot consume the entire renew deadline.
+> AgentHive also sets client-go's `HTTP2_READ_IDLE_TIMEOUT_SECONDS` (10)
+> and `HTTP2_PING_TIMEOUT_SECONDS` (5) unless they are already set, so a
+> connection whose packets are dropped is replaced after 15 seconds.
 > After an unclean exit the next start waits up to 60 seconds for the old
 > lock to expire. Startup steps that need the Kubernetes API retry with a
 > growing delay (1 s up to 15 s) on temporary errors; the liveness probe

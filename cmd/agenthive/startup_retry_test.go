@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
@@ -178,5 +180,15 @@ func TestRetryWithBackoffEndsAHangingAttempt(t *testing.T) {
 	})
 	if err != nil || calls != 2 {
 		t.Fatalf("err=%v calls=%d, want a second attempt that succeeds", err, calls)
+	}
+}
+
+// The API server's certificate isn't trusted: a real error from net/http.
+func TestUntrustedCertificateIsNotTemporary(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+	_, err := http.Get(server.URL)
+	if err == nil || isTemporaryError(err) {
+		t.Fatalf("err=%v, want a permanent certificate error", err)
 	}
 }
