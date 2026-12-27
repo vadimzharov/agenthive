@@ -1,5 +1,10 @@
 export const FOCUS_MODE_KEY = "agenthive.focusMode";
 export const FOCUS_PILL_FADE_DELAY_MS = 2000;
+const FOCUS_TABS = new Set(["terminal", "shell", "browser", "ide"]);
+
+export function focusAvailableForTab(tab) {
+  return FOCUS_TABS.has(tab || "terminal");
+}
 
 export function readFocusMode(storage = globalThis.localStorage) {
   try {

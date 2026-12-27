@@ -48,7 +48,7 @@ import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
-import { focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
+import { focusAvailableForTab, focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
 import { canEmbedIDE, ideSurface, shouldMountIDEFrame } from "../lib/ideEmbedding.js";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
@@ -86,7 +86,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     uploadAbortRef.current?.abort();
     uploadAbortRef.current = null;
   }, []);
-  const focusAvailableForRoute = ["terminal", "shell", "browser"].includes(tab || "terminal");
+  const focusAvailableForRoute = focusAvailableForTab(tab);
   const focusModeActive = focusPreference && focusAvailableForRoute;
   useEffect(() => { writeFocusMode(focusPreference); }, [focusPreference]);
   useEffect(() => {
