@@ -1,9 +1,10 @@
 # Design note: chat and teams, messages to and between agents
 
-Status: **proposal**, for review by the maintainer (tracking issues #190 and
-#103). Decisions marked *(maintainer)* were made in the discussion on
-2026-12-27; the others are proposed here. No code exists yet. Points that need
-the [trial](#trial-on-k8s03) are marked **[trial]**.
+Status: **agreed** with the maintainer on 2026-12-27 (tracking issues #190 and
+#103), except for the points marked **[trial]**, which need the
+[trial](#trial-on-k8s03). Decisions marked *(maintainer)* were made explicitly
+in the discussion; the others were proposed here and reviewed with it. No code
+exists yet.
 
 **Conclusion:** a message to an agent starts an **unattended run that
 continues the conversation's session**, the way a continued task works today.
@@ -36,7 +37,6 @@ Mockups: [`docs/design/103/`](103/README.md).
 - [Install, storage and backup](#install-storage-and-backup)
 - [Trial on k8s03](#trial-on-k8s03)
 - [Phasing](#phasing)
-- [Open questions](#open-questions)
 - [Alternatives considered](#alternatives-considered)
 
 ## Goals and non-goals
@@ -99,7 +99,8 @@ Non-goals for the first version:
 | 16 | Limits | 20 messages between two agents, then a pause; 90 days of history *(maintainer)*. The other [limits](#limits) are proposed. |
 | 17 | Read receipts | **None.** An agent can't see whether its owner has read a question *(maintainer)*. |
 | 18 | Order | **Telegram before teams** *(maintainer)*. |
-| 19 | `auth.mode: none` | **Unavailable**, like AgentHive access and webhooks: there's no owner to act for. |
+| 19 | Telegram bots | **One per install** *(maintainer)*. Each user links their own account. |
+| 20 | `auth.mode: none` | **Unavailable**, like AgentHive access and webhooks: there's no owner to act for. |
 
 ## An example
 
@@ -344,7 +345,7 @@ out. They're checked every 5 seconds as today.
 
 The agent never knows which app is used. It asks `owner`.
 
-- **One bot per install, a private chat per user** (proposed). An admin adds the
+- **One bot per install, a private chat per user** *(maintainer)*. An admin adds the
   bot token in **Settings**. The agents' pods no longer need it, or access to
   Telegram. See [One bot, many users](#one-bot-many-users).
 - **The chat service asks Telegram for new messages.** AgentHive doesn't need to
@@ -535,15 +536,6 @@ Each phase is an issue of its own, filed after this note is agreed.
 several teams, creating a team from a template, and an A2A endpoint for agents
 outside AgentHive.
 
-## Open questions
-
-For the maintainer:
-
-1. **One bot per install**, as [described above](#one-bot-many-users), or one per
-   user? One is simpler: an admin sets it up once. With one each, every user has
-   to create a bot and give AgentHive its token, and the chat service has to read
-   from all of them.
-
 ## Alternatives considered
 
 - **Typing into the open terminal.** The conversation would be in the session
@@ -566,6 +558,9 @@ For the maintainer:
   its description. Rejected for now *(maintainer)*.
 - **A message broker such as NATS.** Another system to run, and it would still
   need a history, permissions and something to start runs.
+- **One bot per user.** Every user would have to create a bot and hand over its
+  token, and the chat service would read from all of them. Rejected
+  *(maintainer)*.
 - **A bot in each agent's pod**, the first idea in #190. Every agent would need
   the token and access to the chat app, and each app would need code for each
   agent type.
