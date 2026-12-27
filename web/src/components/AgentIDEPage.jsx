@@ -39,7 +39,7 @@ export function AgentIDEPage({ instance, reloadKey = 0, active = true, frameEnab
       title={`${instance.spec.name} IDE`}
       allow="clipboard-read; clipboard-write; fullscreen"
       aria-hidden={!active}
-      inert={!active}
+      inert={active ? undefined : ""}
       className={`h-full w-full border-0 ${active ? "" : "hidden"}`}
     />
   );
