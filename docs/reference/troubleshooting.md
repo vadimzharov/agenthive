@@ -15,9 +15,10 @@ about the failure. Recent log lines are optional and may contain secrets.
 `Unschedulable`, or that a volume is waiting to bind.
 
 **Why:** Kubernetes has not been able to start the agent or a supporting
-service. Common causes are an unavailable image, a container that keeps
-exiting, no node with enough resources, or storage that the cluster cannot
-provide. Provisioning changes to Degraded after the startup wait expires.
+service. Common causes are an unavailable image, an image volume the API
+server or node runtime cannot use, a container that keeps exiting, no node
+with enough resources, or storage that the cluster cannot provide.
+Provisioning changes to Degraded after the startup wait expires.
 
 **What to do:** Open the agent's **Status** tab. Check the reason, pod events
 and previous container logs. Correct the image or its registry access, adjust
