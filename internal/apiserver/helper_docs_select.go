@@ -87,19 +87,49 @@ func selectHelperMarkdownLimit(markdown, anchor, pagePath string, limit int, hin
 func splitHelperMarkdownSections(markdown string) []helperMarkdownSection {
 	var sections []helperMarkdownSection
 	var current *helperMarkdownSection
+	fenceChar := byte(0)
+	fenceSize := 0
 	for _, line := range strings.Split(markdown, "\n") {
-		if match := helperMarkdownHeading.FindStringSubmatch(line); match != nil {
-			heading := strings.TrimSpace(match[2])
-			anchor := ""
-			if attrs := helperMarkdownHeadingAttrs.FindStringSubmatch(heading); attrs != nil {
-				heading = strings.TrimSpace(strings.TrimSuffix(heading, helperMarkdownHeadingAttrs.FindString(heading)))
-				if id := helperMarkdownExplicitID.FindStringSubmatch(attrs[1]); id != nil {
-					anchor = id[1]
-				}
+		trimmed := strings.TrimLeft(line, " \t")
+		indent := len(line) - len(trimmed)
+		if fenceChar != 0 {
+			if indent <= 3 && strings.HasPrefix(trimmed, strings.Repeat(string(fenceChar), fenceSize)) && strings.Trim(trimmed, string(fenceChar)+" ") == "" {
+				fenceChar, fenceSize = 0, 0
 			}
-			sections = append(sections, helperMarkdownSection{heading: heading, anchor: anchor, text: strings.TrimSpace(match[1] + " " + heading), level: len(match[1])})
-			current = &sections[len(sections)-1]
-		} else if current != nil {
+			if current != nil {
+				current.text += "\n" + line
+			}
+			continue
+		}
+		if indent <= 3 && len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') {
+			count := 0
+			for count < len(trimmed) && trimmed[count] == trimmed[0] {
+				count++
+			}
+			if count >= 3 {
+				fenceChar, fenceSize = trimmed[0], count
+				if current != nil {
+					current.text += "\n" + line
+				}
+				continue
+			}
+		}
+		if indent < 4 {
+			if match := helperMarkdownHeading.FindStringSubmatch(trimmed); match != nil {
+				heading := strings.TrimSpace(match[2])
+				anchor := ""
+				if attrs := helperMarkdownHeadingAttrs.FindStringSubmatch(heading); attrs != nil {
+					heading = strings.TrimSpace(strings.TrimSuffix(heading, helperMarkdownHeadingAttrs.FindString(heading)))
+					if id := helperMarkdownExplicitID.FindStringSubmatch(attrs[1]); id != nil {
+						anchor = id[1]
+					}
+				}
+				sections = append(sections, helperMarkdownSection{heading: heading, anchor: anchor, text: strings.TrimSpace(match[1] + " " + heading), level: len(match[1])})
+				current = &sections[len(sections)-1]
+				continue
+			}
+		}
+		if current != nil {
 			current.text += "\n" + line
 		} else if strings.TrimSpace(line) != "" {
 			sections = append(sections, helperMarkdownSection{heading: "Introduction", text: line})

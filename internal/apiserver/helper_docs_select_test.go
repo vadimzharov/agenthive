@@ -39,6 +39,17 @@ func TestEveryDocsLinkAnchorResolvesInSourceMarkdown(t *testing.T) {
 	}
 }
 
+func TestMarkdownCodeHeadingsDoNotSplitSections(t *testing.T) {
+	markdown := "## Real section\n\n```sh\n# Shell comment\n~~~\n# Still code\n~~~\n```\n\n    ## Indented code heading\n\nReal text.\n## Next section\n\nNext text.\n"
+	sections := splitHelperMarkdownSections(markdown)
+	if len(sections) != 2 || sections[0].heading != "Real section" || sections[1].heading != "Next section" {
+		t.Fatalf("sections = %#v", sections)
+	}
+	if !strings.Contains(sections[0].text, "# Shell comment") || !strings.Contains(sections[0].text, "## Indented code heading") || !strings.Contains(sections[0].text, "Real text.") {
+		t.Fatalf("code content was lost from section: %q", sections[0].text)
+	}
+}
+
 func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
 	markdown := "# Browser\n\nGeneral browser setup.\n\n## Fleet settings\n\nSet browser mode to enabled.\n\n## Troubleshooting\n\nRestart the browser pod.\n"
 	selected := selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", nil)
