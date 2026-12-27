@@ -141,6 +141,8 @@ RUN set -eu; B=/mnt/x/opt/agent-runtime/bin; \
 
 # Not scratch: the copy initContainer needs sh/cp.
 FROM alpine:3.24
+# GNU tar checkpoints let the runtime-copy init container flush in steps.
+RUN apk add --no-cache tar
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=verify /verified /tmp/.agent-runtime-verified
 COPY --from=build /opt/agent-runtime /opt/agent-runtime
