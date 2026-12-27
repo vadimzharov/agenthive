@@ -163,7 +163,16 @@ without a docs page sends no extra path.
   model. The limits on the helper's capabilities above keep the damage small.
 - **Answers are text.** They're rendered as Markdown without HTML or remote
   images. Links to this install's docs are links; other addresses are shown
-  as text.
+  as text. Before an answer is returned, the server checks every `/docs/`
+  link against the pages it actually serves (Markdown links, bare paths,
+  paths in backticks, with or without an anchor, and the `.md` form). The
+  check scans the docs folder directly (the same way `handleDocs` serves
+  pages), so it works even when `llms.txt` is incomplete. A link to a
+  missing page becomes plain text: the label is kept for Markdown links,
+  bare paths are replaced with "the documentation". Links to other sites
+  (like `https://kubernetes.io/docs/...`) are left unchanged. Code blocks
+  are left unchanged. If the docs folder can't be read, the answer is
+  passed through without modification.
 - **Audit log:** who asked, from which place, and the result. Not the text.
 
 ## Screens

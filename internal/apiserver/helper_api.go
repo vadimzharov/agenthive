@@ -413,7 +413,9 @@ func (s *Server) helperQuestionState(ctx context.Context, question instances.Hel
 		return helperQuestionResponse{}, false, err
 	}
 	terminal := record.Status == "Succeeded" || record.Status == "Failed" || record.Status == "Cancelled"
-	result := helperQuestionResponse{ID: question.ID, Status: record.Status, Answer: helperAnswer(spec.AgentType, output, terminal), QueuedAhead: queuedAhead}
+	answer := helperAnswer(spec.AgentType, output, terminal)
+	answer = s.validateHelperAnswerLinks(answer)
+	result := helperQuestionResponse{ID: question.ID, Status: record.Status, Answer: answer, QueuedAhead: queuedAhead}
 	if terminal {
 		if err := s.agentSettings.CloseHelperQuestionForTask(ctx, question.ID, question.TaskID); err != nil {
 			return helperQuestionResponse{}, false, err

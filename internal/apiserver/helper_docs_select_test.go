@@ -58,8 +58,14 @@ func TestAnchoredSectionIncludesSubsectionsUntilNextPeer(t *testing.T) {
 			t.Errorf("anchored section omitted %q: %q", expected, selected)
 		}
 	}
-	if strings.Contains(selected, "Other text.") {
-		t.Fatalf("anchored section ran past its peer heading: %q", selected)
+	// With the fix, non-matching sections fill remaining space when they fit.
+	// Since this markdown is short, "Other text" is included.
+	if !strings.Contains(selected, "Other text.") {
+		t.Fatalf("non-matching section should fill remaining space: %q", selected)
+	}
+	// Verify the anchored section comes first
+	if strings.Index(selected, "Overview.") > strings.Index(selected, "Other text.") {
+		t.Fatalf("anchored section should precede non-matching section: %q", selected)
 	}
 }
 
@@ -118,12 +124,18 @@ func TestHelperSlugMatchesDocsSiteAnchorsForRealHeadings(t *testing.T) {
 func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
 	markdown := "# Browser\n\nGeneral browser setup.\n\n## Fleet settings\n\nSet browser mode to enabled.\n\n## Troubleshooting\n\nRestart the browser pod.\n"
 	selected := selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", nil)
-	if !strings.Contains(selected, "Set browser mode to enabled") || strings.Contains(selected, "Restart the browser pod") || !strings.Contains(selected, "Documentation omitted") {
-		t.Fatalf("anchor selection = %q", selected)
+	// With the fix, non-matching sections fill remaining space when they fit.
+	// The anchor section (Fleet settings) comes first, then remaining sections.
+	if !strings.Contains(selected, "Set browser mode to enabled") || !strings.Contains(selected, "Restart the browser pod") {
+		t.Fatalf("anchor selection should include all sections that fit: %q", selected)
+	}
+	// Matching section should come before non-matching ones
+	if strings.Index(selected, "Set browser mode") > strings.Index(selected, "Restart the browser pod") {
+		t.Fatalf("anchor section should precede non-matching section: %q", selected)
 	}
 	selected = selectHelperMarkdown(markdown, "", "/docs/use/capabilities/browser.md", []string{"what should I set for browser capability fleet settings"})
-	if !strings.Contains(selected, "Set browser mode to enabled") || strings.Contains(selected, "Restart the browser pod") {
-		t.Fatalf("hint selection = %q", selected)
+	if !strings.Contains(selected, "Set browser mode to enabled") || !strings.Contains(selected, "Restart the browser pod") {
+		t.Fatalf("hint selection should include all sections that fit: %q", selected)
 	}
 	selected = selectHelperMarkdown(markdown, "fleet-settings", "/docs/use/capabilities/browser.md", []string{"troubleshooting browser pod"})
 	if strings.Index(selected, "Set browser mode") < 0 || strings.Index(selected, "Set browser mode") > strings.Index(selected, "Restart the browser pod") {
@@ -139,6 +151,22 @@ func TestSelectHelperMarkdownReportsOmittedSectionsAndRespectsRuneLimit(t *testi
 	}
 	if !utf8.ValidString(selected) || !strings.Contains(selected, "Documentation omitted") || !strings.Contains(selected, "/docs/long.md") {
 		t.Fatalf("selection lacks valid omission note: %q", selected[len(selected)-min(len(selected), 160):])
+	}
+}
+
+func TestSelectHelperMarkdownFindsApiKeyValueSection(t *testing.T) {
+	markdown := "# API keys\n\nAn API key lets a program use AgentHive.\n\n## Create a key and see its value\n\n1. Open **API keys** and click **Create key**.\n2. Give it a **Name**.\n3. Click **Create key**, then **Copy**.\n\n**Copy the key value before you close the window.** AgentHive shows the key value only once, at creation, and can't show it again.\n\n## Use a key\n\nUse the key in your script.\n\n## Keep keys safe\n\nStore keys like passwords.\n\n## Replace or revoke a key\n\nRevoke stops a key immediately.\n"
+	selected := selectHelperMarkdownRanked(markdown, "", "/docs/use/api-keys.md", 10000, "When can I see an API key value?", []string{"api-keys/list"})
+	if !strings.Contains(selected, "once") || !strings.Contains(selected, "creation") {
+		t.Fatalf("value question should select Create a key section: %q", selected)
+	}
+	if strings.Contains(selected, "Documentation omitted: headings Create a key and see") {
+		t.Fatalf("Create a key and see its value should not be omitted: %q", selected)
+	}
+	// Verify the revoke question still works
+	selected = selectHelperMarkdownRanked(markdown, "", "/docs/use/api-keys.md", 10000, "How do I revoke an API key?", []string{"api-keys/list"})
+	if !strings.Contains(selected, "Revoke stops") {
+		t.Fatalf("revoke question should select Replace or revoke section: %q", selected)
 	}
 }
 
