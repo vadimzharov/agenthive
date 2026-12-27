@@ -30,17 +30,29 @@ func TestAutoContinueRunnerStopReasons(t *testing.T) {
 		{"agenthive only", "agenthive-only", 8, 10, "no-changes", "3"},
 		{"outside git", "outside-git", 4, 10, "max-rounds", "4"},
 		{"no session", "no-session", 8, 10, "no-session", "1"},
-		{"busybox shell", "busybox-no-session", 8, 10, "no-session", "1"},
 		{"timeout in round two", "timeout-second", 8, 1, "failed", "2"},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := runAutoContinueFixture(t, AgentCodex, tc.mode, tc.maxRounds, tc.timeout)
-			if got.reason != tc.wantReason || got.calls != tc.wantCalls {
-				t.Fatalf("reason=%q calls=%q, want %q / %q; output=%s", got.reason, got.calls, tc.wantReason, tc.wantCalls, got.output)
-			}
-		})
+	shells := []string{"sh"}
+	if _, err := exec.LookPath("busybox"); err == nil {
+		shells = append(shells, "busybox")
 	}
+	for _, tc := range cases {
+		for _, shell := range shells {
+			t.Run(tc.name+"/"+shell, func(t *testing.T) {
+				got := runAutoContinueFixture(t, AgentCodex, fixtureMode(shell, tc.mode), tc.maxRounds, tc.timeout)
+				if got.reason != tc.wantReason || got.calls != tc.wantCalls {
+					t.Fatalf("reason=%q calls=%q, want %q / %q; output=%s", got.reason, got.calls, tc.wantReason, tc.wantCalls, got.output)
+				}
+			})
+		}
+	}
+}
+
+func fixtureMode(shell, mode string) string {
+	if shell == "busybox" {
+		return "busybox-" + mode
+	}
+	return mode
 }
 
 func TestAutoContinueSessionCaptureKinds(t *testing.T) {
@@ -67,33 +79,47 @@ func TestAutoContinueSessionCaptureKinds(t *testing.T) {
 	if err != nil || !strings.Contains(opencode, `--session "$session_id"`) || !strings.Contains(opencode, "awk -v sidfile=") {
 		t.Fatalf("adapter-session runner missing: err=%v", err)
 	}
+	shells := []string{"sh"}
+	if _, err := exec.LookPath("busybox"); err == nil {
+		shells = append(shells, "busybox")
+	}
 	for _, tc := range []struct {
 		agent AgentType
 		id    string
 	}{{AgentClaude, req.sessionID}, {AgentCodex, "01234567-89ab-4cde-8fab-0123456789ab"}, {AgentOpenCode, "ses_fixture123"}} {
-		got := runAutoContinueFixture(t, tc.agent, "change", 2, 10)
-		if got.reason != "max-rounds" || got.calls != "2" {
-			t.Fatalf("%s session chain = %+v", tc.agent, got)
-		}
-		argLines := strings.Split(strings.TrimSpace(got.args), "\n")
-		if len(argLines) != 2 || !strings.Contains(argLines[1], tc.id) {
-			t.Fatalf("%s round 2 arguments = %q, want session %q", tc.agent, got.args, tc.id)
-		}
-		if !strings.Contains(got.followOutput, "--- round 2 of 2 ---") {
-			t.Fatalf("follower did not stay connected across %s rounds: %q", tc.agent, got.followOutput)
+		for _, shell := range shells {
+			got := runAutoContinueFixture(t, tc.agent, fixtureMode(shell, "change"), 2, 10)
+			if got.reason != "max-rounds" || got.calls != "2" {
+				t.Fatalf("%s/%s session chain = %+v", tc.agent, shell, got)
+			}
+			argLines := strings.Split(strings.TrimSpace(got.args), "\n")
+			if len(argLines) != 2 || !strings.Contains(argLines[1], tc.id) {
+				t.Fatalf("%s/%s round 2 arguments = %q, want session %q", tc.agent, shell, got.args, tc.id)
+			}
+			if !strings.Contains(got.followOutput, "--- round 2 of 2 ---") {
+				t.Fatalf("follower did not stay connected across %s/%s rounds: %q", tc.agent, shell, got.followOutput)
+			}
 		}
 	}
-	continued := runAutoContinueFixture(t, AgentCodex, "continue-no-output", 2, 10)
-	continuedArgs := strings.Split(strings.TrimSpace(continued.args), "\n")
-	if continued.reason != "max-rounds" || len(continuedArgs) != 2 || !strings.Contains(continuedArgs[1], "22222222-3333-4444-8555-666666666666") {
-		t.Fatalf("continued task lost its known session ID: %+v", continued)
+	for _, shell := range shells {
+		continued := runAutoContinueFixture(t, AgentCodex, fixtureMode(shell, "continue-no-output"), 2, 10)
+		continuedArgs := strings.Split(strings.TrimSpace(continued.args), "\n")
+		if continued.reason != "max-rounds" || len(continuedArgs) != 2 || !strings.Contains(continuedArgs[1], "22222222-3333-4444-8555-666666666666") {
+			t.Fatalf("%s continued task lost its known session ID: %+v", shell, continued)
+		}
 	}
 }
 
 func TestAutoContinueCancellationDuringRoundTwoStopsRunner(t *testing.T) {
-	got := runAutoContinueFixture(t, AgentCodex, "cancel-second", 8, 30)
-	if got.reason != "cancelled" || got.calls != "2" {
-		t.Fatalf("cancel result = %+v", got)
+	shells := []string{"sh"}
+	if _, err := exec.LookPath("busybox"); err == nil {
+		shells = append(shells, "busybox")
+	}
+	for _, shell := range shells {
+		got := runAutoContinueFixture(t, AgentCodex, fixtureMode(shell, "cancel-second"), 8, 30)
+		if got.reason != "cancelled" || got.calls != "2" {
+			t.Fatalf("%s cancel result = %+v", shell, got)
+		}
 	}
 }
 
@@ -107,6 +133,11 @@ type autoContinueFixtureResult struct {
 
 func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRounds, timeoutSeconds int) autoContinueFixtureResult {
 	t.Helper()
+	runnerShell := "sh"
+	if strings.HasPrefix(mode, "busybox-") {
+		runnerShell = "busybox sh"
+		mode = strings.TrimPrefix(mode, "busybox-")
+	}
 	root := t.TempDir()
 	private := filepath.Join(root, "private")
 	if err := os.MkdirAll(private, 0700); err != nil {
@@ -193,11 +224,6 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	runnerShell := "sh"
-	if mode == "busybox-no-session" {
-		runnerShell = "busybox sh"
-		mode = "no-session"
-	}
 	launch := "cd \"$1\" || exit; nohup setsid " + runnerShell + " \"$1/runner.sh\" > out.log 2>&1 </dev/null & pid=$!; printf '%s\\n' \"$pid\" > \"$1/pid\"; printf '%s\\n' \"$pid\""
 	cmd := exec.CommandContext(ctx, "sh", "-c", launch, "task-launch", private)
 	cancelStarted := filepath.Join(root, "cancel-started")
