@@ -1042,3 +1042,72 @@ func TestHarnessToolImageETagAnotherSettingDoesNotCauseConflict(t *testing.T) {
 		t.Fatalf("If-Match should still succeed after unrelated setting change: %v", err)
 	}
 }
+
+func TestMatchETag(t *testing.T) {
+	etag := `"abc123"`
+
+	tests := []struct {
+		name    string
+		ifMatch string
+		current string
+		want    bool
+	}{
+		{
+			name:    "exact match",
+			ifMatch: etag,
+			current: etag,
+			want:    true,
+		},
+		{
+			name:    "no match",
+			ifMatch: `"different"`,
+			current: etag,
+			want:    false,
+		},
+		{
+			name:    "wildcard",
+			ifMatch: "*",
+			current: etag,
+			want:    true,
+		},
+		{
+			name:    "weak ETag prefix",
+			ifMatch: `W/"abc123"`,
+			current: etag,
+			want:    true,
+		},
+		{
+			name:    "weak ETag no match",
+			ifMatch: `W/"different"`,
+			current: etag,
+			want:    false,
+		},
+		{
+			name:    "comma-separated list with match",
+			ifMatch: `"other", "abc123"`,
+			current: etag,
+			want:    true,
+		},
+		{
+			name:    "comma-separated list no match",
+			ifMatch: `"other", "another"`,
+			current: etag,
+			want:    false,
+		},
+		{
+			name:    "weak in comma-separated list",
+			ifMatch: `"other", W/"abc123"`,
+			current: etag,
+			want:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := MatchETag(tt.ifMatch, tt.current)
+			if got != tt.want {
+				t.Errorf("MatchETag(%q, %q) = %v, want %v", tt.ifMatch, tt.current, got, tt.want)
+			}
+		})
+	}
+}

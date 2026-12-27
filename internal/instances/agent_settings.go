@@ -1121,6 +1121,32 @@ const legacyHarnessToolImagesKey = "agentTools.images"
 // and retry the change.
 var ErrCatalogChanged = fmt.Errorf("toolbox catalog has changed; re-read and retry")
 
+// MatchETag checks whether the If-Match value matches the current ETag.
+// It handles:
+//   - "*" (wildcard, always matches)
+//   - "W/\"...\"" (weak ETag prefix from proxies that compress responses)
+//   - comma-separated lists of ETags (RFC 7232 §3.2)
+//   - exact strong ETag match
+//
+// It returns true when the precondition is satisfied.
+func MatchETag(ifMatch string, currentETag string) bool {
+	if ifMatch == "*" {
+		return true
+	}
+	// Split comma-separated list (RFC 7232 §3.2).
+	for _, token := range strings.Split(ifMatch, ",") {
+		token = strings.TrimSpace(token)
+		// Strip weak ETag prefix "W/" (RFC 7232 §2.3.2).
+		if strings.HasPrefix(token, "W/") {
+			token = token[2:]
+		}
+		if token == currentETag {
+			return true
+		}
+	}
+	return false
+}
+
 // GetHarnessToolImages returns the configured catalog, in the order the
 // admin saved it, and a strong ETag for conditional writes (see
 // SetHarnessToolImages). If nothing has been saved under the current key, it
@@ -1366,7 +1392,7 @@ func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []
 				}
 				assignLegacyToolImageIDs(current)
 				currentETag := ComputeHarnessToolImageETag(current)
-				if *ifMatch != currentETag && *ifMatch != "*" {
+				if !MatchETag(*ifMatch, currentETag) {
 					return ErrCatalogChanged
 				}
 			} else if ifMatchStr := *ifMatch; ifMatchStr != "" && ifMatchStr != "*" {

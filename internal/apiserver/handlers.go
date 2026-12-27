@@ -1904,7 +1904,7 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 	}
 	// Check If-Match before any other validation so that a stale list
 	// gets 412 instead of confusing errors about entries it never saw.
-	if ifMatch != nil && *ifMatch != "*" && *ifMatch != currentETag {
+	if ifMatch != nil && !instances.MatchETag(*ifMatch, currentETag) {
 		writeError(w, http.StatusPreconditionFailed, fmt.Errorf("toolbox catalog has changed; re-read and retry"))
 		return
 	}
