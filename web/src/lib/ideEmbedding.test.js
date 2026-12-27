@@ -21,8 +21,9 @@ test("ideSurface selects the code-server IDE entry", () => {
 });
 
 test("IDE frame remains mounted across tab switches and is removed when unavailable", () => {
-  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", true, true), true);
-  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", false, true), false);
-  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", true, false), false);
-  assert.equal(shouldMountIDEFrame("agent-1", "agent-2", true, true), false);
+  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", true, true, true), true);
+  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", true, true, false), false);
+  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", false, true, true), false);
+  assert.equal(shouldMountIDEFrame("agent-1", "agent-1", true, false, true), false);
+  assert.equal(shouldMountIDEFrame("agent-1", "agent-2", true, true, true), false);
 });

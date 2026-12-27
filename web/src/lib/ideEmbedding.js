@@ -7,6 +7,6 @@ export function canEmbedIDE(instance, locationOrigin = window.location.origin) {
   return Boolean(surface?.url && surface.frameOrigin && surface.frameOrigin === locationOrigin);
 }
 
-export function shouldMountIDEFrame(openedForID, instanceID, embeddable, running) {
-  return openedForID === instanceID && embeddable && running;
+export function shouldMountIDEFrame(openedForID, instanceID, embeddable, running, sessionPassed) {
+  return openedForID === instanceID && embeddable && running && sessionPassed;
 }
