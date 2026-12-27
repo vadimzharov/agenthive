@@ -58,8 +58,14 @@ func TestAnchoredSectionIncludesSubsectionsUntilNextPeer(t *testing.T) {
 			t.Errorf("anchored section omitted %q: %q", expected, selected)
 		}
 	}
-	if strings.Contains(selected, "Other text.") {
-		t.Fatalf("anchored section ran past its peer heading: %q", selected)
+	// With the fix, non-matching sections fill remaining space when they fit.
+	// Since this markdown is short, "Other text" is included.
+	if !strings.Contains(selected, "Other text.") {
+		t.Fatalf("non-matching section should fill remaining space: %q", selected)
+	}
+	// Verify the anchored section comes first
+	if strings.Index(selected, "Overview.") > strings.Index(selected, "Other text.") {
+		t.Fatalf("anchored section should precede non-matching section: %q", selected)
 	}
 }
 
