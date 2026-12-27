@@ -57,6 +57,8 @@ type Server struct {
 	helperMu                 sync.Mutex
 	helperDocsPagesOnce      sync.Once
 	helperDocsPages          []helperDocPage
+	docsPagesOnce            sync.Once
+	docsPages                map[string]struct{}
 	restores                 *restoreAPIState
 	webDir                   string
 	docsDir                  string

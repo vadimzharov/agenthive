@@ -8,15 +8,11 @@ import (
 
 func TestValidateHelperAnswerLinksDropsMissingPages(t *testing.T) {
 	root := t.TempDir()
-	// Create a real docs page
-	os.WriteFile(filepath.Join(root, "use", "agents", "index.md"), nil, 0)
-	os.WriteFile(filepath.Join(root, "use", "api-keys", "index.md"), nil, 0)
-	// Create llms.txt so loadHelperOtherDocs finds the pages
+	// Create real docs pages so filepath.WalkDir finds them
 	os.MkdirAll(filepath.Join(root, "use", "agents"), 0755)
 	os.MkdirAll(filepath.Join(root, "use", "api-keys"), 0755)
 	os.WriteFile(filepath.Join(root, "use", "agents", "index.md"), []byte("# Agents\n\nAgents page.\n"), 0644)
 	os.WriteFile(filepath.Join(root, "use", "api-keys", "index.md"), []byte("# API keys\n\nAPI keys page.\n"), 0644)
-	os.WriteFile(filepath.Join(root, "llms.txt"), []byte("- [Agents](use/agents/index.md) — Agents page\n- [API keys](use/api-keys/index.md) — API keys page\n"), 0644)
 
 	s := &Server{docsDir: root}
 
@@ -34,9 +30,9 @@ func TestValidateHelperAnswerLinksDropsMissingPages(t *testing.T) {
 			want:  "See Agent options for details.",
 		},
 		{
-			name:  "missing page bare path removed",
+			name:  "missing page bare path replaced with the documentation",
 			input: "The page is /docs/use/reference/agent-options/.",
-			want:  "The page is .",
+			want:  "The page is the documentation.",
 		},
 		{
 			name:  "existing page bare path kept",
@@ -77,5 +73,63 @@ func TestValidateHelperAnswerLinksEmptyDocsDir(t *testing.T) {
 	input := "See [Agents](/docs/use/agents/) and [Missing](/docs/use/reference/missing/)."
 	if got := s.validateHelperAnswerLinks(input); got != input {
 		t.Fatalf("empty docsDir should leave answer unchanged: %q", got)
+	}
+}
+
+func TestValidateHelperAnswerLinksDoesNotDamageExternalURLs(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "use", "agents"), 0755)
+	os.WriteFile(filepath.Join(root, "use", "agents", "index.md"), []byte("# Agents\n"), 0644)
+
+	s := &Server{docsDir: root}
+
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{
+			name:  "external URL with /docs/ path kept intact",
+			input: "See https://kubernetes.io/docs/concepts/overview/ now",
+			want:  "See https://kubernetes.io/docs/concepts/overview/ now",
+		},
+		{
+			name:  "Markdown link to external site kept",
+			input: "[k](https://kubernetes.io/docs/concepts/)",
+			want:  "[k](https://kubernetes.io/docs/concepts/)",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.validateHelperAnswerLinks(tc.input); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateHelperAnswerLinksBarePathWithBackticks(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "use", "agents"), 0755)
+	os.WriteFile(filepath.Join(root, "use", "agents", "index.md"), []byte("# Agents\n"), 0644)
+
+	s := &Server{docsDir: root}
+
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{
+			name:  "backtick path to missing page becomes the documentation",
+			input: "Read `/docs/use/none/` first",
+			want:  "Read `the documentation` first",
+		},
+		{
+			name:  "bare path ending with dot",
+			input: "Read /docs/use/none/.",
+			want:  "Read the documentation.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.validateHelperAnswerLinks(tc.input); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

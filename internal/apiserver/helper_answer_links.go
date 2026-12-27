@@ -1,6 +1,8 @@
 package apiserver
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -15,18 +17,40 @@ var helperDocsMarkdownLinkInAnswer = regexp.MustCompile(`\[([^\]]*)\]\((\/docs\/
 
 // helperDocsBarePath matches /docs/ paths in bare text (not inside a
 // Markdown link). The path may end in .md, /, or be followed by #anchor
-// or ?query. The trailing characters are consumed so they aren't matched
-// again.
+// or ?query. The preceding context group captures up to two characters
+// before so the replacement function can check it's not part of a longer
+// URL like https://example.com/docs/...
 //
-// Group 1: the /docs/ path (without anchor/query)
-// Group 2: optional trailing anchor/query/punctuation (consumed, not used)
-var helperDocsBarePath = regexp.MustCompile(`(\/docs\/[\p{L}\p{N}_-]+(?:/[\p{L}\p{N}_-]+)*(?:\.md)?/?)((?:#[\w_-]+)?(?:\?[^ \t` + "`" + `>)]*)?[ \t` + "`" + `>)]?)`)
+// Group 1: up to 2 characters before the /docs/ path
+// Group 2: the /docs/ path (without anchor/query)
+// Group 3: optional trailing anchor/query/punctuation (consumed, not used)
+var helperDocsBarePath = regexp.MustCompile(`(^|.{1,3})(\/docs\/[\p{L}\p{N}_-]+(?:/[\p{L}\p{N}_-]+)*(?:\.md)?/?)((?:#[\w_-]+)?(?:\?[^ \t` + "`" + `>)]*)?[ \t` + "`" + `>)]?)`)
+
+// isPartOfLongerURL checks whether the preceding context indicates the
+// /docs/ path is part of a longer URL like https://example.com/docs/...
+func isPartOfLongerURL(preceding string) bool {
+	if len(preceding) == 0 {
+		return false
+	}
+	last := preceding[len(preceding)-1]
+	if last == ':' || last == '/' {
+		return true
+	}
+	// .TLD before /docs/ means it's an external URL
+	// (e.g., .io/docs/, .com/docs/, .org/docs/)
+	for i := 0; i < len(preceding); i++ {
+		if preceding[i] == '.' {
+			return true
+		}
+	}
+	return false
+}
 
 func (s *Server) validateHelperAnswerLinks(answer string) string {
 	if s.docsDir == "" {
 		return answer
 	}
-	pages := s.loadHelperPagesForLinks()
+	pages := s.loadDocsPagesForLinks()
 	if pages == nil {
 		return answer
 	}
@@ -56,7 +80,7 @@ func (s *Server) validateHelperAnswerLinks(answer string) string {
 			parts := helperDocsMarkdownLinkInAnswer.FindStringSubmatch(match)
 			label := parts[1]
 			pagePath := parts[2]
-			if s.helperPageExists(pages, pagePath) {
+			if s.pageExists(pages, pagePath) {
 				return match
 			}
 			// Keep the label, drop the link
@@ -66,42 +90,76 @@ func (s *Server) validateHelperAnswerLinks(answer string) string {
 		// don't double-process them)
 		line = helperDocsBarePath.ReplaceAllStringFunc(line, func(match string) string {
 			parts := helperDocsBarePath.FindStringSubmatch(match)
-			pagePath := parts[1]
-			trailing := parts[2]
-			if s.helperPageExists(pages, pagePath) {
+			preceding := parts[1]
+			pagePath := parts[2]
+			trailing := parts[3]
+			// If preceded by : or / this is part of a longer URL
+			if isPartOfLongerURL(preceding) {
 				return match
 			}
-			// Drop the path but keep any trailing punctuation
-			return trailing
+			if s.pageExists(pages, pagePath) {
+				return match
+			}
+			// Drop the path but keep preceding and trailing punctuation.
+			// For a bare path without a label, replace with "the documentation"
+			// so the text doesn't have a hole.
+			return preceding + "the documentation" + trailing
 		})
 		lines[i] = line
 	}
 	return strings.Join(lines, "\n")
 }
 
-func (s *Server) loadHelperPagesForLinks() map[string]struct{} {
-	s.helperDocsPagesOnce.Do(func() {
-		s.helperDocsPages = s.loadHelperOtherDocs()
-	})
-	pages := make(map[string]struct{}, len(s.helperDocsPages)*3)
-	for _, p := range s.helperDocsPages {
-		rel := strings.TrimSuffix(p.Path, ".md")
-		// Store with /docs/ prefix in the canonical form
-		canonical := "/docs/" + rel
-		pages[canonical] = struct{}{}
-		// Also store the directory form (for index pages)
-		if strings.HasSuffix(rel, "/index") {
-			dirForm := strings.TrimSuffix(rel, "/index")
-			pages["/docs/"+dirForm] = struct{}{}
-			pages["/docs/"+dirForm+"/"] = struct{}{}
+// loadDocsPagesForLinks builds a set of known /docs/ paths by scanning the
+// docs folder directly with filepath.WalkDir, the same pages handleDocs
+// serves. This avoids depending on llms.txt which may be incomplete.
+// It returns nil when the docs folder cannot be opened (so answers pass
+// through unchanged).
+func (s *Server) loadDocsPagesForLinks() map[string]struct{} {
+	s.docsPagesOnce.Do(func() {
+		pages := make(map[string]struct{})
+		_ = filepath.WalkDir(s.docsDir, func(filePath string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(s.docsDir, filePath)
+			if err != nil {
+				return nil
+			}
+			rel = filepath.ToSlash(rel)
+			if !strings.HasSuffix(rel, ".md") && !strings.HasSuffix(rel, "index.html") {
+				return nil
+			}
+			// Convert to /docs/ path form
+			var docPath string
+			if strings.HasSuffix(rel, "index.html") {
+				docPath = "/docs/" + strings.TrimSuffix(rel, "index.html")
+			} else {
+				docPath = "/docs/" + strings.TrimSuffix(rel, ".md")
+			}
+			// Store canonical form (no trailing slash) and with trailing slash
+			pages[docPath] = struct{}{}
+			pages[docPath+"/"] = struct{}{}
+			// For index pages, also store the directory form (both with and
+			// without trailing slash)
+			if strings.HasSuffix(rel, "index.md") {
+				dirForm := "/docs/" + strings.TrimSuffix(rel, "index.md")
+				// dirForm ends with / (e.g., /docs/use/agents/)
+				pages[dirForm] = struct{}{}
+				pages[dirForm+"/"] = struct{}{}
+				// Also store without trailing slash (pageExists strips it)
+				pages[strings.TrimSuffix(dirForm, "/")] = struct{}{}
+			}
+			return nil
+		})
+		if len(pages) > 0 {
+			s.docsPages = pages
 		}
-		// Also store with trailing slash
-		pages[canonical+"/"] = struct{}{}
-	}
-	return pages
+	})
+	return s.docsPages
 }
 
-func (s *Server) helperPageExists(pages map[string]struct{}, rawPath string) bool {
+func (s *Server) pageExists(pages map[string]struct{}, rawPath string) bool {
 	// Strip anchor and query first
 	p := strings.SplitN(rawPath, "#", 2)[0]
 	p = strings.SplitN(p, "?", 2)[0]
