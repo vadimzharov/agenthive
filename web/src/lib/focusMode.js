@@ -6,6 +6,10 @@ export function focusAvailableForTab(tab) {
   return FOCUS_TABS.has(tab || "terminal");
 }
 
+export function focusChromeForTab(tab) {
+  return tab === "ide" ? "bar" : "pill";
+}
+
 export function readFocusMode(storage = globalThis.localStorage) {
   try {
     return storage?.getItem(FOCUS_MODE_KEY) === "1";

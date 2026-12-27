@@ -1,10 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FOCUS_MODE_KEY, FOCUS_PILL_FADE_DELAY_MS, focusAvailableForTab, readFocusMode, writeFocusMode, shouldFadeFocusPill, focusPillOpacity } from "./focusMode.js";
+import { FOCUS_MODE_KEY, FOCUS_PILL_FADE_DELAY_MS, focusAvailableForTab, focusChromeForTab, readFocusMode, writeFocusMode, shouldFadeFocusPill, focusPillOpacity } from "./focusMode.js";
 
 test("focus mode is available on terminal, shell, browser and IDE tabs", () => {
   for (const tab of ["terminal", "shell", "browser", "ide"]) assert.equal(focusAvailableForTab(tab), true);
   assert.equal(focusAvailableForTab("status"), false);
+});
+
+test("IDE focus mode uses an in-flow bar; other tabs keep the pill", () => {
+  assert.equal(focusChromeForTab("ide"), "bar");
+  assert.equal(focusChromeForTab("terminal"), "pill");
 });
 
 function storage(initial = null) {

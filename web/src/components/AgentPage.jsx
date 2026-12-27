@@ -48,7 +48,7 @@ import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
-import { focusAvailableForTab, focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
+import { focusAvailableForTab, focusChromeForTab, focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
 import { canEmbedIDE, ideSurface, shouldMountIDEFrame } from "../lib/ideEmbedding.js";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
@@ -580,6 +580,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             onRefresh={onRefresh}
           />
         )}
+      {focusModeActive && focusChromeForTab(activeTab) === "bar" && (
+        <div className="flex h-7 shrink-0 items-center justify-between border-b border-border bg-card px-3 text-xs">
+          <span className="truncate font-medium">{name}</span>
+          <button type="button" aria-label="Exit focus mode" onClick={() => setFocusPreference(false)} className="rounded px-2 py-0.5 font-semibold hover:bg-muted">Exit <Minimize2 className="ml-1 inline h-3 w-3" /></button>
+        </div>
+      )}
         <div className="min-h-0 flex-1">
           {(isStopped || restoreOnHold) && activeTab !== "output" && activeTab !== "status" && !backingUp && (
             <div className="flex h-full items-center justify-center">
@@ -606,7 +612,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
       </div>
 
-      {focusModeActive && <div className="agent-focus-pill" style={{ "--pill-opacity": focusPillOpacity(focusPillFaded, focusPointerNear, focusPillFocused) }} onFocus={() => setFocusPillFocused(true)} onBlur={() => setFocusPillFocused(false)}>
+      {focusModeActive && focusChromeForTab(activeTab) === "pill" && <div className="agent-focus-pill" style={{ "--pill-opacity": focusPillOpacity(focusPillFaded, focusPointerNear, focusPillFocused) }} onFocus={() => setFocusPillFocused(true)} onBlur={() => setFocusPillFocused(false)}>
         <span className="agent-focus-pill-part max-w-40 truncate text-xs font-medium">{name}</span>
         {focusWarningText && <Tip text={focusWarningText}><span className="h-2 w-2 rounded-full bg-amber-400" /></Tip>}
         <button type="button" aria-label="Exit focus mode" onClick={() => setFocusPreference(false)} className="agent-focus-pill-part rounded px-2 py-1 text-xs font-semibold hover:bg-muted">Exit <Minimize2 className="ml-1 inline h-3 w-3" /></button>
