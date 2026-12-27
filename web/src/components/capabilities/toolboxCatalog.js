@@ -85,3 +85,64 @@ export function toolboxImagePayload(image) {
   if (normalized.sourceBuild) payload.sourceBuild = normalized.sourceBuild;
   return payload;
 }
+
+// ---------- Save logic (issue #1355) ----------
+// Moved out of the component so it can be tested without React.
+
+/**
+ * Attempts to save a toolbox catalog change with ETag-based conflict detection.
+ *
+ * @param {object} opts
+ * @param {Function} opts.setHarnessToolImagesWithETag - API function: (payload, etag) => Promise<{images, etag}>
+ * @param {Function} opts.getHarnessToolImagesWithETag - API function: () => Promise<{images, etag}>
+ * @param {Function} opts.imagePayload - Maps an image object to its API payload
+ * @param {Function} opts.validateToolboxImages - Validator: (images) => string | ""
+ * @param {Array} opts.images - Current catalog list
+ * @param {string} opts.etag - Current ETag
+ * @param {Array} opts.next - The list to save (already computed by caller)
+ * @param {string|null} opts.editingImageId - ID of the entry being edited, or null for Add
+ *
+ * @returns {Promise<{outcome: 'saved'|'conflict'|'removed', images: Array, etag: string, freshImage: object|null}>}
+ *   - 'saved': change was saved, images/etag reflect the saved state
+ *   - 'conflict': 412 received; images/etag are from reload. For edits with an ID,
+ *     freshImage is the entry from the reloaded catalog (may be null if deleted).
+ *   - 'removed': the entry was not found in the current list (deleted by another tab)
+ */
+export async function saveToolboxChange({
+  setHarnessToolImagesWithETag,
+  getHarnessToolImagesWithETag,
+  imagePayload,
+  validateToolboxImages,
+  images,
+  etag,
+  next,
+  editingImageId,
+}) {
+  const validation = validateToolboxImages(next);
+  if (validation) throw new Error(validation);
+
+  try {
+    const result = await setHarnessToolImagesWithETag(next.map(imagePayload), etag);
+    return {
+      outcome: "saved",
+      images: result.images || next,
+      etag: result.etag,
+      freshImage: null,
+    };
+  } catch (err) {
+    if (err.status === 412) {
+      const { images: fresh, etag: freshEtag } = await getHarnessToolImagesWithETag();
+      let freshImage = null;
+      if (editingImageId) {
+        freshImage = (fresh || []).find((img) => img.id === editingImageId) || null;
+      }
+      return {
+        outcome: "conflict",
+        images: fresh || [],
+        etag: freshEtag,
+        freshImage,
+      };
+    }
+    throw err;
+  }
+}

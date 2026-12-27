@@ -11,7 +11,7 @@ import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImag
 import { MoveToolboxImageDialog } from "./MoveToolboxImageDialog";
 import { agentCountLabel, defaultImageChangePrompt, toolboxMovePrompt } from "./toolboxMoveLogic.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
-import { addToolboxImage, deleteToolboxImageByID, normalizeToolboxImage, replaceToolboxImageByID, setDefaultToolboxImageByID, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
+import { addToolboxImage, deleteToolboxImageByID, normalizeToolboxImage, replaceToolboxImageByID, saveToolboxChange, setDefaultToolboxImageByID, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
 
 const EMPTY_IMAGE = { name: "", repository: "", tag: "", description: "", pullCredential: "", tools: [], isDefault: false };
 
@@ -77,24 +77,29 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
   useEffect(() => setCurrentInstances(instances), [instances]);
 
   async function saveList(next, etagToUse) {
-    const validation = validateToolboxImages(next);
-    if (validation) throw new Error(validation);
     setError("");
-    try {
-      const result = await api.setHarnessToolImagesWithETag(imagePayload(next), etagToUse);
-      setImages(result.images || next);
+    const result = await saveToolboxChange({
+      setHarnessToolImagesWithETag: api.setHarnessToolImagesWithETag,
+      getHarnessToolImagesWithETag: api.getHarnessToolImagesWithETag,
+      imagePayload: toolboxImagePayload,
+      validateToolboxImages,
+      images,
+      etag: etagToUse,
+      next,
+      editingImageId: null,
+    });
+    if (result.outcome === "saved") {
+      setImages(result.images);
       setEtag(result.etag);
-      return result.images || next;
-    } catch (err) {
-      if (err.status === 412) {
-        const { images: fresh, etag: freshEtag } = await loadCatalog();
-        setImages(fresh);
-        setEtag(freshEtag);
-        setError(conflictMessage);
-        throw err;
-      }
-      throw err;
+      return result.images;
     }
+    // conflict
+    setImages(result.images);
+    setEtag(result.etag);
+    setError(conflictMessage);
+    const err = new Error(conflictMessage);
+    err.status = 412;
+    throw err;
   }
 
   async function saveImage(image) {
@@ -111,19 +116,43 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     } else {
       next = addToolboxImage(images, image);
     }
-    try {
-      const saved = await saveList(next, etag);
+    setError("");
+    const result = await saveToolboxChange({
+      setHarnessToolImagesWithETag: api.setHarnessToolImagesWithETag,
+      getHarnessToolImagesWithETag: api.getHarnessToolImagesWithETag,
+      imagePayload: toolboxImagePayload,
+      validateToolboxImages,
+      images,
+      etag,
+      next,
+      editingImageId: editingImage?.id || null,
+    });
+    if (result.outcome === "saved") {
+      setImages(result.images);
+      setEtag(result.etag);
       if (previous && (previous.repository !== image.repository || previous.tag !== image.tag) && previousAgents.length) {
         setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, `${previous.repository}:${previous.tag}`, followers) });
       }
-    } catch (err) {
-      if (err.status === 412) {
-        // Re-open the edit dialog with fresh follower count from the reloaded catalog.
-        const freshImage = images.find((img) => img.id === editingImage?.id) || image;
-        setEditing({ image: freshImage });
-      }
-      throw err;
+      return;
     }
+    // conflict (412)
+    setImages(result.images);
+    setEtag(result.etag);
+    if (editingImage?.id) {
+      // For an existing entry, re-open the dialog with the fresh entry
+      // from the reloaded catalog (so the follower count is current).
+      if (result.freshImage) {
+        setEditing({ image: result.freshImage });
+      } else {
+        // Entry was deleted by another tab.
+        throw new Error(`The entry "${image.name}" was removed in the meantime.`);
+      }
+    }
+    // For a new image (no ID), leave the dialog state alone — the user
+    // can retry with the updated list visible.
+    const err = new Error(conflictMessage);
+    err.status = 412;
+    throw err;
   }
 
   async function setDefault(imageId) {
@@ -139,7 +168,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
       await saveList(next, etag);
       if (previousAgents.length) setMoving({ agents: previousAgents, target: target.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: defaultImageChangePrompt(previousAgents.length) });
     } catch (err) {
-      setError(err.status === 412 ? conflictMessage : err.message);
+      setError(conflictMessage);
     }
   }
 
@@ -155,7 +184,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
       await saveList(next, etag);
       setDeleting(null);
     } catch (err) {
-      setError(err.status === 412 ? conflictMessage : err.message);
+      setError(conflictMessage);
       setDeleting(null);
     }
   }
