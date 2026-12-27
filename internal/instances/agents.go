@@ -97,10 +97,8 @@ var agentProfiles = map[AgentType]AgentProfile{
 	AgentClaude: {
 		DisplayName: "Claude Code",
 		// Plain upstream node:22-alpine -- there's no official "Claude
-		// Code" vendor image; the CLI itself is npm-installed into the
-		// agent-runtime image (agents/agent-runtime/Dockerfile's
-		// fetch-claude-cli stage), mounted into every pod with or without
-		// a toolbox, rather than baked into a custom image
+		// Code" vendor image; the definition installs its pinned CLI package
+		// with an init container, independently of the runtime or toolbox
 		// (agents/claude/Dockerfile, still around and still works if
 		// pointed at deliberately).
 		DefaultImageRepository: "node",
@@ -114,9 +112,8 @@ var agentProfiles = map[AgentType]AgentProfile{
 	AgentCodex: {
 		DisplayName: "Codex CLI",
 		// Same reasoning as AgentClaude above: no vendor image of its
-		// own either, plain node:22-alpine, CLI npm-installed into the
-		// agent-runtime image (agents/agent-runtime/Dockerfile's
-		// fetch-codex-cli stage) rather than baked into a custom image.
+		// own either, plain node:22-alpine; the definition installs its
+		// pinned CLI package with an init container.
 		DefaultImageRepository: "node",
 		DefaultImageTag:        "22-alpine",
 		SupportsOpencodeConfig: false,

@@ -552,9 +552,9 @@ func normalizeAgentContainerOrder(object map[string]interface{}) {
 		if container["name"] != "agent" {
 			continue
 		}
-		// #640: the agent CLI comes from the npm install's bin/ instead of
-		// agent-runtime's claude-cli/codex-cli folders. Compare PATH and
-		// AGENTHIVE_PATH without either entry (the rest must still match).
+		// #640: the agent CLI comes from the definition's npm install.
+		// Compare PATH and AGENTHIVE_PATH without either entry (the rest
+		// must still match).
 		if env, ok := container["env"].([]interface{}); ok {
 			for _, e := range env {
 				ev := e.(map[string]interface{})

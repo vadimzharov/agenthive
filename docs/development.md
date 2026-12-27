@@ -17,7 +17,7 @@ internal/k8sutil/         Kubernetes client construction
 web/                      admin UI -- React + Vite + Tailwind + Radix ("shadcn/ui"-style), built to web/dist and served at "/"
 charts/agenthive-instance/ the per-tenant chart AgentHive installs
 charts/agenthive/     the chart that deploys AgentHive itself
-agents/agent-runtime/     minimal runtime image (tini/su-exec/tmux/ttyd/ps/the Claude+Codex CLIs) mounted into every agent pod -- boots the pod and serves its terminal
+agents/agent-runtime/     minimal runtime image (tini/su-exec/tmux/ttyd/ps) mounted into every agent pod -- boots the pod and serves its terminal
 agents/agent-tools/       optional toolbox image (kubectl/helm/git/compilers/...) layered on top of the runtime, per instance
 agents/claude/            legacy, from-scratch Claude Code agent image -- still works if pointed at deliberately, superseded by agent-runtime + agent-tools + the vendor node:22-alpine image
 Dockerfile                builds the AgentHive image
