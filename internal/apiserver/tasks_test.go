@@ -95,6 +95,10 @@ func TestRunEndedRequiresOwnActiveTaskAndAgentKey(t *testing.T) {
 	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusAccepted {
 		t.Fatalf("own active run status=%d, want 202", got)
 	}
+	record, err := s.provisioner.TaskRecord(context.Background(), agentID, "active-run")
+	if err != nil || record.Status != "Running" {
+		t.Fatalf("report changed the active run: status=%q err=%v", record.Status, err)
+	}
 	cr, err := s.store.GetCR(context.Background(), agentID)
 	if err != nil {
 		t.Fatal(err)

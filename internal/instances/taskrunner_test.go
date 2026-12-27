@@ -244,6 +244,69 @@ func TestTaskRunnersIncludeRunEndSupport(t *testing.T) {
 	}
 }
 
+func TestRunEndSupportShellModes(t *testing.T) {
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		for _, mode := range []string{"missing", "old", "fine", "failing", "hanging"} {
+			t.Run(string(agent)+"/"+mode, func(t *testing.T) {
+				root := t.TempDir()
+				bin := filepath.Join(root, "bin")
+				if err := os.Mkdir(bin, 0700); err != nil {
+					t.Fatal(err)
+				}
+				timeoutPath, err := exec.LookPath("timeout")
+				if err != nil {
+					t.Skip("timeout is required for bounded run-end checks")
+				}
+				if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
+					t.Fatal(err)
+				}
+				mvPath, err := exec.LookPath("mv")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(mvPath, filepath.Join(bin, "mv")); err != nil {
+					t.Fatal(err)
+				}
+				private := filepath.Join(root, "private")
+				if err := os.Mkdir(private, 0700); err != nil {
+					t.Fatal(err)
+				}
+				reportPath := filepath.Join(root, "reports")
+				if mode != "missing" {
+					ah := "#!/bin/sh\nmode='" + mode + "'\nif [ \"$3\" = --check ]; then case \"$mode\" in old) exit 2;; hanging) /bin/sleep 5;; esac; exit 0; fi\nprintf '%s\\n' \"$3\" >> \"$AH_REPORT\"\n[ \"$mode\" != failing ]\n"
+					if err := os.WriteFile(filepath.Join(bin, "ah"), []byte(ah), 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				script := "TASK_DIR='" + private + "'\nexport TASK_DIR\n" + taskRunEndSupport("0123456789abcdef") + "printf '7\\n' > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; report_run_ended\n"
+				ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
+				cmd.Env = []string{"PATH=" + bin, "AH_REPORT=" + reportPath}
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("run-end support failed: %v: %s", err, out)
+				}
+				if _, err := os.Stat(filepath.Join(private, "exit.code")); err != nil {
+					t.Fatalf("runner exit file missing: %v; script=%s", err, script)
+				}
+				_, markerErr := os.Stat(filepath.Join(private, "run-ended-supported"))
+				wantMarker := mode == "fine" || mode == "failing"
+				if gotMarker := markerErr == nil; gotMarker != wantMarker {
+					t.Fatalf("support marker = %v, want %v", gotMarker, wantMarker)
+				}
+				_, reportErr := os.Stat(reportPath)
+				if gotReport := reportErr == nil; gotReport != wantMarker {
+					t.Fatalf("report was written = %v, want %v", gotReport, wantMarker)
+				}
+				code, err := os.ReadFile(filepath.Join(private, "exit.code"))
+				if err != nil || string(code) != "7\n" {
+					t.Fatalf("task exit code = %q, err=%v", code, err)
+				}
+			})
+		}
+	}
+}
+
 func TestTaskRunnerAddsOpenCodeTitleOnlyWhenRequested(t *testing.T) {
 	req := TaskRequest{Instructions: "prompt stays in file", TimeoutSeconds: 60, OpenCodeTitle: "AgentHive helper question"}
 	script, err := taskRunnerScript(AgentOpenCode, "0123456789abcdef", "/workspace/tasks/work", req)
