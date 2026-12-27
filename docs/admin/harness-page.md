@@ -241,6 +241,11 @@ push credential is separate. See
 [Credentials](../use/credentials.md#credentials) for registry credential
 management.
 
+When the catalog changes in another tab or by another admin while you have
+the page open, a save shows "The toolbox catalog was changed in the
+meantime. Check the updated list and try again." The page reloads the
+current catalog and you can retry the change.
+
 Select a **Used by** count to open **Move agents to another toolbox image**,
 where you select agents and move them to a catalog image in one action. Task-mode, provisioning and
 deleting agents are disabled in the list. A move re-renders each selected

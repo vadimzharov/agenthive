@@ -1116,8 +1116,40 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 const harnessToolImagesKey = "harness.toolImages"
 const legacyHarnessToolImagesKey = "agentTools.images"
 
+// ErrCatalogChanged is returned when an If-Match header doesn't match the
+// current catalog ETag (issue #1355). The caller should re-read the catalog
+// and retry the change.
+var ErrCatalogChanged = fmt.Errorf("toolbox catalog has changed; re-read and retry")
+
+// MatchETag checks whether the If-Match value matches the current ETag.
+// It handles:
+//   - "*" (wildcard, always matches)
+//   - "W/\"...\"" (weak ETag prefix from proxies that compress responses)
+//   - comma-separated lists of ETags (RFC 7232 §3.2)
+//   - exact strong ETag match
+//
+// It returns true when the precondition is satisfied.
+func MatchETag(ifMatch string, currentETag string) bool {
+	if ifMatch == "*" {
+		return true
+	}
+	// Split comma-separated list (RFC 7232 §3.2).
+	for _, token := range strings.Split(ifMatch, ",") {
+		token = strings.TrimSpace(token)
+		// Strip weak ETag prefix "W/" (RFC 7232 §2.3.2).
+		if strings.HasPrefix(token, "W/") {
+			token = token[2:]
+		}
+		if token == currentETag {
+			return true
+		}
+	}
+	return false
+}
+
 // GetHarnessToolImages returns the configured catalog, in the order the
-// admin saved it. If nothing has been saved under the current key, it
+// admin saved it, and a strong ETag for conditional writes (see
+// SetHarnessToolImages). If nothing has been saved under the current key, it
 // lazily migrates forward: first from legacyHarnessToolImagesKey (an
 // already-upgraded cluster's catalog under its old name), else from
 // whatever the original single-override scalar keys held
@@ -1126,33 +1158,39 @@ const legacyHarnessToolImagesKey = "agentTools.images"
 // SetDefaultToolsImage) -- persisting under the current key immediately so
 // each tier only runs once. With none of those, the catalog is empty and
 // nothing is persisted, so a default configured later still seeds it.
-func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]HarnessToolImage, error) {
+func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]HarnessToolImage, string, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if raw, ok := data[harnessToolImagesKey]; ok && raw != "" {
 		var images []HarnessToolImage
 		if err := json.Unmarshal([]byte(raw), &images); err != nil {
-			return nil, fmt.Errorf("decoding saved harness tool images: %w", err)
+			return nil, "", fmt.Errorf("decoding saved harness tool images: %w", err)
 		}
 		assignLegacyToolImageIDs(images)
 		seeded, err := s.seedShippedToolboxEntries(ctx, images)
+		if err != nil {
+			return nil, "", err
+		}
 		assignLegacyToolImageIDs(seeded)
-		return seeded, err
+		return seeded, ComputeHarnessToolImageETag(seeded), nil
 	}
 	if raw, ok := data[legacyHarnessToolImagesKey]; ok && raw != "" {
 		var images []HarnessToolImage
 		if err := json.Unmarshal([]byte(raw), &images); err != nil {
-			return nil, fmt.Errorf("decoding saved agent tools images: %w", err)
+			return nil, "", fmt.Errorf("decoding saved agent tools images: %w", err)
 		}
 		assignLegacyToolImageIDs(images)
-		if err := s.SetHarnessToolImages(ctx, images); err != nil {
-			return nil, fmt.Errorf("migrating agent tools images to the harness catalog: %w", err)
+		if _, _, err := s.SetHarnessToolImages(ctx, images, nil); err != nil {
+			return nil, "", fmt.Errorf("migrating agent tools images to the harness catalog: %w", err)
 		}
 		seeded, err := s.seedShippedToolboxEntries(ctx, images)
+		if err != nil {
+			return nil, "", err
+		}
 		assignLegacyToolImageIDs(seeded)
-		return seeded, err
+		return seeded, ComputeHarnessToolImageETag(seeded), nil
 	}
 
 	repository, tag := s.defaultToolsRepository, s.defaultToolsTag
@@ -1163,7 +1201,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		tag = v
 	}
 	if repository == "" || tag == "" {
-		return []HarnessToolImage{}, nil
+		return []HarnessToolImage{}, ComputeHarnessToolImageETag([]HarnessToolImage{}), nil
 	}
 	seeded := []HarnessToolImage{{Name: "Developer", Repository: repository, Tag: tag, IsDefault: true, Description: "Full development toolbox.", Tools: developerToolNames}}
 	seeded = append(seeded, shippedToolboxEntries...)
@@ -1178,7 +1216,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		log.Printf("warning: seeding initial harness tool catalog: %v", err)
 	}
 	assignLegacyToolImageIDs(seeded)
-	return seeded, nil
+	return seeded, ComputeHarnessToolImageETag(seeded), nil
 }
 
 // seedShippedToolboxEntries adds newly shipped entries once to an existing
@@ -1275,7 +1313,7 @@ func validToolboxCatalogForMigration(images []HarnessToolImage) bool {
 // EnsureShippedToolboxEntries runs the one-time catalog migration at process
 // startup. A missing default or an admin-owned empty catalog remains untouched.
 func (s *AgentSettingsStore) EnsureShippedToolboxEntries(ctx context.Context) error {
-	_, err := s.GetHarnessToolImages(ctx)
+	_, _, err := s.GetHarnessToolImages(ctx)
 	return err
 }
 
@@ -1286,30 +1324,33 @@ func (s *AgentSettingsStore) EnsureShippedToolboxEntries(ctx context.Context) er
 // repository/tag are non-empty, and -- when the catalog isn't being
 // cleared entirely -- that exactly one entry is the default, since
 // GetToolsImage has nothing sensible to fall back on otherwise.
-func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []HarnessToolImage) error {
+// When ifMatch is non-nil, it is compared against the current ETag inside
+// the ConfigMap update callback. A mismatch returns ErrCatalogChanged.
+// Returns the new ETag on success.
+func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []HarnessToolImage, ifMatch *string) ([]HarnessToolImage, string, error) {
 	seen := map[string]bool{}
 	defaults := 0
 	for i, img := range images {
 		if img.ID == "" {
 			id, err := newHarnessToolImageID()
 			if err != nil {
-				return fmt.Errorf("image %q: generating ID: %w", img.Name, err)
+				return nil, "", fmt.Errorf("image %q: generating ID: %w", img.Name, err)
 			}
 			images[i].ID = id
 			img.ID = id
 		}
 		name := strings.TrimSpace(img.Name)
 		if name == "" {
-			return fmt.Errorf("image %d: name is required", i+1)
+			return nil, "", fmt.Errorf("image %d: name is required", i+1)
 		}
 		if strings.TrimSpace(img.Repository) == "" {
-			return fmt.Errorf("image %q: repository is required", name)
+			return nil, "", fmt.Errorf("image %q: repository is required", name)
 		}
 		if strings.TrimSpace(img.Tag) == "" {
-			return fmt.Errorf("image %q: tag is required", name)
+			return nil, "", fmt.Errorf("image %q: tag is required", name)
 		}
 		if seen[name] {
-			return fmt.Errorf("duplicate image name %q", name)
+			return nil, "", fmt.Errorf("duplicate image name %q", name)
 		}
 		seen[name] = true
 		if img.IsDefault {
@@ -1323,7 +1364,7 @@ func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []
 				continue
 			}
 			if strings.Contains(tool, "/") || strings.IndexFunc(tool, unicode.IsSpace) >= 0 {
-				return fmt.Errorf("image %q: tool names must not contain whitespace or slashes", name)
+				return nil, "", fmt.Errorf("image %q: tool names must not contain whitespace or slashes", name)
 			}
 			if !toolSeen[tool] {
 				tools = append(tools, tool)
@@ -1333,14 +1374,40 @@ func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []
 		images[i].Tools = tools
 	}
 	if len(images) > 0 && defaults != 1 {
-		return fmt.Errorf("exactly one image must be marked default, got %d", defaults)
+		return nil, "", fmt.Errorf("exactly one image must be marked default, got %d", defaults)
 	}
 
 	raw, err := json.Marshal(images)
 	if err != nil {
-		return fmt.Errorf("encoding harness tool images: %w", err)
+		return nil, "", fmt.Errorf("encoding harness tool images: %w", err)
 	}
-	return s.setJSONKey(ctx, harnessToolImagesKey, string(raw))
+	if err := s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+		if ifMatch != nil {
+			// Compare against the current catalog stored in the ConfigMap,
+			// inside the retry callback so a concurrent change is caught.
+			if stored, ok := data[harnessToolImagesKey]; ok && stored != "" {
+				var current []HarnessToolImage
+				if err := json.Unmarshal([]byte(stored), &current); err != nil {
+					return fmt.Errorf("decoding stored harness tool images for If-Match check: %w", err)
+				}
+				assignLegacyToolImageIDs(current)
+				currentETag := ComputeHarnessToolImageETag(current)
+				if !MatchETag(*ifMatch, currentETag) {
+					return ErrCatalogChanged
+				}
+			} else if ifMatchStr := *ifMatch; ifMatchStr != "" && ifMatchStr != "*" {
+				// No stored catalog but the caller sent an ETag — means
+				// the catalog was cleared since the caller read it.
+				return ErrCatalogChanged
+			}
+		}
+		data[harnessToolImagesKey] = string(raw)
+		return nil
+	}); err != nil {
+		return nil, "", err
+	}
+	assignLegacyToolImageIDs(images)
+	return images, ComputeHarnessToolImageETag(images), nil
 }
 
 // assignLegacyToolImageIDs gives entries from catalogs written before IDs
@@ -1363,6 +1430,16 @@ func newHarnessToolImageID() (string, error) {
 	return hex.EncodeToString(id[:]), nil
 }
 
+// ComputeHarnessToolImageETag returns a strong ETag for the catalog.
+// It hashes the canonical JSON of the images so that it changes only when
+// a stored field actually changes, and two reads of the same catalog
+// always produce the same value.
+func ComputeHarnessToolImageETag(images []HarnessToolImage) string {
+	raw, _ := json.Marshal(images)
+	sum := sha256.Sum256(raw)
+	return "\"" + hex.EncodeToString(sum[:]) + "\""
+}
+
 // GetToolsImage returns the effective fleet-wide agent-tools image -- the
 // catalog's default entry. Used by Provisioner.Create/Update so a saved
 // default actually takes effect on every new instance that doesn't pick a
@@ -1371,7 +1448,7 @@ func newHarnessToolImageID() (string, error) {
 // actually need an image check with requireToolsImage, so a request that
 // names its own tools image still works.
 func (s *AgentSettingsStore) GetToolsImage(ctx context.Context) (repository, tag string, err error) {
-	images, err := s.GetHarnessToolImages(ctx)
+	images, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		return "", "", err
 	}

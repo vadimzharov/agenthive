@@ -91,10 +91,10 @@ func TestEveryBuiltInSeedPassesTemplateValidation(t *testing.T) {
 	s.provisioner = instances.NewProvisioner(s.k8s, nil, nil, nil, s.store, nil, s.agentSettings, nil, instances.ProvisionerConfig{AuthMode: "local"}, nil)
 	s.provisioner.SetCapabilityClient(s.capabilityClient, "agenthive")
 	s.authMode = AuthModeLocal
-	if err := s.agentSettings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{
+	if _, _, err := s.agentSettings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{
 		{Name: "Minimal", Repository: "tools/minimal", Tag: "current", IsDefault: true, Tools: []string{"git", "ssh", "curl", "jq"}},
 		{Name: "Kubernetes", Repository: "tools/kubernetes", Tag: "current", Tools: []string{"git", "ssh", "curl", "jq", "kubectl", "helm"}},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, seed := range builtintemplates.Seeds() {

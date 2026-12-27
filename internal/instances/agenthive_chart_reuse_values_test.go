@@ -199,3 +199,44 @@ func TestAgentHiveChartReuseValuesBackupServiceAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentHiveChartToolsDeliveryDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		vals map[string]any
+		want string
+		bad  bool
+	}{
+		{name: "default", want: "copy"},
+		{name: "image volume", vals: map[string]any{"instanceDefaults": map[string]any{"toolsDeliveryMode": "image-volume"}}, want: "image-volume"},
+		{name: "invalid", vals: map[string]any{"instanceDefaults": map[string]any{"toolsDeliveryMode": "other"}}, bad: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chart, err := loader.LoadDir("../../charts/agenthive")
+			if err != nil {
+				t.Fatal(err)
+			}
+			vals := map[string]any{"auth": map[string]any{"mode": "none"}}
+			for key, value := range tc.vals {
+				vals[key] = value
+			}
+			values, err := chartutil.ToRenderValues(chart, vals, chartutil.ReleaseOptions{Name: "agenthive", Namespace: "agenthive"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := engine.Render(chart, values)
+			if tc.bad {
+				if err == nil || !strings.Contains(err.Error(), "instanceDefaults.toolsDeliveryMode must be copy or image-volume") {
+					t.Fatalf("invalid mode render error = %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := renderedDeploymentEnv(t, out)["AGENTHIVE_DEFAULT_TOOLS_DELIVERY_MODE"]; got != tc.want {
+				t.Fatalf("delivery mode env = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

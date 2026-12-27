@@ -39,7 +39,7 @@ func (s *Server) handleMoveToolboxImage(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, errors.New("ids must not be empty"))
 		return
 	}
-	images, err := s.agentSettings.GetHarnessToolImages(r.Context())
+	images, _, err := s.agentSettings.GetHarnessToolImages(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

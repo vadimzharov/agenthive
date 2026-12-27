@@ -13,6 +13,14 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.10.7 {#v0107}
+
+The chart adds `instanceDefaults.toolsDeliveryMode`, which controls how the
+toolbox and runtime images reach new agents. It defaults to `copy`, which
+works across Kubernetes clusters. Set it to `image-volume` only when the
+Kubernetes API server and node container runtimes support image volumes.
+Existing agents keep their saved delivery mode; no migration is needed.
+
 ## v0.10.6 {#v0106}
 
 - The AgentHive runtime image no longer includes the Claude Code and Codex

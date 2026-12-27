@@ -104,7 +104,7 @@ func TestRunUpdateAllAppliesChangedFollowedToolboxAndContinuesAfterRefusal(t *te
 	dyn := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "AgentInstanceList"})
 	store := instances.NewStore(k8s, dyn, "agenthive")
 	settings := instances.NewAgentSettingsStore(k8s, "agenthive")
-	if err := settings.SetHarnessToolImages(ctx, []instances.HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v1", IsDefault: true, Tools: []string{"git", "buildctl"}}}); err != nil {
+	if _, _, err := settings.SetHarnessToolImages(ctx, []instances.HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v1", IsDefault: true, Tools: []string{"git", "buildctl"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	p := instances.NewProvisioner(k8s, dyn, nil, nil, store, nil, settings, nil, instances.DefaultConfig(), nil)
@@ -125,7 +125,7 @@ func TestRunUpdateAllAppliesChangedFollowedToolboxAndContinuesAfterRefusal(t *te
 			t.Fatal(err)
 		}
 	}
-	if err := settings.SetHarnessToolImages(ctx, []instances.HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"}}}); err != nil {
+	if _, _, err := settings.SetHarnessToolImages(ctx, []instances.HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	go func() {

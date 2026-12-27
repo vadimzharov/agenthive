@@ -37,19 +37,32 @@ export function addToolboxImage(images, image) {
   return images.some((entry) => entry.isDefault) ? next.map((entry, index) => ({ ...entry, isDefault: index === next.length - 1 ? false : entry.isDefault })) : next;
 }
 
-export function replaceToolboxImage(images, index, image) {
+// replaceToolboxImageByID finds the entry by its stable ID and replaces it.
+// Returns the updated list, or null if the ID was not found (the entry was
+// deleted by another tab).
+export function replaceToolboxImageByID(images, id, image) {
+  const index = images.findIndex((entry) => entry.id === id);
+  if (index === -1) return null;
   return images.map((entry, current) => current === index
     ? normalizeToolboxImage({ ...entry, ...image, isDefault: entry.isDefault })
     : entry);
 }
 
-export function setDefaultToolboxImage(images, index) {
-  return images.map((image, current) => ({ ...image, isDefault: current === index }));
+// setDefaultToolboxImageByID finds the entry by ID and makes it the default.
+// Returns the updated list, or null if the ID was not found.
+export function setDefaultToolboxImageByID(images, id) {
+  const index = images.findIndex((entry) => entry.id === id);
+  if (index === -1) return null;
+  return images.map((entry) => ({ ...entry, isDefault: entry.id === id }));
 }
 
-export function deleteToolboxImage(images, index) {
+// deleteToolboxImageByID removes the entry with the given ID.
+// Returns the updated list, or null if the ID was not found.
+export function deleteToolboxImageByID(images, id) {
+  const index = images.findIndex((entry) => entry.id === id);
+  if (index === -1) return null;
   const wasDefault = !!images[index]?.isDefault;
-  const next = images.filter((_, current) => current !== index);
+  const next = images.filter((entry) => entry.id !== id);
   if (wasDefault && next.length) next[0] = { ...next[0], isDefault: true };
   return next;
 }
@@ -71,4 +84,65 @@ export function toolboxImagePayload(image) {
   };
   if (normalized.sourceBuild) payload.sourceBuild = normalized.sourceBuild;
   return payload;
+}
+
+// ---------- Save logic (issue #1355) ----------
+// Moved out of the component so it can be tested without React.
+
+/**
+ * Attempts to save a toolbox catalog change with ETag-based conflict detection.
+ *
+ * @param {object} opts
+ * @param {Function} opts.setHarnessToolImagesWithETag - API function: (payload, etag) => Promise<{images, etag}>
+ * @param {Function} opts.getHarnessToolImagesWithETag - API function: () => Promise<{images, etag}>
+ * @param {Function} opts.imagePayload - Maps an image object to its API payload
+ * @param {Function} opts.validateToolboxImages - Validator: (images) => string | ""
+ * @param {Array} opts.images - Current catalog list
+ * @param {string} opts.etag - Current ETag
+ * @param {Array} opts.next - The list to save (already computed by caller)
+ * @param {string|null} opts.editingImageId - ID of the entry being edited, or null for Add
+ *
+ * @returns {Promise<{outcome: 'saved'|'conflict'|'removed', images: Array, etag: string, freshImage: object|null}>}
+ *   - 'saved': change was saved, images/etag reflect the saved state
+ *   - 'conflict': 412 received; images/etag are from reload. For edits with an ID,
+ *     freshImage is the entry from the reloaded catalog (may be null if deleted).
+ *   - 'removed': the entry was not found in the current list (deleted by another tab)
+ */
+export async function saveToolboxChange({
+  setHarnessToolImagesWithETag,
+  getHarnessToolImagesWithETag,
+  imagePayload,
+  validateToolboxImages,
+  images,
+  etag,
+  next,
+  editingImageId,
+}) {
+  const validation = validateToolboxImages(next);
+  if (validation) throw new Error(validation);
+
+  try {
+    const result = await setHarnessToolImagesWithETag(next.map(imagePayload), etag);
+    return {
+      outcome: "saved",
+      images: result.images || next,
+      etag: result.etag,
+      freshImage: null,
+    };
+  } catch (err) {
+    if (err.status === 412) {
+      const { images: fresh, etag: freshEtag } = await getHarnessToolImagesWithETag();
+      let freshImage = null;
+      if (editingImageId) {
+        freshImage = (fresh || []).find((img) => img.id === editingImageId) || null;
+      }
+      return {
+        outcome: "conflict",
+        images: fresh || [],
+        etag: freshEtag,
+        freshImage,
+      };
+    }
+    throw err;
+  }
 }

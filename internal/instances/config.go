@@ -30,6 +30,8 @@ type ProvisionerConfig struct {
 	// AgentHiveCLIImage is the control plane image used to install the ah CLI
 	// into instances with AgentHive access enabled.
 	AgentHiveCLIImage AgentHiveCLIImage
+	// DefaultToolsDeliveryMode applies only when creating an agent without an explicit mode.
+	DefaultToolsDeliveryMode string
 	// Default image repository/tag are now per-agent-type (see agents.go's
 	// definitions), not a single fleet-wide default -- opencode and
 	// Claude Code aren't the same image, so there's no one sane global
@@ -93,6 +95,7 @@ type GatewayParentRef struct {
 // fallback defaults; effective fleet defaults are persisted in agent-settings.
 func DefaultConfig() ProvisionerConfig {
 	return ProvisionerConfig{
+		DefaultToolsDeliveryMode:      "copy",
 		DefaultStorageConfigSize:      "10Gi",
 		DefaultStorageDataSize:        "40Gi",
 		DefaultStorageWorkspaceSize:   "40Gi",

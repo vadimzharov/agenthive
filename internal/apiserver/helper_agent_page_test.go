@@ -9,6 +9,7 @@ func TestValidateAgentPageHelperFields(t *testing.T) {
 	fields := []helperContextField{
 		{Label: "Agent type", Value: "opencode"},
 		{Label: "Mode", Value: "persistent"},
+		{Label: "Toolbox delivery", Value: "image-volume"},
 		{Label: "State", Value: "running"},
 		{Label: "Open tab", Value: "network"},
 		{Label: "Capabilities enabled", Value: `["browser","agenthive-access"]`},
@@ -29,6 +30,7 @@ func TestValidateAgentPageHelperFields(t *testing.T) {
 		fields []helperContextField
 	}{
 		{"unknown field", append(append([]helperContextField{}, fields...), helperContextField{Label: "Agent name", Value: "private"})},
+		{"invalid toolbox delivery", []helperContextField{{Label: "Toolbox delivery", Value: "guess"}}},
 		{"agent type with other text", []helperContextField{{Label: "Agent type", Value: "team agent"}}},
 		{"unknown state", []helperContextField{{Label: "State", Value: "running at example.invalid"}}},
 		{"unlisted state", []helperContextField{{Label: "State", Value: "running at example.invalid"}}},
@@ -92,5 +94,36 @@ func TestAgentPageQuestionGetsTheEditAgentPage(t *testing.T) {
 	docs := s.helperCapabilityDocsForQuestion(helperEditAgentDocs, "How do I add a skill to this agent?", "agent/page")
 	if !strings.Contains(docs, "What you can change") || !strings.Contains(docs, "Restart pending") {
 		t.Fatalf("the edit page isn't supplied: %q", docs)
+	}
+}
+
+func TestAgentPageStartupGetsCompleteTroubleshootingSection(t *testing.T) {
+	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "degraded"}, {Label: "Toolbox delivery", Value: "image-volume"}}); got != helperAgentStartupDocs {
+		t.Fatalf("degraded image-volume agent extra docs = %q", got)
+	}
+	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "degraded"}, {Label: "Toolbox delivery", Value: "copy"}}); got != helperAgentTroubleDocs {
+		t.Fatalf("degraded copy agent extra docs = %q", got)
+	}
+	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "running"}, {Label: "Toolbox delivery", Value: "image-volume"}}); got != helperEditAgentDocs {
+		t.Fatalf("running agent extra docs = %q", got)
+	}
+	s := &Server{docsDir: "../../docs"}
+	for _, tc := range []struct {
+		mode string
+		ref  string
+		want []string
+	}{
+		{mode: "image-volume", ref: helperAgentStartupDocs, want: []string{"tini: no such file", "Edit the agent and choose **Copy**", "instanceDefaults.toolsDeliveryMode"}},
+		{mode: "copy", ref: helperAgentTroubleDocs, want: []string{"pod events", "before any container starts", "storage capacity"}},
+	} {
+		docs := s.helperCapabilityDocsForQuestion(tc.ref, "Why is my agent not starting?", "State", "degraded", "Toolbox delivery", tc.mode)
+		for _, want := range tc.want {
+			if !strings.Contains(docs, want) {
+				t.Errorf("%s troubleshooting docs omitted %q", tc.mode, want)
+			}
+		}
+		if len([]rune(docs)) > maxHelperDocsCharacters*3/5 {
+			t.Errorf("%s troubleshooting docs exceed helper extra-doc budget: %d", tc.mode, len([]rune(docs)))
+		}
 	}
 }

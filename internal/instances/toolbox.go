@@ -88,7 +88,7 @@ func (s *AgentSettingsStore) resolveToolboxCatalogName(ctx context.Context, capa
 	if err := json.Unmarshal(settings["image"], &name); err != nil {
 		return nil, "", "", "", fmt.Errorf("capabilities.toolbox.image: must be a catalog entry name")
 	}
-	images, err := s.GetHarnessToolImages(ctx)
+	images, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		return nil, "", "", "", fmt.Errorf("reading toolbox catalog: %w", err)
 	}

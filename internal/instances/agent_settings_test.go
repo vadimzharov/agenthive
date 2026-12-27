@@ -19,10 +19,10 @@ func TestHarnessToolImageSourceBuildRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	images := []HarnessToolImage{{Name: "custom", Repository: "registry.example/tools", Tag: "test", SourceBuild: "build-123", IsDefault: true}}
-	if err := s.SetHarnessToolImages(ctx, images); err != nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, images, nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,10 +187,10 @@ func TestHarnessToolImageToolsNormalizeAndValidate(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	images := []HarnessToolImage{{Name: "custom", Repository: "repo", Tag: "tag", IsDefault: true, Tools: []string{" jq ", "jq", "curl"}}}
-	if err := s.SetHarnessToolImages(ctx, images); err != nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, images, nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestHarnessToolImageToolsNormalizeAndValidate(t *testing.T) {
 	}
 	for _, bad := range []string{"two words", "path/tool"} {
 		images[0].Tools = []string{bad}
-		if err := s.SetHarnessToolImages(ctx, images); err == nil {
+		if _, _, err := s.SetHarnessToolImages(ctx, images, nil); err == nil {
 			t.Errorf("SetHarnessToolImages accepted %q", bad)
 		}
 	}
@@ -209,17 +209,17 @@ func TestHarnessToolCatalogSeedsShippedEntriesOnce(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	s.SetDefaultToolsImage("developer", "tag")
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 3 || !got[0].IsDefault || got[0].Name != "Developer" {
 		t.Fatalf("initial catalog = %#v", got)
 	}
-	if err := s.SetHarnessToolImages(ctx, got[:1]); err != nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, got[:1], nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.GetHarnessToolImages(ctx)
+	got, _, err = s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,10 +236,10 @@ func TestHarnessToolCatalogMigrationSkipsMatchingNamesAndRepositories(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
-			if err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: tc.name, Repository: tc.repo, Tag: tc.tag, IsDefault: true}}); err != nil {
+			if _, _, err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: tc.name, Repository: tc.repo, Tag: tc.tag, IsDefault: true}}, nil); err != nil {
 				t.Fatal(err)
 			}
-			got, err := s.GetHarnessToolImages(ctx)
+			got, _, err := s.GetHarnessToolImages(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,17 +257,17 @@ func TestHarnessToolCatalogMigrationSkipsMatchingNamesAndRepositories(t *testing
 func TestHarnessToolCatalogDoesNothingWithoutDefault(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("catalog = %#v err=%v", got, err)
 	}
 	if data, err := s.rawOverrides(ctx); err != nil || data[harnessToolboxShippedSeededKey] != "" {
 		t.Fatalf("unexpected seed marker: %#v err=%v", data, err)
 	}
-	if err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "non-default", Repository: "repo", Tag: "tag", IsDefault: true}}); err != nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "non-default", Repository: "repo", Tag: "tag", IsDefault: true}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "no-default", Repository: "repo", Tag: "tag", IsDefault: false}}); err == nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "no-default", Repository: "repo", Tag: "tag", IsDefault: false}}, nil); err == nil {
 		t.Fatal("invalid no-default catalog was accepted")
 	}
 }
@@ -280,7 +280,7 @@ func TestHarnessToolCatalogMigrationFailureDoesNotHideSavedCatalog(t *testing.T)
 	if err := s.updateConfigMapData(ctx, func(data map[string]string) { data[harnessToolImagesKey] = string(raw) }); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestHarnessToolCatalogMigrationFailureDoesNotHideSavedCatalog(t *testing.T)
 func TestBuiltInCapabilityToolsAreDeclaredByDeveloperToolbox(t *testing.T) {
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	s.SetDefaultToolsImage("repo/dev", "v1")
-	images, err := s.GetHarnessToolImages(context.Background())
+	images, _, err := s.GetHarnessToolImages(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -925,5 +925,189 @@ func TestTaskHandoffMaxBytesSetting(t *testing.T) {
 	}
 	if err := s.SetTaskHandoffMaxBytes(ctx, 4096); err == nil {
 		t.Fatal("invalid setting value accepted")
+	}
+}
+
+func TestHarnessToolImageETagStable(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	s.SetDefaultToolsImage("repo/dev", "v1")
+
+	images1, etag1, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(images1) == 0 {
+		t.Fatal("catalog should not be empty after seeding")
+	}
+	// Reading again without changes must return the same ETag.
+	_, etag2, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if etag1 != etag2 {
+		t.Fatalf("ETag changed without catalog change: %q vs %q", etag1, etag2)
+	}
+	if etag1 == "" {
+		t.Fatal("ETag should not be empty")
+	}
+
+	// After a write, ETag must change.
+	images1[0].Tag = "changed"
+	_, _, err = s.SetHarnessToolImages(ctx, images1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, etag3, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if etag3 == etag1 {
+		t.Fatal("ETag did not change after catalog modification")
+	}
+}
+
+func TestHarnessToolImageETagConflictDetection(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	s.SetDefaultToolsImage("repo/dev", "v1")
+
+	// Seed a catalog.
+	images, etag, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Modify with matching ETag — should succeed.
+	images[0].Tag = "v2"
+	_, newETag, err := s.SetHarnessToolImages(ctx, images, &etag)
+	if err != nil {
+		t.Fatalf("matching If-Match should succeed: %v", err)
+	}
+	if newETag == etag {
+		t.Fatal("ETag should change after successful write")
+	}
+
+	// Modify with stale ETag — should fail.
+	images[0].Tag = "v3"
+	_, _, err = s.SetHarnessToolImages(ctx, images, &etag)
+	if err != ErrCatalogChanged {
+		t.Fatalf("stale If-Match should return ErrCatalogChanged, got %v", err)
+	}
+
+	// Modify without If-Match — should succeed (backward compat).
+	images[0].Tag = "v4"
+	_, _, err = s.SetHarnessToolImages(ctx, images, nil)
+	if err != nil {
+		t.Fatalf("no If-Match should succeed: %v", err)
+	}
+
+	// Modify with wildcard * — should succeed.
+	images[0].Tag = "v5"
+	wildcard := "*"
+	_, _, err = s.SetHarnessToolImages(ctx, images, &wildcard)
+	if err != nil {
+		t.Fatalf("wildcard If-Match should succeed: %v", err)
+	}
+}
+
+func TestHarnessToolImageETagAnotherSettingDoesNotCauseConflict(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	s.SetDefaultToolsImage("repo/dev", "v1")
+
+	images, etag, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Change an unrelated setting — should not affect the catalog ETag.
+	if err := s.SetDomain(ctx, "example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	// ETag should still match.
+	_, etag2, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if etag2 != etag {
+		t.Fatalf("ETag changed after unrelated setting change: %q vs %q", etag, etag2)
+	}
+
+	// PUT with original ETag should still succeed.
+	images[0].Tag = "v2"
+	_, _, err = s.SetHarnessToolImages(ctx, images, &etag)
+	if err != nil {
+		t.Fatalf("If-Match should still succeed after unrelated setting change: %v", err)
+	}
+}
+
+func TestMatchETag(t *testing.T) {
+	etag := `"abc123"`
+
+	tests := []struct {
+		name    string
+		ifMatch string
+		current string
+		want    bool
+	}{
+		{
+			name:    "exact match",
+			ifMatch: etag,
+			current: etag,
+			want:    true,
+		},
+		{
+			name:    "no match",
+			ifMatch: `"different"`,
+			current: etag,
+			want:    false,
+		},
+		{
+			name:    "wildcard",
+			ifMatch: "*",
+			current: etag,
+			want:    true,
+		},
+		{
+			name:    "weak ETag prefix",
+			ifMatch: `W/"abc123"`,
+			current: etag,
+			want:    true,
+		},
+		{
+			name:    "weak ETag no match",
+			ifMatch: `W/"different"`,
+			current: etag,
+			want:    false,
+		},
+		{
+			name:    "comma-separated list with match",
+			ifMatch: `"other", "abc123"`,
+			current: etag,
+			want:    true,
+		},
+		{
+			name:    "comma-separated list no match",
+			ifMatch: `"other", "another"`,
+			current: etag,
+			want:    false,
+		},
+		{
+			name:    "weak in comma-separated list",
+			ifMatch: `"other", W/"abc123"`,
+			current: etag,
+			want:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := MatchETag(tt.ifMatch, tt.current)
+			if got != tt.want {
+				t.Errorf("MatchETag(%q, %q) = %v, want %v", tt.ifMatch, tt.current, got, tt.want)
+			}
+		})
 	}
 }

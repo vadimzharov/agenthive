@@ -205,6 +205,19 @@ test("capabilitiesFromInstance reads toolbox from capability map", () => {
   );
 });
 
+test("capabilitiesFromInstance backfills missing toolbox delivery from resolved instance mode", () => {
+  const instance = {
+    toolsDeliveryMode: "image-volume",
+    spec: { capabilities: { toolbox: {} } },
+  };
+  const baseline = capabilitiesFromInstance(instance);
+  assert.deepStrictEqual(baseline, { toolbox: { delivery: "image-volume" } });
+  assert.deepStrictEqual(updateCapabilitiesPayload(baseline, { toolbox: { delivery: "image-volume" } }, "opencode"), {});
+  assert.deepStrictEqual(updateCapabilitiesPayload(baseline, { toolbox: { delivery: "copy" } }, "opencode"), {
+    toolbox: { delivery: "copy" },
+  });
+});
+
 // --- dropBuiltInCapabilities tests (reviewer point) ---
 
 test("dropBuiltInCapabilities keeps terminal for codex (now accepted)", () => {
