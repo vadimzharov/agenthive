@@ -27,7 +27,7 @@ func TestHelperAnswerRulesOnSyntheticOutputFixtures(t *testing.T) {
 			}
 			for _, fixture := range fixtures {
 				t.Run(fixture.name, func(t *testing.T) {
-					if got := helperAnswer(agent, fixture.output); got != fixture.want {
+					if got := helperAnswer(agent, fixture.output, true); got != fixture.want {
 						t.Fatalf("answer = %q, want %q", got, fixture.want)
 					}
 				})
@@ -38,7 +38,7 @@ func TestHelperAnswerRulesOnSyntheticOutputFixtures(t *testing.T) {
 
 func TestHelperCodexAnswerUsesRepeatedFinalMessageAfterToolBlocks(t *testing.T) {
 	output := "startup\ncodex\nexec\nfirst tool output\ncodex\nexec\nsecond tool output\ntokens used\n123\nThe final answer is here."
-	if got := helperAnswer(instances.AgentCodex, output); got != "The final answer is here." {
+	if got := helperAnswer(instances.AgentCodex, output, true); got != "The final answer is here." {
 		t.Fatalf("answer = %q, want repeated final message", got)
 	}
 }
@@ -63,7 +63,7 @@ func TestHelperCodexAnswerOnRecordedLiveOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "The page describes an agent as a persistent agent or one-shot task, each running in its own Kubernetes namespace. Documentation page: “Agents and the Hive view” (`/docs/use/agents/`)."
-	if got := helperAnswer(instances.AgentCodex, string(output)); got != want {
+	if got := helperAnswer(instances.AgentCodex, string(output), true); got != want {
 		t.Fatalf("recorded live answer = %q, want %q", got, want)
 	}
 }
@@ -74,7 +74,7 @@ func TestHelperPiAnswerOnRecordedLiveOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "An agent is a coding environment managed by AgentHive.\n\n*Source: /docs/concepts/agents/ (Agents)*"
-	if got := helperAnswer(instances.AgentType("pi"), string(output)); got != want {
+	if got := helperAnswer(instances.AgentType("pi"), string(output), true); got != want {
 		t.Fatalf("recorded live answer = %q, want %q", got, want)
 	}
 }
@@ -85,7 +85,7 @@ func TestHelperClaudeAnswerOnRecordedLiveOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "An agent is an isolated worker running in its own Kubernetes namespace, either persistently or for a one-shot task. — **Agents and the Hive view** (/docs/use/agents/)"
-	if got := helperAnswer(instances.AgentClaude, string(output)); got != want {
+	if got := helperAnswer(instances.AgentClaude, string(output), true); got != want {
 		t.Fatalf("recorded live answer = %q, want %q", got, want)
 	}
 }
@@ -96,7 +96,7 @@ func TestHelperOpenCodeAnswerOnRecordedLiveOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "An agent is an instance that runs in its own Kubernetes namespace. **Page:** “Agents and the Hive view.”"
-	if got := helperAnswer(instances.AgentOpenCode, string(output)); got != want {
+	if got := helperAnswer(instances.AgentOpenCode, string(output), true); got != want {
 		t.Fatalf("recorded live answer = %q, want %q", got, want)
 	}
 }
@@ -104,7 +104,7 @@ func TestHelperOpenCodeAnswerOnRecordedLiveOutput(t *testing.T) {
 func TestHelperAnswersPreserveTokensUsedText(t *testing.T) {
 	for _, agent := range []instances.AgentType{instances.AgentCodex, instances.AgentType("pi")} {
 		output := "tokens used as the explanation's first words"
-		if got := helperAnswer(agent, output); got != output {
+		if got := helperAnswer(agent, output, true); got != output {
 			t.Errorf("%s answer = %q, want %q", agent, got, output)
 		}
 	}
@@ -128,7 +128,7 @@ func TestHelperAnswerRemovesOnlyLeadingThinkBlock(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, agent := range []instances.AgentType{instances.AgentClaude, instances.AgentCodex, instances.AgentOpenCode, instances.AgentType("pi")} {
-				if got := helperAnswer(agent, tc.input); got != tc.want {
+				if got := helperAnswer(agent, tc.input, true); got != tc.want {
 					t.Errorf("%s answer = %q, want %q", agent, got, tc.want)
 				}
 			}
@@ -225,63 +225,163 @@ func wrapHelperOutput(agent instances.AgentType, answer string) string {
 
 func TestHelperAnswerCodexUnmatchedOutputIsPreserved(t *testing.T) {
 	output := strings.TrimSpace("banner\nNo expected marker was printed\n")
-	if got := helperAnswer(instances.AgentCodex, output); got != output {
+	if got := helperAnswer(instances.AgentCodex, output, true); got != output {
 		t.Fatalf("unmatched output = %q, want complete output", got)
 	}
 }
 
 func TestHelperClaudeAnswerDropsClaudeCodeWarnings(t *testing.T) {
 	for _, tc := range []struct {
-		name, input, want string
+		name     string
+		input    string
+		terminal bool
+		want     string
 	}{
+		// --- Original tests (terminal=true: finished) ---
 		{
-			name:  "single warning line from the issue",
-			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\",\"query_source\":\"sdk\"}\n**Docker build** provides a BuildKit daemon.",
-			want:  "**Docker build** provides a BuildKit daemon.",
+			name:     "single warning line from the issue",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\",\"query_source\":\"sdk\"}\n**Docker build** provides a BuildKit daemon.",
+			terminal: true,
+			want:     "**Docker build** provides a BuildKit daemon.",
 		},
 		{
-			name:  "two warning lines",
-			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] something\nThe real answer.",
-			want:  "The real answer.",
+			name:     "two warning lines",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] something\nThe real answer.",
+			terminal: true,
+			want:     "The real answer.",
 		},
 		{
-			name:  "blank lines between warnings and answer",
-			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n\n\nThe answer after blanks.",
-			want:  "The answer after blanks.",
+			name:     "blank lines between warnings and answer",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n\n\nThe answer after blanks.",
+			terminal: true,
+			want:     "The answer after blanks.",
 		},
 		{
-			name:  "leading think block after warnings — helperClaudeAnswer preserves it",
-			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n<think>reasoning</think>\nThe answer after think.",
-			want:  "<think>reasoning</think>\nThe answer after think.",
+			name:     "leading think block after warnings — helperClaudeAnswer preserves it",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n<think>reasoning</think>\nThe answer after think.",
+			terminal: true,
+			want:     "<think>reasoning</think>\nThe answer after think.",
 		},
 		{
-			name:  "claude-code text later in the answer stays",
-			input: "The answer mentions [claude-code:foo] in the middle.",
-			want:  "The answer mentions [claude-code:foo] in the middle.",
+			name:     "claude-code text later in the answer stays",
+			input:    "The answer mentions [claude-code:foo] in the middle.",
+			terminal: true,
+			want:     "The answer mentions [claude-code:foo] in the middle.",
 		},
 		{
-			name:  "only warnings — full output shown",
-			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] another",
-			want:  "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] another",
+			name:     "only warnings — finished, full output shown",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] another",
+			terminal: true,
+			want:     "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] another",
 		},
 		{
-			name:  "incomplete warning line at end — hidden",
-			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-co",
-			want:  "",
+			name:     "incomplete warning line at end — finished, warning stripped, last line kept",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-co",
+			terminal: true,
+			want:     "[claude-co",
 		},
 		{
-			name:  "no warnings — byte for byte the same",
-			input: "A normal answer with no warnings at all.",
-			want:  "A normal answer with no warnings at all.",
+			name:     "no warnings — byte for byte the same",
+			input:    "A normal answer with no warnings at all.",
+			terminal: true,
+			want:     "A normal answer with no warnings at all.",
 		},
 		{
-			name:  "warning then answer then warning text in code block",
-			input: "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\nHere is the answer.\n\n```\n[claude-code:example]\n```",
-			want:  "Here is the answer.\n\n```\n[claude-code:example]\n```",
+			name:     "warning then answer then warning text in code block",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\nHere is the answer.\n\n```\n[claude-code:example]\n```",
+			terminal: true,
+			want:     "Here is the answer.\n\n```\n[claude-code:example]\n```",
+		},
+
+		// --- Reviewer point 1: running vs finished with only warnings ---
+		{
+			name:     "only warnings — running, empty answer",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-code:warning] another",
+			terminal: false,
+			want:     "",
+		},
+		{
+			name:     "only warnings — running with answer started, answer shown",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\nThe answer so far.",
+			terminal: false,
+			want:     "The answer so far.",
+		},
+
+		// --- Reviewer point 2: incomplete last line — only when running and only warnings before ---
+		{
+			name:     "incomplete last line — running, only warnings before, hidden",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-co",
+			terminal: false,
+			want:     "",
+		},
+		{
+			name:     "incomplete last line — running, answer already started, last line preserved",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\nReal answer.\n[claude-co",
+			terminal: false,
+			want:     "Real answer.\n[claude-co",
+		},
+		{
+			name:     "incomplete last line — finished, answer already started, shown",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\nReal answer.\n[claude-co",
+			terminal: true,
+			want:     "Real answer.\n[claude-co",
+		},
+		// --- Reviewer point 2: shorter prefixes ---
+		{
+			name:     "short prefix [ — running, only warnings, hidden",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[",
+			terminal: false,
+			want:     "",
+		},
+		{
+			name:     "short prefix [cl — running, only warnings, hidden",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[cl",
+			terminal: false,
+			want:     "",
+		},
+		{
+			name:     "short prefix [claude- — running, only warnings, hidden",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\n[claude-",
+			terminal: false,
+			want:     "",
+		},
+
+		// --- Reviewer point 2: answer whose last line starts with [claude-code: ---
+		{
+			name:     "answer last line starts with [claude-code: — finished, preserved",
+			input:    "Here is the answer.\n\n[claude-code:example] in the answer.",
+			terminal: true,
+			want:     "Here is the answer.\n\n[claude-code:example] in the answer.",
+		},
+		{
+			name:     "answer last line starts with [claude-code: — running, preserved",
+			input:    "Here is the answer.\n\n[claude-code:example] in the answer.",
+			terminal: false,
+			want:     "Here is the answer.\n\n[claude-code:example] in the answer.",
+		},
+
+		// --- Reviewer point 3: \r\n line endings preserved in answer ---
+		{
+			name:     "answer with \\r\\n line endings preserved",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\r\nThe answer\r\nwith CRLF endings.",
+			terminal: true,
+			want:     "The answer\r\nwith CRLF endings.",
+		},
+		{
+			name:     "answer with \\r\\n line endings preserved — running",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\r\nThe answer\r\nwith CRLF endings.",
+			terminal: false,
+			want:     "The answer\r\nwith CRLF endings.",
+		},
+		{
+			name:     "warning line with \\r — only-warnings fallback trims trailing whitespace (existing behavior)",
+			input:    "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}\r\n",
+			terminal: true,
+			want:     "[claude-code:unrecognized_model] {\"model\":\"hybrid\"}",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := helperClaudeAnswer(tc.input)
+			got := helperClaudeAnswer(tc.input, tc.terminal)
 			if got != tc.want {
 				t.Fatalf("answer = %q, want %q", got, tc.want)
 			}
