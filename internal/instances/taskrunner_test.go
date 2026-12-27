@@ -225,6 +225,91 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 	}
 }
 
+func TestTaskRunnersIncludeRunEndSupport(t *testing.T) {
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		script, err := taskRunnerScript(agent, "0123456789abcdef", "/workspace/tasks/work", TaskRequest{Instructions: "run", TimeoutSeconds: 60})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"/opt/agenthive/cli/ah", "run ended --check", "run-ended-supported", "timeout -k 1s 14s", "run ended '0123456789abcdef'", "exit.code"} {
+			if !strings.Contains(script, want) {
+				t.Errorf("%s runner missing %q", agent, want)
+			}
+		}
+	}
+	spec := agentSpecFor(AgentOpenCode)
+	script, err := taskAutoContinueRunnerScript(AgentOpenCode, "0123456789abcdef", "/workspace/tasks/work", TaskRequest{Instructions: "run", TimeoutSeconds: 60, AutoContinue: &TaskAutoContinueRequest{MaxRounds: 2}}, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(script, "report_run_ended") < 2 {
+		t.Fatalf("autoContinue runner does not report between rounds and on finish")
+	}
+}
+
+func TestRunEndSupportShellModes(t *testing.T) {
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		for _, mode := range []string{"missing", "old", "fine", "failing", "hanging"} {
+			t.Run(string(agent)+"/"+mode, func(t *testing.T) {
+				root := t.TempDir()
+				bin := filepath.Join(root, "bin")
+				if err := os.Mkdir(bin, 0700); err != nil {
+					t.Fatal(err)
+				}
+				timeoutPath, err := exec.LookPath("timeout")
+				if err != nil {
+					t.Skip("timeout is required for bounded run-end checks")
+				}
+				if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
+					t.Fatal(err)
+				}
+				mvPath, err := exec.LookPath("mv")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(mvPath, filepath.Join(bin, "mv")); err != nil {
+					t.Fatal(err)
+				}
+				private := filepath.Join(root, "private")
+				if err := os.Mkdir(private, 0700); err != nil {
+					t.Fatal(err)
+				}
+				reportPath := filepath.Join(root, "reports")
+				if mode != "missing" {
+					ah := "#!/bin/sh\nmode='" + mode + "'\nif [ \"$3\" = --check ]; then case \"$mode\" in old) exit 2;; hanging) /bin/sleep 5;; esac; exit 0; fi\nprintf '%s\\n' \"$3\" >> \"$AH_REPORT\"\n[ \"$mode\" != failing ]\n"
+					if err := os.WriteFile(filepath.Join(bin, "ah"), []byte(ah), 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				script := "TASK_DIR='" + private + "'\nexport TASK_DIR\n" + taskRunEndSupport("0123456789abcdef") + "printf '7\\n' > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; report_run_ended\n"
+				ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
+				cmd.Env = []string{"PATH=" + bin, "AH_REPORT=" + reportPath}
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("run-end support failed: %v: %s", err, out)
+				}
+				if _, err := os.Stat(filepath.Join(private, "exit.code")); err != nil {
+					t.Fatalf("runner exit file missing: %v; script=%s", err, script)
+				}
+				_, markerErr := os.Stat(filepath.Join(private, "run-ended-supported"))
+				wantMarker := mode == "fine" || mode == "failing"
+				if gotMarker := markerErr == nil; gotMarker != wantMarker {
+					t.Fatalf("support marker = %v, want %v", gotMarker, wantMarker)
+				}
+				_, reportErr := os.Stat(reportPath)
+				if gotReport := reportErr == nil; gotReport != wantMarker {
+					t.Fatalf("report was written = %v, want %v", gotReport, wantMarker)
+				}
+				code, err := os.ReadFile(filepath.Join(private, "exit.code"))
+				if err != nil || string(code) != "7\n" {
+					t.Fatalf("task exit code = %q, err=%v", code, err)
+				}
+			})
+		}
+	}
+}
+
 func TestTaskRunnerAddsOpenCodeTitleOnlyWhenRequested(t *testing.T) {
 	req := TaskRequest{Instructions: "prompt stays in file", TimeoutSeconds: 60, OpenCodeTitle: "AgentHive helper question"}
 	script, err := taskRunnerScript(AgentOpenCode, "0123456789abcdef", "/workspace/tasks/work", req)
@@ -363,10 +448,22 @@ func TestValidTaskID(t *testing.T) {
 
 func TestTaskMonitorChecksProcessGroupAndTaskID(t *testing.T) {
 	monitor := taskMonitorScript("0123456789abcdef")
-	for _, want := range []string{"kill -0 -\"$p\"", "/proc/$p/cmdline", "runner.sh", "children", "printf 'RUN %s %s %s", "printf 'AUTO %s %s\\n'", "autoContinue.stopReason"} {
+	for _, want := range []string{"kill -0 -\"$p\"", "/proc/$p/cmdline", "runner.sh", "children", "run-ended-supported", "printf 'RUN %s %s %s %s", "printf 'AUTO %s %s\\n'", "autoContinue.stopReason"} {
 		if !strings.Contains(monitor, want) {
 			t.Errorf("monitor missing %q: %s", want, monitor)
 		}
+	}
+}
+
+func TestTaskMonitorPollIntervalFollowsRunReportMarker(t *testing.T) {
+	if got := taskMonitorRequeue([]string{"RUN", "1", "1", "1", "1"}); got != time.Minute {
+		t.Fatalf("reportable interval = %s, want one minute", got)
+	}
+	if got := taskMonitorRequeue([]string{"RUN", "1", "1", "1", "0"}); got != 5*time.Second {
+		t.Fatalf("legacy interval = %s, want five seconds", got)
+	}
+	if got := taskMonitorRequeue([]string{"LOST"}); got != 5*time.Second {
+		t.Fatalf("lost run interval = %s, want five seconds", got)
 	}
 }
 
@@ -585,6 +682,10 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	ah := "#!/bin/sh\nif [ \"$3\" = --check ]; then exit 0; fi\nprintf '%s %s %s\\n' \"$1\" \"$2\" \"$3\" >> \"$AH_REPORT\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "ah"), []byte(ah), 0755); err != nil {
+		t.Fatal(err)
+	}
 	instructions := "-x test\n--foo test\n---\nname: x\n---\nbody"
 	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
 		id := "0123456789abcdef"
@@ -606,6 +707,7 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		cmd := exec.Command("sh", filepath.Join(private, "runner.sh"))
 		cmd.Dir = private
 		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "RESULT="+result, "COUNT="+filepath.Join(root, string(agent)+".count"))
+		cmd.Env = append(cmd.Env, "AH_REPORT="+filepath.Join(root, string(agent)+".reported"))
 		logFile, err := os.Create(filepath.Join(private, "out.log"))
 		if err != nil {
 			t.Fatal(err)
@@ -617,6 +719,10 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		}
 		if err := logFile.Close(); err != nil {
 			t.Fatal(err)
+		}
+		report, err := os.ReadFile(filepath.Join(root, string(agent)+".reported"))
+		if err != nil || string(report) != "run ended 0123456789abcdef\n" {
+			t.Errorf("%s run-end report = %q, err=%v", agent, report, err)
 		}
 		got, err := os.ReadFile(result)
 		if err != nil {

@@ -72,6 +72,67 @@ func TestMe(t *testing.T) {
 	}
 }
 
+func TestRunEndedRetriesServerErrors(t *testing.T) {
+	var calls atomic.Int32
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/agent/runs/run-1/ended" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if got := calls.Add(1); got < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+	if code := cmdRun(c, []string{"ended", "run-1"}, false); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("calls = %d, want 3", got)
+	}
+}
+
+func TestRunEndedCheckDoesNotCallServer(t *testing.T) {
+	var calls atomic.Int32
+	c := testClient(t, func(http.ResponseWriter, *http.Request) { calls.Add(1) })
+	if code := cmdRun(c, []string{"ended", "--check"}, false); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("calls = %d, want 0", got)
+	}
+}
+
+func TestRunEndedDoesNotRetryClientErrors(t *testing.T) {
+	var calls atomic.Int32
+	c := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	})
+	if code := cmdRun(c, []string{"ended", "missing"}, false); code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("calls = %d, want 1", got)
+	}
+}
+
+func TestRunEndedBoundsHangingRequests(t *testing.T) {
+	var calls atomic.Int32
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		<-r.Context().Done()
+	})
+	started := time.Now()
+	_ = captureStderr(func() { _ = cmdRun(c, []string{"ended", "run-1"}, false) })
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("calls = %d, want 3", got)
+	}
+	if elapsed := time.Since(started); elapsed > 11*time.Second {
+		t.Fatalf("hanging request retries took %s", elapsed)
+	}
+}
+
 func TestMeJSON(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"subject": "user-123", "role": "admin"})

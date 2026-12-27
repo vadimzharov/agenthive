@@ -137,6 +137,12 @@ func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.
 // Login/logout routes are excluded here because the local and OIDC
 // authenticators emit their own records with the correct actor and target.
 func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
+	if r.URL.Path == "/api/agent/runs/"+r.PathValue("id")+"/ended" {
+		id := identityFromContext(r.Context())
+		if id.Via == "api-key" && id.Instance != "" {
+			return false
+		}
+	}
 	// Skip login/logout — the handler emits its own audit.
 	if r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/logout" {
 		return false

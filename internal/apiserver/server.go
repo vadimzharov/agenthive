@@ -39,6 +39,8 @@ import (
 )
 
 type Server struct {
+	runEndedMu               sync.Mutex
+	runEnded                 map[string]*runEndedNudgeState
 	provisioner              *instances.Provisioner
 	webhookTaskStarter       webhookTaskStarter
 	sessionCommandExecutor   sessionCommandExecutor
@@ -515,6 +517,7 @@ func (s *Server) routes() {
 	s.route("GET /api/instances/{id}/agenthive-access/key", owner, s.handleGetInstanceAccessKeyMetadata)
 	s.route("POST /api/instances/{id}/agenthive-access/rotate", owner, s.handleRotateInstanceAccessKey)
 	s.route("GET /api/instances/{id}/tasks", owner, s.handleListTasks)
+	s.route("POST /api/agent/runs/{id}/ended", user, s.handleRunEnded)
 	s.route("GET /api/instances/{id}/sessions", owner, s.handleListSessions)
 	s.route("POST /api/instances/{id}/sessions", owner, s.handleCreateSession)
 	s.route("DELETE /api/instances/{id}/sessions/{name}", owner, s.handleDeleteSession)

@@ -390,6 +390,12 @@ can extend an owner's access indirectly even though the key itself is
 children-only. Give the orchestrator only the permissions and credentials it
 needs, set a modest child limit, and treat its output as sensitive.
 
+The key can also report the end of a run on its own agent. The report only
+requests an early check and cannot mark a run successful, failed, or cancelled;
+AgentHive verifies process state in the agent pod before saving a result.
+Reports for another agent's run, a child run, or a run that is no longer active
+return the same `404` response as an unknown run.
+
 An instance-scoped key's `GET /api/credentials` list uses regular-user
 visibility, even when the instance owner is an admin: the owner's credentials
 and shared credentials are listed, while other users' personal credentials

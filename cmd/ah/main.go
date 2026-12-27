@@ -167,6 +167,8 @@ func run(args []string) int {
 		return cmdLogs(c, subArgs, gf.asJSON)
 	case "task":
 		return cmdTask(c, subArgs, gf.asJSON)
+	case "run":
+		return cmdRun(c, subArgs, gf.asJSON)
 	case "tasks":
 		return cmdTasks(c, subArgs, gf.asJSON)
 	case "delete":
@@ -195,6 +197,7 @@ func printUsage() {
 	fmt.Println("  handoff <id>              Show handoff state and body")
 	fmt.Println("  logs <id>                 Show instance or task logs")
 	fmt.Println("  task <id> -f FILE         Start a task on a persistent agent")
+	fmt.Println("  run ended <id>            Report that a task run ended")
 	fmt.Println("  tasks <id>                List tasks for a persistent agent")
 	fmt.Println("  delete <id>               Delete an instance")
 	fmt.Println("  version                   Show client and server version")

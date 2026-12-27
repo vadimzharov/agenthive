@@ -252,6 +252,15 @@ requests return `400`, missing or inaccessible instances return `404`, and
 an instance that is not running or a full queue returns `409`. At most 10
 tasks may wait in FIFO order and one may run.
 
+Agents with an updated AgentHive access CLI report a run end with
+`ah run ended <task-id>` after writing its exit code. The report is a hint:
+AgentHive checks the active run in the agent pod before updating its record.
+Only the agent's instance key can report, and a non-active or other agent's
+run returns `404`. `ah run ended --check` tests locally whether the installed
+CLI has this command and the agent has its URL and key; it makes no API call.
+Until an existing agent is updated, AgentHive continues checking it every
+five seconds.
+
 `GET /api/instances/{id}/tasks` returns up to 20 newest records. A record has
 `id`, `status`, `createdAt`, `requestedBy`, and a short `preview`, and may
 include `startedAt`, `completedAt`, `exitCode`, `reason`, `sessionId`,

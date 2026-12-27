@@ -3,16 +3,38 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+func TestRunEndedTaskErrorsOnlyHideMissingRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"missing task", instances.ErrTaskNotFound, http.StatusNotFound},
+		{"missing agent", instances.ErrNotFound, http.StatusNotFound},
+		{"temporary storage error", errors.New("storage unavailable"), http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			writeRunEndedTaskError(w, tc.err)
+			if w.Code != tc.want {
+				t.Fatalf("status=%d want=%d", w.Code, tc.want)
+			}
+		})
+	}
+}
 
 func addRunningPersistentTaskAgent(t *testing.T, s *testServer) string {
 	t.Helper()
@@ -72,6 +94,91 @@ func TestTaskAPIStartAndMetadataDoNotReturnPrompt(t *testing.T) {
 	cm, err := s.k8s.CoreV1().ConfigMaps(testNS).Get(context.Background(), "agenthive-task-req-"+id+"-"+started.ID, metav1.GetOptions{})
 	if err != nil || !strings.Contains(cm.Data["request.json"], "private-prompt-sentinel") {
 		t.Fatalf("prompt missing from owned request ConfigMap: %v", err)
+	}
+}
+
+func TestRunEndedRequiresOwnActiveTaskAndAgentKey(t *testing.T) {
+	s := newTestServer(t)
+	agentID := addRunningPersistentTaskAgent(t, s)
+	if err := s.store.UpdateStatus(context.Background(), agentID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks = []v1alpha1.AgentTaskRecord{{ID: "active-run", Status: "Running"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(identity Identity, runID string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/agent/runs/"+runID+"/ended", nil)
+		r.SetPathValue("id", runID)
+		r = r.WithContext(withIdentity(r.Context(), identity, "user"))
+		w := httptest.NewRecorder()
+		s.handleRunEnded(w, r)
+		return w
+	}
+	initialCR, err := s.store.GetCR(context.Background(), agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialNudge := initialCR.Annotations["agenthive.io/task-nudge"]
+	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusAccepted {
+		t.Fatalf("own active run status=%d, want 202", got)
+	}
+	record, err := s.provisioner.TaskRecord(context.Background(), agentID, "active-run")
+	if err != nil || record.Status != "Running" {
+		t.Fatalf("report changed the active run: status=%q err=%v", record.Status, err)
+	}
+	cr, err := s.store.GetCR(context.Background(), agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstNudge := cr.Annotations["agenthive.io/task-nudge"]
+	if firstNudge == initialNudge {
+		t.Fatal("run-end report did not create the task-controller wake annotation")
+	}
+	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusAccepted {
+		t.Fatalf("second own active report status=%d, want 202", got)
+	}
+	cr, err = s.store.GetCR(context.Background(), agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Annotations["agenthive.io/task-nudge"] != firstNudge {
+		t.Fatal("reports within one second caused more than one immediate nudge")
+	}
+	time.Sleep(1100 * time.Millisecond)
+	cr, err = s.store.GetCR(context.Background(), agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Annotations["agenthive.io/task-nudge"] == firstNudge {
+		t.Fatal("last report within the one-second window did not trigger a later nudge")
+	}
+	time.Sleep(1100 * time.Millisecond)
+	s.runEndedMu.Lock()
+	_, retained := s.runEnded[agentID]
+	s.runEndedMu.Unlock()
+	if retained {
+		t.Fatal("run-end rate-limit state was retained after its cooldown")
+	}
+	for name, id := range map[string]Identity{
+		"user session":    {Via: "local", Subject: "local:alice"},
+		"user API key":    {Via: "api-key", APIKeyScope: "full"},
+		"child agent key": {Via: "api-key", APIKeyScope: "instance", Instance: "child-agent"},
+	} {
+		if got := call(id, "active-run").Code; got != http.StatusNotFound {
+			t.Errorf("%s status=%d, want 404", name, got)
+		}
+	}
+	for _, runID := range []string{"another-agent-run", "missing-run"} {
+		if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, runID).Code; got != http.StatusNotFound {
+			t.Errorf("run %q status=%d, want 404", runID, got)
+		}
+	}
+	if err := s.store.UpdateStatus(context.Background(), agentID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks[0].Status = "Succeeded"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusNotFound {
+		t.Fatalf("completed run status=%d, want 404", got)
 	}
 }
 
