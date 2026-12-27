@@ -32,8 +32,7 @@ selected code-server image supports it; otherwise it uses **Password**.
 Custom images stay on Password. A plain API create request that leaves the
 protection mode unspecified uses Password; it does not inherit the UI setting.
 AgentHive sign-in requires the AgentHive code-server image v0.1.3 or later.
-After you
-switch between Password and AgentHive sign-in, restart the agent. Until it
+After you switch between Password and AgentHive sign-in, restart the agent. Until it
 restarts, the IDE URL shows an error page after switching to AgentHive sign-in.
 Choose **Password** or **AgentHive sign-in** in Configure. With Password,
 copy the credential from the Agents table's **Copy code-server password**

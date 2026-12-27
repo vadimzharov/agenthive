@@ -86,8 +86,8 @@ These are deliberate trade-offs, or limits you should plan for:
 - **External agent URLs use Password or AgentHive sign-in.** The terminal,
   browser, opencode web UI, code-server IDE, web share and supported
   capability pages can use either mode. Password is a convenience, not real
-  protection for something on the internet; put an authenticating proxy in
-  front of any URL reachable from outside your network.
+  protection: if a URL in Password mode is reachable from the internet, put
+  an authenticating proxy in front or switch it to AgentHive sign-in.
 
 ### Agents that create agents
 
