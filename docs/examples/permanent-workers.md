@@ -78,6 +78,26 @@ Never merge. At the end, give me the PR link and a short summary.
   worker; up to 10 tasks can wait in the queue.
 - **Deleting the parent deletes its workers.** An agent can only give tasks
   to agents it created.
+- **Long tasks can continue across rounds.** When the worker stops without
+  handing off, `autoContinue` starts another round in the same task. Use it
+  when a task may need several passes, not as an unlimited retry: the limit
+  is 1 to 20 rounds including the first, and every round uses tokens. A task
+  chain can run for up to `maxRounds` times its per-round timeout. It only
+  continues after a missing handoff; a handoff, failure, cancellation,
+  reaching the round limit, three rounds in a row with no Git-visible
+  changes, or a missing session ends it. The task needs handoff enabled and
+  an agent definition with task sessions. For example, a task request body
+  can include:
+
+  ```json
+  {
+    "instructions": "Implement the change and verify it.",
+    "handoff": {"request": "Report the result and anything unfinished."},
+    "autoContinue": {"maxRounds": 5}
+  }
+  ```
+
+  The request shape follows the [task API guide](../api/guides/tasks.md#tasks-submitted-to-a-persistent-agent).
 
 ## One ongoing conversation with a worker {#one-ongoing-conversation}
 
