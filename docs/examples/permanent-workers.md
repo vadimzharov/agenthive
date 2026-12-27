@@ -83,11 +83,11 @@ Never merge. At the end, give me the PR link and a short summary.
   when a task may need several passes, not as an unlimited retry: the limit
   is 1 to 20 rounds including the first, and every round uses tokens. A task
   chain can run for up to `maxRounds` times its per-round timeout. It only
-  continues after a missing handoff; a handoff, failure, cancellation,
-  reaching the round limit, three rounds in a row with no Git-visible
-  changes, or a missing session ends it. The task needs handoff enabled and
-  an agent definition with task sessions. For example, a task request body
-  can include:
+  continues after a missing handoff; a submitted or invalid handoff, failure,
+  cancellation, reaching the round limit, three rounds in a row with no
+  Git-visible changes, or a missing session ends it. The task needs handoff
+  enabled and an agent definition with task sessions. For example, include
+  these fields in a task request body:
 
   ```json
   {
