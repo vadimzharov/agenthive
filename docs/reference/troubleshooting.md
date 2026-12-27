@@ -22,8 +22,12 @@ provide. Provisioning changes to Degraded after the startup wait expires.
 **What to do:** Open the agent's **Status** tab. Check the reason, pod events
 and previous container logs. Correct the image or its registry access, adjust
 resources or storage, or ask the cluster administrator to resolve scheduling
-or storage capacity. See [Agents and the Hive view](../use/agents.md#phase-badge)
+or storage capacity. The **Status** tab can show a stalled phase and pod events
+before any container starts. See [Agents and the Hive view](../use/agents.md#phase-badge)
 and [Work with an agent](../use/agent-page.md#status).
+
+For an agent using **Image volume** delivery, also see
+[An agent does not start with Image volume delivery](#an-agent-does-not-start-with-image-volume-delivery).
 
 ## An agent does not start with Image volume delivery
 
