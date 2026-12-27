@@ -110,7 +110,7 @@ function CreateViewSwitcher({ view, onChange }) {
 // Header row of the template and backup views; same title element and row
 // height as DialogStepper's, so nothing moves when the view changes.
 function CreateViewHeader({ view, onChange, headerAction }) {
-  return <div className="px-5 pt-4 pr-24"><div className="flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-2"><DialogPrimitive.Title className="m-0 max-w-full break-words text-[17px] font-semibold text-foreground">New instance</DialogPrimitive.Title><CreateViewSwitcher view={view} onChange={onChange} /></div>{headerAction && <div className="absolute right-12 top-4 z-[70]">{headerAction}</div>}</div>;
+  return <div className="px-5 pt-4 pr-24"><div className="flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-2"><DialogPrimitive.Title className="m-0 max-w-full break-words text-[17px] font-semibold text-foreground">New instance</DialogPrimitive.Title><CreateViewSwitcher view={view} onChange={onChange} /></div>{headerAction && <div className="absolute right-12 top-[10px] z-[70]">{headerAction}</div>}</div>;
 }
 
 function Callout({ tone = "warn", children }) {

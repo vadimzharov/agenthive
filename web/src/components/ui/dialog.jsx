@@ -41,7 +41,7 @@ export function DialogHeader({ title, description, actions }) {
         </DialogPrimitive.Description>
       ) : null}
       </div>
-      {actions && <div className="absolute right-12 top-4 z-[70]">{actions}</div>}
+      {actions && <div className="absolute right-12 top-[10px] z-[70]">{actions}</div>}
     </div>
   );
 }
