@@ -1332,6 +1332,49 @@ func TestFinishTaskRecordsEndedByHandoff(t *testing.T) {
 	}
 }
 
+type retryHandoffReadExec struct{ reads int }
+
+func (e *retryHandoffReadExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) == 2 && command[0] == "cat" && strings.HasSuffix(command[1], "/ended-by") {
+		return "", nil
+	}
+	e.reads++
+	if e.reads == 1 {
+		return "", context.DeadlineExceeded
+	}
+	nonce := command[len(command)-2]
+	return "session\n\x1eSESSION\nretained output\n\x1eMISSING:" + nonce + "\n", nil
+}
+
+func TestFinishTaskRetriesOutputReadBeforeSavingTerminalState(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	now := time.Now().UTC()
+	record := TaskRecord{ID: "0123456789abcdef", Status: "Running", CreatedAt: &now, Handoff: &TaskHandoffSummary{State: TaskHandoffPending}}
+	if err := store.SaveTaskRecord(ctx, id, record, ""); err != nil {
+		t.Fatal(err)
+	}
+	exec := &retryHandoffReadExec{}
+	p := &Provisioner{store: store, taskExecutor: exec}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first finishTask error = %v, want read timeout", err)
+	}
+	current, err := p.TaskRecord(ctx, id, record.ID)
+	if err != nil || current.Status != "Running" {
+		t.Fatalf("timed-out output read saved terminal status %q, err=%v", current.Status, err)
+	}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatal(err)
+	}
+	current, err = p.TaskRecord(ctx, id, record.ID)
+	if err != nil || current.Status != "Succeeded" {
+		t.Fatalf("retry terminal status = %q, err=%v", current.Status, err)
+	}
+	output, err := p.TaskOutput(ctx, id, record.ID)
+	if err != nil || !strings.Contains(output, "retained output") {
+		t.Fatalf("output = %q, err=%v", output, err)
+	}
+}
+
 func TestFinishTaskCapturesHandoffStates(t *testing.T) {
 	for _, tc := range []struct {
 		name, marker, state string

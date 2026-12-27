@@ -1209,6 +1209,9 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskHandoffPath(record.ID), taskPrivateDir(record.ID), nonce, fmt.Sprint(limit)}
 	output, err := p.runTaskExec(ctx, taskExecCheckTimeout, target, args, nil)
 	if err != nil {
+		if status != "Cancelled" {
+			return fmt.Errorf("capturing task output and handoff: %w", err)
+		}
 		output = ""
 	}
 	if i := strings.Index(output, "\n\x1eSESSION\n"); i >= 0 {
