@@ -256,7 +256,7 @@ func TestStopCancelsActiveAndQueuedTasks(t *testing.T) {
 	p := &Provisioner{
 		k8s:          k8s,
 		store:        store,
-		taskExecutor: failingTaskExec{},
+		taskExecutor: contextWaitTaskExec{},
 	}
 
 	spec := StoredSpec{
@@ -306,7 +306,15 @@ func TestStopCancelsActiveAndQueuedTasks(t *testing.T) {
 		Status:     corev1.PodStatus{Phase: corev1.PodRunning},
 	}, metav1.CreateOptions{})
 
+	oldTimeout := taskExecCheckTimeout
+	taskExecCheckTimeout = 10 * time.Millisecond
+	defer func() { taskExecCheckTimeout = oldTimeout }()
+	controllerRelease, ok := p.tryAgentReconcileLock(spec.ID)
+	if !ok {
+		t.Fatal("could not hold simulated slow-apply controller lock")
+	}
 	_, err = p.Stop(ctx, spec.ID)
+	controllerRelease()
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
