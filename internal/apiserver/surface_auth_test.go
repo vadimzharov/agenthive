@@ -143,6 +143,8 @@ func TestSurfaceFramePolicyAllowsOnlyEligibleIDE(t *testing.T) {
 	}
 	for _, target := range []surfaceHostTarget{
 		{Host: "tty.example.com", Part: "terminal"},
+		{Host: "browser.example.com", Part: "browser"},
+		{Host: "ui.example.com", Part: "web-ui"},
 		{Host: "share.example.com", Part: "surfaces:web-share:share"},
 		{Host: "ide.other.com", Part: "surfaces:code-server:ide"},
 	} {

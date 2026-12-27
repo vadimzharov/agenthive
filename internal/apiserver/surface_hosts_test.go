@@ -82,6 +82,50 @@ func TestSameRegistrableDomain(t *testing.T) {
 	}
 }
 
+func TestSurfaceFrameOriginEligibilityCases(t *testing.T) {
+	tests := []struct {
+		name       string
+		capability string
+		key        string
+		url        string
+		auth       string
+		available  bool
+		issue      bool
+		want       string
+	}{
+		{name: "protected IDE", capability: "code-server", key: "ide", url: "https://ide.example.com", auth: "agenthive", available: true, want: "https://agenthive.example.com"},
+		{name: "password IDE", capability: "code-server", key: "ide", url: "https://ide.example.com", auth: "password", available: true},
+		{name: "different domain IDE", capability: "code-server", key: "ide", url: "https://ide.other.com", auth: "agenthive", available: true},
+		{name: "auth mode none", capability: "code-server", key: "ide", url: "https://ide.example.com", auth: "agenthive"},
+		{name: "missing public URL", capability: "code-server", key: "ide", url: "https://ide.example.com", auth: "agenthive", available: true},
+		{name: "host conflict", capability: "code-server", key: "ide", url: "https://ide.example.com", auth: "agenthive", available: true, issue: true},
+		{name: "terminal", capability: "terminal", key: "tty", url: "https://tty.example.com", auth: "agenthive", available: true},
+		{name: "browser", capability: "browser", key: "web", url: "https://browser.example.com", auth: "agenthive", available: true},
+		{name: "opencode web UI", capability: "agent", key: "web-ui", url: "https://ui.example.com", auth: "agenthive", available: true},
+		{name: "web share", capability: "web-share", key: "share", url: "https://share.example.com", auth: "agenthive", available: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			publicURL := "https://agenthive.example.com"
+			if tc.name == "missing public URL" {
+				publicURL = ""
+			}
+			inst := &instances.Instance{
+				SurfaceAuthAvailable: tc.available,
+				SurfaceURLs:          []instances.SurfaceURL{{Capability: tc.capability, Key: tc.key, URL: tc.url, Auth: tc.auth}},
+			}
+			if tc.issue {
+				inst.SurfaceAuthIssues = []instances.SurfaceAuthIssue{{Capability: tc.capability, Key: tc.key, Code: "host-conflict"}}
+			}
+			s := &Server{publicURL: publicURL}
+			s.setSurfaceFrameOrigins(inst)
+			if got := inst.SurfaceURLs[0].FrameOrigin; got != tc.want {
+				t.Errorf("frameOrigin = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSurfaceHostCacheCountsPasswordAndOtherSurfaceClaims(t *testing.T) {
 	protected := instances.StoredSpec{
 		ID: "protected", AgentType: instances.AgentClaude, IngressHost: "shared.example",
