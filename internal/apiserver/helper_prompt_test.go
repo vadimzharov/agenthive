@@ -91,12 +91,25 @@ func TestValidateHelperQuestionRequestLimitsAndSensitiveFields(t *testing.T) {
 			r.Fields = []helperContextField{{Label: "API key", Value: "not forwarded"}}
 		},
 		func(r *helperQuestionRequest) { r.DocsPage = "/docs/../../private/" },
-		func(r *helperQuestionRequest) { r.CapabilityDocs = "/docs/../../private/" },
 	} {
 		request := base
 		update(&request)
 		if err := validateHelperQuestionRequest(request); err == nil {
 			t.Fatal("invalid request was accepted")
 		}
+	}
+}
+
+func TestCustomCapabilityExternalDocsAreIgnored(t *testing.T) {
+	request := helperQuestionRequest{Place: "harness/capability", DocsPage: "/docs/admin/harness-page/", CapabilityDocs: "https://example.invalid/custom-capability.md", Question: "How does this work?"}
+	if err := validateHelperQuestionRequest(request); err != nil {
+		t.Fatalf("external optional capability docs blocked the question: %v", err)
+	}
+	s := &Server{docsDir: t.TempDir()}
+	if docs := s.helperCapabilityDocs(request.CapabilityDocs, request.Question); docs != "" {
+		t.Fatalf("external capability docs were accepted: %q", docs)
+	}
+	if docs := s.helperCapabilityDocs("/docs/use/custom-capability/"); docs != "" {
+		t.Fatalf("missing built-in capability docs were accepted: %q", docs)
 	}
 }

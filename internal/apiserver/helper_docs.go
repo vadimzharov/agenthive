@@ -17,6 +17,17 @@ func (s *Server) helperDocsPage(reference string, hints ...string) (string, []he
 	return s.helperDocsPageLimit(reference, maxHelperDocsCharacters, hints...)
 }
 
+func (s *Server) helperCapabilityDocs(reference string, hints ...string) string {
+	if _, _, ok := parseHelperDocsReference(reference); !ok {
+		return ""
+	}
+	section, _, err := s.helperDocsPageLimit(reference, maxHelperDocsCharacters*3/5, hints...)
+	if err != nil {
+		return ""
+	}
+	return section
+}
+
 func (s *Server) helperDocsPageLimit(reference string, limit int, hints ...string) (string, []helperDocPage, error) {
 	pagePath, anchor, ok := parseHelperDocsReference(reference)
 	if !ok {

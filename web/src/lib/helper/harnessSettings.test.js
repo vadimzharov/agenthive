@@ -58,6 +58,8 @@ test("Harness helper values carry the catalog's capability docs path separately"
   const values = buildHarnessHelperValues({ id: "browser", docs: "/docs/use/capabilities/browser/" }, null, "fleet-settings", 0);
   const safe = buildHelperPlaceValues("harness/capability", values);
   assert.equal(safe.capabilityDocs, "/docs/use/capabilities/browser/");
+  const custom = buildHarnessHelperValues({ id: "custom-cap", docs: "https://example.invalid/guide" }, null, "overview", 0);
+  assert.equal(buildHelperPlaceValues("harness/capability", custom).capabilityDocs, undefined);
 });
 
 test("Harness helper values omit description field when both description and summary are empty", () => {

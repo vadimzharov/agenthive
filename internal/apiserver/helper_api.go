@@ -133,11 +133,6 @@ func validateHelperQuestionRequest(request helperQuestionRequest) error {
 	if _, _, ok := parseHelperDocsReference(request.DocsPage); !ok {
 		return fmt.Errorf("docsPage must be a built-in /docs/ page with an optional anchor")
 	}
-	if request.CapabilityDocs != "" {
-		if _, _, ok := parseHelperDocsReference(request.CapabilityDocs); !ok {
-			return fmt.Errorf("capabilityDocs must be a built-in /docs/ page with an optional anchor")
-		}
-	}
 	if len(request.Fields) > 16 {
 		return fmt.Errorf("at most 16 context fields are allowed")
 	}
@@ -187,14 +182,10 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 		hints = append(hints, field.Label, field.Value)
 	}
 	capabilityDocs := ""
-	var err error
 	if request.CapabilityDocs != "" {
-		capabilityDocs, _, err = s.helperDocsPageLimit(request.CapabilityDocs, maxHelperDocsCharacters*3/5, hints...)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_capability_docs", Error: "capability docs must be a built-in documentation page"})
-			return
-		}
+		capabilityDocs = s.helperCapabilityDocs(request.CapabilityDocs, hints...)
 	}
+	var err error
 	docs, pages, err := s.helperDocsPageLimit(request.DocsPage, maxHelperDocsCharacters-len([]rune(capabilityDocs)), hints...)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_docs_page", Error: err.Error()})
