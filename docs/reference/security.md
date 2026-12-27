@@ -683,6 +683,9 @@ from cluster operators.
   or performing cross-origin attacks against the AgentHive UI.
   `frame-ancestors 'self'` ensures only AgentHive itself can frame these
   pages, preventing clickjacking.
+- **AgentHive's own pages can be framed only by AgentHive.** The UI
+  and the built-in docs are served with
+  `Content-Security-Policy: frame-ancestors 'self'`.
 - **Extension surface proxies also sandbox content.** Extension surfaces
   with `proxy: true` (such as the web share) are proxied through
   `GET /api/instances/{id}/surfaces/{capability}/{key}/` and delivered in a

@@ -953,6 +953,11 @@ func (s *Server) handleDocsRedirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/docs/", http.StatusPermanentRedirect)
 }
 
+// ownPagesCSPHeader is sent with AgentHive's own pages: the UI and the docs.
+// Only AgentHive itself may show them in a frame. Proxied agent pages have
+// their own policies (proxyheaders.go, genericsurface.go, surface_auth.go).
+const ownPagesCSPHeader = "frame-ancestors 'self'"
+
 var contentHashedAsset = regexp.MustCompile(`\.[0-9a-fA-F]{8,}\.`)
 
 // docsContentType returns an explicit Content-Type for known docs file
@@ -971,6 +976,7 @@ func docsContentType(name string) string {
 // handleDocs serves generated documentation from a rooted filesystem. It has
 // no SPA fallback, and os.Root prevents paths and symlinks escaping docsDir.
 func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Security-Policy", ownPagesCSPHeader)
 	root, err := os.OpenRoot(s.docsDir)
 	if err != nil {
 		s.docsDirWarn.Do(func() { log.Printf("documentation directory is unavailable") })
@@ -1065,6 +1071,7 @@ func docsNotFound(w http.ResponseWriter) {
 // that don't map to a static file, serve index.html so the client-side router
 // can handle them. Paths under /api/ and /assets/ are excluded from the fallback.
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Security-Policy", ownPagesCSPHeader)
 	p := r.URL.Path
 
 	// /assets/ files: long-lived cache; missing asset → 404 (no fallback).
