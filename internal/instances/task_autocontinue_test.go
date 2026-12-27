@@ -25,6 +25,8 @@ func TestAutoContinueRunnerStopReasons(t *testing.T) {
 		{"max rounds", "change", 1, 10, "max-rounds", "1"},
 		{"no changes", "steady", 8, 10, "no-changes", "3"},
 		{"untracked round changes", "untracked", 8, 10, "no-changes", "4"},
+		{"unicode untracked path", "unicode-untracked", 8, 10, "no-changes", "4"},
+		{"changes outside workdir", "outside-subdir", 8, 10, "no-changes", "4"},
 		{"agenthive only", "agenthive-only", 8, 10, "no-changes", "3"},
 		{"outside git", "outside-git", 4, 10, "max-rounds", "4"},
 		{"no session", "no-session", 8, 10, "no-session", "1"},
@@ -120,6 +122,13 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 	if mode != "outside-git" {
 		initAutoContinueGitRepo(t, workdir)
 	}
+	outsideFile := filepath.Join(workdir, "base")
+	if mode == "outside-subdir" {
+		workdir = filepath.Join(workdir, "sub")
+		if err := os.MkdirAll(workdir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	bin := filepath.Join(root, "bin")
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
@@ -132,6 +141,8 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 		"  handoff) printf 'captured\\n' > \"$AGENTHIVE_HANDOFF_FILE\";;\n" +
 		"  change) printf '%s\\n' \"$n\" > \"round-$n\";;\n" +
 		"  untracked) if [ \"$n\" -eq 1 ]; then printf 'new\\n' > first-round-file; fi;;\n" +
+		"  unicode-untracked) if [ \"$n\" -eq 1 ]; then printf 'new\\n' > 'café.txt'; fi;;\n" +
+		"  outside-subdir) if [ \"$n\" -eq 1 ]; then printf 'changed\\n' > \"$TASK_OUTSIDE_FILE\"; fi;;\n" +
 		"  agenthive-only) mkdir -p .agenthive; printf '%s\\n' \"$n\" > .agenthive/task-log;;\n" +
 		"  timeout-second) if [ \"$n\" -eq 1 ]; then printf 'change\\n' > round-1; else sleep 5; fi;;\n" +
 		"  cancel-second) if [ \"$n\" -eq 1 ]; then printf 'change\\n' > round-1; else touch \"$TASK_CANCEL_STARTED\"; sleep 20; fi;;\n" +
@@ -190,7 +201,7 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 	launch := "cd \"$1\" || exit; nohup setsid " + runnerShell + " \"$1/runner.sh\" > out.log 2>&1 </dev/null & pid=$!; printf '%s\\n' \"$pid\" > \"$1/pid\"; printf '%s\\n' \"$pid\""
 	cmd := exec.CommandContext(ctx, "sh", "-c", launch, "task-launch", private)
 	cancelStarted := filepath.Join(root, "cancel-started")
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TASK_CALL_COUNT="+calls, "TASK_ARGS_LOG="+argsLog, "TASK_TEST_MODE="+mode, "TASK_CANCEL_STARTED="+cancelStarted, "AGENTHIVE_TASK_IDLE_SECONDS=300")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TASK_CALL_COUNT="+calls, "TASK_ARGS_LOG="+argsLog, "TASK_TEST_MODE="+mode, "TASK_CANCEL_STARTED="+cancelStarted, "TASK_OUTSIDE_FILE="+outsideFile, "AGENTHIVE_TASK_IDLE_SECONDS=300")
 	if _, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal(err)
 	}

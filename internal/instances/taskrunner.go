@@ -470,9 +470,13 @@ const taskAutoContinueFingerprintScript = `task_fingerprint() {
   timeout 30s sh -c '
     cd "$1" || exit 2
     command -v git >/dev/null 2>&1 || exit 2
+    root=$(git rev-parse --show-toplevel) || exit 2
+    cd "$root" || exit 2
+    GIT_OPTIONAL_LOCKS=0
+    export GIT_OPTIONAL_LOCKS
     git rev-parse HEAD || exit 2
-    git diff --binary HEAD -- . ":(exclude).agenthive/**" | cksum || exit 2
-    git ls-files --others --exclude-standard | while IFS= read -r file; do
+    git -c core.quotePath=false diff --binary HEAD -- . ":(exclude).agenthive/**" | cksum || exit 2
+    git -c core.quotePath=false ls-files --others --exclude-standard | while IFS= read -r file; do
       case "$file" in .agenthive|.agenthive/*) continue;; esac
       printf "%s " "$file"
       cksum < "$file" || exit 2
