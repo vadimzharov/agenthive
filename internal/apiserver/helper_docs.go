@@ -232,7 +232,7 @@ func parseHelperLLMSIndex(index string) []helperDocPage {
 		if title == "" || !safeHelperMarkdownPath(relPath) || helperMovedPage(title, description) {
 			continue
 		}
-		pages = append(pages, helperDocPage{Title: truncateHelperRunes(title, 120), Description: truncateHelperRunes(description, 240), Path: "/docs/" + relPath})
+		pages = append(pages, helperDocPage{Title: truncateHelperRunes(title, 120), Description: truncateHelperRunes(description, 240), Path: relPath})
 	}
 	return pages
 }
@@ -278,7 +278,7 @@ func (s *Server) loadHelperMarkdownFallback() []helperDocPage {
 		if helperMovedPage(title, description) {
 			return nil
 		}
-		pages = append(pages, helperDocPage{Title: truncateHelperRunes(title, 120), Description: truncateHelperRunes(description, 240), Path: "/docs/" + filepath.ToSlash(rel)})
+		pages = append(pages, helperDocPage{Title: truncateHelperRunes(title, 120), Description: truncateHelperRunes(description, 240), Path: filepath.ToSlash(rel)})
 		return nil
 	})
 	return pages

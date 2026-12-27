@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,7 +36,7 @@ func TestHelperDocsPageUsesOnlyBuiltInHTMLAndOptionalAnchor(t *testing.T) {
 	if err != nil || !strings.Contains(wholePage, "Other section\nOther text.") || strings.Contains(wholePage, "Navigation") {
 		t.Fatalf("missing anchor page fallback = %q, %v", wholePage, err)
 	}
-	if len(pages) != 1 || pages[0].Title != "Agents" || pages[0].Description != "Manage agents and their tasks." || pages[0].Path != "/docs/use/agents.md" {
+	if len(pages) != 1 || pages[0].Title != "Agents" || pages[0].Description != "Manage agents and their tasks." || pages[0].Path != "use/agents.md" {
 		t.Fatalf("other docs = %#v", pages)
 	}
 	if err := os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(`<html><head><title>Changed</title></head><body><main>Changed</main></body></html>`), 0o644); err != nil {
@@ -59,7 +60,7 @@ func TestHelperDocsPageListParsesLLMSAndFallsBackWithoutMovedPages(t *testing.T)
 		"- [Bad path](../private.md) — Ignore this.\n" +
 		"- [Bad format](/root.md) — Ignore this.\n"
 	got := parseHelperLLMSIndex(index)
-	if len(got) != 1 || got[0].Title != "Browser" || got[0].Description != "Configure browser access." || got[0].Path != "/docs/use/capabilities/browser.md" {
+	if len(got) != 1 || got[0].Title != "Browser" || got[0].Description != "Configure browser access." || got[0].Path != "use/capabilities/browser.md" {
 		t.Fatalf("parsed pages = %#v", got)
 	}
 
@@ -78,13 +79,13 @@ func TestHelperDocsPageListParsesLLMSAndFallsBackWithoutMovedPages(t *testing.T)
 	}
 	s := &Server{docsDir: root}
 	pages := s.loadHelperOtherDocs()
-	if len(pages) != 1 || pages[0].Title != "Guide" || pages[0].Description != "A useful page." || pages[0].Path != "/docs/use/guide.md" {
+	if len(pages) != 1 || pages[0].Title != "Guide" || pages[0].Description != "A useful page." || pages[0].Path != "use/guide.md" {
 		t.Fatalf("fallback pages = %#v", pages)
 	}
 	if err := os.Remove(filepath.Join(root, "llms.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if pages := (&Server{docsDir: root}).loadHelperOtherDocs(); len(pages) != 1 || pages[0].Path != "/docs/use/guide.md" {
+	if pages := (&Server{docsDir: root}).loadHelperOtherDocs(); len(pages) != 1 || pages[0].Path != "use/guide.md" {
 		t.Fatalf("missing-index fallback pages = %#v", pages)
 	}
 	if _, _, err := s.helperDocsPageLimit("/docs/use/not-a-doc-page/", 100, "capability"); err == nil {
@@ -109,7 +110,16 @@ func TestHelperDocsMarkdownIndexPathOpensThroughHelper(t *testing.T) {
 	if err != nil || !strings.Contains(section, "Run a task") {
 		t.Fatalf("indexed Markdown page = %q, %v", section, err)
 	}
-	if len(pages) != 1 || pages[0].Path != "/docs/use/agents.md" {
+	if len(pages) != 1 || pages[0].Path != "use/agents.md" {
 		t.Fatalf("index pages = %#v", pages)
 	}
+	joined, err := url.JoinPath("https://agenthive.example/docs", pages[0].Path)
+	if err != nil || joined != "https://agenthive.example/docs/use/agents.md" {
+		t.Fatalf("listed path URL = %q, %v", joined, err)
+	}
+	listedFile, err := os.Open(filepath.Join(root, filepath.FromSlash(pages[0].Path)))
+	if err != nil {
+		t.Fatalf("listed Markdown file cannot be opened: %v", err)
+	}
+	_ = listedFile.Close()
 }
