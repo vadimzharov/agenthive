@@ -147,7 +147,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
   return <aside ref={panelRef} aria-label="Ask helper" className={className || "flex h-[calc(100dvh-2.75rem)] min-h-0 w-full scroll-mt-11 flex-col border-l border-border bg-background lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)] lg:w-[25rem] lg:shrink-0"}>
     <header className="flex items-center justify-between border-b border-border px-4 py-3">
       <h2 className="font-semibold">Ask helper</h2>
-      <div className="flex gap-2">{availability?.available && canStartNewHelperQuestion(state) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}<Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button></div>
+      <div className={`flex gap-2 ${insideDialog ? "ml-auto" : ""}`}>{availability?.available && canStartNewHelperQuestion(state) && <Button type="button" size="sm" variant="secondary" onClick={() => { dispatch({ type: "new" }); setLastQuestion(""); }}>New question</Button>}{!insideDialog && <Button type="button" size="sm" variant="ghost" aria-label="Close Ask helper" onClick={() => { onClose(); returnFocusRef?.current?.focus(); }}>×</Button>}</div>
     </header>
     <p className="sr-only" aria-live="polite">{announcement}</p>
     {availability?.reason === "not_configured" ? <div className="flex-1 space-y-4 overflow-y-auto p-4 text-sm">

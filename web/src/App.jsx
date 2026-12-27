@@ -408,23 +408,23 @@ export default function App() {
       />
     );
   } else if (activeView.type === "settings") {
-    page = <SettingsPage authMode={authMode} isAdmin={authMode === "none" || user?.role === "admin"} group={activeView.group} onGroupChange={(group) => navigate({ type: "settings", group })} onNavigate={navigate} setLeaveGuard={setLeaveGuard} />;
+    page = <SettingsPage authMode={authMode} isAdmin={authMode === "none" || user?.role === "admin"} group={activeView.group} onGroupChange={(group) => navigate({ type: "settings", group })} onNavigate={navigate} setLeaveGuard={setLeaveGuard} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "network") {
     page = <NetworkPage authMode={authMode} onCreateHelper={openHelperTemplate} setLeaveGuard={setLeaveGuard} />;
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "templates") {
-    page = <TemplatesPage user={user} onCreate={handleCreate} />;
+    page = <TemplatesPage user={user} authMode={authMode} onCreate={handleCreate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "webhooks") {
-    page = <WebhooksPage user={user} onNavigate={navigate} />;
+    page = <WebhooksPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "webhook-detail") {
     page = <WebhookForm webhookId={activeView.id} user={user} onNavigate={navigate} />;
   } else if (activeView.type === "api-keys") {
-    page = <APIKeysPage user={user} authMode={authMode} />;
+    page = <APIKeysPage user={user} authMode={authMode} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "repositories") {
-    page = <RepositoriesPage user={user} authMode={authMode} />;
+    page = <RepositoriesPage user={user} authMode={authMode} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "saved-configs") {
-    page = <SavedConfigsPage onAccessFiles={(id) => navigate({ type: "saved-config-files", name: id })} user={user} authMode={authMode} />;
+    page = <SavedConfigsPage onAccessFiles={(id) => navigate({ type: "saved-config-files", name: id })} user={user} authMode={authMode} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "saved-config-files") {
     page = (
       <ConfigFilesPage
@@ -437,7 +437,7 @@ export default function App() {
   } else if (activeView.type === "harness") {
     page = <HarnessPage instances={instances} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "images" || activeView.type === "image-build") {
-    page = <ImagesPage onNavigate={navigate} buildId={activeView.type === "image-build" ? activeView.id : null} />;
+    page = <ImagesPage onNavigate={navigate} buildId={activeView.type === "image-build" ? activeView.id : null} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={openHelperTemplate} />;
   } else if (permissionError) {
     page = (
       <div className="flex items-center justify-center py-20">
@@ -464,6 +464,8 @@ export default function App() {
         showOwners={showOwners}
         onTransferOwner={handleTransferOwner}
         user={user}
+        authMode={authMode}
+        onCreateHelper={openHelperTemplate}
         agentNotFound={agentNotFound}
         onDismissAgentNotFound={() => setAgentNotFound("")}
         initialTemplate={helperTemplateToOpen}

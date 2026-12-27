@@ -27,6 +27,23 @@ function safeMessage(source) {
   return valueText(source.message);
 }
 
+function safePageMessage(value) {
+  const message = valueText(value).trim();
+  if (!message || message.length > 1200) return "";
+  if (/https?:\/\/|ssh:\/\/|\b(?:[\w-]+\.)+[a-z]{2,}\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:token|secret|password|api[-_ ]?key|credential|private key|authorization)\b|\b(?:bearer|basic)\s+\S+/i.test(message)) return "";
+  return message;
+}
+
+function safeCount(value) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 0 ? String(number) : "";
+}
+
+function safeChoice(value, choices) {
+  const choice = valueText(value);
+  return choices.includes(choice) ? choice : "";
+}
+
 function pick(source, keys) {
   const result = {};
   for (const key of keys) {
@@ -58,12 +75,29 @@ const BUILDERS = {
   "edit-agent/network": (form) => dialog(form, "network"),
   "edit-agent/review": (form) => dialog(form, "review"),
   "template/parameters": (form) => dialog(form, "parameters"),
+  "template/agent": (form) => dialog(form, "agent"),
+  "template/repositories": (form) => dialog(form, "repositories"),
+  "template/capabilities": (form) => dialog(form, "capabilities"),
+  "template/skills": (form) => dialog(form, "skills"),
+  "template/credentials": (form) => pick(form, ["dialog", "agentType", "mode", "stepsNeedingFix", "message", "sshKeyAttached", "envEntryCount", "fileEntryCount", "registryEntryCount"]),
+  "template/network": (form) => dialog(form, "network"),
+  "template/review": (form) => dialog(form, "review"),
+  "new-agent/from-template": (form) => dialog(form, "agent"),
   "harness/list": (form) => pick(form, ["tab"]),
   "harness/capability": (form) => pick(form, ["name", "origin", "description", "tab", "status", "agentCount", "settings"]),
   "credentials/form": (form) => pick(form, ["kind", "operation", "message"]),
   "network/page": (form) => pick(form, ["ingressMode", "ingressPeerCount", "egressMode", "ciliumFound", "signInOff", "presets", "message"]),
   "network/preset-editor": (form) => pick(form, ["presetName", "attachMode", "rules", "hostnames", "message"]),
   "agent/failed": (form) => pick(form, ["agentType", "mode", "phase", "failedStep", "error", "hint", "logs"]),
+  "agents/list": (form) => ({ agentCount: safeCount(form.agentCount), message: safePageMessage(form.message) }),
+  "templates/list": (form) => ({ templateCount: safeCount(form.templateCount), message: safePageMessage(form.message) }),
+  "repositories/list": (form) => ({ repositoryCount: safeCount(form.repositoryCount), message: safePageMessage(form.message) }),
+  "saved-configs/list": (form) => ({ configCount: safeCount(form.configCount), message: safePageMessage(form.message) }),
+  "webhooks/list": (form) => ({ webhookCount: safeCount(form.webhookCount), message: safePageMessage(form.message) }),
+  "api-keys/list": (form) => ({ entryCount: safeCount(form.entryCount), message: safePageMessage(form.message) }),
+  "credentials/list": (form) => ({ entryCount: safeCount(form.entryCount), message: safePageMessage(form.message) }),
+  "images/page": (form) => ({ tab: safeChoice(form.tab, ["Recipes", "Builds", "Build target"]), recipeCount: safeCount(form.recipeCount), buildCount: safeCount(form.buildCount), message: safePageMessage(form.message) }),
+  "settings/page": (form) => ({ group: safeChoice(form.group, ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "ask-helper", "backup", "status"]), message: safePageMessage(form.message) }),
 };
 
 export function buildHelperPlaceValues(placeID, form = {}) {

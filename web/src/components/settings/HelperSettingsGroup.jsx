@@ -14,7 +14,11 @@ export function HelperSettingsGroup() {
     form.load(api.getHelperSettings().then((settings) => { savedAgentId.current = settings.agentId || ""; return settings; }));
     api.listInstances().then((list) => setAllAgents(list || [])).catch(() => setAllAgents([]));
   }, []);
-  const save = () => form.save((value) => api.setHelperSettings(value.agentId));
+  const save = () => form.save(async (value) => {
+    const result = await api.setHelperSettings(value.agentId);
+    window.dispatchEvent(new Event("helper-settings-saved"));
+    return result;
+  });
   const agents = eligibleHelperAgents(allAgents);
   const candidates = allAgents.filter((agent) => ["claude", "codex", "opencode", "pi"].includes(agent.spec?.agentType) && agent.spec?.mode !== "task");
   const selected = allAgents.find((agent) => agent.spec?.id === form.value.agentId);
