@@ -1037,3 +1037,167 @@ func TestCatalogSettingsNotEmpty(t *testing.T) {
 		}
 	}
 }
+
+// ---------- ETag / If-Match (issue #1355) ----------
+
+func TestHarnessToolImageETagReturnedOnGET(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec.Code)
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("GET should return ETag header")
+	}
+}
+
+func TestHarnessToolImagePUTIfMatchStale(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// GET to obtain ETag.
+	rec := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec.Code)
+	}
+	var images []instances.HarnessToolImage
+	if err := json.NewDecoder(rec.Body).Decode(&images); err != nil {
+		t.Fatal(err)
+	}
+	_ = rec.Header().Get("ETag")
+
+	// PUT with stale If-Match.
+	stale := "\"stale-etag\""
+	data, _ := json.Marshal(images)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", stale)
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusPreconditionFailed {
+		t.Fatalf("PUT with stale If-Match status = %d, body = %s", rec2.Code, rec2.Body.String())
+	}
+}
+
+func TestHarnessToolImagePUTNoIfMatchSucceeds(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// GET to obtain images.
+	rec := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec.Code)
+	}
+	var images []instances.HarnessToolImage
+	if err := json.NewDecoder(rec.Body).Decode(&images); err != nil {
+		t.Fatal(err)
+	}
+
+	// PUT without If-Match — should succeed.
+	images[0].Tag = "changed"
+	data, _ := json.Marshal(images)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("PUT without If-Match status = %d, body = %s", rec2.Code, rec2.Body.String())
+	}
+}
+
+func TestHarnessToolImagePUTWildcardIfMatchSucceeds(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// GET to obtain images.
+	rec := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec.Code)
+	}
+	var images []instances.HarnessToolImage
+	if err := json.NewDecoder(rec.Body).Decode(&images); err != nil {
+		t.Fatal(err)
+	}
+
+	// PUT with wildcard If-Match — should succeed.
+	images[0].Tag = "changed"
+	data, _ := json.Marshal(images)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", "*")
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("PUT with * If-Match status = %d, body = %s", rec2.Code, rec2.Body.String())
+	}
+}
+
+func TestHarnessToolImagePUTReturnsNewETag(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// GET to obtain images and ETag.
+	rec := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec.Code)
+	}
+	var images []instances.HarnessToolImage
+	if err := json.NewDecoder(rec.Body).Decode(&images); err != nil {
+		t.Fatal(err)
+	}
+	oldETag := rec.Header().Get("ETag")
+
+	// PUT with matching If-Match.
+	images[0].Tag = "changed"
+	data, _ := json.Marshal(images)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", oldETag)
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", rec2.Code, rec2.Body.String())
+	}
+	newETag := rec2.Header().Get("ETag")
+	if newETag == "" {
+		t.Fatal("PUT should return new ETag header")
+	}
+	if newETag == oldETag {
+		t.Fatal("PUT should return different ETag")
+	}
+}
+
+func TestHarnessToolImageConcurrentChange(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// GET to obtain images and ETag.
+	rec := doCatalogRequest(s, http.MethodGet, "/api/settings/harness-tool-images", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec.Code)
+	}
+	var images []instances.HarnessToolImage
+	if err := json.NewDecoder(rec.Body).Decode(&images); err != nil {
+		t.Fatal(err)
+	}
+	etag := rec.Header().Get("ETag")
+
+	// Simulate another admin changing the catalog.
+	images[0].Tag = "other-admin-change"
+	data, _ := json.Marshal(images)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("first PUT status = %d", rec2.Code)
+	}
+
+	// Now the first admin tries to save with the old ETag — should get 412.
+	images[0].Tag = "first-admin-change"
+	data, _ = json.Marshal(images)
+	req = httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", etag)
+	rec3 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec3, req)
+	if rec3.Code != http.StatusPreconditionFailed {
+		t.Fatalf("concurrent PUT status = %d, body = %s", rec3.Code, rec3.Body.String())
+	}
+}

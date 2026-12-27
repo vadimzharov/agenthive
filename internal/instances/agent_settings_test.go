@@ -927,3 +927,118 @@ func TestTaskHandoffMaxBytesSetting(t *testing.T) {
 		t.Fatal("invalid setting value accepted")
 	}
 }
+
+func TestHarnessToolImageETagStable(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	s.SetDefaultToolsImage("repo/dev", "v1")
+
+	images1, etag1, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(images1) == 0 {
+		t.Fatal("catalog should not be empty after seeding")
+	}
+	// Reading again without changes must return the same ETag.
+	_, etag2, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if etag1 != etag2 {
+		t.Fatalf("ETag changed without catalog change: %q vs %q", etag1, etag2)
+	}
+	if etag1 == "" {
+		t.Fatal("ETag should not be empty")
+	}
+
+	// After a write, ETag must change.
+	images1[0].Tag = "changed"
+	_, _, err = s.SetHarnessToolImages(ctx, images1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, etag3, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if etag3 == etag1 {
+		t.Fatal("ETag did not change after catalog modification")
+	}
+}
+
+func TestHarnessToolImageETagConflictDetection(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	s.SetDefaultToolsImage("repo/dev", "v1")
+
+	// Seed a catalog.
+	images, etag, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Modify with matching ETag — should succeed.
+	images[0].Tag = "v2"
+	_, newETag, err := s.SetHarnessToolImages(ctx, images, &etag)
+	if err != nil {
+		t.Fatalf("matching If-Match should succeed: %v", err)
+	}
+	if newETag == etag {
+		t.Fatal("ETag should change after successful write")
+	}
+
+	// Modify with stale ETag — should fail.
+	images[0].Tag = "v3"
+	_, _, err = s.SetHarnessToolImages(ctx, images, &etag)
+	if err != ErrCatalogChanged {
+		t.Fatalf("stale If-Match should return ErrCatalogChanged, got %v", err)
+	}
+
+	// Modify without If-Match — should succeed (backward compat).
+	images[0].Tag = "v4"
+	_, _, err = s.SetHarnessToolImages(ctx, images, nil)
+	if err != nil {
+		t.Fatalf("no If-Match should succeed: %v", err)
+	}
+
+	// Modify with wildcard * — should succeed.
+	images[0].Tag = "v5"
+	wildcard := "*"
+	_, _, err = s.SetHarnessToolImages(ctx, images, &wildcard)
+	if err != nil {
+		t.Fatalf("wildcard If-Match should succeed: %v", err)
+	}
+}
+
+func TestHarnessToolImageETagAnotherSettingDoesNotCauseConflict(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	s.SetDefaultToolsImage("repo/dev", "v1")
+
+	images, etag, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Change an unrelated setting — should not affect the catalog ETag.
+	if err := s.SetDomain(ctx, "example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	// ETag should still match.
+	_, etag2, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if etag2 != etag {
+		t.Fatalf("ETag changed after unrelated setting change: %q vs %q", etag, etag2)
+	}
+
+	// PUT with original ETag should still succeed.
+	images[0].Tag = "v2"
+	_, _, err = s.SetHarnessToolImages(ctx, images, &etag)
+	if err != nil {
+		t.Fatalf("If-Match should still succeed after unrelated setting change: %v", err)
+	}
+}
