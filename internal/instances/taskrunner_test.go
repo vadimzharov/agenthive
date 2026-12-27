@@ -1346,6 +1346,15 @@ func (e *retryHandoffReadExec) Run(_ context.Context, _ ShellTarget, command []s
 	return "session\n\x1eSESSION\nretained output\n\x1eMISSING:" + nonce + "\n", nil
 }
 
+type failingHandoffReadExec struct{ err error }
+
+func (e failingHandoffReadExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) == 2 && command[0] == "cat" && strings.HasSuffix(command[1], "/ended-by") {
+		return "", nil
+	}
+	return "", e.err
+}
+
 func TestFinishTaskRetriesOutputReadBeforeSavingTerminalState(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	now := time.Now().UTC()
@@ -1372,6 +1381,45 @@ func TestFinishTaskRetriesOutputReadBeforeSavingTerminalState(t *testing.T) {
 	output, err := p.TaskOutput(ctx, id, record.ID)
 	if err != nil || !strings.Contains(output, "retained output") {
 		t.Fatalf("output = %q, err=%v", output, err)
+	}
+}
+
+func TestFinishTaskOutputReadFailureCompletesRunAndTimeoutRetriesAreBounded(t *testing.T) {
+	oldLimit := taskOutputReadRetryLimit
+	taskOutputReadRetryLimit = 10 * time.Millisecond
+	defer func() { taskOutputReadRetryLimit = oldLimit }()
+	store, ctx, id := runningTaskStore(t)
+	now := time.Now().UTC()
+	record := TaskRecord{ID: "0123456789abcdef", Status: "Running", CreatedAt: &now, Handoff: &TaskHandoffSummary{State: TaskHandoffPending}}
+	if err := store.SaveTaskRecord(ctx, id, record, ""); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{store: store, taskExecutor: failingHandoffReadExec{err: errors.New("exec refused")}}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatalf("non-timeout capture failure left run active: %v", err)
+	}
+	got, err := p.TaskRecord(ctx, id, record.ID)
+	if err != nil || got.Status != "Succeeded" {
+		t.Fatalf("non-timeout terminal status = %q, err=%v", got.Status, err)
+	}
+
+	if err := store.SaveTaskRecord(ctx, id, record, ""); err != nil {
+		t.Fatal(err)
+	}
+	p.taskExecutor = failingHandoffReadExec{err: context.DeadlineExceeded}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first timeout = %v, want deadline", err)
+	}
+	time.Sleep(15 * time.Millisecond)
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatalf("timed-out read past retry limit did not finish: %v", err)
+	}
+	got, err = p.TaskRecord(ctx, id, record.ID)
+	if err != nil || got.Status != "Succeeded" {
+		t.Fatalf("expired retry terminal status = %q, err=%v", got.Status, err)
+	}
+	if _, ok := p.taskReadTimeouts[taskReadTimeoutKey(id, record.ID)]; ok {
+		t.Fatal("saved run retained its timeout retry entry")
 	}
 }
 
@@ -1637,6 +1685,128 @@ func killProcessGroupExists(pgid int) bool {
 type monitoredTaskExec struct {
 	continuationTaskExec
 	state string
+}
+
+type terminalCaptureTaskExec struct {
+	continuationTaskExec
+	state        string
+	captureErr   error
+	failCaptures int
+	captures     int
+}
+
+func (e *terminalCaptureTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
+	if len(command) > 2 && strings.Contains(command[2], "autoContinue.stopReason") {
+		return e.state, nil
+	}
+	if len(command) == 2 && command[0] == "cat" && strings.HasSuffix(command[1], "/ended-by") {
+		return "", nil
+	}
+	if len(command) > 2 && strings.Contains(command[2], "HANDOFF:") {
+		e.captures++
+		if e.captureErr != nil && (e.failCaptures == 0 || e.captures <= e.failCaptures) {
+			return "", e.captureErr
+		}
+	}
+	return e.continuationTaskExec.Run(ctx, target, command, stdin)
+}
+
+func TestAgentRunReconcileTerminalReadFailuresAndQueueProgress(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		captureErr     error
+		failCaptures   int
+		limit          time.Duration
+		wantCaptures   int
+		wantFirstError bool
+	}{
+		{name: "refused exec finishes immediately", captureErr: errors.New("exec refused"), wantCaptures: 1},
+		{name: "deadline retries and captures output", captureErr: context.DeadlineExceeded, failCaptures: 1, wantCaptures: 2, wantFirstError: true},
+		{name: "deadline limit finishes and starts next task", captureErr: context.DeadlineExceeded, limit: time.Millisecond, wantCaptures: 2, wantFirstError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldLimit := taskOutputReadRetryLimit
+			if tc.limit > 0 {
+				taskOutputReadRetryLimit = tc.limit
+			}
+			defer func() { taskOutputReadRetryLimit = oldLimit }()
+			store, ctx, id := runningTaskStore(t)
+			cr, err := store.GetCR(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.EnsureFinalizer(ctx, cr); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) {
+				created := metav1.Now()
+				status.CreatedAt = &created
+				status.ObservedRequest = cr.Annotations[requestAnnotation]
+				status.ObservedGeneration = cr.Generation
+			}); err != nil {
+				t.Fatal(err)
+			}
+			spec, err := store.GetByID(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: spec.podName(), Namespace: spec.Namespace, UID: "pod-uid"}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent"}}}, Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}}
+			if _, err := store.client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			first, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "first"}, "local:test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec := &terminalCaptureTaskExec{continuationTaskExec: continuationTaskExec{files: map[string]string{}}, captureErr: tc.captureErr, failCaptures: tc.failCaptures}
+			p := &Provisioner{store: store, k8s: store.client, taskExecutor: exec}
+			req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}
+			if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+				t.Fatalf("start first task: %v", err)
+			}
+			second, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "second"}, "local:test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec.state = "EXIT 0\n"
+			_, firstErr := (&agentRunReconciler{p: p}).Reconcile(ctx, req)
+			if got := errors.Is(firstErr, context.DeadlineExceeded); got != tc.wantFirstError {
+				t.Fatalf("first terminal reconcile error = %v, want deadline=%v", firstErr, tc.wantFirstError)
+			}
+			if tc.failCaptures == 1 {
+				_, err = (&agentRunReconciler{p: p}).Reconcile(ctx, req)
+				if err != nil {
+					t.Fatalf("successful output retry: %v", err)
+				}
+			} else if tc.limit > 0 {
+				time.Sleep(2 * time.Millisecond)
+				_, err = (&agentRunReconciler{p: p}).Reconcile(ctx, req)
+				if err != nil {
+					t.Fatalf("reconcile after read retry limit: %v", err)
+				}
+			}
+			if exec.captures != tc.wantCaptures {
+				t.Fatalf("capture attempts = %d, want %d", exec.captures, tc.wantCaptures)
+			}
+			got, err := p.TaskRecord(ctx, id, first.ID)
+			if err != nil || got.Status != "Succeeded" {
+				t.Fatalf("first task status = %q, err=%v", got.Status, err)
+			}
+			if tc.failCaptures == 1 {
+				output, err := p.TaskOutput(ctx, id, first.ID)
+				if err != nil || !strings.Contains(output, "log") {
+					t.Fatalf("retried output = %q, err=%v", output, err)
+				}
+			}
+			if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+				t.Fatalf("start queued task: %v", err)
+			}
+			got, err = p.TaskRecord(ctx, id, second.ID)
+			if err != nil || got.Status != "Running" {
+				t.Fatalf("queued task status = %q, err=%v; want Running", got.Status, err)
+			}
+		})
+	}
 }
 
 type contextWaitTaskExec struct{}

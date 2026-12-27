@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -28,6 +29,32 @@ const taskPollInterval = 5 * time.Second
 
 var taskExecCheckTimeout = 15 * time.Second
 var taskExecStartTimeout = 60 * time.Second
+var taskOutputReadRetryLimit = 5 * time.Minute
+
+func taskReadTimeoutKey(instanceID, taskID string) string {
+	return instanceID + "/" + taskID
+}
+
+func (p *Provisioner) taskReadTimedOut(instanceID, taskID string, now time.Time) bool {
+	key := taskReadTimeoutKey(instanceID, taskID)
+	p.taskReadTimeoutsMu.Lock()
+	defer p.taskReadTimeoutsMu.Unlock()
+	if p.taskReadTimeouts == nil {
+		p.taskReadTimeouts = make(map[string]time.Time)
+	}
+	started, ok := p.taskReadTimeouts[key]
+	if !ok {
+		p.taskReadTimeouts[key] = now
+		return true
+	}
+	return now.Sub(started) < taskOutputReadRetryLimit
+}
+
+func (p *Provisioner) clearTaskReadTimeout(instanceID, taskID string) {
+	p.taskReadTimeoutsMu.Lock()
+	delete(p.taskReadTimeouts, taskReadTimeoutKey(instanceID, taskID))
+	p.taskReadTimeoutsMu.Unlock()
+}
 
 func (p *Provisioner) runTaskExec(ctx context.Context, timeout time.Duration, target ShellTarget, command []string, stdin io.Reader) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -1209,10 +1236,12 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskHandoffPath(record.ID), taskPrivateDir(record.ID), nonce, fmt.Sprint(limit)}
 	output, err := p.runTaskExec(ctx, taskExecCheckTimeout, target, args, nil)
 	if err != nil {
-		if status != "Cancelled" {
+		if status != "Cancelled" && errors.Is(err, context.DeadlineExceeded) && p.taskReadTimedOut(instanceID, record.ID, time.Now()) {
 			return fmt.Errorf("capturing task output and handoff: %w", err)
 		}
 		output = ""
+	} else {
+		p.clearTaskReadTimeout(instanceID, record.ID)
 	}
 	if i := strings.Index(output, "\n\x1eSESSION\n"); i >= 0 {
 		record.SessionID = strings.TrimSpace(output[:i])
@@ -1261,7 +1290,11 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 	}
 	now := time.Now().UTC()
 	record.CompletedAt = &now
-	return p.store.SaveTaskRecord(ctx, instanceID, record, output)
+	if err := p.store.SaveTaskRecord(ctx, instanceID, record, output); err != nil {
+		return err
+	}
+	p.clearTaskReadTimeout(instanceID, record.ID)
+	return nil
 }
 
 // cancelActiveTask terminates active work before an intentional workload

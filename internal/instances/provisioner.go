@@ -77,6 +77,8 @@ type Provisioner struct {
 	taskLocks                map[string]*agentTaskLock
 	taskStateLocksMu         sync.Mutex
 	taskStateLocks           map[string]*agentTaskStateLock
+	taskReadTimeoutsMu       sync.Mutex
+	taskReadTimeouts         map[string]time.Time
 	ownerQuotaLocks          sync.Map
 	parentDeletes            sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
