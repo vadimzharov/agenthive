@@ -367,6 +367,26 @@ func TestTaskMonitorChecksProcessGroupAndTaskID(t *testing.T) {
 	}
 }
 
+func TestTaskMonitorReportsRoundAndStopReasonOnOneLine(t *testing.T) {
+	dir := t.TempDir()
+	script := strings.Replace(taskMonitorScript("0123456789abcdef"), shellQuote(taskPrivateDir("0123456789abcdef")), shellQuote(dir), 1)
+	if err := os.WriteFile(filepath.Join(dir, "autoContinue.round"), []byte("3\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, reason := range []string{"handoff", "failed", "cancelled", "max-rounds", "no-changes", "no-session"} {
+		if err := os.WriteFile(filepath.Join(dir, "autoContinue.stopReason"), []byte(reason+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("sh", "-c", script).CombinedOutput()
+		if err != nil {
+			t.Fatalf("monitor for %s: %v: %s", reason, err, out)
+		}
+		if !strings.Contains(string(out), "AUTO 3 "+reason+"\n") {
+			t.Fatalf("monitor output for %s is not a single AUTO line: %q", reason, out)
+		}
+	}
+}
+
 func TestCancelActiveTaskPreservesQueue(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	rec, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "do not retain this prompt"}, "local:alice")
