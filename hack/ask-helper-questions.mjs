@@ -54,17 +54,10 @@ async function checkDocsLinks(answerLines) {
   const seen = new Set();
   const missing = new Map();
   for (const { answer, rowNum } of answerLines) {
-    // Match /docs/ paths with preceding context to detect external URLs.
-    // The preceding group captures up to 3 chars before /docs/ so we can
-    // check for .TLD patterns (like .io, .com) and scheme: or /.
-    const paths = [...answer.matchAll(/(?:^|.{1,3})(\/docs\/[\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*(?:\.md)?\/?)/gu)];
+    // Skip paths that belong to a longer address or path, and files of
+    // another type (the same rule as in helper_answer_links.go).
+    const paths = [...answer.matchAll(/(?<![\p{L}\p{N}\/.:_~%@\]-])(\/docs\/[\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*(?:\.md)?\/?)(?!\.[\p{L}\p{N}]|[\p{L}\p{N}_/-])/gu)];
     for (const m of paths) {
-      const preceding = m[0].slice(0, m[0].length - m[1].length);
-      // Skip if preceded by ., : or / (part of an external URL)
-      if (preceding.length > 0) {
-        const last = preceding[preceding.length - 1];
-        if (last === ':' || last === '/' || preceding.includes('.')) continue;
-      }
       let p = m[1];
       // Normalize: strip .md and trailing /
       p = p.replace(/\.md$/, "").replace(/\/$/, "");

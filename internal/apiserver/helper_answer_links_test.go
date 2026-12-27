@@ -92,6 +92,46 @@ func TestValidateHelperAnswerLinksDoesNotDamageExternalURLs(t *testing.T) {
 			want:  "See https://kubernetes.io/docs/concepts/overview/ now",
 		},
 		{
+			name:  "host with a longer ending",
+			input: "See https://example.com/docs/x/ now",
+			want:  "See https://example.com/docs/x/ now",
+		},
+		{
+			name:  "path before /docs/ on another host",
+			input: "[k](https://docs.example.com/en/docs/a/)",
+			want:  "[k](https://docs.example.com/en/docs/a/)",
+		},
+		{
+			name:  "host with a port",
+			input: "http://localhost:8000/docs/a",
+			want:  "http://localhost:8000/docs/a",
+		},
+		{
+			name:  "repository path",
+			input: "the file web/docs/readme",
+			want:  "the file web/docs/readme",
+		},
+		{
+			name:  "image in the docs",
+			input: "![i](/docs/images/x.png)",
+			want:  "![i](/docs/images/x.png)",
+		},
+		{
+			name:  "missing page after a sentence",
+			input: "Done. /docs/use/none/ x",
+			want:  "Done. the documentation x",
+		},
+		{
+			name:  "two missing pages in a row",
+			input: "/docs/use/a /docs/use/b",
+			want:  "the documentation the documentation",
+		},
+		{
+			name:  "missing page with an anchor",
+			input: "(/docs/use/none/#part)",
+			want:  "(the documentation)",
+		},
+		{
 			name:  "Markdown link to external site kept",
 			input: "[k](https://kubernetes.io/docs/concepts/)",
 			want:  "[k](https://kubernetes.io/docs/concepts/)",

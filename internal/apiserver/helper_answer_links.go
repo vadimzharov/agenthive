@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // helperDocsMarkdownLinkInAnswer matches Markdown-style links with a /docs/
@@ -16,34 +18,24 @@ import (
 var helperDocsMarkdownLinkInAnswer = regexp.MustCompile(`\[([^\]]*)\]\((\/docs\/[\p{L}\p{N}_-]+(?:/[\p{L}\p{N}_-]+)*(?:\.md)?/?)(?:#[^)]*)?(?:\?[^)]*)?\)`)
 
 // helperDocsBarePath matches /docs/ paths in bare text (not inside a
-// Markdown link). The path may end in .md, /, or be followed by #anchor
-// or ?query. The preceding context group captures up to two characters
-// before so the replacement function can check it's not part of a longer
-// URL like https://example.com/docs/...
+// Markdown link), with an optional .md, trailing slash, #anchor and ?query.
 //
-// Group 1: up to 2 characters before the /docs/ path
-// Group 2: the /docs/ path (without anchor/query)
-// Group 3: optional trailing anchor/query/punctuation (consumed, not used)
-var helperDocsBarePath = regexp.MustCompile(`(^|.{1,3})(\/docs\/[\p{L}\p{N}_-]+(?:/[\p{L}\p{N}_-]+)*(?:\.md)?/?)((?:#[\w_-]+)?(?:\?[^ \t` + "`" + `>)]*)?[ \t` + "`" + `>)]?)`)
+// Group 1: the /docs/ path (without anchor/query)
+var helperDocsBarePath = regexp.MustCompile(`(/docs/[\p{L}\p{N}_-]+(?:/[\p{L}\p{N}_-]+)*(?:\.md)?/?)(?:#[\w-]+)?(?:\?[^\s` + "`" + `>)]*)?`)
 
-// isPartOfLongerURL checks whether the preceding context indicates the
-// /docs/ path is part of a longer URL like https://example.com/docs/...
-func isPartOfLongerURL(preceding string) bool {
-	if len(preceding) == 0 {
+// helperDocsPathStandsAlone reports whether line[start:end] is a path of its
+// own: not the end of a longer address or path (https://example.com/docs/x,
+// web/docs/x), and not a file of another type (/docs/images/x.png).
+func helperDocsPathStandsAlone(line string, start, end int) bool {
+	if before, _ := utf8.DecodeLastRuneInString(line[:start]); start > 0 &&
+		(unicode.IsLetter(before) || unicode.IsDigit(before) || strings.ContainsRune("/.:_-~%@]", before)) {
 		return false
 	}
-	last := preceding[len(preceding)-1]
-	if last == ':' || last == '/' {
-		return true
+	if rest := line[end:]; strings.HasPrefix(rest, ".") {
+		next, _ := utf8.DecodeRuneInString(rest[1:])
+		return !unicode.IsLetter(next) && !unicode.IsDigit(next)
 	}
-	// .TLD before /docs/ means it's an external URL
-	// (e.g., .io/docs/, .com/docs/, .org/docs/)
-	for i := 0; i < len(preceding); i++ {
-		if preceding[i] == '.' {
-			return true
-		}
-	}
-	return false
+	return true
 }
 
 func (s *Server) validateHelperAnswerLinks(answer string) string {
@@ -87,24 +79,20 @@ func (s *Server) validateHelperAnswerLinks(answer string) string {
 			return label
 		})
 		// Then replace bare paths (after Markdown links are handled, so we
-		// don't double-process them)
-		line = helperDocsBarePath.ReplaceAllStringFunc(line, func(match string) string {
-			parts := helperDocsBarePath.FindStringSubmatch(match)
-			preceding := parts[1]
-			pagePath := parts[2]
-			trailing := parts[3]
-			// If preceded by : or / this is part of a longer URL
-			if isPartOfLongerURL(preceding) {
-				return match
+		// don't double-process them). Don't leave a hole in the text: a missing page without a label
+		// becomes "the documentation".
+		var out strings.Builder
+		done := 0
+		for _, m := range helperDocsBarePath.FindAllStringSubmatchIndex(line, -1) {
+			if !helperDocsPathStandsAlone(line, m[0], m[1]) || s.pageExists(pages, line[m[2]:m[3]]) {
+				continue
 			}
-			if s.pageExists(pages, pagePath) {
-				return match
-			}
-			// Drop the path but keep preceding and trailing punctuation.
-			// For a bare path without a label, replace with "the documentation"
-			// so the text doesn't have a hole.
-			return preceding + "the documentation" + trailing
-		})
+			out.WriteString(line[done:m[0]])
+			out.WriteString("the documentation")
+			done = m[1]
+		}
+		out.WriteString(line[done:])
+		line = out.String()
 		lines[i] = line
 	}
 	return strings.Join(lines, "\n")
