@@ -216,16 +216,16 @@ func run() error {
 	}); err != nil {
 		return fmt.Errorf("migrating name claims: %w", err)
 	}
-	if err := store.SweepPendingCredentials(context.Background()); err != nil {
-		log.Printf("warning: sweeping leftover pending credentials: %v", err)
-	}
+	startupRetryWarn(ctx, "sweeping leftover pending credentials", func() error {
+		return store.SweepPendingCredentials(ctx)
+	})
 	credsManager := credentials.NewManager(clientset, storeNamespace)
-	if err := credsManager.Migrate(context.Background()); err != nil {
-		log.Printf("warning: credential migration errors: %v", err)
-	}
-	if err := store.MigrateCredentialReferences(context.Background(), credsManager); err != nil {
-		log.Printf("warning: credential reference migration errors: %v", err)
-	}
+	startupRetryWarn(ctx, "migrating credentials", func() error {
+		return credsManager.Migrate(ctx)
+	})
+	startupRetryWarn(ctx, "migrating credential references", func() error {
+		return store.MigrateCredentialReferences(ctx, credsManager)
+	})
 	if err := startupRetry(ctx, "checking capability migration marker", func() error {
 		return requireCapabilityMigrationMarker(ctx, store)
 	}); err != nil {
@@ -265,38 +265,38 @@ func run() error {
 		return fmt.Errorf("initializing surface auth default: %w", err)
 	}
 	imageRecipes := imagebuilds.NewStore(clientset, storeNamespace)
-	if err := imageRecipes.Seed(context.Background()); err != nil {
-		log.Printf("warning: seeding image recipes: %v", err)
-	}
+	startupRetryWarn(ctx, "seeding image recipes", func() error {
+		return imageRecipes.Seed(ctx)
+	})
 	if err := startupRetry(ctx, "ensuring image build namespace", func() error {
 		return imagebuilds.EnsureBuildNamespace(ctx, clientset)
 	}); err != nil {
 		return fmt.Errorf("ensuring image build namespace: %w", err)
 	}
-	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
-		log.Printf("warning: repository owner migration errors: %v", err)
-	}
-	if err := agentSettings.MigrateSandboxSettingsAliases(context.Background()); err != nil {
-		log.Printf("warning: sandbox settings alias migration errors: %v", err)
-	}
-	if err := agentSettings.MigrateRegistrySettingsAliases(context.Background()); err != nil {
-		log.Printf("warning: registry settings alias migration errors: %v", err)
-	}
-	if err := agentSettings.MigrateLegacyBrowserImage(context.Background()); err != nil {
-		log.Printf("warning: legacy browser image migration: %v", err)
-	}
-	if err := agentSettings.MigrateLegacyCodeServerImage(context.Background()); err != nil {
-		log.Printf("warning: legacy code-server image migration: %v", err)
-	}
+	startupRetryWarn(ctx, "migrating repository owners", func() error {
+		return agentSettings.MigrateRepositoryOwners(ctx)
+	})
+	startupRetryWarn(ctx, "migrating sandbox settings aliases", func() error {
+		return agentSettings.MigrateSandboxSettingsAliases(ctx)
+	})
+	startupRetryWarn(ctx, "migrating registry settings aliases", func() error {
+		return agentSettings.MigrateRegistrySettingsAliases(ctx)
+	})
+	startupRetryWarn(ctx, "migrating legacy browser image", func() error {
+		return agentSettings.MigrateLegacyBrowserImage(ctx)
+	})
+	startupRetryWarn(ctx, "migrating legacy code-server image", func() error {
+		return agentSettings.MigrateLegacyCodeServerImage(ctx)
+	})
 	// Fleet-wide defaults that are inherently cluster-specific, so they
 	// come from the agenthive chart's instanceDefaults (see
 	// charts/agenthive/templates/deployment.yaml) rather than being baked
 	// in here. Both only apply until an admin saves the corresponding
 	// Harness/Settings -> Routing entry.
 	agentSettings.SetDefaultToolsImage(os.Getenv("AGENTHIVE_DEFAULT_TOOLS_IMAGE_REPOSITORY"), os.Getenv("AGENTHIVE_DEFAULT_TOOLS_IMAGE_TAG"))
-	if err := agentSettings.EnsureShippedToolboxEntries(context.Background()); err != nil {
-		log.Printf("warning: seeding shipped toolbox catalog entries: %v", err)
-	}
+	startupRetryWarn(ctx, "seeding shipped toolbox catalog entries", func() error {
+		return agentSettings.EnsureShippedToolboxEntries(ctx)
+	})
 	agentSettings.SetDefaultRuntimeImage(os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_REPOSITORY"), os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_TAG"))
 	agentSettings.SetDefaultAgentResourcesJSON(os.Getenv("AGENTHIVE_DEFAULT_AGENT_RESOURCES"))
 	cfg := instances.DefaultConfig()
@@ -410,16 +410,16 @@ func run() error {
 	}); err != nil {
 		return fmt.Errorf("seeding egress presets: %w", err)
 	}
-	if err := agentSettings.DropMatchingHarnessSkillOverrides(context.Background()); err != nil {
-		log.Printf("warning: dropping matching core skill overrides: %v", err)
-	}
+	startupRetryWarn(ctx, "dropping matching core skill overrides", func() error {
+		return agentSettings.DropMatchingHarnessSkillOverrides(ctx)
+	})
 	// Runtime reads use the manager cache; the direct client above remains
 	// dedicated to seed writes before the cache starts.
 	provisioner.SetDefinitionClient(mgr.GetClient(), storeNamespace)
 	agentSettings.SetDefinitionClient(mgr.GetClient())
-	if err := agentSettings.SeedAgentDefinitionResources(context.Background()); err != nil {
-		log.Printf("warning: seeding chart agent resource defaults: %v", err)
-	}
+	startupRetryWarn(ctx, "seeding chart agent resource defaults", func() error {
+		return agentSettings.SeedAgentDefinitionResources(ctx)
+	})
 	if err := agentseeds.SetupValidator(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentDefinition validator: %w", err)
 	}
@@ -539,6 +539,12 @@ func run() error {
 	}
 	if authMode == apiserver.AuthModeProxy {
 		var adminUsers []string
+		// (issue #1330) wireProxyAuth can fail on the K8s API (sharedSecret
+		// reads a Secret) or on the identity provider (jwt does OIDC
+		// discovery). Retrying is safe: temporary network errors succeed on
+		// retry, and real errors (bad config, cert failures) are not
+		// retried by isTemporaryError. OIDC mode below does not retry
+		// NewOIDCAuthenticator — it fails at once.
 		if err := startupRetry(ctx, "wiring proxy auth", func() error {
 			adminUsers, err = wireProxyAuth(ctx, clientset, storeNamespace, srv)
 			return err
@@ -1124,7 +1130,7 @@ func wireProxyAuth(ctx context.Context, clientset kubernetes.Interface, namespac
 		emailHeader := envOr("AGENTHIVE_PROXY_SHARED_SECRET_EMAIL_HEADER", "Remote-Email")
 		groupsHeader := envOr("AGENTHIVE_PROXY_SHARED_SECRET_GROUPS_HEADER", "Remote-Groups")
 
-		secret, err := readSecretValue(context.Background(), clientset, namespace, secretName, "secret")
+		secret, err := readSecretValue(ctx, clientset, namespace, secretName, "secret")
 		if err != nil {
 			return nil, fmt.Errorf("reading shared secret: %w", err)
 		}
