@@ -83,10 +83,11 @@ These are deliberate trade-offs, or limits you should plan for:
   default rootless mode it still runs as a normal user, and with Kubernetes
   user namespaces its root isn't root on the node. Admins choose the mode;
   see [Docker build isolation](../admin/harness-page.md#buildkit-isolation).
-- **Passwords on public URLs are a convenience.** An agent's terminal,
-  browser or IDE on a public hostname is protected by a password. For
-  anything reachable from the internet, put an authenticating proxy in
-  front.
+- **External agent URLs use Password or AgentHive sign-in.** The terminal,
+  browser, opencode web UI, code-server IDE, web share and supported
+  capability pages can use either mode. Password is a convenience, not real
+  protection for something on the internet; put an authenticating proxy in
+  front of any URL reachable from outside your network.
 
 ### Agents that create agents
 
