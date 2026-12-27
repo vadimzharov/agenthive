@@ -24,10 +24,13 @@ Each part of an agent that has a web interface can get its own address:
 | The code-server IDE | `hive-<id>-code.<domain>` | code-server capability |
 | The web share: pages and files the agent shares | `hive-<id>-share.<domain>` | Web share capability |
 
-A few things only work through an external URL: opencode's web UI and the
-code-server IDE have no tab inside AgentHive. The terminal, the browser and
-the web share work both ways (the web share's tab is on the agent's page;
-see [Web share tab](#share-tab)).
+Some parts need an external URL: opencode's web UI and the code-server IDE.
+The IDE also has an **IDE** tab on the agent's page. It embeds the IDE when
+AgentHive sign-in is enabled and the IDE address can be framed from the
+AgentHive main address; otherwise the tab explains what to change and offers
+**Open in new tab** when the IDE has a URL. The terminal, browser and web
+share work both inside AgentHive and through their own external URLs (the web
+share's tab is on the agent's page; see [Web share tab](#share-tab)).
 
 Task agents never get external URLs.
 
