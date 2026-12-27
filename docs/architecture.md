@@ -61,6 +61,7 @@ For a short overview, see the [README](../README.md#how-it-works). For the opera
                  │  internal/instances:          │
                  │   - Store (AgentInstance CRs) │
                  │   - AgentInstance controller  │
+                 │   - agentrun controller       │
                  └──────────────┬───────────────┘
                                 │ client-go          │ Helm SDK
                                 ▼                     ▼
@@ -70,7 +71,7 @@ For a short overview, see the [README](../README.md#how-it-works). For the opera
 ```
 
 AgentHive is one Go binary (`cmd/agenthive`) that serves the admin UI and a
-REST API, and runs a controller. Each instance is an `AgentInstance` custom
+REST API, and runs controllers. Each instance is an `AgentInstance` custom
 resource in AgentHive's namespace (named by the instance's ID). It becomes
 its own namespace, `hive-<id>`, plus one Helm release of
 `charts/agenthive-instance` in it (see
@@ -129,6 +130,23 @@ Helm install or upgrade. It records the outcome in status:
 `observedRequest`, `reconcileError`, the apply's `steps`, and the
 `Applied`/`Ready` conditions. Clients follow a change through the request
 ID, or pass `?wait=true` (see [api/reference/](api/index.md)).
+
+Task tracking runs in a separate leader-elected `agentrun` controller with
+eight workers. This keeps task start and run checks from consuming the four
+`agentinstance` workers that apply create, edit, restart and delete requests.
+The controllers arbitrate with a per-agent, non-waiting lock: if the other
+controller owns it, the request is retried after about one second. The record
+is read again from the API server after acquisition. A second per-agent lock
+protects one task-state check or cancellation at a time; API callers wait on
+that lock only until their request context ends. Both lock maps discard idle
+entries.
+
+The run controller checks an agent only after its latest requested change is
+applied, its record is initialized, and it is not stopping, deleting or in a
+restore hold. It wakes on a new record, a task nudge or a change to the agent
+StatefulSet, then requeues itself when task work remains. This lets a queued
+task advance after a run ends or an edit is applied without making task state
+part of the create/edit controller's worker pool.
 
 Because the intent is stored before any work starts, an AgentHive restart
 in the middle of a create, edit or delete doesn't orphan anything (issue
@@ -808,20 +826,15 @@ these defaults when an agent type is picked.
 custom-built wrapper, with missing tools (kubectl, helm, git, the
 `claude` CLI itself, ...) supplied by an init container instead of a
 Dockerfile.** Kubernetes Image Volumes (`spec.volumes[].image`, KEP-4639)
-are the cleaner mechanism for this -- mount an OCI image as a volume,
-no copy step -- but need kubelet support that genuinely differs across
-this repo's own clusters: the original cluster this feature was first
-tried against didn't have it (confirmed empirically -- the field got
-silently stripped on admission, pod came up fine, mount just never
-existed), so this shipped as a plain init container copying into a
-shared `emptyDir` instead, which needs nothing special and works on
-any cluster. A newer cluster (k8s-03, 1.37) turned out to support
-Image Volume for real, confirmed the same way (a real pod, not a
-version-number guess) -- see "Per-instance agent-tools delivery mode"
-further down for how that got added as a per-instance opt-in
-(`toolsDeliveryMode`) rather than replacing the copy-based default
-outright, since "image-volume" still fails outright on a cluster
-without the support.
+can mount an OCI image without copying its files. Support depends on both
+the Kubernetes API server and each node's container runtime. The chart
+therefore keeps `instanceDefaults.toolsDeliveryMode` at `copy`, which works
+on every cluster; admins can set `image-volume` as the default for new
+agents after checking support. An explicit per-agent choice wins, and
+existing agents keep their stored mode. An API server may silently drop an
+unsupported image volume, leaving the agent to fail at startup. See the
+[image-volume delivery behavior](#agent-tools-delivery-mode-copy-or-image-volume)
+and the install guide's server dry run and test-agent check.
 
 `agents/agent-tools/Dockerfile` builds the shared toolbox, two different
 ways depending on what each tool actually needs: statically-linked Go
@@ -924,25 +937,19 @@ design -- see `AgentSettingsStore.Get`).
 
 ### Agent-tools delivery mode: copy or Image Volume
 
-**Per-instance agent-tools delivery mode: init-container copy, or
-Kubernetes' native Image Volume.** `StoredSpec.ToolsDeliveryMode`
-("copy", the default, or "image-volume"), a dropdown next to the
-Agent-tools-image fields in the create/edit form. "copy" is the
-original mechanism (see Architecture above): an agent-tools-copy
-initContainer `cp -a`s the toolsImage's filesystem into a plain
-emptyDir. "image-volume" instead mounts toolsImage directly via
-`spec.volumes[].image` (stable since Kubernetes 1.33) -- no init
-container, no copy step, the kubelet mounts the image's layers
-read-only in place. This was tried once before and abandoned (see the
-comment history on templates/statefulset.yaml) when it was confirmed
-unavailable on this repo's then-current cluster; revisited after a
-newer cluster (k8s-03) turned out to support it, confirmed empirically
-with a real pod before building anything (not from version-number
-assumptions) -- Image Volume support genuinely differs between this
-repo's own clusters, which is why this is a per-instance opt-in rather
-than always preferring the newer mechanism: naming "image-volume" on a
-cluster without it fails at pod admission, the same way an unsupported
-RuntimeClassName would.
+**Toolbox delivery can use init-container copy or Kubernetes' native Image
+Volume.** `StoredSpec.ToolsDeliveryMode` stores the resolved mode for each
+agent. The chart's `instanceDefaults.toolsDeliveryMode` is read whenever
+AgentHive starts; it defaults to `copy` and applies only when a new agent has
+no explicit choice. An explicit choice wins. Existing agents keep their
+stored mode, including when updated. `copy` uses an `agent-tools-copy`
+initContainer to copy the toolbox filesystem into an `emptyDir`. `image-volume`
+mounts the toolbox image directly through `spec.volumes[].image` (stable since
+Kubernetes 1.33), without a copy init container. It requires support from both
+the Kubernetes API server and the container runtime on the node. The API server
+can silently drop an unsupported volume, leading to a startup error; the
+[install guide](admin/install.md#toolbox-delivery-for-new-agents) describes a
+server dry run and a test agent.
 
 Implementation-wise, both templates/statefulset.yaml and
 templates/task-job.yaml compute `$toolsMount`/`$toolsBin`/`$toolsRoot`

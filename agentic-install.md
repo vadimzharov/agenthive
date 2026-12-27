@@ -279,6 +279,7 @@ imagePullSecrets:
   - name: regcred
 
 instanceDefaults:
+  toolsDeliveryMode: copy       # image-volume only after checking cluster and node support below
   runtimeImage:                 # omit to use the chart's pinned GHCR release
     repository: registry.example.com/agent-runtime
     tag: v0.1.0
@@ -289,6 +290,26 @@ instanceDefaults:
     - name: main-gateway
       namespace: gateway-system
       sectionName: https
+
+# Toolbox delivery defaults to copy. image-volume requires Kubernetes and
+# a container runtime on each eligible node that support image volumes.
+# Check the API server first; empty output means the volume was not retained:
+# kubectl create --dry-run=server -f - -o jsonpath='{.spec.volumes[*].image.reference}' <<'EOF'
+# apiVersion: v1
+# kind: Pod
+# metadata: {name: image-volume-check}
+# spec:
+#   containers:
+#     - name: check
+#       image: registry.k8s.io/pause:3.10
+#       command: ["sleep", "3600"]
+#       volumeMounts: [{name: probe, mountPath: /probe}]
+#   volumes:
+#     - name: probe
+#       image: {reference: registry.k8s.io/pause:3.10}
+# EOF
+# The dry run cannot test each node's runtime; test one agent before setting
+# toolsDeliveryMode: image-volume. Existing agents keep their saved mode.
 
 savedConfigs:
   size: 5Gi
@@ -338,6 +359,14 @@ networkPolicy:
   #         kubernetes.io/metadata.name: ingress-nginx
   # ciliumGatewayIngress: auto    # "auto" (default) or "false"
 ```
+
+`instanceDefaults.toolsDeliveryMode` defaults to `copy`. `image-volume` needs
+support in the Kubernetes API server and the container runtime on each node
+that can run agents. Before changing it, run the server dry run in [Toolbox
+delivery for new agents](docs/admin/install.md#toolbox-delivery-for-new-agents):
+if the output is empty, the API server did not keep the image volume. The dry
+run cannot test node runtimes, so confirm the mode with one test agent first.
+An agent's explicit choice wins, and existing agents keep their saved mode.
 
 Validate the file before showing it to the user:
 

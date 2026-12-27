@@ -11,13 +11,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
@@ -895,12 +898,15 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 	}
 }
 
-func TestWorkChangedAllowsTaskNudgeOnly(t *testing.T) {
+func TestTaskNudgeWakesOnlyAgentRunController(t *testing.T) {
 	old := &v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{requestAnnotation: "same", taskNudgeAnnotation: "1"}}}
 	new := old.DeepCopy()
 	new.Annotations[taskNudgeAnnotation] = "2"
-	if !workChanged().Update(event.UpdateEvent{ObjectOld: old, ObjectNew: new}) {
-		t.Fatal("task nudge update was filtered")
+	if workChanged().Update(event.UpdateEvent{ObjectOld: old, ObjectNew: new}) {
+		t.Fatal("task nudge woke the agentinstance controller")
+	}
+	if !taskWorkChanged().Update(event.UpdateEvent{ObjectOld: old, ObjectNew: new}) {
+		t.Fatal("task nudge did not wake the agentrun controller")
 	}
 	new = old.DeepCopy()
 	new.Annotations[requestAnnotation] = "changed"
@@ -911,6 +917,52 @@ func TestWorkChangedAllowsTaskNudgeOnly(t *testing.T) {
 	new.Annotations["unrelated"] = "change"
 	if workChanged().Update(event.UpdateEvent{ObjectOld: old, ObjectNew: new}) {
 		t.Fatal("unrelated annotation update was accepted")
+	}
+}
+
+func TestCancelTaskSerializesWithRunReconciliation(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	record, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "cancel me", TimeoutSeconds: 60}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{store: store, k8s: store.client}
+	release, err := p.lockAgentTaskState(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, cancelErr := p.CancelTask(ctx, id, record.ID)
+		done <- cancelErr
+	}()
+	select {
+	case err := <-done:
+		release()
+		t.Fatalf("cancel bypassed the task-state lock: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancel did not resume after run reconciliation released the lock")
+	}
+	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, record.ID), metav1.GetOptions{})
+	if err != nil || cm.Labels[taskStateLabel] != "cancel-requested" {
+		t.Fatalf("cancel state = %v, err=%v", cm, err)
+	}
+
+	controllerRelease, ok := p.tryAgentReconcileLock(id)
+	if !ok {
+		t.Fatal("could not hold simulated slow-apply controller lock")
+	}
+	defer controllerRelease()
+	if _, err := p.CancelTask(ctx, id, record.ID); err != nil {
+		t.Fatalf("cancel waited for the controller lock: %v", err)
 	}
 }
 
@@ -1386,6 +1438,97 @@ func TestFinishTaskRecordsEndedByHandoff(t *testing.T) {
 	}
 }
 
+type retryHandoffReadExec struct{ reads int }
+
+func (e *retryHandoffReadExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) == 2 && command[0] == "cat" && strings.HasSuffix(command[1], "/ended-by") {
+		return "", nil
+	}
+	e.reads++
+	if e.reads == 1 {
+		return "", context.DeadlineExceeded
+	}
+	nonce := command[len(command)-2]
+	return "session\n\x1eSESSION\nretained output\n\x1eMISSING:" + nonce + "\n", nil
+}
+
+type failingHandoffReadExec struct{ err error }
+
+func (e failingHandoffReadExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) == 2 && command[0] == "cat" && strings.HasSuffix(command[1], "/ended-by") {
+		return "", nil
+	}
+	return "", e.err
+}
+
+func TestFinishTaskRetriesOutputReadBeforeSavingTerminalState(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	now := time.Now().UTC()
+	record := TaskRecord{ID: "0123456789abcdef", Status: "Running", CreatedAt: &now, Handoff: &TaskHandoffSummary{State: TaskHandoffPending}}
+	if err := store.SaveTaskRecord(ctx, id, record, ""); err != nil {
+		t.Fatal(err)
+	}
+	exec := &retryHandoffReadExec{}
+	p := &Provisioner{store: store, taskExecutor: exec}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first finishTask error = %v, want read timeout", err)
+	}
+	current, err := p.TaskRecord(ctx, id, record.ID)
+	if err != nil || current.Status != "Running" {
+		t.Fatalf("timed-out output read saved terminal status %q, err=%v", current.Status, err)
+	}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatal(err)
+	}
+	current, err = p.TaskRecord(ctx, id, record.ID)
+	if err != nil || current.Status != "Succeeded" {
+		t.Fatalf("retry terminal status = %q, err=%v", current.Status, err)
+	}
+	output, err := p.TaskOutput(ctx, id, record.ID)
+	if err != nil || !strings.Contains(output, "retained output") {
+		t.Fatalf("output = %q, err=%v", output, err)
+	}
+}
+
+func TestFinishTaskOutputReadFailureCompletesRunAndTimeoutRetriesAreBounded(t *testing.T) {
+	oldLimit := taskOutputReadRetryLimit
+	taskOutputReadRetryLimit = 10 * time.Millisecond
+	defer func() { taskOutputReadRetryLimit = oldLimit }()
+	store, ctx, id := runningTaskStore(t)
+	now := time.Now().UTC()
+	record := TaskRecord{ID: "0123456789abcdef", Status: "Running", CreatedAt: &now, Handoff: &TaskHandoffSummary{State: TaskHandoffPending}}
+	if err := store.SaveTaskRecord(ctx, id, record, ""); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{store: store, taskExecutor: failingHandoffReadExec{err: errors.New("exec refused")}}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatalf("non-timeout capture failure left run active: %v", err)
+	}
+	got, err := p.TaskRecord(ctx, id, record.ID)
+	if err != nil || got.Status != "Succeeded" {
+		t.Fatalf("non-timeout terminal status = %q, err=%v", got.Status, err)
+	}
+
+	if err := store.SaveTaskRecord(ctx, id, record, ""); err != nil {
+		t.Fatal(err)
+	}
+	p.taskExecutor = failingHandoffReadExec{err: context.DeadlineExceeded}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first timeout = %v, want deadline", err)
+	}
+	time.Sleep(15 * time.Millisecond)
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatalf("timed-out read past retry limit did not finish: %v", err)
+	}
+	got, err = p.TaskRecord(ctx, id, record.ID)
+	if err != nil || got.Status != "Succeeded" {
+		t.Fatalf("expired retry terminal status = %q, err=%v", got.Status, err)
+	}
+	if _, ok := p.taskReadTimeouts[taskReadTimeoutKey(id, record.ID)]; ok {
+		t.Fatal("saved run retained its timeout retry entry")
+	}
+}
+
 func TestFinishTaskCapturesHandoffStates(t *testing.T) {
 	for _, tc := range []struct {
 		name, marker, state string
@@ -1650,6 +1793,285 @@ type monitoredTaskExec struct {
 	state string
 }
 
+type terminalCaptureTaskExec struct {
+	continuationTaskExec
+	state        string
+	captureErr   error
+	failCaptures int
+	captures     int
+}
+
+func (e *terminalCaptureTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
+	if len(command) > 2 && strings.Contains(command[2], "autoContinue.stopReason") {
+		return e.state, nil
+	}
+	if len(command) == 2 && command[0] == "cat" && strings.HasSuffix(command[1], "/ended-by") {
+		return "", nil
+	}
+	if len(command) > 2 && strings.Contains(command[2], "HANDOFF:") {
+		e.captures++
+		if e.captureErr != nil && (e.failCaptures == 0 || e.captures <= e.failCaptures) {
+			return "", e.captureErr
+		}
+	}
+	return e.continuationTaskExec.Run(ctx, target, command, stdin)
+}
+
+func TestAgentRunReconcileTerminalReadFailuresAndQueueProgress(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		captureErr     error
+		failCaptures   int
+		limit          time.Duration
+		wantCaptures   int
+		wantFirstError bool
+	}{
+		{name: "refused exec finishes immediately", captureErr: errors.New("exec refused"), wantCaptures: 1},
+		{name: "deadline retries and captures output", captureErr: context.DeadlineExceeded, failCaptures: 1, wantCaptures: 2, wantFirstError: true},
+		{name: "deadline limit finishes and starts next task", captureErr: context.DeadlineExceeded, limit: time.Millisecond, wantCaptures: 2, wantFirstError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldLimit := taskOutputReadRetryLimit
+			if tc.limit > 0 {
+				taskOutputReadRetryLimit = tc.limit
+			}
+			defer func() { taskOutputReadRetryLimit = oldLimit }()
+			store, ctx, id := runningTaskStore(t)
+			cr, err := store.GetCR(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.EnsureFinalizer(ctx, cr); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) {
+				created := metav1.Now()
+				status.CreatedAt = &created
+				status.ObservedRequest = cr.Annotations[requestAnnotation]
+				status.ObservedGeneration = cr.Generation
+			}); err != nil {
+				t.Fatal(err)
+			}
+			spec, err := store.GetByID(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: spec.podName(), Namespace: spec.Namespace, UID: "pod-uid"}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent"}}}, Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}}
+			if _, err := store.client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			first, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "first"}, "local:test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec := &terminalCaptureTaskExec{continuationTaskExec: continuationTaskExec{files: map[string]string{}}, captureErr: tc.captureErr, failCaptures: tc.failCaptures}
+			p := &Provisioner{store: store, k8s: store.client, taskExecutor: exec}
+			req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}
+			if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+				t.Fatalf("start first task: %v", err)
+			}
+			second, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "second"}, "local:test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec.state = "EXIT 0\n"
+			_, firstErr := (&agentRunReconciler{p: p}).Reconcile(ctx, req)
+			if got := errors.Is(firstErr, context.DeadlineExceeded); got != tc.wantFirstError {
+				t.Fatalf("first terminal reconcile error = %v, want deadline=%v", firstErr, tc.wantFirstError)
+			}
+			if tc.failCaptures == 1 {
+				_, err = (&agentRunReconciler{p: p}).Reconcile(ctx, req)
+				if err != nil {
+					t.Fatalf("successful output retry: %v", err)
+				}
+			} else if tc.limit > 0 {
+				time.Sleep(2 * time.Millisecond)
+				_, err = (&agentRunReconciler{p: p}).Reconcile(ctx, req)
+				if err != nil {
+					t.Fatalf("reconcile after read retry limit: %v", err)
+				}
+			}
+			if exec.captures != tc.wantCaptures {
+				t.Fatalf("capture attempts = %d, want %d", exec.captures, tc.wantCaptures)
+			}
+			got, err := p.TaskRecord(ctx, id, first.ID)
+			if err != nil || got.Status != "Succeeded" {
+				t.Fatalf("first task status = %q, err=%v", got.Status, err)
+			}
+			if tc.failCaptures == 1 {
+				output, err := p.TaskOutput(ctx, id, first.ID)
+				if err != nil || !strings.Contains(output, "log") {
+					t.Fatalf("retried output = %q, err=%v", output, err)
+				}
+			}
+			if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+				t.Fatalf("start queued task: %v", err)
+			}
+			got, err = p.TaskRecord(ctx, id, second.ID)
+			if err != nil || got.Status != "Running" {
+				t.Fatalf("queued task status = %q, err=%v; want Running", got.Status, err)
+			}
+		})
+	}
+}
+
+type contextWaitTaskExec struct{}
+
+func (contextWaitTaskExec) Run(ctx context.Context, _ ShellTarget, _ []string, _ io.Reader) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+type signalingWaitTaskExec struct {
+	continuationTaskExec
+	started chan struct{}
+	once    *sync.Once
+}
+
+func (e signalingWaitTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
+	if len(command) > 2 && strings.Contains(command[2], "autoContinue.stopReason") {
+		e.once.Do(func() { close(e.started) })
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	return e.continuationTaskExec.Run(ctx, target, command, stdin)
+}
+
+func TestTaskExecTimeoutCancelsUnderlyingCall(t *testing.T) {
+	p := &Provisioner{taskExecutor: contextWaitTaskExec{}}
+	started := time.Now()
+	_, err := p.runTaskExec(context.Background(), 10*time.Millisecond, ShellTarget{}, []string{"check"}, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("exec error = %v, want context deadline", err)
+	}
+	if time.Since(started) > time.Second {
+		t.Fatalf("bounded exec took too long: %s", time.Since(started))
+	}
+}
+
+func TestTaskMonitorTimeoutLeavesRunActiveAndReleasesLocks(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	cr, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EnsureFinalizer(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := store.GetByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: spec.podName(), Namespace: spec.Namespace, UID: "pod-uid"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}}
+	if _, err := store.client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	record, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "still running", TimeoutSeconds: 60}, "local:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, record.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm.Labels[taskStateLabel] = "running"
+	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	started := metav1.Now()
+	if err := store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) {
+		created := metav1.Now()
+		status.CreatedAt = &created
+		status.ObservedRequest = cr.Annotations[requestAnnotation]
+		status.ObservedGeneration = cr.Generation
+		status.Tasks = []v1alpha1.AgentTaskRecord{{ID: record.ID, Status: "Running", StartedAt: &started, PodUID: "pod-uid"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	oldTimeout := taskExecCheckTimeout
+	taskExecCheckTimeout = 10 * time.Millisecond
+	defer func() { taskExecCheckTimeout = oldTimeout }()
+	monitorStarted := make(chan struct{})
+	p := &Provisioner{store: store, k8s: store.client, taskExecutor: signalingWaitTaskExec{continuationTaskExec: continuationTaskExec{files: map[string]string{}}, started: monitorStarted, once: &sync.Once{}}}
+	req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}
+	runDone := make(chan error, 1)
+	go func() {
+		_, runErr := (&agentRunReconciler{p: p}).Reconcile(ctx, req)
+		runDone <- runErr
+	}()
+	<-monitorStarted
+	spec.Stopped = false
+	if err := store.SaveSpec(ctx, *spec, "edit-while-run-ends"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := (&instanceReconciler{p: p}).Reconcile(ctx, req)
+	if err != nil || result.RequeueAfter != taskTransitionRequeue {
+		t.Fatalf("instance reconcile overlapped the ending run: result=%+v err=%v", result, err)
+	}
+	if err := <-runDone; err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.TaskRecord(ctx, id, record.ID)
+	if err != nil || got.Status != "Running" {
+		t.Fatalf("timed-out monitor changed task state: status=%q err=%v", got.Status, err)
+	}
+	if release, ok := p.tryAgentReconcileLock(id); !ok {
+		t.Fatal("controller lock remained held after monitor timeout")
+	} else {
+		release()
+	}
+	if release, err := p.lockAgentTaskState(ctx, id); err != nil {
+		t.Fatalf("task-state lock remained held after monitor timeout: %v", err)
+	} else {
+		release()
+	}
+	updatedCR, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) {
+		status.ObservedRequest = updatedCR.Annotations[requestAnnotation]
+		status.ObservedGeneration = updatedCR.Generation
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.CancelTask(ctx, id, record.ID); err != nil {
+		t.Fatalf("CancelTask during run/edit transition: %v", err)
+	}
+	if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.TaskRecord(ctx, id, record.ID)
+	if err != nil || got.Status != "Cancelled" {
+		t.Fatalf("cancel/end final state = %q, err=%v; want Cancelled", got.Status, err)
+	}
+	queued, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "next after edit"}, "local:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.TaskRecord(ctx, id, queued.ID)
+	if err != nil || got.Status != "Running" {
+		t.Fatalf("queued task after applied edit = %q, err=%v; want Running", got.Status, err)
+	}
+	if _, err := p.Stop(ctx, id); err != nil {
+		t.Fatalf("Stop while the queued run is active: %v", err)
+	}
+	got, err = p.TaskRecord(ctx, id, queued.ID)
+	if err != nil || got.Status != "Cancelled" {
+		t.Fatalf("Stop/run final state = %q, err=%v; want Cancelled", got.Status, err)
+	}
+	deleteStarted := time.Now()
+	if _, err := p.Delete(ctx, *spec, false); err != nil {
+		t.Fatalf("Delete after monitor timeout: %v", err)
+	}
+	if elapsed := time.Since(deleteStarted); elapsed > time.Second {
+		t.Fatalf("Delete waited beyond the shortened task exec deadline: %s", elapsed)
+	}
+}
+
 func (e *monitoredTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
 	if len(command) == 3 && command[2] != "" && strings.Contains(command[2], "autoContinue.stopReason") {
 		return e.state, nil
@@ -1659,6 +2081,25 @@ func (e *monitoredTaskExec) Run(ctx context.Context, target ShellTarget, command
 
 func TestReconcileKeepsAutoContinueStatusFromStartToFinish(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
+	cr, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EnsureFinalizer(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) {
+		created := metav1.Now()
+		status.CreatedAt = &created
+		status.ObservedRequest = cr.Annotations[requestAnnotation]
+		status.ObservedGeneration = cr.Generation
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cr, err = store.GetCR(ctx, id)
+	if err != nil || !tasksMayRun(cr) {
+		t.Fatalf("test fixture is not ready for run tracking: created=%v request=%q observed=%q generation=%d observedGeneration=%d finalizers=%v err=%v", cr.Status.CreatedAt != nil, cr.Annotations[requestAnnotation], cr.Status.ObservedRequest, cr.Generation, cr.Status.ObservedGeneration, cr.Finalizers, err)
+	}
 	spec, err := store.GetByID(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -1676,7 +2117,7 @@ func TestReconcileKeepsAutoContinueStatusFromStartToFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec := &monitoredTaskExec{continuationTaskExec: continuationTaskExec{files: map[string]string{}}}
-	r := &instanceReconciler{p: &Provisioner{store: store, k8s: store.client, taskExecutor: exec}}
+	p := &Provisioner{store: store, k8s: store.client, taskExecutor: exec}
 	for _, step := range []struct {
 		state, status string
 		want          TaskAutoContinueStatus
@@ -1686,11 +2127,10 @@ func TestReconcileKeepsAutoContinueStatusFromStartToFinish(t *testing.T) {
 		{"EXIT 0\nAUTO 6 max-rounds\n", "Succeeded", TaskAutoContinueStatus{MaxRounds: 6, Round: 6, StopReason: "max-rounds"}},
 	} {
 		exec.state = step.state
-		cr, err := store.GetCR(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := r.reconcileTasksStep(ctx, cr); err != nil {
+		// A fresh reconciler models AgentHive restarting while run state stays
+		// in the AgentInstance and its request ConfigMap.
+		r := &agentRunReconciler{p: p}
+		if _, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}); err != nil {
 			t.Fatal(err)
 		}
 		if cr, err = store.GetCR(ctx, id); err != nil {

@@ -33,6 +33,9 @@ export function capabilitiesFromInstance(instance) {
       }
     }
   }
+  if (result.toolbox && result.toolbox.delivery == null) {
+    result.toolbox.delivery = instance?.toolsDeliveryMode || "copy";
+  }
   // Backfill the terminal surface for definitions that expose terminal only.
   if (!Object.hasOwn(result, "terminal")) {
     const spec = instance?.spec;

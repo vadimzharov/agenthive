@@ -306,6 +306,14 @@ func run() error {
 	agentSettings.SetDefaultRuntimeImage(os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_REPOSITORY"), os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_TAG"))
 	agentSettings.SetDefaultAgentResourcesJSON(os.Getenv("AGENTHIVE_DEFAULT_AGENT_RESOURCES"))
 	cfg := instances.DefaultConfig()
+	deliveryMode := os.Getenv("AGENTHIVE_DEFAULT_TOOLS_DELIVERY_MODE")
+	if deliveryMode == "" {
+		deliveryMode = "copy"
+	}
+	if deliveryMode != "copy" && deliveryMode != "image-volume" {
+		return fmt.Errorf("AGENTHIVE_DEFAULT_TOOLS_DELIVERY_MODE must be copy or image-volume, got %q", deliveryMode)
+	}
+	cfg.DefaultToolsDeliveryMode = deliveryMode
 	cfg.AgentHiveCLIImage = instances.AgentHiveCLIImage{
 		Repository: os.Getenv("AGENTHIVE_SELF_IMAGE_REPOSITORY"),
 		Tag:        os.Getenv("AGENTHIVE_SELF_IMAGE_TAG"),
@@ -446,6 +454,9 @@ func run() error {
 	}
 	if err := provisioner.SetupController(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentInstance controller: %w", err)
+	}
+	if err := provisioner.SetupAgentRunController(mgr); err != nil {
+		return fmt.Errorf("setting up the AgentRun controller: %w", err)
 	}
 
 	// Ensure the proxy token signing key Secret exists (created on first

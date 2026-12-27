@@ -21,6 +21,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
@@ -54,6 +55,112 @@ func TestWorkChangedPredicate(t *testing.T) {
 	for _, c := range cases {
 		if got := pred.Update(event.UpdateEvent{ObjectOld: base, ObjectNew: c.new}); got != c.want {
 			t.Errorf("%s: predicate = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestTaskWorkChangedPredicate(t *testing.T) {
+	pred := taskWorkChanged()
+	base := crObj(1, map[string]string{requestAnnotation: "a"}, false, teardownFinalizer)
+	nudge := base.DeepCopy()
+	nudge.Annotations[taskNudgeAnnotation] = "next"
+	changedSpec := base.DeepCopy()
+	changedSpec.Generation++
+	if !pred.Update(event.UpdateEvent{ObjectOld: base, ObjectNew: nudge}) {
+		t.Fatal("task nudge did not trigger agentrun")
+	}
+	if pred.Update(event.UpdateEvent{ObjectOld: base, ObjectNew: changedSpec}) {
+		t.Fatal("spec update should not directly trigger agentrun")
+	}
+	ready := base.DeepCopy()
+	now := metav1.Now()
+	ready.Status.CreatedAt = &now
+	ready.Status.ObservedRequest = ready.Annotations[requestAnnotation]
+	ready.Status.ObservedGeneration = ready.Generation
+	if !pred.Update(event.UpdateEvent{ObjectOld: base, ObjectNew: ready}) {
+		t.Fatal("transition to runnable did not trigger agentrun")
+	}
+}
+
+func TestTasksMayRunOnlyAfterApply(t *testing.T) {
+	cr := crObj(2, map[string]string{requestAnnotation: "req"}, false, teardownFinalizer)
+	now := metav1.Now()
+	cr.Status.CreatedAt = &now
+	cr.Status.ObservedRequest = "req"
+	cr.Status.ObservedGeneration = 2
+	if !tasksMayRun(cr) {
+		t.Fatal("applied instance should allow task handling")
+	}
+	cases := []struct {
+		name string
+		edit func(*v1alpha1.AgentInstance)
+	}{
+		{"deleting", func(c *v1alpha1.AgentInstance) { c.DeletionTimestamp = &now }},
+		{"stopped", func(c *v1alpha1.AgentInstance) { c.Spec.Stopped = true }},
+		{"restore hold", func(c *v1alpha1.AgentInstance) { c.Annotations[backup.HoldAnnotation] = backup.HoldPending }},
+		{"restored without finalizer", func(c *v1alpha1.AgentInstance) { c.Finalizers = nil }},
+		{"not initialized", func(c *v1alpha1.AgentInstance) { c.Status.CreatedAt = nil }},
+		{"provisioning", func(c *v1alpha1.AgentInstance) { c.Status.Provisioning = true }},
+		{"request pending", func(c *v1alpha1.AgentInstance) { c.Annotations[requestAnnotation] = "next" }},
+		{"generation pending", func(c *v1alpha1.AgentInstance) { c.Generation++ }},
+		{"failed apply", func(c *v1alpha1.AgentInstance) { c.Status.ReconcileError = "failed" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			copy := cr.DeepCopy()
+			tc.edit(copy)
+			if tasksMayRun(copy) {
+				t.Fatal("task handling allowed before apply completed")
+			}
+		})
+	}
+}
+
+func TestTaskReadinessRequeuePolicy(t *testing.T) {
+	cr := crObj(2, map[string]string{requestAnnotation: "req"}, false, teardownFinalizer)
+	now := metav1.Now()
+	cr.Status.CreatedAt = &now
+	cr.Status.ObservedRequest = "req"
+	cr.Status.ObservedGeneration = 2
+	cases := []struct {
+		name string
+		edit func(*v1alpha1.AgentInstance)
+		want bool
+	}{
+		{"creating", func(c *v1alpha1.AgentInstance) { c.Status.CreatedAt = nil }, true},
+		{"unapplied edit", func(c *v1alpha1.AgentInstance) { c.Generation++ }, true},
+		{"stopped", func(c *v1alpha1.AgentInstance) { c.Spec.Stopped = true; c.Generation++ }, false},
+		{"deleting", func(c *v1alpha1.AgentInstance) { c.DeletionTimestamp = &now }, false},
+		{"restore hold", func(c *v1alpha1.AgentInstance) { c.Annotations[backup.HoldAnnotation] = backup.HoldPending }, false},
+		{"failed apply", func(c *v1alpha1.AgentInstance) { c.Status.ReconcileError = "failed" }, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			copy := cr.DeepCopy()
+			tc.edit(copy)
+			if got := tasksMayRetryReadiness(copy); got != tc.want {
+				t.Fatalf("readiness retry = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestControllersYieldWhenAgentTaskLockIsBusy(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	p := &Provisioner{store: store}
+	release, ok := p.tryAgentReconcileLock(id)
+	if !ok {
+		t.Fatal("could not acquire test lock")
+	}
+	defer release()
+	req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}
+	for name, run := range map[string]func() (reconcile.Result, error){
+		"agentinstance": func() (reconcile.Result, error) { return (&instanceReconciler{p: p}).Reconcile(ctx, req) },
+		"agentrun":      func() (reconcile.Result, error) { return (&agentRunReconciler{p: p}).Reconcile(ctx, req) },
+	} {
+		result, err := run()
+		if err != nil || result.RequeueAfter != taskTransitionRequeue {
+			t.Errorf("%s result = %+v, err=%v; want quick requeue without waiting", name, result, err)
 		}
 	}
 }

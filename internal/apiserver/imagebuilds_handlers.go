@@ -83,7 +83,7 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	builtin := builtinRepo + ":" + builtinTag
-	catalogEntries, err := s.agentSettings.GetHarnessToolImages(r.Context())
+	catalogEntries, _, err := s.agentSettings.GetHarnessToolImages(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

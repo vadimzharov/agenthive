@@ -616,7 +616,7 @@ func TestRestoreFollowerKeepsBackupImageWhenCatalogImageLacksRequiredTool(t *tes
 	ctx, cancel := context.WithTimeout(role.With(context.Background(), "admin"), 25*time.Millisecond)
 	defer cancel()
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
-	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"}}}); err != nil {
+	if _, _, err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	record := testAgentRecord("abc123def456")

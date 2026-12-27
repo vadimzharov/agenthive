@@ -20,6 +20,7 @@ import { missingToolReason, missingToolSummary } from "./instance-dialog/toolbox
 import { shouldSendToolboxFollowChoice, shouldShowToolboxFollowMode, toolboxFollowModeChanged } from "./instance-dialog/toolboxFollowPayload.js";
 import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload, dropBuiltInCapabilities } from "./instance-dialog/capabilityPayload";
+import { omitUnchosenTemplateDelivery, toolsDeliveryDefault } from "./instance-dialog/toolboxDelivery.js";
 import { pruneCapabilities } from "./instance-dialog/capabilityCompat";
 import { buildEditDiffRows } from "./instance-dialog/editDiff";
 import { deletionProtectionChanged, onlyDeletionProtectionChanged } from "./instance-dialog/deletionProtection";
@@ -403,6 +404,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [resourceDefaults, setResourceDefaults] = useState([]);
   const [capabilities, setCapabilities] = useState({});
   const [capabilitiesBaseline, setCapabilitiesBaseline] = useState({});
+  const [deliveryTouched, setDeliveryTouched] = useState(false);
   const [allowNodeScheduling, setAllowNodeScheduling] = useState(false);
   const [allowCustomPodLabels, setAllowCustomPodLabels] = useState(false);
   const waitAbort = useRef(null);
@@ -473,6 +475,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setSelectedTemplate(initialTemplate || null);
     setCreateView(initialTemplate ? "template" : "blank");
     setTemplateValues({});
+    setDeliveryTouched(false);
     setShowTemplateRequiredErrors(false);
     setCustomisingTemplate("");
   }, [open, initialTemplate]);
@@ -496,6 +499,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const activeDefinition = definitionFor(agentDefinitions, form.agentType);
+  const deliveryDefault = instance && !templateMode
+    ? instance.toolsDeliveryMode || "copy"
+    : toolsDeliveryDefault(catalog);
   
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const requiredEnvKeys = requiredEnvCredentialKeys(capabilities, catalog);
@@ -657,7 +663,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         } else {
           setCapabilitiesBaseline({});
           // Pre-add terminal for persistent mode (all agents)
-          setCapabilities({ toolbox: { delivery: "copy" }, terminal: {} });
+          setCapabilities({ toolbox: { delivery: toolsDeliveryDefault(catalog) }, terminal: {} });
         }
       })
       .catch(() => setCatalog([]));
@@ -898,6 +904,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   function buildTemplateInstancePayload() {
     const payload = buildPayload(true);
+    payload.capabilities = omitUnchosenTemplateDelivery(payload.capabilities, {
+      defaultMode: deliveryDefault,
+      baseline: capabilitiesBaseline,
+      touched: deliveryTouched,
+    });
     const selected = harnessToolImages.find((image) => image.name === selectedHarnessImage);
     return templateInstanceWithToolboxName(payload, selected);
   }
@@ -1456,7 +1467,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     || (selectedHarnessImage === CUSTOM_HARNESS_IMAGE
       ? { name: `${form.toolsImageRepository}:${form.toolsImageTag}`, repository: form.toolsImageRepository, tag: form.toolsImageTag, description: "Current image (not in catalog)" }
       : null);
-  const toolboxDeliveryLabel = (TOOLS_DELIVERY_MODE_OPTIONS.find((o) => o.value === (capabilities.toolbox?.delivery || "copy")) || TOOLS_DELIVERY_MODE_OPTIONS[0]).label;
+  const toolboxDeliveryLabel = (TOOLS_DELIVERY_MODE_OPTIONS.find((o) => o.value === (capabilities.toolbox?.delivery || deliveryDefault)) || TOOLS_DELIVERY_MODE_OPTIONS[0]).label;
   const toolboxSummary = [currentToolboxImage?.name, currentToolboxImage && `${(currentToolboxImage.repository || "").split("/").pop()}:${currentToolboxImage.tag}`, toolboxDeliveryLabel.toLowerCase() === "copy" ? "init container copy" : "image volume"].filter(Boolean).join(" · ");
   const toolboxConfig = (
     <div>
@@ -1493,14 +1504,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           : <Button type="button" variant="link" size="sm" onClick={() => setToolboxPinned(true)}>Pin this exact version</Button>}
       </div>}
       <div className="mt-3.5 max-w-[340px]">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">Delivery <HintButton tip="delivery" /></div>
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">Delivery <HintButton tip="delivery" deliveryDefault={deliveryDefault} /></div>
         <select
           aria-label="Toolbox delivery"
           className="w-full rounded-[7px] border border-border bg-background px-2.5 py-1.5 text-[13px]"
-          value={capabilities.toolbox?.delivery || "copy"}
-          onChange={(e) => setCapabilities((prev) => ({ ...prev, toolbox: { ...(prev.toolbox || {}), delivery: e.target.value } }))}
+          value={capabilities.toolbox?.delivery || deliveryDefault}
+          onChange={(e) => { setDeliveryTouched(true); setCapabilities((prev) => ({ ...prev, toolbox: { ...(prev.toolbox || {}), delivery: e.target.value } })); }}
         >
-          {TOOLS_DELIVERY_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.value === "copy" ? "Init container copy (default)" : `${o.label}: ${o.description.toLowerCase()}`}</option>)}
+          {TOOLS_DELIVERY_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{`${o.label}${o.value === deliveryDefault ? " (default)" : ""}: ${o.description.toLowerCase()}`}</option>)}
         </select>
       </div>
     </div>
@@ -2252,6 +2263,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     isAdmin={isAdmin}
                     toolboxEnabled={!toolboxOff}
                     toolboxImage={harnessToolImages.find((img) => img.repository === form.toolsImageRepository && img.tag === form.toolsImageTag) || null}
+                    defaultToolsDeliveryMode={deliveryDefault}
                     credentials={creds}
                     envCredentialIds={form.envCredentialIds}
                     buildkitIsolation={buildkitIsolationSetting}

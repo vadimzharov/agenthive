@@ -339,7 +339,7 @@ func (p *Provisioner) ReferenceUsage(ctx context.Context) (ReferenceUsage, error
 				u.Credentials[id] = append(u.Credentials[id], where)
 			}
 		}
-		imgs, err := p.agentSettings.GetHarnessToolImages(ctx)
+		imgs, _, err := p.agentSettings.GetHarnessToolImages(ctx)
 		if err != nil {
 			return ReferenceUsage{}, err
 		}

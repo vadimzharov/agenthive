@@ -1271,9 +1271,9 @@ func TestHandleUpdateFollowedToolboxMissingRequirementIsConflict(t *testing.T) {
 	s := newTestServer(t)
 	settings := instances.NewAgentSettingsStore(s.k8s, testNS)
 	s.provisioner.SetAgentSettings(settings)
-	if err := settings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{{
+	if _, _, err := settings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{{
 		ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true, Tools: []string{"git"},
-	}}); err != nil {
+	}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	spec := instances.StoredSpec{

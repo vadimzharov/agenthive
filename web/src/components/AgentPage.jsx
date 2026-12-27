@@ -14,7 +14,7 @@ import { TaskOutputPage } from "./TaskOutputPage";
 import { WorkspacePage } from "./WorkspacePage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { hintFor } from "./statusErrors.js";
-import { failedAgentHelperValues, failedAgentLogTails } from "../lib/helper/agentFailure.js";
+import { agentPageHelperValues, failedAgentHelperValues, failedAgentLogTails } from "../lib/helper/agentFailure.js";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { UpdateBadge, SkillsOutdatedBadge } from "./InstanceTable";
@@ -273,16 +273,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   }
   const activeTab = effectiveTab;
   const helperPlaceID = instance.phase === "Failed" ? "agent/failed" : "agent/page";
-  const helperPageValues = {
-    agentType: instance.spec.agentType,
-    mode: instance.spec.mode,
-    state: restoreOnHold ? "on-hold" : String(instance.phase || "unknown").replace(/[A-Z]/g, (letter, index) => `${index ? "-" : ""}${letter.toLowerCase()}`),
-    tab: activeTab.startsWith("surface:") ? "extension" : activeTab,
-    capabilities: Object.keys(instance.spec.capabilities || {}).sort(),
-    isChild: Boolean(instance.spec.parentId),
-    editAvailable: canEdit && !restoreOnHold,
-    restoreOnHold,
-  };
+  const helperPageValues = agentPageHelperValues(instance, activeTab, canEdit && !restoreOnHold, restoreOnHold);
   const helperValues = instance.phase === "Failed"
     ? failedAgentHelperValues(instance, stepSummary(instance), hintFor(instance.message || ""), helperLogLines)
     : helperPageValues;

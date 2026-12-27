@@ -250,8 +250,11 @@ available** until the next **Update** removes the labels from the pod template.
 
 ## Toolbox catalog
 
-`GET /api/settings/harness-tool-images` returns the toolbox catalog, and
-`PUT /api/settings/harness-tool-images` replaces it (admin only). Each entry's
+`GET /api/settings/harness-tool-images` returns the toolbox catalog and an
+`ETag` header. Send the ETag as `If-Match` in a subsequent `PUT` to prevent
+overwriting a change made by another admin; the server returns `412` when
+the catalog changed since you last read it. Omitting `If-Match` means no
+precondition (the PUT succeeds regardless). Each entry's
 `tools` field is an array of command names shown as **Tools provided** on the
 Harness page. A missing or empty list means AgentHive skips capability
 command checks for that image. The catalog may be empty; otherwise exactly

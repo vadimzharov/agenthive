@@ -73,6 +73,12 @@ type Provisioner struct {
 	instanceKeys             *apikeys.Store
 	instanceKeyAudit         func(context.Context, string, StoredSpec, string, string, error)
 	childCreateLocks         sync.Map
+	taskLocksMu              sync.Mutex
+	taskLocks                map[string]*agentTaskLock
+	taskStateLocksMu         sync.Mutex
+	taskStateLocks           map[string]*agentTaskStateLock
+	taskReadTimeoutsMu       sync.Mutex
+	taskReadTimeouts         map[string]time.Time
 	ownerQuotaLocks          sync.Map
 	parentDeletes            sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
@@ -114,6 +120,16 @@ type Provisioner struct {
 	instanceListGeneration uint64
 	instanceListFlight     singleflight.Group
 	buildCacheResets       sync.Map
+}
+
+type agentTaskLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+type agentTaskStateLock struct {
+	sem  chan struct{}
+	refs int
 }
 
 // SetBeforeRenderHook installs a control-plane callback before an agent Helm
@@ -267,6 +283,10 @@ func (p *Provisioner) DynamicClient() (dynamic.Interface, error) {
 	}
 	return nil, errors.New("dynamic Kubernetes client is unavailable")
 }
+func (p *Provisioner) DefaultToolsDeliveryMode() string {
+	return firstNonEmpty(p.cfg.DefaultToolsDeliveryMode, "copy")
+}
+
 func (p *Provisioner) RESTConfig() (*rest.Config, error) {
 	if p.restConfig == nil {
 		return nil, errors.New("Kubernetes REST config is unavailable")
@@ -463,7 +483,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		req.FollowedToolboxImageID = selectedToolboxImageID
 	}
 	if _, toolboxEnabled := req.Capabilities["toolbox"]; toolboxEnabled && req.FollowedToolboxImageID == "" && req.ToolsImageRepository == "" && req.ToolsImageTag == "" {
-		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		images, _, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
 		if catalogErr != nil {
 			return nil, fmt.Errorf("reading toolbox catalog: %w", catalogErr)
 		}
@@ -477,7 +497,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 	}
 	if req.FollowedToolboxImageID != "" && req.FollowedToolboxImageName == "" {
-		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		images, _, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
 		if catalogErr != nil {
 			return nil, fmt.Errorf("reading toolbox catalog: %w", catalogErr)
 		}
@@ -622,7 +642,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateAgentDefinitionMode(ctx, agentType, mode); err != nil {
 		return nil, err
 	}
-	toolsDeliveryMode := firstNonEmpty(capabilityToolboxDelivery(req.Capabilities), "copy")
+	toolsDeliveryMode := firstNonEmpty(capabilityToolboxDelivery(req.Capabilities), p.cfg.DefaultToolsDeliveryMode, "copy")
 	if toolsDeliveryMode != "copy" && toolsDeliveryMode != "image-volume" {
 		return nil, fmt.Errorf(`toolsDeliveryMode must be "copy" or "image-volume" (or omitted), got %q`, toolsDeliveryMode)
 	}
@@ -2217,7 +2237,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if spec.FollowedToolboxImageID != "" {
 		spec.FollowedToolboxImageName = existing.FollowedToolboxImageName
 		if selectedToolboxImageID != "" {
-			images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+			images, _, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
 			if catalogErr != nil {
 				return nil, fmt.Errorf("resolving followed toolbox image name: %w", catalogErr)
 			}
@@ -2437,7 +2457,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		return nil, err
 	}
 	if selectedToolboxImageID == "" && spec.FollowedToolboxImageID != "" && !spec.ToolboxDisabled && CapabilityMapEnables(spec.Capabilities, "toolbox") {
-		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		images, _, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
 		if catalogErr != nil {
 			return nil, fmt.Errorf("resolving followed toolbox image: %w", catalogErr)
 		}
@@ -2620,7 +2640,7 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	}
 	followedToolboxChanged := false
 	if spec.FollowedToolboxImageID != "" && CapabilityMapEnables(spec.Capabilities, "toolbox") && !spec.ToolboxDisabled {
-		images, err := p.agentSettings.GetHarnessToolImages(ctx)
+		images, _, err := p.agentSettings.GetHarnessToolImages(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("resolving followed toolbox image: %w", err)
 		}
@@ -2641,8 +2661,18 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 		}
 	}
 
+	var releaseTaskLock func()
 	if restart {
-		if err := p.cancelActiveTask(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		releaseTaskLock, err = p.lockAgentTaskState(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if releaseTaskLock != nil {
+				releaseTaskLock()
+			}
+		}()
+		if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 			return nil, err
 		}
 	}
@@ -2675,6 +2705,10 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 		if err := p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
 			return nil, fmt.Errorf("requesting update: %w", err)
 		}
+	}
+	if releaseTaskLock != nil {
+		releaseTaskLock()
+		releaseTaskLock = nil
 	}
 
 	inst, err := p.finishRequest(ctx, *spec, reqID, true)
@@ -2751,6 +2785,18 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	if cr.Annotations[deletionProtectionAnnotation] == "true" && cr.DeletionTimestamp == nil {
 		return nil, ErrDeletionProtected
 	}
+	var releaseTaskLock func()
+	if cr.DeletionTimestamp == nil {
+		releaseTaskLock, err = p.lockAgentTaskState(ctx, spec.ID)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if releaseTaskLock != nil {
+				releaseTaskLock()
+			}
+		}()
+	}
 	// Revoke only once the delete will go ahead: a refused (protected)
 	// delete must leave the agent's key working.
 	if p.instanceKeys != nil {
@@ -2762,10 +2808,10 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 		return nil, err
 	}
 	if cr.DeletionTimestamp == nil {
-		if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		if err := p.cancelActiveTaskUnlocked(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 			return nil, err
 		}
-		if err := p.cancelQueuedTasks(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		if err := p.cancelQueuedTasksUnlocked(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 			return nil, err
 		}
 	}
@@ -2779,6 +2825,8 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 		if err := p.store.RequestDelete(ctx, cr, reqID); err != nil {
 			return nil, fmt.Errorf("deleting instance record: %w", err)
 		}
+		releaseTaskLock()
+		releaseTaskLock = nil
 	}
 	if wait {
 		return nil, p.store.WaitForDeletion(ctx, spec.ID, reqID)
@@ -3665,7 +3713,7 @@ func (p *Provisioner) validateToolRequirements(ctx context.Context, spec *Stored
 	if repo == "" || tag == "" {
 		repo, tag, _ = p.agentSettings.GetToolsImage(ctx)
 	}
-	images, err := p.agentSettings.GetHarnessToolImages(ctx)
+	images, _, err := p.agentSettings.GetHarnessToolImages(ctx)
 	if err != nil {
 		return fmt.Errorf("reading toolbox catalog: %w", err)
 	}
@@ -3902,7 +3950,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	}
 	readClient := reader.Client()
 	phase, msg := computeStatus(ctx, readClient, spec)
-	inst := &Instance{WebhookID: spec.WebhookID, Spec: spec, SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg, AgentReady: computeAgentReady(ctx, readClient, spec), TaskPod: spec.TaskPod}
+	inst := &Instance{WebhookID: spec.WebhookID, Spec: spec, ToolsDeliveryMode: firstNonEmpty(spec.ToolsDeliveryMode, "copy"), SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg, AgentReady: computeAgentReady(ctx, readClient, spec), TaskPod: spec.TaskPod}
 	inst.EffectiveEgressPresets = p.effectiveEgressPresetNames(ctx, spec)
 	var instancePVCs *corev1.PersistentVolumeClaimList
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
