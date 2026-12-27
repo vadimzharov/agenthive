@@ -18,8 +18,8 @@ Task agents of every type run without a terminal, though their page may show a
 **TTY** tab while the task runs.
 
 **Claude Code, Codex, pi**: the terminal is built in and can't be removed.
-Open **Configure** on the Terminal row to set an external URL (hostname
-and password).
+Open **Configure** on the Terminal row to set an external URL and choose
+whether it uses Password or AgentHive sign-in.
 
 **External URL**: in **Configure**, tick **Terminal** and either type a
 **Host** or leave **Host** empty for the default `hive-<id>-tty.<domain>`
@@ -33,11 +33,12 @@ terminal works without one.
 - **Mode**: persistent only
 - **Toolbox**: no
 
-## Passwords
+## External URL protection
 
-The terminal uses the agent's server password. Copy it from the Agents
-table's **Copy TTY password** button. The embedded terminal on the agent's
-page doesn't require a password.
+With Password protection, the terminal uses the agent's server password.
+Copy it from the Agents table's **Copy TTY password** button. With AgentHive
+sign-in, access follows your AgentHive session and access to the agent. The
+embedded terminal on the agent's page doesn't require a password.
 
 ## See also
 

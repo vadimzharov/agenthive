@@ -157,7 +157,7 @@ Tasks inherit the agent's environment variables, including custom variables
 and attached environment credentials.
 Tasks started by a webhook are marked **Started by webhook** in the task list.
 
-![Run task dialog with instructions, working directory and timeout](../images/tasks-01-run-dialog.png)
+![Run task dialog with instructions, working directory, timeout and the option to continue until the agent hands off](../images/tasks-01-run-dialog.png)
 
 The Run task dialog takes:
 

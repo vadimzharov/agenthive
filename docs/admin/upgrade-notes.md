@@ -13,6 +13,39 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.10.6 {#v0106}
+
+- The AgentHive runtime image no longer includes the Claude Code and Codex
+  CLI copies at `/opt/agent-runtime/claude-cli` and
+  `/opt/agent-runtime/codex-cli` (or under
+  `/mnt/agent-runtime-image/`). Custom agent definitions, recipes or scripts
+  that use those paths must install the CLI through the definition instead.
+- AgentHive retries temporary Kubernetes API failures during startup. After
+  an unclean exit, the next start can wait up to 60 seconds for the previous
+  leader lock to expire.
+- Existing agents get the gentler runtime and toolbox file copy with their
+  next **Update**. It needs the runtime and toolbox images shipped with this
+  release. Older or your own images without `gtar` are copied as before.
+
+## v0.10.5 {#v0105}
+
+AgentHive's UI and built-in docs can no longer be shown in a frame on a page
+with another hostname. If you embed them in a portal or dashboard, link to
+them instead. Nothing changes for agents' pages or for the API.
+
+## v0.10.4 {#v0104}
+
+- If you saved a code-server image on the Harness page, change it to
+  `v0.1.3` to use AgentHive sign-in. Running agents use the new image after
+  their next update and restart.
+- After switching a running IDE between Password and AgentHive sign-in,
+  restart the agent. Until then, the IDE URL shows an error page after
+  switching to AgentHive sign-in.
+- A built-in **Web share** definition edited by an admin keeps its edits and
+  has no AgentHive sign-in until it is reset in **Harness → Catalog → Web
+  share**.
+- The capability name `agent` is reserved.
+
 ## v0.10.2: Extension surfaces inside AgentHive {#v0102}
 
 The web share (and any extension surface with `proxy: true` in its

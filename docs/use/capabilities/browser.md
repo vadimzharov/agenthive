@@ -32,9 +32,9 @@ no desktop to watch.
 
 - **From the dashboard**: open the agent's **Browser** tab to see the
   browser desktop.
-- **From an external URL**: use the hostname you configured. The address
-  asks for a password; copy it from the Agents table's **Copy Browser
-  password** button.
+- **From an external URL**: use the hostname you configured. Choose
+  **Password** or **AgentHive sign-in** in Configure. In Password mode, copy
+  the credential from the Agents table's **Copy Browser password** button.
 - **From the agent**: the agent drives the browser through CDP on
   `localhost:9222`, using the browser skill's helper scripts.
 

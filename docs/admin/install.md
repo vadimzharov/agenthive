@@ -92,8 +92,10 @@ from an agent's hostname. When it is empty, the chart uses the origin of
 `auth.oidc.redirectURL`, then the hostname from the enabled AgentHive
 HTTPRoute or Ingress. The chart also creates the `agenthive-surfaces`
 Service on port `8091` for the dedicated agent-host listener.
-AgentHive sign-in for terminal and browser URLs is unavailable when the
-authentication mode is `none` or `publicURL` cannot be resolved.
+AgentHive sign-in for terminal, browser, opencode web UI, code-server IDE,
+web share and supported capability URLs is unavailable when the authentication
+mode is `none` or `publicURL` cannot be resolved. External URLs can use
+**Password** or **AgentHive sign-in** when the surface supports both modes.
 
 ### Optional dedicated webhook hostname
 
