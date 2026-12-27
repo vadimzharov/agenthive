@@ -137,6 +137,7 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 		stripAgentIdentityEnv(object)
 		stripTaskHandoffChartChanges(object)
 		stripBuildkitCacheChartChanges(object)
+		stripToolchainCopyScripts(object)
 		metadata, _ := object["metadata"].(map[string]interface{})
 		name, _ := metadata["name"].(string)
 		if strings.HasSuffix(name, "-agent-files") || strings.HasSuffix(name, "-opencode-config") || strings.HasSuffix(name, "-codex-config") {
@@ -185,6 +186,27 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 		t.Fatalf("encode normalized golden objects: %v", err)
 	}
 	return encoded
+}
+
+// stripToolchainCopyScripts keeps historical chart fixtures focused on pod
+// structure; TestGentleCopyScriptRenderedForRuntimeAndToolbox checks the
+// current shared copy script directly.
+func stripToolchainCopyScripts(object map[string]interface{}) {
+	spec, _ := object["spec"].(map[string]interface{})
+	template, _ := spec["template"].(map[string]interface{})
+	podSpec, _ := template["spec"].(map[string]interface{})
+	containers, _ := podSpec["initContainers"].([]interface{})
+	for _, item := range containers {
+		container, _ := item.(map[string]interface{})
+		name, _ := container["name"].(string)
+		if name != "agent-runtime-copy" && name != "agent-tools-copy" {
+			continue
+		}
+		command, _ := container["command"].([]interface{})
+		if len(command) >= 3 {
+			command[2] = "<toolchain copy script tested separately>"
+		}
+	}
 }
 
 // stripBuildkitCacheChartChanges keeps the pre-change golden fixtures stable;

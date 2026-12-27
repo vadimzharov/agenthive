@@ -363,6 +363,10 @@ key), ready to be merged with nindent.
 {{- end }}
 {{- end -}}
 
+{{- define "agenthive-instance.gentleCopyScript" -}}
+{{- .Files.Get "files/gentle-copy.sh" -}}
+{{- end -}}
+
 {{/*
 The whole `initContainers:` key for copy delivery (empty for image-volume):
 populates the agent-runtime emptyDir, and the agent-tools one when the
@@ -398,7 +402,8 @@ initContainers:
       - -c
       - |
         set -euo pipefail
-        tar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . | tar -C /mnt/agent-runtime -xf -
+        {{- include "agenthive-instance.gentleCopyScript" . | nindent 8 }}
+        copy_tree /opt/agent-runtime /mnt/agent-runtime --exclude=./root/lib/apk/exec
     volumeMounts:
       {{- if .Values.readOnlyRootFilesystem }}
       - name: tmp
@@ -424,9 +429,10 @@ initContainers:
       - -c
       - |
         set -euo pipefail
-        tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -
+        {{- include "agenthive-instance.gentleCopyScript" . | nindent 8 }}
+        copy_tree /opt/agent-tools /mnt/agent-tools
         mkdir -p /mnt/agent-tools/root
-        tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
+        copy_tree /opt/agent-tools-root /mnt/agent-tools/root --exclude=./lib/apk/exec
     volumeMounts:
       {{- if .Values.readOnlyRootFilesystem }}
       - name: tmp
