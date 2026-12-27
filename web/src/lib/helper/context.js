@@ -98,7 +98,7 @@ const BUILDERS = {
   "agent/page": (form) => ({
     agentType: safeChoice(form.agentType, ["opencode", "claude", "codex", "pi"]),
     mode: safeChoice(form.mode, ["persistent", "task"]),
-    state: safeChoice(form.state, ["provisioning", "running", "stopped", "failed", "restart-pending", "on-hold", "completed"]),
+    state: safeChoice(form.state, ["provisioning", "running", "degraded", "deleting", "updating", "stopping", "stopped", "starting", "backing-up", "restoring", "not-deployed", "unknown", "succeeded", "failed", "on-hold"]),
     tab: safeChoice(form.tab, ["output", "workspace", "status", "metrics", "network", "tasks", "terminal", "shell", "files", "browser", "ide", "extension"]),
     capabilities: safeAgentPageIdentifiers(form.capabilities),
     isChild: form.isChild === true ? "yes" : form.isChild === false ? "no" : "",
