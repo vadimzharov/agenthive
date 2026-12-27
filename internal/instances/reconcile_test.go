@@ -21,6 +21,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
@@ -88,6 +89,7 @@ func TestTasksMayRunOnlyAfterApply(t *testing.T) {
 	}{
 		{"deleting", func(c *v1alpha1.AgentInstance) { c.DeletionTimestamp = &now }},
 		{"stopped", func(c *v1alpha1.AgentInstance) { c.Spec.Stopped = true }},
+		{"restore hold", func(c *v1alpha1.AgentInstance) { c.Annotations[backup.HoldAnnotation] = backup.HoldPending }},
 		{"restored without finalizer", func(c *v1alpha1.AgentInstance) { c.Finalizers = nil }},
 		{"not initialized", func(c *v1alpha1.AgentInstance) { c.Status.CreatedAt = nil }},
 		{"provisioning", func(c *v1alpha1.AgentInstance) { c.Status.Provisioning = true }},

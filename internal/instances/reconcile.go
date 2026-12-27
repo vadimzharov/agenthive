@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 )
 
@@ -146,7 +147,7 @@ func (r *agentRunReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 }
 
 func tasksMayRun(cr *v1alpha1.AgentInstance) bool {
-	return cr.DeletionTimestamp == nil && !cr.Spec.Stopped && slices.Contains(cr.Finalizers, teardownFinalizer) &&
+	return cr.DeletionTimestamp == nil && !cr.Spec.Stopped && cr.Annotations[backup.HoldAnnotation] == "" && slices.Contains(cr.Finalizers, teardownFinalizer) &&
 		cr.Status.CreatedAt != nil && !cr.Status.Provisioning &&
 		cr.Annotations[requestAnnotation] == cr.Status.ObservedRequest &&
 		cr.Generation == cr.Status.ObservedGeneration && cr.Status.ReconcileError == ""
