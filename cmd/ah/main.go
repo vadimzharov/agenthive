@@ -167,6 +167,8 @@ func run(args []string) int {
 		return cmdLogs(c, subArgs, gf.asJSON)
 	case "task":
 		return cmdTask(c, subArgs, gf.asJSON)
+	case "run":
+		return cmdRun(c, subArgs, gf.asJSON)
 	case "tasks":
 		return cmdTasks(c, subArgs, gf.asJSON)
 	case "delete":
