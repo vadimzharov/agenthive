@@ -6,6 +6,7 @@ import {
   stopReasonText,
   stopReasonMayBeUnfinished,
   formatAutoContinueSummary,
+  longestRun,
   agentSupportsAutoContinue,
   prefillAutoContinue,
   AUTO_CONTINUE_MIN,
@@ -90,41 +91,54 @@ test("stopReasonMayBeUnfinished", () => {
 
 test("formatAutoContinueSummary: running task", () => {
   assert.equal(
-    formatAutoContinueSummary({ maxRounds: 10, round: 2 }, "Running"),
+    formatAutoContinueSummary({ status: "Running", startedAt: "2026-12-27T00:00:00Z", autoContinue: { maxRounds: 10, round: 2 } }),
     "Round 2 of 10"
   );
   assert.equal(
-    formatAutoContinueSummary({ maxRounds: 5, round: 1 }, "Running"),
+    formatAutoContinueSummary({ status: "Running", startedAt: "2026-12-27T00:00:00Z", autoContinue: { maxRounds: 5, round: 1 } }),
     "Round 1 of 5"
   );
 });
 
 test("formatAutoContinueSummary: ended task", () => {
   assert.equal(
-    formatAutoContinueSummary({ maxRounds: 10, round: 3, stopReason: "handoff" }, "Succeeded"),
+    formatAutoContinueSummary({ status: "Succeeded", startedAt: "2026-12-27T00:00:00Z", autoContinue: { maxRounds: 10, round: 3, stopReason: "handoff" } }),
     "3 rounds, handed off"
   );
   assert.equal(
-    formatAutoContinueSummary({ maxRounds: 10, round: 1, stopReason: "failed" }, "Failed"),
+    formatAutoContinueSummary({ status: "Failed", startedAt: "2026-12-27T00:00:00Z", autoContinue: { maxRounds: 10, round: 1, stopReason: "failed" } }),
     "1 round, a round failed"
   );
   assert.equal(
-    formatAutoContinueSummary({ maxRounds: 20, round: 20, stopReason: "max-rounds" }, "Succeeded"),
+    formatAutoContinueSummary({ status: "Succeeded", startedAt: "2026-12-27T00:00:00Z", autoContinue: { maxRounds: 20, round: 20, stopReason: "max-rounds" } }),
     "20 rounds, reached the maximum without a handoff"
   );
   assert.equal(
-    formatAutoContinueSummary({ maxRounds: 10, round: 5, stopReason: "no-changes" }, "Succeeded"),
+    formatAutoContinueSummary({ status: "Succeeded", startedAt: "2026-12-27T00:00:00Z", autoContinue: { maxRounds: 10, round: 5, stopReason: "no-changes" } }),
     "5 rounds, stopped after 3 rounds without changes"
   );
   assert.equal(
-    formatAutoContinueSummary({ maxRounds: 10, round: 2, stopReason: "unknown-x" }, "Failed"),
+    formatAutoContinueSummary({ status: "Failed", startedAt: "2026-12-27T00:00:00Z", autoContinue: { maxRounds: 10, round: 2, stopReason: "unknown-x" } }),
     "2 rounds, unknown-x"
   );
 });
 
 test("formatAutoContinueSummary: no autoContinue", () => {
-  assert.equal(formatAutoContinueSummary(null, "Running"), null);
-  assert.equal(formatAutoContinueSummary(undefined, "Running"), null);
+  assert.equal(formatAutoContinueSummary(null), null);
+  assert.equal(formatAutoContinueSummary({ status: "Running" }), null);
+});
+
+test("formatAutoContinueSummary: queued, never started, no reason yet", () => {
+  assert.equal(formatAutoContinueSummary({ status: "Queued", autoContinue: { maxRounds: 10, round: 1 } }), "Up to 10 rounds");
+  assert.equal(formatAutoContinueSummary({ status: "Queued", autoContinue: { maxRounds: 1, round: 1 } }), "Up to 1 round");
+  assert.equal(formatAutoContinueSummary({ status: "Cancelled", autoContinue: { maxRounds: 10, round: 1, stopReason: "cancelled" } }), null);
+  assert.equal(formatAutoContinueSummary({ status: "Succeeded", startedAt: "2026-12-27T00:00:00Z", autoContinue: { maxRounds: 10, round: 2 } }), "2 rounds");
+});
+
+test("longestRun", () => {
+  assert.equal(longestRun(10, 3600), "10 × 1 h");
+  assert.equal(longestRun("3", 1800), "3 × 30 min");
+  for (const value of ["", 0, 21, "1.5"]) assert.equal(longestRun(value, 3600), null);
 });
 
 test("agentSupportsAutoContinue", () => {

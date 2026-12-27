@@ -56,19 +56,25 @@ export function validateMaxRounds(value) {
   return null;
 }
 
-// Formats the auto-continue summary for display in the task list.
+// Formats a task's auto-continue status for the task list and details.
+// Queued:  "Up to 10 rounds"
 // Running: "Round 2 of 10"
-// Ended: "3 rounds, handed off" (or similar)
-export function formatAutoContinueSummary(autoContinue, status) {
-  if (!autoContinue) return null;
-  const { maxRounds, round, stopReason } = autoContinue;
-  if (status === "Running") {
-    return `Round ${round} of ${maxRounds}`;
-  }
-  // Ended task
-  const reasonText = stopReasonText(stopReason);
+// Ended:   "3 rounds, handed off"; null for a task that never started.
+export function formatAutoContinueSummary(task) {
+  if (!task?.autoContinue) return null;
+  const { maxRounds, round, stopReason } = task.autoContinue;
+  if (task.status === "Queued") return maxRounds === 1 ? "Up to 1 round" : `Up to ${maxRounds} rounds`;
+  if (task.status === "Running") return `Round ${round || 1} of ${maxRounds}`;
+  if (!task.startedAt) return null;
   const rounds = round > 1 ? `${round} rounds` : "1 round";
-  return `${rounds}, ${reasonText}`;
+  return stopReason ? `${rounds}, ${stopReasonText(stopReason)}` : rounds;
+}
+
+// Formats the longest possible run, or null while maxRounds isn't valid.
+export function longestRun(maxRounds, timeoutSeconds) {
+  if (validateMaxRounds(maxRounds)) return null;
+  const timeout = timeoutSeconds >= 3600 ? `${timeoutSeconds / 3600} h` : `${timeoutSeconds / 60} min`;
+  return `${Number(maxRounds)} × ${timeout}`;
 }
 
 // Checks if the agent definition supports auto-continue (has task sessions).

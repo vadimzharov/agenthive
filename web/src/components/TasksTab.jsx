@@ -213,9 +213,7 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                 </Button>
               </div>
               {runningTask.autoContinue && (
-                <div className="mt-1 text-[10px] text-muted-foreground">
-                  {formatAutoContinueSummary(runningTask.autoContinue, runningTask.status)}
-                </div>
+                <div className="mt-1 text-[10px] text-muted-foreground">{formatAutoContinueSummary(runningTask)}</div>
               )}
             </div>
           </div>
@@ -242,6 +240,7 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                 <div className="flex items-center justify-between mt-1">
                   <span className="text-[10px] text-muted-foreground">
                     {task.createdAt ? `Queued ${formatShortTime(new Date(task.createdAt))}` : "Queued"}
+                    {task.autoContinue && ` · ${formatAutoContinueSummary(task)}`}
                   </span>
                   <Button
                     variant="ghost"
@@ -283,14 +282,12 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                   {taskSourceLabel(task.requestedBy) && <span className="text-[10px] text-accent">Started by webhook</span>}
                   </div>
                   {task.continuedFrom && <button type="button" className="ml-5 block text-[10px] text-accent hover:underline" onClick={(e) => { e.stopPropagation(); const parent = tasks.find((item) => item.id === task.continuedFrom); if (parent) handleSelectTask(parent); }}>Continued from {task.continuedFrom.slice(0, 8)}</button>}
+                  {formatAutoContinueSummary(task) && <div className="mt-1 text-[10px] text-muted-foreground">{formatAutoContinueSummary(task)}</div>}
                   <div className="flex items-center justify-between mt-1">
                     <span className="text-[10px] text-muted-foreground">
                       {task.completedAt ? formatShortTime(new Date(task.completedAt)) : task.status}
                       {task.exitCode != null && ` · exit ${task.exitCode}`}
                     </span>
-                    {task.autoContinue && (
-                      <span className="text-[10px] text-muted-foreground">{formatAutoContinueSummary(task.autoContinue, task.status)}</span>
-                    )}
                     <div className="flex items-center gap-0.5">
                       {canContinueTask(task, definition) && <Button variant="ghost" size="sm" className="h-5 px-1.5 text-[10px]" title="Continue this task" aria-label="Continue this task" onClick={(e) => { e.stopPropagation(); onRunTask(task, true); }}><GitBranch className="h-2.5 w-2.5" /></Button>}
                       <Button
@@ -362,12 +359,6 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                 )}
                 {selectedTask.exitCode != null && <span>· exit {selectedTask.exitCode}</span>}
                 {selectedTask.reason && <span className="text-destructive">· {selectedTask.reason}</span>}
-                {selectedTask.autoContinue && (
-                  <span>· {formatAutoContinueSummary(selectedTask.autoContinue, selectedTask.status)}</span>
-                )}
-                {selectedTask.autoContinue && !["Running", "Queued"].includes(selectedTask.status) && stopReasonMayBeUnfinished(selectedTask.autoContinue.stopReason) && canContinueTask(selectedTask, definition) && (
-                  <span className="text-amber-400">The work may be unfinished. <Button variant="link" size="sm" className="h-auto p-0 text-amber-400 text-xs" onClick={() => onRunTask(selectedTask, true)}>Continue</Button> picks it up.</span>
-                )}
                 {selectedTask.status === "Running" && (
                   <Button
                     variant="secondary"
@@ -387,6 +378,15 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                 )}
               </div>
             </div>
+
+            {formatAutoContinueSummary(selectedTask) && (
+              <div className="border-b border-border px-4 py-1.5 text-xs text-muted-foreground shrink-0">
+                {formatAutoContinueSummary(selectedTask)}
+                {stopReasonMayBeUnfinished(selectedTask.autoContinue.stopReason) && (
+                  <span className="text-amber-400">. The work may be unfinished.{canContinueTask(selectedTask, definition) && " Continue picks it up in the same session."}</span>
+                )}
+              </div>
+            )}
 
             {/* Log / output area */}
             <div ref={logRef} className="flex-1 overflow-y-auto p-4 space-y-4">

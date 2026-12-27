@@ -166,9 +166,8 @@ The Run task dialog takes:
   Repositories already attached to the agent are pre-checked.
 - **Working directory**, by default `/workspace/tasks/<id>`.
 - **Timeout**: 30 minutes, 60 minutes (the default), or 2 hours.
-- **Continue until the agent hands off** (checkbox, off by default). When
-  checked, shows **Maximum rounds** (1 to 20, default 10) and a note about
-  token usage and the longest possible run.
+- **Continue until the agent hands off**, off by default, with **Maximum
+  rounds**, 1 to 20. See [Run a task over several rounds](#several-rounds).
 
 Errors appear in the dialog: a full queue (10 waiting tasks), a stopped
 agent, or an agent that isn't Running.
@@ -181,20 +180,13 @@ there is one, duration, and the reason when there is one. Select a finished
 task to see its output, up to the last 64 KiB. **Run again** opens the
 dialog filled in from a succeeded or failed task; only the first 2 KiB of
 its instructions are kept, with a note when they were cut. **Purge**
-removes a finished task and its saved output. For tasks with auto-continue,
-the list and details show the round progress while running (for example,
-**Round 2 of 10**), and the number of rounds with a reason when the chain
-ends (for example, **3 rounds, handed off**). When the chain stops without
-a handoff (reached the maximum, no changes, or no session), the details
-note that the work may be unfinished and offer **Continue** to pick it up.
+removes a finished task and its saved output.
 
 **Continue** appears for a succeeded or failed task when it captured a CLI
 session and the agent definition supports continuation. It opens a dialog
 with the original task and its first instruction line; enter the next
 instructions to resume that session. Continued tasks show their parent task
 in the history and details; select the parent link to return to its record.
-
-**Continue until the agent hands off** (checkbox in the Run task dialog, off by default). When a round ends without a handoff, AgentHive starts the next round in the same session automatically. Set **Maximum rounds** (1 to 20, default 10) to bound how many rounds the chain can run. Every round uses tokens, and the chain can take up to the number of rounds times the timeout. The option is available only for agent types that support sessions; it is disabled otherwise. It also works in the **Continue task** dialog: when you re-run a task that had auto-continue, the checkbox and its round limit are prefilled. The chain stops when a handoff arrives, a round fails or is cancelled, the round limit is reached, or three consecutive rounds make no visible changes in the working folder. For the API details, see the [Tasks API guide](../api/guides/tasks.md).
 
 ![Tasks tab showing a running task, live log, queue, and cancelled task in history](../images/tasks-03b-queued-cancelled.png)
 
@@ -255,3 +247,33 @@ Task agents retain the report for each run; use **Handoff run** to switch
 between them.
 
 ![Task agent output with its two-run handoff selector](../images/task-mode-handoffs.png)
+
+### Run a task over several rounds {#several-rounds}
+
+An agent sometimes stops before the work is done. Turn on **Continue until
+the agent hands off** in the Run task or Continue task dialog, and AgentHive
+starts another round whenever a round ends without a handoff. All rounds
+belong to the same task and continue the same session. Every round uses
+tokens, and the timeout applies to each round, so a task can run for up to
+**Maximum rounds** times the timeout.
+
+The option needs an agent type that can continue a session. **Run again**
+keeps the setting of the original task.
+
+The Tasks tab shows, for example, **Round 2 of 10** while the task runs.
+Afterwards it shows the number of rounds and why the task stopped:
+
+| Text | Meaning |
+|---|---|
+| handed off | The agent wrote its handoff. |
+| a round failed | A round ended with an error or ran into the timeout. |
+| cancelled | Someone cancelled the task. |
+| reached the maximum without a handoff | The last allowed round ended without a handoff. |
+| stopped after 3 rounds without changes | Three rounds in a row changed nothing in the task's Git folder. |
+| stopped: no session to continue | The agent didn't report a session that the next round could use. |
+
+After the last three, the work may be unfinished. Read the output, then select
+**Continue** to go on in the same session, if the button is there.
+
+To use the option from a script, see the
+[Tasks API guide](../api/guides/tasks.md).
