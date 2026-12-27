@@ -11,6 +11,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/surfaceproxy"
+	"golang.org/x/net/publicsuffix"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -123,6 +124,10 @@ func (s *Server) setSurfaceFrameOrigins(inst *instances.Instance) {
 		if surface.Capability != "code-server" || surface.Key != "ide" || surface.URL == "" || surface.Auth != "agenthive" {
 			continue
 		}
+		surfaceURL, err := url.Parse(surface.URL)
+		if err != nil || !sameRegistrableDomain(surfaceURL.Hostname(), mainURL.Hostname()) {
+			continue
+		}
 		blocked := false
 		for _, issue := range inst.SurfaceAuthIssues {
 			if issue.Capability == surface.Capability && issue.Key == surface.Key {
@@ -134,6 +139,25 @@ func (s *Server) setSurfaceFrameOrigins(inst *instances.Instance) {
 			surface.FrameOrigin = origin
 		}
 	}
+}
+
+// sameRegistrableDomain compares hosts using the public suffix list, including
+// its private section. IPs, single-label names, and public suffixes do not
+// match another host; identical normalized hosts do match.
+func sameRegistrableDomain(a, b string) bool {
+	a, b = normalizeSurfaceHost(a), normalizeSurfaceHost(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if net.ParseIP(a) != nil || net.ParseIP(b) != nil || !strings.Contains(a, ".") || !strings.Contains(b, ".") {
+		return false
+	}
+	aDomain, aErr := publicsuffix.EffectiveTLDPlusOne(a)
+	bDomain, bErr := publicsuffix.EffectiveTLDPlusOne(b)
+	return aErr == nil && bErr == nil && aDomain == bDomain
 }
 
 const surfaceHostCacheTTL = 5 * time.Second

@@ -55,6 +55,33 @@ func TestSurfaceFrameOriginRequiresProtectedIDEWithoutAuthIssue(t *testing.T) {
 	}
 }
 
+func TestSameRegistrableDomain(t *testing.T) {
+	tests := []struct {
+		name string
+		a    string
+		b    string
+		want bool
+	}{
+		{name: "same registrable domain", a: "a.example.com", b: "b.example.com", want: true},
+		{name: "different co uk registrable domains", a: "a.example.co.uk", b: "b.other.co.uk", want: false},
+		{name: "private suffix tenants differ", a: "a.github.io", b: "b.github.io", want: false},
+		{name: "private suffix same tenant", a: "a.github.io", b: "x.a.github.io", want: true},
+		{name: "case and ports are ignored", a: "A.Example.COM:443", b: "b.example.com:8443", want: true},
+		{name: "same IP matches", a: "192.0.2.1:443", b: "192.0.2.1", want: true},
+		{name: "different IPs do not match", a: "192.0.2.1", b: "192.0.2.2", want: false},
+		{name: "single label does not match", a: "agenthive", b: "agenthive", want: true},
+		{name: "different single labels do not match", a: "agenthive", b: "ide", want: false},
+		{name: "public suffix does not match", a: "com", b: "com", want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sameRegistrableDomain(tc.a, tc.b); got != tc.want {
+				t.Errorf("sameRegistrableDomain(%q, %q) = %t, want %t", tc.a, tc.b, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSurfaceHostCacheCountsPasswordAndOtherSurfaceClaims(t *testing.T) {
 	protected := instances.StoredSpec{
 		ID: "protected", AgentType: instances.AgentClaude, IngressHost: "shared.example",
