@@ -7241,8 +7241,8 @@ paths:
         Returns the fleet-wide minimal `agent-runtime` image mounted into
         every agent pod at `/opt/agent-runtime`, regardless of whether the
         optional `agent-tools` toolbox is enabled. It supplies the pod's
-        terminal and process tools and the Claude/Codex CLIs. This is not the
-        `agent-tools` image. Empty `repository` or `tag` means the chart
+        terminal and process tools. Agent CLIs come from their definitions.
+        This is not the `agent-tools` image. Empty `repository` or `tag` means the chart
         default is used; chart defaults are shown in the example.
 
       tags:

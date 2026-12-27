@@ -15,8 +15,6 @@
 #     with `ps -o lstart=`, which busybox ps doesn't support -- without it
 #     `codex` exits at once
 #   - ca-certificates
-#   - the Claude Code and Codex CLIs (claude/codex run on plain
-#     node:22-alpine; opencode's vendor image ships its own binary)
 # Deliberately NOT included: git, openssh-client, curl, compilers,
 # package managers, kubectl/helm/buildctl/crane -- those are the toolbox's
 # job.
@@ -27,7 +25,6 @@
 #                su-exec/tmux/ttyd/ps, plus an xdg-open stub
 #   root/        an apk alternate root holding those binaries and their
 #                whole shared-library closure (musl included)
-#   claude-cli/  codex-cli/   npm installs of the agent CLIs
 #
 # Library isolation: the wrappers in bin/ start each binary through
 # root/'s own musl loader with --library-path pointing at root/ only, so
@@ -114,15 +111,6 @@ RUN set -eu; \
     test -e "$R/usr/share/terminfo/t/tmux-256color" || test -e "$R/etc/terminfo/t/tmux-256color"; \
     ! test -e "$R/usr/bin/git"; ! test -e "$R/usr/bin/ssh"
 
-# The agent CLIs -- the only copy any pod uses (agent-tools stopped
-# shipping its own in #161). Installed under node:22-alpine, the image
-# claude/codex agents actually run on, so any native addon's ABI matches.
-FROM node:22-alpine AS fetch-claude-cli
-RUN npm install -g --prefix /opt/agent-runtime/claude-cli @anthropic-ai/claude-code
-
-FROM node:22-alpine AS fetch-codex-cli
-RUN npm install -g --prefix /opt/agent-runtime/codex-cli @openai/codex
-
 # Prove the isolation at build time: a bare busybox (musl) image with
 # none of these binaries, and a deliberately poisoned LD_LIBRARY_PATH.
 FROM busybox:musl AS verify
@@ -141,8 +129,11 @@ RUN set -eu; B=/mnt/x/opt/agent-runtime/bin; \
 
 # Not scratch: the copy initContainer needs sh/cp.
 FROM alpine:3.24
+# GNU tar as "gtar": its checkpoints let the runtime-copy init container flush
+# in steps. "tar" must stay BusyBox: GNU tar can't unpack into the root-owned
+# volume as UID 1000, and agents on an older chart unpack with "tar".
+RUN apk add --no-cache tar && mv "$(command -v tar)" /usr/local/bin/gtar \
+    && ln -sf /bin/busybox /bin/tar && tar --help 2>&1 | grep -q BusyBox
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=verify /verified /tmp/.agent-runtime-verified
 COPY --from=build /opt/agent-runtime /opt/agent-runtime
-COPY --from=fetch-claude-cli /opt/agent-runtime/claude-cli /opt/agent-runtime/claude-cli
-COPY --from=fetch-codex-cli /opt/agent-runtime/codex-cli /opt/agent-runtime/codex-cli

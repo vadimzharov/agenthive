@@ -13,8 +13,11 @@ spec:
     A small read-only web server next to the agent. Whatever the agent
     writes to /workspace/public is served over HTTP: HTML pages render in
     the browser, and other files can be downloaded from a directory
-    listing. Turn on its external URL to reach it from a browser; the URL
-    asks for a username (share) and a password.
+    listing. Turn on its external URL to reach it from a browser. Depending
+    on how the URL is protected, users either sign in to AgentHive (only the
+    agent's owner or an admin can open it) or enter the username `share` and
+    the password copied from AgentHive (anyone with the URL and password can
+    open it).
   compatibility:
     agentTypes: ["*"]
     modes: ["persistent"]
@@ -155,10 +158,14 @@ spec:
           the same files. The user can also turn on an external URL by
           editing the agent if they need a direct link.
 
-      The external URL link asks for a username and password: the username
-      is `share`, and the password is under the agent's **Copy Web share
-      password** button in AgentHive. Never print or guess the password
-      yourself. The Web share tab inside AgentHive does not need a password.
+      The external URL uses one of two sign-in methods, depending on how it
+      is protected. With AgentHive sign-in, only the agent's owner or an
+      admin can open the page after signing in. With password protection,
+      anyone with the link can open it by entering the username `share` and
+      the password from the agent's **Copy Web share password** button. If
+      that button isn't there, the URL uses AgentHive sign-in. Never print or
+      guess the password yourself. The Web share tab inside AgentHive needs
+      neither sign-in method.
 
       ## Rules
 
@@ -167,9 +174,10 @@ spec:
       - Use relative links inside shared HTML (`img/chart.png`, not
         `/img/chart.png`) so the pages keep working if they're moved to
         another path.
-      - Never put secrets, credentials, `.env` files or private keys in
-        the shared folder. Anyone with the link and password can read
-        everything in it.
+      - Never put secrets, credentials, `.env` files or private keys in the
+        shared folder. Anyone who can open the page can read everything in it:
+        the agent's owner or an admin with AgentHive sign-in, or anyone with
+        the link and password when password protection is used.
       - The server only serves files. It doesn't run scripts or apps.
         Build static output (HTML, CSS, JS, images, archives) and copy
         that.

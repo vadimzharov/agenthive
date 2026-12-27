@@ -13,7 +13,7 @@
 
     <rect x="25" y="174" width="245" height="92" rx="12" fill="#3a3019" stroke="#f5b82e" stroke-width="3" />
     <text x="147" y="209" text-anchor="middle" stroke="none" font-weight="700">Agent runtime image</text>
-    <text x="147" y="239" text-anchor="middle" stroke="none">Claude and Codex CLIs</text>
+    <text x="147" y="239" text-anchor="middle" stroke="none">Boot and terminal tools</text>
 
     <rect x="370" y="34" width="245" height="92" rx="12" fill="#202020" />
     <text x="492" y="69" text-anchor="middle" stroke="none" font-weight="700">Init container</text>
