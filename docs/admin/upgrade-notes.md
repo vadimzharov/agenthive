@@ -24,7 +24,8 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   an unclean exit, the next start can wait up to 60 seconds for the previous
   leader lock to expire.
 - Existing agents get the gentler runtime and toolbox file copy with their
-  next **Update**.
+  next **Update**. It needs the runtime and toolbox images shipped with this
+  release. Older or your own images without `gtar` are copied as before.
 
 ## v0.10.5 {#v0105}
 
