@@ -462,7 +462,7 @@ func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskR
 	writeAutoTaskRound(&b, spec, resume, req.TimeoutSeconds)
 	b.WriteString("  else\n")
 	writeAutoTaskRound(&b, spec, first, req.TimeoutSeconds)
-	b.WriteString("  fi\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  after=$(task_fingerprint 2>/dev/null); after_ok=$?\n  if [ \"$before_ok\" -eq 0 ] && [ \"$after_ok\" -eq 0 ] && [ \"$before\" = \"$after\" ]; then no_changes=$((no_changes + 1)); else no_changes=0; fi\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  [ \"$no_changes\" -lt 3 ] || finish 0 no-changes\n  session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session\n  round=$((round + 1))\ndone\n")
+	b.WriteString("  fi\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  after=$(task_fingerprint 2>/dev/null); after_ok=$?\n  if [ \"$before_ok\" -eq 0 ] && [ \"$after_ok\" -eq 0 ] && [ \"$before\" = \"$after\" ]; then no_changes=$((no_changes + 1)); else no_changes=0; fi\n  [ \"$no_changes\" -lt 3 ] || finish 0 no-changes\n  session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session\n  round=$((round + 1))\ndone\n")
 	return b.String(), nil
 }
 
@@ -1084,6 +1084,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if len(fields) > 3 && fields[0] == "RUN" && fields[2] == "1" && fields[3] == "1" {
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
+		_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(active.ID)}, nil)
 		return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", target)
 	}
 	// Recover a task launched just before AgentHive restarted. The request

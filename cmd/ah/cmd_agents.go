@@ -282,13 +282,13 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			result := waitOneMode(c, id, *taskID, *poll, *running, waitRunningInterval)
+			if result.Notice != "" {
+				fmt.Fprintf(os.Stderr, "%s: %s\n", result.ID, result.Notice)
+			}
 			if asJSON {
 				b, _ := json.Marshal(result)
 				fmt.Fprintln(os.Stdout, string(b))
 			} else {
-				if result.Notice != "" {
-					fmt.Fprintf(os.Stderr, "%s: %s\n", result.ID, result.Notice)
-				}
 				if result.Phase == "error" {
 					fmt.Fprintf(os.Stderr, "error: %s: %s\n", result.ID, result.Status)
 				}

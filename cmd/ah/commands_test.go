@@ -716,6 +716,10 @@ func TestWaitTaskAutoContinueNotice(t *testing.T) {
 	if !strings.Contains(errOut, "stopped after 3 rounds: no-changes") || !strings.Contains(errOut, "work may be unfinished") || !strings.Contains(errOut, "continueTask or autoContinue") {
 		t.Fatalf("wait stderr = %q", errOut)
 	}
+	jsonErr := captureStderr(func() { cmdWait(c, []string{"abc", "--task", "t1"}, true) })
+	if !strings.Contains(jsonErr, "stopped after 3 rounds: no-changes") || !strings.Contains(jsonErr, "work may be unfinished") {
+		t.Fatalf("JSON wait stderr = %q", jsonErr)
+	}
 }
 
 func TestWaitRunningOneAndSeveral(t *testing.T) {
