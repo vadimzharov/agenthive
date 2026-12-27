@@ -152,6 +152,11 @@ func validateHelperQuestionRequest(request helperQuestionRequest) error {
 		}
 		total += len(field.Label) + len(field.Value)
 	}
+	if request.Place == "agent/page" {
+		if err := validateAgentPageHelperFields(request.Fields); err != nil {
+			return err
+		}
+	}
 	if total > 8192 {
 		return fmt.Errorf("context fields may total at most 8 KiB")
 	}
