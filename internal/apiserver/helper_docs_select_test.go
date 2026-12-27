@@ -142,6 +142,22 @@ func TestSelectHelperMarkdownReportsOmittedSectionsAndRespectsRuneLimit(t *testi
 	}
 }
 
+func TestSelectHelperMarkdownFindsApiKeyValueSection(t *testing.T) {
+	markdown := "# API keys\n\nAn API key lets a program use AgentHive.\n\n## Create a key and see its value\n\n1. Open **API keys** and click **Create key**.\n2. Give it a **Name**.\n3. Click **Create key**, then **Copy**.\n\n**Copy the key value before you close the window.** AgentHive shows the key value only once, at creation, and can't show it again.\n\n## Use a key\n\nUse the key in your script.\n\n## Keep keys safe\n\nStore keys like passwords.\n\n## Replace or revoke a key\n\nRevoke stops a key immediately.\n"
+	selected := selectHelperMarkdownRanked(markdown, "", "/docs/use/api-keys.md", 10000, "When can I see an API key value?", []string{"api-keys/list"})
+	if !strings.Contains(selected, "once") || !strings.Contains(selected, "creation") {
+		t.Fatalf("value question should select Create a key section: %q", selected)
+	}
+	if strings.Contains(selected, "Documentation omitted: headings Create a key and see") {
+		t.Fatalf("Create a key and see its value should not be omitted: %q", selected)
+	}
+	// Verify the revoke question still works
+	selected = selectHelperMarkdownRanked(markdown, "", "/docs/use/api-keys.md", 10000, "How do I revoke an API key?", []string{"api-keys/list"})
+	if !strings.Contains(selected, "Revoke stops") {
+		t.Fatalf("revoke question should select Replace or revoke section: %q", selected)
+	}
+}
+
 func TestCapabilityAndCurrentPageTextsShareExactLimit(t *testing.T) {
 	capability := strings.Repeat("c", maxHelperDocsCharacters*3/5)
 	pageBudget := helperDocsPageBudget(capability)
