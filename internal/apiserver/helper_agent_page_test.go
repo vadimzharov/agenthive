@@ -1,6 +1,9 @@
 package apiserver
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestValidateAgentPageHelperFields(t *testing.T) {
 	fields := []helperContextField{
@@ -44,5 +47,38 @@ func TestValidateHelperQuestionRequestRejectsUnknownAgentPageField(t *testing.T)
 	}
 	if err := validateHelperQuestionRequest(request); err == nil {
 		t.Fatal("unknown agent page field was accepted")
+	}
+}
+
+func TestAgentPageHelperPromptContainsOnlyAllowlistedContext(t *testing.T) {
+	fields := []helperContextField{
+		{Label: "Agent type", Value: "opencode"},
+		{Label: "Mode", Value: "persistent"},
+		{Label: "State", Value: "running"},
+		{Label: "Open tab", Value: "network"},
+		{Label: "Capabilities enabled", Value: `["browser","agenthive-access"]`},
+		{Label: "Child agent", Value: "no"},
+		{Label: "Network mode", Value: "restricted"},
+		{Label: "Network presets", Value: `["internet-only"]`},
+		{Label: "Edit available", Value: "yes"},
+		{Label: "On hold after a restore", Value: "no"},
+	}
+	request := helperQuestionRequest{Place: "agent/page", DocsPage: "/docs/use/agent-page/", Fields: fields, Question: "How do I give it internet access?"}
+	if err := validateHelperQuestionRequest(request); err != nil {
+		t.Fatalf("valid agent page request rejected: %v", err)
+	}
+	forbidden := request
+	forbidden.Fields = append(append([]helperContextField(nil), fields...), helperContextField{Label: "Task instructions", Value: "TASK_INSTRUCTIONS_SECRET_MARKER"})
+	if err := validateHelperQuestionRequest(forbidden); err == nil {
+		t.Fatal("unallowlisted sensitive field was accepted")
+	}
+	prompt := buildHelperPrompt(helperPromptInput{Place: request.Place, DocsPage: request.DocsPage, Fields: request.Fields, Question: request.Question})
+	if strings.Contains(prompt, "TASK_INSTRUCTIONS_SECRET_MARKER") || strings.Contains(prompt, "Agent name") {
+		t.Fatal("prompt contains context outside the allowlisted fields")
+	}
+	for _, value := range []string{"opencode", "persistent", "running", "network", "agenthive-access", "restricted", "internet-only"} {
+		if !strings.Contains(prompt, value) {
+			t.Errorf("prompt omitted allowlisted context %q", value)
+		}
 	}
 }

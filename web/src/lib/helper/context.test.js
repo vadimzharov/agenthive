@@ -29,6 +29,32 @@ test("every place builder sends only that place's defined fields", () => {
   }
 });
 
+test("agent page payload excludes names, repositories, hosts, credentials, environment, task text, and logs", () => {
+  const placeID = "agent/page";
+  const place = HELPER_PLACES[placeID];
+  const source = {
+    agentType: "opencode", mode: "persistent", state: "running", tab: "network",
+    capabilities: ["browser", "agenthive-access"], isChild: false,
+    networkMode: "restricted", networkPresets: ["internet-only"],
+    editAvailable: true, restoreOnHold: false,
+    name: "AGENT_NAME_SECRET_MARKER", repositories: ["REPOSITORY_SECRET_MARKER"],
+    host: "internal.example.invalid", url: "https://private.example.invalid/path",
+    credentialName: "CREDENTIAL_NAME_SECRET_MARKER", credentialValue: "CREDENTIAL_VALUE_SECRET_MARKER",
+    environment: "ENVIRONMENT_SECRET_MARKER", taskInstructions: "TASK_INSTRUCTIONS_SECRET_MARKER",
+    logs: "LOG_SECRET_MARKER",
+  };
+  const values = buildHelperPlaceValues(placeID, source);
+  const fields = helperPlaceContext(placeID, values);
+  const payload = helperQuestionPayload(placeID, place, "How do I give it internet access?", fields);
+  const text = JSON.stringify(payload);
+  assert.deepEqual(payload.fields.map(({ label }) => label), place.fields.map(({ label }) => label));
+  for (const marker of ["AGENT_NAME_SECRET_MARKER", "REPOSITORY_SECRET_MARKER", "internal.example.invalid", "private.example.invalid", "CREDENTIAL_NAME_SECRET_MARKER", "CREDENTIAL_VALUE_SECRET_MARKER", "ENVIRONMENT_SECRET_MARKER", "TASK_INSTRUCTIONS_SECRET_MARKER", "LOG_SECRET_MARKER"]) {
+    assert.ok(!text.includes(marker), `agent page payload sent ${marker}`);
+  }
+  assert.equal(values.capabilities, '["browser","agenthive-access"]');
+  assert.equal(values.networkPresets, '["internet-only"]');
+});
+
 test("opencode and environment validation messages use fixed text", () => {
   assert.equal(buildHelperPlaceValues("new-agent/agent", { errorKind: "opencode-json", message: "bad SECRET_KEY syntax" }).message, "opencode.json isn't valid JSON");
   assert.equal(buildHelperPlaceValues("credentials/form", { errorKind: "environment-line", message: "API_KEY=SECRET_VALUE" }).message, "An environment line isn't valid");
