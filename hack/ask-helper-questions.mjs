@@ -11,8 +11,8 @@
 //
 // After the table the script lists:
 //   - Docs links whose page doesn't exist (checked once per page via the server)
-//   - Answers that say a section was left out or omitted
-// The script exits non-zero when either list is non-empty.
+//   - Answers that say a section was left out or omitted (informational only)
+// The script exits non-zero only when there are missing docs pages.
 import { readFileSync } from "node:fs";
 import { helperPlaceContext, HELPER_PLACES } from "../web/src/lib/docsLinks.js";
 import { buildHelperPlaceValues } from "../web/src/lib/helper/context.js";
@@ -48,17 +48,35 @@ async function ask(item, question = item.question, continueID = "") {
 
 // Collect all /docs/ paths from answers and check them against the server.
 // Returns a map of missing pages to the question numbers that reference them.
+// Only matches /docs/ paths that are not part of a longer URL (like
+// https://kubernetes.io/docs/concepts/).
 async function checkDocsLinks(answerLines) {
   const seen = new Set();
   const missing = new Map();
   for (const { answer, rowNum } of answerLines) {
-    const paths = [...answer.matchAll(/\/docs\/[\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*(?:\.md)?\/?/gu)];
+    // Match /docs/ paths with preceding context to detect external URLs.
+    // The preceding group captures up to 3 chars before /docs/ so we can
+    // check for .TLD patterns (like .io, .com) and scheme: or /.
+    const paths = [...answer.matchAll(/(?:^|.{1,3})(\/docs\/[\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*(?:\.md)?\/?)/gu)];
     for (const m of paths) {
-      let p = m[0];
+      const preceding = m[0].slice(0, m[0].length - m[1].length);
+      // Skip if preceded by ., : or / (part of an external URL)
+      if (preceding.length > 0) {
+        const last = preceding[preceding.length - 1];
+        if (last === ':' || last === '/' || preceding.includes('.')) continue;
+      }
+      let p = m[1];
       // Normalize: strip .md and trailing /
       p = p.replace(/\.md$/, "").replace(/\/$/, "");
       if (p === "/docs") p = "/docs/";
-      if (seen.has(p)) continue;
+      if (seen.has(p)) {
+        // Already seen this page; add the question number if not already listed
+        if (missing.has(p)) {
+          const nums = missing.get(p);
+          if (!nums.includes(rowNum)) nums.push(rowNum);
+        }
+        continue;
+      }
       seen.add(p);
       // Ask the server whether this page exists by trying to fetch it
       try {
@@ -137,7 +155,7 @@ if (missingPages.size > 0) {
 }
 if (omittedSections.length > 0) {
   extra += `## Omitted sections\n\n- Question ${omittedSections.join(", ")}\n\n`;
-  failed += 1;
+  // Omitted sections can be part of a correct answer; only list them, don't fail.
 }
 
 console.log(`| # | Place | Question | Seconds | Result | Expected points |\n|---|---|---|---:|---|---|\n${rows.join("\n")}\n\nMedian: ${median.toFixed(1)} seconds. Slowest: ${slowest.toFixed(1)} seconds.\n\n${extra}## Answers\n\n${answers.join("\n")}`);
