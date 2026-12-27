@@ -81,7 +81,7 @@ func TestValidateToolRequirements(t *testing.T) {
 	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	settings.SetDefaultToolsImage("repo/minimal", "v1")
 	ctx := context.Background()
-	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Minimal", Repository: "repo/minimal", Tag: "v1", IsDefault: true, Tools: []string{"git", "jq"}}}); err != nil {
+	if _, _, err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Minimal", Repository: "repo/minimal", Tag: "v1", IsDefault: true, Tools: []string{"git", "jq"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	p := &Provisioner{agentSettings: settings}
@@ -89,7 +89,7 @@ func TestValidateToolRequirements(t *testing.T) {
 	if err := p.validateToolRequirements(ctx, &spec, nil); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
 		t.Fatalf("error = %v, want missing buildctl", err)
 	}
-	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Custom", Repository: "repo/custom", Tag: "v1", IsDefault: true}}); err != nil {
+	if _, _, err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Custom", Repository: "repo/custom", Tag: "v1", IsDefault: true}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	spec.ToolsImageRepository, spec.ToolsImageTag = "repo/custom", "v1"
@@ -102,7 +102,7 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	ctx := context.Background()
 	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	settings.SetDefaultToolsImage("repo/dev", "v1")
-	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Developer", Repository: "repo/dev", Tag: "v1", IsDefault: true}}); err != nil {
+	if _, _, err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Developer", Repository: "repo/dev", Tag: "v1", IsDefault: true}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	capabilities := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"Developer"}`)}
@@ -164,7 +164,7 @@ func TestUpdateFollowedToolboxImageID(t *testing.T) {
 func TestSelectingToolboxImagePreservesDeliverySetting(t *testing.T) {
 	ctx := context.Background()
 	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
-	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "target", Name: "Target", Repository: "tools", Tag: "v2", IsDefault: true}}); err != nil {
+	if _, _, err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "target", Name: "Target", Repository: "tools", Tag: "v2", IsDefault: true}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	caps := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Target"}`)}
@@ -214,7 +214,7 @@ func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
 func TestCreatePreservesPreResolvedFollowedToolboxImage(t *testing.T) {
 	ctx := role.With(context.Background(), "admin")
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
-	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Renamed", Repository: "repo/tools", Tag: "v2", IsDefault: true}}); err != nil {
+	if _, _, err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Renamed", Repository: "repo/tools", Tag: "v2", IsDefault: true}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	created, err := p.Create(ctx, CreateRequest{
@@ -234,7 +234,7 @@ func TestCreatePreservesPreResolvedFollowedToolboxImage(t *testing.T) {
 func TestMetadataOnlyEditDoesNotApplyWaitingToolboxImage(t *testing.T) {
 	ctx := role.With(context.Background(), "admin")
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
-	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v1", IsDefault: true}}); err != nil {
+	if _, _, err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v1", IsDefault: true}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	created, err := p.Create(ctx, CreateRequest{Name: "metadata-only", AgentType: "opencode", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`)}}, false)
@@ -253,7 +253,7 @@ func TestMetadataOnlyEditDoesNotApplyWaitingToolboxImage(t *testing.T) {
 	if err := p.store.UpdateStatus(ctx, created.Spec.ID, func(status *v1alpha1.AgentInstanceStatus) { status.Provisioning = false }); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true}}); err != nil {
+	if _, _, err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{ID: "stable-id", Name: "Developer", Repository: "repo/tools", Tag: "v2", IsDefault: true}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := p.Update(ctx, created.Spec.ID, UpdateRequest{Tags: []string{"team:docs"}}, false)
@@ -268,7 +268,7 @@ func TestMetadataOnlyEditDoesNotApplyWaitingToolboxImage(t *testing.T) {
 func TestToolRequirementsRunOnCreateCheckAndUpdate(t *testing.T) {
 	ctx := role.With(context.Background(), "admin")
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
-	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Minimal", Repository: "repo/minimal", Tag: "v1", IsDefault: true, Tools: []string{"git", "jq"}}}); err != nil {
+	if _, _, err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Minimal", Repository: "repo/minimal", Tag: "v1", IsDefault: true, Tools: []string{"git", "jq"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	req := CreateRequest{AgentType: "opencode", Name: "tool-check", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)}}
@@ -322,10 +322,10 @@ func TestCreateAndUpdateEnforceToolRequirements(t *testing.T) {
 	ctx, cancel := context.WithTimeout(role.With(context.Background(), "admin"), 20*time.Second)
 	defer cancel()
 	go fakeController(ctx, p.store)
-	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{
+	if _, _, err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{
 		{Name: "Full", Repository: "repo/full", Tag: "v1", IsDefault: true, Tools: []string{"git", "buildctl"}},
 		{Name: "Small", Repository: "repo/small", Tag: "v1", Tools: []string{"git"}},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	capabilities := func(image string) map[string]json.RawMessage {
@@ -350,7 +350,7 @@ func TestCreateAndUpdateEnforceToolRequirements(t *testing.T) {
 		}
 	}
 	// The entry loses the tool later: an unrelated edit still works.
-	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Full", Repository: "repo/full", Tag: "v1", IsDefault: true, Tools: []string{"git"}}}); err != nil {
+	if _, _, err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Full", Repository: "repo/full", Tag: "v1", IsDefault: true, Tools: []string{"git"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{Tags: []string{"x"}}, true); err != nil {

@@ -99,7 +99,7 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 		}
 		effectiveToolsRepo := firstNonEmpty(req.ToolsImageRepository, defaultToolsRepo)
 		effectiveToolsTag := firstNonEmpty(req.ToolsImageTag, defaultToolsTag)
-		catalog, err := p.agentSettings.GetHarnessToolImages(ctx)
+		catalog, _, err := p.agentSettings.GetHarnessToolImages(ctx)
 		if err != nil {
 			return fmt.Errorf("listing tool images: %w", err)
 		}
@@ -212,7 +212,7 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 		// Allowed: existing value OR fleet default OR catalog entry
 		if effectiveToolsRepo != existing.ToolsImageRepository || effectiveToolsTag != existing.ToolsImageTag {
 			if effectiveToolsRepo != defaultToolsRepo || effectiveToolsTag != defaultToolsTag {
-				catalog, err := p.agentSettings.GetHarnessToolImages(ctx)
+				catalog, _, err := p.agentSettings.GetHarnessToolImages(ctx)
 				if err != nil {
 					return fmt.Errorf("listing tool images: %w", err)
 				}

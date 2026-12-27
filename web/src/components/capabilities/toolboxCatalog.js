@@ -37,6 +37,37 @@ export function addToolboxImage(images, image) {
   return images.some((entry) => entry.isDefault) ? next.map((entry, index) => ({ ...entry, isDefault: index === next.length - 1 ? false : entry.isDefault })) : next;
 }
 
+// replaceToolboxImageByID finds the entry by its stable ID and replaces it.
+// Returns the updated list, or null if the ID was not found (the entry was
+// deleted by another tab).
+export function replaceToolboxImageByID(images, id, image) {
+  const index = images.findIndex((entry) => entry.id === id);
+  if (index === -1) return null;
+  return images.map((entry, current) => current === index
+    ? normalizeToolboxImage({ ...entry, ...image, isDefault: entry.isDefault })
+    : entry);
+}
+
+// setDefaultToolboxImageByID finds the entry by ID and makes it the default.
+// Returns the updated list, or null if the ID was not found.
+export function setDefaultToolboxImageByID(images, id) {
+  const index = images.findIndex((entry) => entry.id === id);
+  if (index === -1) return null;
+  return images.map((entry) => ({ ...entry, isDefault: entry.id === id }));
+}
+
+// deleteToolboxImageByID removes the entry with the given ID.
+// Returns the updated list, or null if the ID was not found.
+export function deleteToolboxImageByID(images, id) {
+  const index = images.findIndex((entry) => entry.id === id);
+  if (index === -1) return null;
+  const wasDefault = !!images[index]?.isDefault;
+  const next = images.filter((entry) => entry.id !== id);
+  if (wasDefault && next.length) next[0] = { ...next[0], isDefault: true };
+  return next;
+}
+
+// Legacy index-based functions kept for backward compatibility in tests.
 export function replaceToolboxImage(images, index, image) {
   return images.map((entry, current) => current === index
     ? normalizeToolboxImage({ ...entry, ...image, isDefault: entry.isDefault })

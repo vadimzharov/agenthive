@@ -524,7 +524,7 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	if inputs.runtimeImage, err = p.agentSettings.GetRuntimeImage(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving runtime image: %w", err)
 	}
-	toolboxImages, err := p.agentSettings.GetHarnessToolImages(ctx)
+	toolboxImages, _, err := p.agentSettings.GetHarnessToolImages(ctx)
 	if err != nil {
 		return renderInputs{}, fmt.Errorf("resolving toolbox images: %w", err)
 	}

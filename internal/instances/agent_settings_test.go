@@ -19,10 +19,10 @@ func TestHarnessToolImageSourceBuildRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	images := []HarnessToolImage{{Name: "custom", Repository: "registry.example/tools", Tag: "test", SourceBuild: "build-123", IsDefault: true}}
-	if err := s.SetHarnessToolImages(ctx, images); err != nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, images, nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,10 +187,10 @@ func TestHarnessToolImageToolsNormalizeAndValidate(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	images := []HarnessToolImage{{Name: "custom", Repository: "repo", Tag: "tag", IsDefault: true, Tools: []string{" jq ", "jq", "curl"}}}
-	if err := s.SetHarnessToolImages(ctx, images); err != nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, images, nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestHarnessToolImageToolsNormalizeAndValidate(t *testing.T) {
 	}
 	for _, bad := range []string{"two words", "path/tool"} {
 		images[0].Tools = []string{bad}
-		if err := s.SetHarnessToolImages(ctx, images); err == nil {
+		if _, _, err := s.SetHarnessToolImages(ctx, images, nil); err == nil {
 			t.Errorf("SetHarnessToolImages accepted %q", bad)
 		}
 	}
@@ -209,17 +209,17 @@ func TestHarnessToolCatalogSeedsShippedEntriesOnce(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	s.SetDefaultToolsImage("developer", "tag")
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 3 || !got[0].IsDefault || got[0].Name != "Developer" {
 		t.Fatalf("initial catalog = %#v", got)
 	}
-	if err := s.SetHarnessToolImages(ctx, got[:1]); err != nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, got[:1], nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.GetHarnessToolImages(ctx)
+	got, _, err = s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,10 +236,10 @@ func TestHarnessToolCatalogMigrationSkipsMatchingNamesAndRepositories(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
-			if err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: tc.name, Repository: tc.repo, Tag: tc.tag, IsDefault: true}}); err != nil {
+			if _, _, err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: tc.name, Repository: tc.repo, Tag: tc.tag, IsDefault: true}}, nil); err != nil {
 				t.Fatal(err)
 			}
-			got, err := s.GetHarnessToolImages(ctx)
+			got, _, err := s.GetHarnessToolImages(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,17 +257,17 @@ func TestHarnessToolCatalogMigrationSkipsMatchingNamesAndRepositories(t *testing
 func TestHarnessToolCatalogDoesNothingWithoutDefault(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("catalog = %#v err=%v", got, err)
 	}
 	if data, err := s.rawOverrides(ctx); err != nil || data[harnessToolboxShippedSeededKey] != "" {
 		t.Fatalf("unexpected seed marker: %#v err=%v", data, err)
 	}
-	if err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "non-default", Repository: "repo", Tag: "tag", IsDefault: true}}); err != nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "non-default", Repository: "repo", Tag: "tag", IsDefault: true}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "no-default", Repository: "repo", Tag: "tag", IsDefault: false}}); err == nil {
+	if _, _, err := s.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "no-default", Repository: "repo", Tag: "tag", IsDefault: false}}, nil); err == nil {
 		t.Fatal("invalid no-default catalog was accepted")
 	}
 }
@@ -280,7 +280,7 @@ func TestHarnessToolCatalogMigrationFailureDoesNotHideSavedCatalog(t *testing.T)
 	if err := s.updateConfigMapData(ctx, func(data map[string]string) { data[harnessToolImagesKey] = string(raw) }); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetHarnessToolImages(ctx)
+	got, _, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestHarnessToolCatalogMigrationFailureDoesNotHideSavedCatalog(t *testing.T)
 func TestBuiltInCapabilityToolsAreDeclaredByDeveloperToolbox(t *testing.T) {
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	s.SetDefaultToolsImage("repo/dev", "v1")
-	images, err := s.GetHarnessToolImages(context.Background())
+	images, _, err := s.GetHarnessToolImages(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

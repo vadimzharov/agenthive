@@ -131,7 +131,7 @@ func (p *Provisioner) RestoreNewAgent(ctx context.Context, b *AgentBackup, plan 
 		return nil, fmt.Errorf("%w: %v", ErrRestoreRefused, err)
 	}
 	if b.Spec.FollowedToolboxImageID != "" || b.Spec.FollowedToolboxImageName != "" {
-		images, err := p.agentSettings.GetHarnessToolImages(ctx)
+		images, _, err := p.agentSettings.GetHarnessToolImages(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("%w: resolving followed toolbox image: %v", ErrRestoreRefused, err)
 		}

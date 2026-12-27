@@ -405,10 +405,10 @@ export const api = {
     }),
 
   getHarnessToolImages: () => request("/api/settings/harness-tool-images"),
-  setHarnessToolImages: (payload) =>
+  setHarnessToolImages: (payload, etag) =>
     request("/api/settings/harness-tool-images", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(etag ? { "If-Match": etag } : {}) },
       body: JSON.stringify(payload),
     }),
 

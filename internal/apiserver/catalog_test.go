@@ -873,10 +873,10 @@ func TestHarnessToolImageStableIDs(t *testing.T) {
 func TestHarnessToolImageRemovalBlockedForFollowers(t *testing.T) {
 	s := newCatalogTestServer(t)
 	image := instances.HarnessToolImage{Name: "Default", Repository: "tools", Tag: "v1", IsDefault: true}
-	if err := s.agentSettings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{image}); err != nil {
+	if _, _, err := s.agentSettings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{image}, nil); err != nil {
 		t.Fatal(err)
 	}
-	images, err := s.agentSettings.GetHarnessToolImages(context.Background())
+	images, _, err := s.agentSettings.GetHarnessToolImages(context.Background())
 	if err != nil {
 		t.Fatalf("catalog = %#v, error %v", images, err)
 	}

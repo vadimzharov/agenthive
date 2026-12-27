@@ -1858,11 +1858,12 @@ func (s *Server) handleDeleteAgentImageOverride(w http.ResponseWriter, r *http.R
 }
 
 func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Request) {
-	images, err := s.agentSettings.GetHarnessToolImages(r.Context())
+	images, etag, err := s.agentSettings.GetHarnessToolImages(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	w.Header().Set("ETag", etag)
 	writeJSON(w, http.StatusOK, images)
 }
 
@@ -1871,7 +1872,9 @@ func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Requ
 // convention as handleSetLLMEndpoints. A bad entry (missing name/
 // repository/tag, duplicate name, not exactly one default) is a 400, not
 // a 500: it's a validation problem with the request, not a cluster-side
-// failure.
+// failure. Accepts If-Match for conditional writes (issue #1355);
+// returns 412 Precondition Failed when the catalog has changed since
+// the client last read it.
 func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Request) {
 	var req []struct {
 		ID             string   `json:"id,omitempty"`
@@ -1888,7 +1891,13 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	existing, err := s.agentSettings.GetHarnessToolImages(r.Context())
+	ifMatchStr := r.Header.Get("If-Match")
+	var ifMatch *string
+	if ifMatchStr != "" {
+		ifMatch = &ifMatchStr
+	}
+
+	existing, _, err := s.agentSettings.GetHarnessToolImages(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -1908,6 +1917,13 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 		if _, ok := byID[image.ID]; !ok {
+			// If If-Match was sent and the ID is unknown, the catalog may
+			// have changed (the entry was renamed or removed). Return 412
+			// instead of 400 so the client re-reads first.
+			if ifMatch != nil {
+				writeError(w, http.StatusPreconditionFailed, fmt.Errorf("toolbox catalog has changed; re-read and retry"))
+				return
+			}
 			writeError(w, http.StatusBadRequest, fmt.Errorf("unknown toolbox image ID %q", image.ID))
 			return
 		}
@@ -1976,11 +1992,17 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	if err := s.agentSettings.SetHarnessToolImages(r.Context(), images); err != nil {
+	saved, newETag, err := s.agentSettings.SetHarnessToolImages(r.Context(), images, ifMatch)
+	if err != nil {
+		if err == instances.ErrCatalogChanged {
+			writeError(w, http.StatusPreconditionFailed, fmt.Errorf("toolbox catalog has changed; re-read and retry"))
+			return
+		}
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	s.handleListHarnessToolImages(w, r)
+	w.Header().Set("ETag", newETag)
+	writeJSON(w, http.StatusOK, saved)
 }
 
 func (s *Server) handleGetHarnessRuntimeImage(w http.ResponseWriter, r *http.Request) {

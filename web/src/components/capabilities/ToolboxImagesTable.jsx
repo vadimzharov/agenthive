@@ -11,7 +11,7 @@ import { agentsWithToolboxImage, countAgentsWithToolboxImage, missingToolboxImag
 import { MoveToolboxImageDialog } from "./MoveToolboxImageDialog";
 import { agentCountLabel, defaultImageChangePrompt, toolboxMovePrompt } from "./toolboxMoveLogic.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
-import { addToolboxImage, deleteToolboxImage, normalizeToolboxImage, replaceToolboxImage, setDefaultToolboxImage, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
+import { addToolboxImage, deleteToolboxImageByID, normalizeToolboxImage, replaceToolboxImageByID, setDefaultToolboxImageByID, toolboxImagePayload, validateToolboxImages } from "./toolboxCatalog.js";
 
 const EMPTY_IMAGE = { name: "", repository: "", tag: "", description: "", pullCredential: "", tools: [], isDefault: false };
 
@@ -53,9 +53,18 @@ function imagePayload(images) {
   return images.map((image) => toolboxImagePayload(image));
 }
 
+const conflictMessage = "The toolbox catalog was changed in the meantime. Check the updated list and try again.";
+
+async function loadCatalog() {
+  const images = await api.getHarnessToolImages();
+  const etag = images ? "" : "";
+  return { images: images || [], etag };
+}
+
 export function ToolboxImagesTable({ instances = [], onNavigate }) {
   const [currentInstances, setCurrentInstances] = useState(instances);
   const [images, setImages] = useState([]);
+  const [etag, setEtag] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null);
@@ -63,42 +72,93 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
   const [moving, setMoving] = useState(null);
 
   useEffect(() => {
-    api.getHarnessToolImages().then(setImages).catch((err) => setError(err.message)).finally(() => setLoading(false));
+    loadCatalog().then(({ images, etag }) => { setImages(images); setEtag(etag); }).catch((err) => setError(err.message)).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => setCurrentInstances(instances), [instances]);
 
-  async function saveList(next) {
+  async function saveList(next, etagToUse) {
     const validation = validateToolboxImages(next);
     if (validation) throw new Error(validation);
     setError("");
-    const saved = await api.setHarnessToolImages(imagePayload(next));
-    setImages(saved || next);
-  }
-
-  async function saveImage(image) {
-    const previous = editing?.index == null ? null : images[editing.index];
-    const previousAgents = previous ? pinnedAgentsWithToolboxImage(previous, currentInstances) : [];
-    const followers = previous ? followersOfToolboxImage(previous, currentInstances).length : 0;
-    const next = editing?.index == null ? addToolboxImage(images, image) : replaceToolboxImage(images, editing.index, image);
-    await saveList(next);
-    if (previous && (previous.repository !== image.repository || previous.tag !== image.tag) && previousAgents.length) {
-      setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, `${previous.repository}:${previous.tag}`, followers) });
+    try {
+      const saved = await api.setHarnessToolImages(imagePayload(next), etagToUse);
+      setImages(saved || next);
+      return saved || next;
+    } catch (err) {
+      if (err.status === 412) {
+        const { images: fresh, etag: freshEtag } = await loadCatalog();
+        setImages(fresh);
+        setEtag(freshEtag);
+        setError(conflictMessage);
+        throw err;
+      }
+      throw err;
     }
   }
 
-  async function setDefault(index) {
-    const previous = images.find((image) => image.isDefault);
-    const previousAgents = previous && previous.name !== images[index]?.name ? pinnedAgentsWithToolboxImage(previous, currentInstances) : [];
+  async function saveImage(image) {
+    const editingImage = editing?.image;
+    const previous = editingImage;
+    const previousAgents = previous ? pinnedAgentsWithToolboxImage(previous, currentInstances) : [];
+    const followers = previous ? followersOfToolboxImage(previous, currentInstances).length : 0;
+    let next;
+    if (editingImage?.id) {
+      next = replaceToolboxImageByID(images, editingImage.id, image);
+      if (next === null) {
+        setError(`The entry "${image.name}" was removed in the meantime.`);
+        return;
+      }
+    } else {
+      next = addToolboxImage(images, image);
+    }
     try {
-      await saveList(setDefaultToolboxImage(images, index));
-      if (previousAgents.length) setMoving({ agents: previousAgents, target: images[index].name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: defaultImageChangePrompt(previousAgents.length) });
-    } catch (err) { setError(err.message); }
+      const saved = await saveList(next, etag);
+      if (previous && (previous.repository !== image.repository || previous.tag !== image.tag) && previousAgents.length) {
+        setMoving({ agents: previousAgents, target: image.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: toolboxMovePrompt(previousAgents.length, `${previous.repository}:${previous.tag}`, followers) });
+      }
+    } catch (err) {
+      if (err.status === 412) {
+        // Keep the edit dialog open so the user can retry on the fresh catalog.
+        setError(conflictMessage);
+      } else {
+        setError(err.message);
+      }
+    }
+  }
+
+  async function setDefault(imageId) {
+    const previous = images.find((image) => image.isDefault);
+    const target = images.find((image) => image.id === imageId);
+    const previousAgents = previous && previous.id !== imageId ? pinnedAgentsWithToolboxImage(previous, currentInstances) : [];
+    try {
+      const next = setDefaultToolboxImageByID(images, imageId);
+      if (next === null) {
+        setError(conflictMessage);
+        return;
+      }
+      await saveList(next, etag);
+      if (previousAgents.length) setMoving({ agents: previousAgents, target: target.name, sourceReference: `${previous.repository}:${previous.tag}`, prompt: defaultImageChangePrompt(previousAgents.length) });
+    } catch (err) {
+      setError(err.status === 412 ? conflictMessage : err.message);
+    }
   }
 
   async function confirmDelete() {
-    await saveList(deleteToolboxImage(images, deleting));
-    setDeleting(null);
+    const imageId = deleting?.id;
+    try {
+      const next = deleteToolboxImageByID(images, imageId);
+      if (next === null) {
+        setError(conflictMessage);
+        setDeleting(null);
+        return;
+      }
+      await saveList(next, etag);
+      setDeleting(null);
+    } catch (err) {
+      setError(err.status === 412 ? conflictMessage : err.message);
+      setDeleting(null);
+    }
   }
 
   const missingGroups = missingToolboxImages(images, currentInstances);
@@ -112,19 +172,19 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
         <Thead><Tr><Th>Name</Th><Th>Image</Th><Th>Description</Th><Th>Tools</Th><Th>Used by</Th><Th>Default</Th><Th /></Tr></Thead>
         <Tbody>
           {images.length === 0 && missingGroups.length === 0 && <Tr><Td colSpan={7} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr>}
-          {images.map((image, index) => {
+          {images.map((image) => {
             const reference = `${image.repository}:${image.tag}`;
             const tools = image.tools || [];
-            return <Tr key={`${image.name}-${index}`}>
+            return <Tr key={image.id || image.name}>
               <Td className="align-top"><span className="flex min-w-0 items-center gap-1.5"><span className="truncate" title={image.name}>{image.name}</span>{image.pullCredential && <KeyRound aria-label="Pull credential configured" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}</span></Td>
               <Td className="align-top"><span className="flex min-w-0 font-mono text-xs" title={reference}><span className="truncate">{image.repository}</span><span className="shrink-0">:{image.tag}</span></span></Td>
               <Td className="align-top"><span className="block truncate text-sm" title={image.description || ""}>{image.description || "—"}</span></Td>
               <Td className="align-top"><span className="block truncate text-sm" title={tools.join(", ")}>{tools.length ? tools.slice(0, 3).join(", ") + (tools.length > 3 ? ` +${tools.length - 3}` : "") : "—"}</span></Td>
               <Td className="align-top text-center">{countAgentsWithToolboxImage(image, currentInstances) === 0 ? "—" : <Button variant="link" className="h-auto p-0" onClick={() => setMoving({ agents: agentsWithToolboxImage(image, currentInstances), sourceReference: reference })}>{agentCountLabel(countAgentsWithToolboxImage(image, currentInstances))}</Button>}</Td>
-              <Td className="align-top text-center"><input type="radio" name="default-harness-tool-image" checked={!!image.isDefault} onChange={() => setDefault(index)} title="Use as the default agent tools image" /></Td>
+              <Td className="align-top text-center"><input type="radio" name="default-harness-tool-image" checked={!!image.isDefault} onChange={() => setDefault(image.id)} title="Use as the default agent tools image" /></Td>
               <Td className="align-top text-right whitespace-nowrap">
-                <Button variant="ghost" size="icon" onClick={() => setEditing({ index, image })} title={`Edit ${image.name}`}><Pencil className="h-3.5 w-3.5" /></Button>
-                <Button variant="ghost" size="icon" onClick={() => setDeleting(index)} disabled={followersOfToolboxImage(image, currentInstances).length > 0} title={followersOfToolboxImage(image, currentInstances).length > 0 ? `Can't delete: ${agentCountLabel(followersOfToolboxImage(image, currentInstances).length)} ${followersOfToolboxImage(image, currentInstances).length === 1 ? "follows" : "follow"} this image` : `Delete ${image.name}`}><Trash2 className="h-3.5 w-3.5" /></Button>
+                <Button variant="ghost" size="icon" onClick={() => setEditing({ image })} title={`Edit ${image.name}`}><Pencil className="h-3.5 w-3.5" /></Button>
+                <Button variant="ghost" size="icon" onClick={() => setDeleting({ id: image.id, image })} disabled={followersOfToolboxImage(image, currentInstances).length > 0} title={followersOfToolboxImage(image, currentInstances).length > 0 ? `Can't delete: ${agentCountLabel(followersOfToolboxImage(image, currentInstances).length)} ${followersOfToolboxImage(image, currentInstances).length === 1 ? "follows" : "follow"} this image` : `Delete ${image.name}`}><Trash2 className="h-3.5 w-3.5" /></Button>
               </Td>
             </Tr>;
           })}
@@ -139,7 +199,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
           </Tr>)}
         </Tbody>
       </Table>
-      <div className="border-t border-border bg-muted/40 p-3"><Button variant="secondary" onClick={() => setEditing({ index: null, image: null })}><Plus className="h-4 w-4" /> Add image</Button></div>
+      <div className="border-t border-border bg-muted/40 p-3"><Button variant="secondary" onClick={() => setEditing({ image: null })}><Plus className="h-4 w-4" /> Add image</Button></div>
     </Card>}
     {editing && <ImageDialog image={editing.image} followerCount={editing.image ? followersOfToolboxImage(editing.image, currentInstances).length : 0} onClose={() => setEditing(null)} onSave={saveImage} onNavigate={onNavigate} />}
     {moving && <MoveToolboxImageDialog agents={moving.agents} images={images} initialTarget={moving.target} sourceReference={moving.sourceReference} prompt={moving.prompt} onClose={() => setMoving(null)} onMoved={() => {

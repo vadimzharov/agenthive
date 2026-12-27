@@ -116,8 +116,29 @@ export function ImagesPage({ onNavigate, buildId, isAdmin = false, onCreateHelpe
       setToolboxCatalog(latest || []);
       return;
     }
-    const saved = await api.setHarnessToolImages(rows);
-    setToolboxCatalog(saved || rows);
+    try {
+      const saved = await api.setHarnessToolImages(rows);
+      setToolboxCatalog(saved || rows);
+    } catch (err) {
+      if (err.status === 412) {
+        // Catalog changed — re-fetch and merge again once.
+        const fresh = await api.getHarnessToolImages();
+        const merged = mergeToolboxCatalogEntry(fresh || [], entry);
+        if (merged !== fresh) {
+          try {
+            const saved = await api.setHarnessToolImages(merged);
+            setToolboxCatalog(saved || merged);
+            return;
+          } catch (innerErr) {
+            setError(innerErr.message);
+          }
+        } else {
+          setToolboxCatalog(fresh || []);
+        }
+      } else {
+        setError(err.message);
+      }
+    }
   }
 
   if (buildId) {
