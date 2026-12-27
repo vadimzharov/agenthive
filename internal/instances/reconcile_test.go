@@ -105,6 +105,26 @@ func TestTasksMayRunOnlyAfterApply(t *testing.T) {
 	}
 }
 
+func TestControllersYieldWhenAgentTaskLockIsBusy(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	p := &Provisioner{store: store}
+	release, ok := p.tryAgentTaskLock(id)
+	if !ok {
+		t.Fatal("could not acquire test lock")
+	}
+	defer release()
+	req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}
+	for name, run := range map[string]func() (reconcile.Result, error){
+		"agentinstance": func() (reconcile.Result, error) { return (&instanceReconciler{p: p}).Reconcile(ctx, req) },
+		"agentrun":      func() (reconcile.Result, error) { return (&agentRunReconciler{p: p}).Reconcile(ctx, req) },
+	} {
+		result, err := run()
+		if err != nil || result.RequeueAfter != taskTransitionRequeue {
+			t.Errorf("%s result = %+v, err=%v; want quick requeue without waiting", name, result, err)
+		}
+	}
+}
+
 func TestCloneHookStatus(t *testing.T) {
 	const ns = "hive-clone-status"
 	now := time.Now()

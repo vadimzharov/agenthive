@@ -389,7 +389,7 @@ func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentIns
 	if err := p.cancelActiveTaskUnlocked(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
 		log.Printf("controller: instance %q: cancelling task during finalize: %v", spec.Name, err)
 	}
-	if err := p.cancelQueuedTasks(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
+	if err := p.cancelQueuedTasksUnlocked(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
 		return err
 	}
 	// The sandbox exists if status recorded it, whatever spec now says.

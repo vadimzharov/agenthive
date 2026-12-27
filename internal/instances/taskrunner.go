@@ -1340,6 +1340,12 @@ func (p *Provisioner) cancelActiveTaskUnlocked(ctx context.Context, id, reason s
 // cancelQueuedTasks removes queued prompts during deletion, when the instance
 // and its task history are being torn down.
 func (p *Provisioner) cancelQueuedTasks(ctx context.Context, id, reason string) error {
+	release := p.lockAgentTask(id)
+	defer release()
+	return p.cancelQueuedTasksUnlocked(ctx, id, reason)
+}
+
+func (p *Provisioner) cancelQueuedTasksUnlocked(ctx context.Context, id, reason string) error {
 	requests, err := p.store.ListTaskRequests(ctx, id)
 	if err != nil {
 		return err
