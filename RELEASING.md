@@ -251,7 +251,13 @@ Ask, with a recommendation for each:
 Preview the notes for the proposed tag on a local tag, and delete it
 afterwards (`git tag -a vX.Y.Z -m preview && python3
 .github/scripts/release_notes.py vX.Y.Z; git tag -d vX.Y.Z`). Show the
-Upgrade notes to the maintainer.
+Upgrade notes to the maintainer. For each PR with an `## Upgrade notes`
+section, check that `docs/admin/upgrade-notes.md` has an entry for the
+release version. Read each PR's `## Docs` section and search the docs for
+older pages that describe the changed behavior; for example, use `git grep`
+to find old wording that may still need updating. If the upgrade notes page
+is missing an entry or an older docs page needs an update, make a separate
+docs PR before the release PR.
 
 **2. agent-tools (if agreed).** Tag `main`, preview, push. After the
 workflow passes, check:
