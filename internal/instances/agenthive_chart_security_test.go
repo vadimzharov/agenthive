@@ -1443,3 +1443,60 @@ func withAgentValues(values map[string]interface{}) map[string]interface{} {
 	out["agent"] = agent
 	return out
 }
+
+func TestImageVolumeDeliveryDefaultOmitsCopyInitContainers(t *testing.T) {
+	for _, mode := range []string{"persistent", "task"} {
+		t.Run(mode, func(t *testing.T) {
+			values := baseValues()
+			values["toolsDeliveryMode"] = "image-volume"
+			values["toolbox"] = map[string]interface{}{"enabled": true}
+			values["agenthiveAccess"] = map[string]interface{}{
+				"enabled":  true,
+				"cliImage": map[string]interface{}{"repository": "example/ah-cli", "tag": "test"},
+			}
+			if mode == "task" {
+				values["mode"] = "task"
+				values["task"] = map[string]interface{}{"instructions": "test"}
+			}
+			rendered := renderInstanceChart(t, values)
+			template := "statefulset.yaml"
+			if mode == "task" {
+				template = "task-job.yaml"
+			}
+			found := false
+			for name, manifest := range rendered {
+				if !strings.HasSuffix(name, template) || strings.TrimSpace(manifest) == "" {
+					continue
+				}
+				found = true
+				var pod corev1.PodSpec
+				if mode == "persistent" {
+					var sts appsv1.StatefulSet
+					if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+						t.Fatal(err)
+					}
+					pod = sts.Spec.Template.Spec
+				} else {
+					var job batchv1.Job
+					if err := yaml.Unmarshal([]byte(manifest), &job); err != nil {
+						t.Fatal(err)
+					}
+					pod = job.Spec.Template.Spec
+				}
+				for _, name := range []string{"agent-runtime-copy", "agent-tools-copy"} {
+					if containerByName(pod, name) != nil {
+						t.Errorf("%s init container remained with image-volume delivery", name)
+					}
+				}
+				for _, name := range []string{"passwd-init", "ah-install"} {
+					if containerByName(pod, name) == nil {
+						t.Errorf("%s init container missing with image-volume delivery", name)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("%s not rendered", template)
+			}
+		})
+	}
+}
