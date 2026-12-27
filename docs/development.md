@@ -124,6 +124,20 @@ point it at one you already have access to:
 > `charts/agenthive`, or `kubectl apply -f
 > charts/agenthive/templates/crds/`), and your kubeconfig user needs the
 > Role from `charts/agenthive/templates/role.yaml` in that namespace.
+>
+> The leader election uses a 60-second lease duration, 40-second renew
+> deadline, and 5-second retry period, so a slow Kubernetes API (etcd on
+> a single disk) does not cause the process to exit. The per-request
+> timeout for the leader election client is 20 seconds (RenewDeadline/2),
+> so a single hanging request cannot consume the entire renew deadline.
+> AgentHive also sets client-go's `HTTP2_READ_IDLE_TIMEOUT_SECONDS` (10)
+> and `HTTP2_PING_TIMEOUT_SECONDS` (5) unless they are already set, so a
+> connection whose packets are dropped is replaced after 15 seconds.
+> After an unclean exit the next start waits up to 60 seconds for the old
+> lock to expire. Startup steps that need the Kubernetes API retry with a
+> growing delay (1 s up to 15 s) on temporary errors; the liveness probe
+> on `/healthz` responds with 200 during startup so the pod is not
+> restarted while it waits.
 
 Iterating on the UI itself is faster with Vite's own dev server
 (`cd web && npm run dev`), which proxies `/api/*` to a `go run
