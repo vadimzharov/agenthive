@@ -807,21 +807,16 @@ these defaults when an agent type is picked.
 (`ghcr.io/anomalyco/opencode`, plain `node:22-alpine`) instead of a
 custom-built wrapper, with missing tools (kubectl, helm, git, the
 `claude` CLI itself, ...) supplied by an init container instead of a
-Dockerfile.** Kubernetes Image Volumes (`spec.volumes[].image`, KEP-4639)
-are the cleaner mechanism for this -- mount an OCI image as a volume,
-no copy step -- but need kubelet support that genuinely differs across
-this repo's own clusters: the original cluster this feature was first
-tried against didn't have it (confirmed empirically -- the field got
-silently stripped on admission, pod came up fine, mount just never
-existed), so this shipped as a plain init container copying into a
-shared `emptyDir` instead, which needs nothing special and works on
-any cluster. A newer cluster (k8s-03, 1.37) turned out to support
-Image Volume for real, confirmed the same way (a real pod, not a
-version-number guess) -- see "Per-instance agent-tools delivery mode"
-further down for how that got added as a per-instance opt-in
-(`toolsDeliveryMode`) rather than replacing the copy-based default
-outright, since "image-volume" still fails outright on a cluster
-without the support.
+Dockerfile. Kubernetes Image Volumes (`spec.volumes[].image`, KEP-4639)
+can mount an OCI image without copying its files. Support depends on both
+the Kubernetes API server and each node's container runtime. The chart
+therefore keeps `instanceDefaults.toolsDeliveryMode` at `copy`, which works
+on every cluster; admins can set `image-volume` as the default for new
+agents after checking support. An explicit per-agent choice wins, and
+existing agents keep their stored mode. An API server may silently drop an
+unsupported image volume, leaving the agent to fail at startup. See the
+[image-volume delivery behavior](#agent-tools-delivery-mode-copy-or-image-volume)
+and the install guide's server dry run and test-agent check.
 
 `agents/agent-tools/Dockerfile` builds the shared toolbox, two different
 ways depending on what each tool actually needs: statically-linked Go
@@ -924,25 +919,19 @@ design -- see `AgentSettingsStore.Get`).
 
 ### Agent-tools delivery mode: copy or Image Volume
 
-**Per-instance agent-tools delivery mode: init-container copy, or
-Kubernetes' native Image Volume.** `StoredSpec.ToolsDeliveryMode`
-("copy", the default, or "image-volume"), a dropdown next to the
-Agent-tools-image fields in the create/edit form. "copy" is the
-original mechanism (see Architecture above): an agent-tools-copy
-initContainer `cp -a`s the toolsImage's filesystem into a plain
-emptyDir. "image-volume" instead mounts toolsImage directly via
-`spec.volumes[].image` (stable since Kubernetes 1.33) -- no init
-container, no copy step, the kubelet mounts the image's layers
-read-only in place. This was tried once before and abandoned (see the
-comment history on templates/statefulset.yaml) when it was confirmed
-unavailable on this repo's then-current cluster; revisited after a
-newer cluster (k8s-03) turned out to support it, confirmed empirically
-with a real pod before building anything (not from version-number
-assumptions) -- Image Volume support genuinely differs between this
-repo's own clusters, which is why this is a per-instance opt-in rather
-than always preferring the newer mechanism: naming "image-volume" on a
-cluster without it fails at pod admission, the same way an unsupported
-RuntimeClassName would.
+**Toolbox delivery can use init-container copy or Kubernetes' native Image
+Volume.** `StoredSpec.ToolsDeliveryMode` stores the resolved mode for each
+agent. The chart's `instanceDefaults.toolsDeliveryMode` is read whenever
+AgentHive starts; it defaults to `copy` and applies only when a new agent has
+no explicit choice. An explicit choice wins. Existing agents keep their
+stored mode, including when updated. `copy` uses an `agent-tools-copy`
+initContainer to copy the toolbox filesystem into an `emptyDir`. `image-volume`
+mounts the toolbox image directly through `spec.volumes[].image` (stable since
+Kubernetes 1.33), without a copy init container. It requires support from both
+the Kubernetes API server and the container runtime on the node. The API server
+can silently drop an unsupported volume, leading to a startup error; the
+[install guide](admin/install.md#toolbox-delivery-for-new-agents) describes a
+server dry run and a test agent.
 
 Implementation-wise, both templates/statefulset.yaml and
 templates/task-job.yaml compute `$toolsMount`/`$toolsBin`/`$toolsRoot`
