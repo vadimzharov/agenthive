@@ -455,10 +455,10 @@ func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskR
 	b.WriteString("round=1; max_rounds=" + strconv.Itoa(req.AutoContinue.MaxRounds) + "\nAGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/instructions\")\nexport AGENTHIVE_INSTRUCTIONS\n")
 	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125 failed; fi\n")
 	b.WriteString(taskAutoContinueFingerprintScript)
-	if spec.Task.Session.Generate == "uuid" && req.sessionID != "" {
+	if req.sessionID != "" {
 		b.WriteString("printf '%s\\n' " + shellQuote(req.sessionID) + " > \"$TASK_DIR/session.id\"\n")
 	}
-	b.WriteString("no_changes=0\nwhile [ \"$round\" -le \"$max_rounds\" ]; do\n  printf '%s\\n' \"$round\" > \"$TASK_DIR/autoContinue.round\"\n  before=$(task_fingerprint 2>/dev/null); before_ok=$?\n  rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\"\n  if [ \"$round\" -gt 1 ]; then AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/continue-instructions\"); export AGENTHIVE_INSTRUCTIONS; printf '%s\\n' \"--- round $round of $max_rounds ---\" >> \"$TASK_DIR/out.log\"; session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session;\n")
+	b.WriteString("no_changes=0\nwhile [ \"$round\" -le \"$max_rounds\" ]; do\n  printf '%s\\n' \"$round\" > \"$TASK_DIR/autoContinue.round\"\n  before=$(task_fingerprint 2>/dev/null); before_ok=$?\n  rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\"\n  if [ \"$round\" -gt 1 ]; then AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/continue-instructions\"); export AGENTHIVE_INSTRUCTIONS; printf '%s\\n' \"--- round $round of $max_rounds ---\" >> \"$TASK_DIR/out.log\"; session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session; export session_id;\n")
 	writeAutoTaskRound(&b, spec, resume, req.TimeoutSeconds)
 	b.WriteString("  else\n")
 	writeAutoTaskRound(&b, spec, first, req.TimeoutSeconds)

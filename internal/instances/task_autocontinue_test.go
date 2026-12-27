@@ -66,12 +66,21 @@ func TestAutoContinueSessionCaptureKinds(t *testing.T) {
 	if err != nil || !strings.Contains(opencode, `--session "$session_id"`) || !strings.Contains(opencode, "awk -v sidfile=") {
 		t.Fatalf("adapter-session runner missing: err=%v", err)
 	}
-	got := runAutoContinueFixture(t, AgentOpenCode, "change", 2, 10)
-	if got.reason != "max-rounds" || got.calls != "2" {
-		t.Fatalf("adapter session chain = %+v", got)
-	}
-	if !strings.Contains(got.followOutput, "--- round 2 of 2 ---") {
-		t.Fatalf("follower did not stay connected across rounds: %q", got.followOutput)
+	for _, tc := range []struct {
+		agent AgentType
+		id    string
+	}{{AgentClaude, req.sessionID}, {AgentCodex, "01234567-89ab-4cde-8fab-0123456789ab"}, {AgentOpenCode, "ses_fixture123"}} {
+		got := runAutoContinueFixture(t, tc.agent, "change", 2, 10)
+		if got.reason != "max-rounds" || got.calls != "2" {
+			t.Fatalf("%s session chain = %+v", tc.agent, got)
+		}
+		argLines := strings.Split(strings.TrimSpace(got.args), "\n")
+		if len(argLines) != 2 || !strings.Contains(argLines[1], tc.id) {
+			t.Fatalf("%s round 2 arguments = %q, want session %q", tc.agent, got.args, tc.id)
+		}
+		if !strings.Contains(got.followOutput, "--- round 2 of 2 ---") {
+			t.Fatalf("follower did not stay connected across %s rounds: %q", tc.agent, got.followOutput)
+		}
 	}
 }
 
@@ -87,6 +96,7 @@ type autoContinueFixtureResult struct {
 	calls        string
 	output       string
 	followOutput string
+	args         string
 }
 
 func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRounds, timeoutSeconds int) autoContinueFixtureResult {
@@ -111,7 +121,9 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 		t.Fatal(err)
 	}
 	calls := filepath.Join(root, "calls")
+	argsLog := filepath.Join(root, "args")
 	cli := "#!/bin/sh\nn=$(cat \"$TASK_CALL_COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); printf '%s\\n' \"$n\" > \"$TASK_CALL_COUNT\"\n" +
+		"{ printf '%s:' \"$n\"; for arg do printf ' <%s>' \"$arg\"; done; printf '\\n'; } >> \"$TASK_ARGS_LOG\"\n" +
 		"case \"$TASK_TEST_MODE\" in\n" +
 		"  handoff) printf 'captured\\n' > \"$AGENTHIVE_HANDOFF_FILE\";;\n" +
 		"  change) printf '%s\\n' \"$n\" > \"round-$n\";;\n" +
@@ -123,6 +135,9 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 		"esac\n" +
 		"if [ \"$TASK_TEST_MODE\" != no-session ]; then echo 'session id: 01234567-89ab-4cde-8fab-0123456789ab'; fi\n"
 	cliName := "codex"
+	if agent == AgentClaude {
+		cliName = "claude"
+	}
 	if agent == AgentOpenCode {
 		cliName = "opencode"
 		cli = strings.Replace(cli, "echo 'session id: 01234567-89ab-4cde-8fab-0123456789ab';", "echo '{\"type\":\"step-start\",\"sessionID\":\"ses_fixture123\"}';", 1)
@@ -146,6 +161,9 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 		t.Fatal(err)
 	}
 	req := TaskRequest{Instructions: "not embedded", TimeoutSeconds: timeoutSeconds, AutoContinue: &TaskAutoContinueRequest{MaxRounds: maxRounds}}
+	if agent == AgentClaude {
+		req.sessionID = "11111111-2222-4333-8444-555555555555"
+	}
 	script, err := taskRunnerScript(agent, "0123456789abcdef", workdir, req)
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +186,7 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	cancelStarted := filepath.Join(root, "cancel-started")
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TASK_CALL_COUNT="+calls, "TASK_TEST_MODE="+mode, "TASK_CANCEL_STARTED="+cancelStarted, "AGENTHIVE_TASK_IDLE_SECONDS=300")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TASK_CALL_COUNT="+calls, "TASK_ARGS_LOG="+argsLog, "TASK_TEST_MODE="+mode, "TASK_CANCEL_STARTED="+cancelStarted, "AGENTHIVE_TASK_IDLE_SECONDS=300")
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
 		t.Fatal(err)
@@ -220,7 +238,8 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 	if err := follower.Wait(); err != nil {
 		t.Fatalf("log follower failed: %v", err)
 	}
-	return autoContinueFixtureResult{reason: strings.TrimSpace(string(reasonBytes)), calls: strings.TrimSpace(string(callBytes)), output: string(outputBytes), followOutput: followed.String()}
+	argBytes, _ := os.ReadFile(argsLog)
+	return autoContinueFixtureResult{reason: strings.TrimSpace(string(reasonBytes)), calls: strings.TrimSpace(string(callBytes)), output: string(outputBytes), followOutput: followed.String(), args: string(argBytes)}
 }
 
 func mustReadFile(t *testing.T, path string) []byte {
