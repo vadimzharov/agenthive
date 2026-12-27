@@ -3,11 +3,11 @@
 // plus a createRouter() helper that wires pushState/popstate into App.jsx.
 
 // Valid agent tab names.
-const AGENT_TABS = ["terminal", "shell", "files", "browser", "status", "tasks", "metrics", "network"];
+const AGENT_TABS = ["terminal", "shell", "files", "browser", "ide", "status", "tasks", "metrics", "network"];
 
 // Agent tabs in display order; default tab is the first one the instance
 // actually has (terminal for regular instances, output for tasks).
-const AGENT_TAB_ORDER = ["terminal", "shell", "browser", "tasks", "status", "metrics", "network", "output"];
+const AGENT_TAB_ORDER = ["terminal", "shell", "browser", "ide", "tasks", "status", "metrics", "network", "output"];
 
 /**
  * Parse a URL pathname into a view object.
@@ -182,12 +182,14 @@ export function buildAvailableTabs(instance) {
   const spec = instance?.spec;
   if (!spec) return ["terminal", "shell", "status", "metrics", "network"];
   const hasBrowser = spec.capabilities?.browser != null;
+  const hasIDE = spec.mode === "persistent" && spec.capabilities?.["code-server"] != null;
   const proxySurfaces = (instance?.surfaceUrls || []).filter((s) => s.proxy).map((s) => `surface:${s.capability}:${s.key}`);
   return [
     "terminal",
     "shell",
     ...(spec.mode === "persistent" ? ["files"] : []),
     ...(hasBrowser ? ["browser"] : []),
+    ...(hasIDE ? ["ide"] : []),
     ...proxySurfaces,
     ...(spec.mode !== "task" ? ["tasks"] : []),
     "status",

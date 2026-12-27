@@ -215,6 +215,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     { id: "shell", label: "Bash", pod: true },
     ...(!isTask && instance.spec.mode === "persistent" ? [{ id: "files", label: "Files", pod: true }] : []),
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
+    ...(!isTask && instance.spec.mode === "persistent" && instance.spec.capabilities?.["code-server"] != null ? [{ id: "ide", label: "IDE", pod: true }] : []),
     ...proxySurfaces.map((s) => ({ id: `surface:${s.capability}:${s.key}`, label: s.label, pod: true })),
     ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },

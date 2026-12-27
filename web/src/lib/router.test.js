@@ -304,6 +304,18 @@ test("buildAvailableTabs: persistent agent with browser", () => {
   assert.ok(tabs.includes("status"));
 });
 
+test("buildAvailableTabs: persistent code-server agent has IDE after Browser", () => {
+  const instance = { spec: { mode: "persistent", capabilities: { browser: {}, "code-server": {} } } };
+  const tabs = buildAvailableTabs(instance);
+  assert.ok(tabs.includes("ide"));
+  assert.ok(tabs.indexOf("ide") > tabs.indexOf("browser"));
+});
+
+test("buildAvailableTabs: task agents do not get the IDE tab", () => {
+  const instance = { spec: { mode: "task", capabilities: { "code-server": {} } } };
+  assert.ok(!buildAvailableTabs(instance).includes("ide"));
+});
+
 test("buildAvailableTabs: task agent without browser", () => {
   const instance = { spec: { mode: "task" } };
   const tabs = buildAvailableTabs(instance);
