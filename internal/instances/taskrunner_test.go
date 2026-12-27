@@ -1602,6 +1602,14 @@ func (contextWaitTaskExec) Run(ctx context.Context, _ ShellTarget, _ []string, _
 	return "", ctx.Err()
 }
 
+type signalingWaitTaskExec struct{ started chan struct{} }
+
+func (e signalingWaitTaskExec) Run(ctx context.Context, _ ShellTarget, _ []string, _ io.Reader) (string, error) {
+	close(e.started)
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
 func TestTaskExecTimeoutCancelsUnderlyingCall(t *testing.T) {
 	p := &Provisioner{taskExecutor: contextWaitTaskExec{}}
 	started := time.Now()
@@ -1656,9 +1664,24 @@ func TestTaskMonitorTimeoutLeavesRunActiveAndReleasesLocks(t *testing.T) {
 	oldTimeout := taskExecCheckTimeout
 	taskExecCheckTimeout = 10 * time.Millisecond
 	defer func() { taskExecCheckTimeout = oldTimeout }()
-	p := &Provisioner{store: store, k8s: store.client, taskExecutor: contextWaitTaskExec{}}
+	monitorStarted := make(chan struct{})
+	p := &Provisioner{store: store, k8s: store.client, taskExecutor: signalingWaitTaskExec{started: monitorStarted}}
 	req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}
-	if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+	runDone := make(chan error, 1)
+	go func() {
+		_, runErr := (&agentRunReconciler{p: p}).Reconcile(ctx, req)
+		runDone <- runErr
+	}()
+	<-monitorStarted
+	spec.Stopped = false
+	if err := store.SaveSpec(ctx, *spec, "edit-while-run-ends"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := (&instanceReconciler{p: p}).Reconcile(ctx, req)
+	if err != nil || result.RequeueAfter != taskTransitionRequeue {
+		t.Fatalf("instance reconcile overlapped the ending run: result=%+v err=%v", result, err)
+	}
+	if err := <-runDone; err != nil {
 		t.Fatal(err)
 	}
 	got, err := p.TaskRecord(ctx, id, record.ID)
