@@ -222,6 +222,28 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 	}
 }
 
+func TestTaskRunnersIncludeRunEndSupport(t *testing.T) {
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		script, err := taskRunnerScript(agent, "0123456789abcdef", "/workspace/tasks/work", TaskRequest{Instructions: "run", TimeoutSeconds: 60})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"/opt/agenthive/cli/ah", "run ended --check", "run-ended-supported", "timeout -k 1s 15s", "run ended '0123456789abcdef'", "exit.code"} {
+			if !strings.Contains(script, want) {
+				t.Errorf("%s runner missing %q", agent, want)
+			}
+		}
+	}
+	spec := agentSpecFor(AgentOpenCode)
+	script, err := taskAutoContinueRunnerScript(AgentOpenCode, "0123456789abcdef", "/workspace/tasks/work", TaskRequest{Instructions: "run", TimeoutSeconds: 60, AutoContinue: &TaskAutoContinueRequest{MaxRounds: 2}}, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(script, "report_run_ended") < 2 {
+		t.Fatalf("autoContinue runner does not report between rounds and on finish")
+	}
+}
+
 func TestTaskRunnerAddsOpenCodeTitleOnlyWhenRequested(t *testing.T) {
 	req := TaskRequest{Instructions: "prompt stays in file", TimeoutSeconds: 60, OpenCodeTitle: "AgentHive helper question"}
 	script, err := taskRunnerScript(AgentOpenCode, "0123456789abcdef", "/workspace/tasks/work", req)
@@ -360,10 +382,22 @@ func TestValidTaskID(t *testing.T) {
 
 func TestTaskMonitorChecksProcessGroupAndTaskID(t *testing.T) {
 	monitor := taskMonitorScript("0123456789abcdef")
-	for _, want := range []string{"kill -0 -\"$p\"", "/proc/$p/cmdline", "runner.sh", "children", "printf 'RUN %s %s %s", "printf 'AUTO %s %s\\n'", "autoContinue.stopReason"} {
+	for _, want := range []string{"kill -0 -\"$p\"", "/proc/$p/cmdline", "runner.sh", "children", "run-ended-supported", "printf 'RUN %s %s %s %s", "printf 'AUTO %s %s\\n'", "autoContinue.stopReason"} {
 		if !strings.Contains(monitor, want) {
 			t.Errorf("monitor missing %q: %s", want, monitor)
 		}
+	}
+}
+
+func TestTaskMonitorPollIntervalFollowsRunReportMarker(t *testing.T) {
+	if got := taskMonitorRequeue([]string{"RUN", "1", "1", "1", "1"}); got != time.Minute {
+		t.Fatalf("reportable interval = %s, want one minute", got)
+	}
+	if got := taskMonitorRequeue([]string{"RUN", "1", "1", "1", "0"}); got != 5*time.Second {
+		t.Fatalf("legacy interval = %s, want five seconds", got)
+	}
+	if got := taskMonitorRequeue([]string{"LOST"}); got != 5*time.Second {
+		t.Fatalf("lost run interval = %s, want five seconds", got)
 	}
 }
 

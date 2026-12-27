@@ -25,6 +25,7 @@ import (
 )
 
 const taskPollInterval = 5 * time.Second
+const taskReportPollInterval = time.Minute
 
 // TaskExec is the non-interactive exec boundary used by the task controller.
 // Tests can replace it without creating a pod exec stream.
@@ -144,7 +145,14 @@ func taskExitReason(code int) string {
 
 func taskMonitorScript(id string) string {
 	d := shellQuote(taskPrivateDir(id))
-	return "d=" + d + "; auto() { if [ -f \"$d/autoContinue.round\" ]; then round=$(cat \"$d/autoContinue.round\"); reason=$(cat \"$d/autoContinue.stopReason\" 2>/dev/null || :); printf 'AUTO %s %s\\n' \"$round\" \"$reason\"; fi; }; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; auto; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; auto; else echo LOST; auto; fi"
+	return "d=" + d + "; auto() { if [ -f \"$d/autoContinue.round\" ]; then round=$(cat \"$d/autoContinue.round\"); reason=$(cat \"$d/autoContinue.stopReason\" 2>/dev/null || :); printf 'AUTO %s %s\\n' \"$round\" \"$reason\"; fi; }; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; auto; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; reportable=0; [ ! -f \"$d/run-ended-supported\" ] || reportable=1; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s %s\\n' \"$p\" \"$live\" \"$match\" \"$reportable\"; auto; else echo LOST; auto; fi"
+}
+
+func taskMonitorRequeue(fields []string) time.Duration {
+	if len(fields) > 4 && fields[0] == "RUN" && fields[4] == "1" {
+		return taskReportPollInterval
+	}
+	return taskPollInterval
 }
 
 func taskCancelScript() string {
@@ -354,7 +362,8 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
 	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport TASK_DIR AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
-	b.WriteString("finish() { rc=$1; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; exit \"$rc\"; }\n")
+	b.WriteString(taskRunEndSupport(id))
+	b.WriteString("finish() { rc=$1; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; report_run_ended; exit \"$rc\"; }\n")
 	b.WriteString("mkdir -p \"$WORKDIR\" || finish 125\ncd \"$WORKDIR\" || finish 125\n")
 	for _, repo := range req.Repos {
 		name := repoDirectory(repo.URL)
@@ -411,6 +420,12 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	return b.String(), nil
 }
 
+func taskRunEndSupport(id string) string {
+	return "AH_BIN=''; if [ -x /opt/agenthive/cli/ah ]; then AH_BIN=/opt/agenthive/cli/ah; else AH_BIN=$(command -v ah 2>/dev/null || :); fi\n" +
+		"if [ -n \"$AH_BIN\" ] && timeout -k 1s 2s \"$AH_BIN\" run ended --check >/dev/null 2>&1; then : > \"$TASK_DIR/run-ended-supported\"; fi\n" +
+		"report_run_ended() { [ ! -f \"$TASK_DIR/run-ended-supported\" ] || timeout -k 1s 15s \"$AH_BIN\" run ended " + shellQuote(id) + " >/dev/null 2>&1 || :; }\n"
+}
+
 const autoContinueSessionMarker = "__AGENTHIVE_AUTO_SESSION_ID__"
 
 func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskRequest, spec *v1alpha1.AgentDefinitionSpec) (string, error) {
@@ -437,7 +452,8 @@ func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskR
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
 	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport TASK_DIR AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
-	b.WriteString("finish() { rc=$1; reason=$2; printf '%s\\n' \"$round\" > \"$TASK_DIR/autoContinue.round\"; printf '%s\\n' \"$reason\" > \"$TASK_DIR/autoContinue.stopReason\"; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; exit \"$rc\"; }\n")
+	b.WriteString(taskRunEndSupport(id))
+	b.WriteString("finish() { rc=$1; reason=$2; printf '%s\\n' \"$round\" > \"$TASK_DIR/autoContinue.round\"; printf '%s\\n' \"$reason\" > \"$TASK_DIR/autoContinue.stopReason\"; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; report_run_ended; exit \"$rc\"; }\n")
 	b.WriteString("mkdir -p \"$WORKDIR\" || { round=1; finish 125 failed; }\ncd \"$WORKDIR\" || { round=1; finish 125 failed; }\n")
 	for _, repo := range req.Repos {
 		name := repoDirectory(repo.URL)
@@ -465,7 +481,7 @@ func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskR
 	writeAutoTaskRound(&b, spec, resume, req.TimeoutSeconds)
 	b.WriteString("  else\n")
 	writeAutoTaskRound(&b, spec, first, req.TimeoutSeconds)
-	b.WriteString("  fi\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  after=$(task_fingerprint 2>/dev/null); after_ok=$?\n  if [ \"$before_ok\" -eq 0 ] && [ \"$after_ok\" -eq 0 ] && [ \"$before\" = \"$after\" ]; then no_changes=$((no_changes + 1)); else no_changes=0; fi\n  [ \"$no_changes\" -lt 3 ] || finish 0 no-changes\n  session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session\n  round=$((round + 1))\ndone\n")
+	b.WriteString("  fi\n  report_run_ended\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  after=$(task_fingerprint 2>/dev/null); after_ok=$?\n  if [ \"$before_ok\" -eq 0 ] && [ \"$after_ok\" -eq 0 ] && [ \"$before\" = \"$after\" ]; then no_changes=$((no_changes + 1)); else no_changes=0; fi\n  [ \"$no_changes\" -lt 3 ] || finish 0 no-changes\n  session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session\n  round=$((round + 1))\ndone\n")
 	return b.String(), nil
 }
 
@@ -1094,7 +1110,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, status, reason, target)
 		}
 		if len(fields) > 3 && fields[0] == "RUN" && fields[2] == "1" && fields[3] == "1" {
-			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+			return true, reconcile.Result{RequeueAfter: taskMonitorRequeue(fields)}, nil
 		}
 		_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(active.ID)}, nil)
 		return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", target)
