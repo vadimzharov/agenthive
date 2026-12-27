@@ -8,6 +8,7 @@ import { cn } from "../lib/utils";
 import { AgentTerminalPage } from "./AgentTerminalPage";
 import { ShellPage } from "./ShellPage";
 import { AgentBrowserPage } from "./AgentBrowserPage";
+import { AgentIDEPage } from "./AgentIDEPage";
 import { ExtensionSurfacePage } from "./ExtensionSurfacePage";
 import { TaskOutputPage } from "./TaskOutputPage";
 import { WorkspacePage } from "./WorkspacePage";
@@ -47,7 +48,8 @@ import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { DeleteInstanceDialog } from "./DeleteInstanceDialog.jsx";
 import { AgentRollbackDialog } from "./AgentRollbackDialog.jsx";
 import { AgentBackupDialog } from "./AgentBackupDialog.jsx";
-import { focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
+import { focusAvailableForTab, focusChromeForTab, focusPillOpacity, readFocusMode, shouldFadeFocusPill, writeFocusMode, FOCUS_PILL_FADE_DELAY_MS } from "../lib/focusMode.js";
+import { canEmbedIDE, ideSurface, shouldMountIDEFrame, shouldResetOpenedIDE } from "../lib/ideEmbedding.js";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -71,12 +73,20 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [copyError, setCopyError] = useState("");
   const [uploadState, setUploadState] = useState(null);
   const [pendingInsert, setPendingInsert] = useState("");
+  const [ideReloadKey, setIdeReloadKey] = useState(0);
+  const [openedIDEId, setOpenedIDEId] = useState(null);
+  const [ideSession, setIDESession] = useState({ id: null, state: "idle", error: "" });
+  const currentAgentIdRef = useRef(instance?.spec?.id);
+  currentAgentIdRef.current = instance?.spec?.id;
+  const currentIDESurface = ideSurface(instance);
+  const currentIDEEmbeddable = canEmbedIDE(instance, window.location.origin, authMode);
+  const currentIDEReady = Boolean(instance && instanceActions(instance).podTabsEnabled && !instance.spec.stopped && !isRestoreOnHold(instance) && instance.phase !== "BackingUp");
   const uploadAbortRef = useRef(null);
   useEffect(() => () => {
     uploadAbortRef.current?.abort();
     uploadAbortRef.current = null;
   }, []);
-  const focusAvailableForRoute = ["terminal", "shell", "browser"].includes(tab || "terminal");
+  const focusAvailableForRoute = focusAvailableForTab(tab);
   const focusModeActive = focusPreference && focusAvailableForRoute;
   useEffect(() => { writeFocusMode(focusPreference); }, [focusPreference]);
   useEffect(() => {
@@ -168,6 +178,38 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     if (!runTaskOpen) return;
     api.listRepositories().then(setRepositories).catch(() => setRepositories([]));
   }, [runTaskOpen]);
+  useEffect(() => {
+    if (!instance) {
+      if (openedIDEId) setOpenedIDEId(null);
+      if (ideSession.id) setIDESession({ id: null, state: "idle", error: "" });
+      return;
+    }
+    const id = instance.spec.id;
+    if (openedIDEId && openedIDEId !== id) setOpenedIDEId(null);
+    if (ideSession.id && ideSession.id !== id) setIDESession({ id: null, state: "idle", error: "" });
+    if (!currentIDEEmbeddable) {
+      if (shouldResetOpenedIDE(openedIDEId, id, currentIDEEmbeddable)) setOpenedIDEId(null);
+      if (ideSession.id === id && ideSession.state !== "idle") setIDESession({ id, state: "idle", error: "" });
+      return;
+    }
+    const ready = currentIDEReady;
+    if (!ready) {
+      if (openedIDEId === id) setOpenedIDEId(null);
+      if (ideSession.id === id && ideSession.state === "passed") setIDESession({ id, state: "idle", error: "" });
+      return;
+    }
+    if (tab !== "ide" || !currentIDEEmbeddable || openedIDEId === id || ideSession.id === id && ideSession.state !== "idle") return;
+    setIDESession({ id, state: "checking", error: "" });
+    api.getMe().then(() => {
+      if (currentAgentIdRef.current !== id) return;
+      setIDESession({ id, state: "passed", error: "" });
+      setOpenedIDEId(id);
+    }).catch((err) => {
+      if (currentAgentIdRef.current !== id) return;
+      if (err.status === 401) window.dispatchEvent(new CustomEvent("auth-401"));
+      setIDESession({ id, state: "failed", error: err.message || "Could not check the AgentHive session." });
+    });
+  }, [instance?.spec?.id, currentIDESurface?.url, currentIDESurface?.frameOrigin, currentIDESurface?.auth, currentIDEEmbeddable, currentIDEReady, tab, openedIDEId, ideSession]);
 
   if (loading) {
     return (
@@ -215,6 +257,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     { id: "shell", label: "Bash", pod: true },
     ...(!isTask && instance.spec.mode === "persistent" ? [{ id: "files", label: "Files", pod: true }] : []),
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
+    ...(!isTask && instance.spec.mode === "persistent" && instance.spec.capabilities?.["code-server"] != null ? [{ id: "ide", label: "IDE", pod: true }] : []),
     ...proxySurfaces.map((s) => ({ id: `surface:${s.capability}:${s.key}`, label: s.label, pod: true })),
     ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },
@@ -227,6 +270,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     if (t?.pod || effectiveTab === "terminal") effectiveTab = "status";
   }
   const activeTab = effectiveTab;
+  const ideCanEmbed = currentIDEEmbeddable;
   const ownerWarning = effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`;
   const privilegedBuildkit = instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged";
   const focusWarningText = [
@@ -348,6 +392,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             </a>
           </div>
         )}
+      </div>
+    );
+  } else if (activeTab === "ide") {
+    const ide = ideSurface(instance);
+    headerRight = (
+      <div className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
+        {ide?.url && <a href={ide.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1.5 hover:text-foreground" title="Open in new tab">
+          <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
+        </a>}
+        <button type="button" onClick={() => { setIdeReloadKey((key) => key + 1); if (ideSession.state === "failed") setIDESession({ id: instance.spec.id, state: "idle", error: "" }); }} className="flex items-center gap-1 hover:text-foreground" title="Reload IDE">
+          <RotateCw className="h-3 w-3" /> Reload
+        </button>
       </div>
     );
   }
@@ -529,6 +585,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             onRefresh={onRefresh}
           />
         )}
+      {focusModeActive && focusChromeForTab(activeTab) === "bar" && (
+        <div className="flex h-7 shrink-0 items-center justify-between border-b border-border bg-card px-3 text-xs">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-medium">{name}</span>
+            {focusWarningText && <Tip text={focusWarningText}><span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" /></Tip>}
+          </span>
+          <button type="button" aria-label="Exit focus mode" onClick={() => setFocusPreference(false)} className="rounded px-2 py-0.5 font-semibold hover:bg-muted">Exit <Minimize2 className="ml-1 inline h-3 w-3" /></button>
+        </div>
+      )}
         <div className="min-h-0 flex-1">
           {(isStopped || restoreOnHold) && activeTab !== "output" && activeTab !== "status" && !backingUp && (
             <div className="flex h-full items-center justify-center">
@@ -546,13 +611,16 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           {!isStopped && !restoreOnHold && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
           {!isStopped && !restoreOnHold && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
           {!isStopped && !restoreOnHold && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
+          {!isStopped && !restoreOnHold && !backingUp && actions.podTabsEnabled && (activeTab === "ide" || shouldMountIDEFrame(openedIDEId, instance.spec.id, ideCanEmbed, true, ideSession.id === instance.spec.id && ideSession.state === "passed")) && (
+            <AgentIDEPage instance={instance} reloadKey={ideReloadKey} active={activeTab === "ide"} frameEnabled={shouldMountIDEFrame(openedIDEId, instance.spec.id, ideCanEmbed, true, ideSession.id === instance.spec.id && ideSession.state === "passed")} authMode={authMode} sessionError={ideSession.state === "failed" ? ideSession.error : ""} onEdit={canEdit ? openEdit : null} onRetry={() => { setOpenedIDEId(null); setIDESession({ id: instance.spec.id, state: "idle", error: "" }); }} />
+          )}
           {proxySurfaces.map((s) => (
             !isStopped && !restoreOnHold && activeTab === `surface:${s.capability}:${s.key}` && <ExtensionSurfacePage key={s.capability + s.key} instance={instance} surface={s} />
           ))}
         </div>
       </div>
 
-      {focusModeActive && <div className="agent-focus-pill" style={{ "--pill-opacity": focusPillOpacity(focusPillFaded, focusPointerNear, focusPillFocused) }} onFocus={() => setFocusPillFocused(true)} onBlur={() => setFocusPillFocused(false)}>
+      {focusModeActive && focusChromeForTab(activeTab) === "pill" && <div className="agent-focus-pill" style={{ "--pill-opacity": focusPillOpacity(focusPillFaded, focusPointerNear, focusPillFocused) }} onFocus={() => setFocusPillFocused(true)} onBlur={() => setFocusPillFocused(false)}>
         <span className="agent-focus-pill-part max-w-40 truncate text-xs font-medium">{name}</span>
         {focusWarningText && <Tip text={focusWarningText}><span className="h-2 w-2 rounded-full bg-amber-400" /></Tip>}
         <button type="button" aria-label="Exit focus mode" onClick={() => setFocusPreference(false)} className="agent-focus-pill-part rounded px-2 py-1 text-xs font-semibold hover:bg-muted">Exit <Minimize2 className="ml-1 inline h-3 w-3" /></button>

@@ -22,14 +22,21 @@ Turning code-server on or off updates the agent pod and may restart it. Its data
 
 ## How to access it
 
-code-server has no tab inside AgentHive. You must set an external URL to
-reach it. Choose **Password** or **AgentHive sign-in** in Configure.
+The agent page always has an **IDE** tab when code-server is enabled. It can
+show the IDE there when you set an external URL, choose **AgentHive sign-in**
+in Configure, and the IDE address can be framed from AgentHive's main address.
+Otherwise, the tab explains what's missing and offers **Open in new tab** if
+the IDE has an external URL. Choose **Password** or **AgentHive sign-in** in Configure.
 Password remains the default and is required for custom images. AgentHive
 sign-in requires the AgentHive code-server image v0.1.3 or later. After you
 switch between Password and AgentHive sign-in, restart the agent. Until it
 restarts, the IDE URL shows an error page after switching to AgentHive sign-in.
 With Password, copy the credential from the
 Agents table's **Copy code-server password** button.
+
+In Safari with code-server 4.151.0, the top-left menu button doesn't open,
+including in a separate tab. This is a [known VS Code for the web issue](https://github.com/coder/code-server/issues/8216).
+Press **F1** to open the Command Palette and reach the same commands.
 
 ## Prerequisites
 

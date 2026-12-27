@@ -17,6 +17,7 @@ The tabs across the top show different views of the same agent:
 | [**Bash**](#bash) | Run commands yourself, in a shell next to the agent. |
 | [**Files**](#files) | Upload files to the agent's workspace, config or other folders. |
 | [**Browser**](#browser) | Watch and use the browser the agent drives, when the Browser capability is on. |
+| [**IDE**](#ide) | Work in the agent's code-server IDE, when the code-server capability is on. |
 | **Tasks** | Queue work for the agent and read the results. See [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents). |
 | **Web share** | View pages and files the agent has shared. See [Share pages and files](external-urls.md#share-pages-and-files). Appears when the Web share capability is on. |
 | [**Status**](#status) | See what's going on with the agent, and why if something is wrong. |
@@ -35,10 +36,10 @@ The header shows compact badges for owner, privileged BuildKit and a running
 task when those apply. Hover or focus a badge to read its full warning. The
 Kubernetes namespace is in the agent name's tooltip and on **Status**.
 
-On **TTY**, **Bash** and **Browser**, choose **Focus** to hide the sidebar,
-header and terminal controls so the workspace fills the window. The small
-pill in the top-right corner shows the agent name and **Exit**. It fades after
-two seconds and becomes solid when you move the pointer near it or focus it
+On **TTY**, **Bash**, **Browser** and **IDE**, choose **Focus** to hide the
+sidebar, header and terminal controls so the workspace fills the window. The
+small pill in the top-right corner shows the agent name and **Exit**. It
+fades after two seconds and becomes solid when you move the pointer near it or focus it
 with the keyboard. A warning dot stays visible; hover or focus it for the
 warning. Focus mode is remembered in this browser. Pressing **Esc** does not
 exit focus mode, so terminal applications can use that key normally.
@@ -235,6 +236,25 @@ The browser also has its own public URL if you gave it one, with its own
 **Copy browser password** button (username `admin`). The **Browser
 (headless)** capability has no desktop, so the tab is hidden. See
 [Browser choice](capabilities/browser.md).
+
+## IDE
+
+With the code-server capability on, the **IDE** tab is always available on a
+persistent agent. When the IDE uses AgentHive sign-in and its external URL can
+be framed from AgentHive's main address, the tab opens the IDE here. Use
+**Open in new tab** to open the same IDE separately. The IDE stays open while
+you switch between tabs on this agent; leaving the agent page or stopping the
+agent closes it.
+
+If the IDE can't open here, the tab explains what to change. It may ask you to
+set an external URL, switch from **Password** to **AgentHive sign-in**, or
+open AgentHive at its main address. If embedding isn't available, use
+**Open in new tab**. See [External URLs](external-urls.md) for setup details.
+
+The IDE has its own address and browser storage. Its page can't read the
+AgentHive page or use the AgentHive session cookie directly. The **Reload**
+control reloads the IDE; clipboard and full-screen access follow your browser's
+permission settings.
 
 ## Status
 
