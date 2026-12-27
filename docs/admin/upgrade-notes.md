@@ -15,11 +15,16 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 
 ## v0.10.7 {#v0107}
 
-The chart adds `instanceDefaults.toolsDeliveryMode`, which controls how the
-toolbox and runtime images reach new agents. It defaults to `copy`, which
-works across Kubernetes clusters. Set it to `image-volume` only when the
-Kubernetes API server and node container runtimes support image volumes.
-Existing agents keep their saved delivery mode; no migration is needed.
+- Agents with AgentHive access now report the end of a task run, so
+  AgentHive notices it within about a second. Existing agents do this only
+  after their next **Update**; until then AgentHive checks them every 5
+  seconds, as before.
+- The chart adds `instanceDefaults.toolsDeliveryMode`, which controls how the
+  toolbox and runtime images reach new agents. It defaults to `copy`, which
+  works on every cluster. Set it to `image-volume` only when the Kubernetes API
+  server and the container runtime on the nodes support image volumes; see
+  [Toolbox delivery for new agents](install.md#toolbox-delivery-for-new-agents).
+  Existing agents keep their saved delivery mode; no migration is needed.
 
 ## v0.10.6 {#v0106}
 
