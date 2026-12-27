@@ -590,39 +590,55 @@ func validateCustomEnv(vars []EnvVar) error {
 // TaskRecord is bounded metadata for a persistent agent task. Prompt and
 // output contents are stored separately from AgentInstance status.
 type TaskRecord struct {
-	ID             string              `json:"id"`
-	Status         string              `json:"status"`
-	CreatedAt      *time.Time          `json:"createdAt,omitempty"`
-	StartedAt      *time.Time          `json:"startedAt,omitempty"`
-	CompletedAt    *time.Time          `json:"completedAt,omitempty"`
-	RequestedBy    string              `json:"requestedBy,omitempty"`
-	Preview        string              `json:"preview,omitempty"`
-	Workdir        string              `json:"workdir,omitempty"`
-	TimeoutSeconds int                 `json:"timeoutSeconds,omitempty"`
-	ExitCode       *int                `json:"exitCode,omitempty"`
-	EndedBy        string              `json:"endedBy,omitempty"`
-	PodUID         string              `json:"podUid,omitempty"`
-	Reason         string              `json:"reason,omitempty"`
-	QueuedCount    int                 `json:"queuedCount,omitempty"`
-	SessionID      string              `json:"sessionId,omitempty"`
-	Continuable    bool                `json:"continuable,omitempty"`
-	ContinuedFrom  string              `json:"continuedFrom,omitempty"`
-	Handoff        *TaskHandoffSummary `json:"handoff,omitempty"`
-	HandoffBody    string              `json:"-"`
-	HandoffDetail  *TaskHandoff        `json:"-"`
+	ID             string                  `json:"id"`
+	Status         string                  `json:"status"`
+	CreatedAt      *time.Time              `json:"createdAt,omitempty"`
+	StartedAt      *time.Time              `json:"startedAt,omitempty"`
+	CompletedAt    *time.Time              `json:"completedAt,omitempty"`
+	RequestedBy    string                  `json:"requestedBy,omitempty"`
+	Preview        string                  `json:"preview,omitempty"`
+	Workdir        string                  `json:"workdir,omitempty"`
+	TimeoutSeconds int                     `json:"timeoutSeconds,omitempty"`
+	ExitCode       *int                    `json:"exitCode,omitempty"`
+	EndedBy        string                  `json:"endedBy,omitempty"`
+	PodUID         string                  `json:"podUid,omitempty"`
+	Reason         string                  `json:"reason,omitempty"`
+	QueuedCount    int                     `json:"queuedCount,omitempty"`
+	SessionID      string                  `json:"sessionId,omitempty"`
+	Continuable    bool                    `json:"continuable,omitempty"`
+	ContinuedFrom  string                  `json:"continuedFrom,omitempty"`
+	Handoff        *TaskHandoffSummary     `json:"handoff,omitempty"`
+	AutoContinue   *TaskAutoContinueStatus `json:"autoContinue,omitempty"`
+	HandoffBody    string                  `json:"-"`
+	HandoffDetail  *TaskHandoff            `json:"-"`
 }
 
 type TaskRequest struct {
-	Instructions    string              `json:"instructions"`
-	Repos           []RepoSpec          `json:"repos,omitempty"`
-	Workdir         string              `json:"workdir,omitempty"`
-	TimeoutSeconds  int                 `json:"timeoutSeconds,omitempty"`
-	ContinueTask    string              `json:"continueTask,omitempty"`
-	Handoff         *TaskHandoffRequest `json:"handoff,omitempty"`
+	Instructions    string                   `json:"instructions"`
+	Repos           []RepoSpec               `json:"repos,omitempty"`
+	Workdir         string                   `json:"workdir,omitempty"`
+	TimeoutSeconds  int                      `json:"timeoutSeconds,omitempty"`
+	ContinueTask    string                   `json:"continueTask,omitempty"`
+	Handoff         *TaskHandoffRequest      `json:"handoff,omitempty"`
+	AutoContinue    *TaskAutoContinueRequest `json:"autoContinue,omitempty"`
 	sessionID       string
 	continuedFrom   string
 	handoffMaxBytes int
 	OpenCodeTitle   string `json:"-"`
+}
+
+// TaskAutoContinueRequest asks the task runner to start further rounds when
+// a round ends without writing a handoff.
+type TaskAutoContinueRequest struct {
+	MaxRounds int `json:"maxRounds"`
+}
+
+// TaskAutoContinueStatus reports the progress and terminal reason of a task's
+// auto-continue chain.
+type TaskAutoContinueStatus struct {
+	MaxRounds  int    `json:"maxRounds"`
+	Round      int    `json:"round"`
+	StopReason string `json:"stopReason,omitempty"`
 }
 
 type TaskSummary struct {

@@ -9,10 +9,11 @@ import { InstanceDialog } from "../InstanceDialog";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { templateActions } from "./templateActions";
 import { templateAccessLabel, templateOwnerLabel, templateParametersLabel } from "./templateLabels.js";
+import { AskHelperControl } from "../helper/AskHelperControl.jsx";
 
 
-export function TemplatesPage({ user, onCreate }) {
-  const isAdmin = user?.role === "admin";
+export function TemplatesPage({ user, authMode, onCreate, onCreateHelper }) {
+  const isAdmin = authMode === "none" || user?.role === "admin";
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -85,7 +86,7 @@ export function TemplatesPage({ user, onCreate }) {
     catch (err) { throw err; }
   }
   return <div className="space-y-5">
-    <PageHeader title="Templates" subtitle="Saved agent setups. Agents created from a template don't change when the template does." actions={<Button onClick={() => setEditing({})}><Plus className="h-4 w-4"/> New template</Button>} />
+    <PageHeader title="Templates" subtitle="Saved agent setups. Agents created from a template don't change when the template does." actions={<><Button onClick={() => setEditing({})}><Plus className="h-4 w-4"/> New template</Button><AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="templates/list" conversationKey="templates-list" values={{ templateCount: templates.length, message: error }} /></>} />
     {error && <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-end gap-3 border-b border-border p-3">
@@ -113,8 +114,8 @@ export function TemplatesPage({ user, onCreate }) {
       </Tbody></Table>
     </Card>
     <p className="text-xs text-muted-foreground"><b>Open fields</b> are supplied when a template is used; * marks required fields. <b>Used by</b> lists the orchestrators that may create agents from a template.</p>
-    <InstanceDialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)} user={user} instance={editing?.instance ? { spec: editing.instance } : null} templateMode={{ template: editing?.id ? editing : undefined, saving, onSaved: saveTemplate }}/>
-    <InstanceDialog open={!!using} onOpenChange={(open) => !open && setUsing(null)} user={user} onCreate={onCreate} initialTemplate={using}/>
+    <InstanceDialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)} user={user} authMode={authMode} instance={editing?.instance ? { spec: editing.instance } : null} templateMode={{ template: editing?.id ? editing : undefined, saving, onSaved: saveTemplate }}/>
+    <InstanceDialog open={!!using} onOpenChange={(open) => !open && setUsing(null)} user={user} authMode={authMode} onCreate={onCreate} initialTemplate={using}/>
     <ConfirmDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)} title={`Delete template “${deleting?.name || ""}”?`} description={deleting?.usedBy?.length ? `Used by ${deleting.usedBy.join(", ")}.` : "Agents already created from it are not affected."} onConfirm={deleteTemplate}/>
     <ConfirmDialog open={!!resetting} onOpenChange={(open) => !open && setResetting(null)} title={`Reset “${resetting?.name || ""}” to its default?`} description="This replaces the built-in template's description, setup, and open fields. Hidden status is preserved." confirmLabel="Reset to default" destructive={false} onConfirm={resetTemplate}/>
     <ConfirmDialog open={!!hiding} onOpenChange={(open) => !open && setHiding(null)} title={`Hide “${hiding?.name || ""}”?`} description="The template will disappear from users' lists and cannot be deployed while hidden. You can show it again later." confirmLabel="Hide template" onConfirm={hideTemplate}/>

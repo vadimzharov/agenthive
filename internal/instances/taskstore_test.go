@@ -28,6 +28,23 @@ func runningTaskStore(t *testing.T) (*Store, context.Context, string) {
 	return store, ctx, spec.ID
 }
 
+func TestAutoContinueStatusConversions(t *testing.T) {
+	req := TaskRequest{AutoContinue: &TaskAutoContinueRequest{MaxRounds: 10}}
+	status := initialAutoContinueStatus(req)
+	if status == nil || status.MaxRounds != 10 || status.Round != 1 || status.StopReason != "" {
+		t.Fatalf("initial auto-continue status = %+v", status)
+	}
+	status.Round = 4
+	status.StopReason = "max-rounds"
+	got := autoContinueStatusFromAPI(autoContinueStatusToAPI(status))
+	if got == nil || *got != *status {
+		t.Fatalf("round-trip status = %+v, want %+v", got, status)
+	}
+	if autoContinueStatusToAPI(nil) != nil || autoContinueStatusFromAPI(nil) != nil {
+		t.Fatal("nil auto-continue status should remain absent")
+	}
+}
+
 func TestContinuationRequestValidationAndInstanceScopedLookup(t *testing.T) {
 	var req TaskRequest
 	if err := json.Unmarshal([]byte(`{"instructions":"next","continueTask":"0123456789abcdef"}`), &req); err != nil || req.ContinueTask != "0123456789abcdef" {

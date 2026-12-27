@@ -1,9 +1,10 @@
 # Design note: Ask helper
 
 Status: **phase 3 implemented**; the agreed choices are under
-[Decisions](#decisions). The panel is available on Images, the create and edit
-dialogs, Harness, Credentials, Network, and the Status tab for an agent that
-failed to start.
+[Decisions](#decisions). The panel is available on Agents, Templates,
+Repositories, Saved configs, Webhooks, API keys, Credentials, Images, Harness,
+Network, Settings, the create and edit dialogs, and the Status tab for an agent
+that failed to start.
 
 **Conclusion:** a question is a normal **task** on one helper agent that an
 admin chooses. Each agent type that ships with AgentHive (Claude Code, Codex,
@@ -105,9 +106,10 @@ Text comes in one to three blocks, not word by word, so the panel shows
 Agents print more than the answer: a banner, the repeated prompt, warnings,
 empty `<think>` tags. AgentHive has a rule in code for each of the four
 built-in types, with tests on recorded output. Codex's answer, for example,
-starts after the line `codex` and ends before `tokens used`. If a rule finds
-no answer, for example after a CLI update, the panel shows the whole output
-instead of nothing.
+starts after the line `codex` and ends before `tokens used`. Claude Code's
+own diagnostic lines (starting with `[claude-code:`) are stripped from the
+start of the output. If a rule finds no answer, for example after a CLI
+update, the panel shows the whole output instead of nothing.
 
 ## API
 
@@ -142,9 +144,13 @@ also sends the catalog's built-in capability docs path separately; the server
 accepts it only when that page exists in the built-in docs. A custom capability
 without a docs page sends no extra path.
 
-- Only listed fields are sent. A new form field isn't sent until it's added.
+- Only listed fields are sent. Page lists send counts and a safe on-screen
+  message; Images also sends its open tab, and Settings sends its open group.
+  Template dialogs use a place for each step. A new form field isn't sent until
+  it's added.
 - Never sent: credential values, passwords, API keys, custom environment
-  values. Task instructions and `opencode.json` are left out too.
+  values, page record names, repository URLs and hostnames. Task instructions
+  and `opencode.json` are left out too.
 - **Show what is sent** shows the exact text. Larger content, such as a
   Dockerfile, can be switched off.
 

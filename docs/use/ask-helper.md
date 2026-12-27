@@ -2,7 +2,8 @@
 
 **Ask helper** answers questions about the page you are on. An AI agent that
 your admin has chosen reads the built-in documentation and explains it for your
-situation. If you don't see the button, no helper is set up.
+situation. If you are an admin and no helper is set up, the button shows the
+setup steps. Other users see it after an admin chooses a helper.
 
 The helper knows the documentation and the few values the page sends with your
 question. It can't look at your agents, change anything, or click for you.
@@ -12,9 +13,11 @@ question. It can't look at your agents, change anything, or click for you.
 | Page | Where |
 |---|---|
 | **New instance**, **Edit** and templates | In the dialog header, for the step you are on |
-| **Credentials** | In the form for a new or existing entry |
-| **Images** | In the recipe editor and on a failed build |
+| **Agents**, **Templates**, **Repositories**, **Saved configs**, **Webhooks**, **API keys** | In the page header |
+| **Credentials** | In the page header and in the form for a new or existing entry |
+| **Images** | In the page header on **Recipes**, **Builds**, and **Build target**; the recipe editor and failed build use their own context |
 | **Harness**, **Network** (admins) | In the page header, also for one capability and in the preset editor |
+| **Settings** (admins) | In the page header |
 | An agent that failed to start | On its **Status** tab |
 
 ## Ask a question
@@ -34,8 +37,9 @@ A question may take up to 60 seconds. You can have one open question at a time.
 ## What is sent
 
 **Show what is sent** lists every value that goes with your question, such as the
-agent type, the current step and the message on screen. AgentHive adds your role
-(admin or user) and its version.
+agent type, the current step and the message on screen. On page lists, it sends
+counts and a safe message; Images also sends the open tab, and Settings sends
+the open group. AgentHive adds your role and its version.
 
 | You can turn off | Where | At the start |
 |---|---|---|
@@ -43,9 +47,11 @@ agent type, the current step and the message on screen. AgentHive adds your role
 | Rules, host names | Egress preset editor | On |
 | Recent log lines | Agent that failed to start | Off, because logs can contain secrets |
 
-Values of credentials, environment variables, `opencode.json`, task instructions
-and repository settings are never sent. An error message is sent as you see it,
-so it can contain the address of a repository, for example.
+Names and values of saved entries, API keys, webhook secrets, credentials,
+tokens, repository URLs and hostnames are not sent from page lists. Values of
+credentials, environment variables, `opencode.json`, task instructions and
+repository settings are never sent. Some errors in dialogs and build logs can
+include addresses; check **Show what is sent** before asking.
 
 **Questions aren't private.** The helper's owner and the admins can read them.
 Don't paste passwords, keys or other secrets.

@@ -7,13 +7,13 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
-func helperAnswer(agent instances.AgentType, output string) string {
+func helperAnswer(agent instances.AgentType, output string, terminal bool) string {
 	var answer string
 	switch agent {
 	case instances.AgentCodex:
 		answer = helperCodexAnswer(output)
 	case instances.AgentClaude:
-		answer = helperClaudeAnswer(output)
+		answer = helperClaudeAnswer(output, terminal)
 	case instances.AgentOpenCode:
 		answer = helperOpenCodeAnswer(output)
 	case instances.AgentType("pi"):

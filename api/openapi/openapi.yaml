@@ -11780,6 +11780,16 @@ components:
             state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
             outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
           required: [state, outcome]
+        autoContinue:
+          type: [object, 'null']
+          description: Auto-continue progress; present only when requested.
+          properties:
+            maxRounds: { type: integer, minimum: 1, maximum: 20 }
+            round: { type: integer, minimum: 1, maximum: 20 }
+            stopReason:
+              type: string
+              enum: [handoff, failed, cancelled, max-rounds, no-changes, no-session]
+          required: [maxRounds, round]
         continuedFrom:
           type: string
           pattern: "^[0-9a-f]{16}$"
@@ -11835,6 +11845,20 @@ components:
           description: >
             Optional terminal task ID on this instance. Continues its captured
             Claude, Codex, or OpenCode session; inherits that task's workdir unless overridden.
+        autoContinue:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [maxRounds]
+          properties:
+            maxRounds:
+              type: integer
+              minimum: 1
+              maximum: 20
+              description: Total number of rounds, including the first round.
+          description: >
+            Optional. Continue in the same task when a round ends without a
+            handoff. Every round uses tokens; the chain can take up to
+            maxRounds times timeoutSeconds.
       required:
         - instructions
 

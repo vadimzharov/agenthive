@@ -16,6 +16,12 @@ You create that agent and select it in **Settings**.
 Until a helper is selected, only admins see the **Ask helper** button. It shows
 these steps.
 
+The button appears in the page headers for Agents, Templates, Repositories,
+Saved configs, Webhooks, API keys, Credentials, Images, Harness, Network and
+Settings. Images keeps the button on all three tabs. Template and agent dialogs
+also show it for the current step. After you save a helper in Settings, open
+pages update the button without a reload.
+
 You can use another agent if it is persistent, runs Claude Code, Codex, opencode
 or pi, and has the [AgentHive docs](../use/capabilities/agenthive-docs.md)
 capability. It can't have **AgentHive access** or a **Kubernetes sandbox**: a

@@ -10,6 +10,7 @@ import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { api } from "../lib/api";
+import { helperCanBeOpened, useHelperAvailability } from "./helper/useHelperAvailability.js";
 import { quotaLabel } from "../lib/agentQuota.js";
 import { resourcePayload } from "./instance-dialog/resourcePayload";
 import { StepList } from "./InstanceStatus";
@@ -30,6 +31,7 @@ import { CustomPodLabelsField } from "./instance-dialog/CustomPodLabelsField.jsx
 import { customPodLabelsPayload, customPodLabelsChanged, validateCustomPodLabelRows } from "./instance-dialog/customPodLabels.js";
 import { CustomEnvStep } from "./instance-dialog/CustomEnvStep.jsx";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
+import { helperPlaceForDialog } from "./instance-dialog/helperPlace.js";
 import { missingEnvCredentialKeys, requiredEnvCredentialKeys } from "./instance-dialog/requiredEnvKeys.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
@@ -108,7 +110,7 @@ function CreateViewSwitcher({ view, onChange }) {
 // Header row of the template and backup views; same title element and row
 // height as DialogStepper's, so nothing moves when the view changes.
 function CreateViewHeader({ view, onChange, headerAction }) {
-  return <div className="px-5 pt-4 pr-12"><div className="flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-2"><DialogPrimitive.Title className="m-0 shrink-0 text-[17px] font-semibold text-foreground">New instance</DialogPrimitive.Title><CreateViewSwitcher view={view} onChange={onChange} />{headerAction}</div></div>;
+  return <div className="px-5 pt-4 pr-24"><div className="flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-2"><DialogPrimitive.Title className="m-0 max-w-full break-words text-[17px] font-semibold text-foreground">New instance</DialogPrimitive.Title><CreateViewSwitcher view={view} onChange={onChange} /></div>{headerAction && <div className="absolute right-12 top-[10px] z-[70]">{headerAction}</div>}</div>;
 }
 
 function Callout({ tone = "warn", children }) {
@@ -303,7 +305,7 @@ const EMPTY_FORM = {
   childEgressPresets: [],
 };
 
-export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate, onNavigate, instances }) {
+export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, authMode, templateMode, initialTemplate, onNavigate, instances }) {
   const editingId = instance && !templateMode ? instance.spec.id : null;
   const editingName = instance && !templateMode ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
@@ -437,7 +439,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [hostExposed, setHostExposed] = useState({ ingress: false, codeServer: false, browser: false, terminal: false });
   const [activeStep, setActiveStep] = useState(0);
   const [helperOpen, setHelperOpen] = useState(false);
-  const [helperAvailability, setHelperAvailability] = useState(null);
+  const { availability: helperAvailability, refresh: refreshHelperAvailability } = useHelperAvailability();
   const [helperConversationKey, setHelperConversationKey] = useState("dialog-closed");
   const helperButtonRef = useRef(null);
   useEffect(() => { if (createView === "backup") setHelperOpen(false); }, [createView]);
@@ -447,7 +449,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // dialog can hide/disable controls for non-admin users.
   const [gatingSettings, setGatingSettings] = useState(null);
   const [modeAgentNotice, setModeAgentNotice] = useState("");
-  const isAdmin = user?.role === "admin";
+  const isAdmin = authMode === "none" || user?.role === "admin";
   // Gating: compute derived values for the UI controls. When
   // gatingSettings hasn't loaded yet (null), defer to isAdmin so the
   // dialog renders immediately without a flash.
@@ -463,7 +465,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!open) return;
     setHelperOpen(false);
     setHelperConversationKey(`dialog-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-    api.getHelper().then(setHelperAvailability).catch(() => setHelperAvailability(null));
+    void refreshHelperAvailability();
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -1421,7 +1423,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             ? "Fix the marked steps to create."
             : "Ready: every remaining step is optional.";
   const activeStepID = STEPS[activeStep]?.id || "agent";
-  const helperPlaceID = `${activeStepID === "parameters" ? "template" : editingName ? "edit-agent" : "new-agent"}/${({ agent: "agent", repos: "repositories", caps: "capabilities", skills: "skills", creds: "credentials", network: "network", parameters: "parameters", review: "review" })[activeStepID] || "agent"}`;
+  const helperPlaceID = helperPlaceForDialog({ activeStepID, createView, templateMode, editingName });
   // The form is filled with the default image, so compare with that one.
   const imageBefore = editingName ? { repository: instance?.spec?.imageRepository || "", tag: instance?.spec?.imageTag || "" } : autoFilledImage.current;
   const helperInput = {
@@ -1443,8 +1445,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     reviewSummary: `Agent ${form.agentType} (${form.mode}); ${form.repos.length} repositories; ${Object.keys(capabilities).length} capabilities; ${form.customSkills.length} skills`,
   };
   const helperValues = buildHelperPlaceValues(helperPlaceID, helperInput);
-  const helperCanOpen = createView !== "backup" && helperAvailability && (helperAvailability.available || helperAvailability.reason !== "not_configured" || isAdmin);
-  const helperButton = helperCanOpen && <Button ref={helperButtonRef} type="button" variant="secondary" size="sm" onClick={() => setHelperOpen(true)}>Ask helper</Button>;
+  const helperCanOpen = createView !== "backup" && helperCanBeOpened(helperAvailability, isAdmin);
+  const helperButton = helperCanOpen && <Button ref={helperButtonRef} className={helperOpen ? "relative z-[70]" : undefined} type="button" variant="secondary" size="sm" aria-expanded={helperOpen} onClick={() => setHelperOpen((open) => !open)}>{helperOpen ? "Hide helper" : "Ask helper"}</Button>;
 
 
   // The Toolbox's settings, shown when its row is configured in the
@@ -2535,7 +2537,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} labelsEntered={form.customPodLabelRows.some((row) => row.key.trim() || row.value.trim())} payload={() => buildTemplatePayload({ name: "Setup", instance: buildTemplateInstancePayload(), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
         if (openParameters) setCreatedTemplate(template);
       }}/>
-      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
+      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} authMode={authMode} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
       <ToolboxImagePicker
         open={toolboxPickerOpen}
         onOpenChange={setToolboxPickerOpen}

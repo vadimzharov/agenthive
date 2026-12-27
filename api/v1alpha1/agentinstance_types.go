@@ -544,6 +544,22 @@ type AgentTaskRecord struct {
 	SessionID      string                   `json:"sessionId,omitempty"`
 	ContinuedFrom  string                   `json:"continuedFrom,omitempty"`
 	Handoff        *AgentTaskHandoffSummary `json:"handoff,omitempty"`
+	// AutoContinue reports the requested round limit and runner progress.
+	// +optional
+	AutoContinue *AgentTaskAutoContinueStatus `json:"autoContinue,omitempty"`
+}
+
+// AgentTaskAutoContinueStatus records the bounded progress of an auto-continue task.
+type AgentTaskAutoContinueStatus struct {
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=20
+	MaxRounds int `json:"maxRounds"`
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=20
+	Round int `json:"round"`
+	// +optional
+	// +kubebuilder:validation:Enum=handoff;failed;cancelled;max-rounds;no-changes;no-session
+	StopReason string `json:"stopReason,omitempty"`
 }
 
 type AgentTaskHandoffSummary struct {

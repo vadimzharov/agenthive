@@ -56,7 +56,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
     readCredentialFilter(user?.subject),
   );
   const [kindFilter, setKindFilter] = useState(() => readCredentialKindFilter(user?.subject));
-  const isAdmin = user?.role === "admin";
+  const isAdmin = authMode === "none" || user?.role === "admin";
   const showOwners = !!authMode && authMode !== "none" && isAdmin;
   const canManage = (credential) => isAdmin || effectiveOwner(credential.owner) === effectiveOwner(user?.subject);
 
@@ -226,6 +226,7 @@ export function CredentialsPage({ user, authMode, onNavigate, onCreateHelper }) 
           <Button onClick={openRegistry}>
             <Container className="h-4 w-4" /> New registry credential
           </Button>
+          <AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="credentials/list" conversationKey="credentials-list" values={{ entryCount: creds.length, message: error }} />
         </div>
       } />
 

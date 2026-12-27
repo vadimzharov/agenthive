@@ -16,7 +16,7 @@ import { HelperSettingsGroup } from "./settings/HelperSettingsGroup";
 // the sub-navigation (/settings/<group>). Each card saves on its own. While a
 // card has unsaved edits, switching group, leaving the page or closing the
 // tab asks first.
-export function SettingsPage({ authMode, isAdmin = false, group = "defaults", onGroupChange, onNavigate, setLeaveGuard }) {
+export function SettingsPage({ authMode, isAdmin = false, group = "defaults", onGroupChange, onNavigate, setLeaveGuard, onCreateHelper }) {
   // No redirect: isAdmin is false until the sign-in state has loaded.
   const current = settingsGroup(group === "ask-helper" && !isAdmin ? "defaults" : group).id;
   const registry = useMemo(() => createDirtyRegistry(), []);
@@ -46,7 +46,7 @@ export function SettingsPage({ authMode, isAdmin = false, group = "defaults", on
   }, [dirty]);
 
   const context = useMemo(() => ({ group: current, registry }), [current, registry]);
-  return <SettingsShell group={current} dirtyGroups={dirtyGroups} onGroupChange={onGroupChange} isAdmin={isAdmin}>
+  return <SettingsShell group={current} dirtyGroups={dirtyGroups} onGroupChange={onGroupChange} isAdmin={isAdmin} onCreateHelper={onCreateHelper}>
     <SettingsGroupContext.Provider value={context}>
       {current === "defaults" && <AgentDefaultsGroup />}
       {current === "storage" && <StorageGroup />}

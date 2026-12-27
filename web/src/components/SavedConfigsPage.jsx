@@ -8,6 +8,7 @@ import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 
 function formatSize(bytes) {
   if (!bytes) return "0 B";
@@ -29,7 +30,7 @@ function formatSize(bytes) {
 // jsx) for editing one in a terminal -- see issue #3 for why there's no
 // "save from instance" action here: that always starts from a specific
 // running instance, not from this page.
-export function SavedConfigsPage({ onAccessFiles, user, authMode }) {
+export function SavedConfigsPage({ onAccessFiles, user, authMode, onCreateHelper }) {
   // Owners exist only when users do (auth.mode local/proxy); same rule as
   // the Agents and Credentials pages.
   const showOwners = user?.role === "admin" && !!authMode && authMode !== "none";
@@ -64,7 +65,7 @@ export function SavedConfigsPage({ onAccessFiles, user, authMode }) {
 
   return (
     <div>
-      <PageHeader title="Saved configs" subtitle={<>Config backups saved from running instances (see their “Save config” button) and restorable into a brand-new instance from the create-instance dialog. For Claude/Codex: login + session history. For opencode: config files only (agents, commands, plugins, themes) -- login and session history are not included. <a href={DOCS.savedConfigs} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></>} />
+      <PageHeader title="Saved configs" subtitle={<>Config backups saved from running instances (see their “Save config” button) and restorable into a brand-new instance from the create-instance dialog. For Claude/Codex: login + session history. For opencode: config files only (agents, commands, plugins, themes) -- login and session history are not included. <a href={DOCS.savedConfigs} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></>} actions={<AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="saved-configs/list" conversationKey="saved-configs-list" values={{ configCount: configs.length, message: error }} />} />
 
       <Card className="overflow-hidden">
         <Table>

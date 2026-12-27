@@ -360,9 +360,29 @@ func TestValidTaskID(t *testing.T) {
 
 func TestTaskMonitorChecksProcessGroupAndTaskID(t *testing.T) {
 	monitor := taskMonitorScript("0123456789abcdef")
-	for _, want := range []string{"kill -0 -\"$p\"", "/proc/$p/cmdline", "runner.sh", "children", "printf 'RUN %s %s %s"} {
+	for _, want := range []string{"kill -0 -\"$p\"", "/proc/$p/cmdline", "runner.sh", "children", "printf 'RUN %s %s %s", "printf 'AUTO %s %s\\n'", "autoContinue.stopReason"} {
 		if !strings.Contains(monitor, want) {
 			t.Errorf("monitor missing %q: %s", want, monitor)
+		}
+	}
+}
+
+func TestTaskMonitorReportsRoundAndStopReasonOnOneLine(t *testing.T) {
+	dir := t.TempDir()
+	script := strings.Replace(taskMonitorScript("0123456789abcdef"), shellQuote(taskPrivateDir("0123456789abcdef")), shellQuote(dir), 1)
+	if err := os.WriteFile(filepath.Join(dir, "autoContinue.round"), []byte("3\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, reason := range []string{"handoff", "failed", "cancelled", "max-rounds", "no-changes", "no-session"} {
+		if err := os.WriteFile(filepath.Join(dir, "autoContinue.stopReason"), []byte(reason+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("sh", "-c", script).CombinedOutput()
+		if err != nil {
+			t.Fatalf("monitor for %s: %v: %s", reason, err, out)
+		}
+		if !strings.Contains(string(out), "AUTO 3 "+reason+"\n") {
+			t.Fatalf("monitor output for %s is not a single AUTO line: %q", reason, out)
 		}
 	}
 }
@@ -1156,6 +1176,66 @@ func TestTaskCommandUsesDefinitionSessionContract(t *testing.T) {
 	}
 }
 
+func TestValidateAutoContinue(t *testing.T) {
+	disabled := false
+	valid := func(rounds int) TaskRequest {
+		return TaskRequest{AutoContinue: &TaskAutoContinueRequest{MaxRounds: rounds}}
+	}
+	for _, tc := range []struct {
+		name string
+		req  TaskRequest
+		spec *v1alpha1.AgentDefinitionSpec
+		want bool
+	}{
+		{"disabled", TaskRequest{}, nil, false},
+		{"valid", valid(1), agentSpecFor(AgentOpenCode), false},
+		{"max", valid(20), agentSpecFor(AgentClaude), false},
+		{"zero", valid(0), agentSpecFor(AgentClaude), true},
+		{"over max", valid(21), agentSpecFor(AgentClaude), true},
+		{"handoff disabled", TaskRequest{AutoContinue: &TaskAutoContinueRequest{MaxRounds: 2}, Handoff: &TaskHandoffRequest{Enabled: &disabled}}, agentSpecFor(AgentClaude), true},
+		{"no session", valid(2), &v1alpha1.AgentDefinitionSpec{Task: &v1alpha1.AgentTaskSpec{}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateAutoContinue(tc.req, tc.spec); (err != nil) != tc.want {
+				t.Fatalf("validateAutoContinue() error=%v, want error %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAutoContinueRunnerLoopGenerated(t *testing.T) {
+	for _, agent := range []AgentType{AgentClaude, AgentCodex, AgentOpenCode} {
+		req := TaskRequest{Instructions: "prompt stays outside the script", TimeoutSeconds: 60, AutoContinue: &TaskAutoContinueRequest{MaxRounds: 3}}
+		script, err := taskRunnerScript(agent, "fedcba9876543210", "/workspace/tasks/work", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"while [ \"$round\" -le \"$max_rounds\" ]", "round=1; max_rounds=3", "finish 0 handoff", "finish 0 max-rounds", "finish 0 no-changes", "task_fingerprint()", "timeout 30s sh -c", "GIT_OPTIONAL_LOCKS=0", "git -c core.quotePath=false diff", "git -c core.quotePath=false ls-files", "git rev-parse --show-toplevel", ":(exclude).agenthive/**", "case \"$file\" in .agenthive|.agenthive/*)", "session_id=$(cat", "\"$session_id\"", "rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\""} {
+			if !strings.Contains(script, want) {
+				t.Errorf("%s auto-continue runner missing %q", agent, want)
+			}
+		}
+		if strings.Contains(script, "prompt stays outside the script") {
+			t.Fatal("runner embeds instructions")
+		}
+		cmd := exec.Command("sh", "-n")
+		cmd.Stdin = strings.NewReader(script)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("generated %s runner sh -n: %v: %s", agent, err, out)
+		}
+	}
+}
+
+func TestTaskAutoContinueInstructionKeepsHandoffContract(t *testing.T) {
+	req := TaskRequest{Handoff: &TaskHandoffRequest{Request: "include validation"}}
+	got := taskAutoContinueInstruction(req, 4096, "0123456789abcdef")
+	for _, want := range []string{"next unfinished step", "write the handoff now", "include validation", "4096 bytes", "/workspace/.agenthive/tasks/0123456789abcdef/handoff.md"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("continuation prompt missing %q", want)
+		}
+	}
+}
+
 type handoffCaptureTaskExec struct {
 	response string
 	endedBy  string
@@ -1446,4 +1526,67 @@ func TestTaskHandoffWatcher(t *testing.T) {
 
 func killProcessGroupExists(pgid int) bool {
 	return exec.Command("sh", "-c", "kill -0 \"-$1\" 2>/dev/null", "sh", strconv.Itoa(pgid)).Run() == nil
+}
+
+// monitoredTaskExec answers the start of a task like continuationTaskExec and
+// the monitor script with a canned state.
+type monitoredTaskExec struct {
+	continuationTaskExec
+	state string
+}
+
+func (e *monitoredTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
+	if len(command) == 3 && command[2] != "" && strings.Contains(command[2], "autoContinue.stopReason") {
+		return e.state, nil
+	}
+	return e.continuationTaskExec.Run(ctx, target, command, stdin)
+}
+
+func TestReconcileKeepsAutoContinueStatusFromStartToFinish(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	spec, err := store.GetByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: spec.podName(), Namespace: spec.Namespace, UID: "pod-uid"},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "agent"}}},
+		Status:     corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+	}
+	if _, err := store.client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "work", AutoContinue: &TaskAutoContinueRequest{MaxRounds: 6}}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := &monitoredTaskExec{continuationTaskExec: continuationTaskExec{files: map[string]string{}}}
+	r := &instanceReconciler{p: &Provisioner{store: store, k8s: store.client, taskExecutor: exec}}
+	for _, step := range []struct {
+		state, status string
+		want          TaskAutoContinueStatus
+	}{
+		{"", "Running", TaskAutoContinueStatus{MaxRounds: 6, Round: 1}},
+		{"RUN 42 1 1\nAUTO 2 \n", "Running", TaskAutoContinueStatus{MaxRounds: 6, Round: 2}},
+		{"EXIT 0\nAUTO 6 max-rounds\n", "Succeeded", TaskAutoContinueStatus{MaxRounds: 6, Round: 6, StopReason: "max-rounds"}},
+	} {
+		exec.state = step.state
+		cr, err := store.GetCR(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := r.reconcileTasksStep(ctx, cr); err != nil {
+			t.Fatal(err)
+		}
+		if cr, err = store.GetCR(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if len(cr.Status.Tasks) != 1 || cr.Status.Tasks[0].ID != queued.ID {
+			t.Fatalf("after %q: tasks = %+v", step.state, cr.Status.Tasks)
+		}
+		got := taskRecordFromCR(cr.Status.Tasks[0])
+		if got.Status != step.status || got.AutoContinue == nil || *got.AutoContinue != step.want {
+			t.Fatalf("after %q: status %s, auto-continue %+v; want %s, %+v", step.state, got.Status, got.AutoContinue, step.status, step.want)
+		}
+	}
 }
