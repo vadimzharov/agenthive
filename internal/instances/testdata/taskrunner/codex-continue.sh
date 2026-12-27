@@ -4,7 +4,10 @@ export LC_ALL=C.UTF-8
 TASK_DIR='/workspace/.agenthive/tasks/fedcba9876543210'
 export TASK_DIR AGENTHIVE_HANDOFF_FILE='/workspace/.agenthive/tasks/fedcba9876543210/handoff.md' AGENTHIVE_HANDOFF_MAX_BYTES=8192
 WORKDIR='/workspace/tasks/fedcba9876543210'
-finish() { rc=$1; printf '%s\n' "$rc" > "$TASK_DIR/exit.tmp"; mv "$TASK_DIR/exit.tmp" "$TASK_DIR/exit.code"; exit "$rc"; }
+AH_BIN=''; if [ -x /opt/agenthive/cli/ah ]; then AH_BIN=/opt/agenthive/cli/ah; else AH_BIN=$(command -v ah 2>/dev/null || :); fi
+if [ -n "$AH_BIN" ] && timeout -k 1s 2s "$AH_BIN" run ended --check >/dev/null 2>&1; then : > "$TASK_DIR/run-ended-supported"; fi
+report_run_ended() { [ ! -f "$TASK_DIR/run-ended-supported" ] || timeout -k 1s 14s "$AH_BIN" run ended 'fedcba9876543210' >/dev/null 2>&1 || :; }
+finish() { rc=$1; printf '%s\n' "$rc" > "$TASK_DIR/exit.tmp"; mv "$TASK_DIR/exit.tmp" "$TASK_DIR/exit.code"; report_run_ended; exit "$rc"; }
 mkdir -p "$WORKDIR" || finish 125
 cd "$WORKDIR" || finish 125
 AGENTHIVE_INSTRUCTIONS=$(cat "$TASK_DIR/instructions")
