@@ -360,7 +360,7 @@ func TestValidTaskID(t *testing.T) {
 
 func TestTaskMonitorChecksProcessGroupAndTaskID(t *testing.T) {
 	monitor := taskMonitorScript("0123456789abcdef")
-	for _, want := range []string{"kill -0 -\"$p\"", "/proc/$p/cmdline", "runner.sh", "children", "printf 'RUN %s %s %s", "printf 'AUTO '", "autoContinue.stopReason"} {
+	for _, want := range []string{"kill -0 -\"$p\"", "/proc/$p/cmdline", "runner.sh", "children", "printf 'RUN %s %s %s", "printf 'AUTO %s %s\\n'", "autoContinue.stopReason"} {
 		if !strings.Contains(monitor, want) {
 			t.Errorf("monitor missing %q: %s", want, monitor)
 		}

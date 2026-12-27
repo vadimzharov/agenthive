@@ -144,7 +144,7 @@ func taskExitReason(code int) string {
 
 func taskMonitorScript(id string) string {
 	d := shellQuote(taskPrivateDir(id))
-	return "d=" + d + "; auto() { if [ -f \"$d/autoContinue.round\" ]; then printf 'AUTO '; cat \"$d/autoContinue.round\"; cat \"$d/autoContinue.stopReason\" 2>/dev/null || printf '\\n'; fi; }; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; auto; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; auto; else echo LOST; auto; fi"
+	return "d=" + d + "; auto() { if [ -f \"$d/autoContinue.round\" ]; then round=$(cat \"$d/autoContinue.round\"); reason=$(cat \"$d/autoContinue.stopReason\" 2>/dev/null || :); printf 'AUTO %s %s\\n' \"$round\" \"$reason\"; fi; }; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; auto; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; auto; else echo LOST; auto; fi"
 }
 
 func taskCancelScript() string {
@@ -1043,7 +1043,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			if len(autoFields) >= 2 && autoFields[0] == "AUTO" {
 				if round, parseErr := strconv.Atoi(autoFields[1]); parseErr == nil && round > 0 {
 					if active.AutoContinue == nil {
-						active.AutoContinue = &TaskAutoContinueStatus{MaxRounds: round}
+						active.AutoContinue = &TaskAutoContinueStatus{}
 					}
 					changed := active.AutoContinue.Round != round
 					active.AutoContinue.Round = round
@@ -1157,7 +1157,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
 		}
 		if err = p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
-			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued, SessionID: started.SessionID, ContinuedFrom: started.ContinuedFrom}}, st.Tasks...)
+			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued, SessionID: started.SessionID, ContinuedFrom: started.ContinuedFrom, AutoContinue: autoContinueStatusToAPI(started.AutoContinue)}}, st.Tasks...)
 			setActiveTaskSummary(st)
 		}); err != nil {
 			return true, reconcile.Result{}, err
