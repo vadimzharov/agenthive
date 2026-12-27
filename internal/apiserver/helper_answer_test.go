@@ -110,6 +110,23 @@ func TestHelperAnswersPreserveTokensUsedText(t *testing.T) {
 	}
 }
 
+func TestNormalizeHelperDocsMarkdownLinks(t *testing.T) {
+	for _, tc := range []struct{ name, input, want string }{
+		{"page", "[Tasks](/docs/use/tasks.md)", "[Tasks](/docs/use/tasks/)"},
+		{"anchor", "[Capabilities](/docs/use/create-agent.md#step-3-capabilities)", "[Capabilities](/docs/use/create-agent/#step-3-capabilities)"},
+		{"index", "[Overview](/docs/use/index.md#overview)", "[Overview](/docs/use/#overview)"},
+		{"external", "[Guide](https://example.invalid/docs/use/tasks.md#step)", "[Guide](https://example.invalid/docs/use/tasks.md#step)"},
+		{"other markdown", "[Guide](/guides/tasks.md#step)", "[Guide](/guides/tasks.md#step)"},
+		{"code fence", "```md\n[Guide](/docs/use/tasks.md)\n```", "```md\n[Guide](/docs/use/tasks.md)\n```"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := normalizeHelperDocsLinks(tc.input); got != tc.want {
+				t.Fatalf("normalized = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHelperAnswerMentionsTokensUsed(t *testing.T) {
 	answer := "The Metrics tab shows:\ntokens used 500\nand memory."
 	if got := helperPiAnswer("<think>x</think>\n" + answer); got != answer {
