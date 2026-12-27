@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 )
 
@@ -91,11 +92,90 @@ func workChanged() predicate.Predicate {
 			o, n := e.ObjectOld, e.ObjectNew
 			return o.GetGeneration() != n.GetGeneration() ||
 				o.GetAnnotations()[requestAnnotation] != n.GetAnnotations()[requestAnnotation] ||
-				o.GetAnnotations()[taskNudgeAnnotation] != n.GetAnnotations()[taskNudgeAnnotation] ||
 				(o.GetDeletionTimestamp() == nil) != (n.GetDeletionTimestamp() == nil) ||
 				!slices.Equal(o.GetFinalizers(), n.GetFinalizers())
 		},
 	}
+}
+
+const agentRunWorkers = 8
+
+const taskReadinessRequeue = 30 * time.Second
+
+// SetupAgentRunController registers the independent task/run controller.
+func (p *Provisioner) SetupAgentRunController(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		Named("agentrun").
+		For(&v1alpha1.AgentInstance{}, builder.WithPredicates(taskWorkChanged())).
+		Watches(&appsv1.StatefulSet{}, p.workloadToInstance()).
+		WithOptions(controller.Options{
+			MaxConcurrentReconciles: agentRunWorkers,
+			RateLimiter:             workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](time.Second, time.Minute),
+		}).
+		Complete(&agentRunReconciler{p: p})
+}
+
+func taskWorkChanged() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return true },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return true },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldCR, oldOK := e.ObjectOld.(*v1alpha1.AgentInstance)
+			newCR, newOK := e.ObjectNew.(*v1alpha1.AgentInstance)
+			if !oldOK || !newOK {
+				return false
+			}
+			return oldCR.Annotations[taskNudgeAnnotation] != newCR.Annotations[taskNudgeAnnotation] ||
+				(!tasksMayRun(oldCR) && tasksMayRun(newCR))
+		},
+	}
+}
+
+type agentRunReconciler struct{ p *Provisioner }
+
+func (r *agentRunReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+	if req.Namespace != r.p.store.namespace {
+		return reconcile.Result{}, nil
+	}
+	release, ok := r.p.tryAgentReconcileLock(req.Name)
+	if !ok {
+		return reconcile.Result{RequeueAfter: taskTransitionRequeue}, nil
+	}
+	defer release()
+	stateRelease, err := r.p.lockAgentTaskState(ctx, req.Name)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	defer stateRelease()
+	cr, err := r.p.store.GetCR(ctx, req.Name)
+	if errors.Is(err, ErrNotFound) {
+		return reconcile.Result{}, nil
+	}
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if !tasksMayRun(cr) {
+		if tasksMayRetryReadiness(cr) {
+			return reconcile.Result{RequeueAfter: taskReadinessRequeue}, nil
+		}
+		return reconcile.Result{}, nil
+	}
+	_, result, err := (&instanceReconciler{p: r.p}).reconcileTasks(ctx, cr)
+	return result, err
+}
+
+func tasksMayRetryReadiness(cr *v1alpha1.AgentInstance) bool {
+	return cr.DeletionTimestamp == nil && !cr.Spec.Stopped && cr.Annotations[backup.HoldAnnotation] == "" &&
+		(cr.Status.CreatedAt == nil || cr.Status.Provisioning ||
+			cr.Annotations[requestAnnotation] != cr.Status.ObservedRequest || cr.Generation != cr.Status.ObservedGeneration)
+}
+
+func tasksMayRun(cr *v1alpha1.AgentInstance) bool {
+	return cr.DeletionTimestamp == nil && !cr.Spec.Stopped && cr.Annotations[backup.HoldAnnotation] == "" && slices.Contains(cr.Finalizers, teardownFinalizer) &&
+		cr.Status.CreatedAt != nil && !cr.Status.Provisioning &&
+		cr.Annotations[requestAnnotation] == cr.Status.ObservedRequest &&
+		cr.Generation == cr.Status.ObservedGeneration && cr.Status.ReconcileError == ""
 }
 
 type instanceReconciler struct{ p *Provisioner }
@@ -105,6 +185,11 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	if req.Namespace != p.store.namespace {
 		return reconcile.Result{}, nil
 	}
+	release, ok := p.tryAgentReconcileLock(req.Name)
+	if !ok {
+		return reconcile.Result{RequeueAfter: taskTransitionRequeue}, nil
+	}
+	defer release()
 	// Read straight from the API server, not the cache: the API waits on
 	// what this writes, and the cache can lag behind its own writes.
 	cr, err := p.store.GetCR(ctx, req.Name)
@@ -190,16 +275,9 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	}
 	if !st.Provisioning && request == st.ObservedRequest && cr.Generation == st.ObservedGeneration && st.ReconcileError == "" {
 		// Nothing to apply; a watched workload (or the CR) changed.
-		taskHandled, taskResult, taskErr := r.reconcileTasks(ctx, cr)
 		observeResult, observeErr := p.observeResult(ctx, cr.Name)
-		if taskErr != nil {
-			return taskResult, taskErr
-		}
 		if observeErr != nil {
 			return observeResult, observeErr
-		}
-		if taskHandled {
-			return smallerRequeue(taskResult, observeResult), nil
 		}
 		return observeResult, nil
 	}
@@ -1152,14 +1230,4 @@ func nsConditionReason(ns *corev1.Namespace) string {
 		}
 	}
 	return "namespace is terminating"
-}
-
-func smallerRequeue(a, b reconcile.Result) reconcile.Result {
-	if a.RequeueAfter == 0 {
-		return b
-	}
-	if b.RequeueAfter == 0 || a.RequeueAfter < b.RequeueAfter {
-		return a
-	}
-	return b
 }

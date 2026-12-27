@@ -61,6 +61,7 @@ For a short overview, see the [README](../README.md#how-it-works). For the opera
                  │  internal/instances:          │
                  │   - Store (AgentInstance CRs) │
                  │   - AgentInstance controller  │
+                 │   - agentrun controller       │
                  └──────────────┬───────────────┘
                                 │ client-go          │ Helm SDK
                                 ▼                     ▼
@@ -70,7 +71,7 @@ For a short overview, see the [README](../README.md#how-it-works). For the opera
 ```
 
 AgentHive is one Go binary (`cmd/agenthive`) that serves the admin UI and a
-REST API, and runs a controller. Each instance is an `AgentInstance` custom
+REST API, and runs controllers. Each instance is an `AgentInstance` custom
 resource in AgentHive's namespace (named by the instance's ID). It becomes
 its own namespace, `hive-<id>`, plus one Helm release of
 `charts/agenthive-instance` in it (see
@@ -129,6 +130,23 @@ Helm install or upgrade. It records the outcome in status:
 `observedRequest`, `reconcileError`, the apply's `steps`, and the
 `Applied`/`Ready` conditions. Clients follow a change through the request
 ID, or pass `?wait=true` (see [api/reference/](api/index.md)).
+
+Task tracking runs in a separate leader-elected `agentrun` controller with
+eight workers. This keeps task start and run checks from consuming the four
+`agentinstance` workers that apply create, edit, restart and delete requests.
+The controllers arbitrate with a per-agent, non-waiting lock: if the other
+controller owns it, the request is retried after about one second. The record
+is read again from the API server after acquisition. A second per-agent lock
+protects one task-state check or cancellation at a time; API callers wait on
+that lock only until their request context ends. Both lock maps discard idle
+entries.
+
+The run controller checks an agent only after its latest requested change is
+applied, its record is initialized, and it is not stopping, deleting or in a
+restore hold. It wakes on a new record, a task nudge or a change to the agent
+StatefulSet, then requeues itself when task work remains. This lets a queued
+task advance after a run ends or an edit is applied without making task state
+part of the create/edit controller's worker pool.
 
 Because the intent is stored before any work starts, an AgentHive restart
 in the middle of a create, edit or delete doesn't orphan anything (issue

@@ -455,6 +455,9 @@ func run() error {
 	if err := provisioner.SetupController(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentInstance controller: %w", err)
 	}
+	if err := provisioner.SetupAgentRunController(mgr); err != nil {
+		return fmt.Errorf("setting up the AgentRun controller: %w", err)
+	}
 
 	// Ensure the proxy token signing key Secret exists (created on first
 	// start, re-read on subsequent starts) so tokens survive restarts.
