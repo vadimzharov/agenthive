@@ -169,9 +169,12 @@ func run() error {
 		Handler:           startupHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	// (issue #1330) Create errCh before the startup server goroutine so
+	// that Serve failures reach the select that keeps run alive.
+	errCh := make(chan error, 4)
 	go func() {
 		if err := startupServer.Serve(listener); err != nil && err != http.ErrServerClosed {
-			log.Printf("startup listener: %v", err)
+			errCh <- fmt.Errorf("main listener: %w", err)
 		}
 	}()
 
@@ -682,15 +685,11 @@ func run() error {
 		}
 	}()
 
-	errCh := make(chan error, 4)
 	go srv.RunSurfaceRouteReconciler(ctx)
-	go func() {
-		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
-		// startupServer.Serve already running on the listener in the
-		// background (started before the first API call). It will keep
-		// serving with the swapped handler.
-		errCh <- nil
-	}()
+	log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
+	// startupServer.Serve is already running on the listener in the
+	// background (started before the first API call). It keeps serving
+	// with the swapped handler and reports failures to errCh.
 	if webhookServer != nil {
 		go func() {
 			log.Printf("AgentHive webhook listener on %s", webhookAddr)
