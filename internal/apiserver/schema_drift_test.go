@@ -3426,17 +3426,17 @@ func TestOpenAPIHarnessToolImageEmptyCatalogSemantics(t *testing.T) {
 	doc := loadSpec(t)
 
 	settings := newCatalogTestServer(t).agentSettings
-	if err := settings.SetHarnessToolImages(t.Context(), nil); err != nil {
+	if _, _, err := settings.SetHarnessToolImages(t.Context(), nil, nil); err != nil {
 		t.Fatalf("empty harness tool image catalog should be accepted: %v", err)
 	}
-	if err := settings.SetHarnessToolImages(t.Context(), []instances.HarnessToolImage{{Name: "Default", Repository: "repo", Tag: "tag", IsDefault: true}}); err != nil {
+	if _, _, err := settings.SetHarnessToolImages(t.Context(), []instances.HarnessToolImage{{Name: "Default", Repository: "repo", Tag: "tag", IsDefault: true}}, nil); err != nil {
 		t.Fatalf("non-empty catalog with one default should be accepted: %v", err)
 	}
 	for _, invalid := range [][]instances.HarnessToolImage{
 		{{Name: "Default", Repository: "repo", Tag: "tag"}},
 		{{Name: "One", Repository: "repo", Tag: "tag", IsDefault: true}, {Name: "Two", Repository: "repo", Tag: "tag", IsDefault: true}},
 	} {
-		if err := settings.SetHarnessToolImages(t.Context(), invalid); err == nil {
+		if _, _, err := settings.SetHarnessToolImages(t.Context(), invalid, nil); err == nil {
 			t.Error("non-empty catalog without exactly one default should be rejected")
 		}
 	}

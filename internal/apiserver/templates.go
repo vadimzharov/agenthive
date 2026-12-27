@@ -1042,7 +1042,7 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 			writeError(w, 500, errors.New("toolbox catalog is not configured"))
 			return
 		}
-		images, err := s.agentSettings.GetHarnessToolImages(r.Context())
+		images, _, err := s.agentSettings.GetHarnessToolImages(r.Context())
 		if err != nil {
 			writeError(w, 500, err)
 			return

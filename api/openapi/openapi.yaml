@@ -6362,6 +6362,14 @@ paths:
       responses:
         "200":
           description: List of harness tool images.
+          headers:
+            ETag:
+              description: >
+                Strong ETag for the catalog. Send it as `If-Match` in a
+                subsequent `PUT` to prevent overwriting a change made by
+                another admin (issue #1355).
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -6410,9 +6418,28 @@ paths:
             examples:
               updatedCatalog:
                 $ref: "#/components/examples/HarnessToolImageCatalogUpdate"
+      parameters:
+        - in: header
+          name: If-Match
+          description: >
+            Strong ETag from the last `GET` response. When present, the
+            server compares it against the current catalog ETag. If they
+            don't match, the request is rejected with `412` so that changes
+            made by another admin aren't silently overwritten. The value `*`
+            matches any current catalog. Omitting the header means "no
+            precondition" (the request succeeds regardless of catalog state).
+          schema:
+            type: string
       responses:
         "200":
           description: Updated harness tool images catalog.
+          headers:
+            ETag:
+              description: >
+                New strong ETag for the updated catalog. Use it in `If-Match`
+                on subsequent writes.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -6430,6 +6457,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+        "412":
+          description: >
+            The `If-Match` ETag doesn't match the current catalog — the
+            catalog has been changed since the client last read it. Re-read
+            the catalog and retry the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 

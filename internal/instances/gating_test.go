@@ -33,10 +33,10 @@ func newGatingTestProvisioner(t *testing.T, settings UserFieldGatingSettings) *P
 	// Seed tools image.
 	agentSettings.SetDefaultToolsImage("ghcr.io/vadimzharov/agent-tools", "v1.0.0")
 	// Seed harness catalog.
-	if err := agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{
+	if _, _, err := agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{
 		{Name: "tools-1", Repository: "ghcr.io/vadimzharov/agent-tools", Tag: "v1.0.0", IsDefault: true},
 		{Name: "tools-2", Repository: "ghcr.io/vadimzharov/agent-tools", Tag: "v2.0.0"},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatalf("set harness tool images: %v", err)
 	}
 	store := NewStore(client, newFakeDynamic(), "agenthive")

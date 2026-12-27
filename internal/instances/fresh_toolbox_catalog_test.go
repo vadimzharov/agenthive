@@ -10,11 +10,11 @@ import (
 func TestFreshToolboxCatalogReturnsStableIDs(t *testing.T) {
 	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	settings.SetDefaultToolsImage("tools/default", "v1")
-	first, err := settings.GetHarnessToolImages(context.Background())
+	first, _, err := settings.GetHarnessToolImages(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := settings.GetHarnessToolImages(context.Background())
+	second, _, err := settings.GetHarnessToolImages(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

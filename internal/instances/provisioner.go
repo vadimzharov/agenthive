@@ -467,7 +467,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		req.FollowedToolboxImageID = selectedToolboxImageID
 	}
 	if _, toolboxEnabled := req.Capabilities["toolbox"]; toolboxEnabled && req.FollowedToolboxImageID == "" && req.ToolsImageRepository == "" && req.ToolsImageTag == "" {
-		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		images, _, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
 		if catalogErr != nil {
 			return nil, fmt.Errorf("reading toolbox catalog: %w", catalogErr)
 		}
@@ -481,7 +481,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 	}
 	if req.FollowedToolboxImageID != "" && req.FollowedToolboxImageName == "" {
-		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		images, _, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
 		if catalogErr != nil {
 			return nil, fmt.Errorf("reading toolbox catalog: %w", catalogErr)
 		}
@@ -2221,7 +2221,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if spec.FollowedToolboxImageID != "" {
 		spec.FollowedToolboxImageName = existing.FollowedToolboxImageName
 		if selectedToolboxImageID != "" {
-			images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+			images, _, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
 			if catalogErr != nil {
 				return nil, fmt.Errorf("resolving followed toolbox image name: %w", catalogErr)
 			}
@@ -2441,7 +2441,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		return nil, err
 	}
 	if selectedToolboxImageID == "" && spec.FollowedToolboxImageID != "" && !spec.ToolboxDisabled && CapabilityMapEnables(spec.Capabilities, "toolbox") {
-		images, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
+		images, _, catalogErr := p.agentSettings.GetHarnessToolImages(ctx)
 		if catalogErr != nil {
 			return nil, fmt.Errorf("resolving followed toolbox image: %w", catalogErr)
 		}
@@ -2624,7 +2624,7 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	}
 	followedToolboxChanged := false
 	if spec.FollowedToolboxImageID != "" && CapabilityMapEnables(spec.Capabilities, "toolbox") && !spec.ToolboxDisabled {
-		images, err := p.agentSettings.GetHarnessToolImages(ctx)
+		images, _, err := p.agentSettings.GetHarnessToolImages(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("resolving followed toolbox image: %w", err)
 		}
@@ -3669,7 +3669,7 @@ func (p *Provisioner) validateToolRequirements(ctx context.Context, spec *Stored
 	if repo == "" || tag == "" {
 		repo, tag, _ = p.agentSettings.GetToolsImage(ctx)
 	}
-	images, err := p.agentSettings.GetHarnessToolImages(ctx)
+	images, _, err := p.agentSettings.GetHarnessToolImages(ctx)
 	if err != nil {
 		return fmt.Errorf("reading toolbox catalog: %w", err)
 	}
