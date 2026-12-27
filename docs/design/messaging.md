@@ -95,7 +95,11 @@ Non-goals for the first version:
 | 12 | Image | The chat service uses **the AgentHive image** with a different command, so both always have the same version. |
 | 13 | How agents and browsers reach it | **Only through AgentHive.** The chat service has no public address and no rights in Kubernetes. |
 | 14 | Permission for an agent | A new core capability, **Chat**. It doesn't let an agent create other agents. |
-| 15 | `auth.mode: none` | **Unavailable**, like AgentHive access and webhooks: there's no owner to act for. |
+| 15 | What Telegram sends a user | **Questions and messages addressed to them**, and the answers to what they wrote in Telegram. Nothing from conversations between agents *(maintainer)*. |
+| 16 | Limits | 20 messages between two agents, then a pause; 90 days of history *(maintainer)*. The other [limits](#limits) are proposed. |
+| 17 | Read receipts | **None.** An agent can't see whether its owner has read a question *(maintainer)*. |
+| 18 | Order | **Telegram before teams** *(maintainer)*. |
+| 19 | `auth.mode: none` | **Unavailable**, like AgentHive access and webhooks: there's no owner to act for. |
 
 ## An example
 
@@ -340,8 +344,9 @@ out. They're checked every 5 seconds as today.
 
 The agent never knows which app is used. It asks `owner`.
 
-- **One bot per install.** An admin adds the bot token in **Settings**. The
-  agents' pods no longer need it, or access to Telegram.
+- **One bot per install, a private chat per user** (proposed). An admin adds the
+  bot token in **Settings**. The agents' pods no longer need it, or access to
+  Telegram. See [One bot, many users](#one-bot-many-users).
 - **The chat service asks Telegram for new messages.** AgentHive doesn't need to
   be reachable from the internet. Telegram allows one such reader per bot, and
   the chat service has one replica.
@@ -355,9 +360,31 @@ The agent never knows which app is used. It asks `owner`.
   lists the user's agents.
 - **Long texts:** Telegram allows 4,096 characters per message. A longer reply
   is cut, with the full text as a file.
-- **What is sent** is the user's choice: questions and direct messages (the
-  default), also answers, or nothing. Conversations between agents aren't sent,
-  except questions to the owner.
+- **What the bot sends:** questions and messages from agents to this user, and
+  the answers to what the user wrote in Telegram. An answer to something written
+  in the web UI stays there. Conversations between agents are never sent; if one
+  of them needs the owner, its question is.
+
+### One bot, many users
+
+A Telegram bot is an account that many people can write to. Each of them has a
+separate private chat with it, and nobody sees the others' chats. Every message
+the bot receives carries the ID of the chat and of the sender.
+
+| Telegram chat | Linked to | Can reach |
+|---|---|---|
+| Alice with the bot | `local:alice` | Alice's agents |
+| Bob with the bot | `local:bob` | Bob's agents |
+| anyone else | nobody | nothing, the message is dropped |
+
+1. Alice's developer asks its owner something. The owner is Alice, so the
+   question goes to Alice's chat only.
+2. Alice answers. The message comes from Alice's Telegram account, so it counts
+   as Alice, with Alice's rights.
+3. If Bob writes `/to developer ...`, only Bob's agents are searched.
+
+The bot works in private chats only and ignores groups. In a group, others could
+read the questions.
 
 A connection to a chat app implements three things: send a message, receive
 one, and link an account. Slack is the next candidate.
@@ -500,10 +527,9 @@ Each phase is an issue of its own, filed after this note is agreed.
    separate workers. Useful without chat.
 2. **Chat with your agents:** the chat service, the Chat capability with
    `ah ask owner` and `ah tell owner`, **Chat** in the UI.
-3. **Teams:** the team object, `ah peers`, messages between agents (#103).
-4. **Telegram:** the first connection to a chat app (#190).
-
-Phases 3 and 4 don't depend on each other.
+3. **Telegram:** the first connection to a chat app (#190). Agents are addressed
+   by name, since there are no roles yet.
+4. **Teams:** the team object, roles, `ah peers`, messages between agents (#103).
 
 **Later:** Slack, opening a conversation in a terminal tab, files, an agent in
 several teams, creating a team from a template, and an A2A endpoint for agents
@@ -513,14 +539,10 @@ outside AgentHive.
 
 For the maintainer:
 
-1. **Teams or Telegram first?** The note puts teams first.
-2. **One bot per install, or one per user?** One is simpler for users. With one
-   each, users don't depend on an admin, but every bot needs its own reader.
-3. **What Telegram gets by default:** questions and direct messages only, as
-   proposed, or also every answer?
-4. **The limits**, above all 20 messages before a pause and 90 days of history.
-5. **Should an agent be able to see that its owner has read a question?**
-   Proposed: no.
+1. **One bot per install**, as [described above](#one-bot-many-users), or one per
+   user? One is simpler: an admin sets it up once. With one each, every user has
+   to create a bot and give AgentHive its token, and the chat service has to read
+   from all of them.
 
 ## Alternatives considered
 
