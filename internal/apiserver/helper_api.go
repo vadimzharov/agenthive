@@ -186,7 +186,7 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 		capabilityDocs = s.helperCapabilityDocs(request.CapabilityDocs, hints...)
 	}
 	var err error
-	docs, pages, err := s.helperDocsPageLimit(request.DocsPage, maxHelperDocsCharacters-len([]rune(capabilityDocs)), hints...)
+	docs, pages, err := s.helperDocsPageLimit(request.DocsPage, helperDocsPageBudget(capabilityDocs), hints...)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, helperErrorResponse{Code: "invalid_docs_page", Error: err.Error()})
 		return
@@ -252,7 +252,6 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 	if capabilityDocs != "" {
 		docs = capabilityDocs + "\n\n" + docs
 	}
-	docs = truncateHelperRunes(docs, maxHelperDocsCharacters)
 	goals := ""
 	if helperPlaceHasCapabilityGoals(request.Place) {
 		goals = s.helperCapabilityGoals()

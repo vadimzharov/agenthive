@@ -162,5 +162,8 @@ func helperParagraphPrefix(value string, limit int) string {
 	if boundary := strings.LastIndex(cut, "\n\n"); boundary > 0 {
 		return strings.TrimSpace(cut[:boundary])
 	}
+	if boundary := strings.LastIndex(cut, "\n"); boundary > 0 {
+		return strings.TrimSpace(cut[:boundary])
+	}
 	return ""
 }

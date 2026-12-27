@@ -28,6 +28,13 @@ func (s *Server) helperCapabilityDocs(reference string, hints ...string) string 
 	return section
 }
 
+func helperDocsPageBudget(capabilityDocs string) int {
+	if capabilityDocs == "" {
+		return maxHelperDocsCharacters
+	}
+	return max(0, maxHelperDocsCharacters-len([]rune(capabilityDocs))-2)
+}
+
 func (s *Server) helperDocsPageLimit(reference string, limit int, hints ...string) (string, []helperDocPage, error) {
 	pagePath, anchor, ok := parseHelperDocsReference(reference)
 	if !ok {
@@ -82,6 +89,10 @@ func (s *Server) helperDocsPageLimit(reference string, limit int, hints ...strin
 	section := strings.TrimSpace(helperHTMLText(target))
 	if anchor != "" && isHelperHeading(target) {
 		section = helperHTMLHeadingSection(target)
+	}
+	if len([]rune(section)) > limit {
+		notice := "[Documentation omitted: remaining text from " + reference + "]"
+		section = helperParagraphPrefix(section, max(0, limit-len([]rune(notice))-2)) + "\n\n" + notice
 	}
 	return section, s.helperOtherDocs(), nil
 }

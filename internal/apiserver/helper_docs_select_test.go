@@ -32,3 +32,19 @@ func TestSelectHelperMarkdownReportsOmittedSectionsAndRespectsRuneLimit(t *testi
 		t.Fatalf("selection lacks valid omission note: %q", selected[len(selected)-min(len(selected), 160):])
 	}
 }
+
+func TestCapabilityAndCurrentPageTextsShareExactLimit(t *testing.T) {
+	capability := strings.Repeat("c", maxHelperDocsCharacters*3/5)
+	pageBudget := helperDocsPageBudget(capability)
+	if pageBudget != maxHelperDocsCharacters-len([]rune(capability))-2 {
+		t.Fatalf("page budget = %d", pageBudget)
+	}
+	page := selectHelperMarkdownLimit("# Current\n\n"+strings.Repeat("p", maxHelperDocsCharacters), "", "/docs/admin/harness-page.md", pageBudget, []string{"current"})
+	combined := capability + "\n\n" + page
+	if len([]rune(combined)) > maxHelperDocsCharacters {
+		t.Fatalf("combined documentation has %d runes", len([]rune(combined)))
+	}
+	if !strings.Contains(page, "Documentation omitted") {
+		t.Fatal("truncated current page omitted its notice")
+	}
+}
