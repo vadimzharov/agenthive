@@ -34,6 +34,10 @@ restarts, the IDE URL shows an error page after switching to AgentHive sign-in.
 With Password, copy the credential from the
 Agents table's **Copy code-server password** button.
 
+In Safari with code-server 4.151.0, the top-left menu button doesn't open,
+including in a separate tab. This is a [known VS Code for the web issue](https://github.com/coder/code-server/issues/8216).
+Press **F1** to open the Command Palette and reach the same commands.
+
 ## Prerequisites
 
 - **Agent type**: all types (agent configuration inheritance is available for Claude Code, Codex, pi and OpenCode)
