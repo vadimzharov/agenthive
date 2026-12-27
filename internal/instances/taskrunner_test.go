@@ -1608,10 +1608,13 @@ type signalingWaitTaskExec struct {
 	once    *sync.Once
 }
 
-func (e signalingWaitTaskExec) Run(ctx context.Context, _ ShellTarget, _ []string, _ io.Reader) (string, error) {
-	e.once.Do(func() { close(e.started) })
-	<-ctx.Done()
-	return "", ctx.Err()
+func (e signalingWaitTaskExec) Run(ctx context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) > 2 && strings.Contains(command[2], "autoContinue.stopReason") {
+		e.once.Do(func() { close(e.started) })
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	return "", nil
 }
 
 func TestTaskExecTimeoutCancelsUnderlyingCall(t *testing.T) {
@@ -1701,6 +1704,26 @@ func TestTaskMonitorTimeoutLeavesRunActiveAndReleasesLocks(t *testing.T) {
 		t.Fatalf("task-state lock remained held after monitor timeout: %v", err)
 	} else {
 		release()
+	}
+	updatedCR, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) {
+		status.ObservedRequest = updatedCR.Annotations[requestAnnotation]
+		status.ObservedGeneration = updatedCR.Generation
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.CancelTask(ctx, id, record.ID); err != nil {
+		t.Fatalf("CancelTask during run/edit transition: %v", err)
+	}
+	if _, err := (&agentRunReconciler{p: p}).Reconcile(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.TaskRecord(ctx, id, record.ID)
+	if err != nil || got.Status != "Cancelled" {
+		t.Fatalf("cancel/end final state = %q, err=%v; want Cancelled", got.Status, err)
 	}
 	deleteStarted := time.Now()
 	if _, err := p.Delete(ctx, *spec, false); err != nil {
