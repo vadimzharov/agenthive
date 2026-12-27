@@ -1,0 +1,248 @@
+package instances
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAutoContinueRunnerStopReasons(t *testing.T) {
+	cases := []struct {
+		name       string
+		mode       string
+		maxRounds  int
+		timeout    int
+		wantReason string
+		wantCalls  string
+	}{
+		{"handoff", "handoff", 4, 10, "handoff", "1"},
+		{"failed", "failed", 4, 10, "failed", "1"},
+		{"max rounds", "change", 1, 10, "max-rounds", "1"},
+		{"no changes", "steady", 8, 10, "no-changes", "3"},
+		{"untracked round changes", "untracked", 8, 10, "no-changes", "4"},
+		{"agenthive only", "agenthive-only", 8, 10, "no-changes", "3"},
+		{"outside git", "outside-git", 4, 10, "max-rounds", "4"},
+		{"no session", "no-session", 8, 10, "no-session", "1"},
+		{"busybox shell", "busybox-no-session", 8, 10, "no-session", "1"},
+		{"timeout in round two", "timeout-second", 8, 1, "failed", "2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runAutoContinueFixture(t, AgentCodex, tc.mode, tc.maxRounds, tc.timeout)
+			if got.reason != tc.wantReason || got.calls != tc.wantCalls {
+				t.Fatalf("reason=%q calls=%q, want %q / %q; output=%s", got.reason, got.calls, tc.wantReason, tc.wantCalls, got.output)
+			}
+		})
+	}
+}
+
+func TestAutoContinueSessionCaptureKinds(t *testing.T) {
+	req := TaskRequest{TimeoutSeconds: 10, AutoContinue: &TaskAutoContinueRequest{MaxRounds: 2}, sessionID: "11111111-2222-4333-8444-555555555555"}
+	claude, err := taskRunnerScript(AgentClaude, "0123456789abcdef", "/workspace/work", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"--session-id", "11111111-2222-4333-8444-555555555555", "--resume"} {
+		if !strings.Contains(claude, want) {
+			t.Errorf("generated-session runner missing %q", want)
+			for _, line := range strings.Split(claude, "\n") {
+				if strings.Contains(line, "claude ") {
+					t.Logf("CLI command: %s", line)
+				}
+			}
+		}
+	}
+	codex, err := taskRunnerScript(AgentCodex, "0123456789abcdef", "/workspace/work", req)
+	if err != nil || !strings.Contains(codex, `resume "$session_id"`) {
+		t.Fatalf("output-session resume command missing: err=%v", err)
+	}
+	opencode, err := taskRunnerScript(AgentOpenCode, "0123456789abcdef", "/workspace/work", req)
+	if err != nil || !strings.Contains(opencode, `--session "$session_id"`) || !strings.Contains(opencode, "awk -v sidfile=") {
+		t.Fatalf("adapter-session runner missing: err=%v", err)
+	}
+	got := runAutoContinueFixture(t, AgentOpenCode, "change", 2, 10)
+	if got.reason != "max-rounds" || got.calls != "2" {
+		t.Fatalf("adapter session chain = %+v", got)
+	}
+	if !strings.Contains(got.followOutput, "--- round 2 of 2 ---") {
+		t.Fatalf("follower did not stay connected across rounds: %q", got.followOutput)
+	}
+}
+
+func TestAutoContinueCancellationDuringRoundTwoStopsRunner(t *testing.T) {
+	got := runAutoContinueFixture(t, AgentCodex, "cancel-second", 8, 30)
+	if got.reason != "cancelled" || got.calls != "2" {
+		t.Fatalf("cancel result = %+v", got)
+	}
+}
+
+type autoContinueFixtureResult struct {
+	reason       string
+	calls        string
+	output       string
+	followOutput string
+}
+
+func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRounds, timeoutSeconds int) autoContinueFixtureResult {
+	t.Helper()
+	root := t.TempDir()
+	private := filepath.Join(root, "private")
+	if err := os.MkdirAll(private, 0700); err != nil {
+		t.Fatal(err)
+	}
+	oldPrivateDir := taskPrivateDir
+	taskPrivateDir = func(string) string { return private }
+	t.Cleanup(func() { taskPrivateDir = oldPrivateDir })
+	workdir := filepath.Join(root, "work")
+	if err := os.MkdirAll(workdir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "outside-git" {
+		initAutoContinueGitRepo(t, workdir)
+	}
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	calls := filepath.Join(root, "calls")
+	cli := "#!/bin/sh\nn=$(cat \"$TASK_CALL_COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); printf '%s\\n' \"$n\" > \"$TASK_CALL_COUNT\"\n" +
+		"case \"$TASK_TEST_MODE\" in\n" +
+		"  handoff) printf 'captured\\n' > \"$AGENTHIVE_HANDOFF_FILE\";;\n" +
+		"  change) printf '%s\\n' \"$n\" > \"round-$n\";;\n" +
+		"  untracked) if [ \"$n\" -eq 1 ]; then printf 'new\\n' > first-round-file; fi;;\n" +
+		"  agenthive-only) mkdir -p .agenthive; printf '%s\\n' \"$n\" > .agenthive/task-log;;\n" +
+		"  timeout-second) if [ \"$n\" -eq 1 ]; then printf 'change\\n' > round-1; else sleep 5; fi;;\n" +
+		"  cancel-second) if [ \"$n\" -eq 1 ]; then printf 'change\\n' > round-1; else touch \"$TASK_CANCEL_STARTED\"; sleep 20; fi;;\n" +
+		"  failed) exit 7;;\n" +
+		"esac\n" +
+		"if [ \"$TASK_TEST_MODE\" != no-session ]; then echo 'session id: 01234567-89ab-4cde-8fab-0123456789ab'; fi\n"
+	cliName := "codex"
+	if agent == AgentOpenCode {
+		cliName = "opencode"
+		cli = strings.Replace(cli, "echo 'session id: 01234567-89ab-4cde-8fab-0123456789ab';", "echo '{\"type\":\"step-start\",\"sessionID\":\"ses_fixture123\"}';", 1)
+	}
+	if err := os.WriteFile(filepath.Join(bin, cliName), []byte(cli), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(private, "instructions"), []byte("first prompt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(private, "continue-instructions"), []byte("continue prompt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(private, "out.log"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var followed bytes.Buffer
+	follower := exec.Command("sh", "-c", taskFollowScriptAt(private, "fixture-follower"), "fixture-follower")
+	follower.Stdout = &followed
+	if err := follower.Start(); err != nil {
+		t.Fatal(err)
+	}
+	req := TaskRequest{Instructions: "not embedded", TimeoutSeconds: timeoutSeconds, AutoContinue: &TaskAutoContinueRequest{MaxRounds: maxRounds}}
+	script, err := taskRunnerScript(agent, "0123456789abcdef", workdir, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(private, "runner.sh")
+	if err := os.WriteFile(runner, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	shellArgs := []string{"sh", runner}
+	if mode == "busybox-no-session" {
+		shellArgs = []string{"busybox", "sh", runner}
+		mode = "no-session"
+	}
+	cmd := exec.CommandContext(ctx, "setsid", shellArgs...)
+	logFile, err := os.OpenFile(filepath.Join(private, "out.log"), os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	cancelStarted := filepath.Join(root, "cancel-started")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TASK_CALL_COUNT="+calls, "TASK_TEST_MODE="+mode, "TASK_CANCEL_STARTED="+cancelStarted, "AGENTHIVE_TASK_IDLE_SECONDS=300")
+	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(private, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0600)
+	if mode == "cancel-second" {
+		deadline := time.Now().Add(8 * time.Second)
+		for {
+			if _, err := os.Stat(cancelStarted); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+				_ = follower.Process.Kill()
+				_ = follower.Wait()
+				_ = logFile.Close()
+				t.Fatal("round two did not start")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		cancel := exec.Command("sh", "-c", taskCancelScript(), "sh", private)
+		if out, err := cancel.CombinedOutput(); err != nil {
+			t.Fatalf("cancel chain: %v: %s", err, out)
+		}
+		runErr := cmd.Wait()
+		_ = logFile.Close()
+		if runErr == nil {
+			t.Fatal("cancelled runner exited successfully")
+		}
+		_ = follower.Process.Kill()
+		_ = follower.Wait()
+		return autoContinueFixtureResult{reason: "cancelled", calls: strings.TrimSpace(string(mustReadFile(t, calls)))}
+	}
+	runErr := cmd.Wait()
+	_ = logFile.Close()
+	if ctx.Err() != nil {
+		t.Fatalf("runner did not stop: %v", ctx.Err())
+	}
+	if runErr != nil && mode != "failed" && mode != "timeout-second" {
+		t.Fatalf("runner failed: %v", runErr)
+	}
+	reasonBytes, err := os.ReadFile(filepath.Join(private, "autoContinue.stopReason"))
+	if err != nil {
+		t.Fatalf("read stop reason: %v", err)
+	}
+	callBytes, _ := os.ReadFile(calls)
+	outputBytes, _ := os.ReadFile(filepath.Join(private, "out.log"))
+	if err := follower.Wait(); err != nil {
+		t.Fatalf("log follower failed: %v", err)
+	}
+	return autoContinueFixtureResult{reason: strings.TrimSpace(string(reasonBytes)), calls: strings.TrimSpace(string(callBytes)), output: string(outputBytes), followOutput: followed.String()}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func initAutoContinueGitRepo(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "base"), []byte("base\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	commands := [][]string{{"init", "-q", dir}, {"-C", dir, "add", "."}, {"-C", dir, "commit", "-m", "fixture"}}
+	for _, args := range commands {
+		cmd := exec.Command("git", args...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Test Fixture", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_COMMITTER_NAME=Test Fixture", "GIT_COMMITTER_EMAIL=test@example.invalid")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+}

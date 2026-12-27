@@ -147,6 +147,15 @@ func taskMonitorScript(id string) string {
 	return "d=" + d + "; auto() { if [ -f \"$d/autoContinue.round\" ]; then printf 'AUTO '; cat \"$d/autoContinue.round\"; cat \"$d/autoContinue.stopReason\" 2>/dev/null || printf '\\n'; fi; }; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; auto; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; auto; else echo LOST; auto; fi"
 }
 
+func taskCancelScript() string {
+	return `dir="$1"
+cli=$(cat "$dir/cli.pgid" 2>/dev/null)
+case "$cli" in ''|*[!0-9]*) ;; *) kill -TERM -"$cli" 2>/dev/null || :; sleep 1; kill -KILL -"$cli" 2>/dev/null || :;; esac
+p=$(cat "$dir/pid" 2>/dev/null)
+case "$p" in ''|*[!0-9]*) ;; *) kill -TERM -"$p" 2>/dev/null || :; sleep 1; kill -KILL -"$p" 2>/dev/null || :;; esac
+`
+}
+
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 
 func taskArgShell(arg string) string {
@@ -1000,8 +1009,11 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
 		if request.Labels[taskStateLabel] == "cancel-requested" {
-			_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -\"$p\" 2>/dev/null; sleep 2; kill -KILL -\"$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(active.ID)}, nil)
+			_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(active.ID)}, nil)
 			active.Status = "Cancelled"
+			if active.AutoContinue != nil {
+				active.AutoContinue.StopReason = "cancelled"
+			}
 			now := time.Now().UTC()
 			active.CompletedAt = &now
 			active.Reason = truncate("cancelled by "+firstNonEmpty(request.Annotations[taskCancelActorAnnotation], "requester"), 1024)
@@ -1264,7 +1276,7 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 				target, e = p.ResolveShellTargetByID(ctx, id)
 			}
 			if e == nil {
-				_, execErr := p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -\"$p\" 2>/dev/null; sleep 2; kill -KILL -\"$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(req.ID)}, nil)
+				_, execErr := p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(req.ID)}, nil)
 				if execErr != nil {
 					log.Printf("tasks: best-effort cancellation of task %s failed: %v", req.ID, execErr)
 				}
