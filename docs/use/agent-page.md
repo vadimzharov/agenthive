@@ -336,6 +336,15 @@ until you click **Save**. The new rules apply within seconds, without a restart.
 The header is the same on every tab. Its buttons do what the matching actions
 in the [Agents table](agents.md#row-actions) do, without leaving the page.
 
+**Ask helper** is in the header on every tab. When there's little room, only
+its question mark icon is shown. The panel opens beside the page so you can
+read steps while keeping the terminal or IDE open. It answers about the agent
+and the tab you have open, can explain which capability or network preset may
+help, and says when a change takes effect. It only explains; it does not change
+the agent. On an agent that failed to start, the same button also gets the
+error and the optional recent log lines shown on **Status**; there is no second
+button on that tab. See [Ask helper](ask-helper.md) for what is sent.
+
 - **Edit** opens the [edit dialog](edit-agent.md#edit-mode). You can
   edit an agent if you own it, if you're an admin, or if sign-in is turned off.
   If a change needs a restart, you're asked to confirm it after you save.
@@ -376,8 +385,9 @@ filter the Agents page by it; change them with **Edit**. See
 **Other labels** you may see:
 
 - **Started by webhook**: a [webhook](webhooks.md) created this task agent.
-- **On hold**: a restored agent needs attention first. Its tooltip gives the
-  reason. You can only delete the agent until that's resolved.
+- **On hold**: a restored agent needs an administrator to resolve the restore
+  issue first. Its tooltip gives the reason. You can only delete the agent
+  until that's resolved.
 - **Settings may be out of date**: a restored agent's settings may not match
   what it was running. Its tooltip gives the reason.
 - **Not deployed**: a restored agent that isn't running yet, with empty

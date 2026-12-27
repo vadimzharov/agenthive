@@ -17,7 +17,7 @@ func TestHelperCapabilityGoalsSection(t *testing.T) {
 }
 
 func TestBuildHelperPromptIncludesCapabilityGuideOnlyForAgentAndTemplatePlaces(t *testing.T) {
-	for _, place := range []string{"new-agent/agent", "edit-agent/capabilities", "template/parameters"} {
+	for _, place := range []string{"agent/page", "new-agent/agent", "edit-agent/capabilities", "template/parameters"} {
 		prompt := buildHelperPrompt(helperPromptInput{Place: place, CapabilityGoals: "I want an agent that delegates → AgentHive access."})
 		if !strings.Contains(prompt, "AgentHive access") {
 			t.Errorf("%s prompt did not include capability guide", place)
@@ -27,6 +27,20 @@ func TestBuildHelperPromptIncludesCapabilityGuideOnlyForAgentAndTemplatePlaces(t
 		prompt := buildHelperPrompt(helperPromptInput{Place: place, CapabilityGoals: "private guide marker"})
 		if strings.Contains(prompt, "private guide marker") {
 			t.Errorf("%s prompt included capability guide", place)
+		}
+	}
+}
+
+func TestBuildAgentPageHelperPromptGivesPageSpecificSteps(t *testing.T) {
+	prompt := buildHelperPrompt(helperPromptInput{Place: "agent/page"})
+	for _, rule := range []string{
+		"name the tab or control in the UI",
+		"Capability changes usually need a restart",
+		"network preset changes apply right away",
+		"resolve the hold before suggesting edits",
+	} {
+		if !strings.Contains(prompt, rule) {
+			t.Errorf("agent page prompt is missing %q", rule)
 		}
 	}
 }

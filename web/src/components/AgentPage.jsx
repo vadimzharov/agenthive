@@ -30,6 +30,8 @@ import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { SURFACE_AUTH, surfaceAuthIssueLabel, surfaceUrls, extensionSurfaces } from "../lib/surfaceAuth";
 import { instanceActions, instanceConditions, isRestoreOnHold } from "../lib/instanceActions";
 import { shouldShowRestartAfterSave } from "../lib/agentPage.js";
+import { HELPER_PLACES } from "../lib/docsLinks.js";
+import { agentPageNetworkHelperValues } from "../lib/helper/context.js";
 import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
@@ -270,6 +272,23 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     if (t?.pod || effectiveTab === "terminal") effectiveTab = "status";
   }
   const activeTab = effectiveTab;
+  const helperPlaceID = instance.phase === "Failed" ? "agent/failed" : "agent/page";
+  const helperPageValues = {
+    agentType: instance.spec.agentType,
+    mode: instance.spec.mode,
+    state: restoreOnHold ? "on-hold" : String(instance.phase || "unknown").replace(/[A-Z]/g, (letter, index) => `${index ? "-" : ""}${letter.toLowerCase()}`),
+    tab: activeTab.startsWith("surface:") ? "extension" : activeTab,
+    capabilities: Object.keys(instance.spec.capabilities || {}).sort(),
+    isChild: Boolean(instance.spec.parentId),
+    editAvailable: canEdit && !restoreOnHold,
+    restoreOnHold,
+  };
+  const helperValues = instance.phase === "Failed"
+    ? failedAgentHelperValues(instance, stepSummary(instance), hintFor(instance.message || ""), helperLogLines)
+    : helperPageValues;
+  const helperQuestions = activeTab === "network" && instance.phase !== "Failed"
+    ? [...HELPER_PLACES["agent/page"].suggestedQuestions, "Why is this connection blocked?"]
+    : undefined;
   const ideCanEmbed = currentIDEEmbeddable;
   const ownerWarning = effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`;
   const privilegedBuildkit = instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged";
@@ -478,21 +497,31 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 md:gap-3">
             <ConnectionsButton inst={instance} labelClassName="agent-connections-label" />
             {(isStopped || instance.phase === "NotDeployed") && canEdit && !restoreOnHold && !backingUp && (
               <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
                 <Play className="h-3.5 w-3.5" /> {instance.phase === "NotDeployed" && isTask ? "Run task again" : "Start agent"}
               </Button>
             )}
+            {!focusModeActive && <AskHelperControl compact isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID={helperPlaceID} conversationKey={`${helperPlaceID}-${instance.spec.id}`} values={helperValues} suggestedQuestions={helperQuestions} onLoadContext={helperPlaceID === "agent/page" ? async () => agentPageNetworkHelperValues(await api.getInstanceNetwork(instance.spec.id)) : undefined} onOptionalToggle={async (key, enabled) => {
+              if (key !== "logs") return;
+              if (!enabled) { setHelperLogLines(""); return; }
+              try {
+                const details = await api.getInstanceDetails(instance.spec.id);
+                const lines = failedAgentLogTails(details);
+                if (!lines) throw Object.assign(new Error("no log lines"), { userMessage: "This agent has no log lines yet." });
+                setHelperLogLines(lines);
+              } catch (error) { setHelperLogLines(""); throw error; }
+            }} />}
             {canEdit && !restoreOnHold && (
-              <Button variant="ghost" size="sm" onClick={openEdit} title="Edit">
-                <Pencil className="h-3.5 w-3.5" /> Edit
+              <Button variant="ghost" size="sm" onClick={openEdit} title="Edit" aria-label="Edit">
+                <Pencil className="h-3.5 w-3.5" /> <span className="hidden md:inline">Edit</span>
               </Button>
             )}
             {!restoreOnHold && actions.processRestartEnabled && (
-              <Button variant="ghost" size="sm" onClick={() => setProcessRestartTarget(instance)} title="Restart agent process">
-                <RotateCw className="h-3.5 w-3.5" /> Restart agent
+              <Button variant="ghost" size="sm" onClick={() => setProcessRestartTarget(instance)} title="Restart agent process" aria-label="Restart agent">
+                <RotateCw className="h-3.5 w-3.5" /> <span className="hidden md:inline">Restart agent</span>
               </Button>
             )}
             {!restoreOnHold && instance.updateAvailable && (
@@ -546,16 +575,6 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
           <InstanceStatusPanel instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit && !restoreOnHold ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit && !restoreOnHold ? handleStopOrStart : null} onResetBuildCache={canEdit && !restoreOnHold ? () => setResetBuildCacheOpen(true) : null} showBackupProgress={backingUp}>
-            {instance.phase === "Failed" && <div className="mb-3 flex justify-end"><AskHelperControl isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={onCreateHelper} placeID="agent/failed" conversationKey={`failed-${instance.spec.id}`} values={failedAgentHelperValues(instance, stepSummary(instance), hintFor(instance.message || ""), helperLogLines)} onOptionalToggle={async (key, enabled) => {
-              if (key !== "logs") return;
-              if (!enabled) { setHelperLogLines(""); return; }
-              try {
-                const details = await api.getInstanceDetails(instance.spec.id);
-                const lines = failedAgentLogTails(details);
-                if (!lines) throw Object.assign(new Error("no log lines"), { userMessage: "This agent has no log lines yet." });
-                setHelperLogLines(lines);
-              } catch (error) { setHelperLogLines(""); throw error; }
-            }} /></div>}
             {(instance.spec.namespace || instance.spec.tags?.length > 0) && <div className="space-y-2 text-xs text-muted-foreground">
               {instance.spec.namespace && <p className="break-all">Kubernetes namespace: <span className="font-mono">{instance.spec.namespace}</span></p>}
               {instance.spec.tags?.length > 0 && <div className="flex flex-wrap items-center gap-2"><span>Tags</span><TagChips instance={instance} onTagClick={onTagClick} /></div>}

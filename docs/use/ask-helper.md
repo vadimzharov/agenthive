@@ -18,7 +18,11 @@ question. It can't look at your agents, change anything, or click for you.
 | **Images** | In the page header on **Recipes**, **Builds**, and **Build target**; the recipe editor and failed build use their own context |
 | **Harness**, **Network** (admins) | In the page header, also for one capability and in the preset editor |
 | **Settings** (admins) | In the page header |
-| An agent that failed to start | On its **Status** tab |
+| An agent | In the page header on every tab, including **Network** and **Status** |
+
+When an agent failed to start, the same header button explains the failure. It
+uses the error and the optional log lines shown on **Status**; there is no
+second button on that tab.
 
 ## Ask a question
 
@@ -41,6 +45,12 @@ agent type, the current step and the message on screen. On page lists, it sends
 counts and a safe message; Images also sends the open tab, and Settings sends
 the open group. AgentHive adds your role and its version.
 
+On an agent page, it sends the agent type, mode, state, open tab, enabled
+capability IDs, whether it is a child agent, whether **Edit** is available, and
+whether the agent is on hold after a restore. When you open **Ask helper**, it
+also loads the network mode and effective preset names from the agent's Network
+details. Those network values are left out if they can't be loaded.
+
 | You can turn off | Where | At the start |
 |---|---|---|
 | Dockerfile | Images | On |
@@ -50,8 +60,11 @@ the open group. AgentHive adds your role and its version.
 Names and values of saved entries, API keys, webhook secrets, credentials,
 tokens, repository URLs and hostnames are not sent from page lists. Values of
 credentials, environment variables, `opencode.json`, task instructions and
-repository settings are never sent. Some errors in dialogs and build logs can
-include addresses; check **Show what is sent** before asking.
+repository settings are never sent. Agent names, repositories, URLs, hostnames,
+credentials, environment values, task instructions and logs are not sent from
+an agent page. Capability IDs and preset names can be set by an admin, so treat
+them as untrusted text. Some errors in dialogs and build logs can include
+addresses; check **Show what is sent** before asking.
 
 **Questions aren't private.** The helper's owner and the admins can read them.
 Don't paste passwords, keys or other secrets.

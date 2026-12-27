@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { HELPER_PLACES, helperPlaceContext } from "../docsLinks.js";
-import { buildHelperPlaceValues } from "./context.js";
+import { agentPageNetworkHelperValues, buildHelperPlaceValues } from "./context.js";
 import { helperQuestionPayload } from "./state.js";
 
 test("every place builder sends only that place's defined fields", () => {
@@ -27,6 +27,46 @@ test("every place builder sends only that place's defined fields", () => {
       assert.ok(!text.includes(marker), `${placeID} leaked ${marker}`);
     }
   }
+});
+
+test("agent page payload excludes names, repositories, hosts, credentials, environment, task text, and logs", () => {
+  const placeID = "agent/page";
+  const place = HELPER_PLACES[placeID];
+  const source = {
+    agentType: "opencode", mode: "persistent", state: "running", tab: "network",
+    capabilities: ["browser", "agenthive-access"], isChild: false,
+    networkMode: "restricted", networkPresets: ["internet-only"],
+    editAvailable: true, restoreOnHold: false,
+    name: "AGENT_NAME_SECRET_MARKER", repositories: ["REPOSITORY_SECRET_MARKER"],
+    host: "internal.example.invalid", url: "https://private.example.invalid/path",
+    credentialName: "CREDENTIAL_NAME_SECRET_MARKER", credentialValue: "CREDENTIAL_VALUE_SECRET_MARKER",
+    environment: "ENVIRONMENT_SECRET_MARKER", taskInstructions: "TASK_INSTRUCTIONS_SECRET_MARKER",
+    logs: "LOG_SECRET_MARKER",
+  };
+  const values = buildHelperPlaceValues(placeID, source);
+  const fields = helperPlaceContext(placeID, values);
+  const payload = helperQuestionPayload(placeID, place, "How do I give it internet access?", fields);
+  const text = JSON.stringify(payload);
+  assert.deepEqual(payload.fields.map(({ label }) => label), place.fields.map(({ label }) => label));
+  for (const marker of ["AGENT_NAME_SECRET_MARKER", "REPOSITORY_SECRET_MARKER", "internal.example.invalid", "private.example.invalid", "CREDENTIAL_NAME_SECRET_MARKER", "CREDENTIAL_VALUE_SECRET_MARKER", "ENVIRONMENT_SECRET_MARKER", "TASK_INSTRUCTIONS_SECRET_MARKER", "LOG_SECRET_MARKER"]) {
+    assert.ok(!text.includes(marker), `agent page payload sent ${marker}`);
+  }
+  assert.equal(values.capabilities, '["browser","agenthive-access"]');
+  assert.equal(values.networkPresets, '["internet-only"]');
+});
+
+test("agent page network context uses only mode and safe effective preset names", () => {
+  const network = agentPageNetworkHelperValues({
+    mode: "restricted",
+    effectivePresets: [{ name: "internet-only" }, { name: "git-host" }, { name: "https://private.example.invalid" }],
+    namespaces: [{ name: "SECRET_NAMESPACE_MARKER" }],
+  });
+  const values = buildHelperPlaceValues("agent/page", network);
+  assert.equal(values.networkMode, "restricted");
+  assert.equal(values.networkPresets, '["internet-only","git-host"]');
+  const unavailable = buildHelperPlaceValues("agent/page", agentPageNetworkHelperValues(null));
+  assert.equal(unavailable.networkMode, "");
+  assert.equal(unavailable.networkPresets, "");
 });
 
 test("opencode and environment validation messages use fixed text", () => {
@@ -91,4 +131,9 @@ test("template steps use template context and keep credential key names out", ()
   const fromTemplate = buildHelperPlaceValues("new-agent/from-template", { modelReach: "available", token: "TOKEN_SECRET_MARKER" });
   assert.equal(fromTemplate.modelReach, "available");
   assert.equal(fromTemplate.token, undefined);
+});
+
+test("agent page sends an agent type added by an admin, but only an identifier", () => {
+  assert.equal(buildHelperPlaceValues("agent/page", { agentType: "team-agent" }).agentType, "team-agent");
+  assert.equal(buildHelperPlaceValues("agent/page", { agentType: "see https://host" }).agentType, "");
 });

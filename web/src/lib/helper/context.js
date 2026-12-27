@@ -44,6 +44,18 @@ function safeChoice(value, choices) {
   return choices.includes(choice) ? choice : "";
 }
 
+// Admins can add agent types, capabilities and presets, so these have no
+// closed list: only text in the form of an identifier is sent.
+function safeAgentPageIdentifier(value) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(value) ? value : "";
+}
+
+function safeAgentPageIdentifiers(value) {
+  if (!Array.isArray(value)) return "[]";
+  const identifiers = value.filter(safeAgentPageIdentifier).slice(0, 64);
+  return JSON.stringify([...new Set(identifiers)]);
+}
+
 function pick(source, keys) {
   const result = {};
   for (const key of keys) {
@@ -89,6 +101,18 @@ const BUILDERS = {
   "network/page": (form) => pick(form, ["ingressMode", "ingressPeerCount", "egressMode", "ciliumFound", "signInOff", "presets", "message"]),
   "network/preset-editor": (form) => pick(form, ["presetName", "attachMode", "rules", "hostnames", "message"]),
   "agent/failed": (form) => pick(form, ["agentType", "mode", "phase", "failedStep", "error", "hint", "logs"]),
+  "agent/page": (form) => ({
+    agentType: safeAgentPageIdentifier(form.agentType),
+    mode: safeChoice(form.mode, ["persistent", "task"]),
+    state: safeChoice(form.state, ["provisioning", "running", "degraded", "deleting", "updating", "stopping", "stopped", "starting", "backing-up", "restoring", "not-deployed", "unknown", "succeeded", "failed", "on-hold"]),
+    tab: safeChoice(form.tab, ["output", "workspace", "status", "metrics", "network", "tasks", "terminal", "shell", "files", "browser", "ide", "extension"]),
+    capabilities: safeAgentPageIdentifiers(form.capabilities),
+    isChild: form.isChild === true ? "yes" : form.isChild === false ? "no" : "",
+    networkMode: safeChoice(form.networkMode, ["open", "restricted"]),
+    networkPresets: form.networkMode === "open" || form.networkMode === "restricted" ? safeAgentPageIdentifiers(form.networkPresets) : "",
+    editAvailable: form.editAvailable === true ? "yes" : form.editAvailable === false ? "no" : "",
+    restoreOnHold: form.restoreOnHold === true ? "yes" : form.restoreOnHold === false ? "no" : "",
+  }),
   "agents/list": (form) => ({ agentCount: safeCount(form.agentCount), message: safePageMessage(form.message) }),
   "templates/list": (form) => ({ templateCount: safeCount(form.templateCount), message: safePageMessage(form.message) }),
   "repositories/list": (form) => ({ repositoryCount: safeCount(form.repositoryCount), message: safePageMessage(form.message) }),
@@ -104,4 +128,12 @@ export function buildHelperPlaceValues(placeID, form = {}) {
   const builder = BUILDERS[placeID];
   if (!builder || !HELPER_PLACES[placeID]) throw new Error("Unknown helper place");
   return builder(form);
+}
+
+export function agentPageNetworkHelperValues(network) {
+  const effectivePresets = Array.isArray(network?.effectivePresets) ? network.effectivePresets : [];
+  return {
+    networkMode: network?.mode,
+    networkPresets: effectivePresets.map((preset) => preset?.name).filter((name) => typeof name === "string"),
+  };
 }

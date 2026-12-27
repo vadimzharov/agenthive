@@ -152,6 +152,11 @@ func validateHelperQuestionRequest(request helperQuestionRequest) error {
 		}
 		total += len(field.Label) + len(field.Value)
 	}
+	if request.Place == "agent/page" {
+		if err := validateAgentPageHelperFields(request.Fields); err != nil {
+			return err
+		}
+	}
 	if total > 8192 {
 		return fmt.Errorf("context fields may total at most 8 KiB")
 	}
@@ -182,8 +187,13 @@ func (s *Server) handleAskHelper(w http.ResponseWriter, r *http.Request) {
 		hints = append(hints, field.Label, field.Value)
 	}
 	capabilityDocs := ""
-	if request.CapabilityDocs != "" {
-		capabilityDocs = s.helperCapabilityDocsForQuestion(request.CapabilityDocs, request.Question, hints...)
+	extraDocs := request.CapabilityDocs
+	if request.Place == "agent/page" {
+		// Most questions on an agent's page are about changing the agent.
+		extraDocs = helperEditAgentDocs
+	}
+	if extraDocs != "" {
+		capabilityDocs = s.helperCapabilityDocsForQuestion(extraDocs, request.Question, hints...)
 	}
 	var err error
 	docs, pages, err := s.helperDocsPageRankedLimit(request.DocsPage, helperDocsPageBudget(capabilityDocs), request.Question, hints...)

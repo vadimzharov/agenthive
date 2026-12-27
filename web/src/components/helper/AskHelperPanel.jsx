@@ -39,7 +39,7 @@ function alertFor(state) {
   }
 }
 
-export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability, conversationKey = "default", className, insideDialog = false, onCreateHelper, onOptionalToggle }) {
+export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, availability, conversationKey = "default", className, insideDialog = false, onCreateHelper, onOptionalToggle, suggestedQuestions }) {
   const place = HELPER_PLACES[placeID];
   const storageKey = conversationKey;
   const [state, dispatch] = React.useReducer(helperReducer, storageKey, savedPanel);
@@ -168,7 +168,7 @@ export function AskHelperPanel({ placeID, values, onClose, returnFocusRef, avail
         <button type="button" className="mt-1 text-accent underline" onClick={() => setShowContext((shown) => !shown)}>{showContext ? "Hide what is sent" : "Show what is sent"}</button>
         {showContext && <div className="mt-3 space-y-2">{context.filter((field) => field.value).map((field) => <div key={field.label}><strong>{field.label}{field.truncated ? " (shortened to fit)" : ""}</strong><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2">{field.value}</pre></div>)}</div>}
       </section>
-      {state.status === "nothingAsked" && place.suggestedQuestions.map((question) => <button key={question} type="button" className="block w-full rounded-md border border-border p-3 text-left text-sm hover:bg-muted" onClick={() => dispatch({ type: "draft", value: question })}>{question}</button>)}
+      {state.status === "nothingAsked" && (suggestedQuestions || place.suggestedQuestions).map((question) => <button key={question} type="button" className="block w-full rounded-md border border-border p-3 text-left text-sm hover:bg-muted" onClick={() => dispatch({ type: "draft", value: question })}>{question}</button>)}
       {state.turns?.map((turn, index) => <React.Fragment key={`${turn.id || index}-${index}`}><p className="ml-auto w-fit max-w-[90%] rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm">{turn.question}</p>{turn.answer && <HelperAnswerMarkdown>{turn.answer}</HelperAnswerMarkdown>}</React.Fragment>)}
       {lastQuestion && state.sent && !(state.turns || []).length && <p className="ml-auto w-fit max-w-[90%] rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm">{lastQuestion}</p>}
       {state.status === "queued" && <p className="text-sm"><span aria-hidden="true" className="mr-2 inline-block h-2 w-2 rounded-full bg-amber-400" />{state.queuedAhead === 0 ? "Waiting to start…" : `${state.queuedAhead} question${state.queuedAhead === 1 ? "" : "s"} ahead of yours`}</p>}
