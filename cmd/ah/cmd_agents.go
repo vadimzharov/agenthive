@@ -282,6 +282,9 @@ func cmdWait(c *apiClient, args []string, asJSON bool) int {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			result := waitOneMode(c, id, *taskID, *poll, *running, waitRunningInterval)
+			if result.Notice != "" {
+				fmt.Fprintf(os.Stderr, "%s: %s\n", result.ID, result.Notice)
+			}
 			if asJSON {
 				b, _ := json.Marshal(result)
 				fmt.Fprintln(os.Stdout, string(b))
@@ -414,6 +417,7 @@ type waitResult struct {
 	Phase   string        `json:"phase"`
 	Status  string        `json:"status,omitempty"`
 	Handoff string        `json:"handoff"`
+	Notice  string        `json:"notice,omitempty"`
 	Took    time.Duration `json:"took"`
 	body    []byte
 }
@@ -508,18 +512,33 @@ func waitOneMode(c *apiClient, id, taskID string, poll int, running bool, interv
 				phase = tStatus
 			}
 			handoff := "no"
+			handoffState := ""
 			if v := first(m, "taskHandoff", "handoff"); v != nil {
 				if hm, ok := v.(map[string]any); ok {
 					if st, _ := hm["state"].(string); st == "submitted" {
 						handoff = "yes"
 					}
+					handoffState, _ = hm["state"].(string)
 				}
+			}
+			notice := ""
+			if auto, ok := first(m, "autoContinue").(map[string]any); ok {
+				if stopReason, _ := auto["stopReason"].(string); stopReason != "" {
+					notice = fmt.Sprintf("auto-continue stopped after %v rounds: %s", auto["round"], stopReason)
+				}
+			}
+			if phase == "Succeeded" && (handoffState == "missing" || handoffState == "") {
+				if notice != "" {
+					notice += "; "
+				}
+				notice += "task succeeded without a handoff; the work may be unfinished. Use continueTask or autoContinue to continue it."
 			}
 			return waitResult{
 				ID:      label,
 				Phase:   phase,
 				Status:  tStatus,
 				Handoff: handoff,
+				Notice:  notice,
 				Took:    time.Since(start),
 				body:    b,
 			}

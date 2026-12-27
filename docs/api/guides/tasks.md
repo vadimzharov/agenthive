@@ -298,6 +298,38 @@ if [ "$code" != 202 ]; then printf 'continuation failed: HTTP %s\n' "$code" >&2;
 jq '{id,continuedFrom,sessionId,workdir}' "$tmp"
 ```
 
+For longer tasks, add `autoContinue` to the task request to let the runner
+start another round in the same task when a round ends without writing a
+handoff:
+
+```json
+{
+  "instructions": "Implement the change and verify it.",
+  "handoff": {"request": "Report the result and anything unfinished."},
+  "autoContinue": {"maxRounds": 10}
+}
+```
+
+`maxRounds` is required and includes the first round; its allowed range is 1
+to 20. Every round uses tokens, and the chain can take up to `maxRounds` times
+`timeoutSeconds` because the timeout applies separately to each round. The
+option requires handoff to be enabled and an agent definition with
+`task.session`; invalid combinations return `400`. It can be combined with
+`continueTask`, in which case the first round resumes that task's session.
+Without `autoContinue`, tasks keep the existing single-round behavior.
+
+Only a missing handoff starts another round. A submitted or invalid handoff,
+a failed or cancelled round, the round limit, three consecutive rounds with
+no Git-visible changes, or a missing session ID ends the chain. A task in a
+Git working folder checks its commit, diff, and untracked non-ignored files;
+the task's `.agenthive` directory is excluded. When Git is unavailable or the
+folder is not a repository, the round limit is the only progress limit.
+`autoContinue` stays on one task record and one task ID. That record includes
+`autoContinue.maxRounds`, the current `round`, and the terminal `stopReason`
+(`handoff`, `failed`, `cancelled`, `max-rounds`, `no-changes`, or `no-session`).
+For example, a task that reaches the round limit can be `Succeeded` with a
+missing handoff and `stopReason: "max-rounds"`.
+
 After it finishes, `GET /api/instances/{id}/tasks/{taskId}/output` returns
 plain text capped at the last 64 KiB (`409` while queued/running, `404` if
 missing). `GET .../logs` returns a bounded snapshot, including the current

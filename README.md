@@ -105,7 +105,9 @@ namespace, so one can fix the API while another writes frontend tests.
 
 **Hand off a task.** Give an agent instructions and walk away. It runs to
 completion and keeps its output. Run it again later, or start it from a
-[webhook](https://vadimzharov.github.io/agenthive/use/webhooks/).
+[webhook](https://vadimzharov.github.io/agenthive/use/webhooks/). On a
+persistent agent, a task can continue for a bounded number of rounds when a
+round ends without a handoff.
 
 **Let an agent manage other agents.** With **AgentHive access**, a Claude Code
 agent can plan and review while the Codex or opencode agents it starts do the

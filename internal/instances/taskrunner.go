@@ -144,7 +144,16 @@ func taskExitReason(code int) string {
 
 func taskMonitorScript(id string) string {
 	d := shellQuote(taskPrivateDir(id))
-	return "d=" + d + "; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; else echo LOST; fi"
+	return "d=" + d + "; auto() { if [ -f \"$d/autoContinue.round\" ]; then round=$(cat \"$d/autoContinue.round\"); reason=$(cat \"$d/autoContinue.stopReason\" 2>/dev/null || :); printf 'AUTO %s %s\\n' \"$round\" \"$reason\"; fi; }; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; auto; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; auto; else echo LOST; auto; fi"
+}
+
+func taskCancelScript() string {
+	return `dir="$1"
+cli=$(cat "$dir/cli.pgid" 2>/dev/null)
+case "$cli" in ''|*[!0-9]*) ;; *) kill -TERM -"$cli" 2>/dev/null || :; sleep 1; kill -KILL -"$cli" 2>/dev/null || :;; esac
+p=$(cat "$dir/pid" 2>/dev/null)
+case "$p" in ''|*[!0-9]*) ;; *) kill -TERM -"$p" 2>/dev/null || :; sleep 1; kill -KILL -"$p" 2>/dev/null || :;; esac
+`
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
@@ -152,6 +161,9 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'
 func taskArgShell(arg string) string {
 	if arg == `"$AGENTHIVE_INSTRUCTIONS"` {
 		return arg
+	}
+	if arg == "__AGENTHIVE_AUTO_SESSION_ID__" {
+		return `"$session_id"`
 	}
 	if validTaskSessionID.MatchString(arg) && (strings.HasPrefix(arg, "ses_") || regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`).MatchString(arg)) {
 		return shellQuote(arg)
@@ -184,6 +196,22 @@ func taskCommandShell(args []string) string {
 }
 
 func continuingRequest(req TaskRequest) bool { return req.ContinueTask != "" }
+
+func validateAutoContinue(req TaskRequest, spec *v1alpha1.AgentDefinitionSpec) error {
+	if req.AutoContinue == nil {
+		return nil
+	}
+	if req.AutoContinue.MaxRounds < 1 || req.AutoContinue.MaxRounds > 20 {
+		return fmt.Errorf("%w: autoContinue.maxRounds must be between 1 and 20", ErrTaskInvalid)
+	}
+	if !taskHandoffEnabled(req.Handoff) {
+		return fmt.Errorf("%w: autoContinue requires handoff to be enabled", ErrTaskInvalid)
+	}
+	if spec == nil || spec.Task == nil || spec.Task.Session == nil {
+		return fmt.Errorf("%w: autoContinue requires an agent definition with task.session", ErrTaskInvalid)
+	}
+	return nil
+}
 
 func taskCommand(spec *v1alpha1.AgentDefinitionSpec, sessionID string, continuing bool) ([]string, error) {
 	if spec == nil || spec.Task == nil || len(spec.Task.Command) == 0 {
@@ -307,6 +335,9 @@ substr($0, 1, 1) != "{" { print; fflush(); next }
 
 func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (string, error) {
 	spec := agentSpecFor(agent)
+	if req.AutoContinue != nil {
+		return taskAutoContinueRunnerScript(agent, id, workdir, req, spec)
+	}
 	cli, err := taskCommand(spec, req.sessionID, req.ContinueTask != "")
 	if err != nil {
 		return "", err
@@ -377,6 +408,115 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	return b.String(), nil
 }
 
+const autoContinueSessionMarker = "__AGENTHIVE_AUTO_SESSION_ID__"
+
+func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskRequest, spec *v1alpha1.AgentDefinitionSpec) (string, error) {
+	if spec == nil || spec.Task == nil || spec.Task.Session == nil || spec.Task.Session.ResumeArgs == nil {
+		return "", fmt.Errorf("agent definition does not support task continuation")
+	}
+	if spec.Task.Output == "adapter" {
+		if _, ok := adapterFor(spec.Adapter).(taskOutputAdapter); !ok {
+			return "", fmt.Errorf("agent definition %q requests adapter task output without a task output adapter", agent)
+		}
+	}
+	first, err := taskCommand(spec, req.sessionID, req.ContinueTask != "")
+	if err != nil {
+		return "", err
+	}
+	resume, err := taskCommand(spec, autoContinueSessionMarker, true)
+	if err != nil {
+		return "", err
+	}
+	if agent == AgentOpenCode && req.OpenCodeTitle != "" {
+		first = addOpenCodeTaskTitle(first, req.OpenCodeTitle)
+		resume = addOpenCodeTaskTitle(resume, req.OpenCodeTitle)
+	}
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
+	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport TASK_DIR AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
+	b.WriteString("finish() { rc=$1; reason=$2; printf '%s\\n' \"$round\" > \"$TASK_DIR/autoContinue.round\"; printf '%s\\n' \"$reason\" > \"$TASK_DIR/autoContinue.stopReason\"; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; exit \"$rc\"; }\n")
+	b.WriteString("mkdir -p \"$WORKDIR\" || { round=1; finish 125 failed; }\ncd \"$WORKDIR\" || { round=1; finish 125 failed; }\n")
+	for _, repo := range req.Repos {
+		name := repoDirectory(repo.URL)
+		if name == "" {
+			return "", fmt.Errorf("repository URL has no directory name")
+		}
+		args := []string{"git", "clone"}
+		if repo.Ref != "" {
+			args = append(args, "--branch", repo.Ref)
+		}
+		args = append(args, "--", repo.URL, path.Join(workdir, name))
+		parts := make([]string, len(args))
+		for i, a := range args {
+			parts[i] = shellQuote(a)
+		}
+		b.WriteString(strings.Join(parts, " ") + " || { echo 'repository clone failed'; round=1; finish 125 failed; }\n")
+	}
+	b.WriteString("round=1; max_rounds=" + strconv.Itoa(req.AutoContinue.MaxRounds) + "\nAGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/instructions\")\nexport AGENTHIVE_INSTRUCTIONS\n")
+	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125 failed; fi\n")
+	b.WriteString(taskAutoContinueFingerprintScript)
+	if req.sessionID != "" {
+		b.WriteString("printf '%s\\n' " + shellQuote(req.sessionID) + " > \"$TASK_DIR/session.id\"\n")
+	}
+	b.WriteString("no_changes=0\nwhile [ \"$round\" -le \"$max_rounds\" ]; do\n  printf '%s\\n' \"$round\" > \"$TASK_DIR/autoContinue.round\"\n  before=$(task_fingerprint 2>/dev/null); before_ok=$?\n  rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\"\n  if [ \"$round\" -gt 1 ]; then AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/continue-instructions\"); export AGENTHIVE_INSTRUCTIONS; printf '%s\\n' \"--- round $round of $max_rounds ---\"; session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session; export session_id;\n")
+	writeAutoTaskRound(&b, spec, resume, req.TimeoutSeconds)
+	b.WriteString("  else\n")
+	writeAutoTaskRound(&b, spec, first, req.TimeoutSeconds)
+	b.WriteString("  fi\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  after=$(task_fingerprint 2>/dev/null); after_ok=$?\n  if [ \"$before_ok\" -eq 0 ] && [ \"$after_ok\" -eq 0 ] && [ \"$before\" = \"$after\" ]; then no_changes=$((no_changes + 1)); else no_changes=0; fi\n  [ \"$no_changes\" -lt 3 ] || finish 0 no-changes\n  session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session\n  round=$((round + 1))\ndone\n")
+	return b.String(), nil
+}
+
+const taskAutoContinueFingerprintScript = `task_fingerprint() {
+  timeout 30s sh -c '
+    cd "$1" || exit 2
+    command -v git >/dev/null 2>&1 || exit 2
+    root=$(git rev-parse --show-toplevel) || exit 2
+    cd "$root" || exit 2
+    GIT_OPTIONAL_LOCKS=0
+    export GIT_OPTIONAL_LOCKS
+    git rev-parse HEAD || exit 2
+    git -c core.quotePath=false diff --binary HEAD -- . ":(exclude).agenthive/**" | cksum || exit 2
+    git -c core.quotePath=false ls-files --others --exclude-standard | while IFS= read -r file; do
+      case "$file" in .agenthive|.agenthive/*) continue;; esac
+      printf "%s " "$file"
+      cksum < "$file" || exit 2
+    done
+  ' task-fingerprint "$WORKDIR"
+}
+`
+
+func writeAutoTaskRound(b *strings.Builder, spec *v1alpha1.AgentDefinitionSpec, cli []string, timeoutSeconds int) {
+	command := taskCommandShell(cli)
+	if spec.Task.Output == "adapter" {
+		adapter, ok := adapterFor(spec.Adapter).(taskOutputAdapter)
+		if !ok {
+			b.WriteString("  rc=125\n")
+			return
+		}
+		wrapped := "printf '%s\\n' \"$$\" > \"$TASK_DIR/cli.pgid\"; timeout -k 10s " + fmt.Sprintf("%ds", timeoutSeconds) + " " + command + " 2>&1; rc=$?; echo \"$rc\" > \"$TASK_DIR/cli.rc\"; : > \"$TASK_DIR/cli.done\"; exit \"$rc\""
+		b.WriteString("  { setsid sh -c " + shellQuote(wrapped) + " ; } | " + adapter.TaskOutputCommand("\"$TASK_DIR/session.id\"") + " & adapter_pid=$!\n")
+		b.WriteString(taskWaitForCLISession)
+		writeTaskWatcherStart(b, timeoutSeconds)
+		b.WriteString("  wait \"$adapter_pid\"; wait \"$watcher_pid\"; rc=$(cat \"$TASK_DIR/cli.rc\" 2>/dev/null); [ ! -f \"$TASK_DIR/ended-by\" ] || rc=0; rc=${rc:-1}\n")
+	} else {
+		writeTaskCLIStart(b, timeoutSeconds, command)
+		b.WriteString("  wait \"$cli_pid\"; rc=$?; wait \"$watcher_pid\"; [ ! -f \"$TASK_DIR/ended-by\" ] || rc=0\n")
+	}
+	if spec.Task.Session.FromOutput != "" {
+		pattern := strings.ReplaceAll(spec.Task.Session.FromOutput, "/", `\/`)
+		pattern = strings.ReplaceAll(pattern, "'", `'\''`)
+		b.WriteString("  if [ ! -s \"$TASK_DIR/session.id\" ]; then sed -n -E 's/.*" + pattern + ".*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"; fi\n")
+	}
+}
+
+func addOpenCodeTaskTitle(cli []string, title string) []string {
+	at := len(cli) - 2
+	cli = append(cli, "", "")
+	copy(cli[at+2:], cli[at:len(cli)-2])
+	cli[at], cli[at+1] = "--title", title
+	return cli
+}
+
 func writeTaskCLIStart(b *strings.Builder, timeoutSeconds int, command string) {
 	b.WriteString("# CLI command: " + command + "\n")
 	wrapped := "printf '%s\\n' \"$$\" > \"$TASK_DIR/cli.pgid\"; timeout -k 10s " + fmt.Sprintf("%ds", timeoutSeconds) + " " + command + "; rc=$?; : > \"$TASK_DIR/cli.done\"; exit \"$rc\""
@@ -429,6 +569,9 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 	}
 	if spec.Stopped {
 		return TaskRecord{}, fmt.Errorf("%w: the agent is stopped", ErrTaskConflict)
+	}
+	if err := validateAutoContinue(req, agentSpecFor(AgentType(cr.Spec.AgentType))); err != nil {
+		return TaskRecord{}, err
 	}
 	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
 		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
@@ -533,7 +676,7 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 			if _, ok := statusIDs[req.ID]; ok {
 				continue
 			}
-			rec := TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request)}
+			rec := TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request), AutoContinue: initialAutoContinueStatus(req.Request)}
 			if started := cm.Annotations[taskStartedAnnotation]; started != "" {
 				if parsed, parseErr := time.Parse(time.RFC3339Nano, started); parseErr == nil {
 					rec.StartedAt = &parsed
@@ -542,7 +685,7 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 			out = append(out, rec)
 			continue
 		}
-		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, ContinuedFrom: req.ContinuedFrom, QueuedCount: queued, Handoff: taskHandoffSummary(req.Request)}
+		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, ContinuedFrom: req.ContinuedFrom, QueuedCount: queued, Handoff: taskHandoffSummary(req.Request), AutoContinue: initialAutoContinueStatus(req.Request)}
 		for _, existing := range out {
 			if existing.ID == rec.ID {
 				rec.Status = existing.Status
@@ -708,6 +851,12 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions+taskHandoffInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes), req.ID))); err != nil {
 		return TaskRecord{}, err
 	}
+	if req.Request.AutoContinue != nil {
+		prompt := taskAutoContinueInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes), req.ID)
+		if err = p.writeTaskFile(ctx, target, private, "continue-instructions", []byte(prompt)); err != nil {
+			return TaskRecord{}, err
+		}
+	}
 	runnerRequest.sessionID = req.SessionID
 	runnerRequest.continuedFrom = req.ContinuedFrom
 	script, err := taskRunnerScript(agent, req.ID, resolved, runnerRequest)
@@ -722,7 +871,7 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 		return TaskRecord{}, err
 	}
 	now := time.Now().UTC()
-	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID, SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request)}, nil
+	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID, SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request), AutoContinue: initialAutoContinueStatus(req.Request)}, nil
 }
 
 func (p *Provisioner) writeTaskFile(ctx context.Context, target ShellTarget, dir, name string, contents []byte) error {
@@ -799,7 +948,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		req, derr := decodeTaskRequest(cms[0])
 		if derr == nil {
 			now := time.Now().UTC()
-			rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds}
+			rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, AutoContinue: autoContinueStatusWithReason(req.Request, "cancelled")}
 			rec.Reason = "cancelled while queued by " + firstNonEmpty(cms[0].Annotations[taskCancelActorAnnotation], "requester")
 			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
 		}
@@ -816,7 +965,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			bad, e := decodeTaskRequest(overflow)
 			if e == nil {
 				now := time.Now().UTC()
-				rec := TaskRecord{ID: bad.ID, Status: "Failed", CreatedAt: &bad.CreatedAt, CompletedAt: &now, RequestedBy: bad.RequestedBy, Preview: truncate(strings.TrimSpace(bad.Request.Instructions), 2048), Workdir: bad.Request.Workdir, TimeoutSeconds: bad.Request.TimeoutSeconds, Reason: "queue full"}
+				rec := TaskRecord{ID: bad.ID, Status: "Failed", CreatedAt: &bad.CreatedAt, CompletedAt: &now, RequestedBy: bad.RequestedBy, Preview: truncate(strings.TrimSpace(bad.Request.Instructions), 2048), Workdir: bad.Request.Workdir, TimeoutSeconds: bad.Request.TimeoutSeconds, Reason: "queue full", AutoContinue: autoContinueStatusWithReason(bad.Request, "failed")}
 				return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
 			}
 		}
@@ -864,8 +1013,11 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
 		if request.Labels[taskStateLabel] == "cancel-requested" {
-			_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -\"$p\" 2>/dev/null; sleep 2; kill -KILL -\"$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(active.ID)}, nil)
+			_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(active.ID)}, nil)
 			active.Status = "Cancelled"
+			if active.AutoContinue != nil {
+				active.AutoContinue.StopReason = "cancelled"
+			}
 			now := time.Now().UTC()
 			active.CompletedAt = &now
 			active.Reason = truncate("cancelled by "+firstNonEmpty(request.Annotations[taskCancelActorAnnotation], "requester"), 1024)
@@ -884,7 +1036,36 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if terr != nil {
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
-		fields := strings.Fields(state)
+		stateLines := strings.Split(strings.TrimSpace(state), "\n")
+		fields := strings.Fields(stateLines[0])
+		if len(stateLines) > 1 {
+			autoFields := strings.Fields(stateLines[1])
+			if len(autoFields) >= 2 && autoFields[0] == "AUTO" {
+				if round, parseErr := strconv.Atoi(autoFields[1]); parseErr == nil && round > 0 {
+					if active.AutoContinue == nil {
+						active.AutoContinue = &TaskAutoContinueStatus{}
+					}
+					changed := active.AutoContinue.Round != round
+					active.AutoContinue.Round = round
+					if len(autoFields) > 2 && active.AutoContinue.StopReason != autoFields[2] {
+						active.AutoContinue.StopReason = autoFields[2]
+						changed = true
+					}
+					if changed {
+						if err := p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+							for i := range st.Tasks {
+								if st.Tasks[i].ID == active.ID {
+									st.Tasks[i].AutoContinue = autoContinueStatusToAPI(active.AutoContinue)
+									break
+								}
+							}
+						}); err != nil {
+							return true, reconcile.Result{}, err
+						}
+					}
+				}
+			}
+		}
 		if len(fields) > 1 && fields[0] == "EXIT" {
 			code, _ := strconv.Atoi(fields[1])
 			status, reason := "Succeeded", ""
@@ -907,6 +1088,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if len(fields) > 3 && fields[0] == "RUN" && fields[2] == "1" && fields[3] == "1" {
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
+		_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(active.ID)}, nil)
 		return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", target)
 	}
 	// Recover a task launched just before AgentHive restarted. The request
@@ -923,7 +1105,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if started.IsZero() {
 			started = req.CreatedAt
 		}
-		rec := v1alpha1.AgentTaskRecord{ID: req.ID, Status: "Running", CreatedAt: metaTime(req.CreatedAt), StartedAt: metaTime(started), RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(taskHandoffSummary(req.Request).State), Outcome: string(taskHandoffSummary(req.Request).Outcome)}}
+		rec := v1alpha1.AgentTaskRecord{ID: req.ID, Status: "Running", CreatedAt: metaTime(req.CreatedAt), StartedAt: metaTime(started), RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(taskHandoffSummary(req.Request).State), Outcome: string(taskHandoffSummary(req.Request).Outcome)}, AutoContinue: autoContinueStatusToAPI(initialAutoContinueStatus(req.Request))}
 		if err := p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
 			st.Tasks = append([]v1alpha1.AgentTaskRecord{rec}, st.Tasks...)
 			setActiveTaskSummary(st)
@@ -948,7 +1130,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			continue
 		}
 		now := time.Now().UTC()
-		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, Handoff: taskHandoffSummary(req.Request)}
+		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, Handoff: taskHandoffSummary(req.Request), AutoContinue: initialAutoContinueStatus(req.Request)}
 		if state == "cancel-requested" {
 			rec.Status = "Cancelled"
 			rec.CompletedAt = &now
@@ -975,7 +1157,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
 		}
 		if err = p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
-			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued, SessionID: started.SessionID, ContinuedFrom: started.ContinuedFrom}}, st.Tasks...)
+			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued, SessionID: started.SessionID, ContinuedFrom: started.ContinuedFrom, AutoContinue: autoContinueStatusToAPI(started.AutoContinue)}}, st.Tasks...)
 			setActiveTaskSummary(st)
 		}); err != nil {
 			return true, reconcile.Result{}, err
@@ -1050,6 +1232,13 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 	}
 	record.Status = status
 	record.Reason = reason
+	if record.AutoContinue != nil && record.AutoContinue.StopReason == "" {
+		if status == "Cancelled" {
+			record.AutoContinue.StopReason = "cancelled"
+		} else if status == "Failed" {
+			record.AutoContinue.StopReason = "failed"
+		}
+	}
 	now := time.Now().UTC()
 	record.CompletedAt = &now
 	return p.store.SaveTaskRecord(ctx, instanceID, record, output)
@@ -1075,12 +1264,15 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 		if e != nil {
 			continue
 		}
-		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024)}
+		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024), AutoContinue: autoContinueStatusWithReason(req.Request, "cancelled")}
 		for _, old := range cr.Status.Tasks {
 			if old.ID == req.ID {
 				rec.StartedAt = timePtr(old.StartedAt)
 				rec.PodUID = old.PodUID
 				rec.ExitCode = old.ExitCode
+				if old.AutoContinue != nil && rec.AutoContinue != nil {
+					rec.AutoContinue.Round = old.AutoContinue.Round
+				}
 				break
 			}
 		}
@@ -1089,7 +1281,7 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 				target, e = p.ResolveShellTargetByID(ctx, id)
 			}
 			if e == nil {
-				_, execErr := p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -\"$p\" 2>/dev/null; sleep 2; kill -KILL -\"$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(req.ID)}, nil)
+				_, execErr := p.taskExec().Run(ctx, target, []string{"sh", "-c", taskCancelScript(), "sh", taskPrivateDir(req.ID)}, nil)
 				if execErr != nil {
 					log.Printf("tasks: best-effort cancellation of task %s failed: %v", req.ID, execErr)
 				}
@@ -1152,7 +1344,7 @@ func (p *Provisioner) cancelQueuedTasks(ctx context.Context, id, reason string) 
 			continue
 		}
 		now := time.Now().UTC()
-		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024)}
+		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024), AutoContinue: autoContinueStatusWithReason(req.Request, "cancelled")}
 		if err := p.store.SaveTaskRecord(ctx, id, rec, ""); err != nil {
 			return err
 		}
@@ -1185,6 +1377,10 @@ func taskHandoffInstruction(req TaskRequest, maxBytes int, taskID string) string
 		request = req.Handoff.Request
 	}
 	return TaskHandoffContract(request, maxBytes, taskHandoffPath(taskID))
+}
+
+func taskAutoContinueInstruction(req TaskRequest, maxBytes int, taskID string) string {
+	return "Continue with the next unfinished step of this task. If everything is done or you are blocked, write the handoff now. Otherwise keep working and do not write a handoff yet.\n\n" + taskHandoffInstruction(req, maxBytes, taskID)
 }
 
 func firstNonZero(a, b int) int {

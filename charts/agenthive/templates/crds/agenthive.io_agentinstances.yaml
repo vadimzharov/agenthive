@@ -876,6 +876,31 @@ spec:
                     AgentTaskRecord is bounded metadata for a task run. Prompts and logs are
                     stored separately and are never copied into status.
                   properties:
+                    autoContinue:
+                      description: AutoContinue reports the requested round limit
+                        and runner progress.
+                      properties:
+                        maxRounds:
+                          maximum: 20
+                          minimum: 1
+                          type: integer
+                        round:
+                          maximum: 20
+                          minimum: 1
+                          type: integer
+                        stopReason:
+                          enum:
+                          - handoff
+                          - failed
+                          - cancelled
+                          - max-rounds
+                          - no-changes
+                          - no-session
+                          type: string
+                      required:
+                      - maxRounds
+                      - round
+                      type: object
                     completedAt:
                       format: date-time
                       type: string
