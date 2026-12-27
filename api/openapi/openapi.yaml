@@ -3350,8 +3350,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "500":
-          $ref: "#/components/responses/InternalError"
 
     post:
       operationId: startTask
@@ -3419,6 +3417,40 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/agent/runs/{id}/ended:
+    post:
+      operationId: reportAgentRunEnded
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Report that an agent task run has ended
+      description: >
+        An agent with an instance-scoped AgentHive access key can report the
+        end of one of its own active runs. The report only requests an early
+        task check; AgentHive verifies the run in the agent pod before
+        changing task state. Reports for runs that are not active on the
+        caller's agent return 404.
+      tags: [Tasks]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Active run ID.
+      responses:
+        "202":
+          description: The run end report was accepted as a hint.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
 

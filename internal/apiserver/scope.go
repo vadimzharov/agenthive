@@ -28,6 +28,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 		"GET /api/instances/{id}/tasks", "POST /api/instances/{id}/tasks",
 		"GET /api/instances/{id}/tasks/{taskId}", "GET /api/instances/{id}/tasks/{taskId}/output", "GET /api/instances/{id}/tasks/{taskId}/handoff",
 		"GET /api/instances/{id}/tasks/{taskId}/logs", "DELETE /api/instances/{id}/tasks/{taskId}",
+		"POST /api/agent/runs/{id}/ended",
 		"GET /api/instances/{id}/logs",
 		"GET /api/credentials", "GET /api/repositories", "GET /api/templates", "GET /api/templates/{id}", "GET /api/custom-skills", "GET /api/saved-configs",
 		"GET /api/capabilities", "GET /api/capabilities/{id}", "GET /api/agent-definitions", "GET /api/settings/llm-endpoints",
@@ -40,6 +41,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 }()
 
 var readOnlyAllowedPatterns = map[string]bool{
+	"POST /api/agent/runs/{id}/ended":         false,
 	"GET /api/helper":                         false,
 	"POST /api/helper/questions":              false,
 	"GET /api/helper/questions/{id}":          false,

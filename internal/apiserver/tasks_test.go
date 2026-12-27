@@ -75,6 +75,49 @@ func TestTaskAPIStartAndMetadataDoNotReturnPrompt(t *testing.T) {
 	}
 }
 
+func TestRunEndedRequiresOwnActiveTaskAndAgentKey(t *testing.T) {
+	s := newTestServer(t)
+	agentID := addRunningPersistentTaskAgent(t, s)
+	if err := s.store.UpdateStatus(context.Background(), agentID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks = []v1alpha1.AgentTaskRecord{{ID: "active-run", Status: "Running"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(identity Identity, runID string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/agent/runs/"+runID+"/ended", nil)
+		r.SetPathValue("id", runID)
+		r = r.WithContext(withIdentity(r.Context(), identity, "user"))
+		w := httptest.NewRecorder()
+		s.handleRunEnded(w, r)
+		return w
+	}
+	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusAccepted {
+		t.Fatalf("own active run status=%d, want 202", got)
+	}
+	for name, id := range map[string]Identity{
+		"user session":    {Via: "local", Subject: "local:alice"},
+		"user API key":    {Via: "api-key", APIKeyScope: "full"},
+		"child agent key": {Via: "api-key", APIKeyScope: "instance", Instance: "child-agent"},
+	} {
+		if got := call(id, "active-run").Code; got != http.StatusNotFound {
+			t.Errorf("%s status=%d, want 404", name, got)
+		}
+	}
+	for _, runID := range []string{"another-agent-run", "missing-run"} {
+		if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, runID).Code; got != http.StatusNotFound {
+			t.Errorf("run %q status=%d, want 404", runID, got)
+		}
+	}
+	if err := s.store.UpdateStatus(context.Background(), agentID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks[0].Status = "Succeeded"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}, "active-run").Code; got != http.StatusNotFound {
+		t.Fatalf("completed run status=%d, want 404", got)
+	}
+}
+
 func TestTaskAPIRejectsOversizedPrompt(t *testing.T) {
 	s := newTestServer(t)
 	id := addRunningPersistentTaskAgent(t, s)

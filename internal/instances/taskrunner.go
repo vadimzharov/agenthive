@@ -779,6 +779,11 @@ func (p *Provisioner) nudgeTasks(ctx context.Context, id string) error {
 	return err
 }
 
+// NudgeTaskCheck requests an early task monitor pass for one agent.
+func (p *Provisioner) NudgeTaskCheck(ctx context.Context, id string) error {
+	return p.nudgeTasks(ctx, id)
+}
+
 func (p *Provisioner) TaskLiveLog(ctx context.Context, target ShellTarget, taskID string, follow bool) (io.ReadCloser, error) {
 	if !validTaskID(taskID) {
 		return nil, ErrTaskNotFound
