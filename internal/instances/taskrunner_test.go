@@ -1527,3 +1527,66 @@ func TestTaskHandoffWatcher(t *testing.T) {
 func killProcessGroupExists(pgid int) bool {
 	return exec.Command("sh", "-c", "kill -0 \"-$1\" 2>/dev/null", "sh", strconv.Itoa(pgid)).Run() == nil
 }
+
+// monitoredTaskExec answers the start of a task like continuationTaskExec and
+// the monitor script with a canned state.
+type monitoredTaskExec struct {
+	continuationTaskExec
+	state string
+}
+
+func (e *monitoredTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
+	if len(command) == 3 && command[2] != "" && strings.Contains(command[2], "autoContinue.stopReason") {
+		return e.state, nil
+	}
+	return e.continuationTaskExec.Run(ctx, target, command, stdin)
+}
+
+func TestReconcileKeepsAutoContinueStatusFromStartToFinish(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	spec, err := store.GetByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: spec.podName(), Namespace: spec.Namespace, UID: "pod-uid"},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "agent"}}},
+		Status:     corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+	}
+	if _, err := store.client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "work", AutoContinue: &TaskAutoContinueRequest{MaxRounds: 6}}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := &monitoredTaskExec{continuationTaskExec: continuationTaskExec{files: map[string]string{}}}
+	r := &instanceReconciler{p: &Provisioner{store: store, k8s: store.client, taskExecutor: exec}}
+	for _, step := range []struct {
+		state, status string
+		want          TaskAutoContinueStatus
+	}{
+		{"", "Running", TaskAutoContinueStatus{MaxRounds: 6, Round: 1}},
+		{"RUN 42 1 1\nAUTO 2 \n", "Running", TaskAutoContinueStatus{MaxRounds: 6, Round: 2}},
+		{"EXIT 0\nAUTO 6 max-rounds\n", "Succeeded", TaskAutoContinueStatus{MaxRounds: 6, Round: 6, StopReason: "max-rounds"}},
+	} {
+		exec.state = step.state
+		cr, err := store.GetCR(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := r.reconcileTasksStep(ctx, cr); err != nil {
+			t.Fatal(err)
+		}
+		if cr, err = store.GetCR(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if len(cr.Status.Tasks) != 1 || cr.Status.Tasks[0].ID != queued.ID {
+			t.Fatalf("after %q: tasks = %+v", step.state, cr.Status.Tasks)
+		}
+		got := taskRecordFromCR(cr.Status.Tasks[0])
+		if got.Status != step.status || got.AutoContinue == nil || *got.AutoContinue != step.want {
+			t.Fatalf("after %q: status %s, auto-continue %+v; want %s, %+v", step.state, got.Status, got.AutoContinue, step.status, step.want)
+		}
+	}
+}
