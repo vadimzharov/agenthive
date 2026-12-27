@@ -86,6 +86,10 @@ visibility rules and their implications.
 - Deleting the parent cascades to children. The delete preflight refuses
   to cascade when any child has deletion protection enabled.
 
+An updated agent reports task completion to AgentHive, which can then check
+the run promptly. An agent created before this update keeps the existing
+five-second checks until its next **Update**.
+
 ## Egress presets for children
 
 When the fleet **Agent egress** switch is **Restricted**, the parent's

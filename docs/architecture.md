@@ -1213,8 +1213,11 @@ error captured, not a stuck `Running` state.
 The persistent-agent task API runs detached, non-interactive agent commands
 beside the interactive agent process. The task controller stores each request
 in an owner-referenced ConfigMap, launches a runner script in a new process
-group on the agent pod, and checks its process group and runner path every
-five seconds. This lets task execution continue after the API request ends
+group on the agent pod, and checks its process group and runner path.
+An updated agent's runner reports after writing its exit code; AgentHive then
+checks the run in the pod. It still checks report-capable runs once a minute
+in case a report is lost, while agents without the new CLI command stay on
+five-second checks. This lets task execution continue after the API request ends
 without tying task lifetime to an HTTP connection. A task gets a private
 directory below `/workspace/.agenthive/tasks/<id>`; the request is written
 there with restrictive permissions, the runner writes its full log to

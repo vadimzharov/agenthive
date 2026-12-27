@@ -74,6 +74,21 @@ auth: local
 via: apiKey
 ```
 
+### `ah run ended <id>`
+
+Report that the current agent's task run has ended. The runner calls this
+after it writes the task's exit code. AgentHive treats the report as a hint
+and checks the run in the pod before changing its status. A run that is not
+active on the current agent returns `404`.
+
+```sh
+ah run ended 0123456789abcdef
+```
+
+`ah run ended --check` exits successfully without contacting AgentHive when
+this CLI has the command and its URL and key are configured. Task runners use
+it to keep older installed CLIs on the existing five-second check interval.
+
 ### `ah limits`
 
 Show resource limits. In an agent pod (when `AGENTHIVE_INSTANCE_ID` is set),

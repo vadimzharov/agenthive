@@ -616,6 +616,10 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	ah := "#!/bin/sh\nif [ \"$3\" = --check ]; then exit 0; fi\nprintf '%s %s %s\\n' \"$1\" \"$2\" \"$3\" >> \"$AH_REPORT\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "ah"), []byte(ah), 0755); err != nil {
+		t.Fatal(err)
+	}
 	instructions := "-x test\n--foo test\n---\nname: x\n---\nbody"
 	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
 		id := "0123456789abcdef"
@@ -637,6 +641,7 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		cmd := exec.Command("sh", filepath.Join(private, "runner.sh"))
 		cmd.Dir = private
 		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "RESULT="+result, "COUNT="+filepath.Join(root, string(agent)+".count"))
+		cmd.Env = append(cmd.Env, "AH_REPORT="+filepath.Join(root, string(agent)+".reported"))
 		logFile, err := os.Create(filepath.Join(private, "out.log"))
 		if err != nil {
 			t.Fatal(err)
@@ -648,6 +653,10 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		}
 		if err := logFile.Close(); err != nil {
 			t.Fatal(err)
+		}
+		report, err := os.ReadFile(filepath.Join(root, string(agent)+".reported"))
+		if err != nil || string(report) != "run ended 0123456789abcdef\n" {
+			t.Errorf("%s run-end report = %q, err=%v", agent, report, err)
 		}
 		got, err := os.ReadFile(result)
 		if err != nil {

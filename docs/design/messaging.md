@@ -358,6 +358,13 @@ This also helps normal tasks, but only on agents with a key: AgentHive access
 or Chat. Other agents have no key, and AgentHive's NetworkPolicy may keep them
 out. They're checked every 5 seconds as today.
 
+**Phase 1 is implemented.** Updated AgentHive access agents run
+`ah run ended <task-id>` after writing the exit code. The server accepts the
+report only for the caller's active run, then performs its normal pod check.
+Reports are coalesced per agent, and report-capable runs fall back to a check
+once a minute. Existing agents keep five-second checks until their next
+**Update**.
+
 ## Telegram and other chat apps
 
 The agent never knows which app is used. It asks `owner`.
