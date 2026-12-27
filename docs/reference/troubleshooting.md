@@ -1,9 +1,9 @@
 # Troubleshooting
 
-This page explains common problems by what you see. The agent's **Status**
-tab shows the current phase, the reason, recent events and, when available,
-container logs. A pod is the Kubernetes unit that runs an agent or one of its
-supporting services.
+Use this page when an agent does not start or another part of AgentHive is not
+working as expected. The agent's **Status** tab shows the current phase, the
+reason, recent events and, when available, container logs. A pod is the
+Kubernetes unit that runs an agent or one of its supporting services.
 
 When an agent fails to start, use **Ask helper** on its **Status** tab to ask
 about the failure. Recent log lines are optional and may contain secrets.
@@ -24,6 +24,20 @@ and previous container logs. Correct the image or its registry access, adjust
 resources or storage, or ask the cluster administrator to resolve scheduling
 or storage capacity. See [Agents and the Hive view](../use/agents.md#phase-badge)
 and [Work with an agent](../use/agent-page.md#status).
+
+## An agent does not start with Image volume delivery
+
+**What you see:** The agent stays in **Provisioning** or becomes **Degraded**.
+Its container logs include `tini: no such file`.
+
+**Why:** The Kubernetes API server accepted an image volume but did not keep it
+in the pod, or the container runtime on the selected node cannot use image
+volumes. AgentHive cannot detect this for every node before an agent starts.
+
+**What to do:** Edit the agent and choose **Copy** for Toolbox delivery. An
+administrator can set `instanceDefaults.toolsDeliveryMode` to `copy` in the
+AgentHive Helm values and upgrade AgentHive to make that the default for new
+agents. Existing agents keep their saved mode until edited.
 
 ## A Claude Code or Codex agent is stuck in Init:Error
 

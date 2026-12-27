@@ -276,6 +276,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const helperPageValues = {
     agentType: instance.spec.agentType,
     mode: instance.spec.mode,
+    toolsDeliveryMode: instance.spec.toolsDeliveryMode || "copy",
     state: restoreOnHold ? "on-hold" : String(instance.phase || "unknown").replace(/[A-Z]/g, (letter, index) => `${index ? "-" : ""}${letter.toLowerCase()}`),
     tab: activeTab.startsWith("surface:") ? "extension" : activeTab,
     capabilities: Object.keys(instance.spec.capabilities || {}).sort(),

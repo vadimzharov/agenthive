@@ -100,10 +100,11 @@ const BUILDERS = {
   "credentials/form": (form) => pick(form, ["kind", "operation", "message"]),
   "network/page": (form) => pick(form, ["ingressMode", "ingressPeerCount", "egressMode", "ciliumFound", "signInOff", "presets", "message"]),
   "network/preset-editor": (form) => pick(form, ["presetName", "attachMode", "rules", "hostnames", "message"]),
-  "agent/failed": (form) => pick(form, ["agentType", "mode", "phase", "failedStep", "error", "hint", "logs"]),
+  "agent/failed": (form) => pick(form, ["agentType", "mode", "toolsDeliveryMode", "phase", "failedStep", "error", "hint", "logs"]),
   "agent/page": (form) => ({
     agentType: safeAgentPageIdentifier(form.agentType),
     mode: safeChoice(form.mode, ["persistent", "task"]),
+    toolsDeliveryMode: safeChoice(form.toolsDeliveryMode, ["copy", "image-volume"]),
     state: safeChoice(form.state, ["provisioning", "running", "degraded", "deleting", "updating", "stopping", "stopped", "starting", "backing-up", "restoring", "not-deployed", "unknown", "succeeded", "failed", "on-hold"]),
     tab: safeChoice(form.tab, ["output", "workspace", "status", "metrics", "network", "tasks", "terminal", "shell", "files", "browser", "ide", "extension"]),
     capabilities: safeAgentPageIdentifiers(form.capabilities),

@@ -7,12 +7,23 @@ import (
 )
 
 const helperEditAgentDocs = "/docs/use/edit-agent/"
+const helperAgentStartupDocs = "/docs/reference/troubleshooting/#an-agent-does-not-start-with-image-volume-delivery"
 
 var helperAgentPageIdentifier = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+func agentPageExtraDocs(fields []helperContextField) string {
+	for _, field := range fields {
+		if field.Label == "State" && (field.Value == "provisioning" || field.Value == "degraded") {
+			return helperAgentStartupDocs
+		}
+	}
+	return helperEditAgentDocs
+}
 
 var helperAgentPageFields = map[string]func(string) bool{
 	"Agent type":              helperAgentPageIdentifier.MatchString, // admins can add agent types
 	"Mode":                    oneOfHelperValues("persistent", "task"),
+	"Toolbox delivery":        oneOfHelperValues("copy", "image-volume"),
 	"State":                   oneOfHelperValues("provisioning", "running", "degraded", "deleting", "updating", "stopping", "stopped", "starting", "backing-up", "restoring", "not-deployed", "unknown", "succeeded", "failed", "on-hold"),
 	"Open tab":                oneOfHelperValues("output", "workspace", "status", "metrics", "network", "tasks", "terminal", "shell", "files", "browser", "ide", "extension"),
 	"Child agent":             oneOfHelperValues("yes", "no"),

@@ -9,6 +9,7 @@ func TestValidateAgentPageHelperFields(t *testing.T) {
 	fields := []helperContextField{
 		{Label: "Agent type", Value: "opencode"},
 		{Label: "Mode", Value: "persistent"},
+		{Label: "Toolbox delivery", Value: "image-volume"},
 		{Label: "State", Value: "running"},
 		{Label: "Open tab", Value: "network"},
 		{Label: "Capabilities enabled", Value: `["browser","agenthive-access"]`},
@@ -29,6 +30,7 @@ func TestValidateAgentPageHelperFields(t *testing.T) {
 		fields []helperContextField
 	}{
 		{"unknown field", append(append([]helperContextField{}, fields...), helperContextField{Label: "Agent name", Value: "private"})},
+		{"invalid toolbox delivery", []helperContextField{{Label: "Toolbox delivery", Value: "guess"}}},
 		{"agent type with other text", []helperContextField{{Label: "Agent type", Value: "team agent"}}},
 		{"unknown state", []helperContextField{{Label: "State", Value: "running at example.invalid"}}},
 		{"unlisted state", []helperContextField{{Label: "State", Value: "running at example.invalid"}}},
@@ -92,5 +94,24 @@ func TestAgentPageQuestionGetsTheEditAgentPage(t *testing.T) {
 	docs := s.helperCapabilityDocsForQuestion(helperEditAgentDocs, "How do I add a skill to this agent?", "agent/page")
 	if !strings.Contains(docs, "What you can change") || !strings.Contains(docs, "Restart pending") {
 		t.Fatalf("the edit page isn't supplied: %q", docs)
+	}
+}
+
+func TestAgentPageStartupGetsCompleteTroubleshootingSection(t *testing.T) {
+	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "degraded"}}); got != helperAgentStartupDocs {
+		t.Fatalf("degraded agent extra docs = %q", got)
+	}
+	if got := agentPageExtraDocs([]helperContextField{{Label: "State", Value: "running"}}); got != helperEditAgentDocs {
+		t.Fatalf("running agent extra docs = %q", got)
+	}
+	s := &Server{docsDir: "../../docs"}
+	docs := s.helperCapabilityDocsForQuestion(helperAgentStartupDocs, "Why is my agent not starting?", "State", "degraded", "Toolbox delivery", "image-volume")
+	for _, want := range []string{"tini: no such file", "Edit the agent and choose **Copy**", "instanceDefaults.toolsDeliveryMode"} {
+		if !strings.Contains(docs, want) {
+			t.Errorf("selected troubleshooting docs omitted %q", want)
+		}
+	}
+	if len([]rune(docs)) > maxHelperDocsCharacters*3/5 {
+		t.Fatalf("troubleshooting docs exceed helper extra-doc budget: %d", len([]rune(docs)))
 	}
 }

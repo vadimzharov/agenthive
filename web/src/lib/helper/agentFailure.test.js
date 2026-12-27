@@ -17,6 +17,7 @@ test("failed agent helper values use instance and pod detail shapes", () => {
   const source = failedAgentHelperValues(instance, "Failed at Helm release (2/2)", "Check the image", "");
   const safe = buildHelperPlaceValues("agent/failed", source);
   assert.equal(safe.agentType, "claude-code");
+  assert.equal(safe.toolsDeliveryMode, "copy");
   assert.equal(safe.failedStep, "Failed at Helm release (2/2)");
   assert.equal(safe.hint, "Check the image");
   assert.equal(safe.logs, undefined);
