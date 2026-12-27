@@ -8,11 +8,14 @@ import (
 
 type helperMarkdownSection struct {
 	heading string
+	anchor  string
 	text    string
 	level   int
 }
 
 var helperMarkdownHeading = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*#*\s*$`)
+var helperMarkdownHeadingAttrs = regexp.MustCompile(`\s+\{([^}]*)\}\s*$`)
+var helperMarkdownExplicitID = regexp.MustCompile(`(?:^|\s)#([\p{L}\p{N}_-]+)(?:\s|$)`)
 
 func selectHelperMarkdown(markdown, anchor, pagePath string, hints []string) string {
 	return selectHelperMarkdownLimit(markdown, anchor, pagePath, maxHelperDocsCharacters, hints)
@@ -27,7 +30,7 @@ func selectHelperMarkdownLimit(markdown, anchor, pagePath string, limit int, hin
 	order := make([]int, 0, len(sections))
 	if anchor != "" {
 		for i, section := range sections {
-			if helperSlug(section.heading) == anchor || section.heading == anchor {
+			if section.anchor == anchor || helperSlug(section.heading) == anchor {
 				selected[i] = true
 				order = append(order, i)
 				break
@@ -86,7 +89,15 @@ func splitHelperMarkdownSections(markdown string) []helperMarkdownSection {
 	var current *helperMarkdownSection
 	for _, line := range strings.Split(markdown, "\n") {
 		if match := helperMarkdownHeading.FindStringSubmatch(line); match != nil {
-			sections = append(sections, helperMarkdownSection{heading: strings.TrimSpace(match[2]), text: line, level: len(match[1])})
+			heading := strings.TrimSpace(match[2])
+			anchor := ""
+			if attrs := helperMarkdownHeadingAttrs.FindStringSubmatch(heading); attrs != nil {
+				heading = strings.TrimSpace(strings.TrimSuffix(heading, helperMarkdownHeadingAttrs.FindString(heading)))
+				if id := helperMarkdownExplicitID.FindStringSubmatch(attrs[1]); id != nil {
+					anchor = id[1]
+				}
+			}
+			sections = append(sections, helperMarkdownSection{heading: heading, anchor: anchor, text: strings.TrimSpace(match[1] + " " + heading), level: len(match[1])})
 			current = &sections[len(sections)-1]
 		} else if current != nil {
 			current.text += "\n" + line
@@ -137,7 +148,7 @@ func helperSlug(value string) string {
 	for _, r := range strings.ToLower(value) {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
-		} else if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+		} else if unicode.IsSpace(r) && b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
 			b.WriteByte('-')
 		}
 	}

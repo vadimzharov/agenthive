@@ -1,10 +1,43 @@
 package apiserver
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"unicode/utf8"
 )
+
+func TestEveryDocsLinkAnchorResolvesInSourceMarkdown(t *testing.T) {
+	links, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "docsLinks.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkPattern := regexp.MustCompile(`"/docs/([^"#]+)#([^" ]+)"`)
+	matches := linkPattern.FindAllStringSubmatch(string(links), -1)
+	if len(matches) < 20 {
+		t.Fatalf("found only %d anchored docs links", len(matches))
+	}
+	for _, match := range matches {
+		rel := strings.TrimSuffix(match[1], "/") + ".md"
+		data, err := os.ReadFile(filepath.Join("..", "..", "docs", filepath.FromSlash(rel)))
+		if err != nil {
+			t.Errorf("anchor %q source %q: %v", match[2], rel, err)
+			continue
+		}
+		found := false
+		for _, section := range splitHelperMarkdownSections(string(data)) {
+			if section.anchor == match[2] || helperSlug(section.heading) == match[2] {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("anchor #%s not found in docs/%s", match[2], rel)
+		}
+	}
+}
 
 func TestSelectHelperMarkdownUsesAnchorAndMatchingSections(t *testing.T) {
 	markdown := "# Browser\n\nGeneral browser setup.\n\n## Fleet settings\n\nSet browser mode to enabled.\n\n## Troubleshooting\n\nRestart the browser pod.\n"
