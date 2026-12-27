@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -33,9 +34,13 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	crtlClient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/vadimzharov/agenthive/internal/agenthivetls"
@@ -144,8 +149,40 @@ func run() error {
 	// see docs/development.md's "Running locally".
 	savedConfigsDir := envOr("AGENTHIVE_SAVED_CONFIGS_DIR", "/var/lib/agenthive/saved-configs")
 
-	restConfig, clientset, err := k8sutil.NewClientset()
+	// (issue #1330) Signal context created before the first API call,
+	// so SIGTERM during startup waits cancels the retry loop and exits
+	// quickly rather than waiting for the next backoff.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// (issue #1330) Start the main listener early with a startup handler
+	// that answers /healthz with 200 and everything else with 503. This
+	// keeps the liveness probe happy while the Kubernetes API is being
+	// reached. The real handler replaces the startup one once everything
+	// is ready, on the same listener — no gap for a probe to be refused.
+	listener, err := net.Listen("tcp", addr)
 	if err != nil {
+		return err
+	}
+	startupHandler := &startupHandler{}
+	startupServer := &http.Server{
+		Handler:           startupHandler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		if err := startupServer.Serve(listener); err != nil && err != http.ErrServerClosed {
+			log.Printf("startup listener: %v", err)
+		}
+	}()
+
+	// First real Kubernetes API call: create the clientset.
+	var restConfig *rest.Config
+	var clientset kubernetes.Interface
+	if err := retryWithBackoff(ctx, "connecting to the Kubernetes API", time.Second, 15*time.Second, func() error {
+		var err error
+		restConfig, clientset, err = k8sutil.NewClientset()
+		return err
+	}); err != nil {
 		return err
 	}
 
@@ -154,8 +191,11 @@ func run() error {
 		return err
 	}
 
-	dyn, err := dynamic.NewForConfig(restConfig)
-	if err != nil {
+	var dyn dynamic.Interface
+	if err := startupRetry(ctx, "creating dynamic client", func() error {
+		dyn, err = dynamic.NewForConfig(restConfig)
+		return err
+	}); err != nil {
 		return fmt.Errorf("creating dynamic client: %w", err)
 	}
 	store := instances.NewStore(clientset, dyn, storeNamespace)
@@ -163,10 +203,14 @@ func run() error {
 	// CRs and kept them as a downgrade fallback; delete them now (issue
 	// #142). Refuses to start, changing nothing, if any record was never
 	// migrated (an upgrade that skipped v0.4.0).
-	if err := store.RemoveConfigMapRecords(context.Background()); err != nil {
+	if err := startupRetry(ctx, "removing ConfigMap instance records", func() error {
+		return store.RemoveConfigMapRecords(ctx)
+	}); err != nil {
 		return err
 	}
-	if err := store.MigrateNameClaims(context.Background()); err != nil {
+	if err := startupRetry(ctx, "migrating name claims", func() error {
+		return store.MigrateNameClaims(ctx)
+	}); err != nil {
 		return fmt.Errorf("migrating name claims: %w", err)
 	}
 	if err := store.SweepPendingCredentials(context.Background()); err != nil {
@@ -179,34 +223,51 @@ func run() error {
 	if err := store.MigrateCredentialReferences(context.Background(), credsManager); err != nil {
 		log.Printf("warning: credential reference migration errors: %v", err)
 	}
-	if err := requireCapabilityMigrationMarker(context.Background(), store); err != nil {
+	if err := startupRetry(ctx, "checking capability migration marker", func() error {
+		return requireCapabilityMigrationMarker(ctx, store)
+	}); err != nil {
 		return err
 	}
-	if err := store.MigrateOpencodeSeeds(context.Background(), version.Version); err != nil {
+	if err := startupRetry(ctx, "migrating OpenCode config seeds", func() error {
+		return store.MigrateOpencodeSeeds(ctx, version.Version)
+	}); err != nil {
 		return fmt.Errorf("migrating OpenCode config seeds: %w", err)
 	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
-	storedAgents, err := store.List(context.Background())
-	if err != nil {
+	var storedAgents []instances.StoredSpec
+	if err := startupRetry(ctx, "listing existing agents", func() error {
+		storedAgents, err = store.List(ctx)
+		return err
+	}); err != nil {
 		return fmt.Errorf("checking existing agents for surface auth defaults: %w", err)
 	}
-	hasStoredSettings, err := agentSettings.HasStoredSettings(context.Background())
-	if err != nil {
+	var hasStoredSettings bool
+	if err := startupRetry(ctx, "checking existing settings", func() error {
+		hasStoredSettings, err = agentSettings.HasStoredSettings(ctx)
+		return err
+	}); err != nil {
 		return fmt.Errorf("checking existing settings for surface auth defaults: %w", err)
 	}
-	definitions, err := dyn.Resource(v1alpha1.GroupVersion.WithResource("agentdefinitions")).Namespace(storeNamespace).List(context.Background(), metav1.ListOptions{})
-	if err != nil {
+	var definitions *unstructured.UnstructuredList
+	if err := startupRetry(ctx, "listing agent definitions", func() error {
+		definitions, err = dyn.Resource(v1alpha1.GroupVersion.WithResource("agentdefinitions")).Namespace(storeNamespace).List(ctx, metav1.ListOptions{})
+		return err
+	}); err != nil {
 		return fmt.Errorf("checking existing agent definitions for surface auth defaults: %w", err)
 	}
 	hasExistingInstallData := instances.SurfaceAuthDefaultIsPassword(len(storedAgents) > 0, hasStoredSettings, len(definitions.Items) > 0)
-	if err := agentSettings.EnsureSurfaceAuthDefault(context.Background(), hasExistingInstallData); err != nil {
+	if err := startupRetry(ctx, "initializing surface auth default", func() error {
+		return agentSettings.EnsureSurfaceAuthDefault(ctx, hasExistingInstallData)
+	}); err != nil {
 		return fmt.Errorf("initializing surface auth default: %w", err)
 	}
 	imageRecipes := imagebuilds.NewStore(clientset, storeNamespace)
 	if err := imageRecipes.Seed(context.Background()); err != nil {
 		log.Printf("warning: seeding image recipes: %v", err)
 	}
-	if err := imagebuilds.EnsureBuildNamespace(context.Background(), clientset); err != nil {
+	if err := startupRetry(ctx, "ensuring image build namespace", func() error {
+		return imagebuilds.EnsureBuildNamespace(ctx, clientset)
+	}); err != nil {
 		return fmt.Errorf("ensuring image build namespace: %w", err)
 	}
 	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
@@ -312,25 +373,38 @@ func run() error {
 	// saves. Leader-elected, so a second replica (or a local `go run`
 	// against the same cluster) never applies the same change twice --
 	// but only the leader's API requests complete; see docs/development.md.
-	mgr, err := newControllerManager(restConfig, storeNamespace)
-	if err != nil {
+	var mgr ctrl.Manager
+	if err := startupRetry(ctx, "creating the controller manager", func() error {
+		mgr, err = newControllerManager(restConfig, storeNamespace)
+		return err
+	}); err != nil {
 		return err
 	}
-	liveStateCache, err := addLiveStateCache(mgr, provisioner)
-	if err != nil {
+	var liveStateCache cache.Cache
+	if err := startupRetry(ctx, "creating live-state cache", func() error {
+		liveStateCache, err = addLiveStateCache(mgr, provisioner)
+		return err
+	}); err != nil {
 		return err
 	}
 	// Seed built-in AgentCapability objects before the controller starts.
 	// Seed built-in capabilities before the controller starts. Uses a non-caching client
 	// since the manager's cache hasn't started yet.
-	seedClient, err := crtlClient.New(restConfig, crtlClient.Options{Scheme: mgr.GetScheme()})
-	if err != nil {
+	var seedClient crtlClient.Client
+	if err := startupRetry(ctx, "creating seed client", func() error {
+		seedClient, err = crtlClient.New(restConfig, crtlClient.Options{Scheme: mgr.GetScheme()})
+		return err
+	}); err != nil {
 		return fmt.Errorf("creating seed client: %w", err)
 	}
-	if err := capabilityseeds.SeedCapabilities(context.Background(), seedClient, storeNamespace); err != nil {
+	if err := startupRetry(ctx, "seeding capabilities", func() error {
+		return capabilityseeds.SeedCapabilities(ctx, seedClient, storeNamespace)
+	}); err != nil {
 		return fmt.Errorf("seeding capabilities: %w", err)
 	}
-	if err := egresspresetseeds.Seed(context.Background(), seedClient, storeNamespace); err != nil {
+	if err := startupRetry(ctx, "seeding egress presets", func() error {
+		return egresspresetseeds.Seed(ctx, seedClient, storeNamespace)
+	}); err != nil {
 		return fmt.Errorf("seeding egress presets: %w", err)
 	}
 	if err := agentSettings.DropMatchingHarnessSkillOverrides(context.Background()); err != nil {
@@ -350,7 +424,9 @@ func run() error {
 		return fmt.Errorf("setting up the AgentDefinition finalizer: %w", err)
 	}
 	// Migrate any saved Harness skill overrides into the AgentCapability CRs.
-	if err := capabilityseeds.MigrateHarnessSkillOverrides(context.Background(), seedClient, storeNamespace, agentSettings); err != nil {
+	if err := startupRetry(ctx, "migrating harness skill overrides", func() error {
+		return capabilityseeds.MigrateHarnessSkillOverrides(ctx, seedClient, storeNamespace, agentSettings)
+	}); err != nil {
 		return fmt.Errorf("migrating harness skill overrides: %w", err)
 	}
 	if err := capabilityseeds.SetupValidator(mgr); err != nil {
@@ -365,8 +441,11 @@ func run() error {
 
 	// Ensure the proxy token signing key Secret exists (created on first
 	// start, re-read on subsequent starts) so tokens survive restarts.
-	proxyTokenKey, err := ensureProxyTokenKey(context.Background(), clientset, storeNamespace)
-	if err != nil {
+	var proxyTokenKey []byte
+	if err := startupRetry(ctx, "ensuring proxy token signing key", func() error {
+		proxyTokenKey, err = ensureProxyTokenKey(ctx, clientset, storeNamespace)
+		return err
+	}); err != nil {
 		return fmt.Errorf("ensuring proxy token signing key: %w", err)
 	}
 
@@ -416,17 +495,19 @@ func run() error {
 	}
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
 
-	// Created before any goroutine launch below so both the HTTP server
-	// and the task watcher share the same shutdown signal.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	// Signal context was created before the first API call (above),
+	// so SIGTERM during startup cancels the retry loop and exits
+	// quickly. It is reused here for the goroutines below.
 	go srv.ImageBuildService().RunReconciler(ctx)
 
 	// Wire auth mode.
 	if authMode == apiserver.AuthModeLocal || (authMode == apiserver.AuthModeOIDC && localEnabled) {
 		// Ensure the session signing key Secret exists.
-		sessionKey, err := ensureSessionKey(context.Background(), clientset, storeNamespace)
-		if err != nil {
+		var sessionKey []byte
+		if err := startupRetry(ctx, "ensuring session signing key", func() error {
+			sessionKey, err = ensureSessionKey(ctx, clientset, storeNamespace)
+			return err
+		}); err != nil {
 			return fmt.Errorf("ensuring session signing key: %w", err)
 		}
 
@@ -438,8 +519,9 @@ func run() error {
 			adminUsers[i] = strings.TrimSpace(adminUsers[i])
 		}
 
-		err = ensureUsersSecret(context.Background(), clientset, storeNamespace, usersSecret, adminUsers)
-		if err != nil {
+		if err := startupRetry(ctx, "ensuring users Secret", func() error {
+			return ensureUsersSecret(ctx, clientset, storeNamespace, usersSecret, adminUsers)
+		}); err != nil {
 			return fmt.Errorf("ensuring users Secret: %w", err)
 		}
 
@@ -453,15 +535,21 @@ func run() error {
 		}
 	}
 	if authMode == apiserver.AuthModeProxy {
-		adminUsers, err := wireProxyAuth(ctx, clientset, storeNamespace, srv)
-		if err != nil {
+		var adminUsers []string
+		if err := startupRetry(ctx, "wiring proxy auth", func() error {
+			adminUsers, err = wireProxyAuth(ctx, clientset, storeNamespace, srv)
+			return err
+		}); err != nil {
 			return err
 		}
 
 		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
 	} else if authMode == apiserver.AuthModeOIDC {
-		sessionKey, err := ensureSessionKey(context.Background(), clientset, storeNamespace)
-		if err != nil {
+		var sessionKey []byte
+		if err := startupRetry(ctx, "ensuring session signing key", func() error {
+			sessionKey, err = ensureSessionKey(ctx, clientset, storeNamespace)
+			return err
+		}); err != nil {
 			return fmt.Errorf("ensuring session signing key: %w", err)
 		}
 		oidcAuth, err := apiserver.NewOIDCAuthenticator(ctx, oidcConfig, sessionKey)
@@ -474,11 +562,10 @@ func run() error {
 		srv.SetAuthMode(authMode)
 	}
 
-	httpServer := &http.Server{
-		Addr:              addr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	// Swap the startup handler for the real one. The listener is already
+	// accepting connections; the startup server keeps serving it, but now
+	// with the real handler.
+	startupHandler.SetHandler(srv.Handler())
 	webhookAddr := strings.TrimSpace(os.Getenv("AGENTHIVE_WEBHOOK_LISTEN"))
 	var webhookServer *http.Server
 	if webhookAddr != "" {
@@ -599,7 +686,10 @@ func run() error {
 	go srv.RunSurfaceRouteReconciler(ctx)
 	go func() {
 		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
-		errCh <- httpServer.ListenAndServe()
+		// startupServer.Serve already running on the listener in the
+		// background (started before the first API call). It will keep
+		// serving with the swapped handler.
+		errCh <- nil
 	}()
 	if webhookServer != nil {
 		go func() {
@@ -672,7 +762,7 @@ func run() error {
 		log.Println("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		httpErr := httpServer.Shutdown(shutdownCtx)
+		httpErr := startupServer.Shutdown(shutdownCtx)
 		if tlsServer != nil {
 			if err := tlsServer.Shutdown(shutdownCtx); httpErr == nil {
 				httpErr = err
