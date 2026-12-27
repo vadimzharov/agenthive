@@ -17,7 +17,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
@@ -1593,6 +1595,25 @@ func (e *monitoredTaskExec) Run(ctx context.Context, target ShellTarget, command
 
 func TestReconcileKeepsAutoContinueStatusFromStartToFinish(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
+	cr, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EnsureFinalizer(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) {
+		created := metav1.Now()
+		status.CreatedAt = &created
+		status.ObservedRequest = cr.Annotations[requestAnnotation]
+		status.ObservedGeneration = cr.Generation
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cr, err = store.GetCR(ctx, id)
+	if err != nil || !tasksMayRun(cr) {
+		t.Fatalf("test fixture is not ready for run tracking: created=%v request=%q observed=%q generation=%d observedGeneration=%d finalizers=%v err=%v", cr.Status.CreatedAt != nil, cr.Annotations[requestAnnotation], cr.Status.ObservedRequest, cr.Generation, cr.Status.ObservedGeneration, cr.Finalizers, err)
+	}
 	spec, err := store.GetByID(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -1610,7 +1631,7 @@ func TestReconcileKeepsAutoContinueStatusFromStartToFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec := &monitoredTaskExec{continuationTaskExec: continuationTaskExec{files: map[string]string{}}}
-	r := &instanceReconciler{p: &Provisioner{store: store, k8s: store.client, taskExecutor: exec}}
+	p := &Provisioner{store: store, k8s: store.client, taskExecutor: exec}
 	for _, step := range []struct {
 		state, status string
 		want          TaskAutoContinueStatus
@@ -1620,11 +1641,10 @@ func TestReconcileKeepsAutoContinueStatusFromStartToFinish(t *testing.T) {
 		{"EXIT 0\nAUTO 6 max-rounds\n", "Succeeded", TaskAutoContinueStatus{MaxRounds: 6, Round: 6, StopReason: "max-rounds"}},
 	} {
 		exec.state = step.state
-		cr, err := store.GetCR(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := r.reconcileTasksStep(ctx, cr); err != nil {
+		// A fresh reconciler models AgentHive restarting while run state stays
+		// in the AgentInstance and its request ConfigMap.
+		r := &agentRunReconciler{p: p}
+		if _, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: store.namespace, Name: id}}); err != nil {
 			t.Fatal(err)
 		}
 		if cr, err = store.GetCR(ctx, id); err != nil {
