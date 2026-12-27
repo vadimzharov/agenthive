@@ -1367,8 +1367,8 @@ func TestHarnessToolImageConcurrentChangeViaReactor(t *testing.T) {
 			concurrentData, _ := json.Marshal(concurrentImages)
 			cm := &corev1.ConfigMap{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      "agenthive-settings",
-					Namespace: "agenthive",
+					Name:            "agenthive-settings",
+					Namespace:       "agenthive",
 					ResourceVersion: "999",
 				},
 				Data: map[string]string{
