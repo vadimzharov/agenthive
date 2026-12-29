@@ -258,7 +258,7 @@ func (s *Store) Take(ctx context.Context, id int64, t chatapi.Take) (chatapi.Que
 			s.write.Unlock()
 			return x, err
 		}
-		if x.Kind != chatapi.KindQuestion {
+		if x.Kind != chatapi.KindQuestion || x.AgentID != t.AgentID {
 			tx.Rollback()
 			s.write.Unlock()
 			return x, chatapi.ErrNotFound

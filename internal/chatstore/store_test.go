@@ -131,3 +131,17 @@ func TestExportImportRoundTrip(t *testing.T) {
 		t.Fatalf("agents=%+v err=%v", agents, err)
 	}
 }
+
+func TestTakeHidesOtherAgentsQuestion(t *testing.T) {
+	s, _ := testStore(t)
+	q := ask(t, s)
+	if _, err := s.Take(context.Background(), q.ID, chatapi.Take{AgentID: "agent-b"}); !errors.Is(err, chatapi.ErrNotFound) {
+		t.Fatalf("Take error=%v", err)
+	}
+	if _, err := s.AnswerQuestion(context.Background(), q.ID, chatapi.Answer{Text: "ok", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Take(context.Background(), q.ID, chatapi.Take{AgentID: "agent-a"}); err != nil {
+		t.Fatalf("owner Take error=%v", err)
+	}
+}
