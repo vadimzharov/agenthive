@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
@@ -37,6 +38,11 @@ func TestClientServerStoreContract(t *testing.T) {
 	}
 	if _, err = client.AnswerQuestion(ctx, q.ID, chatapi.Answer{Text: "reply", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
 		t.Fatal(err)
+	}
+	counted, alreadyErr := client.AnswerQuestion(ctx, q.ID, chatapi.Answer{Text: "late", By: "owner", Channel: chatapi.ChannelWeb})
+	var ae *alreadyAnswered
+	if !errors.As(alreadyErr, &ae) || counted.Answer == nil || counted.Answer.Text != "reply" {
+		t.Fatalf("duplicate answer lost winner: question=%+v err=%v", counted, alreadyErr)
 	}
 	got, err := client.Take(ctx, q.ID, chatapi.Take{AgentID: "agent"})
 	if err != nil || got.Answer == nil || got.Answer.Text != "reply" {

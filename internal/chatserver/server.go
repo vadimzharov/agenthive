@@ -4,6 +4,7 @@ package chatserver
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -123,17 +124,17 @@ func mustRead(r *http.Request) []byte { b, _ := io.ReadAll(r.Body); return b }
 func writeError(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
 	switch {
-	case err == chatapi.ErrNotFound:
+	case errors.Is(err, chatapi.ErrNotFound):
 		code = http.StatusNotFound
-	case err == chatapi.ErrAlreadyAnswered:
+	case errors.Is(err, chatapi.ErrAlreadyAnswered):
 		code = http.StatusConflict
-	case err == chatapi.ErrClosed:
+	case errors.Is(err, chatapi.ErrClosed):
 		code = http.StatusGone
-	case err == chatapi.ErrTooManyOpen || err == chatapi.ErrTooManyPerHour:
+	case errors.Is(err, chatapi.ErrTooManyOpen) || errors.Is(err, chatapi.ErrTooManyPerHour):
 		code = http.StatusTooManyRequests
-	case err == chatapi.ErrInvalid:
+	case errors.Is(err, chatapi.ErrInvalid):
 		code = http.StatusBadRequest
-	case err == chatapi.ErrUnavailable:
+	case errors.Is(err, chatapi.ErrUnavailable):
 		code = http.StatusServiceUnavailable
 	}
 	var q *chatapi.Question

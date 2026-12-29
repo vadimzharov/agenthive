@@ -329,6 +329,13 @@ func boolInt(v bool) int {
 	}
 	return 0
 }
+
+type alreadyAnswered struct{ q chatapi.Question }
+
+func (e *alreadyAnswered) Error() string              { return chatapi.ErrAlreadyAnswered.Error() }
+func (e *alreadyAnswered) Unwrap() error              { return chatapi.ErrAlreadyAnswered }
+func (e *alreadyAnswered) Question() chatapi.Question { return e.q }
+
 func (s *Store) AnswerQuestion(ctx context.Context, id int64, a chatapi.Answer) (chatapi.Question, error) {
 	if a.Text == "" || len(a.Text) > chatapi.MaxTextBytes || a.By == "" || a.Channel == "" {
 		return chatapi.Question{}, chatapi.ErrInvalid
@@ -345,7 +352,7 @@ func (s *Store) AnswerQuestion(ctx context.Context, id int64, a chatapi.Answer) 
 		return q, err
 	}
 	if q.Status == chatapi.StatusAnswered {
-		return q, chatapi.ErrAlreadyAnswered
+		return q, &alreadyAnswered{q: q}
 	}
 	if q.Status != chatapi.StatusOpen {
 		return q, chatapi.ErrClosed
