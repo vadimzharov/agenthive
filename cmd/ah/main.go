@@ -169,6 +169,12 @@ func run(args []string) int {
 		return cmdTask(c, subArgs, gf.asJSON)
 	case "run":
 		return cmdRun(c, subArgs, gf.asJSON)
+	case "ask":
+		return cmdAsk(c, subArgs, gf.asJSON)
+	case "answer":
+		return cmdAnswer(c, subArgs, gf.asJSON)
+	case "tell":
+		return cmdTell(c, subArgs, gf.asJSON)
 	case "tasks":
 		return cmdTasks(c, subArgs, gf.asJSON)
 	case "delete":
@@ -199,6 +205,9 @@ func printUsage() {
 	fmt.Println("  task <id> -f FILE         Start a task on a persistent agent")
 	fmt.Println("  run ended <id>            Report that a task run ended")
 	fmt.Println("  tasks <id>                List tasks for a persistent agent")
+	fmt.Println("  ask owner <text>          Ask your owner and wait for an answer")
+	fmt.Println("  answer <number>           Wait for your owner's answer")
+	fmt.Println("  tell owner <text>         Send a note to your owner")
 	fmt.Println("  delete <id>               Delete an instance")
 	fmt.Println("  version                   Show client and server version")
 	fmt.Println("  install --to <dir>        Copy this binary into <dir> (used by agent pods)")

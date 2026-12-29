@@ -1,0 +1,109 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func chatTestClient(server *httptest.Server) *apiClient {
+	return &apiClient{base: server.URL, http: server.Client()}
+}
+
+func TestAskNoWaitSendsTextAndOrigin(t *testing.T) {
+	const text = "quotes ' \" $(echo safe) `echo safe`\nsecond line"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/agent/questions" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["text"] != text || body["kind"] != "question" || body["sessionId"] != "session-1" {
+			t.Errorf("request body = %#v", body)
+		}
+		w.Write([]byte(`{"id":42,"status":"open"}`))
+	}))
+	defer server.Close()
+	t.Setenv("AGENTHIVE_SESSION_ENV", "CHAT_TEST_SESSION")
+	t.Setenv("CHAT_TEST_SESSION", "session-1")
+	out := captureStdout(func() {
+		if code := cmdAsk(chatTestClient(server), []string{"owner", "--no-wait", text}, false); code != 0 {
+			t.Errorf("cmdAsk exit = %d", code)
+		}
+	})
+	if strings.TrimSpace(out) != "42" {
+		t.Fatalf("stdout = %q", out)
+	}
+}
+
+func TestAnswerAfterThreePollsAndTransientUnavailable(t *testing.T) {
+	polls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polls++
+		if polls == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if polls < 4 {
+			w.Write([]byte(`{"id":42,"status":"open"}`))
+			return
+		}
+		w.Write([]byte(`{"id":42,"status":"answered","answer":{"text":"go ahead"}}`))
+	}))
+	defer server.Close()
+	old := chatRetryDelay
+	chatRetryDelay = time.Millisecond
+	defer func() { chatRetryDelay = old }()
+	out := captureStdout(func() {
+		if code := cmdAnswer(chatTestClient(server), []string{"42", "--background"}, false); code != 0 {
+			t.Errorf("cmdAnswer exit = %d", code)
+		}
+	})
+	if polls != 4 || strings.TrimSpace(out) != "go ahead" {
+		t.Fatalf("polls=%d stdout=%q", polls, out)
+	}
+}
+
+func TestAnswerStopsWhenSessionClosed(t *testing.T) {
+	check := t.TempDir() + "/check.sh"
+	if err := os.WriteFile(check, []byte("exit 3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENTHIVE_SESSION_ENV", "CHAT_TEST_SESSION")
+	t.Setenv("CHAT_TEST_SESSION", "closed-session")
+	t.Setenv("AGENTHIVE_WAKE_CHECK_FILE", check)
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	defer server.Close()
+	out := captureStdout(func() { cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+	if called || !strings.Contains(out, "session that asked was closed") {
+		t.Fatalf("called=%v stdout=%q", called, out)
+	}
+}
+
+func TestReadChatTextFromStdinPreservesBytes(t *testing.T) {
+	text := strings.Repeat("x", 16*1024)
+	f, err := os.CreateTemp(t.TempDir(), "chat-input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdin
+	os.Stdin = f
+	defer func() { os.Stdin = old; f.Close() }()
+	got, err := readChatText("-")
+	if err != nil || got != text {
+		t.Fatalf("stdin bytes=%d err=%v, want %d bytes unchanged", len(got), err, len(text))
+	}
+}
