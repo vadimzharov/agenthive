@@ -81,6 +81,7 @@ export function TelegramSettingsCard() {
               {!replacing && <Button type="button" variant="secondary" size="sm" onClick={() => { setError(""); setReplacing(true); }}>Replace token</Button>}
               <Button type="button" variant="ghost" size="sm" onClick={() => setConfirm("remove")}>Remove</Button>
             </div>
+            {starting && <p className="mt-2 text-sm text-muted-foreground">Connecting. This can take up to 2 minutes.</p>}
             {bot.error && <p role="alert" className="mt-2 text-sm text-destructive">{bot.error}</p>}
           </SettingRow>
         )}

@@ -2,7 +2,7 @@
 // show. No React, no DOM.
 export const LINK_POLL_MS = 3000; // while a code is shown
 export const BOT_POLL_MS = 3000; // while the bot is starting
-export const BOT_POLL_MAX = 20; // a minute
+export const BOT_POLL_MAX = 60; // 3 minutes: a new token reaches the service within 2
 
 // The Telegram entry of GET /api/chat/channels, or null if there's no bot.
 export function telegramChannel(response) {
