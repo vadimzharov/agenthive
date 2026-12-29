@@ -213,7 +213,12 @@ func (s *Server) SetKnownUsers(k *KnownUsers) {
 }
 
 // SetChat enables the optional chat service and its leader-only delivery loop.
-func (s *Server) SetChat(service chatapi.Service) { s.chat = service }
+func (s *Server) SetChat(service chatapi.Service) {
+	s.chat = service
+	if service != nil {
+		s.chatEnabled = true
+	}
+}
 
 // RunChatDeliveries runs the delivery worker for the elected API replica.
 func (s *Server) RunChatDeliveries(ctx context.Context) {
