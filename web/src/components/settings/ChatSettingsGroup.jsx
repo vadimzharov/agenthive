@@ -5,8 +5,8 @@ import { DOCS } from "../../lib/docsLinks";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
 import { SettingCard, SettingRow } from "./SettingCard";
-import { useSettingForm } from "./useSettingForm";
 import { TelegramSettingsCard } from "./TelegramSettingsCard";
+import { useSettingForm } from "./useSettingForm";
 
 export function ChatSettingsGroup({ chatStatus }) {
   const form = useSettingForm({ historyDays: "" });
@@ -44,7 +44,7 @@ export function ChatSettingsGroup({ chatStatus }) {
           {!valid && <p role="alert" className="mt-2 text-sm text-destructive">Enter a whole number from 1 to 3650.</p>}
         </SettingRow>
       </SettingCard>
-      <TelegramSettingsCard chatStatus={chatStatus} />
+      <TelegramSettingsCard />
     </>
   );
 }

@@ -1,210 +1,114 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { Copy, ExternalLink } from "lucide-react";
 import { api } from "../lib/api.js";
-import { CODE_POLL_MS, codeTimeLeft, formatCodeTime, isCodeValid, linkState } from "../lib/chatTelegram.js";
+import { LINK_POLL_MS, dialogStep, formatSeconds, secondsLeft, telegramChannel } from "../lib/chatTelegram.js";
 import { Button } from "./ui/button.jsx";
-import { Dialog, DialogContent, DialogHeader, DialogBody } from "./ui/dialog.jsx";
-import { Copy, Link as LinkIcon, Loader2, Plug, PlugZap, Unlink } from "lucide-react";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "./ui/dialog.jsx";
 
-// TelegramConnectDialog: shown from the Chat page's header button.
-//   channels  – current channels from GET /api/chat/channels (may be null while loading)
-export function TelegramConnectDialog({ open, onOpenChange, channels }) {
-	const [code, setCode] = useState(null);
-	const [copyLabel, setCopyLabel] = useState("Copy");
-	const [error, setError] = useState("");
-	const [loading, setLoading] = useState(false);
-	const [disconnecting, setDisconnecting] = useState(false);
-	const [countdown, setCountdown] = useState(0);
-	const timer = useRef(null);
-	const countdownTimer = useRef(null);
+const TITLES = { linked: "Telegram", blocked: "Telegram" };
 
-	const state = linkState(channels);
+// Mounted only while it's open, so a code never outlives the dialog.
+// `channel` is the Telegram entry of GET /api/chat/channels; onChannel gets a
+// newer one after the account is linked or unlinked.
+export function TelegramConnectDialog({ channel, onChannel, onClose }) {
+  const [code, setCode] = useState(null);
+  const [now, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState("");
+  const [asking, setAsking] = useState(false); // "Disconnect?"
+  const step = dialogStep(channel, code, now);
+  const waiting = step === "code";
 
-	useEffect(() => () => { clearInterval(timer.current); clearInterval(countdownTimer.current); }, []);
-	useEffect(() => {
-		if (open) { setError(""); setCode(null); setCountdown(0); clearInterval(countdownTimer.current); }
-	}, [open]);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    let active = true;
+    const poll = setInterval(async () => {
+      try {
+        const fresh = telegramChannel(await api.getChatChannels());
+        if (active && fresh?.linked) onChannel(fresh);
+      } catch {
+        // Ask again in 3 seconds; the code stays valid.
+      }
+    }, LINK_POLL_MS);
+    return () => { active = false; clearInterval(clock); clearInterval(poll); };
+  }, [waiting, onChannel]);
 
-	// Countdown timer for the code expiry display.
-	useEffect(() => {
-		if (!code || !isCodeValid(code.expiresAt)) { clearInterval(countdownTimer.current); return; }
-		const tick = () => {
-			const left = codeTimeLeft(code.expiresAt);
-			setCountdown(left);
-			if (left <= 0) clearInterval(countdownTimer.current);
-		};
-		tick();
-		countdownTimer.current = setInterval(tick, 1000);
-		return () => clearInterval(countdownTimer.current);
-	}, [code]);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    try { await fn(); } catch (err) { setError(err.message); } finally { setBusy(false); }
+  };
+  const createCode = () => run(async () => {
+    const next = await api.createTelegramLinkCode();
+    setCopied("");
+    setNow(Date.now());
+    setCode(next);
+  });
+  const disconnect = () => run(async () => {
+    await api.deleteTelegramLink();
+    setAsking(false);
+    setCode(null);
+    onChannel({ ...channel, linked: false, blocked: false, displayName: "", linkedAt: "" });
+  });
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(code.code); setCopied("Copied"); } catch { setCopied("Select the code and copy it"); }
+  };
 
-	// While a code is shown, poll GET /api/chat/channels every CODE_POLL_MS.
-	useEffect(() => {
-		if (!open || !code || state === "linked") return undefined;
-		clearInterval(timer.current);
-		timer.current = setInterval(async () => {
-			try {
-				const fresh = await api.getChatChannels();
-				const s = linkState(fresh);
-				if (s === "linked") {
-					// The user linked from Telegram – refresh the parent's channels.
-					onOpenChange(false);
-				}
-			} catch {
-				// polling errors are ignored
-			}
-		}, CODE_POLL_MS);
-		return () => clearInterval(timer.current);
-	}, [open, code, state, onOpenChange]);
-
-	const createCode = useCallback(async () => {
-		setLoading(true);
-		setError("");
-		try {
-			const result = await api.createTelegramLinkCode();
-			setCode(result);
-		} catch (err) {
-			setError(err.message);
-		} finally {
-			setLoading(false);
-		}
-	}, []);
-
-	const copyCode = useCallback(async () => {
-		try {
-			await navigator.clipboard.writeText(code.code);
-			setCopyLabel("Copied!");
-			setTimeout(() => setCopyLabel("Copy"), 1500);
-		} catch {
-			setCopyLabel("Copy failed");
-			setTimeout(() => setCopyLabel("Copy"), 1500);
-		}
-	}, [code]);
-
-	const disconnect = useCallback(async () => {
-		setDisconnecting(true);
-		setError("");
-		try {
-			await api.deleteTelegramLink();
-			onOpenChange(false);
-		} catch (err) {
-			setError(err.message);
-		} finally {
-			setDisconnecting(false);
-		}
-	}, [onOpenChange]);
-
-	if (!open) return null;
-
-	const telegramEntry = (channels || []).find((c) => c.channel === "telegram");
-	const displayName = telegramEntry?.displayName || "";
-	const linkedAt = telegramEntry?.linkedAt;
-
-	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent>
-				<DialogHeader title="Connect Telegram" />
-				{state === "linked" && <p className="sr-only" aria-live="assertive">Connected as {displayName}</p>}
-
-				{state === "linked" && (
-					<DialogBody>
-						<div className="flex items-center gap-3 mb-3">
-							<PlugZap className="h-5 w-5 text-emerald-400" />
-							<div>
-								<p className="text-sm font-medium">Connected as {displayName}</p>
-								{linkedAt && <p className="text-xs text-muted-foreground">Linked {new Date(linkedAt).toLocaleString()}</p>}
-							</div>
-						</div>
-						<p className="text-sm text-muted-foreground mb-4">
-							Your agents' questions will be sent to this Telegram account. Reply to a message to answer.
-						</p>
-						{error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
-						<Button variant="danger" size="sm" onClick={disconnect} disabled={disconnecting} className="gap-1.5 min-h-[40px]">
-							<Unlink className="h-3.5 w-3.5" />
-							{disconnecting ? "Disconnecting…" : "Disconnect"}
-						</Button>
-					</DialogBody>
-				)}
-
-				{state === "blocked" && (
-					<DialogBody>
-						<div className="flex items-center gap-3 mb-3">
-							<Plug className="h-5 w-5 text-amber-400" />
-							<p className="text-sm font-medium">{displayName} (blocked)</p>
-						</div>
-						<p className="text-sm text-muted-foreground mb-4">
-							You've blocked the bot in Telegram. Send it a message to get questions again.
-						</p>
-						{error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
-						<Button variant="danger" size="sm" onClick={disconnect} disabled={disconnecting} className="gap-1.5 min-h-[40px]">
-							<Unlink className="h-3.5 w-3.5" />
-							{disconnecting ? "Disconnecting…" : "Disconnect"}
-						</Button>
-					</DialogBody>
-				)}
-
-				{state === "none" && !code && !error && (
-					<DialogBody>
-						<p className="text-sm text-muted-foreground mb-4">
-							Someone with this Telegram account can answer your agents' questions from Telegram.
-						</p>
-						<Button size="sm" onClick={createCode} disabled={loading} className="gap-1.5 min-h-[40px]">
-							{loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-							Create code
-						</Button>
-					</DialogBody>
-				)}
-
-				{state === "none" && code && isCodeValid(code.expiresAt) && (
-					<DialogBody>
-						<div className="space-y-3">
-							<a
-								href={code.url}
-								target="_blank"
-								rel="noopener noreferrer"
-								className="inline-flex items-center gap-1.5 text-sm text-accent hover:underline min-h-[40px]"
-							>
-								<LinkIcon className="h-3.5 w-3.5" />
-								Open Telegram
-							</a>
-							<div className="flex items-center gap-2">
-								<code className="flex-1 select-all rounded-md border border-border bg-muted px-3 py-2 text-sm font-mono">
-									{code.code}
-								</code>
-								<Button variant="secondary" size="sm" onClick={copyCode} className="gap-1.5 min-h-[40px]">
-									<Copy className="h-3.5 w-3.5" />
-									{copyLabel}
-								</Button>
-							</div>
-							<p className="text-xs text-muted-foreground">
-								or send this code to @{code.botUsername}
-							</p>
-							<p className="text-sm text-muted-foreground">
-								Expires in {formatCodeTime(countdown)}
-							</p>
-						</div>
-					</DialogBody>
-				)}
-
-				{state === "none" && code && !isCodeValid(code.expiresAt) && (
-					<DialogBody>
-						<p className="text-sm text-amber-400 mb-3">This code has expired.</p>
-						<Button size="sm" onClick={createCode} disabled={loading} className="gap-1.5 min-h-[40px]">
-							{loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-							Create a new code
-						</Button>
-					</DialogBody>
-				)}
-
-				{error && state === "none" && !code && (
-					<DialogBody>
-						<p role="alert" className="text-sm text-destructive">{error}</p>
-						<Button size="sm" onClick={createCode} disabled={loading} className="mt-2 gap-1.5 min-h-[40px]">
-							{loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-							Create code
-						</Button>
-					</DialogBody>
-				)}
-			</DialogContent>
-		</Dialog>
-	);
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent>
+        <DialogHeader title={TITLES[step] || "Connect Telegram"} />
+        <DialogBody>
+          <div className="space-y-4 text-sm">
+            <p role="status" className={step === "linked" ? "font-medium" : "sr-only"}>
+              {step === "linked" ? `Connected as ${channel.displayName}` : ""}
+            </p>
+            {step === "linked" && (
+              <p className="text-muted-foreground">
+                Your agents' questions go to this account{channel.linkedAt ? `, since ${new Date(channel.linkedAt).toLocaleString()}` : ""}. Use Telegram's Reply to answer one.
+              </p>
+            )}
+            {step === "blocked" && <p>You've blocked the bot in Telegram. Send it a message to get questions again.</p>}
+            {step === "start" && (
+              <p>Get your agents' questions in Telegram and answer them there. Anyone with this Telegram account can then answer your agents.</p>
+            )}
+            {step === "expired" && <p className="text-amber-400">This code has expired.</p>}
+            {step === "code" && (
+              <>
+                <a href={code.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[40px] items-center gap-2 font-medium text-accent hover:underline">
+                  <ExternalLink className="h-4 w-4" /> Open Telegram
+                </a>
+                <p className="text-muted-foreground">Or send this code to @{code.botUsername}:</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="select-all break-all rounded-md border border-border bg-muted px-3 py-2 font-mono">{code.code}</code>
+                  <Button type="button" variant="secondary" className="min-h-[40px]" onClick={copy}><Copy className="h-3.5 w-3.5" /> Copy</Button>
+                  <span role="status" className="text-xs text-muted-foreground">{copied}</span>
+                </div>
+                <p className="text-muted-foreground">Waiting for Telegram. The code is valid for {formatSeconds(secondsLeft(code, now))}.</p>
+              </>
+            )}
+            {asking && <p>Disconnect {channel?.displayName || "this account"}? You'll get no more questions in Telegram. The web UI keeps them.</p>}
+            {error && <p role="alert" className="text-destructive">{error}</p>}
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          {asking ? (
+            <>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => setAsking(false)}>Cancel</Button>
+              <Button type="button" variant="danger" disabled={busy} onClick={disconnect}>{busy ? "Disconnecting…" : "Disconnect"}</Button>
+            </>
+          ) : (
+            <>
+              {channel?.linked && <Button type="button" variant="danger" onClick={() => { setError(""); setAsking(true); }}>Disconnect…</Button>}
+              <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Close</Button>
+              {step === "start" && <Button type="button" disabled={busy} onClick={createCode}>{busy ? "Creating…" : "Create code"}</Button>}
+              {step === "expired" && <Button type="button" disabled={busy} onClick={createCode}>{busy ? "Creating…" : "Create a new code"}</Button>}
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }

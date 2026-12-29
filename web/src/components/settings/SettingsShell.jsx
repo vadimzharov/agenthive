@@ -13,7 +13,7 @@ export const SETTINGS_GROUPS = [
   { id: "users", title: "Users and access", description: "Agent limits per user, who owns what, and API key lifetimes." },
   { id: "sandbox-permissions", title: "Sandbox permissions", description: "Permission sets agents can use in their K8s sandbox namespace." },
   { id: "ask-helper", title: "Ask helper", description: "Choose which agent can answer questions from the app." },
-  { id: "chat", title: "Chat", description: "How long questions and answers are kept." },
+  { id: "chat", title: "Chat", description: "Chat history and the Telegram bot." },
   { id: "backup", heading: "Operate", title: "Backup and restore", description: "One encrypted file with AgentHive's configuration and the list of agents. Agents' volumes aren't in it." },
   { id: "status", title: "Cluster status", description: "Read-only. Set in the agenthive chart; shown here so you can check them.", readOnly: true },
 ];

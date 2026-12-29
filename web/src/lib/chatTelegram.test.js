@@ -1,103 +1,43 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-	linkState, isConfigured, linkedDisplayName,
-	codeTimeLeft, isCodeValid, formatCodeTime,
-	telegramStateLabel, shouldPollState, telegramStateTone,
-	CODE_EXPIRY_MS, CODE_POLL_MS, TELEGRAM_STATE_POLL_MS, TELEGRAM_STATE_POLL_MAX_MS,
-} from "./chatTelegram.js";
+import { botState, buttonLabel, dialogStep, formatSeconds, secondsLeft, telegramChannel } from "./chatTelegram.js";
 
-test("constants", () => {
-	assert.equal(CODE_EXPIRY_MS, 10 * 60 * 1000);
-	assert.equal(CODE_POLL_MS, 3000);
-	assert.equal(TELEGRAM_STATE_POLL_MS, 3000);
-	assert.equal(TELEGRAM_STATE_POLL_MAX_MS, 60 * 1000);
+const entry = (x = {}) => ({ channel: "telegram", configured: true, linked: false, blocked: false, ...x });
+const now = Date.parse("2026-12-29T10:00:00Z");
+const code = { code: "ABCD", expiresAt: "2026-12-29T10:10:00Z" };
+
+test("the channel comes from the response's list, only with a bot", () => {
+  assert.equal(telegramChannel({ channels: [entry()] }).channel, "telegram");
+  assert.equal(telegramChannel({ channels: [entry({ configured: false })] }), null);
+  for (const none of [{ channels: [] }, { channels: null }, {}, null, undefined]) assert.equal(telegramChannel(none), null);
 });
 
-test("linkState: none when no telegram channel", () => {
-	assert.equal(linkState([]), "none");
-	assert.equal(linkState(), "none");
-	assert.equal(linkState(null), "none");
+test("the button says who is connected", () => {
+  assert.equal(buttonLabel(entry()), "Connect Telegram");
+  assert.equal(buttonLabel(entry({ linked: true, displayName: "@alice" })), "Telegram: @alice");
+  assert.equal(buttonLabel(entry({ linked: true, blocked: true, displayName: "@alice" })), "Telegram: blocked");
 });
 
-test("linkState: none when not linked", () => {
-	assert.equal(linkState([{ channel: "telegram", configured: true, linked: false }]), "none");
+test("the dialog's steps", () => {
+  assert.equal(dialogStep(entry(), null, now), "start");
+  assert.equal(dialogStep(entry(), code, now), "code");
+  assert.equal(dialogStep(entry(), code, now + 600_000), "expired");
+  assert.equal(dialogStep(entry({ linked: true }), code, now), "linked");
+  assert.equal(dialogStep(entry({ linked: true, blocked: true }), null, now), "blocked");
 });
 
-test("linkState: linked", () => {
-	assert.equal(linkState([{ channel: "telegram", configured: true, linked: true }]), "linked");
-	assert.equal(linkState([
-		{ channel: "telegram", configured: true, linked: true, displayName: "@alice" },
-	]), "linked");
+test("time left never goes below zero, a missing date is over", () => {
+  assert.equal(secondsLeft(code, now), 600);
+  assert.equal(secondsLeft(code, now + 599_500), 0);
+  assert.equal(secondsLeft(code, now + 900_000), 0);
+  assert.equal(secondsLeft({}, now), 0);
+  assert.equal(secondsLeft(null, now), 0);
+  assert.equal(formatSeconds(600), "10:00");
+  assert.equal(formatSeconds(65), "1:05");
 });
 
-test("linkState: blocked", () => {
-	assert.equal(linkState([{ channel: "telegram", configured: true, linked: true, blocked: true }]), "blocked");
-});
-
-test("isConfigured", () => {
-	assert.equal(isConfigured([]), false);
-	assert.equal(isConfigured(null), false);
-	assert.equal(isConfigured([{ channel: "telegram", configured: true }]), true);
-	assert.equal(isConfigured([{ channel: "telegram", configured: false }]), false);
-	assert.equal(isConfigured([{ channel: "slack", configured: true }]), false);
-});
-
-test("linkedDisplayName", () => {
-	assert.equal(linkedDisplayName([]), "");
-	assert.equal(linkedDisplayName(null), "");
-	assert.equal(linkedDisplayName([{ channel: "telegram", linked: false }]), "");
-	assert.equal(linkedDisplayName([{ channel: "telegram", linked: true, displayName: "@bob" }]), "@bob");
-});
-
-test("codeTimeLeft and isCodeValid", () => {
-	// Future expiry
-	const future = new Date(Date.now() + 300_000).toISOString();
-	assert.ok(codeTimeLeft(future) >= 299, "should be ~300s");
-	assert.ok(codeTimeLeft(future) <= 300, "should be <= 300s");
-	assert.equal(isCodeValid(future), true);
-
-	// Past expiry
-	const past = new Date(Date.now() - 10_000).toISOString();
-	assert.equal(codeTimeLeft(past), 0);
-	assert.equal(isCodeValid(past), false);
-
-	// No expiry
-	assert.equal(codeTimeLeft(""), 0);
-	assert.equal(codeTimeLeft(null), 0);
-	assert.equal(codeTimeLeft(), 0);
-	assert.equal(isCodeValid(""), false);
-});
-
-test("formatCodeTime", () => {
-	assert.equal(formatCodeTime(0), "0:00");
-	assert.equal(formatCodeTime(5), "0:05");
-	assert.equal(formatCodeTime(60), "1:00");
-	assert.equal(formatCodeTime(65), "1:05");
-	assert.equal(formatCodeTime(600), "10:00");
-	assert.equal(formatCodeTime(359), "5:59");
-});
-
-test("telegramStateLabel", () => {
-	assert.equal(telegramStateLabel("connected"), "Connected");
-	assert.equal(telegramStateLabel("starting"), "Starting");
-	assert.equal(telegramStateLabel("error"), "Error");
-	assert.equal(telegramStateLabel("off"), "Off");
-	assert.equal(telegramStateLabel(""), "Off");
-	assert.equal(telegramStateLabel(null), "Off");
-});
-
-test("shouldPollState", () => {
-	assert.equal(shouldPollState("starting"), true);
-	assert.equal(shouldPollState("connected"), false);
-	assert.equal(shouldPollState("error"), false);
-	assert.equal(shouldPollState("off"), false);
-});
-
-test("telegramStateTone", () => {
-	assert.equal(telegramStateTone("connected"), "ok");
-	assert.equal(telegramStateTone("starting"), "warn");
-	assert.equal(telegramStateTone("error"), "warn");
-	assert.equal(telegramStateTone("off"), "off");
-	assert.equal(telegramStateTone(""), "off");
+test("unknown bot states count as off", () => {
+  assert.deepEqual(botState("connected"), { label: "Connected", tone: "ok" });
+  assert.deepEqual(botState("error"), { label: "Error", tone: "warn" });
+  assert.deepEqual(botState("new"), { label: "Off", tone: "off" });
 });

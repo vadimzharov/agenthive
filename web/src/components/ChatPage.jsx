@@ -1,16 +1,16 @@
 import React, { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { MessageSquare, Plug, RefreshCw, Send, XCircle } from "lucide-react";
+import { MessageSquare, RefreshCw, Send, XCircle } from "lucide-react";
+import { buttonLabel, telegramChannel } from "../lib/chatTelegram.js";
+import { TelegramConnectDialog } from "./TelegramConnectDialog.jsx";
 import { api } from "../lib/api.js";
 import { cn, formatRelativeTime } from "../lib/utils.js";
 import { PAGE_SIZE, channelLabel, chatReducer, createChatState, deliveryLabel, oldestLoaded, visibleQuestions } from "../lib/chat.js";
-import { isConfigured, linkState, linkedDisplayName } from "../lib/chatTelegram.js";
 import { ownerLabel } from "../lib/owner.js";
 import { Button } from "./ui/button.jsx";
 import { Textarea } from "./ui/input.jsx";
 import { ConfirmDialog } from "./ui/confirm-dialog.jsx";
 import { PageHeader } from "./ui/PageHeader.jsx";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./ui/select.jsx";
-import { TelegramConnectDialog } from "./TelegramConnectDialog.jsx";
 
 const TABS = [
   { id: "open", label: "Waiting for you" },
@@ -39,30 +39,21 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
   const [cardErrors, setCardErrors] = useState({}); // id → message
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [dismissing, setDismissing] = useState(null); // the question to dismiss
-  const [tgOpen, setTgOpen] = useState(false); // Telegram connect dialog
-  const [channels, setChannels] = useState(null); // GET /api/chat/channels
+  const [telegram, setTelegram] = useState(null); // the channel, null without a bot
+  const [telegramOpen, setTelegramOpen] = useState(false);
   const available = !!(status?.enabled && status?.available);
+
+  useEffect(() => {
+    if (!available) return undefined;
+    let active = true;
+    // No button if this fails: Chat works without Telegram.
+    api.getChatChannels().then((r) => active && setTelegram(telegramChannel(r))).catch(() => {});
+    return () => { active = false; };
+  }, [available]);
 
   useEffect(() => {
     if (stateRef.current.agent !== agent) dispatch({ type: "show", agent });
   }, [agent]);
-
-  // Load channels once on mount, and refresh after the dialog closes.
-  useEffect(() => {
-    if (!available) return undefined;
-    (async () => {
-      try { setChannels(await api.getChatChannels()); } catch { /* ignore */ }
-    })();
-  }, [available]);
-
-  // Refresh channels when the Telegram dialog closes (linking/unlinking may have changed).
-  useEffect(() => {
-    if (!tgOpen) {
-      (async () => {
-        try { setChannels(await api.getChatChannels()); } catch { /* ignore */ }
-      })();
-    }
-  }, [tgOpen]);
 
   const query = useCallback((extra) => {
     const { tab, agent: agentId } = stateRef.current;
@@ -244,23 +235,13 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
                 </SelectContent>
               </Select>
             </div>
-            {isConfigured(channels) && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setTgOpen(true)}
-                className="gap-1.5 min-h-[40px]"
-                aria-label={linkState(channels) === "linked" ? `Telegram: ${linkedDisplayName(channels)}` : "Connect Telegram"}
-              >
-                <Plug className="h-3.5 w-3.5" />
-                {linkState(channels) === "linked" ? `Telegram: ${linkedDisplayName(channels)}` : "Telegram"}
-              </Button>
-            )}
+            {telegram && <Button type="button" variant="secondary" className="min-h-[40px]" onClick={() => setTelegramOpen(true)}>{buttonLabel(telegram)}</Button>}
           </>
         )}
       />
       <p className="sr-only" aria-live="polite">{state.announcement}</p>
       {content}
+      {telegram && telegramOpen && <TelegramConnectDialog channel={telegram} onChannel={setTelegram} onClose={() => setTelegramOpen(false)} />}
       <ConfirmDialog
         open={!!dismissing}
         onOpenChange={(open) => !open && setDismissing(null)}
@@ -268,11 +249,6 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
         description="The agent won't get an answer to it."
         confirmLabel="Dismiss"
         onConfirm={dismiss}
-      />
-      <TelegramConnectDialog
-        open={tgOpen}
-        onOpenChange={setTgOpen}
-        channels={channels}
       />
     </div>
   );

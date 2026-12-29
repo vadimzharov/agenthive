@@ -1,87 +1,40 @@
-// Telegram chat channel: pure helpers for the UI.
-// No React, no DOM.
+// Telegram in Chat: which state the button, the dialog and the settings card
+// show. No React, no DOM.
+export const LINK_POLL_MS = 3000; // while a code is shown
+export const BOT_POLL_MS = 3000; // while the bot is starting
+export const BOT_POLL_MAX = 20; // a minute
 
-// CODE_EXPIRY_MS: 10 minutes (same as the server).
-export const CODE_EXPIRY_MS = 10 * 60 * 1000;
-
-// CODE_POLL_MS: how often to poll GET /api/chat/channels while the code is shown.
-export const CODE_POLL_MS = 3000;
-
-// TELEGRAM_STATE_POLL_MS: how often to poll the Telegram state while it's starting.
-export const TELEGRAM_STATE_POLL_MS = 3000;
-
-// TELEGRAM_STATE_POLL_MAX_MS: max time to poll for "starting" state.
-export const TELEGRAM_STATE_POLL_MAX_MS = 60 * 1000;
-
-// Which link state the UI is in.
-//   "none"      – not linked
-//   "linked"    – linked
-//   "blocked"   – linked but the user blocked the bot in Telegram
-//   "expired"   – the code has expired (only relevant when a code is active)
-export function linkState(channels) {
-	const entry = (channels || []).find((c) => c.channel === "telegram");
-	if (!entry || !entry.linked) return "none";
-	if (entry.blocked) return "blocked";
-	return "linked";
+// The Telegram entry of GET /api/chat/channels, or null if there's no bot.
+export function telegramChannel(response) {
+  const entry = (response?.channels || []).find((c) => c.channel === "telegram");
+  return entry?.configured ? entry : null;
 }
 
-// Whether the Telegram channel is configured (an admin set a bot token).
-export function isConfigured(channels) {
-	const entry = (channels || []).find((c) => c.channel === "telegram");
-	return !!entry?.configured;
+export function buttonLabel(channel) {
+  if (!channel?.linked) return "Connect Telegram";
+  return channel.blocked ? "Telegram: blocked" : `Telegram: ${channel.displayName}`;
 }
 
-// The linked Telegram display name, like "@alice".
-export function linkedDisplayName(channels) {
-	const entry = (channels || []).find((c) => c.channel === "telegram");
-	return entry?.linked ? entry.displayName : "";
+// What the dialog shows: "linked", "blocked", "start", "code" or "expired".
+export function dialogStep(channel, code, now = Date.now()) {
+  if (channel?.linked) return channel.blocked ? "blocked" : "linked";
+  if (!code) return "start";
+  return secondsLeft(code, now) > 0 ? "code" : "expired";
 }
 
-// Seconds remaining on a code (0 or negative means expired).
-export function codeTimeLeft(expiresAt) {
-	if (!expiresAt) return 0;
-	return Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+export function secondsLeft(code, now = Date.now()) {
+  const left = Math.floor((Date.parse(code?.expiresAt) - now) / 1000);
+  return left > 0 ? left : 0;
 }
 
-// Whether the code is still valid.
-export function isCodeValid(expiresAt) {
-	return codeTimeLeft(expiresAt) > 0;
+export function formatSeconds(s) {
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-// Format seconds as "M:SS".
-export function formatCodeTime(seconds) {
-	const m = Math.floor(seconds / 60);
-	const s = seconds % 60;
-	return `${m}:${String(s).padStart(2, "0")}`;
-}
+const STATES = { connected: ["Connected", "ok"], starting: ["Starting", "warn"], error: ["Error", "warn"] };
 
-// Telegram state label for display in Settings.
-//   "off"       – bot token not set or bot not running
-//   "starting"  – bot is starting up
-//   "connected" – bot is connected and processing messages
-//   "error"     – bot encountered an error
-export function telegramStateLabel(state) {
-	switch (state) {
-		case "connected": return "Connected";
-		case "starting": return "Starting";
-		case "error": return "Error";
-		case "off":
-		default: return "Off";
-	}
-}
-
-// Whether the state should be polled (only while "starting").
-export function shouldPollState(state) {
-	return state === "starting";
-}
-
-// Tone for the StatusBadge component based on the Telegram state.
-export function telegramStateTone(state) {
-	switch (state) {
-		case "connected": return "ok";
-		case "starting": return "warn";
-		case "error": return "warn";
-		case "off":
-		default: return "off";
-	}
+// The label and tone of the bot's state.
+export function botState(state) {
+  const [label, tone] = STATES[state] || ["Off", "off"];
+  return { label, tone };
 }
