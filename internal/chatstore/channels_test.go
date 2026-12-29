@@ -1,0 +1,77 @@
+package chatstore
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestMigrateSchemaThreeAddsChannelTables(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE questions(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until INTEGER, parked INTEGER NOT NULL DEFAULT 0, lease_until INTEGER, due_at INTEGER); PRAGMA user_version=3`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+	var version int
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 4 {
+		t.Fatalf("version=%d err=%v", version, err)
+	}
+	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state"} {
+		var name string
+		if err = s.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
+			t.Fatalf("table %s: %v", table, err)
+		}
+	}
+}
+
+func TestChannelLinksCodesAndOutboxPersist(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	linked := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	l := ChannelLink{Channel: "telegram", ExternalUserID: "tg-1", Owner: "owner-a", DisplayName: "A", LinkedAt: linked}
+	if err := s.PutLink(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Link(ctx, "telegram", "tg-1")
+	if err != nil || got.Owner != l.Owner || !got.LinkedAt.Equal(linked) {
+		t.Fatalf("link=%+v err=%v", got, err)
+	}
+	if err = s.PutLinkCode(ctx, LinkCode{Channel: "telegram", Hash: "digest-only", Owner: "owner-a", Expires: linked.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := s.ConsumeLinkCode(ctx, "telegram", "digest-only")
+	if err != nil || owner != "owner-a" {
+		t.Fatalf("owner=%q err=%v", owner, err)
+	}
+	if _, err = s.ConsumeLinkCode(ctx, "telegram", "digest-only"); err == nil {
+		t.Fatal("used code was accepted")
+	}
+	if err = s.QueueChannelMessage(ctx, OutboxMessage{Channel: "telegram", Owner: "owner-a", Kind: "question", Payload: "payload", NextTry: linked}); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := s.DueChannelMessages(ctx, linked, 10)
+	if err != nil || len(pending) != 1 || pending[0].Attempts != 0 {
+		t.Fatalf("pending=%+v err=%v", pending, err)
+	}
+	if err = s.FinishChannelMessage(ctx, pending[0].ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	pending, err = s.DueChannelMessages(ctx, linked, 10)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending after finish=%+v err=%v", pending, err)
+	}
+}

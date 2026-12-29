@@ -16,7 +16,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 // Store serializes writes and uses an injected clock for expiry behavior.
 type Store struct {
@@ -67,7 +67,12 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 			`INSERT INTO settings(key,value) VALUES('historyDays','90')`,
 			`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
 			`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
-			`PRAGMA user_version=3`,
+			`CREATE TABLE channel_links (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, owner TEXT NOT NULL, display_name TEXT NOT NULL, linked_at INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(channel,external_user_id), UNIQUE(channel,owner))`,
+			`CREATE TABLE link_codes (channel TEXT NOT NULL, code_hash TEXT NOT NULL, owner TEXT NOT NULL, expires_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(channel,code_hash))`,
+			`CREATE TABLE channel_messages (channel TEXT NOT NULL, question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE, external_user_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(channel,question_id,external_user_id))`,
+			`CREATE TABLE channel_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, owner TEXT NOT NULL, question_id INTEGER REFERENCES questions(id) ON DELETE CASCADE, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, UNIQUE(channel,question_id,kind,owner))`,
+			`CREATE TABLE channel_state (channel TEXT PRIMARY KEY, update_offset INTEGER NOT NULL DEFAULT 0, bot_id TEXT NOT NULL DEFAULT '')`,
+			`PRAGMA user_version=4`,
 		} {
 			if _, err := tx.Exec(q); err != nil {
 				_ = tx.Rollback()
@@ -105,9 +110,37 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 				db.Close()
 				return nil, err
 			}
+			version = 3
+		}
+		if version == 3 {
+			if err := migrateChannels(db); err != nil {
+				db.Close()
+				return nil, err
+			}
 		}
 	}
 	return s, nil
+}
+
+func migrateChannels(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		`CREATE TABLE channel_links (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, owner TEXT NOT NULL, display_name TEXT NOT NULL, linked_at INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(channel,external_user_id), UNIQUE(channel,owner))`,
+		`CREATE TABLE link_codes (channel TEXT NOT NULL, code_hash TEXT NOT NULL, owner TEXT NOT NULL, expires_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(channel,code_hash))`,
+		`CREATE TABLE channel_messages (channel TEXT NOT NULL, question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE, external_user_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(channel,question_id,external_user_id))`,
+		`CREATE TABLE channel_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, owner TEXT NOT NULL, question_id INTEGER REFERENCES questions(id) ON DELETE CASCADE, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, UNIQUE(channel,question_id,kind,owner))`,
+		`CREATE TABLE channel_state (channel TEXT PRIMARY KEY, update_offset INTEGER NOT NULL DEFAULT 0, bot_id TEXT NOT NULL DEFAULT '')`,
+		`PRAGMA user_version=4`,
+	} {
+		if _, err = tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func migrateIntegerTimes(db *sql.DB) error {
@@ -668,6 +701,7 @@ type exportLine struct {
 	Question *chatapi.Question `json:"question,omitempty"`
 	Agent    *chatapi.Agent    `json:"agent,omitempty"`
 	Settings *chatapi.Settings `json:"settings,omitempty"`
+	Link     *ChannelLink      `json:"link,omitempty"`
 }
 
 func (s *Store) Export(ctx context.Context, w io.Writer) error {
@@ -704,6 +738,33 @@ func (s *Store) Export(ctx context.Context, w io.Writer) error {
 	}
 	for i := range agents {
 		if err = enc.Encode(exportLine{Version: 1, Type: "agent", Agent: &agents[i]}); err != nil {
+			return err
+		}
+	}
+	linkRows, err := s.db.QueryContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links ORDER BY channel,owner`)
+	if err != nil {
+		return err
+	}
+	var links []ChannelLink
+	for linkRows.Next() {
+		var l ChannelLink
+		var linked int64
+		var blocked int
+		if err = linkRows.Scan(&l.Channel, &l.ExternalUserID, &l.Owner, &l.DisplayName, &linked, &blocked); err != nil {
+			linkRows.Close()
+			return err
+		}
+		l.LinkedAt = time.Unix(0, linked).UTC()
+		l.Blocked = blocked != 0
+		links = append(links, l)
+	}
+	if err = linkRows.Err(); err != nil {
+		linkRows.Close()
+		return err
+	}
+	linkRows.Close()
+	for i := range links {
+		if err = enc.Encode(exportLine{Version: 1, Type: "link", Link: &links[i]}); err != nil {
 			return err
 		}
 	}
@@ -774,6 +835,11 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				return chatapi.ErrInvalid
 			}
 			_, err = tx.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING", l.Agent.ID, l.Agent.Name, l.Agent.Owner)
+		case "link":
+			if l.Link == nil || l.Link.Channel == "" || l.Link.Owner == "" || l.Link.ExternalUserID == "" {
+				return chatapi.ErrInvalid
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at,blocked) VALUES(?,?,?,?,?,?) ON CONFLICT(channel,external_user_id) DO NOTHING`, l.Link.Channel, l.Link.ExternalUserID, l.Link.Owner, l.Link.DisplayName, l.Link.LinkedAt.UTC().UnixNano(), boolInt(l.Link.Blocked))
 		case "settings":
 			if l.Settings == nil || l.Settings.HistoryDays < 1 || l.Settings.HistoryDays > 3650 {
 				return chatapi.ErrInvalid
