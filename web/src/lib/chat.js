@@ -21,6 +21,11 @@ export function channelLabel(channel) {
   }
 }
 
+// The setting for how long history is kept, as typed.
+export function validHistoryDays(text) {
+  return /^\d{1,4}$/.test(text) && Number(text) >= 1 && Number(text) <= 3650;
+}
+
 // Build a Map<agentId, count> from open questions, for the agents table.
 export function openQuestionsByAgent(questions) {
   const counts = new Map();

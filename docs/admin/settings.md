@@ -284,26 +284,15 @@ status.
 
 ## Chat
 
-The **Chat** group holds settings for the [chat service](../use/chat.md).
+How long the [chat service](../use/chat.md) keeps questions, answers and notes:
+1 to 3650 days, 90 by default. Older ones are deleted once an hour. Open
+questions, and answers that haven't reached the agent yet, are never deleted by
+age.
 
-### Chat history
+The group says so if chat is off (`chat.enabled` in the Helm chart) or if the
+service isn't available right now. **Cluster status** shows the state of the
+service and the number of open questions.
 
-How many days to keep questions and answers (1 to 3650, default 90).
-Older answered, closed and note entries are deleted hourly. Open questions
-and undelivered answers are never deleted by age. When the chat service
-is unavailable, the setting can't be changed until it comes back.
-
-If chat is turned off in the Helm chart (`chat.enabled` is not set), the
-group shows a message with a link to the install docs.
-
-### Cluster status — Chat service
-
-The **Cluster status** page shows whether the chat service is on and
-reachable, and how many open questions there are.
-
-### Backup
-
-The backup dialog has an **Include chat history** option (unchecked by
-default). When the chat service is available, checking it adds questions,
-answers and notes to the backup file. A restore into an install without
-chat notes that chat data was in the file but couldn't be restored.
+Chat history is part of a backup only if you select **Include chat history**.
+If you restore such a file where chat is off, the report says that the history
+wasn't restored.

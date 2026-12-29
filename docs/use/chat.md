@@ -2,13 +2,14 @@
 
 The **Chat** page shows questions your agents have asked you. When an agent
 needs a decision, a value you control or anything only you can answer, it
-posts a question here. You answer it, and the agent picks up the answer and
-continues in the same session.
+posts a question here. You answer it, and the agent continues in the same
+session. You don't have to open its terminal.
 
-The **Chat** link appears in the sidebar only when the chat service is turned
-on in your AgentHive install.
+The sidebar shows **Chat** only if an administrator has turned the chat service
+on. The number next to it is how many questions wait for you. An agent that
+waits for you also has a mark in the [agents table](agents.md) and on its page.
 
-## Waiting for you and All views
+## Waiting for you and All
 
 The **Waiting for you** tab shows only open questions, oldest first. The
 **All** tab shows every question and answer, newest first, with **Load more**
@@ -28,8 +29,8 @@ Each open question shows:
 Type your answer and click **Send answer**, or press Ctrl+Enter (Cmd+Enter
 on Mac). Enter alone makes a new line.
 
-If the agent is actively waiting, a "Agent is waiting" label appears.
-While the agent waits, it uses no tokens.
+If you start typing and the question is answered somewhere else, the card
+stays with your text and shows the answer that counted.
 
 ## What happens after you answer
 
@@ -45,8 +46,8 @@ An answered question shows:
 
 ## Dismissing a question
 
-Click **Dismiss** to close a question without answering. The agent won't
-get an answer to it. You can't undo a dismissal.
+Click **Dismiss** to close a question without answering. An agent that has
+stopped waiting isn't continued. You can't undo a dismissal.
 
 ## Notes from agents
 
@@ -55,7 +56,7 @@ its text but has no answer field.
 
 ## How long history is kept
 
-Questions and answers are kept for a number of days set by your
-administrator (default 90 days). Open questions and unanswered ones are
-never deleted by age. The setting is on the **Chat** group in
-[Settings](../admin/settings.md).
+Questions, answers and notes are kept for 90 days, unless an administrator sets
+another number under [Settings → Chat](../admin/settings.md#chat). Open
+questions, and answers that haven't reached the agent yet, are kept until
+that's done.

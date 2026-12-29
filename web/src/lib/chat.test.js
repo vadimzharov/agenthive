@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { channelLabel, chatReducer, createChatState, deliveryLabel, oldestLoaded, visibleQuestions } from "./chat.js";
+import { channelLabel, chatReducer, createChatState, deliveryLabel, oldestLoaded, openQuestionsByAgent, validHistoryDays, visibleQuestions } from "./chat.js";
 
 const q = (id, extra = {}) => ({ id, agentId: "a1", agentName: "worker", text: `question ${id}`, status: "open", ...extra });
 const answered = (id, text = "yes") => q(id, { status: "answered", answer: { text, by: "local:kim", channel: "telegram" } });
@@ -135,4 +135,15 @@ test("new questions are announced, but not the first page", () => {
   assert.equal(s.announcement, "New question 2 from worker");
   s = run(s, page([q(4), q(3), q(2), q(1)]));
   assert.equal(s.announcement, "2 new questions");
+});
+
+test("open questions are counted per agent", () => {
+  const counts = openQuestionsByAgent([q(1), q(2), q(3, { agentId: "a2" }), answered(4)]);
+  assert.deepEqual([...counts], [["a1", 2], ["a2", 1]]);
+  assert.equal(openQuestionsByAgent(undefined).size, 0);
+});
+
+test("history days: a whole number from 1 to 3650", () => {
+  for (const ok of ["1", "90", "3650"]) assert.equal(validHistoryDays(ok), true, ok);
+  for (const bad of ["", "0", "3651", "1.5", "-1", "1e3"]) assert.equal(validHistoryDays(bad), false, bad);
 });

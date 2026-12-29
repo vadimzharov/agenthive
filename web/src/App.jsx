@@ -61,7 +61,7 @@ export default function App() {
   const [createError, setCreateError] = useState("");
   const [helperTemplateToOpen, setHelperTemplateToOpen] = useState(null);
   const [chatStatus, setChatStatus] = useState(null); // GET /api/chat
-  const [openChatQuestions, setOpenChatQuestions] = useState([]); // open questions for per-agent counts
+  const [openChatQuestions, setOpenChatQuestions] = useState([]);
   // Set by a page with something to lose on leaving (ConfigFilesPage's
   // open "Access files" session): returns false to cancel navigation.
   const [leaveGuard, setLeaveGuard] = useState(null);
@@ -179,7 +179,11 @@ export default function App() {
   const signedIn = !!user;
   const refreshChatStatus = useCallback(async () => {
     try {
-      setChatStatus(await api.getChatStatus());
+      const status = await api.getChatStatus();
+      setChatStatus(status);
+      // The marks on the agents: one request for all, only if there's a question.
+      const open = status.available && status.openQuestions > 0 ? await api.getChatQuestions({ status: "open", limit: 200 }) : null;
+      setOpenChatQuestions(open?.questions || []);
     } catch {
       // Keep the last state; AgentHive itself is unreachable.
     }
@@ -195,23 +199,6 @@ export default function App() {
       document.removeEventListener("visibilitychange", poll);
     };
   }, [signedIn, refreshChatStatus]);
-
-  // Lightweight fetch of open questions for per-agent counts in the agents table.
-  // Runs once when chat is enabled, then refreshes with the chat status poll.
-  const refreshOpenQuestions = useCallback(async () => {
-    if (!chatStatus?.enabled) { setOpenChatQuestions([]); return; }
-    try {
-      const page = await api.getChatQuestions({ status: "open", limit: 200 });
-      setOpenChatQuestions(page.questions || []);
-    } catch {
-      // Keep the last state; the table just won't show the marks.
-    }
-  }, [chatStatus?.enabled]);
-  useEffect(() => { refreshOpenQuestions(); }, [refreshOpenQuestions]);
-  const refreshChatStatusAndQuestions = useCallback(() => {
-    refreshChatStatus();
-    refreshOpenQuestions();
-  }, [refreshChatStatus, refreshOpenQuestions]);
 
   const handleLogin = useCallback(async (username, password) => {
     setLoginError("");
@@ -457,7 +444,7 @@ export default function App() {
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "chat") {
-    page = <ChatPage agent={activeView.agent} instances={instances} status={chatStatus} onChanged={refreshChatStatusAndQuestions} onNavigate={navigate} />;
+    page = <ChatPage agent={activeView.agent} instances={instances} status={chatStatus} onChanged={refreshChatStatus} onNavigate={navigate} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} authMode={authMode} onCreate={handleCreate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "webhooks") {

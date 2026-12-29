@@ -1,59 +1,46 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { api } from "../../lib/api";
+import { validHistoryDays } from "../../lib/chat.js";
 import { DOCS } from "../../lib/docsLinks";
 import { Card } from "../ui/card";
-import { CardBody, SettingCard, StatusBadge } from "./SettingCard";
+import { Input } from "../ui/input";
+import { SettingCard, SettingRow } from "./SettingCard";
 import { useSettingForm } from "./useSettingForm";
 
 export function ChatSettingsGroup({ chatStatus }) {
-  const form = useSettingForm({ historyDays: 90, valid: true });
-  const [error, setError] = useState("");
-
+  const form = useSettingForm({ historyDays: "" });
+  const { load } = form;
+  const enabled = !!chatStatus?.enabled;
+  const available = enabled && !!chatStatus?.available;
   useEffect(() => {
-    if (!chatStatus?.enabled) return;
-    form.load(api.getChatSettings().then((s) => s));
-  }, [chatStatus?.enabled]);
+    if (available) load(api.getChatSettings().then((s) => ({ historyDays: String(s.historyDays) })));
+  }, [available, load]);
 
-  const save = () => form.save(async (value) => {
-    const result = await api.setChatSettings({ historyDays: value.historyDays });
-    return result;
-  });
-
-  const chatOn = chatStatus?.enabled && chatStatus?.available;
-  const chatEnabled = chatStatus?.enabled;
-
-  return <>
-    {chatEnabled ? (
-      <SettingCard id="chat-history" title="Chat history" badge={chatOn
-        ? <StatusBadge tone="ok">On</StatusBadge>
-        : <StatusBadge tone="warn">Unavailable</StatusBadge>}
-        help="Questions and answers are kept for this many days. Older entries are deleted hourly.">
-        <CardBody>
-          {!chatOn && chatEnabled && (
-            <p className="text-sm text-amber-400 mb-3">{chatStatus?.reason || "Chat service is not reachable right now."}</p>
-          )}
-          <div className="flex items-center gap-3">
-            <label className="text-sm text-muted-foreground">Keep for</label>
-            <input
-              type="number"
-              min={1}
-              max={3650}
-              value={form.value.historyDays}
-              disabled={form.loading || form.saving || !chatOn}
-              onChange={(e) => form.update({ ...form.value, historyDays: parseInt(e.target.value, 10) || 1 })}
-              className="w-20 h-9 rounded-md border border-border bg-background px-2 text-sm"
-            />
-            <span className="text-sm">days</span>
-          </div>
-          {form.error && <p role="alert" className="mt-2 text-sm text-destructive">{form.error}</p>}
-          {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
-        </CardBody>
-      </SettingCard>
-    ) : (
+  if (!chatStatus) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!enabled) {
+    return (
       <Card className="p-4 text-sm">
         <strong>Chat is off.</strong> An administrator turns it on with <code className="text-xs bg-muted px-1 py-0.5 rounded">chat.enabled</code> in the Helm chart.{" "}
         <a href={DOCS.installPage} target="_blank" rel="noopener" className="text-accent underline">Install docs</a>
       </Card>
-    )}
-  </>;
+    );
+  }
+  if (!available) {
+    return <Card className="p-4 text-sm"><strong>Chat isn't available right now.</strong> {chatStatus.reason} The settings appear when it's back.</Card>;
+  }
+
+  const valid = validHistoryDays(form.value.historyDays);
+  const save = () => form.save(async (value) => {
+    const s = await api.setChatSettings({ historyDays: Number(value.historyDays) });
+    return { historyDays: String(s.historyDays) };
+  });
+  return (
+    <SettingCard id="chat-history" title="Chat history" help="Questions, answers and notes on the Chat page." form={form} onSave={save} saveDisabled={!valid}>
+      <SettingRow label="Keep for" htmlFor="chat-history-days" help="Days, 1 to 3650. Older entries are deleted once an hour. Open questions, and answers that haven't reached the agent, are kept.">
+        <Input id="chat-history-days" type="number" min="1" max="3650" className="max-w-[10rem]" value={form.value.historyDays}
+          onChange={(e) => form.update({ historyDays: e.target.value })} />
+        {!valid && <p role="alert" className="mt-2 text-sm text-destructive">Enter a whole number from 1 to 3650.</p>}
+      </SettingRow>
+    </SettingCard>
+  );
 }

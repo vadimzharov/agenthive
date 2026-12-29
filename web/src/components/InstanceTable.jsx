@@ -456,11 +456,11 @@ export function ChatQuestionsChip({ count, agentId, onNavigate }) {
     <button
       type="button"
       className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/10 border border-amber-500/40 px-2.5 py-0.5 text-xs font-medium text-amber-300 cursor-pointer hover:opacity-80"
-      title={`${count} open question${count !== 1 ? "s" : ""}: click to go to Chat`}
+      title="Answer in Chat"
       onClick={(e) => { e.stopPropagation(); onNavigate?.({ type: "chat", agent: agentId }); }}
     >
       <MessageCircle className="h-3 w-3" />
-      Asks you something
+      {count === 1 ? "Asks you something" : `Asks you ${count} things`}
     </button>
   );
 }
