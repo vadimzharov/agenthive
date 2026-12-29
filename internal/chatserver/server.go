@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -16,8 +17,9 @@ const maxBody = 256 << 10
 const maxArchive = 256 << 20
 
 type Server struct {
-	Service chatapi.Service
-	Secret  string
+	Service    chatapi.Service
+	Secret     string
+	SecretFile string
 }
 type request struct {
 	ID          int64                  `json:"id"`
@@ -43,7 +45,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")), []byte(s.Secret)) != 1 || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+	secret := s.Secret
+	if s.SecretFile != "" {
+		data, err := os.ReadFile(s.SecretFile)
+		if err != nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		secret = string(data)
+	}
+	if subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")), []byte(secret)) != 1 || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}

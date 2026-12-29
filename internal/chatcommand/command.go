@@ -42,11 +42,10 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	defer store.Shutdown()
-	secretBytes, err := os.ReadFile(*secret)
-	if err != nil {
+	if _, err := os.ReadFile(*secret); err != nil {
 		return fmt.Errorf("read chat secret: %w", err)
 	}
-	srv := &http.Server{Addr: *addr, Handler: &chatserver.Server{Service: store, Secret: string(secretBytes)}, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	srv := &http.Server{Addr: *addr, Handler: &chatserver.Server{Service: store, SecretFile: *secret}, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	// GetCertificate reloads projected Secret files, which Kubernetes rotates atomically.
 	srv.TLSConfig.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		pair, err := tls.LoadX509KeyPair(*cert, *key)
