@@ -800,4 +800,16 @@ export const api = {
   setChatSettings: (payload) => request("/api/settings/chat", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
+
+  // Telegram for Chat (#1335)
+  getChatChannels: () => request("/api/chat/channels"),
+  createTelegramLinkCode: () => request("/api/chat/channels/telegram/link", { method: "POST" }),
+  deleteTelegramLink: () => request("/api/chat/channels/telegram", { method: "DELETE" }),
+
+  // The install's bot, admins only. The token is write-only.
+  getTelegramSettings: () => request("/api/settings/chat/telegram"),
+  setTelegramSettings: (payload) => request("/api/settings/chat/telegram", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  deleteTelegramSettings: () => request("/api/settings/chat/telegram", { method: "DELETE" }),
 };

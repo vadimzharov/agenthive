@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { MessageSquare, RefreshCw, Send, XCircle } from "lucide-react";
+import { buttonLabel, telegramChannel } from "../lib/chatTelegram.js";
+import { TelegramConnectDialog } from "./TelegramConnectDialog.jsx";
 import { api } from "../lib/api.js";
 import { cn, formatRelativeTime } from "../lib/utils.js";
 import { PAGE_SIZE, channelLabel, chatReducer, createChatState, deliveryLabel, oldestLoaded, visibleQuestions } from "../lib/chat.js";
@@ -37,7 +39,17 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
   const [cardErrors, setCardErrors] = useState({}); // id → message
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [dismissing, setDismissing] = useState(null); // the question to dismiss
+  const [telegram, setTelegram] = useState(null); // the channel, null without a bot
+  const [telegramOpen, setTelegramOpen] = useState(false);
   const available = !!(status?.enabled && status?.available);
+
+  useEffect(() => {
+    if (!available) return undefined;
+    let active = true;
+    // No button if this fails: Chat works without Telegram.
+    api.getChatChannels().then((r) => active && setTelegram(telegramChannel(r))).catch(() => {});
+    return () => { active = false; };
+  }, [available]);
 
   useEffect(() => {
     if (stateRef.current.agent !== agent) dispatch({ type: "show", agent });
@@ -223,11 +235,13 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
                 </SelectContent>
               </Select>
             </div>
+            {telegram && <Button type="button" variant="secondary" className="min-h-[40px]" onClick={() => setTelegramOpen(true)}>{buttonLabel(telegram)}</Button>}
           </>
         )}
       />
       <p className="sr-only" aria-live="polite">{state.announcement}</p>
       {content}
+      {telegram && telegramOpen && <TelegramConnectDialog channel={telegram} onChannel={setTelegram} onClose={() => setTelegramOpen(false)} />}
       <ConfirmDialog
         open={!!dismissing}
         onOpenChange={(open) => !open && setDismissing(null)}
