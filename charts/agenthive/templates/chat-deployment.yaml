@@ -19,14 +19,31 @@ spec:
         app: agenthive-chat
     spec:
       automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
+        fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: chat
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["chat", "--data-dir=/var/lib/agenthive-chat", "--cert-file=/var/run/chat/tls.crt", "--key-file=/var/run/chat/tls.key", "--secret-file=/var/run/chat/secret"]
           ports:
@@ -39,7 +56,16 @@ spec:
             capabilities:
               drop: [ALL]
           resources:
-            {{- toYaml ($chat.resources | default dict) | nindent 12 }}
+            {{- $resources := $chat.resources | default dict }}
+            {{- if empty $resources }}
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+            {{- else }}
+            {{- toYaml $resources | nindent 12 }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /healthz
