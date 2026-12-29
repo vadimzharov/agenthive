@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,6 +11,10 @@ import (
 	"testing"
 	"time"
 )
+
+type chatRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f chatRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func chatTestClient(server *httptest.Server) *apiClient {
 	return &apiClient{base: server.URL, http: server.Client()}
@@ -42,31 +48,82 @@ func TestAskNoWaitSendsTextAndOrigin(t *testing.T) {
 	}
 }
 
-func TestAnswerAfterThreePollsAndTransientUnavailable(t *testing.T) {
+func TestAnswerAfterThreePolls(t *testing.T) {
 	polls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		polls++
-		if polls == 1 {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		if polls < 4 {
+		if polls < 3 {
 			w.Write([]byte(`{"id":42,"status":"open"}`))
 			return
 		}
 		w.Write([]byte(`{"id":42,"status":"answered","answer":{"text":"go ahead"}}`))
 	}))
 	defer server.Close()
-	old := chatRetryDelay
-	chatRetryDelay = time.Millisecond
-	defer func() { chatRetryDelay = old }()
 	out := captureStdout(func() {
 		if code := cmdAnswer(chatTestClient(server), []string{"42", "--background"}, false); code != 0 {
 			t.Errorf("cmdAnswer exit = %d", code)
 		}
 	})
-	if polls != 4 || strings.TrimSpace(out) != "go ahead" {
+	if polls != 3 || strings.TrimSpace(out) != "go ahead" {
 		t.Fatalf("polls=%d stdout=%q", polls, out)
+	}
+}
+
+func TestAnswerImmediately(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Write([]byte(`{"id":42,"status":"answered","answer":{"text":"ready"}}`))
+	}))
+	defer server.Close()
+	out := captureStdout(func() { cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+	if calls != 1 || strings.TrimSpace(out) != "ready" {
+		t.Fatalf("calls=%d stdout=%q", calls, out)
+	}
+}
+
+func TestAnswerParksAfterTenMinutes(t *testing.T) {
+	old := chatWaitLimit
+	chatWaitLimit = time.Millisecond
+	defer func() { chatWaitLimit = old }()
+	check := t.TempDir() + "/check.sh"
+	if err := os.WriteFile(check, []byte("exit 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENTHIVE_SESSION_ENV", "CHAT_TEST_SESSION")
+	t.Setenv("CHAT_TEST_SESSION", "open-session")
+	t.Setenv("AGENTHIVE_WAKE_CHECK_FILE", check)
+	parked := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatal(err)
+		}
+		parked = req["park"] == true
+		w.Write([]byte(`{"id":42,"status":"open"}`))
+	}))
+	defer server.Close()
+	out := captureStdout(func() { cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+	if !parked || !strings.Contains(out, "End your turn now") {
+		t.Fatalf("parked=%v stdout=%q", parked, out)
+	}
+}
+
+func TestAnswerRetriesNetworkFailure(t *testing.T) {
+	calls := 0
+	client := &apiClient{base: "http://agenthive.test", http: &http.Client{Transport: chatRoundTripper(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("temporary network loss")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":42,"status":"answered","answer":{"text":"back online"}}`))}, nil
+	})}}
+	old := chatRetryDelay
+	chatRetryDelay = time.Millisecond
+	defer func() { chatRetryDelay = old }()
+	out := captureStdout(func() { cmdAnswer(client, []string{"42", "--background"}, false) })
+	if calls != 2 || strings.TrimSpace(out) != "back online" {
+		t.Fatalf("calls=%d stdout=%q", calls, out)
 	}
 }
 
