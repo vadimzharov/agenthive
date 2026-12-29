@@ -173,6 +173,10 @@ spec:
     # --- AGENTHIVE_CLAUDE_JSON_MIGRATION_END ---
   interactive:
     terminal: {command: [claude, --add-dir, "$AGENTHIVE_UPLOADS_DIR"]}
+    wake:
+      sessionEnv: CLAUDE_CODE_SESSION_ID
+      check: [/etc/agent-entrypoint/agenthive-wake-check-claude]
+      resume: [claude, --resume, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
   task:
     command: [claude, -p, --dangerously-skip-permissions]
     session:

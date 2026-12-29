@@ -53,6 +53,9 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 			if d.Spec.DisplayName != w.name || image != w.image+":"+w.tag || d.Spec.Paths.Config != w.home || d.Spec.User.Name != w.owner || (d.Spec.Interactive.Terminal != nil) != w.terminal {
 				t.Fatalf("seed profile fields mismatch: %+v", d.Spec)
 			}
+			if d.Spec.Interactive.Wake == nil || d.Spec.Interactive.Wake.SessionEnv == "" || len(d.Spec.Interactive.Wake.Check) == 0 || len(d.Spec.Interactive.Wake.Resume) == 0 {
+				t.Fatalf("seed wake contract missing: %+v", d.Spec.Interactive.Wake)
+			}
 			if seed.ID == "pi" {
 				if d.Spec.Install.NPM == nil || d.Spec.Install.NPM.Version != "1.12.0" || d.Spec.Install.NPM.Integrity != "sha512-DI7YaoRnLoudJD1Foj+eN1aqTuXowMkM8Biix+IAstlSNPOMSdcESqQO8/YGLenf/JZOBzt5Cgc4FZs+ZANtXQ==" {
 					t.Fatalf("pi install pin mismatch: %+v", d.Spec.Install.NPM)

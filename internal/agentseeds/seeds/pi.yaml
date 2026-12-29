@@ -51,6 +51,11 @@ spec:
         {{- end }}
   interactive:
     terminal: {command: [pi]}
+    wake:
+      sessionEnv: PI_SESSION_ID
+      check: [/etc/agent-entrypoint/agenthive-wake-check-pi, "$AGENTHIVE_WAKE_SESSION"]
+      send: [/etc/agent-entrypoint/agenthive-pi-wake, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
+      resume: [pi, --session-id, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
   task:
     command: [pi, -p, --approve]
     session:
