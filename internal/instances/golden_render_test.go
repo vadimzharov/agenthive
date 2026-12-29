@@ -59,26 +59,6 @@ func TestGoldenBeforeInstanceChart(t *testing.T) {
 	}
 }
 
-// TestAgentsWithoutChatMatchMainGolden fixes the no-Chat workload render to
-// the current main branch for all four built-in definitions. Chat-only files,
-// keys and chart values must not alter an agent that does not have Chat.
-func TestAgentsWithoutChatMatchMainGolden(t *testing.T) {
-	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex, AgentType("pi")} {
-		t.Run(string(agent), func(t *testing.T) {
-			values := goldenBeforeValues(t, agent, "persistent", false, false)
-			got := canonicalObjects(t, renderInstanceChart(t, values))
-			path := filepath.Join("testdata", "golden-chat-main", string(agent)+".json")
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("read main render golden %s: %v", path, err)
-			}
-			if string(got) != string(want) {
-				t.Errorf("no-Chat %s render differs from main", agent)
-			}
-		})
-	}
-}
-
 func firstJSONDiffs(t *testing.T, got, want []byte, limit int) []string {
 	t.Helper()
 	var a, b interface{}

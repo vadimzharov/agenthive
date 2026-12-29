@@ -135,8 +135,12 @@ func TestWakeValuesReachChartOnlyWithChat(t *testing.T) {
 						if hasSessionEnv || wakeFile {
 							t.Fatalf("wake values rendered without Chat: env=%t file=%t", hasSessionEnv, wakeFile)
 						}
-						joined := strings.Join([]string{entrypoint.Data["agenthive-session"], files.Data["50-agenthive-chat.json"]}, "\n")
-						for _, trace := range []string{"agenthive-chat", "AGENTHIVE_SESSION_ENV", "wake-check.sh", "managed-settings"} {
+						allDocs := make([]string, 0, len(rendered))
+						for _, doc := range rendered {
+							allDocs = append(allDocs, doc)
+						}
+						joined := strings.Join(allDocs, "\n")
+						for _, trace := range []string{"agenthive-chat", "AGENTHIVE_SESSION_ENV", "wake", "managed-settings"} {
 							if strings.Contains(joined, trace) {
 								t.Fatalf("no-Chat chart has Chat trace %q", trace)
 							}
