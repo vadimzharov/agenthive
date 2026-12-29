@@ -58,8 +58,6 @@ const NAV_ITEMS = [
   { id: "network", label: "Network", icon: Network, adminOnly: true },
 ];
 
-
-
 // "Agents" isn't a flat nav item like Settings/Credentials -- it's a
 // header plus a live, expanded-by-default list of every deployed
 // instance underneath it, so picking one is a single click from
@@ -182,7 +180,7 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
 
         <div className="pt-2 space-y-1">
           {/* Chat — shown only when the chat service is enabled */}
-          {chatStatus.enabled && (
+          {chatStatus?.enabled && (
             <button
               type="button"
               onClick={() => handleNavigate({ type: "chat" })}
@@ -195,9 +193,9 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
             >
               <MessageSquare className="h-4 w-4" />
               Chat
-              {chatStatus.openCount > 0 && (
-                <span className="ml-auto shrink-0 inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full bg-accent/20 text-accent text-xs font-semibold" title={`${chatStatus.openCount} open question${chatStatus.openCount !== 1 ? "s" : ""}`}>
-                  {chatStatus.openCount}
+              {chatStatus.openQuestions > 0 && (
+                <span className="ml-auto shrink-0 inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full bg-accent/20 text-accent text-xs font-semibold" title={`${chatStatus.openQuestions} open question${chatStatus.openQuestions !== 1 ? "s" : ""}`}>
+                  {chatStatus.openQuestions}
                 </span>
               )}
             </button>
@@ -271,11 +269,7 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
   );
 }
 
-export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, collapsed, onToggleCollapsed, chatStatus, openCount }) {
-  // Build chat status from App's centralized state (review item 11).
-  const chatBadge = chatStatus?.enabled
-    ? { enabled: true, openCount: openCount ?? 0 }
-    : { enabled: false, openCount: 0 };
+export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, collapsed, onToggleCollapsed, chatStatus }) {
   if (collapsed) {
     return (
       <aside className="sidebar-desktop sticky top-0 h-screen w-10 shrink-0 border-r border-border bg-muted/30 flex flex-col items-center">
@@ -296,7 +290,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
         isAdmin={isAdmin}
         authMode={authMode}
         onToggleCollapsed={onToggleCollapsed}
-        chatStatus={chatBadge}
+        chatStatus={chatStatus}
       />
     </aside>
   );
@@ -304,10 +298,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
 
 // Mobile drawer: overlay sidebar with backdrop, opens/closes with state.
 // Closes on navigation, backdrop click, and Escape key.
-export function MobileDrawer({ open, onClose, active, onNavigate, instances, user, onLogout, isAdmin, authMode, chatStatus, openCount }) {
-  const chatBadge = chatStatus?.enabled
-    ? { enabled: true, openCount: openCount ?? 0 }
-    : { enabled: false, openCount: 0 };
+export function MobileDrawer({ open, onClose, active, onNavigate, instances, user, onLogout, isAdmin, authMode, chatStatus }) {
   useEffect(() => {
     if (!open) return;
     function handleKey(e) {
@@ -338,7 +329,7 @@ export function MobileDrawer({ open, onClose, active, onNavigate, instances, use
           isAdmin={isAdmin}
           authMode={authMode}
           onClose={onClose}
-          chatStatus={chatBadge}
+          chatStatus={chatStatus}
         />
       </div>
     </div>

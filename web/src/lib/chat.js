@@ -1,28 +1,5 @@
-// Chat question logic: state labels, sorting, merging refreshes,
-// sidebar count, and the page state reducer.
+// Chat page logic: labels and the state of the question list.
 // Pure functions, no React.
-
-// --- State & sorting helpers ---
-
-// Human-readable label for a question's status.
-export function statusLabel(status) {
-  switch (status) {
-    case "open": return "Open";
-    case "answered": return "Answered";
-    case "closed": return "Closed";
-    case "note": return "Note";
-    default: return status || "Unknown";
-  }
-}
-
-// Human-readable label for a question's kind.
-export function kindLabel(kind) {
-  switch (kind) {
-    case "question": return "Question";
-    case "note": return "Note";
-    default: return kind || "Unknown";
-  }
-}
 
 // Human-readable label for delivery state.
 export function deliveryLabel(delivery, detail) {
@@ -35,26 +12,6 @@ export function deliveryLabel(delivery, detail) {
   }
 }
 
-// Returns the display status for a question (open, answered, closed, note).
-export function questionState(q) {
-  return q.status || "open";
-}
-
-// Sort questions by ID (ascending = oldest first).
-export function sortOldestFirst(a, b) {
-  return a.id - b.id;
-}
-
-// Sort questions by ID (descending = newest first).
-export function sortNewestFirst(a, b) {
-  return b.id - a.id;
-}
-
-// Count open questions from a list.
-export function countOpen(questions) {
-  return questions.filter((q) => q.status === "open").length;
-}
-
 // Format the channel name for display.
 export function channelLabel(channel) {
   switch (channel) {
@@ -64,243 +21,136 @@ export function channelLabel(channel) {
   }
 }
 
-// --- Page state reducer ---
+// --- Page state ---
 //
-// The ChatPage state is managed by this reducer so that the merge logic
-// (items 3-7 of the review) is testable without React.
-//
-// State shape:
-//   {
-//     questions: Question[],       // displayed questions
-//     view: "open" | "all",        // current view
-//     loaded: boolean,             // first fetch completed
-//     loadingError: string | null, // error from initial load / refresh
-//     serverMinId: number | null,  // smallest id loaded (for pagination)
-//     serverMore: boolean,         // server said there are more pages
-//     requestId: number,           // monotonic counter for stale-response filtering
-//     newAnnouncement: string | null, // screen-reader announcement
-//   }
+// tab        "open" (Waiting for you) or "all"
+// agent      agent ID of the filter, "" for all agents
+// gen        grows when the tab or the agent changes: answers to requests
+//            made before that are for another list
+// rev        grows with every change made here (answer, dismissal): a refresh
+//            requested before it would bring back the old state
+// questions  what the server returned, newest first
+// pinned     questions that stay visible in "open" although they no longer are
+// conflicts  questions somebody else answered while the user was typing
+// drafts     typed answers, kept until they are sent
 
-function isQuestionOpen(q) {
-  return q.status === "open";
+export const PAGE_SIZE = 50;
+
+export function createChatState(agent = "") {
+  return {
+    tab: "open", agent, gen: 0, rev: 0,
+    questions: [], more: false, loaded: false, error: "", announcement: "",
+    pinned: {}, conflicts: {}, drafts: {},
+  };
 }
 
-function replaceOrAppend(existing, fresh) {
-  // Replace questions that exist in both, append new ones at the end.
-  const map = new Map(existing.map((q) => [q.id, q]));
-  for (const q of fresh) {
-    map.set(q.id, q);
-  }
-  return Array.from(map.values());
+const newestFirst = (a, b) => b.id - a.id;
+const without = (obj, id) => { const next = { ...obj }; delete next[id]; return next; };
+const hasDraft = (state, id) => !!(state.drafts[id] || "").trim();
+
+// The questions to show, in the order of the tab.
+export function visibleQuestions(state) {
+  if (state.tab === "all") return state.questions;
+  return state.questions.filter((q) => q.status === "open" || state.pinned[q.id]).reverse();
 }
 
-// Merge a fresh page of questions into the existing list.
-// For the "open" view on refresh: the server's list is the truth — replace
-// entirely. For "all" view on refresh: merge (keep older loaded ones,
-// update/add new ones at the front). For "all" on load-more: append
-// older questions below.
-function mergeQuestions(state, fresh, { isRefresh, isLoadMore }) {
-  const { questions, view } = state;
+// The number to pass as `before` to get the next older page.
+export function oldestLoaded(state) {
+  const listed = state.tab === "all" ? state.questions : state.questions.filter((q) => !state.pinned[q.id]);
+  return listed.length ? listed[listed.length - 1].id : 0;
+}
 
-  if (isRefresh) {
-    if (view === "open") {
-      // Open view: server is the truth. But keep cards the user is
-      // typing in — they are preserved by the component's answerDrafts.
-      // Replace the questions list entirely (sorted oldest-first).
-      const sorted = [...fresh].sort(sortOldestFirst);
-      return sorted;
-    }
-    // All view: merge — keep older loaded questions, update/add new ones.
-    // Server returns newest first; prepend the fresh batch and deduplicate.
-    const map = new Map(fresh.map((q) => [q.id, q]));
-    // Add existing questions not in the fresh batch (older ones).
-    for (const q of questions) {
-      if (!map.has(q.id)) map.set(q.id, q);
-    }
-    // Sort newest first for "all" view.
-    return Array.from(map.values()).sort(sortNewestFirst);
-  }
+function replaceQuestion(state, question) {
+  return state.questions.map((q) => (q.id === question.id ? question : q));
+}
 
-  if (isLoadMore) {
-    // Load more: append older questions (they are newer-than-current-min).
-    const map = new Map(questions.map((q) => [q.id, q]));
-    for (const q of fresh) {
-      if (!map.has(q.id)) map.set(q.id, q);
-    }
-    return Array.from(map.values()).sort(sortNewestFirst);
-  }
+// Merges the newest page into the list. The page is the truth for the range
+// it covers; older questions that were loaded before stay.
+function mergeNewestPage(state, page, more) {
+  const inPage = new Set(page.map((q) => q.id));
+  const oldestInPage = more && page.length ? Math.min(...inPage) : 0;
+  let older = state.questions.filter((q) => q.id < oldestInPage);
+  // More new questions than fit on a page: there's a gap before the older
+  // ones, so start over from this page.
+  const gap = older.length > 0 && !state.questions.some((q) => q.id >= oldestInPage);
+  if (gap) older = older.filter((q) => state.pinned[q.id] || hasDraft(state, q.id));
 
-  // Initial load: just the fresh data, sorted appropriately.
-  const sorted = [...fresh].sort(view === "open" ? sortOldestFirst : sortNewestFirst);
-  return sorted;
+  // In "open", a question that isn't in the page any more was answered or
+  // dismissed elsewhere. Keep its card if the user is typing in it or has
+  // just dealt with it.
+  const gone = state.tab === "open"
+    ? state.questions.filter((q) => q.id >= oldestInPage && !inPage.has(q.id) && (state.pinned[q.id] || hasDraft(state, q.id)))
+    : [];
+  const pinned = { ...state.pinned };
+  for (const q of gone) pinned[q.id] = true;
+  return {
+    questions: [...page, ...gone, ...older].sort(newestFirst),
+    more: older.some((q) => !pinned[q.id]) && !gap ? state.more : more,
+    pinned,
+  };
+}
+
+function announce(state, page) {
+  if (!state.loaded) return "";
+  const newest = state.questions.length ? state.questions[0].id : 0;
+  const fresh = page.filter((q) => q.id > newest && q.status === "open");
+  if (!fresh.length) return state.announcement;
+  if (fresh.length > 1) return `${fresh.length} new questions`;
+  return `New question ${fresh[0].id} from ${fresh[0].agentName}`;
 }
 
 export function chatReducer(state, action) {
+  // Answers to requests carry the gen and rev they were made with.
+  if (action.gen !== undefined && action.gen !== state.gen) return state;
+  if (action.rev !== undefined && action.rev !== state.rev) return state;
+
   switch (action.type) {
-    case "INIT_LOAD": {
-      // First fetch completed.
-      const { questions, more } = action;
-      const sorted = [...questions].sort(state.view === "open" ? sortOldestFirst : sortNewestFirst);
-      const minId = questions.length > 0 ? Math.min(...questions.map((q) => q.id)) : null;
+    case "show": // another tab or agent
+      return {
+        ...createChatState(action.agent ?? state.agent),
+        tab: action.tab ?? state.tab,
+        gen: state.gen + 1, rev: state.rev + 1, drafts: state.drafts,
+      };
+    case "page": // the newest page, on the first load and on every refresh
+      return {
+        ...state, ...mergeNewestPage(state, action.questions, action.more),
+        loaded: true, error: "", announcement: announce(state, action.questions),
+      };
+    case "older": {
+      const known = new Set(state.questions.map((q) => q.id));
+      const added = action.questions.filter((q) => !known.has(q.id));
+      return { ...state, questions: [...state.questions, ...added].sort(newestFirst), more: action.more, error: "" };
+    }
+    case "failed": // loading failed: keep what's there
+      return { ...state, loaded: true, error: action.error };
+    case "draft":
+      return { ...state, drafts: action.text ? { ...state.drafts, [action.id]: action.text } : without(state.drafts, action.id) };
+    case "question": // the current state of one question
+      return { ...state, questions: replaceQuestion(state, action.question) };
+    case "answered":
+      return {
+        ...state, rev: state.rev + 1, questions: replaceQuestion(state, action.question),
+        pinned: { ...state.pinned, [action.question.id]: true },
+        drafts: without(state.drafts, action.question.id),
+      };
+    case "conflict": // somebody else was faster: keep the typed text
+      return {
+        ...state, rev: state.rev + 1, questions: replaceQuestion(state, action.question),
+        pinned: { ...state.pinned, [action.question.id]: true },
+        conflicts: { ...state.conflicts, [action.question.id]: true },
+      };
+    case "dismissed":
+      return {
+        ...state, rev: state.rev + 1, questions: replaceQuestion(state, action.question),
+        pinned: without(state.pinned, action.question.id), drafts: without(state.drafts, action.question.id),
+      };
+    case "hide": // the user is done with a finished card
       return {
         ...state,
-        questions: sorted,
-        loaded: true,
-        loadingError: null,
-        serverMinId: minId,
-        serverMore: !!more,
-        requestId: state.requestId + 1,
+        pinned: without(state.pinned, action.id), conflicts: without(state.conflicts, action.id),
+        drafts: without(state.drafts, action.id),
       };
-    }
-
-    case "INIT_LOAD_ERROR": {
-      return {
-        ...state,
-        loaded: true,
-        loadingError: action.error || "Could not load questions.",
-        serverMinId: null,
-        serverMore: false,
-        requestId: state.requestId + 1,
-      };
-    }
-
-    case "REFRESH": {
-      // Periodic refresh or manual refresh.
-      const { questions, more } = action;
-      const newQuestions = mergeQuestions(state, questions, { isRefresh: true, isLoadMore: false });
-      // Detect new questions for announcement.
-      const oldIds = new Set(state.questions.map((q) => q.id));
-      const newOnes = questions.filter((q) => !oldIds.has(q.id) && isQuestionOpen(q));
-      let announcement = null;
-      if (newOnes.length > 0 && newOnes[0].agentName) {
-        announcement = `New question from ${newOnes[0].agentName}`;
-        if (newOnes.length > 1) announcement += ` and ${newOnes.length - 1} more`;
-      }
-      // Handle conflict resolution: if an open question now has an answer
-      // from someone else, mark it for the component to show.
-      const minId = questions.length > 0 ? Math.min(...questions.map((q) => q.id)) : state.serverMinId;
-      return {
-        ...state,
-        questions: newQuestions,
-        serverMinId: minId,
-        serverMore: !!more,
-        requestId: state.requestId + 1,
-        newAnnouncement: announcement,
-      };
-    }
-
-    case "LOAD_MORE": {
-      const { questions, more } = action;
-      const merged = mergeQuestions(state, questions, { isRefresh: false, isLoadMore: true });
-      const minId = questions.length > 0
-        ? Math.min(state.serverMinId ?? Infinity, ...questions.map((q) => q.id))
-        : state.serverMinId;
-      return {
-        ...state,
-        questions: merged,
-        serverMinId: minId,
-        serverMore: !!more,
-        requestId: state.requestId + 1,
-      };
-    }
-
-    case "LOAD_MORE_ERROR": {
-      return {
-        ...state,
-        loadingError: action.error || "Could not load more questions.",
-      };
-    }
-
-    case "ANSWERED_LOCALLY": {
-      // The user just sent an answer. Optimistically update the question.
-      const { questionId, answer } = action;
-      const questions = state.questions.map((q) => {
-        if (q.id === questionId) {
-          return { ...q, status: "answered", answer };
-        }
-        return q;
-      });
-      return {
-        ...state,
-        questions,
-        requestId: state.requestId + 1,
-      };
-    }
-
-    case "ANSWER_CONFLICT": {
-      // 409: someone else answered first. Show the winning answer.
-      const { questionId, winningAnswer } = action;
-      const questions = state.questions.map((q) => {
-        if (q.id === questionId) {
-          return {
-            ...q,
-            status: "answered",
-            answer: winningAnswer,
-            conflict: true,
-          };
-        }
-        return q;
-      });
-      return {
-        ...state,
-        questions,
-        requestId: state.requestId + 1,
-      };
-    }
-
-    case "DISMISSED_LOCALLY": {
-      // The user dismissed a question. Mark it as closed.
-      const { questionId } = action;
-      const questions = state.questions.map((q) => {
-        if (q.id === questionId) {
-          return { ...q, status: "closed" };
-        }
-        return q;
-      });
-      return {
-        ...state,
-        questions,
-        requestId: state.requestId + 1,
-      };
-    }
-
-    case "VIEW_CHANGED": {
-      // Switch view or agent filter — reset the question list.
-      const { view } = action;
-      return {
-        ...state,
-        view,
-        questions: [],
-        loaded: false,
-        loadingError: null,
-        serverMinId: null,
-        serverMore: false,
-        requestId: state.requestId + 1,
-      };
-    }
-
-    case "CLEAR_ANNOUNCEMENT": {
-      return {
-        ...state,
-        newAnnouncement: null,
-      };
-    }
-
     default:
       return state;
   }
-}
-
-// Initial state for the chat page reducer.
-export function createChatState(view = "open") {
-  return {
-    questions: [],
-    view,
-    loaded: false,
-    loadingError: null,
-    serverMinId: null,
-    serverMore: false,
-    requestId: 0,
-    newAnnouncement: null,
-  };
 }

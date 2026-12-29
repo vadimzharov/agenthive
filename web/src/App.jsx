@@ -60,10 +60,7 @@ export default function App() {
   const [instancesError, setInstancesError] = useState("");
   const [createError, setCreateError] = useState("");
   const [helperTemplateToOpen, setHelperTemplateToOpen] = useState(null);
-  // Centralized chat status (review item 11): one poll shared by
-  // the sidebar badge and the ChatPage itself.
-  const [chatStatus, setChatStatus] = useState(null);
-  const [chatOpenCount, setChatOpenCount] = useState(0);
+  const [chatStatus, setChatStatus] = useState(null); // GET /api/chat
   // Set by a page with something to lose on leaving (ConfigFilesPage's
   // open "Access files" session): returns false to cancel navigation.
   const [leaveGuard, setLeaveGuard] = useState(null);
@@ -176,55 +173,27 @@ export default function App() {
     };
   }, []);
 
-  // Centralized chat status poll (review item 11): one poll shared by
-  // the sidebar badge and the ChatPage. Polls every 15 s while visible.
-  useEffect(() => {
-    let cancelled = false;
-    let timer;
-
-    const doFetch = async () => {
-      try {
-        const data = await api.getChatStatus();
-        if (!cancelled) {
-          setChatStatus({
-            enabled: data.enabled === true,
-            available: data.available === true,
-            reason: data.reason || "",
-          });
-          setChatOpenCount(typeof data.openQuestions === "number" ? data.openQuestions : 0);
-        }
-      } catch {
-        // Chat unavailable — keep current state.
-      }
-    };
-
-    const schedule = () => {
-      if (timer) clearInterval(timer);
-      if (document.visibilityState === "visible") {
-        timer = setInterval(doFetch, 15000);
-      }
-    };
-
-    doFetch();
-    schedule();
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        doFetch();
-        schedule();
-      } else if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-
-    return () => {
-      cancelled = true;
-      if (timer) clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
+  // One poll of the chat status for the sidebar's number and the Chat page:
+  // every 15 seconds while the browser tab is visible, and after an answer.
+  const signedIn = !!user;
+  const refreshChatStatus = useCallback(async () => {
+    try {
+      setChatStatus(await api.getChatStatus());
+    } catch {
+      // Keep the last state; AgentHive itself is unreachable.
+    }
   }, []);
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    const poll = () => { if (document.visibilityState === "visible") refreshChatStatus(); };
+    poll();
+    const timer = setInterval(poll, 15000);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [signedIn, refreshChatStatus]);
 
   const handleLogin = useCallback(async (username, password) => {
     setLoginError("");
@@ -469,7 +438,7 @@ export default function App() {
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "chat") {
-    page = <ChatPage onNavigate={navigate} initialAgentId={view.agent} instances={instances} chatStatus={chatStatus} />;
+    page = <ChatPage agent={activeView.agent} instances={instances} status={chatStatus} onChanged={refreshChatStatus} onNavigate={navigate} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} authMode={authMode} onCreate={handleCreate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "webhooks") {
@@ -570,7 +539,6 @@ export default function App() {
         isAdmin={user === null || isAdmin}
         authMode={authMode}
         chatStatus={chatStatus}
-        openCount={chatOpenCount}
       />
       <Sidebar
         active={sidebarActive}
@@ -583,7 +551,6 @@ export default function App() {
         collapsed={sidebarCollapsed}
         onToggleCollapsed={toggleSidebar}
         chatStatus={chatStatus}
-        openCount={chatOpenCount}
       />
        <main className="flex-1 overflow-y-auto min-w-0 mobile-main">
         <RestoreBanner />
