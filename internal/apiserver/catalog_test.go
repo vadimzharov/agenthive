@@ -249,6 +249,7 @@ func TestCatalogListTiersAndCategories(t *testing.T) {
 
 func TestChatCatalogAvailabilityTracksChartSetting(t *testing.T) {
 	s := newCatalogTestServer(t)
+	s.authMode = AuthModeLocal
 	for _, tc := range []struct {
 		enabled bool
 		want    string
@@ -276,12 +277,13 @@ func TestChatCatalogAvailabilityTracksChartSetting(t *testing.T) {
 
 func TestCatalogListAllAvailableForAdmin(t *testing.T) {
 	s := newCatalogTestServer(t)
+	s.SetChatEnabled(true)
 	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
 	var entries []instances.CapabilityInfo
 	json.NewDecoder(rec.Body).Decode(&entries)
 
 	for _, e := range entries {
-		if e.ID == "agenthive-access" {
+		if e.ID == "agenthive-access" || e.ID == "chat" {
 			continue
 		}
 		if !e.Available {
@@ -388,6 +390,7 @@ func TestCatalogDetail404(t *testing.T) {
 
 func TestCatalogNonAdminBuildkitGated(t *testing.T) {
 	s := newCatalogTestServer(t)
+	s.SetChatEnabled(true)
 	// Set gating: disallow buildkit for non-admins.
 	if err := s.agentSettings.SetUserFieldGatingSettings(context.Background(), instances.UserFieldGatingSettings{
 		AllowBuildkit:   false,
@@ -434,6 +437,7 @@ func TestCatalogNonAdminBuildkitGated(t *testing.T) {
 
 func TestCatalogAuthModeNoneAllAvailable(t *testing.T) {
 	s := newCatalogTestServer(t)
+	s.SetChatEnabled(true)
 	// AuthModeNone: all callers are admin.
 	// Even with gating, everything should be available.
 	if err := s.agentSettings.SetUserFieldGatingSettings(context.Background(), instances.UserFieldGatingSettings{
@@ -448,9 +452,9 @@ func TestCatalogAuthModeNoneAllAvailable(t *testing.T) {
 	json.NewDecoder(rec.Body).Decode(&entries)
 
 	for _, e := range entries {
-		if e.ID == "agenthive-access" {
+		if e.ID == "agenthive-access" || e.ID == "chat" {
 			if e.Available || e.UnavailableReason == nil {
-				t.Errorf("agenthive-access should be unavailable without auth")
+				t.Errorf("%s should be unavailable without auth", e.ID)
 			}
 			continue
 		}
