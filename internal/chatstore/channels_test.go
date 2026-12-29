@@ -355,3 +355,32 @@ func TestTelegramUpdateRollsBackActionWhenOffsetCannotCommit(t *testing.T) {
 		t.Fatalf("offset=%d err=%v", offset, err)
 	}
 }
+
+func TestCodeShapedTelegramTextFallsBackToLinkedAnswer(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	q, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", Owner: "owner", Text: "code shaped"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "linked", Owner: "owner", DisplayName: "Owner", LinkedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	update := TelegramInbound{ExternalUserID: "linked", Text: "KUBERNETES", CodeAttempt: true, CodeHash: "no-match", Offset: 1}
+	if err = s.ProcessTelegramUpdate(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(ctx, q.ID)
+	if err != nil || got.Answer == nil || got.Answer.Text != "KUBERNETES" {
+		t.Fatalf("linked code-shaped answer was swallowed: question=%+v err=%v", got, err)
+	}
+	update.ExternalUserID = "unlinked"
+	update.Offset = 2
+	if err = s.ProcessTelegramUpdate(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Get(ctx, q.ID)
+	if err != nil || got.Answer == nil || got.Answer.Text != "KUBERNETES" {
+		t.Fatalf("unlinked code-shaped message changed the answer: question=%+v err=%v", got, err)
+	}
+}

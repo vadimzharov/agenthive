@@ -73,10 +73,13 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 		return finish()
 	}
 	if u.CodeAttempt {
-		if err = s.processLinkCode(ctx, tx, u, now); err != nil {
-			return err
+		linkedByCode, codeErr := s.processLinkCode(ctx, tx, u, now)
+		if codeErr != nil {
+			return codeErr
 		}
-		return finish()
+		if linkedByCode {
+			return finish()
+		}
 	}
 	link, err := scanChannelLink(tx.QueryRowContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links WHERE channel='telegram' AND external_user_id=?`, u.ExternalUserID))
 	if err == chatapi.ErrNotFound {
@@ -114,18 +117,18 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 	return finish()
 }
 
-func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbound, now time.Time) error {
+func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbound, now time.Time) (bool, error) {
 	var owner string
 	var expires int64
 	var used int
 	err := tx.QueryRowContext(ctx, `SELECT owner,expires_at,used FROM link_codes WHERE channel='telegram' AND code_hash=?`, u.CodeHash).Scan(&owner, &expires, &used)
 	if err == nil && used == 0 && expires > now.UnixNano() {
 		if _, err = tx.ExecContext(ctx, `UPDATE link_codes SET used=1 WHERE channel='telegram' AND code_hash=? AND used=0`, u.CodeHash); err != nil {
-			return err
+			return false, err
 		}
 		rows, e := tx.QueryContext(ctx, `SELECT external_user_id,display_name FROM channel_links WHERE channel='telegram' AND (external_user_id=? OR owner=?)`, u.ExternalUserID, owner)
 		if e != nil {
-			return e
+			return false, e
 		}
 		type oldAccount struct{ id, name string }
 		var old []oldAccount
@@ -133,45 +136,48 @@ func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbou
 			var x oldAccount
 			if e = rows.Scan(&x.id, &x.name); e != nil {
 				rows.Close()
-				return e
+				return false, e
 			}
 			old = append(old, x)
 		}
 		if e = rows.Err(); e != nil {
 			rows.Close()
-			return e
+			return false, e
 		}
 		rows.Close()
 		if _, err = tx.ExecContext(ctx, `DELETE FROM channel_links WHERE channel='telegram' AND (external_user_id=? OR owner=?)`, u.ExternalUserID, owner); err != nil {
-			return err
+			return false, err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at,blocked) VALUES('telegram',?,?,?,?,0)`, u.ExternalUserID, owner, u.DisplayName, now.UnixNano()); err != nil {
-			return err
+			return false, err
 		}
 		for _, x := range old {
 			if err = queueTelegramDirect(ctx, tx, x.id, "direct_notice", "Your Telegram account was unlinked from AgentHive.", now); err != nil {
-				return err
+				return false, err
 			}
 		}
 		if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Linked to AgentHive user "+owner+". This account can now answer that user's agents.", now); err != nil {
-			return err
+			return false, err
 		}
-		return queueOpenTelegramQuestions(ctx, tx, owner, now)
+		if err = queueOpenTelegramQuestions(ctx, tx, owner, now); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
 	if err != nil && err != sql.ErrNoRows {
-		return err
+		return false, err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM link_failures WHERE attempted_at<?`, now.Add(-time.Hour).UnixNano()); err != nil {
-		return err
+		return false, err
 	}
 	var count int
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM link_failures WHERE channel='telegram' AND external_user_id=? AND attempted_at>=?`, u.ExternalUserID, now.Add(-time.Hour).UnixNano()).Scan(&count); err != nil {
-		return err
+		return false, err
 	}
 	if count < 5 {
 		_, err = tx.ExecContext(ctx, `INSERT INTO link_failures(channel,external_user_id,attempted_at) VALUES('telegram',?,?)`, u.ExternalUserID, now.UnixNano())
 	}
-	return err
+	return false, err
 }
 
 func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramInbound, link ChannelLink, now time.Time, signalID *int64) error {
