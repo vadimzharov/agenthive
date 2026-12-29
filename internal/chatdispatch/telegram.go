@@ -179,8 +179,11 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 		return
 	}
 	if errors.As(err, &apiErr) && apiErr.Code == 403 {
+		if m.Owner == "" {
+			_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+			return
+		}
 		_ = d.Store.SetLinkBlocked(ctx, m.Channel, link.ExternalUserID, true)
-		_ = d.Store.FinishChannelMessage(ctx, m.ID, &time.Time{})
 		return
 	}
 	if !(errors.As(err, &apiErr) && apiErr.Code == 429) && !m.CreatedAt.IsZero() && d.now().Sub(m.CreatedAt) >= 24*time.Hour {

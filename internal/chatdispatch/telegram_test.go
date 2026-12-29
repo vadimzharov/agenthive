@@ -371,16 +371,43 @@ func TestForbiddenSendBlocksLinkUntilUserReturns(t *testing.T) {
 	if err != nil || !link.Blocked {
 		t.Fatalf("link=%+v err=%v", link, err)
 	}
-	messages, err = store.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	messages, err = store.DueChannelMessages(ctx, time.Now().Add(2*time.Minute), 10)
 	if err != nil || len(messages) != 0 {
 		t.Fatalf("blocked messages=%+v err=%v", messages, err)
 	}
 	if err = store.SetLinkBlocked(ctx, "telegram", "tg", false); err != nil {
 		t.Fatal(err)
 	}
-	messages, err = store.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	messages, err = store.DueChannelMessages(ctx, time.Now().Add(2*time.Minute), 10)
 	if err != nil || len(messages) != 1 {
 		t.Fatalf("returned messages=%+v err=%v", messages, err)
+	}
+}
+
+func TestForbiddenDirectMessageIsDeleted(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"ok":false,"error_code":403,"description":"bot blocked"}`))
+	}))
+	defer server.Close()
+	api, _ := telegram.NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "blocked.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	ctx := context.Background()
+	if err = store.QueueDirectChannelMessage(ctx, "tg-old", "direct_notice", "This account was unlinked.", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := store.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("messages=%+v err=%v", messages, err)
+	}
+	(&Telegram{Store: store, Channel: telegram.NewChannel(api, store)}).deliver(ctx, messages[0])
+	messages, err = store.DueChannelMessages(ctx, time.Now().Add(2*time.Minute), 10)
+	if err != nil || len(messages) != 0 {
+		t.Fatalf("forbidden direct message was retried: messages=%+v err=%v", messages, err)
 	}
 }
 
