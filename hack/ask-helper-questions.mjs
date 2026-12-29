@@ -73,12 +73,23 @@ async function checkDocsLinks(answerLines) {
       seen.add(p);
       // Ask the server whether this page exists by trying to fetch it
       try {
-        const resp = await fetch(url + p, { headers: { "Accept": "text/markdown" } });
-        if (!resp.ok) {
+        const resp = await fetch(url + p, {
+          headers: { "Accept": "text/markdown" },
+          signal: AbortSignal.timeout(30_000),
+        });
+        try {
+          if (!resp.ok) {
+            missing.set(p, [rowNum]);
+          }
+        } finally {
+          await resp.body?.cancel();
+        }
+      } catch (err) {
+        if (err.name === "TimeoutError" || err.code === "ABORT_ERR") {
+          console.error(`Timed out checking ${p}`);
+        } else {
           missing.set(p, [rowNum]);
         }
-      } catch {
-        missing.set(p, [rowNum]);
       }
     }
   }
