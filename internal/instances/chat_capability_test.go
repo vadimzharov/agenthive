@@ -2,6 +2,7 @@ package instances
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -131,6 +132,32 @@ func TestAgentGetsAHForChatAndAccess(t *testing.T) {
 				t.Fatalf("agentGetsAH = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestChatAndAccessShareChartValuesWithoutOverwriting(t *testing.T) {
+	spec := StoredSpec{Capabilities: map[string]json.RawMessage{
+		"chat":             json.RawMessage(`{}`),
+		"agenthive-access": json.RawMessage(`{"maxChildren":7,"children":{"source":"templates","templates":["builtin-review"]}}`),
+	}}
+	ctx := capabilityContext{spec: spec, agenthiveURL: "https://agenthive.example", cliImage: AgentHiveCLIImage{Repository: "example/agenthive", Tag: "sha-test", PullPolicy: "IfNotPresent"}}
+	for _, order := range [][]Capability{{chatCapability{}, agenthiveAccessCapability{}}, {agenthiveAccessCapability{}, chatCapability{}}} {
+		values := map[string]interface{}{}
+		for _, capability := range order {
+			capability.ApplyValues(ctx, values)
+		}
+		got, ok := values["agenthiveAccess"].(map[string]interface{})
+		if !ok || got["enabled"] != true || got["maxChildren"] != 7 || got["apiURL"] != ctx.agenthiveURL || got["secretName"] != "agenthive-access" {
+			t.Fatalf("order %T/%T agenthiveAccess = %#v", order[0], order[1], values["agenthiveAccess"])
+		}
+		children, ok := got["children"].(map[string]interface{})
+		if !ok || children["source"] != "templates" || !reflect.DeepEqual(children["templates"], []string{"builtin-review"}) {
+			t.Fatalf("order %T/%T children = %#v", order[0], order[1], got["children"])
+		}
+		cliImage, ok := got["cliImage"].(map[string]interface{})
+		if !ok || cliImage["repository"] != "example/agenthive" || cliImage["tag"] != "sha-test" {
+			t.Fatalf("order %T/%T CLI image = %#v", order[0], order[1], got["cliImage"])
+		}
 	}
 }
 

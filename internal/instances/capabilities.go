@@ -177,17 +177,35 @@ func (agenthiveAccessCapability) ApplyValues(ctx capabilityContext, values map[s
 	if settings.MaxChildren == 0 {
 		settings.MaxChildren = 3
 	}
-	accessValues := map[string]interface{}{
-		"enabled": true, "maxChildren": settings.MaxChildren,
-		"children":   map[string]interface{}{"source": settings.Children.Source, "templates": settings.Children.Templates},
-		"secretName": "agenthive-access", "apiURL": ctx.agenthiveURL,
-	}
-	if agentGetsAH(ctx.spec) {
-		accessValues["cliImage"] = map[string]interface{}{
+	applyAgentHiveAccessValues(ctx, values, map[string]interface{}{
+		"maxChildren": settings.MaxChildren,
+		"children":    map[string]interface{}{"source": settings.Children.Source, "templates": settings.Children.Templates},
+	})
+}
+
+func agentHiveAccessBaseValues(ctx capabilityContext) map[string]interface{} {
+	return map[string]interface{}{
+		"enabled": true, "secretName": "agenthive-access", "apiURL": ctx.agenthiveURL,
+		"cliImage": map[string]interface{}{
 			"repository": ctx.cliImage.Repository, "tag": ctx.cliImage.Tag, "pullPolicy": ctx.cliImage.PullPolicy,
+		},
+	}
+}
+
+func applyAgentHiveAccessValues(ctx capabilityContext, values, additions map[string]interface{}) {
+	merged := map[string]interface{}{}
+	if current, ok := values["agenthiveAccess"].(map[string]interface{}); ok {
+		for key, value := range current {
+			merged[key] = value
 		}
 	}
-	values["agenthiveAccess"] = accessValues
+	for key, value := range agentHiveAccessBaseValues(ctx) {
+		merged[key] = value
+	}
+	for key, value := range additions {
+		merged[key] = value
+	}
+	values["agenthiveAccess"] = merged
 }
 
 // chatCapability lets a persistent agent ask its owner a question through
@@ -215,16 +233,7 @@ func (chatCapability) ApplyValues(ctx capabilityContext, values map[string]inter
 		return
 	}
 	values["agenthiveChat"] = map[string]interface{}{"enabled": true}
-	values["agenthiveAccess"] = map[string]interface{}{
-		"enabled":    true,
-		"apiURL":     ctx.agenthiveURL,
-		"secretName": "agenthive-access",
-		"cliImage": map[string]interface{}{
-			"repository": ctx.cliImage.Repository,
-			"tag":        ctx.cliImage.Tag,
-			"pullPolicy": ctx.cliImage.PullPolicy,
-		},
-	}
+	applyAgentHiveAccessValues(ctx, values, nil)
 }
 
 // validateCapabilities runs every registered capability's Validate against
