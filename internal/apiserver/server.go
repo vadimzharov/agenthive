@@ -28,6 +28,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/openapi"
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/ahcliversion"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
@@ -474,7 +475,7 @@ func (s *Server) routes() {
 	// Which build is running -- lets anyone tell a release (v0.1.0) from
 	// a dev image (sha-<shortsha>) on a given cluster without kubectl.
 	s.route("GET /api/version", public, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]interface{}{"version": version.Version, "maxUploadBytes": maxUploadBytes})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"version": version.Version, "cliVersion": ahcliversion.Version, "maxUploadBytes": maxUploadBytes})
 	})
 
 	s.route("GET /downloads/ah/{platform}", public, s.handleAHDownload)

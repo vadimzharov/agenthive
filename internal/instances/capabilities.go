@@ -132,6 +132,12 @@ func (agenthiveAccessCapability) Enabled(spec StoredSpec) bool {
 	_, ok := spec.Capabilities["agenthive-access"]
 	return ok
 }
+
+// agentGetsAH centralizes which agents receive the ah CLI. Extend this when
+// another capability starts installing ah.
+func agentGetsAH(spec StoredSpec) bool {
+	return (agenthiveAccessCapability{}).Enabled(spec)
+}
 func (c agenthiveAccessCapability) Validate(spec StoredSpec, _ AgentType) error {
 	if !c.Enabled(spec) {
 		return nil
@@ -160,14 +166,17 @@ func (agenthiveAccessCapability) ApplyValues(ctx capabilityContext, values map[s
 	if settings.MaxChildren == 0 {
 		settings.MaxChildren = 3
 	}
-	values["agenthiveAccess"] = map[string]interface{}{
+	accessValues := map[string]interface{}{
 		"enabled": true, "maxChildren": settings.MaxChildren,
 		"children":   map[string]interface{}{"source": settings.Children.Source, "templates": settings.Children.Templates},
 		"secretName": "agenthive-access", "apiURL": ctx.agenthiveURL,
-		"cliImage": map[string]interface{}{
-			"repository": ctx.cliImage.Repository, "tag": ctx.cliImage.Tag, "pullPolicy": ctx.cliImage.PullPolicy,
-		},
 	}
+	if agentGetsAH(ctx.spec) {
+		accessValues["cliImage"] = map[string]interface{}{
+			"repository": ctx.cliImage.Repository, "tag": ctx.cliImage.Tag, "pullPolicy": ctx.cliImage.PullPolicy,
+		}
+	}
+	values["agenthiveAccess"] = accessValues
 }
 
 // validateCapabilities runs every registered capability's Validate against

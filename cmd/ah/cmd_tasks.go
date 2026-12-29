@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/vadimzharov/agenthive/internal/version"
+	"github.com/vadimzharov/agenthive/internal/ahcliversion"
 )
 
 func cmdTask(c *apiClient, args []string, asJSON bool) int {
@@ -135,29 +135,35 @@ func taskRows(items []any) [][]string {
 func runVersion(asJSON bool, urlFlag, keyFileFlag, caFlag string) int {
 	// GET /api/version needs no key, so a missing key doesn't hide the
 	// server's version.
-	server, serverErr := serverVersion(urlFlag, keyFileFlag, caFlag)
+	server, serverCLI, serverErr := serverVersions(urlFlag, keyFileFlag, caFlag)
 	if asJSON {
-		out := map[string]string{"clientVersion": version.Version}
+		out := map[string]string{"clientVersion": ahcliversion.Version}
 		if serverErr == nil {
 			out["serverVersion"] = server
+			if serverCLI != "" {
+				out["serverCliVersion"] = serverCLI
+			}
 		}
 		b, _ := json.Marshal(out)
 		fmt.Println(string(b))
 	} else {
-		fmt.Printf("ah %s\n", version.Version)
+		fmt.Printf("ah %s\n", ahcliversion.Version)
 		if serverErr == nil {
 			fmt.Printf("server %s\n", server)
+			if serverCLI != "" {
+				fmt.Printf("server ah %s\n", serverCLI)
+			}
 		}
 	}
 	if serverErr != nil {
 		fmt.Fprintf(os.Stderr, "server version unknown: %v\n", serverErr)
-	} else if server != version.Version {
-		fmt.Fprintf(os.Stderr, "warning: client version %s differs from server version %s\n", version.Version, server)
+	} else if serverCLI != "" && serverCLI != ahcliversion.Version {
+		fmt.Fprintf(os.Stderr, "warning: ah version %s differs from server ah version %s\n", ahcliversion.Version, serverCLI)
 	}
 	return 0
 }
 
-func serverVersion(urlFlag, keyFileFlag, caFlag string) (string, error) {
+func serverVersions(urlFlag, keyFileFlag, caFlag string) (string, string, error) {
 	cfg, err := resolveConfig(urlFlag, keyFileFlag, caFlag)
 	if err != nil {
 		url := urlFlag
@@ -165,7 +171,7 @@ func serverVersion(urlFlag, keyFileFlag, caFlag string) (string, error) {
 			url = os.Getenv("AGENTHIVE_URL")
 		}
 		if url == "" {
-			return "", err
+			return "", "", err
 		}
 		ca := caFlag
 		if ca == "" {
@@ -175,18 +181,26 @@ func serverVersion(urlFlag, keyFileFlag, caFlag string) (string, error) {
 	}
 	c, err := newAPIClient(cfg)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	b, status, err := c.do(http.MethodGet, "/api/version", nil)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if status != http.StatusOK {
-		return "", fmt.Errorf("%d %s", status, http.StatusText(status))
+		return "", "", fmt.Errorf("%d %s", status, http.StatusText(status))
 	}
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return fmt.Sprintf("%v", first(m, "version")), nil
+	return fmt.Sprintf("%v", first(m, "version")), optionalString(m, "cliVersion"), nil
+}
+
+func optionalString(m map[string]any, key string) string {
+	value, ok := m[key].(string)
+	if !ok {
+		return ""
+	}
+	return value
 }

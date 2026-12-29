@@ -14,8 +14,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
+	"github.com/vadimzharov/agenthive/internal/ahcliversion"
 	"github.com/vadimzharov/agenthive/internal/version"
 	corev1 "k8s.io/api/core/v1"
 )
@@ -371,6 +373,12 @@ func ComputeUpdateReasons(renderedWith *RenderedWith, currentChartHash string, c
 		}
 		oldVal := renderedWith.HarnessHashes[k]
 		newVal := currentHarnessHashes[k]
+		if k == "ahCLI" {
+			if reason, changed := ahCLIUpdateReason(oldVal, newVal); changed {
+				reasons = append(reasons, reason)
+			}
+			continue
+		}
 		if oldVal != newVal {
 			reasons = append(reasons, hashKeyToReason(k))
 		}
@@ -402,11 +410,32 @@ func computeUpdateReasonsFromCR(renderedWith *v1alpha1.RenderedWithStatus, curre
 		}
 		oldVal := renderedWith.HarnessHashes[k]
 		newVal := currentHarnessHashes[k]
+		if k == "ahCLI" {
+			if reason, changed := ahCLIUpdateReason(oldVal, newVal); changed {
+				reasons = append(reasons, reason)
+			}
+			continue
+		}
 		if oldVal != newVal {
 			reasons = append(reasons, hashKeyToReason(k))
 		}
 	}
 	return reasons
+}
+
+func ahCLIUpdateReason(oldVersion, newVersion string) (string, bool) {
+	newSemver, newErr := semver.NewVersion(newVersion)
+	if newErr != nil {
+		return "AgentHive CLI", oldVersion != newVersion
+	}
+	oldSemver, oldErr := semver.NewVersion(oldVersion)
+	if oldErr != nil {
+		return "AgentHive CLI " + newVersion, true
+	}
+	if oldSemver.Major() == newSemver.Major() && oldSemver.Minor() == newSemver.Minor() {
+		return "", false
+	}
+	return "AgentHive CLI " + oldVersion + " → " + newVersion, true
 }
 
 // New additive fingerprints are ignored for agents rendered before the key
@@ -560,6 +589,9 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 // for one side can't be missing from the other.
 func renderHashes(spec StoredSpec, inputs renderInputs) map[string]string {
 	hashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
+	if agentGetsAH(spec) {
+		hashes["ahCLI"] = ahcliversion.Version
+	}
 	if definition := agentSpecFor(spec.AgentType); definition != nil && inputs.agentDefinitionSettings != nil {
 		if image := inputs.agentDefinitionSettings[string(spec.AgentType)].Image; image != nil {
 			hashes["agentImageOverride"] = harnessHashOf([]byte(image.Reference + "\n" + image.CredentialID))

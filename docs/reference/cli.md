@@ -300,13 +300,18 @@ abc123
 
 ### `ah version`
 
-Show the client's version and, when a URL is set, the server's (no key
-needed). Warns on stderr when they differ.
+Show the `ah` version, the AgentHive server version and, when the server
+reports it, the `ah` version shipped by that server. No key is needed. Warns
+on stderr only when the local `ah` version differs from the server's `ah`
+version; an older server that does not report its CLI version does not cause
+a warning. The JSON output uses `clientVersion` and `serverVersion`, and adds
+`serverCliVersion` when the server reports it.
 
 ```
 ah version
-ah v0.9.5
-server v0.9.5
+ah 1.1.0
+server v0.10.8
+server ah 1.1.0
 ```
 
 ### `ah install --to <dir>`

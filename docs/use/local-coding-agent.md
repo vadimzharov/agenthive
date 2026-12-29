@@ -132,10 +132,12 @@ chmod +x ah-darwin-arm64 && mv ah-darwin-arm64 ~/.local/bin/ah
 ah version && ah me && ah limits
 ```
 
-`ah version` shows its own version and the server's; `ah me` and
-`ah limits` check your key and show your agent quota. If your AgentHive
-signs in through an authenticating proxy and the download returns a login
-page, ask your admin to let the download links through (see
+`ah version` shows the CLI's version, the server's AgentHive version and,
+when available, the CLI version shipped by that server. It warns only when
+the CLI versions differ. `ah me` and `ah limits` check your key and show your
+agent quota. If your AgentHive signs in through an authenticating proxy and
+the download returns a login page, ask your admin to let the download links
+through (see
 [Sign-in](../admin/sign-in.md#proxy-settings-agenthive-needs)). The
 [CLI reference](../reference/cli.md) lists every command.
 
