@@ -14,13 +14,29 @@ export function TelegramConnectDialog({ open, onOpenChange, channels, available 
 	const [error, setError] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [disconnecting, setDisconnecting] = useState(false);
+	const [countdown, setCountdown] = useState(0);
 	const timer = useRef(null);
+	const countdownTimer = useRef(null);
 
 	const state = linkState(channels);
-	const configured = channels?.some((c) => c.channel === "telegram" && c.configured) ?? false;
 
-	useEffect(() => () => clearInterval(timer.current), []);
-	useEffect(() => { if (open) { setError(""); setCode(null); } }, [open]);
+	useEffect(() => () => { clearInterval(timer.current); clearInterval(countdownTimer.current); }, []);
+	useEffect(() => {
+		if (open) { setError(""); setCode(null); setCountdown(0); clearInterval(countdownTimer.current); }
+	}, [open]);
+
+	// Countdown timer for the code expiry display.
+	useEffect(() => {
+		if (!code || !isCodeValid(code.expiresAt)) { clearInterval(countdownTimer.current); return; }
+		const tick = () => {
+			const left = codeTimeLeft(code.expiresAt);
+			setCountdown(left);
+			if (left <= 0) clearInterval(countdownTimer.current);
+		};
+		tick();
+		countdownTimer.current = setInterval(tick, 1000);
+		return () => clearInterval(countdownTimer.current);
+	}, [code]);
 
 	// While a code is shown, poll GET /api/chat/channels every CODE_POLL_MS.
 	useEffect(() => {
@@ -164,7 +180,7 @@ export function TelegramConnectDialog({ open, onOpenChange, channels, available 
 								or send this code to @{code.botUsername}
 							</p>
 							<p className="text-sm text-muted-foreground">
-								Expires in {formatCodeTime(codeTimeLeft(code.expiresAt))}
+								Expires in {formatCodeTime(countdown)}
 							</p>
 						</div>
 					</DialogBody>
