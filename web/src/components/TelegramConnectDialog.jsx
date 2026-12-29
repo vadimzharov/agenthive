@@ -7,8 +7,7 @@ import { Copy, Link as LinkIcon, Loader2, Plug, PlugZap, Unlink } from "lucide-r
 
 // TelegramConnectDialog: shown from the Chat page's header button.
 //   channels  – current channels from GET /api/chat/channels (may be null while loading)
-//   available – whether the chat service is available (chatStatus.enabled && chatStatus.available)
-export function TelegramConnectDialog({ open, onOpenChange, channels, available }) {
+export function TelegramConnectDialog({ open, onOpenChange, channels }) {
 	const [code, setCode] = useState(null);
 	const [copyLabel, setCopyLabel] = useState("Copy");
 	const [error, setError] = useState("");

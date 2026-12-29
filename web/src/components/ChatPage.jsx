@@ -273,7 +273,6 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
         open={tgOpen}
         onOpenChange={setTgOpen}
         channels={channels}
-        available={available}
       />
     </div>
   );
