@@ -15,16 +15,25 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 
 ## v0.10.7 {#v0107}
 
-- Agents with AgentHive access now report the end of a task run, so
-  AgentHive notices it within about a second. Existing agents do this only
-  after their next **Update**; until then AgentHive checks them every 5
-  seconds, as before.
+- Agents with AgentHive access report the end of a task run, so AgentHive
+  notices it within about a second. In v0.10.7, existing agents do not show
+  **Update available** for this change. To apply it, **Edit** the agent,
+  save it, then **Restart** it; until then AgentHive checks every 5 seconds,
+  as before.
 - The chart adds `instanceDefaults.toolsDeliveryMode`, which controls how the
   toolbox and runtime images reach new agents. It defaults to `copy`, which
   works on every cluster. Set it to `image-volume` only when the Kubernetes API
   server and the container runtime on the nodes support image volumes; see
   [Toolbox delivery for new agents](install.md#toolbox-delivery-for-new-agents).
   Existing agents keep their saved delivery mode; no migration is needed.
+
+## v0.10.8 {#v0108}
+
+- The `ah` command now has its own version, separate from the AgentHive
+  version. Agents that have `ah` show **Update available** once so the CLI
+  can be updated; use **Update**, then **Restart**. `ah version` reports the
+  CLI version shipped by AgentHive, so its version can differ from the
+  AgentHive version without indicating a downgrade.
 
 ## v0.10.6 {#v0106}
 

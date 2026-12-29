@@ -634,6 +634,11 @@ func TestAHCLIIsFingerprintedOnlyForAgentsThatGetIt(t *testing.T) {
 	if got := renderHashes(with, inputs)["ahCLI"]; got != "1.0.0" {
 		t.Fatalf("agent with ah fingerprint = %q, want 1.0.0", got)
 	}
+	withoutRendered := computeRenderedWith(without, inputs)
+	without.RenderedWithCR = withoutRendered.toCR()
+	if got := computeUpdateAvailable(without, inputs, nil, withoutRendered.ChartHash); got != nil {
+		t.Fatalf("agent without ah has update available: %#v", got)
+	}
 	updated := computeRenderedWith(with, inputs)
 	without.RenderedWithCR = updated.toCR()
 	updatedWithout := computeRenderedWith(without, inputs)

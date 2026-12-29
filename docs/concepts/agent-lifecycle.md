@@ -49,6 +49,9 @@ Changing a global Harness or routing setting does not continuously re-render exi
 - `buildkit certificate expires soon`, only when buildkit is enabled and the mTLS certificate will expire within 30 days;
 - `routing`, only when the agent has a host;
 - `built-in skills`, only when applicable skills render;
+- `AgentHive CLI <old> → <new>` when an agent that receives `ah` needs a
+  major or minor CLI update. Patch-only changes do not mark agents; agents
+  without `ah` have no CLI fingerprint.
 - `Volumes need migrating to v0.7.0` for persistent agents whose PVCs still
   use the pre-v0.7.0 Kubernetes StatefulSet layout;
 - `rendered by an older AgentHive` when there is no prior fingerprint.

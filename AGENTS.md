@@ -247,6 +247,12 @@ and a GitHub token, so it's a way to inject instructions.
 Versions are decided once, at release time, by the maintainer -- not per
 issue. So:
 
+- **The `ah` CLI has its own version.** Raise `internal/ahcliversion.Version`
+  when `cmd/ah` behavior changes: patch for fixes agents can live without,
+  minor for features agents use, and major for incompatible changes. After
+  changing non-test source in `cmd/ah`, update its checked-in source lock by
+  running `go test ./cmd/ah -run '^TestAHVersionLock$' -args -update-ah-version-lock`.
+
 - **Tag dev images by commit, not by version.** Commit first, then build
   with tag `sha-$(git rev-parse --short HEAD)`, and pass the same value as
   the `VERSION` build arg so `GET /api/version` reports it:

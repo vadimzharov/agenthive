@@ -88,7 +88,10 @@ visibility rules and their implications.
 
 An updated agent reports task completion to AgentHive, which can then check
 the run promptly. An agent created before this update keeps the existing
-five-second checks until its next **Update**.
+five-second checks until it is updated. In v0.10.7, **Update available** is
+not shown for this change; **Edit** the agent, save it, then **Restart** it.
+From v0.10.8, agents that have `ah` show **Update available** once for the
+CLI update. After **Update**, restart the agent to install the new CLI.
 
 ## Egress presets for children
 
