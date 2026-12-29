@@ -14,6 +14,10 @@ AgentHive copies the registry credential into every agent namespace that runs
 the image, including build and extension namespaces. The agent can read the
 Kubernetes Secret there, so the credential must not grant push access.
 
+## Chat service
+
+The optional chat service is disabled by default. When enabled, it runs as one non-root pod with a read-only root filesystem, no Kubernetes service account token, and no Kubernetes API rights. Its NetworkPolicy permits ingress only from AgentHive on port 8443 and egress only for DNS and HTTPS outside private IPv4 ranges. AgentHive creates a private CA, service certificate, and bearer secret in the `agenthive-chat` Secret. The Secret is generated again after a restore; the SQLite question history is stored on the chat service's persistent volume.
+
 ## Sign-in and sessions
 
 `auth.mode` is required, and the chart refuses to render without it. In

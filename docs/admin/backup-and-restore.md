@@ -36,7 +36,7 @@ key digests and webhook signing values are included only when selected and
 allowed by the UI settings. Saved configs are optional and may contain logins
 or session history.
 
-It omits agents' own access keys, signing keys, internal TLS keys, task output,
+It omits agents' own access keys, signing keys, internal TLS keys, chat service credentials, task output,
 build history, metrics history, and the Helm values file and Secrets it
 references. It does not include agent volumes. See the [Storage reference](../reference/storage.md#backup-and-uninstall-boundaries)
 for the data held in each part of an installation.
