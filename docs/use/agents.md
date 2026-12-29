@@ -202,6 +202,10 @@ Click the badge or that line to open the agent's
 For help interpreting a phase or its reason, see
 [Troubleshooting](../reference/troubleshooting.md#an-agent-stays-in-provisioning-or-becomes-degraded).
 
+When an agent has an open question waiting for an answer, an amber
+**Asks you something** mark appears next to the phase badge. Click it to
+go to the [Chat](chat.md) page filtered to that agent.
+
 ## Stopping and starting agents
 
 **Settings may be out of date** appears when a restored agent's settings differ

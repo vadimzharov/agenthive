@@ -15,6 +15,7 @@ import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
 import { ImagesPage } from "./components/images/ImagesPage";
 import { TemplatesPage } from "./components/templates/TemplatesPage";
+import { ChatPage } from "./components/ChatPage";
 import { WebhooksPage } from "./components/WebhooksPage";
 import { WebhookForm } from "./components/WebhookForm";
 import { LoginPage } from "./components/LoginPage";
@@ -59,6 +60,8 @@ export default function App() {
   const [instancesError, setInstancesError] = useState("");
   const [createError, setCreateError] = useState("");
   const [helperTemplateToOpen, setHelperTemplateToOpen] = useState(null);
+  const [chatStatus, setChatStatus] = useState(null); // GET /api/chat
+  const [openChatQuestions, setOpenChatQuestions] = useState([]);
   // Set by a page with something to lose on leaving (ConfigFilesPage's
   // open "Access files" session): returns false to cancel navigation.
   const [leaveGuard, setLeaveGuard] = useState(null);
@@ -170,6 +173,32 @@ export default function App() {
       window.removeEventListener("auth-403", handle403);
     };
   }, []);
+
+  // One poll of the chat status for the sidebar's number and the Chat page:
+  // every 15 seconds while the browser tab is visible, and after an answer.
+  const signedIn = !!user;
+  const refreshChatStatus = useCallback(async () => {
+    try {
+      const status = await api.getChatStatus();
+      setChatStatus(status);
+      // The marks on the agents: one request for all, only if there's a question.
+      const open = status.available && status.openQuestions > 0 ? await api.getChatQuestions({ status: "open", limit: 200 }) : null;
+      setOpenChatQuestions(open?.questions || []);
+    } catch {
+      // Keep the last state; AgentHive itself is unreachable.
+    }
+  }, []);
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    const poll = () => { if (document.visibilityState === "visible") refreshChatStatus(); };
+    poll();
+    const timer = setInterval(poll, 15000);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [signedIn, refreshChatStatus]);
 
   const handleLogin = useCallback(async (username, password) => {
     setLoginError("");
@@ -405,14 +434,17 @@ export default function App() {
         user={user}
         authMode={authMode}
         onTransferOwner={handleTransferOwner}
+        openChatQuestions={openChatQuestions}
       />
     );
   } else if (activeView.type === "settings") {
-    page = <SettingsPage authMode={authMode} isAdmin={authMode === "none" || user?.role === "admin"} group={activeView.group} onGroupChange={(group) => navigate({ type: "settings", group })} onNavigate={navigate} setLeaveGuard={setLeaveGuard} onCreateHelper={openHelperTemplate} />;
+    page = <SettingsPage authMode={authMode} isAdmin={authMode === "none" || user?.role === "admin"} group={activeView.group} onGroupChange={(group) => navigate({ type: "settings", group })} onNavigate={navigate} setLeaveGuard={setLeaveGuard} onCreateHelper={openHelperTemplate} chatStatus={chatStatus} />;
   } else if (activeView.type === "network") {
     page = <NetworkPage authMode={authMode} onCreateHelper={openHelperTemplate} setLeaveGuard={setLeaveGuard} />;
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
+  } else if (activeView.type === "chat") {
+    page = <ChatPage agent={activeView.agent} instances={instances} status={chatStatus} onChanged={refreshChatStatus} onNavigate={navigate} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} authMode={authMode} onCreate={handleCreate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "webhooks") {
@@ -470,6 +502,7 @@ export default function App() {
         onDismissAgentNotFound={() => setAgentNotFound("")}
         initialTemplate={helperTemplateToOpen}
         onHelperTemplateOpened={() => setHelperTemplateToOpen(null)}
+        openChatQuestions={openChatQuestions}
       />
     );
   }
@@ -512,6 +545,7 @@ export default function App() {
         onLogout={handleLogout}
         isAdmin={user === null || isAdmin}
         authMode={authMode}
+        chatStatus={chatStatus}
       />
       <Sidebar
         active={sidebarActive}
@@ -523,6 +557,7 @@ export default function App() {
         authMode={authMode}
         collapsed={sidebarCollapsed}
         onToggleCollapsed={toggleSidebar}
+        chatStatus={chatStatus}
       />
        <main className="flex-1 overflow-y-auto min-w-0 mobile-main">
         <RestoreBanner />

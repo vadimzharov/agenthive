@@ -3,7 +3,7 @@
 The **Settings** page (admins only) holds fleet-wide settings, in groups.
 The sub-navigation on the left lists them under **Configure** (Agent
 defaults, Storage, Hostnames and routing, Agent policies, Users and access,
-Sandbox permissions, Ask helper) and **Operate** (Backup and restore, Cluster
+Sandbox permissions, Ask helper, Chat) and **Operate** (Backup and restore, Cluster
 status). Each group has its own
 address, such as `/settings/users`; `/settings` alone opens Agent defaults.
 
@@ -281,3 +281,18 @@ and the use of the metrics volume's filesystem. The card refreshes every 30
 seconds. Configure collection in the AgentHive Helm chart with
 `metrics.*`; see [Install](install.md). Non-admin users don't see this
 status.
+
+## Chat
+
+How long the [chat service](../use/chat.md) keeps questions, answers and notes:
+1 to 3650 days, 90 by default. Older ones are deleted once an hour. Open
+questions, and answers that haven't reached the agent yet, are never deleted by
+age.
+
+The group says so if chat is off (`chat.enabled` in the Helm chart) or if the
+service isn't available right now. **Cluster status** shows the state of the
+service and the number of open questions.
+
+Chat history is part of a backup only if you select **Include chat history**.
+If you restore such a file where chat is off, the report says that the history
+wasn't restored.

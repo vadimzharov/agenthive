@@ -150,6 +150,7 @@ function BackupDialog({ open, onOpenChange, options, onDone }) {
   const [passphrase, setPassphrase] = useState("");
   const [includeSecrets, setIncludeSecrets] = useState(true);
   const [includeSaved, setIncludeSaved] = useState(false);
+  const [includeChat, setIncludeChat] = useState(false);
   const [savedPassphrase, setSavedPassphrase] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -167,6 +168,7 @@ function BackupDialog({ open, onOpenChange, options, onDone }) {
   }, [open, options]);
 
   const secretsDisabled = options?.secretValues === false;
+  const chatAvailable = options?.chat === true;
 
   function handleGeneratePassphrase() {
     setPassphrase(generatePassphrase());
@@ -189,6 +191,7 @@ function BackupDialog({ open, onOpenChange, options, onDone }) {
         passphrase,
         includeSecretValues: includeSecrets && !secretsDisabled,
         includeSavedConfigs: includeSaved,
+        includeChat: includeChat && chatAvailable,
       });
       // Download through the browser's own download manager via a hidden link.
       const a = document.createElement("a");
@@ -247,6 +250,15 @@ function BackupDialog({ open, onOpenChange, options, onDone }) {
               <p className="text-xs text-muted-foreground mt-0.5">The files on the saved-configs volume. They can contain sign-ins and session history.</p>
             </div>
           </div>
+          {chatAvailable && (
+            <div className="flex items-start gap-2 text-sm py-1">
+              <Checkbox checked={includeChat} onCheckedChange={(v) => setIncludeChat(!!v)} />
+              <div>
+                <span className="font-semibold">Include chat history</span>
+                <p className="text-xs text-muted-foreground mt-0.5">Open questions, answers and notes from the chat service.</p>
+              </div>
+            </div>
+          )}
           {!secretsDisabled && includeSecrets && (
             <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/8 p-3 text-xs text-amber-200 mt-3">
               <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-none" />

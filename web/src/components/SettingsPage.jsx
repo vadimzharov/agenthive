@@ -11,12 +11,13 @@ import { UsersGroup } from "./settings/UsersGroup";
 import { StatusGroup } from "./settings/StatusGroup";
 import { SandboxPermissionsGroup } from "./settings/SandboxPermissionsGroup";
 import { HelperSettingsGroup } from "./settings/HelperSettingsGroup";
+import { ChatSettingsGroup } from "./settings/ChatSettingsGroup";
 
 // The Settings page (#1195): one group of setting cards at a time, chosen in
 // the sub-navigation (/settings/<group>). Each card saves on its own. While a
 // card has unsaved edits, switching group, leaving the page or closing the
 // tab asks first.
-export function SettingsPage({ authMode, isAdmin = false, group = "defaults", onGroupChange, onNavigate, setLeaveGuard, onCreateHelper }) {
+export function SettingsPage({ authMode, isAdmin = false, group = "defaults", onGroupChange, onNavigate, setLeaveGuard, onCreateHelper, chatStatus }) {
   // No redirect: isAdmin is false until the sign-in state has loaded.
   const current = settingsGroup(group === "ask-helper" && !isAdmin ? "defaults" : group).id;
   const registry = useMemo(() => createDirtyRegistry(), []);
@@ -55,8 +56,9 @@ export function SettingsPage({ authMode, isAdmin = false, group = "defaults", on
       {current === "users" && <UsersGroup authMode={authMode} />}
       {current === "sandbox-permissions" && <SandboxPermissionsGroup isAdmin={isAdmin} />}
       {current === "ask-helper" && <HelperSettingsGroup />}
+      {current === "chat" && <ChatSettingsGroup chatStatus={chatStatus} />}
       {current === "backup" && <BackupRestoreTile isAdmin />}
-      {current === "status" && <StatusGroup />}
+      {current === "status" && <StatusGroup chatStatus={chatStatus} />}
     </SettingsGroupContext.Provider>
   </SettingsShell>;
 }
