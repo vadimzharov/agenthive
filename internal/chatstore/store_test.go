@@ -207,3 +207,39 @@ func TestDeliveriesLeasesOnlyPendingAndExpires(t *testing.T) {
 		t.Fatalf("failed offered again: %v err=%v", len(failed), err)
 	}
 }
+
+func TestDeliveryRetryDueAndLateResult(t *testing.T) {
+	s, now := testStore(t)
+	q := ask(t, s)
+	if _, err := s.AnswerQuestion(context.Background(), q.ID, chatapi.Answer{Text: "answer", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Deliveries(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delivered(context.Background(), q.ID, chatapi.DeliveryResult{State: chatapi.DeliveryPending, RetryAfterSeconds: 60}); err != nil {
+		t.Fatal(err)
+	}
+	due, err := s.Deliveries(context.Background(), 0)
+	if err != nil || len(due) != 0 {
+		t.Fatalf("early retry=%v err=%v", len(due), err)
+	}
+	*now = now.Add(time.Minute)
+	due, err = s.Deliveries(context.Background(), 0)
+	if err != nil || len(due) != 1 {
+		t.Fatalf("due retry=%v err=%v", len(due), err)
+	}
+	if err = s.Delivered(context.Background(), q.ID, chatapi.DeliveryResult{State: chatapi.DeliveryDelivered}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Delivered(context.Background(), q.ID, chatapi.DeliveryResult{State: chatapi.DeliveryFailed, Detail: "late"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(context.Background(), q.ID)
+	if err != nil || got.Delivery != chatapi.DeliveryDelivered {
+		t.Fatalf("delivery=%v err=%v", got.Delivery, err)
+	}
+	if err = s.Delivered(context.Background(), 9999, chatapi.DeliveryResult{State: chatapi.DeliveryFailed}); !errors.Is(err, chatapi.ErrNotFound) {
+		t.Fatalf("unknown id error=%v", err)
+	}
+}

@@ -15,7 +15,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 // Store serializes writes and uses an injected clock for expiry behavior.
 type Store struct {
@@ -54,16 +54,21 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 	}
 	if version == 0 {
 		for _, q := range []string{
-			`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until TEXT, parked INTEGER NOT NULL DEFAULT 0, lease_until TEXT)`,
+			`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until TEXT, parked INTEGER NOT NULL DEFAULT 0, lease_until TEXT, due_at TEXT)`,
 			`CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL)`,
 			`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 			`INSERT INTO settings(key,value) VALUES('historyDays','90')`,
-			`PRAGMA user_version=1`,
+			`PRAGMA user_version=2`,
 		} {
 			if _, err := db.Exec(q); err != nil {
 				db.Close()
 				return nil, err
 			}
+		}
+	} else if version == 1 {
+		if _, err := db.Exec("ALTER TABLE questions ADD COLUMN due_at TEXT; PRAGMA user_version=2"); err != nil {
+			db.Close()
+			return nil, err
 		}
 	}
 	return s, nil
@@ -394,7 +399,7 @@ func (s *Store) Deliveries(ctx context.Context, wait time.Duration) ([]chatapi.Q
 			return nil, err
 		}
 		now := s.now().Format(time.RFC3339Nano)
-		rows, err := tx.QueryContext(ctx, "SELECT id FROM questions WHERE status='answered' AND delivery='pending' AND (waiting_until IS NULL OR waiting_until<?) AND (lease_until IS NULL OR lease_until<?) ORDER BY id", now, now)
+		rows, err := tx.QueryContext(ctx, "SELECT id FROM questions WHERE status='answered' AND delivery='pending' AND (waiting_until IS NULL OR waiting_until<?) AND (lease_until IS NULL OR lease_until<?) AND (due_at IS NULL OR due_at<=?) ORDER BY id", now, now, now)
 		ids := []int64{}
 		if err == nil {
 			for rows.Next() {
@@ -450,8 +455,32 @@ func (s *Store) Delivered(ctx context.Context, id int64, r chatapi.DeliveryResul
 	if r.State != chatapi.DeliveryDelivered && r.State != chatapi.DeliveryFailed && r.State != chatapi.DeliveryPending {
 		return chatapi.ErrInvalid
 	}
-	_, err := s.db.ExecContext(ctx, "UPDATE questions SET delivery=?,detail=?,lease_until=NULL WHERE id=? AND status='answered'", r.State, r.Detail, id)
-	return err
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q, err := get(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if q.Status != chatapi.StatusAnswered {
+		return chatapi.ErrInvalid
+	}
+	if q.Delivery == chatapi.DeliveryDelivered {
+		return nil
+	}
+	var due any
+	if r.State == chatapi.DeliveryPending && r.RetryAfterSeconds > 0 {
+		due = s.now().Add(time.Duration(r.RetryAfterSeconds) * time.Second).Format(time.RFC3339Nano)
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE questions SET delivery=?,detail=?,lease_until=NULL,due_at=? WHERE id=?", r.State, r.Detail, due, id)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 func (s *Store) UpdateAgent(ctx context.Context, id, name, owner string) error {
 	if id == "" || owner == "" {
