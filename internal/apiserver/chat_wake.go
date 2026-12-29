@@ -197,7 +197,7 @@ func wakeCommandScript(command []string, withMessage bool) string {
 			if !withMessage {
 				return ""
 			}
-			args = append(args, `"$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE")"`)
+			args = append(args, `"$AGENTHIVE_WAKE_MESSAGE"`)
 		default:
 			args = append(args, shellQuoteWakeArg(arg))
 		}

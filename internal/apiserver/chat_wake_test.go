@@ -8,17 +8,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilsexec "k8s.io/client-go/util/exec"
+	"sigs.k8s.io/yaml"
 )
 
 func TestWakeCommandScriptReadsUntrustedTextFromPrivateFile(t *testing.T) {
@@ -51,6 +54,130 @@ func TestWakeCommandScriptReadsUntrustedTextFromPrivateFile(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "injected")); !os.IsNotExist(err) {
 		t.Fatal("answer text was executed as shell syntax")
 	}
+}
+
+func TestSeedWakeCommandsRunWithStandIns(t *testing.T) {
+	for _, seed := range agentseeds.Seeds() {
+		var def v1alpha1.AgentDefinition
+		if err := yaml.Unmarshal([]byte(seed.YAML), &def); err != nil {
+			t.Fatal(err)
+		}
+		wake := def.Spec.Interactive.Wake
+		if wake == nil {
+			continue
+		}
+		t.Run(seed.ID, func(t *testing.T) {
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "bin")
+			if err := os.Mkdir(bin, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"codex", "claude", "pi", "opencode", "curl", "jq", "flock"} {
+				body := `#!/bin/sh
+case "$0" in
+  */curl) case " $* " in *"/api/session "*) printf '[{"id":"wake-session"}]';; *) cat > "$AGENTHIVE_CAPTURE";; esac ;;
+  */jq) cat ;;
+  */flock) exit 1 ;;
+  */opencode) printf '%s' "$*" > "$AGENTHIVE_CAPTURE_CLI" ;;
+  *) printf '%s' "$*" > "$AGENTHIVE_CAPTURE" ;;
+esac
+`
+				if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			home := filepath.Join(dir, "home")
+			if err := os.MkdirAll(filepath.Join(home, ".claude/sessions"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			claudeSession := fmt.Sprintf(`{"sessionId":"wake-session","pid":%d}`, os.Getpid())
+			if err := os.WriteFile(filepath.Join(home, ".claude/sessions/session.json"), []byte(claudeSession), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			capture := filepath.Join(dir, "capture")
+			captureCLI := filepath.Join(dir, "capture-cli")
+			message := "quotes ' \"; $(touch no); `echo nope`\n" + strings.Repeat("x", 16*1024)
+			messageFile := filepath.Join(dir, "message")
+			if err := os.WriteFile(messageFile, []byte(message), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			env := append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "HOME="+home, "AGENTHIVE_WAKE_SESSION=wake-session", "AGENTHIVE_WAKE_QUESTION=42", "AGENTHIVE_WAKE_MESSAGE_FILE="+messageFile, "AGENTHIVE_CAPTURE="+capture, "AGENTHIVE_CAPTURE_CLI="+captureCLI, "AGENTHIVE_WAKE_DELIVERED_FILE="+filepath.Join(dir, "delivered"), "AGENTHIVE_WAKE_MESSAGE="+message)
+			if seed.ID == "pi" {
+				// pi's marker is tied to a live process whose argv names the CLI.
+				cmd := exec.Command("bash", "-c", "exec -a pi-coding-agent sleep 30")
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
+				markerDir := "/tmp/agenthive-chat-wake/sessions/wake-session"
+				if err := os.MkdirAll(markerDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(markerDir, "open"), []byte(fmt.Sprint(cmd.Process.Pid)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.RemoveAll("/tmp/agenthive-chat-wake") })
+			}
+			if seed.ID == "codex" {
+				lockDir := filepath.Join(home, ".codex/thread-writer-locks")
+				if err := os.MkdirAll(lockDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(lockDir, "wake-session.lock"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := wakeCommandScript(wake.Check, false)
+			if err := runSeedWakeScript(check, env); err != nil {
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 3 {
+					t.Fatalf("check: %v", err)
+				}
+			}
+			commands := [][]string{wake.Send, wake.Resume}
+			for _, command := range commands {
+				if len(command) == 0 {
+					continue
+				}
+				if err := os.WriteFile(messageFile, []byte(message), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				script := wakeCommandScript(command, true)
+				if err := runSeedWakeScript(script, env); err != nil {
+					t.Fatalf("command %q: %v", command[0], err)
+				}
+				if seed.ID == "pi" && len(wake.Send) != 0 && command[0] == wake.Send[0] {
+					got, err := os.ReadFile(filepath.Join("/tmp/agenthive-chat-wake/inbox/wake-session", "42"))
+					if err != nil || string(got) != message {
+						t.Fatalf("pi send did not stage the exact answer: %v", err)
+					}
+					continue
+				}
+				if seed.ID == "opencode" && reflect.DeepEqual(command, wake.Resume) {
+					if _, err := os.Stat(captureCLI); err != nil {
+						t.Fatalf("opencode resume command was not run: %v", err)
+					}
+				}
+				got, err := os.ReadFile(capture)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(got), strings.Repeat("x", 128)) {
+					t.Fatalf("command %q did not receive answer text", command[0])
+				}
+			}
+		})
+	}
+}
+
+func runSeedWakeScript(script string, env []string) error {
+	cmd := exec.Command("/bin/sh", "-c", script)
+	cmd.Env = env
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, output)
+	}
+	return nil
 }
 
 type fakeChatTaskContinuation struct {
