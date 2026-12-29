@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/chatchannel"
 )
 
@@ -342,8 +343,11 @@ func (c *Channel) UpdateQuestion(ctx context.Context, account chatchannel.Accoun
 	if state == chatchannel.QuestionAnswered {
 		who := strings.TrimPrefix(q.AnsweredBy, "local:")
 		where := q.AnswerChannel
-		if where == "web" {
+		switch where {
+		case chatapi.ChannelWeb:
 			where = "AgentHive"
+		case chatapi.ChannelTelegram:
+			where = "Telegram"
 		}
 		line = fmt.Sprintf("\n\nAnswered by %s in %s: %s", who, where, q.AnswerText)
 	}
