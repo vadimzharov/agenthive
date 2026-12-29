@@ -38,11 +38,10 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   updated to 1.1.0; use **Update**, then **Restart**. `ah version` reports the
   CLI version shipped by AgentHive, so its version can differ from the
   AgentHive version without indicating a downgrade.
-- Built-in agent definitions include the Chat wake configuration. A built-in
-  definition edited on the Harness page keeps the owner's version instead of
-  being replaced during upgrade. Add the `interactive.wake` configuration to
-  that definition before enabling Chat, or reset the definition to its built-in
-  version.
+- The built-in Claude definition includes the managed permissions file that
+  allows Chat commands. A built-in definition edited on the Harness page keeps
+  the owner's version instead of being replaced during upgrade; reset it to
+  the built-in version to receive the Chat permission file.
 
 ## v0.10.6 {#v0106}
 
