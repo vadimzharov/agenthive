@@ -33,7 +33,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 		"GET /api/credentials", "GET /api/repositories", "GET /api/templates", "GET /api/templates/{id}", "GET /api/custom-skills", "GET /api/saved-configs",
 		"GET /api/capabilities", "GET /api/capabilities/{id}", "GET /api/agent-definitions", "GET /api/settings/llm-endpoints",
 		"GET /api/settings/litellm-endpoints", "GET /api/agent-defaults", "GET /api/runtime-classes",
-		"GET /api/settings/harness-tool-images",
+		"GET /api/settings/harness-tool-images", "GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "GET /api/settings/chat",
 	} {
 		m[pattern] = true
 	}
@@ -69,6 +69,10 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /readyz":                                         false,
 	"GET /api/version":                                    false,
 	"POST /api/backups":                                   false,
+	"DELETE /api/chat/questions/{id}":                     false,
+	"POST /api/chat/questions/{id}/answer":                false,
+	"POST /api/chat/questions/{id}/redeliver":             false,
+	"PUT /api/settings/chat":                              false,
 	"GET /api/backups/{id}/download":                      false,
 	"GET /api/backups/options":                            true,
 	"GET /api/openapi.json":                               true,
@@ -206,6 +210,10 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/storage-defaults":                           false,
 	"GET /api/runtime-classes":                            true,
 	"GET /api/settings/harness-tool-images":               true,
+	"GET /api/chat":                                       true,
+	"GET /api/chat/questions":                             true,
+	"GET /api/chat/questions/{id}":                        true,
+	"GET /api/settings/chat":                              true,
 	"GET /api/settings/task-handoff":                      true,
 	"PUT /api/settings/task-handoff":                      false,
 	"PUT /api/settings/harness-tool-images":               false,

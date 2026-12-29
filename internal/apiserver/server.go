@@ -29,6 +29,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/openapi"
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
+	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -39,6 +40,9 @@ import (
 )
 
 type Server struct {
+	chat        chatapi.Service
+	chatEnabled bool
+
 	runEndedMu               sync.Mutex
 	runEnded                 map[string]*runEndedNudgeState
 	provisioner              *instances.Provisioner
@@ -202,6 +206,9 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 
 // SetKnownUsers enables recording of signed-in subjects for the admin
 // owners overview (GET /api/owners).
+// SetChat enables the optional chat service client.
+func (s *Server) SetChat(service chatapi.Service) { s.chat = service; s.chatEnabled = service != nil }
+
 func (s *Server) SetKnownUsers(k *KnownUsers) {
 	s.knownUsers = k
 }
@@ -482,6 +489,14 @@ func (s *Server) routes() {
 
 	// Auth identity endpoint (issue #223)
 	s.route("GET /api/auth/me", user, s.handleAuthMe)
+	s.route("GET /api/chat", userFiltered, s.handleChatStatus)
+	s.route("GET /api/chat/questions", userFiltered, s.handleChatQuestions)
+	s.route("GET /api/chat/questions/{id}", userFiltered, s.handleChatQuestion)
+	s.route("DELETE /api/chat/questions/{id}", userFiltered, s.handleChatClose)
+	s.route("POST /api/chat/questions/{id}/answer", userFiltered, s.handleChatAnswer)
+	s.route("POST /api/chat/questions/{id}/redeliver", userFiltered, s.handleChatRedeliver)
+	s.route("GET /api/settings/chat", admin, s.handleChatSettings)
+	s.route("PUT /api/settings/chat", admin, s.handleChatSettings)
 
 	// Public config endpoint for the SPA to determine auth mode before
 	// attempting to authenticate. In proxy mode a 401 on /api/auth/me

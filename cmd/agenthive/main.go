@@ -51,6 +51,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/backup/restore"
 	"github.com/vadimzharov/agenthive/internal/builtintemplates"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
+	"github.com/vadimzharov/agenthive/internal/chatclient"
 	"github.com/vadimzharov/agenthive/internal/chatcommand"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
@@ -480,6 +481,20 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	chatEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_CHAT_ENABLED"), "true")
+	if chatEnabled {
+		secret, getErr := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.ChatSecretName, metav1.GetOptions{})
+		if getErr == nil {
+			base := fmt.Sprintf("https://agenthive-chat.%s.svc.%s:8443", storeNamespace, envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"))
+			if chat, clientErr := chatclient.New(base, string(secret.Data["secret"]), secret.Data["ca.crt"]); clientErr == nil {
+				srv.SetChat(chat)
+			} else {
+				log.Printf("chat service client unavailable: %v", clientErr)
+			}
+		} else {
+			log.Printf("chat service Secret unavailable: %v", getErr)
+		}
+	}
 	srv.SetWebhookPublicHost(os.Getenv("AGENTHIVE_WEBHOOK_PUBLIC_HOST"))
 	srv.SetSurfacePublicURL(os.Getenv("AGENTHIVE_PUBLIC_URL"))
 	metricsEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_METRICS_ENABLED"), "true")
@@ -607,7 +622,6 @@ func run() error {
 		webhookServer = &http.Server{Addr: webhookAddr, Handler: srv.WebhookHandler(), ReadHeaderTimeout: 10 * time.Second}
 	}
 
-	chatEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_CHAT_ENABLED"), "true")
 	if chatEnabled {
 		service, domain := "agenthive-chat", envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local")
 		if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, service, domain, time.Now()); err != nil {
