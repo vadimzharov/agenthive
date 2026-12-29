@@ -324,10 +324,14 @@ func (s *Server) SetLocalAuth(la *LocalAuthenticator) {
 	s.localAuth = la
 	la.SetRemovedUserHandler(func(username string) {
 		if channels, ok := s.chat.(chatapi.ChannelService); ok {
-			_, err := channels.UnlinkOwner(context.Background(), chatapi.ChannelTelegram, "local:"+username)
-			if err != nil && !errors.Is(err, chatapi.ErrNotFound) {
-				log.Printf("Telegram account unlink after local user removal failed")
-			}
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_, err := channels.UnlinkOwner(ctx, chatapi.ChannelTelegram, "local:"+username)
+				if err != nil && !errors.Is(err, chatapi.ErrNotFound) {
+					log.Printf("Telegram account unlink after local user removal failed")
+				}
+			}()
 		}
 	})
 	s.authMode = AuthModeLocal
