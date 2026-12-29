@@ -216,7 +216,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/chat":                                       true,
 	"GET /api/chat/questions":                             true,
 	"GET /api/chat/questions/{id}":                        true,
-	"GET /api/settings/chat":                              true,
+	"GET /api/settings/chat":                              false,
 	"GET /api/settings/task-handoff":                      true,
 	"PUT /api/settings/task-handoff":                      false,
 	"PUT /api/settings/harness-tool-images":               false,
