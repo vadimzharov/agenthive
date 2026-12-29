@@ -33,7 +33,7 @@ func TestWakeCommandScriptReadsUntrustedTextFromPrivateFile(t *testing.T) {
 	if err := os.WriteFile(messageFile, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := wakeCommandScript([]string{"/bin/sh", "-c", `sleep 0.02; printf '%s' "$AGENTHIVE_WAKE_MESSAGE" > "$AGENTHIVE_WAKE_OUT"; test ! -e "$AGENTHIVE_WAKE_MESSAGE_FILE"`}, true)
+	script := instances.WakeCommandScript([]string{"/bin/sh", "-c", `sleep 0.02; printf '%s' "$AGENTHIVE_WAKE_MESSAGE" > "$AGENTHIVE_WAKE_OUT"; test ! -e "$AGENTHIVE_WAKE_MESSAGE_FILE"`}, true)
 	if strings.Contains(script, text) {
 		t.Fatal("user text was embedded in the command script")
 	}
@@ -129,7 +129,7 @@ esac
 					t.Fatal(err)
 				}
 			}
-			check := wakeCommandScript(wake.Check, false)
+			check := instances.WakeCommandScript(wake.Check, false)
 			if err := runSeedWakeScript(check, env); err != nil {
 				var exit *exec.ExitError
 				if !errors.As(err, &exit) || exit.ExitCode() != 3 {
@@ -144,7 +144,7 @@ esac
 				if err := os.WriteFile(messageFile, []byte(message), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				script := wakeCommandScript(command, true)
+				script := instances.WakeCommandScript(command, true)
 				if err := runSeedWakeScript(script, env); err != nil {
 					t.Fatalf("command %q: %v", command[0], err)
 				}
@@ -183,7 +183,7 @@ esac
 				}
 				_ = os.Remove(filepath.Join(dir, "delivered"))
 				failEnv := append(append([]string(nil), env...), "AGENTHIVE_CURL_FAIL=1")
-				if err := runSeedWakeScript(wakeCommandScript(wake.Resume, true), failEnv); err == nil {
+				if err := runSeedWakeScript(instances.WakeCommandScript(wake.Resume, true), failEnv); err == nil {
 					t.Fatal("opencode resume succeeded after the prompt request failed")
 				}
 				if _, err := os.Stat(filepath.Join(dir, "delivered")); !os.IsNotExist(err) {

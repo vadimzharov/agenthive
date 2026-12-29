@@ -6,12 +6,9 @@ metadata:
     agenthive.io/instance-id: {{ default .Release.Name .Values.instanceId | quote }}
   namespace: {{ .Release.Namespace }}
 {{- $chatEnabled := false }}
-{{- $agentValues := index .Values "agent" }}
-{{- if $agentValues }}
-{{- $chatValues := index $agentValues "chat" }}
+{{- $chatValues := index .Values "agenthiveChat" }}
 {{- if $chatValues }}
 {{- $chatEnabled = index $chatValues "enabled" }}
-{{- end }}
 {{- end }}
 data:
   agenthive-session: |

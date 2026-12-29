@@ -1,9 +1,12 @@
 package instances
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
@@ -64,11 +67,92 @@ func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
 	}
 }
 
+func TestWakeValuesReachChartOnlyWithChat(t *testing.T) {
+	p := seededDefinitions(t)
+	for _, seed := range agentseeds.Seeds() {
+		t.Run(seed.ID, func(t *testing.T) {
+			definition, ok := agentseeds.CanonicalSeed(seed.ID)
+			if !ok || definition.Spec.Interactive == nil || definition.Spec.Interactive.Wake == nil {
+				t.Fatal("built-in definition has no wake policy")
+			}
+			for _, enabled := range []bool{false, true} {
+				name := "without-chat"
+				capabilities := map[string]json.RawMessage{}
+				if enabled {
+					name = "with-chat"
+					capabilities["chat"] = json.RawMessage(`{}`)
+				}
+				t.Run(name, func(t *testing.T) {
+					agent, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: AgentType(seed.ID), Mode: "persistent", Capabilities: capabilities})
+					if err != nil {
+						t.Fatal(err)
+					}
+					values := baseValues()
+					values["agent"] = agent
+					values["agentType"] = seed.ID
+					values["agenthiveChat"] = map[string]interface{}{"enabled": enabled}
+					rendered := renderInstanceChart(t, values)
+					var sts appsv1.StatefulSet
+					var entrypoint corev1.ConfigMap
+					var files corev1.ConfigMap
+					for path, doc := range rendered {
+						switch {
+						case strings.HasSuffix(path, "statefulset.yaml"):
+							if err := yaml.Unmarshal([]byte(doc), &sts); err != nil {
+								t.Fatal(err)
+							}
+						case strings.HasSuffix(path, "agent-entrypoint-configmap.yaml"):
+							if err := yaml.Unmarshal([]byte(doc), &entrypoint); err != nil {
+								t.Fatal(err)
+							}
+						case strings.HasSuffix(path, "agent-files-configmap.yaml"):
+							if err := yaml.Unmarshal([]byte(doc), &files); err != nil {
+								t.Fatal(err)
+							}
+						}
+					}
+					container := containerByName(sts.Spec.Template.Spec, "agent")
+					if container == nil {
+						t.Fatal("agent container missing")
+					}
+					hasSessionEnv := false
+					for _, env := range container.Env {
+						if env.Name == "AGENTHIVE_SESSION_ENV" && env.Value == definition.Spec.Interactive.Wake.SessionEnv {
+							hasSessionEnv = true
+						}
+					}
+					wakeFile := false
+					for _, item := range agent["files"].([]map[string]interface{}) {
+						if item["path"] == "/etc/agenthive/chat/wake-check.sh" {
+							wakeFile = strings.Contains(files.Data[item["key"].(string)], "exec ")
+						}
+					}
+					if enabled {
+						if !hasSessionEnv || !wakeFile || entrypoint.Data["agenthive-session-common"] == "" || entrypoint.Data["agenthive-session-wake"] == "" || !strings.Contains(entrypoint.Data["agenthive-session"], "agenthive-session-common") {
+							t.Fatalf("Chat wake wiring missing: env=%t file=%t session-launcher=%t wake-launcher=%t", hasSessionEnv, wakeFile, strings.Contains(entrypoint.Data["agenthive-session"], "agenthive-session-common"), entrypoint.Data["agenthive-session-wake"] != "")
+						}
+					} else {
+						if hasSessionEnv || wakeFile {
+							t.Fatalf("wake values rendered without Chat: env=%t file=%t", hasSessionEnv, wakeFile)
+						}
+						joined := strings.Join([]string{entrypoint.Data["agenthive-session"], files.Data["50-agenthive-chat.json"]}, "\n")
+						for _, trace := range []string{"agenthive-chat", "AGENTHIVE_SESSION_ENV", "wake-check.sh", "managed-settings"} {
+							if strings.Contains(joined, trace) {
+								t.Fatalf("no-Chat chart has Chat trace %q", trace)
+							}
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestChatWakeLaunchersRenderOnlyWithChat(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(map[bool]string{false: "off", true: "on"}[enabled], func(t *testing.T) {
 			values := baseValues()
-			values["agent"] = map[string]interface{}{"chat": map[string]interface{}{"enabled": enabled}}
+			values["agenthiveChat"] = map[string]interface{}{"enabled": enabled}
 			var config corev1.ConfigMap
 			for name, doc := range renderInstanceChart(t, values) {
 				if strings.HasSuffix(name, "agent-entrypoint-configmap.yaml") {
