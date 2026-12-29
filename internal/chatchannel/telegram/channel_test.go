@@ -2,8 +2,11 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +31,16 @@ func (s *testOffsetStore) SaveBotState(_ context.Context, _ string, o int64, b s
 	s.bot = b
 	s.mu.Unlock()
 	return nil
+}
+
+func (s *testOffsetStore) BindChannelMessage(context.Context, string, int64, string, string) error {
+	return nil
+}
+func (s *testOffsetStore) QuestionForChannelMessage(context.Context, string, string, string) (int64, error) {
+	return 0, nil
+}
+func (s *testOffsetStore) MessageForQuestion(context.Context, string, int64, string) (string, error) {
+	return "1", nil
 }
 
 type eventSink struct{ ch chan chatchannel.Update }
@@ -85,5 +98,53 @@ func TestChannelPollsPrivateHumanMessagesAndDropsOtherUpdates(t *testing.T) {
 	defer stopCancel()
 	if err = c.Stop(stopCtx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLongQuestionUsesUTF16LimitAndSendsFullTextFile(t *testing.T) {
+	var messageText, documentName, documentText string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") {
+			var in struct {
+				Text      string `json:"text"`
+				ParseMode string `json:"parse_mode"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				t.Error(err)
+			}
+			messageText = in.Text
+			if in.ParseMode != "" {
+				t.Error("unexpected parse_mode")
+			}
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":99}}`))
+			return
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+		}
+		file, header, err := r.FormFile("document")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer file.Close()
+		data, _ := io.ReadAll(file)
+		documentName, documentText = header.Filename, string(data)
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":100}}`))
+	}))
+	defer server.Close()
+	api, _ := NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	store := &testOffsetStore{}
+	channel := NewChannel(api, store)
+	full := strings.Repeat("🧪", 2100)
+	id, err := channel.SendQuestion(context.Background(), chatchannel.Account{ExternalUserID: "7"}, chatchannel.Question{ID: 42, AgentName: "Agent", Text: full})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != "99" || utf16Units(messageText) > 4096 || !strings.Contains(messageText, "Reply to this message") {
+		t.Fatalf("id=%s text units=%d", id, utf16Units(messageText))
+	}
+	if documentName != "question-42.txt" || documentText != full {
+		t.Fatalf("document=%q text length=%d", documentName, len(documentText))
 	}
 }

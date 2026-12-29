@@ -239,3 +239,13 @@ func (s *Store) QuestionForChannelMessage(ctx context.Context, channel, external
 	}
 	return id, err
 }
+
+// MessageForQuestion returns the bot message representing a question for one account.
+func (s *Store) MessageForQuestion(ctx context.Context, channel string, questionID int64, externalID string) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT message_id FROM channel_messages WHERE channel=? AND question_id=? AND external_user_id=?`, channel, questionID, externalID).Scan(&id)
+	if err == sql.ErrNoRows {
+		return "", chatapi.ErrNotFound
+	}
+	return id, err
+}

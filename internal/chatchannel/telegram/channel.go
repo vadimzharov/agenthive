@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/vadimzharov/agenthive/internal/chatchannel"
 )
@@ -50,6 +51,9 @@ type bot struct {
 type OffsetStore interface {
 	BotState(context.Context, string) (int64, string, error)
 	SaveBotState(context.Context, string, int64, string) error
+	BindChannelMessage(context.Context, string, int64, string, string) error
+	QuestionForChannelMessage(context.Context, string, string, string) (int64, error)
+	MessageForQuestion(context.Context, string, int64, string) (string, error)
 }
 
 // Channel polls one bot and sends validated private-chat updates to the dispatcher.
@@ -215,3 +219,115 @@ func (c *Channel) Status() (string, string, string) {
 	defer c.mu.Unlock()
 	return c.botID, c.username, c.lastError
 }
+
+func (c *Channel) sendMessage(ctx context.Context, externalID, text string) (string, error) {
+	var sent message
+	err := c.api.Call(ctx, "sendMessage", map[string]any{"chat_id": externalID, "text": text}, &sent)
+	if err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(sent.ID, 10), nil
+}
+
+// SendQuestion posts a reply-addressable question and stores its Telegram ID.
+func (c *Channel) SendQuestion(ctx context.Context, account chatchannel.Account, q chatchannel.Question) (string, error) {
+	prefix := fmt.Sprintf("%s asks (question %d):\n\n", q.AgentName, q.ID)
+	suffix := "\n\nReply to this message to answer."
+	text := prefix + q.Text + suffix
+	var file []byte
+	if utf16Units(text) > 4096 {
+		file = []byte(q.Text)
+		text = truncateUTF16(prefix, q.Text, suffix, 4096)
+	}
+	messageID, err := c.sendMessage(ctx, account.ExternalUserID, text)
+	if err != nil {
+		return "", err
+	}
+	if err = c.store.BindChannelMessage(ctx, "telegram", q.ID, account.ExternalUserID, messageID); err != nil {
+		return "", err
+	}
+	if file != nil {
+		if err = c.api.SendDocument(ctx, account.ExternalUserID, fmt.Sprintf("question-%d.txt", q.ID), file); err != nil {
+			return messageID, err
+		}
+	}
+	return messageID, nil
+}
+
+// SendNote sends an owner addressed note without a reply instruction.
+func (c *Channel) SendNote(ctx context.Context, account chatchannel.Account, n chatchannel.Note) error {
+	text := fmt.Sprintf("%s: %s", n.AgentName, n.Text)
+	if utf16Units(text) > 4096 {
+		_, err := c.sendMessage(ctx, account.ExternalUserID, truncateUTF16("", text, "", 4096))
+		if err != nil {
+			return err
+		}
+		return c.api.SendDocument(ctx, account.ExternalUserID, "note.txt", []byte(n.Text))
+	}
+	_, err := c.sendMessage(ctx, account.ExternalUserID, text)
+	return err
+}
+
+// UpdateQuestion edits the original bot message after another channel answers or dismisses it.
+func (c *Channel) UpdateQuestion(ctx context.Context, account chatchannel.Account, questionID int64, state chatchannel.QuestionState) error {
+	messageID, err := c.store.QuestionForChannelMessage(ctx, "telegram", account.ExternalUserID, "0")
+	if err == nil {
+		_ = messageID
+	}
+	// Message IDs are resolved by question for this account through the mapping.
+	id, err := c.store.MessageForQuestion(ctx, "telegram", questionID, account.ExternalUserID)
+	if err != nil {
+		return err
+	}
+	text := "This question was answered in AgentHive."
+	if state == chatchannel.QuestionDismissed {
+		text = "This question was dismissed in AgentHive."
+	}
+	return c.api.Call(ctx, "editMessageText", map[string]any{"chat_id": account.ExternalUserID, "message_id": id, "text": text}, nil)
+}
+
+func (c *Channel) BotUsername(context.Context) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.username == "" {
+		return "", fmt.Errorf("Telegram bot is not connected")
+	}
+	return c.username, nil
+}
+func (c *Channel) SendLinkCode(ctx context.Context, account chatchannel.Account, code string, _ time.Time) error {
+	username, err := c.BotUsername(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = c.sendMessage(ctx, account.ExternalUserID, "Open https://t.me/"+username+"?start="+code+" to link this account.")
+	return err
+}
+func (c *Channel) SendLinkConfirmation(ctx context.Context, account chatchannel.Account, owner string) error {
+	_, err := c.sendMessage(ctx, account.ExternalUserID, "Linked to AgentHive user "+owner+". This account can now answer that user's agents.")
+	return err
+}
+func (c *Channel) Unlink(ctx context.Context, account chatchannel.Account) error {
+	_, err := c.sendMessage(ctx, account.ExternalUserID, "Your Telegram account was unlinked from AgentHive.")
+	return err
+}
+
+func utf16Units(s string) int { return len(utf16.Encode([]rune(s))) }
+func truncateUTF16(prefix, text, suffix string, limit int) string {
+	budget := limit - utf16Units(prefix) - utf16Units(suffix)
+	if budget < 0 {
+		return ""
+	}
+	var b strings.Builder
+	used := 0
+	for _, r := range text {
+		n := len(utf16.Encode([]rune{r}))
+		if used+n > budget {
+			break
+		}
+		b.WriteRune(r)
+		used += n
+	}
+	return prefix + b.String() + suffix
+}
+
+var _ chatchannel.Linker = (*Channel)(nil)

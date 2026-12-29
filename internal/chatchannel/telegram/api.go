@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strings"
 	"time"
@@ -93,5 +94,56 @@ func (a *API) scrub(err error) error {
 	if err == nil {
 		return nil
 	}
+	if apiErr, ok := err.(*APIError); ok {
+		copy := *apiErr
+		copy.Description = strings.ReplaceAll(copy.Description, a.token, "[redacted]")
+		return &copy
+	}
 	return errors.New(strings.ReplaceAll(err.Error(), a.token, "[redacted]"))
+}
+
+// SendDocument posts a UTF-8 text file without logging its contents.
+func (a *API) SendDocument(ctx context.Context, chatID, name string, content []byte) error {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("chat_id", chatID)
+	part, err := writer.CreateFormFile("document", name)
+	if err != nil {
+		return err
+	}
+	if _, err = part.Write(content); err != nil {
+		return err
+	}
+	if err = writer.Close(); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.base+"/bot"+a.token+"/sendDocument", &body)
+	if err != nil {
+		return a.scrub(err)
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	resp, err := a.http.Do(req)
+	if err != nil {
+		return a.scrub(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return a.scrub(err)
+	}
+	var result struct {
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+		ErrorCode   int    `json:"error_code"`
+		Parameters  struct {
+			RetryAfter int `json:"retry_after"`
+		} `json:"parameters"`
+	}
+	if err = json.Unmarshal(data, &result); err != nil {
+		return a.scrub(fmt.Errorf("Telegram returned HTTP %d with invalid JSON", resp.StatusCode))
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || !result.OK {
+		return a.scrub(&APIError{Code: result.ErrorCode, Description: result.Description, RetryAfter: result.Parameters.RetryAfter})
+	}
+	return nil
 }

@@ -69,7 +69,7 @@ const (
 type Channel interface {
 	Start(context.Context, Callbacks) error
 	Stop(context.Context) error
-	SendQuestion(context.Context, Account, Question) error
+	SendQuestion(context.Context, Account, Question) (string, error)
 	SendNote(context.Context, Account, Note) error
 	UpdateQuestion(context.Context, Account, int64, QuestionState) error
 }
