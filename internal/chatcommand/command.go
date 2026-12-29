@@ -59,6 +59,20 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 	defer stop()
 	errch := make(chan error, 1)
 	go func() { errch <- srv.ListenAndServeTLS("", "") }()
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := store.CleanHistory(ctx); err != nil {
+					fmt.Fprintf(stderr, "chat history cleanup failed: %v\n", err)
+				}
+			}
+		}
+	}()
 	select {
 	case err := <-errch:
 		if errors.Is(err, http.ErrServerClosed) {

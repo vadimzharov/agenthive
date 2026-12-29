@@ -487,6 +487,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	srv.SetChatEnabled(chatEnabled)
 	if chatEnabled {
 		secret, getErr := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.ChatSecretName, metav1.GetOptions{})
 		if getErr == nil {

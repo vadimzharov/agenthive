@@ -81,9 +81,22 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 		}
 	} else {
 		if version == 1 {
-			if _, err := db.Exec("ALTER TABLE questions ADD COLUMN due_at TEXT; PRAGMA user_version=2"); err != nil {
+			mtx, e := db.Begin()
+			if e != nil {
 				db.Close()
-				return nil, err
+				return nil, e
+			}
+			if _, e = mtx.Exec("ALTER TABLE questions ADD COLUMN due_at TEXT"); e == nil {
+				_, e = mtx.Exec("PRAGMA user_version=2")
+			}
+			if e == nil {
+				e = mtx.Commit()
+			} else {
+				_ = mtx.Rollback()
+			}
+			if e != nil {
+				db.Close()
+				return nil, e
 			}
 			version = 2
 		}
@@ -731,7 +744,7 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 	s.write.Lock()
 	defer s.write.Unlock()
 	var n int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM questions").Scan(&n); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM questions)+(SELECT count(*) FROM agents)").Scan(&n); err != nil {
 		return err
 	}
 	if n != 0 {

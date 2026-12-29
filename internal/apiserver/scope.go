@@ -37,6 +37,9 @@ var instanceAllowedPatterns = func() map[string]bool {
 	} {
 		m[pattern] = true
 	}
+	for _, pattern := range []string{"GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "DELETE /api/chat/questions/{id}", "POST /api/chat/questions/{id}/answer", "POST /api/chat/questions/{id}/redeliver", "GET /api/settings/chat", "PUT /api/settings/chat"} {
+		m[pattern] = false
+	}
 	return m
 }()
 

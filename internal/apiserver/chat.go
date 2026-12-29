@@ -64,7 +64,7 @@ func (s *Server) handleChatQuestion(w http.ResponseWriter, r *http.Request) {
 		chatError(w, err)
 		return
 	}
-	if q.Owner != identityFromContext(r.Context()).Subject && identityFromContext(r.Context()).Role != "admin" {
+	if !s.chatCanAccessQuestion(w, r, q, "read") {
 		http.NotFound(w, r)
 		return
 	}
@@ -80,7 +80,7 @@ func (s *Server) handleChatAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, err := s.chat.Get(r.Context(), id)
-	if err != nil || q.Owner != identityFromContext(r.Context()).Subject {
+	if err != nil || !s.chatCanAccessQuestion(w, r, q, "answer") {
 		http.NotFound(w, r)
 		return
 	}
@@ -108,7 +108,7 @@ func (s *Server) handleChatClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, err := s.chat.Get(r.Context(), id)
-	if err != nil || q.Owner != identityFromContext(r.Context()).Subject {
+	if err != nil || !s.chatCanAccessQuestion(w, r, q, "close") {
 		http.NotFound(w, r)
 		return
 	}
@@ -129,7 +129,7 @@ func (s *Server) handleChatRedeliver(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, err := s.chat.Get(r.Context(), id)
-	if err != nil || q.Owner != identityFromContext(r.Context()).Subject {
+	if err != nil || !s.chatCanAccessQuestion(w, r, q, "redeliver") {
 		http.NotFound(w, r)
 		return
 	}
@@ -180,4 +180,32 @@ func queryInt(r *http.Request, k string) int { v, _ := strconv.Atoi(r.URL.Query(
 func queryInt64(r *http.Request, k string) int64 {
 	v, _ := strconv.ParseInt(r.URL.Query().Get(k), 10, 64)
 	return v
+}
+
+func (s *Server) chatCanAccessQuestion(w http.ResponseWriter, r *http.Request, q chatapi.Question, action string) bool {
+	id := identityFromContext(r.Context())
+	if q.Owner == id.Subject {
+		return true
+	}
+	if roleFromContext(r.Context()) != "admin" || r.URL.Query().Get("owner") != q.Owner {
+		return false
+	}
+	s.auditChatCrossUser(r, action, q.Owner, http.StatusOK)
+	return true
+}
+func (s *Server) auditChatCrossUser(r *http.Request, action, owner string, status int) {
+	if s.auditLogger == nil {
+		return
+	}
+	var rec AuditRecord
+	rec.RequestID = requestIDFromContext(r.Context())
+	rec.Action = "chat." + action
+	rec.Status = status
+	rec.Actor.Subject = identityFromContext(r.Context()).Subject
+	rec.Actor.Role = roleFromContext(r.Context())
+	rec.Actor.Via = identityFromContext(r.Context()).Via
+	rec.Target.Kind = "chat-question"
+	rec.Target.Owner = owner
+	rec.CrossUser = true
+	s.auditLogger.Log(rec)
 }

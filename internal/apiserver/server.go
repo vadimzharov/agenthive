@@ -209,6 +209,9 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 // SetChat enables the optional chat service client.
 func (s *Server) SetChat(service chatapi.Service) { s.chat = service; s.chatEnabled = service != nil }
 
+// SetChatEnabled records chart configuration even when the service is unreachable.
+func (s *Server) SetChatEnabled(enabled bool) { s.chatEnabled = enabled }
+
 func (s *Server) SetKnownUsers(k *KnownUsers) {
 	s.knownUsers = k
 }
