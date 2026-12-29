@@ -20,8 +20,6 @@ import (
 	k8syaml "sigs.k8s.io/yaml"
 )
 
-const claudeChatManagedSettingsPath = "/etc/claude-code/managed-settings.d/50-agenthive-chat.json"
-
 func shArg(arg string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`").Replace(arg) + `"`
 }
@@ -249,7 +247,7 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 	if spec.hasChatCapability() && s.Interactive != nil && s.Interactive.Wake != nil {
 		files = append(files, map[string]interface{}{
 			"key":  agentFileConfigMapKey("/etc/agenthive/chat/wake-check.sh"),
-			"path": "/etc/agenthive/chat/wake-check.sh", "mode": "replace",
+			"path": "/etc/agenthive/chat/wake-check.sh", "mode": "overlay", // mounted: the agent can't write to /etc
 			"content": WakeCommandScript(s.Interactive.Wake.Check, false),
 		})
 	}

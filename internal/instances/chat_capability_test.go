@@ -9,6 +9,8 @@ import (
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
 )
 
+const claudeChatManagedSettingsPath = "/etc/claude-code/managed-settings.d/50-agenthive-chat.json"
+
 func TestChatCapabilityIsPersistentAndCatalogued(t *testing.T) {
 	capability := chatCapability{}
 	spec := StoredSpec{Mode: "persistent", Capabilities: map[string]json.RawMessage{"chat": json.RawMessage(`{}`)}}
@@ -169,7 +171,7 @@ func TestChatSkillRendersOnlyWhenEnabled(t *testing.T) {
 		found := false
 		for _, manifest := range rendered {
 			if strings.Contains(manifest, "name: test-skill-chat") {
-				found = strings.Contains(manifest, "Ask your owner") && strings.Contains(manifest, "ah answer <number>")
+				found = found || strings.Contains(manifest, "Ask your owner") && strings.Contains(manifest, "ah answer <number>")
 			}
 		}
 		if found != enabled {

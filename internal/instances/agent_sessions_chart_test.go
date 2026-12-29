@@ -124,7 +124,12 @@ func TestWakeValuesReachChartOnlyWithChat(t *testing.T) {
 					wakeFile := false
 					for _, item := range agent["files"].([]map[string]interface{}) {
 						if item["path"] == "/etc/agenthive/chat/wake-check.sh" {
-							wakeFile = strings.Contains(files.Data[item["key"].(string)], "exec ")
+							// Mounted, not copied at the start: the agent's user can't write to /etc.
+							for _, mount := range container.VolumeMounts {
+								if mount.MountPath == item["path"] && mount.SubPath == item["key"] && mount.ReadOnly {
+									wakeFile = strings.Contains(files.Data[mount.SubPath], "exec ")
+								}
+							}
 						}
 					}
 					if enabled {
