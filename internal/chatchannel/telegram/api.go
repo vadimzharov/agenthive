@@ -13,6 +13,15 @@ import (
 	"time"
 )
 
+// APIError describes a rejected Telegram request without exposing the token.
+type APIError struct {
+	Code        int
+	Description string
+	RetryAfter  int
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("Telegram API: %s", e.Description) }
+
 type API struct {
 	token string
 	base  string
@@ -55,9 +64,13 @@ func (a *API) Call(ctx context.Context, method string, input, output any) error 
 		return a.scrub(err)
 	}
 	var envelope struct {
-		OK          bool            `json:"ok"`
-		Description string          `json:"description"`
-		Result      json.RawMessage `json:"result"`
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+		ErrorCode   int    `json:"error_code"`
+		Parameters  struct {
+			RetryAfter int `json:"retry_after"`
+		} `json:"parameters"`
+		Result json.RawMessage `json:"result"`
 	}
 	if err := json.Unmarshal(data, &envelope); err != nil {
 		return a.scrub(fmt.Errorf("Telegram returned HTTP %d with invalid JSON", resp.StatusCode))
@@ -66,7 +79,7 @@ func (a *API) Call(ctx context.Context, method string, input, output any) error 
 		if envelope.Description == "" {
 			envelope.Description = http.StatusText(resp.StatusCode)
 		}
-		return a.scrub(fmt.Errorf("Telegram API %s: %s", method, envelope.Description))
+		return a.scrub(&APIError{Code: envelope.ErrorCode, Description: envelope.Description, RetryAfter: envelope.Parameters.RetryAfter})
 	}
 	if output != nil {
 		if err = json.Unmarshal(envelope.Result, output); err != nil {

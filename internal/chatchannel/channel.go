@@ -30,17 +30,22 @@ type Answer struct {
 	Text           string
 }
 
-// LinkCode is a short-lived code sent by a user to link their account.
-type LinkCode struct {
-	ExternalUserID string
-	Code           string
+// Update is one verified private-chat action from a human account. Offset and
+// bot identity let the service store handling and polling progress atomically.
+type Update struct {
+	ExternalUserID   string
+	DisplayName      string
+	Text             string
+	ReplyToMessageID string
+	CallbackData     string
+	Offset           int64
+	BotID            string
 }
 
-// Callbacks deliver user actions to the common chat service. Implementations
-// must call these only for private chats from human accounts.
+// Callbacks deliver channel events to the common chat service. Receive must
+// commit the event and update offset together before returning nil.
 type Callbacks interface {
-	Answer(context.Context, Answer) error
-	Link(context.Context, LinkCode) error
+	Receive(context.Context, Update) error
 }
 
 // Account identifies one account on a channel. It is opaque to the common
