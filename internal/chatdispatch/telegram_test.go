@@ -126,3 +126,46 @@ func TestMultipleQuestionsKeepTypedAnswerUntilButtonSelection(t *testing.T) {
 		t.Fatalf("first=%+v err=%v", got, err)
 	}
 }
+
+func TestForbiddenSendBlocksLinkUntilUserReturns(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"ok":false,"error_code":403,"description":"bot blocked"}`))
+	}))
+	defer server.Close()
+	api, _ := telegram.NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "chat.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	ctx := context.Background()
+	if err = store.PutLink(ctx, chatapi.ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "owner", DisplayName: "Owner", LinkedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", AgentName: "Agent", Owner: "owner", Text: "Need help"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages, err := store.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("messages=%+v err=%v", messages, err)
+	}
+	d := &Telegram{Store: store, Channel: telegram.NewChannel(api, store)}
+	d.deliver(ctx, messages[0])
+	link, err := store.Link(ctx, "telegram", "tg")
+	if err != nil || !link.Blocked {
+		t.Fatalf("link=%+v err=%v", link, err)
+	}
+	messages, err = store.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(messages) != 0 {
+		t.Fatalf("blocked messages=%+v err=%v", messages, err)
+	}
+	if err = store.SetLinkBlocked(ctx, "telegram", "tg", false); err != nil {
+		t.Fatal(err)
+	}
+	messages, err = store.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("returned messages=%+v err=%v", messages, err)
+	}
+}

@@ -20,9 +20,13 @@ func watchTelegram(ctx context.Context, tokenFile, base string, store *chatstore
 	defer ticker.Stop()
 	var current string
 	var active *telegram.Channel
+	var activeCancel context.CancelFunc
 	for {
 		select {
 		case <-ctx.Done():
+			if activeCancel != nil {
+				activeCancel()
+			}
 			if active != nil {
 				stopTelegram(active, stderr)
 			}
@@ -39,6 +43,10 @@ func watchTelegram(ctx context.Context, tokenFile, base string, store *chatstore
 		token := strings.TrimSpace(string(data))
 		if token == current {
 			continue
+		}
+		if activeCancel != nil {
+			activeCancel()
+			activeCancel = nil
 		}
 		if active != nil {
 			stopTelegram(active, stderr)
@@ -58,12 +66,16 @@ func watchTelegram(ctx context.Context, tokenFile, base string, store *chatstore
 		}
 		channel := telegram.NewChannel(api, store)
 		dispatch := &chatdispatch.Telegram{Store: store, Channel: channel}
-		if err = channel.Start(ctx, dispatch); err != nil {
+		runCtx, runCancel := context.WithCancel(ctx)
+		if err = channel.Start(runCtx, dispatch); err != nil {
+			runCancel()
 			fmt.Fprintf(stderr, "Telegram connection failed: %v\n", err)
 			current = ""
 			continue
 		}
 		active = channel
+		activeCancel = runCancel
+		go dispatch.RunOutbound(runCtx)
 	}
 }
 

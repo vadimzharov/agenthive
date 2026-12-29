@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
 
 func TestMigrateSchemaThreeAddsChannelTables(t *testing.T) {
@@ -27,10 +29,10 @@ func TestMigrateSchemaThreeAddsChannelTables(t *testing.T) {
 	}
 	defer s.Shutdown()
 	var version int
-	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 7 {
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 8 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
-	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers"} {
+	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers", "link_failures"} {
 		var name string
 		if err = s.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
 			t.Fatalf("table %s: %v", table, err)
@@ -102,5 +104,48 @@ func TestCompleteLinkConsumesCodeAndEnforcesUniqueOwner(t *testing.T) {
 	}
 	if _, _, err = s.CompleteLink(ctx, "telegram", "replace", "tg-b", "Ada B", now); err == nil {
 		t.Fatal("used code was accepted twice")
+	}
+}
+
+func TestQuestionLifecycleQueuesChannelDeliveryAndState(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "local:owner", DisplayName: "Owner", LinkedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	q := ask(t, s)
+	pending, err := s.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(pending) != 1 || pending[0].Kind != "question" {
+		t.Fatalf("question outbox=%+v err=%v", pending, err)
+	}
+	if err = s.FinishChannelMessage(ctx, pending[0].ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AnswerQuestion(ctx, q.ID, chatapi.Answer{Text: "yes", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+		t.Fatal(err)
+	}
+	pending, err = s.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(pending) != 1 || pending[0].Kind != "question_state" || pending[0].Payload != "answered" {
+		t.Fatalf("state outbox=%+v err=%v", pending, err)
+	}
+}
+
+func TestWrongLinkCodesAreLimitedPerAccount(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 5; i++ {
+		allowed, err := s.RecordWrongLinkCode(ctx, "telegram", "tg", now.Add(time.Duration(i)*time.Minute))
+		if err != nil || !allowed {
+			t.Fatalf("attempt %d allowed=%v err=%v", i, allowed, err)
+		}
+	}
+	allowed, err := s.RecordWrongLinkCode(ctx, "telegram", "tg", now.Add(5*time.Minute))
+	if err != nil || allowed {
+		t.Fatalf("sixth attempt allowed=%v err=%v", allowed, err)
+	}
+	allowed, err = s.RecordWrongLinkCode(ctx, "telegram", "tg", now.Add(time.Hour+time.Second))
+	if err != nil || !allowed {
+		t.Fatalf("expired window allowed=%v err=%v", allowed, err)
 	}
 }

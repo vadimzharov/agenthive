@@ -245,7 +245,7 @@ func (s *Store) DueChannelMessages(ctx context.Context, now time.Time, limit int
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT id,channel,owner,question_id,kind,payload,attempts,next_try FROM channel_outbox WHERE next_try<=? ORDER BY id LIMIT ?`, now.UTC().UnixNano(), limit)
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.channel,o.owner,o.question_id,o.kind,o.payload,o.attempts,o.next_try FROM channel_outbox o WHERE o.next_try<=? AND EXISTS(SELECT 1 FROM channel_links l WHERE l.channel=o.channel AND l.owner=o.owner AND l.blocked=0) ORDER BY o.id LIMIT ?`, now.UTC().UnixNano(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -403,6 +403,9 @@ func (s *Store) AnswerTelegram(ctx context.Context, id int64, a chatapi.Answer, 
 		if _, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0 WHERE id=?`, string(b), id); err != nil {
 			return q, err
 		}
+		if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, "question_state", string(chatapi.StatusAnswered), s.now()); err != nil {
+			return q, err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO channel_state(channel,update_offset,bot_id,bot_username) VALUES('telegram',?,?,?) ON CONFLICT(channel) DO UPDATE SET update_offset=excluded.update_offset,bot_id=excluded.bot_id,bot_username=excluded.bot_username`, offset, botID, username); err != nil {
 		return q, err
@@ -418,4 +421,43 @@ func (s *Store) AnswerTelegram(ctx context.Context, id int64, a chatapi.Answer, 
 		return q, err
 	}
 	return updated, answerErr
+}
+
+type channelQueueExec interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func queueOwnerChannelMessage(ctx context.Context, tx channelQueueExec, owner string, id int64, kind, payload string, now time.Time) error {
+	rows, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,next_try) SELECT channel,owner,?, ?, ?, ? FROM channel_links WHERE owner=? ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET payload=excluded.payload,next_try=excluded.next_try`, id, kind, payload, now.UTC().UnixNano(), owner)
+	_ = rows
+	return err
+}
+
+// RecordWrongLinkCode allows five failed code attempts per channel account per hour.
+func (s *Store) RecordWrongLinkCode(ctx context.Context, channel, externalID string, now time.Time) (bool, error) {
+	if channel == "" || externalID == "" {
+		return false, chatapi.ErrInvalid
+	}
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	cut := now.UTC().Add(-time.Hour).UnixNano()
+	if _, err = tx.ExecContext(ctx, `DELETE FROM link_failures WHERE attempted_at<?`, cut); err != nil {
+		return false, err
+	}
+	var count int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM link_failures WHERE channel=? AND external_user_id=? AND attempted_at>=?`, channel, externalID, cut).Scan(&count); err != nil {
+		return false, err
+	}
+	if count >= 5 {
+		return false, tx.Commit()
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO link_failures(channel,external_user_id,attempted_at) VALUES(?,?,?)`, channel, externalID, now.UTC().UnixNano()); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
