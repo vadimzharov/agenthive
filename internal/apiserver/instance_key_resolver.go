@@ -18,7 +18,8 @@ func (r provisionerInstanceKeyResolver) ResolveInstanceKey(ctx context.Context, 
 	if err != nil {
 		return InstanceKeyResolution{}, err
 	}
-	_, enabled := spec.Capabilities["agenthive-access"]
+	_, hasAccess := spec.Capabilities["agenthive-access"]
+	_, hasChat := spec.Capabilities["chat"]
 	var settings struct {
 		Children struct {
 			Source    string   `json:"source"`
@@ -26,5 +27,5 @@ func (r provisionerInstanceKeyResolver) ResolveInstanceKey(ctx context.Context, 
 		} `json:"children"`
 	}
 	_ = json.Unmarshal(spec.Capabilities["agenthive-access"], &settings)
-	return InstanceKeyResolution{Owner: spec.Owner, Exists: true, Enabled: enabled, ParentID: spec.ParentID, ChildrenSource: settings.Children.Source, ChildTemplates: settings.Children.Templates}, nil
+	return InstanceKeyResolution{Owner: spec.Owner, Exists: true, Enabled: hasAccess || hasChat, HasAccess: hasAccess, HasChat: hasChat, ParentID: spec.ParentID, ChildrenSource: settings.Children.Source, ChildTemplates: settings.Children.Templates}, nil
 }

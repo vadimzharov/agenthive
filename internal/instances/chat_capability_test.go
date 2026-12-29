@@ -43,3 +43,22 @@ func TestChatCapabilityIsPersistentAndCatalogued(t *testing.T) {
 	}
 	t.Fatal("chat missing from catalog")
 }
+
+func TestAgentGetsAHForChatAndAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		caps map[string]json.RawMessage
+		want bool
+	}{
+		{name: "none"},
+		{name: "chat", caps: map[string]json.RawMessage{"chat": json.RawMessage(`{}`)}, want: true},
+		{name: "access", caps: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{}`)}, want: true},
+		{name: "both", caps: map[string]json.RawMessage{"chat": json.RawMessage(`{}`), "agenthive-access": json.RawMessage(`{}`)}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := agentGetsAH(StoredSpec{Capabilities: tc.caps}); got != tc.want {
+				t.Fatalf("agentGetsAH = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

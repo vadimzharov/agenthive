@@ -169,7 +169,7 @@ func (p *Provisioner) connectRestored(ctx context.Context, cr *v1alpha1.AgentIns
 	}); err != nil {
 		return err
 	}
-	if p.instanceKeys != nil && (agenthiveAccessCapability{}).Enabled(spec) {
+	if p.instanceKeys != nil && agentGetsAH(spec) {
 		id, err := p.instanceKeys.RegisterInstanceKey(ctx, spec.ID, spec.Namespace, "agenthive-access: orchestrator")
 		switch {
 		case errors.Is(err, apikeys.ErrNoInstanceKey):

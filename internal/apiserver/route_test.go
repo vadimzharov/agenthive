@@ -529,6 +529,32 @@ func TestInstanceScopeAllowlist(t *testing.T) {
 	}
 }
 
+func TestChatOnlyInstanceKeyRouteBoundary(t *testing.T) {
+	s := &Server{mux: http.NewServeMux(), authenticator: &NoneAuthenticator{}, authMode: AuthModeNone, browserAuth: map[string]browserAuthEntry{}}
+	s.routes()
+	chatOnly := InstanceKeyResolution{Exists: true, Enabled: true, HasChat: true}
+	chatAllowed := map[string]bool{
+		"GET /api/version":                    true,
+		"GET /api/auth/me":                    true,
+		"POST /api/agent/questions":           true,
+		"POST /api/agent/questions/{id}/take": true,
+	}
+	for _, entry := range s.routeEntries {
+		want := chatAllowed[entry.pattern]
+		if got := instanceKeyRouteAllowed(entry.pattern, chatOnly); got != want {
+			t.Errorf("Chat-only key route %q allowed=%v, want %v", entry.pattern, got, want)
+		}
+	}
+	for pattern := range chatAllowed {
+		if !chatKeyAllowedPatterns[pattern] {
+			t.Errorf("Chat route %q is missing from the route allowlist", pattern)
+		}
+	}
+	if !instanceKeyRouteAllowed("POST /api/instances", InstanceKeyResolution{Exists: true, Enabled: true, HasAccess: true}) {
+		t.Fatal("agenthive-access key lost its existing route scope")
+	}
+}
+
 func TestRouteEntriesGolden(t *testing.T) {
 	s := &Server{
 		mux:           http.NewServeMux(),

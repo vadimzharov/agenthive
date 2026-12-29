@@ -137,7 +137,17 @@ func (agenthiveAccessCapability) Enabled(spec StoredSpec) bool {
 // agentGetsAH centralizes which agents receive the ah CLI. Extend this when
 // another capability starts installing ah.
 func agentGetsAH(spec StoredSpec) bool {
-	return (agenthiveAccessCapability{}).Enabled(spec)
+	return (agenthiveAccessCapability{}).Enabled(spec) || (chatCapability{}).Enabled(spec)
+}
+
+func instanceCapabilityNeedsSignIn(spec StoredSpec) string {
+	if (chatCapability{}).Enabled(spec) {
+		return "chat"
+	}
+	if (agenthiveAccessCapability{}).Enabled(spec) {
+		return "agenthive-access"
+	}
+	return ""
 }
 func (c agenthiveAccessCapability) Validate(spec StoredSpec, _ AgentType) error {
 	if !c.Enabled(spec) {
@@ -205,6 +215,16 @@ func (chatCapability) ApplyValues(ctx capabilityContext, values map[string]inter
 		return
 	}
 	values["agenthiveChat"] = map[string]interface{}{"enabled": true}
+	values["agenthiveAccess"] = map[string]interface{}{
+		"enabled":    true,
+		"apiURL":     ctx.agenthiveURL,
+		"secretName": "agenthive-access",
+		"cliImage": map[string]interface{}{
+			"repository": ctx.cliImage.Repository,
+			"tag":        ctx.cliImage.Tag,
+			"pullPolicy": ctx.cliImage.PullPolicy,
+		},
+	}
 }
 
 // validateCapabilities runs every registered capability's Validate against

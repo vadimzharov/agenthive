@@ -289,6 +289,26 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /{path...}":                              false,
 }
 
+// chatKeyAllowedPatterns is the complete surface available to an instance
+// key issued for chat alone. Keep this explicit: instance keys normally have
+// access to the child-agent API, which a chat key must never inherit.
+var chatKeyAllowedPatterns = map[string]bool{
+	"GET /api/version":                    true,
+	"GET /api/auth/me":                    true,
+	"POST /api/agent/questions":           true,
+	"POST /api/agent/questions/{id}/take": true,
+}
+
+func instanceKeyRouteAllowed(pattern string, resolved InstanceKeyResolution) bool {
+	if !resolved.Enabled || !resolved.Exists {
+		return false
+	}
+	if resolved.HasChat && !resolved.HasAccess {
+		return chatKeyAllowedPatterns[pattern]
+	}
+	return true
+}
+
 func init() {
 	for k, v := range readOnlySurfacesPatterns {
 		readOnlyAllowedPatterns[k] = v
