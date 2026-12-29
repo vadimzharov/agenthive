@@ -230,6 +230,10 @@ func (s *Server) ImageBuildService() *imagebuilds.Service { return s.imageBuilds
 // SetMetricsService enables the optional metrics API.
 func (s *Server) SetMetricsService(m *metrics.Service) { s.metrics = m }
 
+// SetChatService enables the agent-facing Chat API. A nil service means Chat
+// is not enabled or cannot be reached.
+func (s *Server) SetChatService(service chatapi.Service) { s.chatService = service }
+
 func (s *Server) SetAuthMode(mode AuthMode) {
 	s.authMode = mode
 	switch mode {
@@ -545,6 +549,8 @@ func (s *Server) routes() {
 	s.route("POST /api/instances/{id}/agenthive-access/rotate", owner, s.handleRotateInstanceAccessKey)
 	s.route("GET /api/instances/{id}/tasks", owner, s.handleListTasks)
 	s.route("POST /api/agent/runs/{id}/ended", user, s.handleRunEnded)
+	s.route("POST /api/agent/questions", user, s.handleAgentQuestion)
+	s.route("POST /api/agent/questions/{id}/take", user, s.handleAgentTakeQuestion)
 	s.route("GET /api/instances/{id}/sessions", owner, s.handleListSessions)
 	s.route("POST /api/instances/{id}/sessions", owner, s.handleCreateSession)
 	s.route("DELETE /api/instances/{id}/sessions/{name}", owner, s.handleDeleteSession)

@@ -306,6 +306,8 @@ var goldenRoutes = []struct {
 	{"POST /api/instances/{id}/agenthive-access/rotate", owner, false},
 	{"GET /api/instances/{id}/tasks", owner, false},
 	{"POST /api/agent/runs/{id}/ended", user, false},
+	{"POST /api/agent/questions", user, false},
+	{"POST /api/agent/questions/{id}/take", user, false},
 	{"GET /api/instances/{id}/sessions", owner, false},
 	{"POST /api/instances/{id}/sessions", owner, false},
 	{"DELETE /api/instances/{id}/sessions/{name}", owner, false},
