@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -245,6 +246,97 @@ func TestTelegramCannotAnswerAnotherOwnersQuestionByReplyOrButton(t *testing.T) 
 	got, err = store.Get(ctx, second.ID)
 	if err != nil || got.Answer != nil {
 		t.Fatalf("another owner's numbered text reached question: %+v err=%v", got, err)
+	}
+}
+
+func TestPolledTelegramCallbackAnswersQuestionAndAcknowledgesQuery(t *testing.T) {
+	var mu sync.Mutex
+	polls := 0
+	acknowledged := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/getMe"):
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"id":42,"username":"bot"}}`))
+		case strings.HasSuffix(r.URL.Path, "/getUpdates"):
+			mu.Lock()
+			polls++
+			first := polls == 1
+			mu.Unlock()
+			if first {
+				_, _ = w.Write([]byte(`{"ok":true,"result":[{"update_id":10,"callback_query":{"id":"cb-real","data":"1","from":{"id":9,"first_name":"Ada","is_bot":false},"message":{"message_id":51,"text":"Choose a question","from":{"id":42,"is_bot":true},"chat":{"id":9,"type":"private"}}}}]}`))
+				return
+			}
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"ok":false,"error_code":409,"description":"conflict"}`))
+		case strings.HasSuffix(r.URL.Path, "/answerCallbackQuery"):
+			var in struct {
+				ID string `json:"callback_query_id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			acknowledged <- in.ID
+			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+		case strings.HasSuffix(r.URL.Path, "/sendMessage"):
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":52}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	api, err := telegram.NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "callback.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q, err := store.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", AgentName: "Agent", Owner: "owner", Text: "Question?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.PutLink(ctx, chatapi.ChannelLink{Channel: "telegram", ExternalUserID: "9", Owner: "owner", DisplayName: "Ada", LinkedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.SavePendingAnswer(ctx, chatapi.ChannelTelegram, "9", "answer from a button", time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	channel := telegram.NewChannel(api, store)
+	dispatch := &Telegram{Store: store, Channel: channel}
+	if err = channel.Start(ctx, dispatch); err != nil {
+		t.Fatal(err)
+	}
+	go dispatch.RunOutbound(ctx)
+	deadline := time.After(3 * time.Second)
+	for {
+		got, getErr := store.Get(ctx, q.ID)
+		if getErr == nil && got.Answer != nil {
+			if got.Answer.Text != "answer from a button" {
+				t.Fatalf("answer=%+v", got.Answer)
+			}
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("polled callback did not answer the question: %+v err=%v", got, getErr)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	select {
+	case id := <-acknowledged:
+		if id != "cb-real" {
+			t.Fatalf("acknowledged callback %q, want cb-real", id)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Telegram callback query was not acknowledged")
+	}
+	cancel()
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
+	defer stopCancel()
+	if err = channel.Stop(stopCtx); err != nil {
+		t.Fatal(err)
 	}
 }
 

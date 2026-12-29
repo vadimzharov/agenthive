@@ -218,6 +218,7 @@ func (c *Channel) incoming(u update, info bot) chatchannel.Update {
 		out.ExternalUserID = strconv.FormatInt(u.Callback.From.ID, 10)
 		out.DisplayName = displayName(u.Callback.From)
 		out.CallbackData = u.Callback.Data
+		out.CallbackQueryID = u.Callback.ID
 	}
 	if m == nil || m.Chat.Type != "private" {
 		return chatchannel.Update{Offset: u.ID + 1, BotID: out.BotID, BotUsername: info.Username}

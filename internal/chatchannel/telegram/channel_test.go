@@ -94,7 +94,7 @@ func TestChannelPollsPrivateHumanMessagesAndDropsOtherUpdates(t *testing.T) {
 			if want > 11 && want != 15 && want != 17 && got.ExternalUserID != "" {
 				t.Fatalf("non-private or automated update escaped filter: %+v", got)
 			}
-			if want == 15 && (got.ExternalUserID != "9" || got.CallbackData != "42" || got.Text != "") {
+			if want == 15 && (got.ExternalUserID != "9" || got.CallbackData != "42" || got.CallbackQueryID != "cb-human" || got.Text != "") {
 				t.Fatalf("human callback was not kept separate from bot message: %+v", got)
 			}
 			if want == 17 && (got.ExternalUserID != "9" || !got.Unsupported) {
