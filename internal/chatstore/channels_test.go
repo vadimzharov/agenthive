@@ -209,7 +209,7 @@ func TestExportExcludesCodesOffsetsAndUnsentMessages(t *testing.T) {
 	if err := s.PutLinkCode(ctx, LinkCode{Channel: "telegram", Hash: "private-code-digest", Owner: "owner", Expires: now.Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveBotState(ctx, "telegram", 99, "bot-id", "bot-name"); err != nil {
+	if err := s.SaveBotState(ctx, "telegram", 987654321012345, "bot-id", "bot-name"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.QueueChannelMessage(ctx, OutboxMessage{Channel: "telegram", Owner: "owner", Kind: "note", Payload: "private-pending-text", NextTry: now}); err != nil {
@@ -219,7 +219,7 @@ func TestExportExcludesCodesOffsetsAndUnsentMessages(t *testing.T) {
 	if err := s.Export(ctx, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"private-code-digest", "private-pending-text", "bot-id", "bot-name", "99"} {
+	for _, secret := range []string{"private-code-digest", "private-pending-text", "bot-id", "bot-name", "987654321012345"} {
 		if bytes.Contains(out.Bytes(), []byte(secret)) {
 			t.Fatalf("export included transient channel data %q", secret)
 		}
