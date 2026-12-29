@@ -222,7 +222,7 @@ func TestChatUnavailableReturns503OnEveryUserRoute(t *testing.T) {
 	}
 }
 func TestChatRoutesDenyInstanceKeys(t *testing.T) {
-	for _, pattern := range []string{"GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "POST /api/chat/questions/{id}/answer", "DELETE /api/chat/questions/{id}"} {
+	for _, pattern := range []string{"GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "POST /api/chat/questions/{id}/answer", "DELETE /api/chat/questions/{id}", "GET /api/chat/channels", "POST /api/chat/channels/telegram/link", "DELETE /api/chat/channels/telegram", "GET /api/settings/chat/telegram", "PUT /api/settings/chat/telegram", "DELETE /api/settings/chat/telegram"} {
 		if instanceAllowedPatterns[pattern] {
 			t.Errorf("instance key allowed on %s", pattern)
 		}
