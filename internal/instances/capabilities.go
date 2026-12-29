@@ -96,6 +96,7 @@ var capabilityRegistry = []Capability{
 	browserCapability{},
 	browserHeadlessCapability{},
 	agenthiveAccessCapability{},
+	chatCapability{},
 	agenthiveDocsCapability{},
 	opencodeTerminalCapability{},
 }
@@ -177,6 +178,33 @@ func (agenthiveAccessCapability) ApplyValues(ctx capabilityContext, values map[s
 		}
 	}
 	values["agenthiveAccess"] = accessValues
+}
+
+// chatCapability lets a persistent agent ask its owner a question through
+// AgentHive. The service availability check is performed by the provisioner
+// before create/update; the capability itself owns only the per-agent values.
+type chatCapability struct{}
+
+func (chatCapability) Name() string          { return "chat" }
+func (chatCapability) RequiresToolbox() bool { return false }
+func (chatCapability) Enabled(spec StoredSpec) bool {
+	_, ok := spec.Capabilities["chat"]
+	return ok
+}
+func (chatCapability) Validate(spec StoredSpec, _ AgentType) error {
+	if !((chatCapability{}).Enabled(spec)) {
+		return nil
+	}
+	if spec.Mode != "persistent" {
+		return fmt.Errorf("chat can only be enabled on persistent agents")
+	}
+	return nil
+}
+func (chatCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	if !(chatCapability{}).Enabled(ctx.spec) {
+		return
+	}
+	values["agenthiveChat"] = map[string]interface{}{"enabled": true}
 }
 
 // validateCapabilities runs every registered capability's Validate against
