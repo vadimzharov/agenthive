@@ -42,6 +42,9 @@ Changing a global Harness or routing setting does not continuously re-render exi
 
 `updateAvailable` compares each persistent agent's last successful render fingerprint with the current chart and only the global input categories relevant to that agent. Thus a browser setting change is relevant to browser-enabled agents, not agents without that capability; routing matters only for agents with at least one host (`internal/instances/fingerprint.go`). The reason labels include:
 
+Stopped persistent agents show these reasons too. Applying **Update** keeps
+the agent stopped; starting it later uses the updated render.
+
 - `instance chart changed`;
 - `runtime image`;
 - capability image or resource changes (`buildkit image/resources`, `registry image/resources`, `codeServer image/resources`, `browser image/resources`), only when that capability is enabled;

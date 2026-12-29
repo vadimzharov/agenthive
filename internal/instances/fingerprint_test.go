@@ -343,25 +343,20 @@ func TestStoppedExcludedFromFingerprint(t *testing.T) {
 	}
 }
 
-// TestUpdateAvailableSuppressedWhileStopped verifies that updateAvailable
-// returns nil while the agent is stopped, so no "Update available" badge
-// appears during the stopped period.
-func TestUpdateAvailableSuppressedWhileStopped(t *testing.T) {
+// TestUpdateAvailableForStoppedAgentWithAH verifies stopped agents show an
+// ah CLI update reason while remaining stopped until explicitly run.
+func TestUpdateAvailableForStoppedAgentWithAH(t *testing.T) {
 	spec := StoredSpec{
 		Name: "dev", ID: "abc123", Namespace: "hive-abc123",
-		AgentType: AgentOpenCode,
-		Stopped:   true,
+		AgentType: AgentOpenCode, Mode: "persistent",
+		Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{}`)},
+		Stopped:      true,
 	}
-	inputs := renderInputs{
-		runtimeImage: RuntimeImage{Repository: "example/agent", Tag: "v1"},
-	}
-	renderedWith := computeRenderedWith(spec, inputs)
-	if renderedWith != nil {
-		spec.RenderedWithCR = renderedWith.toCR()
-	}
+	inputs := renderInputs{}
+	spec.RenderedWithCR = &v1alpha1.RenderedWithStatus{ChartHash: ChartHash(), HarnessHashes: map[string]string{"ahCLI": "0.9.0"}}
 	got := computeUpdateAvailable(spec, inputs, nil, ChartHash())
-	if got != nil {
-		t.Errorf("updateAvailable while stopped = %v, want nil", got.Reasons)
+	if got == nil || !contains(got.Reasons, "AgentHive CLI 0.9.0 → 1.0.0") {
+		t.Fatalf("updateAvailable while stopped = %#v, want CLI reason", got)
 	}
 }
 
@@ -657,7 +652,7 @@ func TestAHCLIIsFingerprintedOnlyForAgentsThatGetIt(t *testing.T) {
 	}
 	stopped := with
 	stopped.Stopped = true
-	if got := computeUpdateAvailable(stopped, inputs, nil, ChartHash()); got != nil {
-		t.Fatalf("stopped agent with ah update = %#v, want nil per current stopped-agent behavior", got)
+	if got := computeUpdateAvailable(stopped, inputs, nil, ChartHash()); got == nil || !contains(got.Reasons, "AgentHive CLI 0.9.0 → 1.0.0") {
+		t.Fatalf("stopped agent with ah update = %#v, want CLI reason like a running agent", got)
 	}
 }
