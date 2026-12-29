@@ -12,6 +12,9 @@ agent. Chat requires AgentHive sign-in and the optional chat service to be
 enabled by the administrator. It does not require the Toolbox. Chat is off by
 default and is not available for task agents.
 
+If Chat is unavailable in the capability list, ask an administrator to enable
+`chat.enabled` in the [AgentHive chart](../../admin/install.md#optional-chat-service).
+
 ## Ask, wait and continue
 
 Use `ah ask owner` for a question that needs an answer:
