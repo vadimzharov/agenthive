@@ -451,7 +451,7 @@ export default function App() {
       />
     );
   } else if (activeView.type === "settings") {
-    page = <SettingsPage authMode={authMode} isAdmin={authMode === "none" || user?.role === "admin"} group={activeView.group} onGroupChange={(group) => navigate({ type: "settings", group })} onNavigate={navigate} setLeaveGuard={setLeaveGuard} onCreateHelper={openHelperTemplate} />;
+    page = <SettingsPage authMode={authMode} isAdmin={authMode === "none" || user?.role === "admin"} group={activeView.group} onGroupChange={(group) => navigate({ type: "settings", group })} onNavigate={navigate} setLeaveGuard={setLeaveGuard} onCreateHelper={openHelperTemplate} chatStatus={chatStatus} />;
   } else if (activeView.type === "network") {
     page = <NetworkPage authMode={authMode} onCreateHelper={openHelperTemplate} setLeaveGuard={setLeaveGuard} />;
   } else if (activeView.type === "credentials") {
