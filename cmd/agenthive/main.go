@@ -51,6 +51,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/backup/restore"
 	"github.com/vadimzharov/agenthive/internal/builtintemplates"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
+	"github.com/vadimzharov/agenthive/internal/chatcommand"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
@@ -70,6 +71,12 @@ var _ instances.CredentialValidator = (*credentials.Manager)(nil)
 var _ instances.CredentialReferenceMigrator = (*credentials.Manager)(nil)
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "chat" {
+		if err := chatcommand.RunCommand(context.Background(), os.Args[2:], os.Stderr); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "backup" {
 		if err := backup.RunCommand(context.Background(), os.Args[2:], os.Stdout, os.Stderr); err != nil {
 			log.Fatal(err)
