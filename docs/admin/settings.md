@@ -284,15 +284,22 @@ status.
 
 ## Chat
 
-How long the [chat service](../use/chat.md) keeps questions, answers and notes:
+**Chat history** is how long the [chat service](../use/chat.md) keeps questions, answers and notes:
 1 to 3650 days, 90 by default. Older ones are deleted once an hour. Open
 questions, and answers that haven't reached the agent yet, are never deleted by
 age.
+
+**Telegram** connects one bot for the install. Paste the token from @BotFather;
+the bot connects within 2 minutes, and the card shows its name and state or the
+error. The token is never shown again. **Replace token** with one of another bot,
+or **Remove**, disconnects all users. See [Turn on chat](chat.md).
 
 The group says so if chat is off (`chat.enabled` in the Helm chart) or if the
 service isn't available right now. **Cluster status** shows the state of the
 service and the number of open questions.
 
-Chat history is part of a backup only if you select **Include chat history**.
+Chat history and the users' linked Telegram accounts are part of a backup only
+if you select **Include chat history**. The bot's token is included only with
+**Include secret values**; without it, enter the token again after a restore.
 If you restore such a file where chat is off, the report says that the history
 wasn't restored.
