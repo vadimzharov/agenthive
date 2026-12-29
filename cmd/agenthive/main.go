@@ -479,9 +479,24 @@ func run() error {
 
 	chatEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_CHAT_ENABLED"), "true")
 	if chatEnabled {
-		if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, "agenthive-chat", envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), time.Now()); err != nil {
+		service, domain := "agenthive-chat", envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local")
+		if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, service, domain, time.Now()); err != nil {
 			log.Printf("chat service credentials unavailable: %v", err)
 		}
+		go func() {
+			ticker := time.NewTicker(5 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, service, domain, time.Now()); err != nil {
+						log.Printf("chat service credential renewal failed: %v", err)
+					}
+				}
+			}
+		}()
 	}
 	srv, err := apiserver.New(provisioner, credsManager, agentSettings, imageRecipes, customSkills, webDir, proxyTokenKey, docsDir)
 	if err != nil {
@@ -489,19 +504,17 @@ func run() error {
 	}
 	srv.SetChatEnabled(chatEnabled)
 	if chatEnabled {
-		secret, getErr := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.ChatSecretName, metav1.GetOptions{})
-		if getErr == nil {
-			base := fmt.Sprintf("https://agenthive-chat.%s.svc.%s:8443", storeNamespace, envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"))
-			if chat, clientErr := chatclient.New(base, string(secret.Data["secret"]), secret.Data["ca.crt"]); clientErr == nil {
-				srv.SetChat(chat)
-				if err := mgr.Add(apiserver.ChatSyncRunnable{Server: srv}); err != nil {
-					return fmt.Errorf("register chat sync: %w", err)
-				}
-			} else {
-				log.Printf("chat service client unavailable: %v", clientErr)
+		base := fmt.Sprintf("https://agenthive-chat.%s.svc.%s:8443", storeNamespace, envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"))
+		chat := chatclient.NewRefreshing(base, func() (string, []byte, error) {
+			sec, e := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.ChatSecretName, metav1.GetOptions{})
+			if e != nil {
+				return "", nil, e
 			}
-		} else {
-			log.Printf("chat service Secret unavailable: %v", getErr)
+			return string(sec.Data["secret"]), sec.Data["ca.crt"], nil
+		})
+		srv.SetChat(chat)
+		if err := mgr.Add(apiserver.ChatSyncRunnable{Server: srv}); err != nil {
+			return fmt.Errorf("register chat sync: %w", err)
 		}
 	}
 	srv.SetWebhookPublicHost(os.Getenv("AGENTHIVE_WEBHOOK_PUBLIC_HOST"))
@@ -629,27 +642,6 @@ func run() error {
 	var webhookServer *http.Server
 	if webhookAddr != "" {
 		webhookServer = &http.Server{Addr: webhookAddr, Handler: srv.WebhookHandler(), ReadHeaderTimeout: 10 * time.Second}
-	}
-
-	if chatEnabled {
-		service, domain := "agenthive-chat", envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local")
-		if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, service, domain, time.Now()); err != nil {
-			log.Printf("chat service credentials unavailable: %v", err)
-		}
-		go func() {
-			ticker := time.NewTicker(5 * time.Minute)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, service, domain, time.Now()); err != nil {
-						log.Printf("chat service credential renewal failed: %v", err)
-					}
-				}
-			}
-		}()
 	}
 
 	tlsEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_ENABLED"), "true")

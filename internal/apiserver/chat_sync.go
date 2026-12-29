@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
@@ -32,37 +33,54 @@ func (r ChatSyncRunnable) sync(ctx context.Context) {
 	if s == nil || s.chat == nil {
 		return
 	}
-	state := s.restoreAPI()
-	state.mu.Lock()
-	restoring := state.uploading || state.applying
-	state.mu.Unlock()
-	if restoring {
+	if chatSyncPaused(s.restoreAPI()) {
 		return
 	}
 	adminCtx := actor.WithRole(actor.With(ctx, "chat-sync"), "admin")
+	known, err := s.chat.Agents(ctx)
+	if err != nil {
+		return
+	}
 	list, err := s.provisioner.List(adminCtx)
 	if err != nil {
 		return
 	}
-	live := make(map[string]struct{}, len(list))
+	current := make([]chatapi.Agent, 0, len(list))
 	for _, inst := range list {
-		if inst == nil || inst.Spec.ID == "" {
-			continue
+		if inst != nil && inst.Spec.ID != "" {
+			current = append(current, chatapi.Agent{ID: inst.Spec.ID, Name: inst.Spec.Name, Owner: inst.Spec.Owner})
 		}
-		live[inst.Spec.ID] = struct{}{}
-		_ = s.chat.UpdateAgent(ctx, inst.Spec.ID, inst.Spec.Name, inst.Spec.Owner)
 	}
-	known, err := s.chat.Agents(ctx)
-	if err != nil {
-		return
+	reconcileChatAgents(ctx, s.chat, known, current, func(id string) error { _, e := s.provisioner.Get(adminCtx, id); return e })
+}
+
+func reconcileChatAgents(ctx context.Context, service chatapi.Service, known, current []chatapi.Agent, get func(string) error) {
+	knownByID := make(map[string]chatapi.Agent, len(known))
+	for _, agent := range known {
+		knownByID[agent.ID] = agent
+	}
+	live := make(map[string]struct{}, len(current))
+	for _, agent := range current {
+		live[agent.ID] = struct{}{}
+		if old, ok := knownByID[agent.ID]; !ok || old.Name != agent.Name || old.Owner != agent.Owner {
+			_ = service.UpdateAgent(ctx, agent.ID, agent.Name, agent.Owner)
+		}
 	}
 	for _, agent := range known {
 		if _, ok := live[agent.ID]; ok {
 			continue
 		}
-		_, getErr := s.provisioner.Get(adminCtx, agent.ID)
-		if errors.Is(getErr, instances.ErrNotFound) {
-			_ = s.chat.DeleteAgent(ctx, agent.ID)
+		if errors.Is(get(agent.ID), instances.ErrNotFound) {
+			_ = service.DeleteAgent(ctx, agent.ID)
 		}
 	}
+}
+
+func chatSyncPaused(state *restoreAPIState) bool {
+	if state == nil {
+		return false
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return state.uploading || state.applying
 }

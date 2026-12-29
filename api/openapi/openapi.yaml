@@ -8548,6 +8548,8 @@ paths:
         - {name: owner, in: query, schema: {type: string}, description: Admin only; selects another owner's questions.}
         - {name: before, in: query, schema: {type: integer, format: int64}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
+        - {name: agent, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string, enum: [open, answered, closed, note]}}
       responses:
         "200": {description: A page of questions}
         "503": {$ref: "#/components/responses/ServiceUnavailable"}
@@ -8571,6 +8573,7 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       parameters:
         - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: owner, in: query, schema: {type: string}, description: Admin only; required to access another owner.}
       responses:
         "200": {description: Closed question}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -8583,6 +8586,7 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       parameters:
         - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: owner, in: query, schema: {type: string}, description: Admin only; required to access another owner.}
       requestBody:
         required: true
         content:
@@ -8604,6 +8608,7 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       parameters:
         - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: owner, in: query, schema: {type: string}, description: Admin only; required to access another owner.}
       responses:
         "200": {description: Question queued for delivery}
         "404": {$ref: "#/components/responses/NotFound"}

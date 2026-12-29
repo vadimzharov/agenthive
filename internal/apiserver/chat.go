@@ -3,6 +3,7 @@ package apiserver
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -11,7 +12,7 @@ import (
 
 func (s *Server) chatUnavailable(w http.ResponseWriter) bool {
 	if s.chat == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"reason": "chat service is off or unavailable"})
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "chat service unavailable", "reason": "chat service is off or unavailable"})
 		return true
 	}
 	return false
@@ -23,6 +24,8 @@ func (s *Server) handleChatStatus(w http.ResponseWriter, r *http.Request) {
 	open := 0
 	if !enabled {
 		reason = "chat is disabled"
+	} else if !available {
+		reason = "chat service client is not configured"
 	} else if available {
 		var err error
 		open, err = s.chat.CountOpen(r.Context(), identityFromContext(r.Context()).Subject)
@@ -40,13 +43,36 @@ func (s *Server) handleChatQuestions(w http.ResponseWriter, r *http.Request) {
 	}
 	id := identityFromContext(r.Context())
 	owner := id.Subject
-	if id.Role == "admin" && r.URL.Query().Get("owner") != "" {
+	crossOwner := false
+	if roleFromContext(r.Context()) == "admin" && r.URL.Query().Get("owner") != "" {
 		owner = r.URL.Query().Get("owner")
+		crossOwner = owner != id.Subject
 	}
-	p, err := s.chat.List(r.Context(), chatapi.Filter{Owner: owner, Before: queryInt64(r, "before"), Limit: queryInt(r, "limit")})
+	before, err := parseChatInt64(r, "before")
+	if err != nil {
+		chatError(w, chatapi.ErrInvalid)
+		return
+	}
+	limit, err := parseChatInt(r, "limit")
+	if err != nil {
+		chatError(w, chatapi.ErrInvalid)
+		return
+	}
+	status := chatapi.Status(r.URL.Query().Get("status"))
+	if status != "" && status != chatapi.StatusOpen && status != chatapi.StatusAnswered && status != chatapi.StatusClosed && status != chatapi.StatusNote {
+		chatError(w, chatapi.ErrInvalid)
+		return
+	}
+	p, err := s.chat.List(r.Context(), chatapi.Filter{Owner: owner, AgentID: r.URL.Query().Get("agent"), Status: status, Before: before, Limit: limit})
 	if err != nil {
 		chatError(w, err)
+		if crossOwner {
+			s.auditChatCrossUser(r, "list", owner, statusForChatError(err))
+		}
 		return
+	}
+	if crossOwner {
+		s.auditChatCrossUser(r, "list", owner, http.StatusOK)
 	}
 	writeJSON(w, http.StatusOK, p)
 }
@@ -64,9 +90,12 @@ func (s *Server) handleChatQuestion(w http.ResponseWriter, r *http.Request) {
 		chatError(w, err)
 		return
 	}
-	if !s.chatCanAccessQuestion(w, r, q, "read") {
-		http.NotFound(w, r)
+	if !s.chatCanAccessQuestion(r, q) {
+		chatNotFound(w)
 		return
+	}
+	if q.Owner != identityFromContext(r.Context()).Subject {
+		s.auditChatCrossUser(r, "read", q.Owner, http.StatusOK)
 	}
 	writeJSON(w, http.StatusOK, q)
 }
@@ -80,8 +109,16 @@ func (s *Server) handleChatAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, err := s.chat.Get(r.Context(), id)
-	if err != nil || !s.chatCanAccessQuestion(w, r, q, "answer") {
-		http.NotFound(w, r)
+	if errors.Is(err, chatapi.ErrNotFound) {
+		chatNotFound(w)
+		return
+	}
+	if err != nil {
+		chatError(w, err)
+		return
+	}
+	if !s.chatCanAccessQuestion(r, q) {
+		chatNotFound(w)
 		return
 	}
 	var in struct {
@@ -94,7 +131,13 @@ func (s *Server) handleChatAnswer(w http.ResponseWriter, r *http.Request) {
 	q, err = s.chat.AnswerQuestion(r.Context(), id, chatapi.Answer{Text: in.Text, By: identityFromContext(r.Context()).Subject, Channel: chatapi.ChannelWeb})
 	if err != nil {
 		chatError(w, err)
+		if q.Owner != identityFromContext(r.Context()).Subject {
+			s.auditChatCrossUser(r, "answer", q.Owner, statusForChatError(err))
+		}
 		return
+	}
+	if q.Owner != identityFromContext(r.Context()).Subject {
+		s.auditChatCrossUser(r, "answer", q.Owner, http.StatusOK)
 	}
 	writeJSON(w, http.StatusOK, q)
 }
@@ -108,14 +151,28 @@ func (s *Server) handleChatClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, err := s.chat.Get(r.Context(), id)
-	if err != nil || !s.chatCanAccessQuestion(w, r, q, "close") {
-		http.NotFound(w, r)
+	if errors.Is(err, chatapi.ErrNotFound) {
+		chatNotFound(w)
+		return
+	}
+	if err != nil {
+		chatError(w, err)
+		return
+	}
+	if !s.chatCanAccessQuestion(r, q) {
+		chatNotFound(w)
 		return
 	}
 	q, err = s.chat.Close(r.Context(), id)
 	if err != nil {
 		chatError(w, err)
+		if q.Owner != identityFromContext(r.Context()).Subject {
+			s.auditChatCrossUser(r, "close", q.Owner, statusForChatError(err))
+		}
 		return
+	}
+	if q.Owner != identityFromContext(r.Context()).Subject {
+		s.auditChatCrossUser(r, "close", q.Owner, http.StatusOK)
 	}
 	writeJSON(w, http.StatusOK, q)
 }
@@ -129,14 +186,28 @@ func (s *Server) handleChatRedeliver(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, err := s.chat.Get(r.Context(), id)
-	if err != nil || !s.chatCanAccessQuestion(w, r, q, "redeliver") {
-		http.NotFound(w, r)
+	if errors.Is(err, chatapi.ErrNotFound) {
+		chatNotFound(w)
+		return
+	}
+	if err != nil {
+		chatError(w, err)
+		return
+	}
+	if !s.chatCanAccessQuestion(r, q) {
+		chatNotFound(w)
 		return
 	}
 	q, err = s.chat.Redeliver(r.Context(), id)
 	if err != nil {
 		chatError(w, err)
+		if q.Owner != identityFromContext(r.Context()).Subject {
+			s.auditChatCrossUser(r, "redeliver", q.Owner, statusForChatError(err))
+		}
 		return
+	}
+	if q.Owner != identityFromContext(r.Context()).Subject {
+		s.auditChatCrossUser(r, "redeliver", q.Owner, http.StatusOK)
 	}
 	writeJSON(w, http.StatusOK, q)
 }
@@ -165,33 +236,76 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, x)
 }
 func chatError(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
+	status := statusForChatError(err)
+	body := map[string]any{"error": "chat request failed"}
 	switch {
 	case errors.Is(err, chatapi.ErrNotFound):
-		status = http.StatusNotFound
+		body["error"] = chatapi.ErrNotFound.Error()
 	case errors.Is(err, chatapi.ErrInvalid):
-		status = http.StatusBadRequest
+		body["error"] = chatapi.ErrInvalid.Error()
+	case errors.Is(err, chatapi.ErrAlreadyAnswered):
+		body["error"] = chatapi.ErrAlreadyAnswered.Error()
+		if q, ok := err.(interface{ Question() chatapi.Question }); ok {
+			body["question"] = q.Question()
+		}
+	case errors.Is(err, chatapi.ErrClosed):
+		body["error"] = chatapi.ErrClosed.Error()
+	case errors.Is(err, chatapi.ErrTooManyOpen):
+		body["error"] = chatapi.ErrTooManyOpen.Error()
+	case errors.Is(err, chatapi.ErrTooManyPerHour):
+		body["error"] = chatapi.ErrTooManyPerHour.Error()
 	case errors.Is(err, chatapi.ErrUnavailable):
-		status = http.StatusServiceUnavailable
+		body["error"] = chatapi.ErrUnavailable.Error()
+		body["reason"] = chatapi.ErrUnavailable.Error()
+	default:
+		log.Printf("chat API operation failed: %T", err)
 	}
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	writeJSON(w, status, body)
 }
-func queryInt(r *http.Request, k string) int { v, _ := strconv.Atoi(r.URL.Query().Get(k)); return v }
-func queryInt64(r *http.Request, k string) int64 {
-	v, _ := strconv.ParseInt(r.URL.Query().Get(k), 10, 64)
-	return v
+func statusForChatError(err error) int {
+	switch {
+	case errors.Is(err, chatapi.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, chatapi.ErrInvalid):
+		return http.StatusBadRequest
+	case errors.Is(err, chatapi.ErrAlreadyAnswered), errors.Is(err, chatapi.ErrClosed):
+		return http.StatusConflict
+	case errors.Is(err, chatapi.ErrTooManyOpen), errors.Is(err, chatapi.ErrTooManyPerHour):
+		return http.StatusTooManyRequests
+	case errors.Is(err, chatapi.ErrUnavailable):
+		return http.StatusServiceUnavailable
+	default:
+		return http.StatusInternalServerError
+	}
 }
-
-func (s *Server) chatCanAccessQuestion(w http.ResponseWriter, r *http.Request, q chatapi.Question, action string) bool {
+func parseChatInt(r *http.Request, k string) (int, error) {
+	v := r.URL.Query().Get(k)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > 200 {
+		return 0, chatapi.ErrInvalid
+	}
+	return n, nil
+}
+func parseChatInt64(r *http.Request, k string) (int64, error) {
+	v := r.URL.Query().Get(k)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 1 {
+		return 0, chatapi.ErrInvalid
+	}
+	return n, nil
+}
+func chatNotFound(w http.ResponseWriter) {
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": chatapi.ErrNotFound.Error()})
+}
+func (s *Server) chatCanAccessQuestion(r *http.Request, q chatapi.Question) bool {
 	id := identityFromContext(r.Context())
-	if q.Owner == id.Subject {
-		return true
-	}
-	if roleFromContext(r.Context()) != "admin" || r.URL.Query().Get("owner") != q.Owner {
-		return false
-	}
-	s.auditChatCrossUser(r, action, q.Owner, http.StatusOK)
-	return true
+	return q.Owner == id.Subject || (roleFromContext(r.Context()) == "admin" && r.URL.Query().Get("owner") == q.Owner)
 }
 func (s *Server) auditChatCrossUser(r *http.Request, action, owner string, status int) {
 	if s.auditLogger == nil {
