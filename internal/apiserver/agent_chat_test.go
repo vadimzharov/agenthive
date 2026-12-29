@@ -49,6 +49,19 @@ func TestAgentTakeUsesKeyAgentAndService(t *testing.T) {
 	}
 }
 
+func TestAgentTakeRefusesQuestionOwnedByAnotherAgent(t *testing.T) {
+	service := &takeChatService{err: chatapi.ErrNotFound}
+	s := &Server{chatService: service}
+	r := httptest.NewRequest(http.MethodPost, "/api/agent/questions/42/take", strings.NewReader(`{"waitSeconds":0,"park":false}`))
+	r.SetPathValue("id", "42")
+	r = r.WithContext(withIdentity(r.Context(), Identity{Via: "api-key", APIKeyScope: "instance", Instance: "other-agent"}, "user"))
+	w := httptest.NewRecorder()
+	s.handleAgentTakeQuestion(w, r)
+	if w.Code != http.StatusNotFound || service.got.AgentID != "other-agent" {
+		t.Fatalf("status=%d called with agent=%q body=%s", w.Code, service.got.AgentID, w.Body.String())
+	}
+}
+
 func TestAgentQuestionUsesStoredAgentIdentity(t *testing.T) {
 	k8s, dyn, _ := newAPIKeyE2EClients(t)
 	store := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
