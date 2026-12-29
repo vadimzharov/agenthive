@@ -65,9 +65,31 @@ spec:
   interactive:
     wake:
       sessionEnv: OPENCODE_SESSION_ID
-      check: [/etc/agent-entrypoint/agenthive-wake-check-opencode, "$AGENTHIVE_WAKE_SESSION"]
-      send: [/etc/agent-entrypoint/agenthive-wake-send-opencode, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
-      resume: [/etc/agent-entrypoint/agenthive-wake-send-opencode, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
+      check:
+        - /bin/sh
+        - -c
+        - >-
+          body=$(curl -fsS -u "$OPENCODE_SERVER_USERNAME:$OPENCODE_SERVER_PASSWORD"
+          http://127.0.0.1:4096/api/session) || exit 1;
+          printf '%s' "$body" | grep -Fq "$AGENTHIVE_WAKE_SESSION" && exit 0;
+          exit 3
+      send:
+        - /bin/sh
+        - -c
+        - >-
+          jq -Rs '{text: .}' < "$AGENTHIVE_WAKE_MESSAGE_FILE" |
+          curl -fsS -u "$OPENCODE_SERVER_USERNAME:$OPENCODE_SERVER_PASSWORD"
+          -H 'Content-Type: application/json' --data-binary @-
+          "http://127.0.0.1:4096/api/session/$AGENTHIVE_WAKE_SESSION/prompt" >/dev/null
+      resume:
+        - /bin/sh
+        - -c
+        - >-
+          jq -Rs '{text: .}' < "$AGENTHIVE_WAKE_MESSAGE_FILE" |
+          curl -fsS -u "$OPENCODE_SERVER_USERNAME:$OPENCODE_SERVER_PASSWORD"
+          -H 'Content-Type: application/json' --data-binary @-
+          "http://127.0.0.1:4096/api/session/$AGENTHIVE_WAKE_SESSION/prompt" >/dev/null;
+          exec opencode --server http://127.0.0.1:4096 --session "$AGENTHIVE_WAKE_SESSION"
     web:
       command: [opencode, serve, --hostname, 0.0.0.0, --port, "4096"]
       port: 4096

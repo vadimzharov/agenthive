@@ -58,6 +58,7 @@ spec:
             const id = ctx.sessionManager.getSessionId();
             if (!validID(id)) return;
             sessionID = id;
+            process.env.PI_SESSION_ID = id;
             const sessionDir = path.join(root, "sessions", id);
             fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
             fs.writeFileSync(path.join(sessionDir, "open"), String(process.pid), { mode: 0o600 });
@@ -105,8 +106,21 @@ spec:
     terminal: {command: [pi]}
     wake:
       sessionEnv: PI_SESSION_ID
-      check: [/etc/agent-entrypoint/agenthive-wake-check-pi, "$AGENTHIVE_WAKE_SESSION"]
-      send: [/etc/agent-entrypoint/agenthive-pi-wake, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
+      check:
+        - /bin/sh
+        - -c
+        - >-
+          marker="$HOME/.cache/agenthive/chat-wake/sessions/$AGENTHIVE_WAKE_SESSION/open";
+          [ -r "$marker" ] || exit 3; pid=$(cat "$marker");
+          kill -0 "$pid" 2>/dev/null || exit 3
+      send:
+        - /bin/sh
+        - -c
+        - >-
+          inbox="$HOME/.cache/agenthive/chat-wake/inbox/$AGENTHIVE_WAKE_SESSION";
+          umask 077; mkdir -p "$inbox";
+          cat "$AGENTHIVE_WAKE_MESSAGE_FILE" > "$inbox/$AGENTHIVE_WAKE_QUESTION.tmp";
+          mv "$inbox/$AGENTHIVE_WAKE_QUESTION.tmp" "$inbox/$AGENTHIVE_WAKE_QUESTION"
       resume: [pi, --session-id, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
   task:
     command: [pi, -p, --approve]

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ import (
 )
 
 const chatWakeExecTimeout = 15 * time.Second
+
+var validWakeEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
 func wakePending(detail string) chatapi.DeliveryResult {
 	return chatapi.DeliveryResult{State: chatapi.DeliveryPending, Detail: detail, RetryAfterSeconds: 30}
@@ -65,6 +68,9 @@ func (s *Server) DeliverChatAnswer(ctx context.Context, q chatapi.Question) chat
 		return wakeFailed(wakeAdvice(q.ID))
 	}
 	wake := definition.Interactive.Wake
+	if !validWakeEnvName.MatchString(wake.SessionEnv) {
+		return wakeFailed(wakeAdvice(q.ID))
+	}
 	message := instances.ChatWakeMessage(q)
 	messageFile, err := s.writeWakeMessage(ctx, target, q.ID, message)
 	if err != nil {
@@ -133,17 +139,30 @@ func (s *Server) deliverWakeCommand(ctx context.Context, target instances.ShellT
 		if len(wake.Send) == 0 {
 			return wakePending(wakeAdvice(questionID))
 		}
-		if err := s.runWakeCommand(ctx, target, sessionID, wake.Send, messageFile); err != nil {
+		if err := s.runWakeCommand(ctx, target, wake.SessionEnv, sessionID, questionID, wake.Send, messageFile); err != nil {
 			return wakePending("The answer is waiting for the agent session.")
 		}
 		return chatapi.DeliveryResult{State: chatapi.DeliveryDelivered}
 	}
-	return s.resumeWakeSession(ctx, target, agentID, questionID, sessionID, wake.Resume, messageFile)
+	return s.resumeWakeSession(ctx, target, agentID, questionID, wake.SessionEnv, sessionID, wake.Resume, messageFile)
 }
 
 func wakeCommandScript(command []string, withMessage bool) string {
 	if len(command) == 0 || command[0] == "" {
 		return ""
+	}
+	if len(command) >= 3 && command[0] == "/bin/sh" && command[1] == "-c" {
+		script := command[2]
+		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_MESSAGE_FILE", "__AGENTHIVE_WAKE_MESSAGE_FILE__")
+		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_SESSION", `"$AGENTHIVE_WAKE_SESSION"`)
+		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_QUESTION", `"$AGENTHIVE_WAKE_QUESTION"`)
+		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_MESSAGE", `"$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE")"`)
+		script = strings.ReplaceAll(script, "__AGENTHIVE_WAKE_MESSAGE_FILE__", `"$AGENTHIVE_WAKE_MESSAGE_FILE"`)
+		prefix := "set -eu; "
+		if withMessage {
+			prefix += `trap 'rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"' EXIT; `
+		}
+		return prefix + script
 	}
 	args := make([]string, 0, len(command))
 	for _, arg := range command {
@@ -170,18 +189,18 @@ func shellQuoteWakeArg(arg string) string {
 	return "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'"
 }
 
-func (s *Server) runWakeCommand(ctx context.Context, target instances.ShellTarget, sessionID string, command []string, messageFile string) error {
+func (s *Server) runWakeCommand(ctx context.Context, target instances.ShellTarget, sessionEnv, sessionID string, questionID int64, command []string, messageFile string) error {
 	script := wakeCommandScript(command, true)
 	if script == "" {
 		return errors.New("empty wake command")
 	}
-	args := []string{"env", "AGENTHIVE_WAKE_SESSION=" + sessionID, "AGENTHIVE_WAKE_MESSAGE_FILE=" + messageFile, "/bin/sh", "-c", script}
+	args := []string{"env", sessionEnv + "=" + sessionID, "AGENTHIVE_WAKE_SESSION=" + sessionID, "AGENTHIVE_WAKE_QUESTION=" + strconv.FormatInt(questionID, 10), "AGENTHIVE_WAKE_MESSAGE_FILE=" + messageFile, "/bin/sh", "-c", script}
 	ctx, cancel := context.WithTimeout(ctx, chatWakeExecTimeout)
 	defer cancel()
 	return s.execSessionCommand(ctx, target, args, io.Discard)
 }
 
-func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTarget, agentID string, questionID int64, sessionID string, command []string, messageFile string) chatapi.DeliveryResult {
+func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTarget, agentID string, questionID int64, sessionEnv, sessionID string, command []string, messageFile string) chatapi.DeliveryResult {
 	script := wakeCommandScript(command, true)
 	if script == "" {
 		return wakeFailed("The agent definition has no usable resume command.")
@@ -215,7 +234,7 @@ func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTa
 			return wakePending("The answer tab is already opening.")
 		}
 	}
-	commandArgs := []string{"tmux", "new-session", "-d", "-s", tab, "env", "AGENTHIVE_WAKE_SESSION=" + sessionID, "AGENTHIVE_WAKE_MESSAGE_FILE=" + messageFile, "/bin/sh", "-c", script}
+	commandArgs := []string{"tmux", "new-session", "-d", "-s", tab, "env", sessionEnv + "=" + sessionID, "AGENTHIVE_WAKE_SESSION=" + sessionID, "AGENTHIVE_WAKE_QUESTION=" + strconv.FormatInt(questionID, 10), "AGENTHIVE_WAKE_MESSAGE_FILE=" + messageFile, "/bin/sh", "-c", script}
 	startCtx, startCancel := context.WithTimeout(ctx, chatWakeExecTimeout)
 	err = s.execSessionCommand(startCtx, target, commandArgs, io.Discard)
 	startCancel()

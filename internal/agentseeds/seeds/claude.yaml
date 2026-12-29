@@ -175,7 +175,20 @@ spec:
     terminal: {command: [claude, --add-dir, "$AGENTHIVE_UPLOADS_DIR"]}
     wake:
       sessionEnv: CLAUDE_CODE_SESSION_ID
-      check: [/etc/agent-entrypoint/agenthive-wake-check-claude]
+      check:
+        - node
+        - -e
+        - >-
+          const fs=require('node:fs'); const path=require('node:path');
+          const dir=path.join(process.env.HOME,'.claude/sessions');
+          let files=[]; try { files=fs.readdirSync(dir); } catch { process.exit(3); }
+          for (const name of files) { if (!name.endsWith('.json')) continue;
+            try { const s=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));
+              if (s.sessionId===process.env.AGENTHIVE_WAKE_SESSION) {
+                try { process.kill(s.pid,0); process.exit(0); } catch { process.exit(3); }
+              }
+            } catch {} }
+          process.exit(3)
       resume: [claude, --resume, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
   task:
     command: [claude, -p, --dangerously-skip-permissions]

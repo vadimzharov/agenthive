@@ -130,6 +130,13 @@ func agentDefinitionHash(t AgentType) string {
 		withoutWake.Wake = nil
 		interactive = &withoutWake
 	}
+	files := make([]v1alpha1.AgentFileSpec, 0, len(spec.Files))
+	for _, file := range spec.Files {
+		if file.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.js" {
+			continue
+		}
+		files = append(files, file)
+	}
 	rendered := struct {
 		Install     v1alpha1.AgentInstallSpec      `json:"install"`
 		User        v1alpha1.AgentUserSpec         `json:"user"`
@@ -141,7 +148,7 @@ func agentDefinitionHash(t AgentType) string {
 		Interactive *v1alpha1.AgentInteractiveSpec `json:"interactive"`
 		Task        *v1alpha1.AgentTaskSpec        `json:"task"`
 		Adapter     string                         `json:"adapter"`
-	}{spec.Install, spec.User, spec.Paths, spec.Env, spec.Files, spec.LLM, spec.Setup, interactive, spec.Task, spec.Adapter}
+	}{spec.Install, spec.User, spec.Paths, spec.Env, files, spec.LLM, spec.Setup, interactive, spec.Task, spec.Adapter}
 	data, err := json.Marshal(rendered)
 	if err != nil {
 		return ""

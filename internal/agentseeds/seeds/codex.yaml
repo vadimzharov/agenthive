@@ -131,7 +131,13 @@ spec:
     terminal: {command: [codex]}
     wake:
       sessionEnv: CODEX_THREAD_ID
-      check: [/etc/agent-entrypoint/agenthive-wake-check-codex, "$AGENTHIVE_WAKE_SESSION"]
+      check:
+        - /bin/sh
+        - -c
+        - >-
+          lock="$HOME/.codex/thread-writer-locks/$AGENTHIVE_WAKE_SESSION.lock";
+          [ -e "$lock" ] || exit 3;
+          if flock -n "$lock" -c true; then exit 3; else exit 0; fi
       send: [codex, queue, --thread, "$AGENTHIVE_WAKE_SESSION", --message, "$AGENTHIVE_WAKE_MESSAGE"]
       resume: [codex, resume, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
   task:

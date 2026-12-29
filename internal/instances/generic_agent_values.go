@@ -130,7 +130,13 @@ func definitionTemplateContext(spec StoredSpec, s v1alpha1.AgentDefinitionSpec, 
 		"paths":    map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"user":     map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"llm":      llm,
+		"chat":     map[string]interface{}{"enabled": spec.hasChatCapability()},
 	}
+}
+
+func (s StoredSpec) hasChatCapability() bool {
+	_, enabled := s.Capabilities["chat"]
+	return enabled
 }
 
 func renderDefinitionString(raw string, context map[string]interface{}) (string, error) {
@@ -306,6 +312,7 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
+		"chat": map[string]interface{}{"enabled": spec.hasChatCapability()},
 		"task": taskValues, "setupScript": s.Setup,
 		"cli":       cli,
 		"cliBin":    cliBin,
@@ -387,6 +394,9 @@ func renderAgentFiles(name string, spec StoredSpec, s v1alpha1.AgentDefinitionSp
 	files := make([]map[string]interface{}, 0, len(s.Files))
 	fileBytes := 0
 	for _, f := range s.Files {
+		if f.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.js" && !spec.hasChatCapability() {
+			continue
+		}
 		content := f.Content
 		if f.FromAdapter {
 			content = adapterFiles[f.Path]
