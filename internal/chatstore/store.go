@@ -281,8 +281,9 @@ func (s *Store) Take(ctx context.Context, id int64, t chatapi.Take) (chatapi.Que
 			s.write.Unlock()
 			return x, chatapi.ErrClosed
 		}
-		if t.Park || !s.now().Before(deadline) {
-			_, err = tx.ExecContext(ctx, "UPDATE questions SET parked=?,waiting_until=NULL WHERE id=?", boolInt(t.Park), id)
+		if !s.now().Before(deadline) {
+			parked := t.Park
+			_, err = tx.ExecContext(ctx, "UPDATE questions SET parked=?,waiting_until=CASE WHEN ? THEN NULL ELSE waiting_until END WHERE id=?", boolInt(parked), boolInt(parked), id)
 			if err == nil {
 				err = tx.Commit()
 			} else {

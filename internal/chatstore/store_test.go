@@ -145,3 +145,20 @@ func TestTakeHidesOtherAgentsQuestion(t *testing.T) {
 		t.Fatalf("owner Take error=%v", err)
 	}
 }
+
+func TestParkWaitsUntilWaitSeconds(t *testing.T) {
+	s, _ := Open(filepath.Join(t.TempDir(), "chat.db"), nil)
+	defer s.Shutdown()
+	q := ask(t, s)
+	started := time.Now()
+	got, err := s.Take(context.Background(), q.ID, chatapi.Take{AgentID: "agent-a", WaitSeconds: 1, Park: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(started) < 900*time.Millisecond {
+		t.Fatal("park returned before the poll wait elapsed")
+	}
+	if !got.Parked {
+		t.Fatalf("question not parked: %+v", got)
+	}
+}
