@@ -63,6 +63,15 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 				if d.Spec.Task == nil || d.Spec.Task.Output != "text" || d.Spec.Task.Session == nil {
 					t.Fatalf("pi task contract mismatch: %+v", d.Spec.Task)
 				}
+				foundWakeExtension := false
+				for _, file := range d.Spec.Files {
+					if file.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.js" {
+						foundWakeExtension = strings.Contains(file.Content, ".chat.enabled") && strings.Contains(file.Content, "sendUserMessage") && strings.Contains(file.Content, "0o700")
+					}
+				}
+				if !foundWakeExtension {
+					t.Fatal("pi Chat extension must be gated by chat.enabled and use private inbox delivery")
+				}
 			}
 			if len(d.Spec.SaveConfig.Excludes) != len(w.excludes) {
 				t.Fatalf("excludes=%v want %v", d.Spec.SaveConfig.Excludes, w.excludes)

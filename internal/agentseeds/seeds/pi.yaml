@@ -33,6 +33,58 @@ spec:
     requiresModel: true
     env: []
   files:
+    - path: /home/pi/.pi/agent/extensions/agenthive-chat.js
+      mode: replace
+      content: |
+        {{- if .chat.enabled }}
+        import fs from "node:fs";
+        import path from "node:path";
+        const root = "/home/pi/.cache/agenthive/chat-wake";
+        const validID = (id) => /^[A-Za-z0-9_-]{1,128}$/.test(id || "");
+
+        export default function (pi) {
+          let sessionID = "";
+          let timer;
+          const stop = () => {
+            if (timer) clearInterval(timer);
+            timer = undefined;
+            if (sessionID) {
+              fs.rmSync(path.join(root, "sessions", sessionID), { force: true });
+              sessionID = "";
+            }
+          };
+          pi.on("session_start", (_event, ctx) => {
+            stop();
+            const id = ctx.sessionManager.getSessionId();
+            if (!validID(id)) return;
+            sessionID = id;
+            const sessionDir = path.join(root, "sessions", id);
+            fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
+            fs.writeFileSync(path.join(sessionDir, "open"), String(process.pid), { mode: 0o600 });
+            const inbox = path.join(root, "inbox", id);
+            fs.mkdirSync(inbox, { recursive: true, mode: 0o700 });
+            timer = setInterval(() => {
+              let names;
+              try { names = fs.readdirSync(inbox).sort(); } catch { return; }
+              for (const name of names) {
+                if (!/^[0-9]+$/.test(name)) continue;
+                const answer = path.join(inbox, name);
+                try {
+                  const text = fs.readFileSync(answer, "utf8");
+                  fs.unlinkSync(answer);
+                  pi.sendUserMessage(text);
+                } catch (error) {
+                  if (error.code !== "ENOENT") throw error;
+                }
+              }
+            }, 500);
+            timer.unref?.();
+          });
+          pi.on("session_shutdown", stop);
+        }
+        {{- else }}
+        // Chat is disabled for this agent.
+        {{- end }}
     - path: /home/pi/.pi/agent/models.json
       mode: replace
       content: |
