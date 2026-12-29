@@ -76,8 +76,8 @@ func TestSeedWakeCommandsRunWithStandIns(t *testing.T) {
 			for _, name := range []string{"codex", "claude", "pi", "opencode", "curl", "jq", "flock"} {
 				body := `#!/bin/sh
 case "$0" in
-				  */curl) case " $* " in *"/api/session "*) printf '[{"id":"%s"}]' "$AGENTHIVE_WAKE_SESSION";; *) cat > "$AGENTHIVE_CAPTURE";; esac ;;
-  */jq) cat ;;
+				  */curl) case " $* " in *"/api/session "*) printf '[{"id":"%s"}]' "$AGENTHIVE_WAKE_SESSION";; *) [ -z "${AGENTHIVE_CURL_FAIL:-}" ] || exit 22; cat > "$AGENTHIVE_CAPTURE";; esac ;;
+  */jq) if [ "${1:-}" = "-r" ]; then cat >/dev/null; printf 'true'; else cat; fi ;;
   */flock) exit 1 ;;
   */opencode) printf '%s' "$*" > "$AGENTHIVE_CAPTURE_CLI" ;;
   *) printf '%s\0' "$@" > "$AGENTHIVE_CAPTURE" ;;
@@ -175,6 +175,19 @@ esac
 					if len(args) < 2 || args[len(args)-2] != message {
 						t.Fatalf("command %q did not receive exact answer text", command[0])
 					}
+				}
+			}
+			if seed.ID == "opencode" {
+				if err := os.WriteFile(messageFile, []byte(message), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				_ = os.Remove(filepath.Join(dir, "delivered"))
+				failEnv := append(append([]string(nil), env...), "AGENTHIVE_CURL_FAIL=1")
+				if err := runSeedWakeScript(wakeCommandScript(wake.Resume, true), failEnv); err == nil {
+					t.Fatal("opencode resume succeeded after the prompt request failed")
+				}
+				if _, err := os.Stat(filepath.Join(dir, "delivered")); !os.IsNotExist(err) {
+					t.Fatal("opencode marked a failed prompt delivered")
 				}
 			}
 		})

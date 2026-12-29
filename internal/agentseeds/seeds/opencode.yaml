@@ -71,8 +71,9 @@ spec:
         - >-
           body=$(curl -fsS -u "$OPENCODE_SERVER_USERNAME:$OPENCODE_SERVER_PASSWORD"
           http://127.0.0.1:4096/api/session) || exit 1;
-          printf '%s' "$body" | jq -e --arg s "$AGENTHIVE_WAKE_SESSION"
-          '(.data // .) | max_by(.time.viewed // 0) | .id == $s' >/dev/null
+          result=$(printf '%s' "$body" | jq -r --arg s "$AGENTHIVE_WAKE_SESSION"
+          '(.data // .) | max_by(.time.viewed // 0) | (.id == $s)') || exit 1;
+          case "$result" in true) exit 0 ;; false) exit 3 ;; *) exit 1 ;; esac
       send:
         - /bin/sh
         - -c
@@ -88,7 +89,7 @@ spec:
           printf '%s' "$AGENTHIVE_WAKE_MESSAGE" | jq -Rs '{text: .}' |
           curl -fsS -u "$OPENCODE_SERVER_USERNAME:$OPENCODE_SERVER_PASSWORD"
           -H 'Content-Type: application/json' --data-binary @-
-          "http://127.0.0.1:4096/api/session/$AGENTHIVE_WAKE_SESSION/prompt" >/dev/null;
+          "http://127.0.0.1:4096/api/session/$AGENTHIVE_WAKE_SESSION/prompt" >/dev/null || exit 1;
           : > "$AGENTHIVE_WAKE_DELIVERED_FILE"; chmod 600 "$AGENTHIVE_WAKE_DELIVERED_FILE";
           exec opencode --server http://127.0.0.1:4096 --session "$AGENTHIVE_WAKE_SESSION"
     web:

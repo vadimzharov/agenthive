@@ -14,11 +14,14 @@ case "$name" in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) usage ;; esac
 
 . "${AGENTHIVE_ENTRYPOINT_DIR:-/etc/agent-entrypoint}/agenthive-session-common"
 agenthive_session_setup
-: > "$started"
+printf '%s' "$name" > "$started"
 chmod 600 "$started"
-agenthive_tmux_run new-session -d -s "$name" env \
+if ! agenthive_tmux_run new-session -d -s "$name" env \
   "AGENTHIVE_WAKE_SESSION=$AGENTHIVE_WAKE_SESSION" \
   "AGENTHIVE_WAKE_QUESTION=${AGENTHIVE_WAKE_QUESTION:-}" \
   "AGENTHIVE_WAKE_MESSAGE_FILE=${AGENTHIVE_WAKE_MESSAGE_FILE:-}" \
   "AGENTHIVE_WAKE_DELIVERED_FILE=${AGENTHIVE_WAKE_DELIVERED_FILE:-}" \
-  /bin/sh -c "$command"
+  /bin/sh -c "$command"; then
+  rm -f -- "$started"
+  exit 1
+fi

@@ -9,7 +9,7 @@ agenthive_session_setup() {
 }
 
 agenthive_tmux_run() {
-  exec tmux start-server \
+  tmux start-server \
     \; set-option -g history-limit 20000 \
     \; set-option -g mouse on \
     \; set-option -g set-clipboard on \

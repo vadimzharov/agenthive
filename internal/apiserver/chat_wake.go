@@ -83,9 +83,7 @@ func (s *Server) DeliverChatAnswer(ctx context.Context, q chatapi.Question) chat
 		return wakePending("Couldn't stage the answer for delivery.")
 	}
 	result := s.deliverWakeCommand(ctx, target, q.AgentID, q.ID, q.Origin.SessionID, wake, messageFile)
-	if result.State != chatapi.DeliveryDelivered {
-		_ = s.removeWakeMessage(ctx, target, messageFile)
-	}
+	_ = s.removeWakeMessage(ctx, target, messageFile)
 	return result
 }
 
@@ -148,10 +146,10 @@ func (s *Server) deliverWakeCommand(ctx context.Context, target instances.ShellT
 		return wakeFailed(wakeAdvice(questionID))
 	}
 	check := []string{"env", wake.SessionEnv + "=" + sessionID, "AGENTHIVE_WAKE_SESSION=" + sessionID, "/bin/sh", "-c", checkScript}
-	ctx, cancel := context.WithTimeout(ctx, chatWakeExecTimeout)
-	defer cancel()
+	checkCtx, cancel := context.WithTimeout(ctx, chatWakeExecTimeout)
 	var out bytes.Buffer
-	err := s.execSessionCommand(ctx, target, check, &out)
+	err := s.execSessionCommand(checkCtx, target, check, &out)
+	cancel()
 	open := err == nil
 	if err != nil {
 		var exit utilsexec.ExitError
@@ -236,7 +234,7 @@ func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTa
 	}
 	startedFile := fmt.Sprintf("/tmp/agenthive-wake-started-%d", questionID)
 	answerTab := "answer-" + strconv.FormatInt(questionID, 10)
-	if used[answerTab] || (used["agent"] && s.execSessionCommand(ctx, target, []string{"test", "-f", startedFile}, io.Discard) == nil) {
+	if used[answerTab] || (used["agent"] && s.execSessionCommand(ctx, target, []string{"/bin/sh", "-c", "[ \"$(cat -- \"$1\")\" = agent ]", "wake", startedFile}, io.Discard) == nil) {
 		return chatapi.DeliveryResult{State: chatapi.DeliveryDelivered}
 	}
 	tab := "agent"
@@ -293,6 +291,7 @@ func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTa
 				_ = s.execSessionCommand(ctx, target, []string{"rm", "-f", "--", deliveredFile}, io.Discard)
 				return chatapi.DeliveryResult{State: chatapi.DeliveryDelivered}
 			}
+			_ = s.execSessionCommand(ctx, target, []string{"rm", "-f", "--", startedFile}, io.Discard)
 			return wakeFailed("The answer session ended before it could continue.")
 		}
 		return wakePending("The answer session is starting.")
