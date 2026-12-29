@@ -13,7 +13,8 @@ import (
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
 
-const maxBody = 64 << 10
+const maxBody = 256 << 10
+const maxArchive = 256 << 20
 
 type Server struct {
 	Service chatapi.Service
@@ -51,7 +52,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	bodyLimit := int64(maxBody)
+	if r.URL.Path == "/v1/import" {
+		bodyLimit = maxArchive
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, bodyLimit)
 	if r.URL.Path == "/v1/export" {
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		if err := s.Service.Export(r.Context(), w); err != nil {

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -241,5 +242,12 @@ func TestDeliveryRetryDueAndLateResult(t *testing.T) {
 	}
 	if err = s.Delivered(context.Background(), 9999, chatapi.DeliveryResult{State: chatapi.DeliveryFailed}); !errors.Is(err, chatapi.ErrNotFound) {
 		t.Fatalf("unknown id error=%v", err)
+	}
+}
+
+func TestImportRejectsTruncatedExport(t *testing.T) {
+	s, _ := testStore(t)
+	if err := s.Import(context.Background(), strings.NewReader("{\"version\":1,\"type\":\"header\"}\n")); err == nil {
+		t.Fatal("truncated export accepted")
 	}
 }

@@ -588,11 +588,15 @@ func (s *Store) Export(ctx context.Context, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return enc.Encode(exportLine{Version: 1, Type: "settings", Settings: &st})
+	if err = enc.Encode(exportLine{Version: 1, Type: "settings", Settings: &st}); err != nil {
+		return err
+	}
+	return enc.Encode(exportLine{Version: 1, Type: "complete"})
 }
 func (s *Store) Import(ctx context.Context, r io.Reader) error {
-	dec := json.NewDecoder(io.LimitReader(r, 64<<20))
+	dec := json.NewDecoder(io.LimitReader(r, 256<<20))
 	var lines []exportLine
+	complete := false
 	for {
 		var l exportLine
 		err := dec.Decode(&l)
@@ -606,6 +610,13 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 			return fmt.Errorf("unsupported chat export version %d", l.Version)
 		}
 		lines = append(lines, l)
+		if l.Type == "complete" {
+			complete = true
+			break
+		}
+	}
+	if !complete {
+		return errors.New("incomplete chat export")
 	}
 	s.write.Lock()
 	defer s.write.Unlock()
@@ -623,7 +634,7 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 	defer tx.Rollback()
 	for _, l := range lines {
 		switch l.Type {
-		case "header":
+		case "header", "complete":
 		case "question":
 			if l.Question == nil {
 				return chatapi.ErrInvalid

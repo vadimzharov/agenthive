@@ -28,7 +28,7 @@ func New(base, secret string, caPEM []byte) (*Client, error) {
 	if !roots.AppendCertsFromPEM(caPEM) {
 		return nil, errors.New("invalid chat service CA")
 	}
-	return &Client{base: strings.TrimRight(base, "/"), secret: secret, http: &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}, Timeout: 30 * time.Second}}, nil
+	return &Client{base: strings.TrimRight(base, "/"), secret: secret, http: &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}}}, nil
 }
 
 type payload struct {
@@ -51,6 +51,8 @@ type result struct {
 }
 
 func (c *Client) call(ctx context.Context, path string, in, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	b, _ := json.Marshal(in)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(b))
 	if err != nil {
@@ -176,6 +178,8 @@ func (c *Client) Agents(ctx context.Context) ([]chatapi.Agent, error) {
 	return x, err
 }
 func (c *Client) Export(ctx context.Context, w io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/export", nil)
 	if err != nil {
 		return chatapi.ErrUnavailable
@@ -189,10 +193,26 @@ func (c *Client) Export(ctx context.Context, w io.Writer) error {
 	if resp.StatusCode != http.StatusOK {
 		return chatapi.ErrUnavailable
 	}
-	_, err = io.Copy(w, resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+	if err != nil {
+		return err
+	}
+	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+	if len(lines) == 0 {
+		return errors.New("incomplete chat export")
+	}
+	var footer struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(lines[len(lines)-1], &footer) != nil || footer.Type != "complete" {
+		return errors.New("incomplete chat export")
+	}
+	_, err = w.Write(data)
 	return err
 }
 func (c *Client) Import(ctx context.Context, r io.Reader) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/import", r)
 	if err != nil {
 		return chatapi.ErrUnavailable
