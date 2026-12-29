@@ -31,7 +31,7 @@ type ProvisionerConfig struct {
 	// AgentHive chart, independently of whether the service is reachable.
 	ChatEnabled bool
 	// AgentHiveCLIImage is the control plane image used to install the ah CLI
-	// into instances with AgentHive access enabled.
+	// into instances with AgentHive access or Chat enabled.
 	AgentHiveCLIImage AgentHiveCLIImage
 	// DefaultToolsDeliveryMode applies only when creating an agent without an explicit mode.
 	DefaultToolsDeliveryMode string

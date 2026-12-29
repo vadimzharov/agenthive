@@ -50,14 +50,21 @@ func TestAskNoWaitSendsTextAndOrigin(t *testing.T) {
 }
 
 func TestAskDoesNotResendAfterAmbiguousConnectionFailure(t *testing.T) {
-	calls := 0
-	client := &apiClient{base: "http://agenthive.test", http: &http.Client{Transport: chatRoundTripper(func(*http.Request) (*http.Response, error) {
-		calls++ // The service stored the question; only its response was lost.
-		return nil, io.ErrUnexpectedEOF
-	})}}
-	_, code := askOwner(client, "question", "Should I continue?")
-	if code != 1 || calls != 1 {
-		t.Fatalf("exit=%d requests=%d; an ambiguous failure must not resend", code, calls)
+	stored := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stored++
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = io.WriteString(conn, "HTTP/1.1 201 Created\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{\"id\":42}")
+		_ = conn.Close()
+	}))
+	defer server.Close()
+	_, code := askOwner(chatTestClient(server), "question", "Should I continue?")
+	if code != 1 || stored != 1 {
+		t.Fatalf("exit=%d stored questions=%d; an ambiguous failure must not resend", code, stored)
 	}
 }
 
@@ -267,6 +274,10 @@ func TestChatSessionCheckOnlyTreatsExitThreeAsClosed(t *testing.T) {
 	t.Setenv("AGENTHIVE_WAKE_CHECK_FILE", t.TempDir()+"/missing-check.sh")
 	if err := checkChatSession(); err != nil {
 		t.Fatalf("missing wake check should not stop the wait: %v", err)
+	}
+	t.Setenv("CHAT_TEST_SESSION", "")
+	if err := checkChatSession(); err != nil {
+		t.Fatalf("empty session variable should not stop the wait: %v", err)
 	}
 }
 

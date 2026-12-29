@@ -81,6 +81,40 @@ func TestClaudeChatPermissionsFileOnlyRendersWithChat(t *testing.T) {
 	}
 }
 
+func TestChatOnlyDefinitionFilesRenderForChatAgents(t *testing.T) {
+	for _, seed := range agentseeds.Seeds() {
+		t.Run(seed.ID, func(t *testing.T) {
+			definition, ok := agentseeds.CanonicalSeed(seed.ID)
+			if !ok {
+				t.Fatal("canonical definition missing")
+			}
+			plain := StoredSpec{AgentType: AgentType(seed.ID), Mode: "persistent"}
+			withChat := plain
+			withChat.Capabilities = map[string]json.RawMessage{"chat": json.RawMessage(`{}`)}
+			plainFiles, err := renderAgentFiles(seed.ID, plain, definition.Spec, definitionTemplateContext(plain, definition.Spec, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			chatFiles, err := renderAgentFiles(seed.ID, withChat, definition.Spec, definitionTemplateContext(withChat, definition.Spec, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasPermissionFile := func(files []map[string]interface{}) bool {
+				for _, file := range files {
+					if file["path"] == claudeChatManagedSettingsPath {
+						return true
+					}
+				}
+				return false
+			}
+			want := seed.ID == "claude"
+			if hasPermissionFile(plainFiles) || hasPermissionFile(chatFiles) != want {
+				t.Fatalf("chat-specific file plain=%v with-chat=%v, want Chat file only for Claude when enabled", hasPermissionFile(plainFiles), hasPermissionFile(chatFiles))
+			}
+		})
+	}
+}
+
 func TestAgentGetsAHForChatAndAccess(t *testing.T) {
 	for _, tc := range []struct {
 		name string

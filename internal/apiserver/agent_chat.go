@@ -23,7 +23,7 @@ type agentTakeQuestionRequest struct {
 
 func (s *Server) handleAgentQuestion(w http.ResponseWriter, r *http.Request) {
 	if s.chat == nil {
-		writeError(w, http.StatusServiceUnavailable, chatapi.ErrUnavailable)
+		chatError(w, chatapi.ErrUnavailable)
 		return
 	}
 	id := identityFromContext(r.Context())
@@ -67,7 +67,7 @@ func (s *Server) handleAgentQuestion(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAgentTakeQuestion(w http.ResponseWriter, r *http.Request) {
 	if s.chat == nil {
-		writeError(w, http.StatusServiceUnavailable, chatapi.ErrUnavailable)
+		chatError(w, chatapi.ErrUnavailable)
 		return
 	}
 	id := identityFromContext(r.Context())

@@ -111,6 +111,10 @@ func TestChatAvailabilityGatesCreateAndOnlyNewCapabilityOnUpdate(t *testing.T) {
 			}
 		})
 	}
+	existing := &StoredSpec{AgentType: AgentClaude, Mode: "persistent", Capabilities: chat}
+	if err := prov.validateUpdateCapabilities(context.Background(), existing, UpdateRequest{}); err != nil {
+		t.Fatalf("unrelated update to existing Chat agent was rejected: %v", err)
+	}
 	prov.SetChatEnabled(true)
 	if err := prov.validateChatCapabilityChange(plain, chat); err != nil {
 		t.Fatalf("adding Chat while enabled = %v", err)

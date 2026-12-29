@@ -107,7 +107,7 @@ func askOwner(c *apiClient, kind chatapi.Kind, text string) (cliQuestion, int) {
 		if err == nil && status < 500 {
 			return cliQuestion{}, fail(fmt.Errorf("%s", serverMessage(b)), 1)
 		}
-		if err != nil && !errors.Is(err, syscall.ECONNREFUSED) {
+		if err != nil && !errors.Is(err, syscall.ECONNREFUSED) && status != http.StatusServiceUnavailable {
 			return cliQuestion{}, fail(fmt.Errorf("the question may have been sent; check Chat before asking again: %w", err), 1)
 		}
 		if err == nil && status != http.StatusServiceUnavailable {
