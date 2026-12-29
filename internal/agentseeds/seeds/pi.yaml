@@ -124,7 +124,7 @@ spec:
           [ -r "$marker" ] || exit 3; pid=$(cat "$marker");
           [ -r "/proc/$pid/cmdline" ] || exit 3;
           cmdline=$(tr '\000' ' ' < "/proc/$pid/cmdline") || exit 3;
-          case "$cmdline" in *pi-coding-agent*|*/bin/pi*) exit 0 ;; *) exit 3 ;; esac
+          case "$cmdline" in pi|"pi "*|*pi-coding-agent*|*/bin/pi*) exit 0 ;; *) exit 3 ;; esac
       send:
         - /bin/sh
         - -c

@@ -563,7 +563,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		return applyResult{}, err
 	}
 	if err := steps.run(ctx, stepAgentHiveKey, func() error {
-		if p.instanceKeys != nil && (agenthiveAccessCapability{}).Enabled(spec) {
+		if p.instanceKeys != nil && agentGetsAH(spec) {
 			return p.ensureAgentHiveInstanceKey(ctx, spec)
 		}
 		return nil
@@ -873,7 +873,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if p.instanceKeys == nil {
 			return nil
 		}
-		if (agenthiveAccessCapability{}).Enabled(spec) {
+		if agentGetsAH(spec) {
 			return p.ensureAgentHiveInstanceKey(ctx, spec)
 		}
 		return p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace)

@@ -200,6 +200,9 @@ func (m mapInstanceKeyResolver) ResolveInstanceKey(_ context.Context, id string)
 	if !ok {
 		return InstanceKeyResolution{}, fmt.Errorf("unknown instance %s", id)
 	}
+	if resolution.Enabled && !resolution.HasAccess && !resolution.HasChat {
+		resolution.HasAccess = true
+	}
 	return resolution, nil
 }
 

@@ -331,9 +331,9 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		if id.Via == "api-key" && id.APIKeyScope == "instance" && instanceAllowed && s.instanceKeyResolver != nil {
 			resolved, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), id.Instance)
 			r = r.WithContext(withInstanceKeyResolution(r.Context(), resolved, err == nil))
-			if err != nil || !resolved.Exists || !resolved.Enabled {
+			if err != nil || !instanceKeyRouteAllowed(pattern, resolved) {
 				instanceAllowed = false
-			} else if resolved.ChildrenSource == "templates" {
+			} else if resolved.HasAccess && resolved.ChildrenSource == "templates" {
 				switch pattern {
 				case "GET /api/credentials", "GET /api/repositories", "GET /api/custom-skills", "GET /api/saved-configs":
 					instanceAllowed = false

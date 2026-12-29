@@ -122,6 +122,7 @@ func installDefinitionLookup(p *Provisioner) {
 var chatOnlyAgentFiles = map[string]struct{}{
 	"/home/pi/.pi/agent/extensions/agenthive-chat.ts":            {},
 	"/etc/claude-code/managed-settings.d/50-agenthive-chat.json": {},
+	"/etc/agenthive/chat/wake-check.sh":                          {},
 }
 
 func isChatOnlyAgentFile(filePath string) bool {

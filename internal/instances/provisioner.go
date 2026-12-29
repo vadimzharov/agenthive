@@ -971,8 +971,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateAgentHiveAccessSettings(ctx, spec.Capabilities); err != nil {
 		return nil, err
 	}
-	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
-		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local, proxy or oidc)")
+	if capability := instanceCapabilityNeedsSignIn(spec); capability != "" && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
+		return nil, fmt.Errorf("%s requires authentication (auth.mode local, proxy or oidc)", capability)
 	}
 	definition, err := p.agentDefinition(ctx, agentType)
 	if err != nil {
@@ -1545,6 +1545,9 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	if _, enabled := req.Capabilities["agenthive-access"]; enabled && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
 		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local, proxy or oidc)")
 	}
+	if _, enabled := req.Capabilities["chat"]; enabled && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
+		return checkCreateWarnings{}, fmt.Errorf("chat requires authentication (auth.mode local, proxy or oidc)")
+	}
 	checkAgentType, err := resolveAgentType(req.AgentType)
 	if err != nil {
 		return checkCreateWarnings{}, err
@@ -1844,8 +1847,8 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err := validateCapabilities(proposed, proposed.AgentType); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if (agenthiveAccessCapability{}).Enabled(proposed) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
-		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local, proxy or oidc)")
+	if capability := instanceCapabilityNeedsSignIn(proposed); capability != "" && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
+		return checkCreateWarnings{}, fmt.Errorf("%s requires authentication (auth.mode local, proxy or oidc)", capability)
 	}
 	if err := p.validateAgentEnvNames(ctx, proposed); err != nil {
 		return checkCreateWarnings{}, err
@@ -2523,8 +2526,8 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateAgentHiveAccessSettings(ctx, spec.Capabilities); err != nil {
 		return nil, err
 	}
-	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
-		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local, proxy or oidc)")
+	if capability := instanceCapabilityNeedsSignIn(spec); capability != "" && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
+		return nil, fmt.Errorf("%s requires authentication (auth.mode local, proxy or oidc)", capability)
 	}
 	tagsChanged := !slicesEqualStrings(spec.Tags, existing.Tags)
 	protectionChanged := spec.DeletionProtection != existing.DeletionProtection
@@ -3543,6 +3546,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 			proposed.EnvCredentialIDs = req.EnvCredentialIDs
 			proposed.EnvCredentialNames = req.EnvCredentialNames
 		}
+		if err := p.validateChatCapabilityChange(existing.Capabilities, proposed.Capabilities); err != nil {
+			return err
+		}
 		if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 			return err
 		}
@@ -3576,6 +3582,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		return err
 	}
 	normalizeCapabilities(&proposed)
+	if err := p.validateChatCapabilityChange(existing.Capabilities, proposed.Capabilities); err != nil {
+		return err
+	}
 	if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 		return err
 	}
@@ -3592,6 +3601,9 @@ func (p *Provisioner) SetSurfacePublicHosts(public, webhook string) {
 	p.cfg.SurfacePublicHost = public
 	p.cfg.WebhookPublicHost = webhook
 }
+
+// SetChatEnabled records the chart's Chat feature gate for create/update validation.
+func (p *Provisioner) SetChatEnabled(enabled bool) { p.cfg.ChatEnabled = enabled }
 
 func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next StoredSpec, previous *StoredSpec) error {
 	if next.IngressAuth != "" && next.IngressAuth != "password" && next.IngressAuth != "agenthive" {

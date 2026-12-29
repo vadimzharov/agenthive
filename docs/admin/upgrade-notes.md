@@ -15,7 +15,14 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 
 ## v0.10.8 {#v0108}
 
-- The optional chat service is off by default. Enabling it creates a persistent 1 GiB volume claim; select a storage class appropriate for a single pod using SQLite. The claim is retained when chat is disabled. No action is needed when leaving chat disabled.
+- **Chat** is off by default. Turning it on (`chat.enabled`) creates a 1 GiB
+  volume claim, which stays when you turn Chat off again. See
+  [Optional chat service](install.md#optional-chat-service). Nothing to do when you leave it off.
+- `ah` now has its own version, 1.1.0, separate from the AgentHive version.
+  Agents with `ah` show **Update available**: use **Update**, then **Restart**.
+- Chat needs the built-in agent definitions of this release. A definition
+  edited on the **Harness** page keeps your version: reset it to the built-in
+  one, or its agents can ask questions but aren't continued with the answer.
 
 ## v0.10.7 {#v0107}
 
@@ -30,14 +37,6 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   server and the container runtime on the nodes support image volumes; see
   [Toolbox delivery for new agents](install.md#toolbox-delivery-for-new-agents).
   Existing agents keep their saved delivery mode; no migration is needed.
-
-## v0.10.8 {#v0108}
-
-- The `ah` command now has its own version, separate from the AgentHive
-  version. Agents that have `ah` show **Update available** once so the CLI
-  can be updated; use **Update**, then **Restart**. `ah version` reports the
-  CLI version shipped by AgentHive, so its version can differ from the
-  AgentHive version without indicating a downgrade.
 
 ## v0.10.6 {#v0106}
 
