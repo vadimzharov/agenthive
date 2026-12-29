@@ -182,6 +182,34 @@ func TestRunEndedRequiresOwnActiveTaskAndAgentKey(t *testing.T) {
 	}
 }
 
+func TestChatOnlyKeyCanReportOnlyItsOwnRun(t *testing.T) {
+	s := newTestServer(t)
+	agentID := addRunningPersistentTaskAgent(t, s)
+	if err := s.store.UpdateStatus(context.Background(), agentID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks = []v1alpha1.AgentTaskRecord{{ID: "own-run", Status: "Running"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	identity := Identity{Via: "api-key", APIKeyScope: "instance", Instance: agentID}
+	if !instanceKeyRouteAllowed("POST /api/agent/runs/{id}/ended", InstanceKeyResolution{Exists: true, Enabled: true, HasChat: true}) {
+		t.Fatal("Chat-only key cannot reach the run-ended route")
+	}
+	call := func(runID string) int {
+		r := httptest.NewRequest(http.MethodPost, "/api/agent/runs/"+runID+"/ended", nil)
+		r.SetPathValue("id", runID)
+		r = r.WithContext(withIdentity(r.Context(), identity, "user"))
+		w := httptest.NewRecorder()
+		s.handleRunEnded(w, r)
+		return w.Code
+	}
+	if got := call("own-run"); got != http.StatusAccepted {
+		t.Fatalf("own run report status=%d, want 202", got)
+	}
+	if got := call("another-agent-run"); got != http.StatusNotFound {
+		t.Fatalf("other agent run report status=%d, want 404", got)
+	}
+}
+
 func TestTaskAPIRejectsOversizedPrompt(t *testing.T) {
 	s := newTestServer(t)
 	id := addRunningPersistentTaskAgent(t, s)

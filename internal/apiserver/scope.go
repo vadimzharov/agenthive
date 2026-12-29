@@ -298,6 +298,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 var chatKeyAllowedPatterns = map[string]bool{
 	"GET /api/version":                    true,
 	"GET /api/auth/me":                    true,
+	"POST /api/agent/runs/{id}/ended":     true,
 	"POST /api/agent/questions":           true,
 	"POST /api/agent/questions/{id}/take": true,
 }
