@@ -115,11 +115,21 @@ func TestWakeValuesReachChartOnlyWithChat(t *testing.T) {
 					if container == nil {
 						t.Fatal("agent container missing")
 					}
-					hasSessionEnv := false
+					hasSessionEnv, waitEnv := false, ""
 					for _, env := range container.Env {
+						if env.Name == "AGENTHIVE_SESSION_WAIT" {
+							waitEnv = env.Value
+						}
 						if env.Name == "AGENTHIVE_SESSION_ENV" && env.Value == definition.Spec.Interactive.Wake.SessionEnv {
 							hasSessionEnv = true
 						}
+					}
+					wantWait := ""
+					if enabled && len(definition.Spec.Interactive.Wake.Send) == 0 {
+						wantWait = "background"
+					}
+					if waitEnv != wantWait {
+						t.Fatalf("AGENTHIVE_SESSION_WAIT = %q, want %q", waitEnv, wantWait)
 					}
 					wakeFile := false
 					for _, item := range agent["files"].([]map[string]interface{}) {
@@ -145,7 +155,7 @@ func TestWakeValuesReachChartOnlyWithChat(t *testing.T) {
 							allDocs = append(allDocs, doc)
 						}
 						joined := strings.Join(allDocs, "\n")
-						for _, trace := range []string{"agenthive-chat", "AGENTHIVE_SESSION_ENV", "wake", "managed-settings"} {
+						for _, trace := range []string{"agenthive-chat", "AGENTHIVE_SESSION_ENV", "AGENTHIVE_SESSION_WAIT", "wake", "managed-settings"} {
 							if strings.Contains(joined, trace) {
 								t.Fatalf("no-Chat chart has Chat trace %q", trace)
 							}

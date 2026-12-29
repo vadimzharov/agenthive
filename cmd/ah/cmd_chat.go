@@ -58,6 +58,9 @@ func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 	}
 	if noWait {
 		fmt.Fprintln(os.Stdout, question.ID)
+		if chatNeedsBackgroundWait() {
+			fmt.Fprintln(os.Stderr, backgroundWaitHint(question.ID))
+		}
 		return 0
 	}
 	return cmdAnswer(c, []string{strconv.FormatInt(question.ID, 10)}, asJSON)
@@ -200,7 +203,9 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 			return 0
 		}
 		if park {
-			if os.Getenv("AGENTHIVE_SESSION_ENV") == "" {
+			if chatNeedsBackgroundWait() {
+				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. %s\n", id, backgroundWaitHint(id))
+			} else if os.Getenv("AGENTHIVE_SESSION_ENV") == "" {
 				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. Your owner will tell you when the answer is there. Then run: ah answer %d\n", id, id)
 			} else {
 				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. End your turn now. You will be continued in this session with the answer.\n", id)
@@ -227,6 +232,14 @@ func takeQuestion(c *apiClient, id int64, wait time.Duration, park bool) (cliQue
 		return cliQuestion{}, false, err
 	}
 	return q, false, nil
+}
+
+// chatNeedsBackgroundWait reports whether AgentHive can't send an answer to
+// this agent's open session. Then only a waiting command continues it.
+func chatNeedsBackgroundWait() bool { return os.Getenv("AGENTHIVE_SESSION_WAIT") == "background" }
+
+func backgroundWaitHint(id int64) string {
+	return fmt.Sprintf("Start this as a background command now, then go on or end your turn: ah answer %d --background\nIt continues this session with the answer. Without it, the answer can't reach you.", id)
 }
 
 func chatSessionID() string {

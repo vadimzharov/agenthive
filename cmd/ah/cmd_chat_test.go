@@ -380,6 +380,19 @@ func TestAnswerParksAfterTenMinutes(t *testing.T) {
 	if !parked || !strings.Contains(out, "End your turn now") {
 		t.Fatalf("parked=%v stdout=%q", parked, out)
 	}
+	// Claude Code: an open session is only continued by a waiting command.
+	t.Setenv("AGENTHIVE_SESSION_WAIT", "background")
+	out = captureStdout(func() { cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+	if strings.Contains(out, "You will be continued") || !strings.Contains(out, "ah answer 42 --background") {
+		t.Fatalf("background wait: stdout=%q", out)
+	}
+	var number string
+	hint := captureStderr(func() {
+		number = captureStdout(func() { cmdAsk(chatTestClient(server), []string{"owner", "--no-wait", "Which one?"}, false) })
+	})
+	if number != "42\n" || !strings.Contains(hint, "ah answer 42 --background") {
+		t.Fatalf("ask --no-wait: stdout=%q stderr=%q", number, hint)
+	}
 }
 
 func TestAnswerRetriesNetworkFailure(t *testing.T) {

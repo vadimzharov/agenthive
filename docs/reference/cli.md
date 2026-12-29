@@ -94,7 +94,8 @@ it to keep older installed CLIs on the existing five-second check interval.
 Ask the agent's owner a question and wait up to ten minutes for an answer.
 The text can be read from standard input with `-`. `--no-wait` prints the
 question number and returns immediately; run `ah answer <number>` later to
-wait for the answer.
+wait for the answer. In Claude Code it also says, on standard error, to start
+`ah answer <number> --background` as a background command.
 
 ```sh
 ah ask owner "Should I update the API first?"
@@ -103,7 +104,8 @@ cat question.txt | ah ask owner - --no-wait
 ```
 
 If there is still no answer after ten minutes, the command prints an
-instruction to end the turn. A definition without a wake command instead tells
+instruction to end the turn. In Claude Code it asks for a background wait
+instead, because AgentHive can't send an answer to its open session. A definition without a wake command instead tells
 the agent to run `ah answer <number>` when its owner says the answer is ready.
 Connection refusals and HTTP 503 responses are retried for up to two minutes.
 If another request error occurs, the command warns that the question may have

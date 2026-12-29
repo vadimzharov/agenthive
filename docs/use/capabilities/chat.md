@@ -30,9 +30,11 @@ answer. If you want to ask early and work on independent tasks, add
 when the work is ready to wait for the answer. Use `ah ask owner -` to read the
 question text from standard input.
 
-For Claude Code, run `ah answer <number> --background` as a background command
-and end the turn. The command keeps waiting, so AgentHive can continue that
-session when the owner answers. Other agent types can end a turn after the
+Claude Code starts `ah answer <number> --background` as a background command
+and ends the turn. The command keeps waiting without using the model, and
+continues the session with the answer. If it isn't running while the session is
+open, the Chat page says so, and you can tell the agent in the terminal to run
+`ah answer <number>`. Other agent types can end a turn after the
 ten-minute wait; AgentHive continues the session when the answer arrives.
 
 Use `ah tell owner "<note>"` for information that does not need a reply. Never

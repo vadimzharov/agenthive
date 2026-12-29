@@ -239,6 +239,10 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 	}
 	if spec.hasChatCapability() && s.Interactive != nil && s.Interactive.Wake != nil {
 		env = append(env, map[string]string{"name": "AGENTHIVE_SESSION_ENV", "value": s.Interactive.Wake.SessionEnv})
+		if len(s.Interactive.Wake.Send) == 0 {
+			// An open session only gets the answer from a waiting command.
+			env = append(env, map[string]string{"name": "AGENTHIVE_SESSION_WAIT", "value": "background"})
+		}
 	}
 	files, err := renderAgentFiles(d.Name, spec, s, templateContext)
 	if err != nil {
