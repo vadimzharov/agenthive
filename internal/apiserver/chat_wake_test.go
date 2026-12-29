@@ -196,25 +196,60 @@ esac
 	}
 }
 
+// opencode sets time.viewed only while its terminal has the focus.
+func TestOpencodeWakeCheckFindsTheCurrentSession(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq is not installed")
+	}
+	check := seedWakeCheck(t, "opencode")
+	for _, tc := range []struct {
+		name, sessions string
+		want           int
+	}{
+		{"only session", `{"data":[{"id":"asked","time":{"created":10,"busy":11}}]}`, 0},
+		{"newer session", `{"data":[{"id":"asked","time":{"created":10,"busy":11}},{"id":"new","time":{"created":20,"busy":21}}]}`, 3},
+		{"newer session listed first", `{"data":[{"id":"new","time":{"created":20,"busy":21}},{"id":"asked","time":{"created":10,"busy":11}}]}`, 3},
+		{"went back to the asking session", `{"data":[{"id":"asked","time":{"created":10,"busy":11,"viewed":30}},{"id":"new","time":{"created":20,"busy":21}}]}`, 0},
+		{"sub-session is working", `{"data":[{"id":"asked","time":{"created":10,"busy":11}},{"id":"child","parentID":"asked","time":{"created":20,"busy":21}}]}`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\nprintf '%s' \"$TEST_SESSIONS\"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(check[0], check[1:]...)
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AGENTHIVE_WAKE_SESSION=asked", "TEST_SESSIONS="+tc.sessions)
+			_ = cmd.Run()
+			if got := cmd.ProcessState.ExitCode(); got != tc.want {
+				t.Fatalf("check exit code = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func seedWakeCheck(t *testing.T, id string) []string {
+	t.Helper()
+	for _, seed := range agentseeds.Seeds() {
+		if seed.ID != id {
+			continue
+		}
+		var def v1alpha1.AgentDefinition
+		if err := yaml.Unmarshal([]byte(seed.YAML), &def); err != nil {
+			t.Fatal(err)
+		}
+		return def.Spec.Interactive.Wake.Check
+	}
+	t.Fatalf("no wake check for %s", id)
+	return nil
+}
+
 // pi replaces its command line by its title, "pi".
 func TestPiWakeCheckFindsTheOpenSession(t *testing.T) {
 	if os.Getenv("AGENTHIVE_TEST_STAND_IN") != "" {
 		time.Sleep(30 * time.Second)
 		return
 	}
-	var check []string
-	for _, seed := range agentseeds.Seeds() {
-		if seed.ID == "pi" {
-			var def v1alpha1.AgentDefinition
-			if err := yaml.Unmarshal([]byte(seed.YAML), &def); err != nil {
-				t.Fatal(err)
-			}
-			check = def.Spec.Interactive.Wake.Check
-		}
-	}
-	if len(check) == 0 {
-		t.Fatal("pi has no wake check")
-	}
+	check := seedWakeCheck(t, "pi")
 	for _, tc := range []struct {
 		title string
 		want  int
