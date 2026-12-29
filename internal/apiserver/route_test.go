@@ -555,6 +555,12 @@ func TestChatOnlyInstanceKeyRouteBoundary(t *testing.T) {
 	if !instanceKeyRouteAllowed("POST /api/instances", InstanceKeyResolution{Exists: true, Enabled: true, HasAccess: true}) {
 		t.Fatal("agenthive-access key lost its existing route scope")
 	}
+	accessOnly := InstanceKeyResolution{Exists: true, Enabled: true, HasAccess: true}
+	for _, pattern := range []string{"POST /api/agent/questions", "POST /api/agent/questions/{id}/take"} {
+		if instanceKeyRouteAllowed(pattern, accessOnly) {
+			t.Errorf("access-only key unexpectedly has Chat route %q", pattern)
+		}
+	}
 }
 
 func TestRouteEntriesGolden(t *testing.T) {

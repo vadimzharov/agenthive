@@ -306,6 +306,11 @@ func instanceKeyRouteAllowed(pattern string, resolved InstanceKeyResolution) boo
 	if !resolved.Enabled || !resolved.Exists {
 		return false
 	}
+	// Chat endpoints are a separate capability boundary. An access key keeps
+	// its normal routes, but only agents with Chat may submit or take questions.
+	if pattern == "POST /api/agent/questions" || pattern == "POST /api/agent/questions/{id}/take" {
+		return resolved.HasChat
+	}
 	if resolved.HasChat && !resolved.HasAccess {
 		return chatKeyAllowedPatterns[pattern]
 	}
