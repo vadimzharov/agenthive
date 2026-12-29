@@ -1503,6 +1503,9 @@ run_all_caps_row() {
     local auth_mode
     auth_mode=$(ah_curl_short "$AH/api/auth/config" 2>/dev/null | jq -r '.mode // "local"' 2>/dev/null || echo "local")
 
+    local chat_enabled
+    chat_enabled=$(ah_curl_short "$AH/api/chat" 2>/dev/null | jq -r '.enabled // false' 2>/dev/null || echo "false")
+
     # Collect IDs and reasons for skipped capabilities.
     cap_ids="[]"
     skipped=""
@@ -1537,6 +1540,12 @@ run_all_caps_row() {
         # Skip agenthive-access when auth.mode is none
         if [[ "$cap_id" == "agenthive-access" && "$auth_mode" == "none" ]]; then
             skipped+="; skipped $cap_id (auth.mode=none)"
+            continue
+        fi
+
+        # Skip chat when the install has no chat service: AgentHive rejects it
+        if [[ "$cap_id" == "chat" && "$chat_enabled" != "true" ]]; then
+            skipped+="; skipped $cap_id (chat.enabled=false)"
             continue
         fi
 
