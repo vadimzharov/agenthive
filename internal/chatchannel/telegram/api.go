@@ -12,6 +12,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -68,7 +69,7 @@ func (a *API) Call(ctx context.Context, method string, input, output any) error 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := a.http.Do(req)
 	if err != nil {
-		return a.scrub(err)
+		return a.scrub(unreachable(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
@@ -102,6 +103,15 @@ func (a *API) Call(ctx context.Context, method string, input, output any) error 
 		}
 	}
 	return nil
+}
+
+// unreachable drops the request URL, which is noise for the admin who reads it.
+func unreachable(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
+	}
+	return fmt.Errorf("Telegram can't be reached: %w", err)
 }
 
 func (a *API) scrub(err error) error {
@@ -138,7 +148,7 @@ func (a *API) SendDocument(ctx context.Context, chatID, name string, content []b
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	resp, err := a.http.Do(req)
 	if err != nil {
-		return a.scrub(err)
+		return a.scrub(unreachable(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
