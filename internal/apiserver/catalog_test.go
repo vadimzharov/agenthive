@@ -98,12 +98,12 @@ func TestCatalogListReturnsAllCapabilities(t *testing.T) {
 		t.Fatalf("decode: %v\nbody: %s", err, body[:min(500, len(body))])
 	}
 
-	if len(entries) != 8 {
-		t.Fatalf("got %d entries, want 8", len(entries))
+	if len(entries) != 9 {
+		t.Fatalf("got %d entries, want 9", len(entries))
 	}
 
 	// Check order (k8s-awareness, code-server, and registry removed from hard-coded catalog, now CR-based).
-	wantIDs := []string{"toolbox", "terminal", "browser", "browser-headless", "buildkit", "k8s-sandbox", "agenthive-access", "agenthive-docs"}
+	wantIDs := []string{"toolbox", "terminal", "browser", "browser-headless", "buildkit", "k8s-sandbox", "agenthive-access", "chat", "agenthive-docs"}
 	for i, want := range wantIDs {
 		if entries[i].ID != want {
 			t.Errorf("entries[%d].id = %q, want %q", i, entries[i].ID, want)
@@ -229,6 +229,7 @@ func TestCatalogListTiersAndCategories(t *testing.T) {
 		"k8s-sandbox":      {"extension", "Kubernetes"},
 		"agenthive-access": {"core", "Orchestration"},
 		"agenthive-docs":   {"core", "AgentHive"},
+		"chat":             {"core", "Collaboration"},
 	}
 
 	for _, e := range entries {
@@ -246,14 +247,43 @@ func TestCatalogListTiersAndCategories(t *testing.T) {
 	}
 }
 
+func TestChatCatalogAvailabilityTracksChartSetting(t *testing.T) {
+	s := newCatalogTestServer(t)
+	s.authMode = AuthModeLocal
+	for _, tc := range []struct {
+		enabled bool
+		want    string
+	}{{enabled: false, want: "Chat is off on this install. An administrator turns it on with chat.enabled."}, {enabled: true}} {
+		s.SetChatEnabled(tc.enabled)
+		rec := doCatalogRequest(s, http.MethodGet, "/api/capabilities", nil)
+		var entries []instances.CapabilityInfo
+		if err := json.NewDecoder(rec.Body).Decode(&entries); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.ID != "chat" {
+				continue
+			}
+			if tc.want == "" {
+				if !entry.Available || entry.UnavailableReason != nil {
+					t.Fatalf("enabled Chat catalog entry = %+v", entry)
+				}
+			} else if entry.Available || entry.UnavailableReason == nil || *entry.UnavailableReason != tc.want {
+				t.Fatalf("disabled Chat catalog entry = %+v", entry)
+			}
+		}
+	}
+}
+
 func TestCatalogListAllAvailableForAdmin(t *testing.T) {
 	s := newCatalogTestServer(t)
+	s.SetChatEnabled(true)
 	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
 	var entries []instances.CapabilityInfo
 	json.NewDecoder(rec.Body).Decode(&entries)
 
 	for _, e := range entries {
-		if e.ID == "agenthive-access" {
+		if e.ID == "agenthive-access" || e.ID == "chat" {
 			continue
 		}
 		if !e.Available {
@@ -360,6 +390,7 @@ func TestCatalogDetail404(t *testing.T) {
 
 func TestCatalogNonAdminBuildkitGated(t *testing.T) {
 	s := newCatalogTestServer(t)
+	s.SetChatEnabled(true)
 	// Set gating: disallow buildkit for non-admins.
 	if err := s.agentSettings.SetUserFieldGatingSettings(context.Background(), instances.UserFieldGatingSettings{
 		AllowBuildkit:   false,
@@ -406,6 +437,7 @@ func TestCatalogNonAdminBuildkitGated(t *testing.T) {
 
 func TestCatalogAuthModeNoneAllAvailable(t *testing.T) {
 	s := newCatalogTestServer(t)
+	s.SetChatEnabled(true)
 	// AuthModeNone: all callers are admin.
 	// Even with gating, everything should be available.
 	if err := s.agentSettings.SetUserFieldGatingSettings(context.Background(), instances.UserFieldGatingSettings{
@@ -420,9 +452,9 @@ func TestCatalogAuthModeNoneAllAvailable(t *testing.T) {
 	json.NewDecoder(rec.Body).Decode(&entries)
 
 	for _, e := range entries {
-		if e.ID == "agenthive-access" {
+		if e.ID == "agenthive-access" || e.ID == "chat" {
 			if e.Available || e.UnavailableReason == nil {
-				t.Errorf("agenthive-access should be unavailable without auth")
+				t.Errorf("%s should be unavailable without auth", e.ID)
 			}
 			continue
 		}

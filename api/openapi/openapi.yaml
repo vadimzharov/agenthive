@@ -3456,6 +3456,67 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/agent/questions:
+    post:
+      operationId: askOwnerQuestion
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Ask an agent's owner a question or send a note
+      description: >
+        Requires an instance-scoped key for an agent with Chat. Agent ID,
+        name and owner are taken from the key's agent and are not accepted in
+        the request. A supplied task ID must be one of that agent's task runs.
+        The question text is not written to the audit log.
+      tags: [Chat]
+      security: [{apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentQuestionRequest'}
+      responses:
+        "201":
+          description: Question or note was recorded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentQuestion'}
+        "400": {description: Invalid request or task ID does not belong to this agent.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "429": {description: Chat question limit reached; wait for an answer before asking again.}
+        "503": {description: Chat is not enabled or the service is unavailable.}
+  /api/agent/questions/{id}/take:
+    post:
+      operationId: takeOwnerAnswer
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Wait for and take an answer to an agent question
+      description: Requires the instance-scoped key of the agent that asked the question.
+      tags: [Chat]
+      security: [{apiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+          description: Question number returned by the ask route.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentQuestionTake'}
+      responses:
+        "200":
+          description: Current question and answer state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentQuestion'}
+        "400": {description: Invalid question number or wait duration.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "503": {description: Chat is not enabled or the service is unavailable.}
+
   /api/instances/{id}/tasks/{taskId}:
     get:
       operationId: getTask
@@ -12026,6 +12087,65 @@ components:
         queuedAhead: { type: integer, minimum: 0 }
         errorCode: { type: string, enum: [time_limit, task_failed, cancelled] }
       required: [id, status]
+    AgentQuestionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [question, note]
+          description: Notes are one-way messages and do not expect an answer.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 16384
+          description: UTF-8 text, at most 16 KiB.
+        sessionId:
+          type: string
+          maxLength: 128
+          pattern: "^[A-Za-z0-9_-]{1,128}$"
+          description: Session that asked; cannot be combined with taskId.
+        taskId:
+          type: string
+          description: Task run ID belonging to the key's agent; cannot be combined with sessionId.
+      required: [kind, text]
+    AgentQuestionTake:
+      type: object
+      additionalProperties: false
+      properties:
+        waitSeconds: {type: integer, minimum: 0, maximum: 25, default: 0}
+        park: {type: boolean, default: false}
+      required: [waitSeconds, park]
+    AgentQuestion:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string, enum: [question, note]}
+        agentId: {type: string}
+        agentName: {type: string}
+        owner: {type: string}
+        origin:
+          type: object
+          properties:
+            sessionId: {type: string}
+            taskId: {type: string}
+        text: {type: string}
+        createdAt: {type: string, format: date-time}
+        status: {type: string, enum: [open, answered, closed, note]}
+        answer: {$ref: '#/components/schemas/AgentQuestionAnswer'}
+        delivery: {type: string, enum: [none, pending, delivered, failed]}
+        detail: {type: string}
+        waiting: {type: boolean}
+        parked: {type: boolean}
+      required: [id, kind, agentId, agentName, owner, origin, text, createdAt, status, delivery, waiting, parked]
+    AgentQuestionAnswer:
+      type: object
+      properties:
+        text: {type: string}
+        by: {type: string}
+        channel: {type: string}
+        at: {type: string, format: date-time}
+      required: [text, by, channel, at]
     TaskRecord:
       type: object
       description: >

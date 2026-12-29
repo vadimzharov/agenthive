@@ -29,6 +29,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 		"GET /api/instances/{id}/tasks/{taskId}", "GET /api/instances/{id}/tasks/{taskId}/output", "GET /api/instances/{id}/tasks/{taskId}/handoff",
 		"GET /api/instances/{id}/tasks/{taskId}/logs", "DELETE /api/instances/{id}/tasks/{taskId}",
 		"POST /api/agent/runs/{id}/ended",
+		"POST /api/agent/questions", "POST /api/agent/questions/{id}/take",
 		"GET /api/instances/{id}/logs",
 		"GET /api/credentials", "GET /api/repositories", "GET /api/templates", "GET /api/templates/{id}", "GET /api/custom-skills", "GET /api/saved-configs",
 		"GET /api/capabilities", "GET /api/capabilities/{id}", "GET /api/agent-definitions", "GET /api/settings/llm-endpoints",
@@ -45,6 +46,8 @@ var instanceAllowedPatterns = func() map[string]bool {
 
 var readOnlyAllowedPatterns = map[string]bool{
 	"POST /api/agent/runs/{id}/ended":         false,
+	"POST /api/agent/questions":               false,
+	"POST /api/agent/questions/{id}/take":     false,
 	"GET /api/helper":                         false,
 	"POST /api/helper/questions":              false,
 	"GET /api/helper/questions/{id}":          false,
@@ -293,6 +296,32 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/image-build-target":        false,
 	"POST /api/settings/image-build-target/check": false,
 	"GET /{path...}":                              false,
+}
+
+// chatKeyAllowedPatterns is the complete surface available to an instance
+// key issued for chat alone. Keep this explicit: instance keys normally have
+// access to the child-agent API, which a chat key must never inherit.
+var chatKeyAllowedPatterns = map[string]bool{
+	"GET /api/version":                    true,
+	"GET /api/auth/me":                    true,
+	"POST /api/agent/runs/{id}/ended":     true,
+	"POST /api/agent/questions":           true,
+	"POST /api/agent/questions/{id}/take": true,
+}
+
+func instanceKeyRouteAllowed(pattern string, resolved InstanceKeyResolution) bool {
+	if !resolved.Enabled || !resolved.Exists {
+		return false
+	}
+	// Chat endpoints are a separate capability boundary. An access key keeps
+	// its normal routes, but only agents with Chat may submit or take questions.
+	if pattern == "POST /api/agent/questions" || pattern == "POST /api/agent/questions/{id}/take" {
+		return resolved.HasChat
+	}
+	if resolved.HasChat && !resolved.HasAccess {
+		return chatKeyAllowedPatterns[pattern]
+	}
+	return true
 }
 
 func init() {

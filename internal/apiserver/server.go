@@ -209,7 +209,12 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 }
 
 // SetChatEnabled records chart configuration even when the service is unreachable.
-func (s *Server) SetChatEnabled(enabled bool) { s.chatEnabled = enabled }
+func (s *Server) SetChatEnabled(enabled bool) {
+	s.chatEnabled = enabled
+	if s.provisioner != nil {
+		s.provisioner.SetChatEnabled(enabled)
+	}
+}
 
 // SetTelegramSecretClient configures the namespaced write-only bot token store.
 func (s *Server) SetTelegramSecretClient(k kubernetes.Interface, namespace string) {
@@ -571,6 +576,8 @@ func (s *Server) routes() {
 	s.route("POST /api/instances/{id}/agenthive-access/rotate", owner, s.handleRotateInstanceAccessKey)
 	s.route("GET /api/instances/{id}/tasks", owner, s.handleListTasks)
 	s.route("POST /api/agent/runs/{id}/ended", user, s.handleRunEnded)
+	s.route("POST /api/agent/questions", user, s.handleAgentQuestion)
+	s.route("POST /api/agent/questions/{id}/take", user, s.handleAgentTakeQuestion)
 	s.route("GET /api/instances/{id}/sessions", owner, s.handleListSessions)
 	s.route("POST /api/instances/{id}/sessions", owner, s.handleCreateSession)
 	s.route("DELETE /api/instances/{id}/sessions/{name}", owner, s.handleDeleteSession)

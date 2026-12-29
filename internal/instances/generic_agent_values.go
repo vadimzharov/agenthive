@@ -237,9 +237,23 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		}
 		env = append(env, map[string]string{"name": e.Name, "value": value})
 	}
+	if spec.hasChatCapability() && s.Interactive != nil && s.Interactive.Wake != nil {
+		env = append(env, map[string]string{"name": "AGENTHIVE_SESSION_ENV", "value": s.Interactive.Wake.SessionEnv})
+		if len(s.Interactive.Wake.Send) == 0 {
+			// An open session only gets the answer from a waiting command.
+			env = append(env, map[string]string{"name": "AGENTHIVE_SESSION_WAIT", "value": "background"})
+		}
+	}
 	files, err := renderAgentFiles(d.Name, spec, s, templateContext)
 	if err != nil {
 		return nil, err
+	}
+	if spec.hasChatCapability() && s.Interactive != nil && s.Interactive.Wake != nil {
+		files = append(files, map[string]interface{}{
+			"key":  agentFileConfigMapKey("/etc/agenthive/chat/wake-check.sh"),
+			"path": "/etc/agenthive/chat/wake-check.sh", "mode": "overlay", // mounted: the agent can't write to /etc
+			"content": WakeCommandScript(s.Interactive.Wake.Check, false),
+		})
 	}
 	interactive := map[string]interface{}{}
 	if s.Interactive != nil {
@@ -312,7 +326,6 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
-		"chat": map[string]interface{}{"enabled": spec.hasChatCapability()},
 		"task": taskValues, "setupScript": s.Setup,
 		"cli":       cli,
 		"cliBin":    cliBin,

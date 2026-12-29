@@ -11,9 +11,11 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
@@ -33,7 +35,7 @@ func TestWakeCommandScriptReadsUntrustedTextFromPrivateFile(t *testing.T) {
 	if err := os.WriteFile(messageFile, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := wakeCommandScript([]string{"/bin/sh", "-c", `sleep 0.02; printf '%s' "$AGENTHIVE_WAKE_MESSAGE" > "$AGENTHIVE_WAKE_OUT"; test ! -e "$AGENTHIVE_WAKE_MESSAGE_FILE"`}, true)
+	script := instances.WakeCommandScript([]string{"/bin/sh", "-c", `sleep 0.02; printf '%s' "$AGENTHIVE_WAKE_MESSAGE" > "$AGENTHIVE_WAKE_OUT"; test ! -e "$AGENTHIVE_WAKE_MESSAGE_FILE"`}, true)
 	if strings.Contains(script, text) {
 		t.Fatal("user text was embedded in the command script")
 	}
@@ -129,7 +131,7 @@ esac
 					t.Fatal(err)
 				}
 			}
-			check := wakeCommandScript(wake.Check, false)
+			check := instances.WakeCommandScript(wake.Check, false)
 			if err := runSeedWakeScript(check, env); err != nil {
 				var exit *exec.ExitError
 				if !errors.As(err, &exit) || exit.ExitCode() != 3 {
@@ -144,7 +146,7 @@ esac
 				if err := os.WriteFile(messageFile, []byte(message), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				script := wakeCommandScript(command, true)
+				script := instances.WakeCommandScript(command, true)
 				if err := runSeedWakeScript(script, env); err != nil {
 					t.Fatalf("command %q: %v", command[0], err)
 				}
@@ -183,12 +185,103 @@ esac
 				}
 				_ = os.Remove(filepath.Join(dir, "delivered"))
 				failEnv := append(append([]string(nil), env...), "AGENTHIVE_CURL_FAIL=1")
-				if err := runSeedWakeScript(wakeCommandScript(wake.Resume, true), failEnv); err == nil {
+				if err := runSeedWakeScript(instances.WakeCommandScript(wake.Resume, true), failEnv); err == nil {
 					t.Fatal("opencode resume succeeded after the prompt request failed")
 				}
 				if _, err := os.Stat(filepath.Join(dir, "delivered")); !os.IsNotExist(err) {
 					t.Fatal("opencode marked a failed prompt delivered")
 				}
+			}
+		})
+	}
+}
+
+// opencode sets time.viewed only while its terminal has the focus.
+func TestOpencodeWakeCheckFindsTheCurrentSession(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq is not installed")
+	}
+	check := seedWakeCheck(t, "opencode")
+	for _, tc := range []struct {
+		name, sessions string
+		want           int
+	}{
+		{"only session", `{"data":[{"id":"asked","time":{"created":10,"busy":11}}]}`, 0},
+		{"newer session", `{"data":[{"id":"asked","time":{"created":10,"busy":11}},{"id":"new","time":{"created":20,"busy":21}}]}`, 3},
+		{"newer session listed first", `{"data":[{"id":"new","time":{"created":20,"busy":21}},{"id":"asked","time":{"created":10,"busy":11}}]}`, 3},
+		{"went back to the asking session", `{"data":[{"id":"asked","time":{"created":10,"busy":11,"viewed":30}},{"id":"new","time":{"created":20,"busy":21}}]}`, 0},
+		{"sub-session is working", `{"data":[{"id":"asked","time":{"created":10,"busy":11}},{"id":"child","parentID":"asked","time":{"created":20,"busy":21}}]}`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\nprintf '%s' \"$TEST_SESSIONS\"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(check[0], check[1:]...)
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "AGENTHIVE_WAKE_SESSION=asked", "TEST_SESSIONS="+tc.sessions)
+			_ = cmd.Run()
+			if got := cmd.ProcessState.ExitCode(); got != tc.want {
+				t.Fatalf("check exit code = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func seedWakeCheck(t *testing.T, id string) []string {
+	t.Helper()
+	for _, seed := range agentseeds.Seeds() {
+		if seed.ID != id {
+			continue
+		}
+		var def v1alpha1.AgentDefinition
+		if err := yaml.Unmarshal([]byte(seed.YAML), &def); err != nil {
+			t.Fatal(err)
+		}
+		return def.Spec.Interactive.Wake.Check
+	}
+	t.Fatalf("no wake check for %s", id)
+	return nil
+}
+
+// pi replaces its command line by its title, "pi".
+func TestPiWakeCheckFindsTheOpenSession(t *testing.T) {
+	if os.Getenv("AGENTHIVE_TEST_STAND_IN") != "" {
+		time.Sleep(30 * time.Second)
+		return
+	}
+	check := seedWakeCheck(t, "pi")
+	for _, tc := range []struct {
+		title string
+		want  int
+	}{
+		{"pi", 0},
+		{"/home/pi/.cache/agent-cli/@earendil-works/pi-coding-agent@1.12.0/bin/pi", 0},
+		{"pip", 3},
+		{"sleep", 3},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			// This test binary, sleeping under another name.
+			process := exec.Command(os.Args[0], "-test.run=^TestPiWakeCheckFindsTheOpenSession$")
+			process.Args[0] = tc.title
+			process.Env = append(os.Environ(), "AGENTHIVE_TEST_STAND_IN=1")
+			if err := process.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = process.Process.Kill(); _ = process.Wait() }()
+			id := fmt.Sprintf("test-check-%d", process.Process.Pid)
+			dir := filepath.Join("/tmp/agenthive-chat-wake/sessions", id)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(dir)
+			if err := os.WriteFile(filepath.Join(dir, "open"), []byte(strconv.Itoa(process.Process.Pid)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(check[0], check[1:]...)
+			cmd.Env = append(os.Environ(), "AGENTHIVE_WAKE_SESSION="+id)
+			_ = cmd.Run()
+			if got := cmd.ProcessState.ExitCode(); got != tc.want {
+				t.Fatalf("check exit code = %d, want %d", got, tc.want)
 			}
 		})
 	}

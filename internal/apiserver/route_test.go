@@ -312,6 +312,8 @@ var goldenRoutes = []struct {
 	{"POST /api/instances/{id}/agenthive-access/rotate", owner, false},
 	{"GET /api/instances/{id}/tasks", owner, false},
 	{"POST /api/agent/runs/{id}/ended", user, false},
+	{"POST /api/agent/questions", user, false},
+	{"POST /api/agent/questions/{id}/take", user, false},
 	{"GET /api/instances/{id}/sessions", owner, false},
 	{"POST /api/instances/{id}/sessions", owner, false},
 	{"DELETE /api/instances/{id}/sessions/{name}", owner, false},
@@ -531,6 +533,39 @@ func TestInstanceScopeAllowlist(t *testing.T) {
 	for pattern := range instanceAllowedPatterns {
 		if _, ok := readOnlyAllowedPatterns[pattern]; !ok {
 			t.Errorf("instance pattern %q is not a registered classification source", pattern)
+		}
+	}
+}
+
+func TestChatOnlyInstanceKeyRouteBoundary(t *testing.T) {
+	s := &Server{mux: http.NewServeMux(), authenticator: &NoneAuthenticator{}, authMode: AuthModeNone, browserAuth: map[string]browserAuthEntry{}}
+	s.routes()
+	chatOnly := InstanceKeyResolution{Exists: true, Enabled: true, HasChat: true}
+	chatAllowed := map[string]bool{
+		"GET /api/version":                    true,
+		"GET /api/auth/me":                    true,
+		"POST /api/agent/runs/{id}/ended":     true,
+		"POST /api/agent/questions":           true,
+		"POST /api/agent/questions/{id}/take": true,
+	}
+	for _, entry := range s.routeEntries {
+		want := chatAllowed[entry.pattern]
+		if got := instanceKeyRouteAllowed(entry.pattern, chatOnly); got != want {
+			t.Errorf("Chat-only key route %q allowed=%v, want %v", entry.pattern, got, want)
+		}
+	}
+	for pattern := range chatAllowed {
+		if !chatKeyAllowedPatterns[pattern] {
+			t.Errorf("Chat route %q is missing from the route allowlist", pattern)
+		}
+	}
+	if !instanceKeyRouteAllowed("POST /api/instances", InstanceKeyResolution{Exists: true, Enabled: true, HasAccess: true}) {
+		t.Fatal("agenthive-access key lost its existing route scope")
+	}
+	accessOnly := InstanceKeyResolution{Exists: true, Enabled: true, HasAccess: true}
+	for _, pattern := range []string{"POST /api/agent/questions", "POST /api/agent/questions/{id}/take"} {
+		if instanceKeyRouteAllowed(pattern, accessOnly) {
+			t.Errorf("access-only key unexpectedly has Chat route %q", pattern)
 		}
 	}
 }

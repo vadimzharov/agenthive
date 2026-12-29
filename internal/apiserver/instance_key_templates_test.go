@@ -17,7 +17,11 @@ import (
 type fixedInstanceKeyResolver struct{ resolution InstanceKeyResolution }
 
 func (f fixedInstanceKeyResolver) ResolveInstanceKey(context.Context, string) (InstanceKeyResolution, error) {
-	return f.resolution, nil
+	resolution := f.resolution
+	if resolution.Enabled && !resolution.HasAccess && !resolution.HasChat {
+		resolution.HasAccess = true
+	}
+	return resolution, nil
 }
 
 func TestNonAdminCannotAllowlistAnotherOwnersPersonalTemplate(t *testing.T) {

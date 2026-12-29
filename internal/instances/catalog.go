@@ -221,6 +221,12 @@ func AllCatalogCapabilities() []CatalogCapability {
 			description: agenthiveAccessDescription, docs: "/docs/use/capabilities/agenthive-access/",
 		},
 		{
+			cap: chatCapability{}, catalogID: "chat", tier: "core",
+			displayName: "Chat", category: "Collaboration", hiveLabel: "CHAT",
+			summary: "Lets this agent ask its owner a question and continue with the answer",
+			docs:    "/docs/use/capabilities/chat/",
+		},
+		{
 			cap: agenthiveDocsCapability{}, catalogID: "agenthive-docs", tier: "core",
 			displayName: "AgentHive docs", category: "AgentHive", hiveLabel: "DOCS",
 			summary:     "Lets this agent read the documentation served by this AgentHive instance",
@@ -360,6 +366,13 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
 		info.Skill = &SkillInfo{Name: "agenthive-docs"}
+		info.Settings = []SettingSchema{}
+		info.FleetSettings = []SettingSchema{}
+
+	case "chat":
+		info.Requires = &CapabilityRequires{Toolbox: false}
+		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent"}}
+		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
 		info.Settings = []SettingSchema{}
 		info.FleetSettings = []SettingSchema{}
 	}

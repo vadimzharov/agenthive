@@ -68,7 +68,7 @@ func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustC
 		"pod-security.kubernetes.io/audit":   "restricted",
 		"pod-security.kubernetes.io/warn":    "restricted",
 	}
-	if (agenthiveAccessCapability{}).Enabled(spec) {
+	if agentGetsAH(spec) {
 		labels["agenthive.io/agenthive-access"] = "true"
 	}
 	if (agenthiveDocsCapability{}).Enabled(spec) {
@@ -100,7 +100,7 @@ func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustC
 		for k, v := range labels {
 			existing.Labels[k] = v
 		}
-		if !((agenthiveAccessCapability{}).Enabled(spec)) {
+		if !agentGetsAH(spec) {
 			delete(existing.Labels, "agenthive.io/agenthive-access")
 		}
 		if !(agenthiveDocsCapability{}).Enabled(spec) {

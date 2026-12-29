@@ -28,6 +28,7 @@ type InstanceKeyResolution struct {
 	Owner, Email, ParentID string
 	ChildrenSource         string
 	ChildTemplates         []string
+	HasChat, HasAccess     bool
 	Enabled, Exists        bool
 }
 

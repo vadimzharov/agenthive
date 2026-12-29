@@ -11,7 +11,9 @@ Set `chat.enabled` to `true` in the AgentHive Helm values and upgrade the releas
 1. In Telegram, open the verified **@BotFather** account.
 2. Send `/newbot` and follow its prompts to choose a display name and username.
 3. Copy the bot token BotFather gives you.
-4. In AgentHive, open **Settings**, find **Telegram**, enter the token, and save it.
+4. In AgentHive, open **Settings → Chat → Telegram**, enter the token, and save it.
+
+Use this bot only for AgentHive: two programs can't read the same bot's messages.
 
 The token is write-only in AgentHive. AgentHive stores it in a Kubernetes Secret and mounts that Secret only into the chat service. It is not placed in an agent's pod. After saving a token, the bot starts within 2 minutes. The chat service notices token changes without a restart.
 

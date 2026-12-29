@@ -154,7 +154,7 @@ alone. All four worked in the
 |---|---|---|---|---|
 | Claude Code | `CLAUDE_CODE_SESSION_ID` | A `~/.claude/sessions/*.json` file has that `sessionId` and its `pid` is alive. | The waiting `ah answer` command ends by itself. | `claude --resume <id> "<text>"` |
 | Codex | `CODEX_THREAD_ID` | Its `~/.codex/thread-writer-locks/<id>.lock` is locked. | `codex queue --thread <id> --message "<text>"` | `codex resume <id> "<text>"` |
-| opencode 2.x | `OPENCODE_SESSION_ID` | It is the session with the newest `time.viewed` in `GET /api/session`. | `POST /api/session/{id}/prompt` with `{"text": …}`. The server needs basic auth from `OPENCODE_SERVER_USERNAME` and `OPENCODE_SERVER_PASSWORD`. | Send the prompt through the API, then open a tab with `opencode --server http://localhost:4096 --session <id>`. |
+| opencode 2.x | `OPENCODE_SESSION_ID` | In `GET /api/session`, it is the session with the newest activity: the latest of `time.viewed`, `time.busy` and `time.created`, without sub-sessions. | `POST /api/session/{id}/prompt` with `{"text": …}`. The server needs basic auth from `OPENCODE_SERVER_USERNAME` and `OPENCODE_SERVER_PASSWORD`. | Send the prompt through the API, then open a tab with `opencode --server http://localhost:4096 --session <id>`. |
 | pi 1.12.0 | `PI_SESSION_ID` | Its extension records the active session. | The extension takes the answer from its private inbox and calls `pi.sendUserMessage()`. | `pi --session-id <id> "<text>"` |
 
 - **The agent definition says how**, next to how it continues a session. For a
