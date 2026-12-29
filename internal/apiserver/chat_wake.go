@@ -177,17 +177,6 @@ func wakeCommandScript(command []string, withMessage bool) string {
 	if len(command) == 0 || command[0] == "" {
 		return ""
 	}
-	if len(command) >= 3 && command[0] == "/bin/sh" && command[1] == "-c" {
-		script := command[2]
-		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_MESSAGE_FILE", "__AGENTHIVE_WAKE_MESSAGE_FILE__")
-		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_SESSION", `"$AGENTHIVE_WAKE_SESSION"`)
-		script = strings.ReplaceAll(script, "__AGENTHIVE_WAKE_MESSAGE_FILE__", `"$AGENTHIVE_WAKE_MESSAGE_FILE"`)
-		prefix := "set -eu; "
-		if withMessage {
-			prefix += `AGENTHIVE_WAKE_MESSAGE=$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE"; printf '__AGENTHIVE_WAKE_END__'); AGENTHIVE_WAKE_MESSAGE=${AGENTHIVE_WAKE_MESSAGE%__AGENTHIVE_WAKE_END__}; rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"; export AGENTHIVE_WAKE_MESSAGE; `
-		}
-		return prefix + script
-	}
 	args := make([]string, 0, len(command))
 	for _, arg := range command {
 		switch arg {

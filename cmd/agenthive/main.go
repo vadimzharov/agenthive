@@ -516,6 +516,9 @@ func run() error {
 		if err := mgr.Add(apiserver.ChatSyncRunnable{Server: srv}); err != nil {
 			return fmt.Errorf("register chat sync: %w", err)
 		}
+		if err := mgr.Add(chatDeliveryRunnable{server: srv}); err != nil {
+			return fmt.Errorf("register chat delivery worker: %w", err)
+		}
 	}
 	srv.SetWebhookPublicHost(os.Getenv("AGENTHIVE_WEBHOOK_PUBLIC_HOST"))
 	srv.SetSurfacePublicURL(os.Getenv("AGENTHIVE_PUBLIC_URL"))
@@ -551,9 +554,6 @@ func run() error {
 	provisioner.SetWorkloadClient(mgr.GetClient())
 	if err := mgr.Add(workspaceReaperRunnable{provisioner: provisioner}); err != nil {
 		return fmt.Errorf("registering workspace reaper: %w", err)
-	}
-	if err := mgr.Add(chatDeliveryRunnable{server: srv}); err != nil {
-		return fmt.Errorf("registering chat delivery worker: %w", err)
 	}
 	if err := mgr.Add(childCleanupRunnable{provisioner: provisioner, audit: srv.AuditLogger(), client: mgr.GetClient(), namespace: storeNamespace, restoreActive: func(ctx context.Context) bool {
 		return restoreBlocks(ctx, clientset, storeNamespace, "child and webhook agent cleanup")

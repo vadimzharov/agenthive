@@ -41,7 +41,6 @@ import (
 )
 
 type Server struct {
-	chat        chatapi.Service
 	chatEnabled bool
 
 	runEndedMu               sync.Mutex
@@ -205,11 +204,6 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 	s.definitionsReady.Store(true)
 	return s, nil
 }
-
-// SetKnownUsers enables recording of signed-in subjects for the admin
-// owners overview (GET /api/owners).
-// SetChat enables the optional chat service client.
-func (s *Server) SetChat(service chatapi.Service) { s.chat = service; s.chatEnabled = service != nil }
 
 // SetChatEnabled records chart configuration even when the service is unreachable.
 func (s *Server) SetChatEnabled(enabled bool) { s.chatEnabled = enabled }

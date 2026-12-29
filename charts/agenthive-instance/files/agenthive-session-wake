@@ -14,7 +14,6 @@ case "$name" in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) usage ;; esac
 . "${AGENTHIVE_ENTRYPOINT_DIR:-/etc/agent-entrypoint}/agenthive-session-common"
 agenthive_session_setup
 agenthive_tmux_run new-session -d -s "$name" env \
-  "$AGENTHIVE_WAKE_ENV_NAME=$AGENTHIVE_WAKE_SESSION" \
   "AGENTHIVE_WAKE_SESSION=$AGENTHIVE_WAKE_SESSION" \
   "AGENTHIVE_WAKE_QUESTION=${AGENTHIVE_WAKE_QUESTION:-}" \
   "AGENTHIVE_WAKE_MESSAGE_FILE=${AGENTHIVE_WAKE_MESSAGE_FILE:-}" \
