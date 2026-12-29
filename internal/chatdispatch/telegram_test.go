@@ -411,6 +411,53 @@ func TestForbiddenDirectMessageIsDeleted(t *testing.T) {
 	}
 }
 
+func TestClosedQuestionAndFileAreDroppedBeforeTelegramSend(t *testing.T) {
+	sends := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") || strings.HasSuffix(r.URL.Path, "/sendDocument") {
+			sends++
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":99}}`))
+	}))
+	defer server.Close()
+	api, _ := telegram.NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "closed.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err = store.PutLink(ctx, chatapi.ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "owner", DisplayName: "Owner", LinkedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := store.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", AgentName: "Agent", Owner: "owner", Text: "Old question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"question", "question_file"} {
+		if err = store.QueueChannelMessage(ctx, chatstore.OutboxMessage{Channel: "telegram", Owner: "owner", QuestionID: sql.NullInt64{Int64: q.ID, Valid: true}, Kind: kind, Payload: q.Text, NextTry: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = store.AnswerQuestion(ctx, q.ID, chatapi.Answer{Text: "already handled", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := store.DueChannelMessages(ctx, now.Add(time.Second), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Telegram{Store: store, Channel: telegram.NewChannel(api, store)}
+	for _, item := range items {
+		if item.Kind == "question" || item.Kind == "question_file" {
+			d.deliver(ctx, item)
+		}
+	}
+	if sends != 0 {
+		t.Fatalf("closed question generated %d Telegram sends", sends)
+	}
+}
+
 func TestTelegramOutboundDropsTerminalErrorsAndAgesOutRetries(t *testing.T) {
 	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {

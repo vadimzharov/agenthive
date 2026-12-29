@@ -98,6 +98,20 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 		}
 	}
 	account := chatchannel.Account{ExternalUserID: link.ExternalUserID, DisplayName: link.DisplayName}
+	if m.Kind == "question" || m.Kind == "question_file" {
+		current, getErr := d.Store.Get(ctx, m.QuestionID.Int64)
+		if errors.Is(getErr, chatapi.ErrNotFound) || (getErr == nil && current.Status != chatapi.StatusOpen) {
+			_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+			return
+		}
+		if getErr != nil {
+			err = getErr
+		}
+	}
+	if err != nil {
+		d.retryOutbound(ctx, m, err, link)
+		return
+	}
 	switch m.Kind {
 	case "question", "note":
 		var payload struct {
@@ -173,6 +187,10 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
 		return
 	}
+	d.retryOutbound(ctx, m, err, link)
+}
+
+func (d *Telegram) retryOutbound(ctx context.Context, m chatstore.OutboxMessage, err error, link chatstore.ChannelLink) {
 	var apiErr *telegram.APIError
 	if errors.As(err, &apiErr) && apiErr.Code == 400 {
 		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
