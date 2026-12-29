@@ -30,6 +30,13 @@ spec:
   env:
     - {name: CLAUDE_CONFIG_DIR, value: /home/claude/.claude}
     - {name: GIT_CONFIG_GLOBAL, value: /home/claude/.claude/.gitconfig}
+  files:
+    - path: /etc/claude-code/managed-settings.d/50-agenthive-chat.json
+      mode: overlay
+      content: |
+        {{- if .chat.enabled }}
+        {"permissions":{"allow":["Bash(ah ask:*)","Bash(ah answer:*)"]}}
+        {{- end }}
   llm:
     keyEnv: ANTHROPIC_API_KEY
     env:

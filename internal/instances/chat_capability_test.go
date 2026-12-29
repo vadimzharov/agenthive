@@ -2,7 +2,10 @@ package instances
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 )
 
 func TestChatCapabilityIsPersistentAndCatalogued(t *testing.T) {
@@ -42,6 +45,37 @@ func TestChatCapabilityIsPersistentAndCatalogued(t *testing.T) {
 		return
 	}
 	t.Fatal("chat missing from catalog")
+}
+
+func TestClaudeChatPermissionsFileOnlyRendersWithChat(t *testing.T) {
+	seed, ok := agentseeds.CanonicalSeed("claude")
+	if !ok {
+		t.Fatal("Claude seed missing")
+	}
+	for _, enabled := range []bool{false, true} {
+		spec := StoredSpec{Mode: "persistent"}
+		if enabled {
+			spec.Capabilities = map[string]json.RawMessage{"chat": json.RawMessage(`{}`)}
+		}
+		context := definitionTemplateContext(spec, seed.Spec, nil)
+		files, err := renderAgentFiles("claude", spec, seed.Spec, context)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, file := range files {
+			if file["path"] != claudeChatManagedSettingsPath {
+				continue
+			}
+			found = true
+			if file["mode"] != "overlay" || !strings.Contains(file["content"].(string), `"Bash(ah ask:*)"`) || !strings.Contains(file["content"].(string), `"Bash(ah answer:*)"`) {
+				t.Fatalf("unexpected Claude chat managed settings: %#v", file)
+			}
+		}
+		if found != enabled {
+			t.Fatalf("chat=%v rendered managed settings=%v", enabled, found)
+		}
+	}
 }
 
 func TestAgentGetsAHForChatAndAccess(t *testing.T) {

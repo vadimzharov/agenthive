@@ -20,6 +20,8 @@ import (
 	k8syaml "sigs.k8s.io/yaml"
 )
 
+const claudeChatManagedSettingsPath = "/etc/claude-code/managed-settings.d/50-agenthive-chat.json"
+
 func shArg(arg string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`").Replace(arg) + `"`
 }
