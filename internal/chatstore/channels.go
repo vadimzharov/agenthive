@@ -264,22 +264,22 @@ func (s *Store) MessageForQuestion(ctx context.Context, channel string, question
 }
 
 // SetTelegramStatus records connection state without storing the token.
-func (s *Store) SetTelegramStatus(ctx context.Context, state, detail string) error {
+func (s *Store) SetTelegramStatus(ctx context.Context, state, detail, tokenFingerprint string) error {
 	if state != "off" && state != "starting" && state != "connected" && state != "error" {
 		return chatapi.ErrInvalid
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_state(channel,state,error) VALUES('telegram',?,?) ON CONFLICT(channel) DO UPDATE SET state=excluded.state,error=excluded.error`, state, detail)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_state(channel,state,error,token_fingerprint) VALUES('telegram',?,?,?) ON CONFLICT(channel) DO UPDATE SET state=excluded.state,error=excluded.error,token_fingerprint=excluded.token_fingerprint`, state, detail, tokenFingerprint)
 	return err
 }
 
 // TelegramStatus returns the last connection state and safe public error.
-func (s *Store) TelegramStatus(ctx context.Context) (string, string, string, error) {
-	var username, state, detail string
-	err := s.db.QueryRowContext(ctx, `SELECT bot_username,state,error FROM channel_state WHERE channel='telegram'`).Scan(&username, &state, &detail)
+func (s *Store) TelegramStatus(ctx context.Context) (string, string, string, string, error) {
+	var username, state, detail, fingerprint string
+	err := s.db.QueryRowContext(ctx, `SELECT bot_username,state,error,token_fingerprint FROM channel_state WHERE channel='telegram'`).Scan(&username, &state, &detail, &fingerprint)
 	if err == sql.ErrNoRows {
-		return "", "off", "", nil
+		return "", "off", "", "", nil
 	}
-	return username, state, detail, err
+	return username, state, detail, fingerprint, err
 }
 
 // SavePendingAnswer retains a typed answer briefly while the owner selects a question.
@@ -381,7 +381,7 @@ func (s *Store) ResetChannelAccounts(ctx context.Context, channel string) error 
 }
 
 // ActivateBot atomically switches bot identity and removes state tied to another bot.
-func (s *Store) ActivateBot(ctx context.Context, channel, botID, username string) (int64, error) {
+func (s *Store) ActivateBot(ctx context.Context, channel, botID, username, tokenFingerprint string) (int64, error) {
 	if channel == "" || botID == "" {
 		return 0, chatapi.ErrInvalid
 	}
@@ -409,7 +409,7 @@ func (s *Store) ActivateBot(ctx context.Context, channel, botID, username string
 		}
 		offset = 0
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO channel_state(channel,update_offset,bot_id,bot_username,state,error) VALUES(?,?,?,?,'connected','') ON CONFLICT(channel) DO UPDATE SET update_offset=excluded.update_offset,bot_id=excluded.bot_id,bot_username=excluded.bot_username,state='connected',error=''`, channel, offset, botID, username)
+	_, err = tx.ExecContext(ctx, `INSERT INTO channel_state(channel,update_offset,bot_id,bot_username,state,error,token_fingerprint) VALUES(?,?,?,?,'connected','',?) ON CONFLICT(channel) DO UPDATE SET update_offset=excluded.update_offset,bot_id=excluded.bot_id,bot_username=excluded.bot_username,state='connected',error='',token_fingerprint=excluded.token_fingerprint`, channel, offset, botID, username, tokenFingerprint)
 	if err != nil {
 		return 0, err
 	}

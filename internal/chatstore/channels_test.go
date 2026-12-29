@@ -224,7 +224,7 @@ func TestResetChannelAccountsClearsBotBoundState(t *testing.T) {
 	if err := s.SaveBotState(ctx, "telegram", 88, "old-bot", "oldname"); err != nil {
 		t.Fatal(err)
 	}
-	newOffset, err := s.ActivateBot(ctx, "telegram", "new-bot", "newname")
+	newOffset, err := s.ActivateBot(ctx, "telegram", "new-bot", "newname", "1234abcd")
 	if err != nil || newOffset != 0 {
 		t.Fatalf("offset=%d err=%v", newOffset, err)
 	}
@@ -240,6 +240,10 @@ func TestResetChannelAccountsClearsBotBoundState(t *testing.T) {
 	}
 	if err := s.db.QueryRow(`SELECT count(*) FROM channel_outbox WHERE channel='telegram'`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("outbox=%d err=%v", count, err)
+	}
+	username, state, detail, fingerprint, err := s.TelegramStatus(ctx)
+	if err != nil || username != "newname" || state != "connected" || detail != "" || fingerprint != "1234abcd" {
+		t.Fatalf("status=(%q,%q,%q,%q) err=%v", username, state, detail, fingerprint, err)
 	}
 }
 

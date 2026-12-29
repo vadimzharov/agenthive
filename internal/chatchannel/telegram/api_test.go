@@ -2,12 +2,27 @@ package telegram
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestTokenFingerprintUsesEightHexCharacters(t *testing.T) {
+	token := "123456:abcdefghijklmnopqrstuvwxyzABCDE"
+	api, err := NewAPI(token, "http://example.invalid", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(token))
+	want := hex.EncodeToString(sum[:4])
+	if got := api.TokenFingerprint(); got != want || len(got) != 8 {
+		t.Fatalf("fingerprint=%q want=%q", got, want)
+	}
+}
 
 func TestCallNeverReturnsBotToken(t *testing.T) {
 	const token = "123456:secretTokenValue_abcdefghijklmnopqrstuvwxyz"

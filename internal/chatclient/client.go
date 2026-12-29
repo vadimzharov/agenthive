@@ -340,12 +340,13 @@ func (c *Client) UnlinkOwner(ctx context.Context, channel, owner string) (chatap
 
 var _ chatapi.ChannelService = (*Client)(nil)
 
-func (c *Client) TelegramStatus(ctx context.Context) (string, string, string, error) {
+func (c *Client) TelegramStatus(ctx context.Context) (string, string, string, string, error) {
 	var out struct {
-		BotUsername string `json:"botUsername"`
-		State       string `json:"state"`
-		Error       string `json:"error"`
+		BotUsername      string `json:"botUsername"`
+		State            string `json:"state"`
+		Error            string `json:"error"`
+		TokenFingerprint string `json:"tokenFingerprint"`
 	}
 	err := c.call(ctx, "/v1/telegram-status", payload{}, &out)
-	return out.BotUsername, out.State, out.Error, err
+	return out.BotUsername, out.State, out.Error, out.TokenFingerprint, err
 }

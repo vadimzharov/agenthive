@@ -66,8 +66,8 @@ type OffsetStore interface {
 	BindChannelMessage(context.Context, string, int64, string, string) error
 	QuestionForChannelMessage(context.Context, string, string, string) (int64, error)
 	MessageForQuestion(context.Context, string, int64, string) (string, error)
-	SetTelegramStatus(context.Context, string, string) error
-	ActivateBot(context.Context, string, string, string) (int64, error)
+	SetTelegramStatus(context.Context, string, string, string) error
+	ActivateBot(context.Context, string, string, string, string) (int64, error)
 }
 
 // Channel polls one bot and sends validated private-chat updates to the dispatcher.
@@ -97,13 +97,15 @@ func (c *Channel) Start(ctx context.Context, callbacks chatchannel.Callbacks) er
 	c.done = make(chan struct{})
 	done := c.done
 	c.mu.Unlock()
-	_ = c.store.SetTelegramStatus(runCtx, "starting", "")
+	fingerprint := c.api.TokenFingerprint()
+	_ = c.store.SetTelegramStatus(runCtx, "starting", "", fingerprint)
 	go c.run(runCtx, callbacks, done)
 	return nil
 }
 
 func (c *Channel) run(ctx context.Context, callbacks chatchannel.Callbacks, done chan struct{}) {
 	defer close(done)
+	fingerprint := c.api.TokenFingerprint()
 	pause := time.Second
 	for ctx.Err() == nil {
 		var info bot
@@ -114,17 +116,17 @@ func (c *Channel) run(ctx context.Context, callbacks chatchannel.Callbacks, done
 			}
 			detail := telegramErrorDetail(err)
 			c.setError(detail)
-			_ = c.store.SetTelegramStatus(ctx, "error", detail)
+			_ = c.store.SetTelegramStatus(ctx, "error", detail, fingerprint)
 			if !sleepContext(ctx, pause) {
 				return
 			}
 			pause = nextPause(pause)
 			continue
 		}
-		offset, err := c.store.ActivateBot(ctx, "telegram", strconv.FormatInt(info.ID, 10), info.Username)
+		offset, err := c.store.ActivateBot(ctx, "telegram", strconv.FormatInt(info.ID, 10), info.Username, fingerprint)
 		if err != nil {
 			c.setError("Telegram state could not be loaded.")
-			_ = c.store.SetTelegramStatus(ctx, "error", "Telegram state could not be loaded.")
+			_ = c.store.SetTelegramStatus(ctx, "error", "Telegram state could not be loaded.", fingerprint)
 			if !sleepContext(ctx, pause) {
 				return
 			}
@@ -136,12 +138,12 @@ func (c *Channel) run(ctx context.Context, callbacks chatchannel.Callbacks, done
 		c.username = info.Username
 		c.mu.Unlock()
 		c.setError("")
-		_ = c.store.SetTelegramStatus(ctx, "connected", "")
-		pause = c.poll(ctx, callbacks, offset, info, pause)
+		_ = c.store.SetTelegramStatus(ctx, "connected", "", fingerprint)
+		pause = c.poll(ctx, callbacks, offset, info, fingerprint, pause)
 	}
 }
 
-func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, offset int64, info bot, pause time.Duration) time.Duration {
+func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, offset int64, info bot, fingerprint string, pause time.Duration) time.Duration {
 	for ctx.Err() == nil {
 		var updates []update
 		err := c.api.Call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 25, "allowed_updates": []string{"message", "callback_query"}}, &updates)
@@ -151,7 +153,7 @@ func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, off
 			}
 			detail := telegramErrorDetail(err)
 			c.setError(detail)
-			_ = c.store.SetTelegramStatus(ctx, "error", detail)
+			_ = c.store.SetTelegramStatus(ctx, "error", detail, fingerprint)
 			if !sleepContext(ctx, pause) {
 				return pause
 			}
@@ -160,7 +162,7 @@ func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, off
 		}
 		pause = time.Second
 		c.setError("")
-		_ = c.store.SetTelegramStatus(ctx, "connected", "")
+		_ = c.store.SetTelegramStatus(ctx, "connected", "", fingerprint)
 		for _, u := range updates {
 			if u.ID < offset {
 				continue
@@ -172,7 +174,7 @@ func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, off
 					return pause
 				}
 				c.setError("Telegram update could not be saved.")
-				_ = c.store.SetTelegramStatus(ctx, "error", "Telegram update could not be saved.")
+				_ = c.store.SetTelegramStatus(ctx, "error", "Telegram update could not be saved.", fingerprint)
 				if !sleepContext(ctx, pause) {
 					return pause
 				}

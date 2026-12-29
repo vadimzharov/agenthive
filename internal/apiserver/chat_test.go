@@ -24,6 +24,15 @@ type chatStub struct {
 	answerErr         error
 }
 
+type telegramStatusStub struct {
+	chatStub
+	username, state, detail, fingerprint string
+}
+
+func (c *telegramStatusStub) TelegramStatus(context.Context) (string, string, string, string, error) {
+	return c.username, c.state, c.detail, c.fingerprint, nil
+}
+
 func (c *chatStub) Get(context.Context, int64) (chatapi.Question, error) { return c.question, c.getErr }
 func (c *chatStub) List(_ context.Context, f chatapi.Filter) (chatapi.Page, error) {
 	c.gotFilter = f
@@ -267,6 +276,25 @@ func TestTelegramTokenSettingsAreWriteOnly(t *testing.T) {
 	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", get))
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), secret) || !strings.Contains(w.Body.String(), `"configured":true`) {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	status := &telegramStatusStub{username: "old_bot", state: "connected", fingerprint: "different"}
+	s.SetChat(status)
+	w = httptest.NewRecorder()
+	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", get))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"starting"`) || strings.Contains(w.Body.String(), "old_bot") || strings.Contains(w.Body.String(), "tokenFingerprint") {
+		t.Fatalf("stale token status was exposed: status=%d body=%s", w.Code, w.Body.String())
+	}
+	status.fingerprint = telegramTokenFingerprint([]byte(secret))
+	w = httptest.NewRecorder()
+	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", get))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"connected"`) || !strings.Contains(w.Body.String(), `"botUsername":"old_bot"`) || strings.Contains(w.Body.String(), status.fingerprint) {
+		t.Fatalf("matching token status was not shown safely: status=%d body=%s", w.Code, w.Body.String())
+	}
+	status.state = "off"
+	w = httptest.NewRecorder()
+	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", get))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"starting"`) {
+		t.Fatalf("configured off service did not show starting: status=%d body=%s", w.Code, w.Body.String())
 	}
 	del := httptest.NewRequest(http.MethodDelete, "/api/settings/chat/telegram", nil)
 	w = httptest.NewRecorder()

@@ -151,9 +151,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			err = chatapi.ErrUnavailable
 		} else {
-			var name, state, detail string
-			name, state, detail, err = cs.TelegramStatus(ctx)
-			out = map[string]string{"botUsername": name, "state": state, "error": detail}
+			var name, state, detail, fingerprint string
+			name, state, detail, fingerprint, err = cs.TelegramStatus(ctx)
+			out = map[string]string{"botUsername": name, "state": state, "error": detail, "tokenFingerprint": fingerprint}
 		}
 
 	default:

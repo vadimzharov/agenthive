@@ -54,10 +54,10 @@ func watchTelegram(ctx context.Context, tokenFile, base string, store *chatstore
 		}
 		current = token
 		if token == "" {
-			_ = store.SetTelegramStatus(ctx, "off", "")
+			_ = store.SetTelegramStatus(ctx, "off", "", "")
 			continue
 		}
-		_ = store.SetTelegramStatus(ctx, "starting", "")
+		_ = store.SetTelegramStatus(ctx, "starting", "", "")
 		api, err := telegram.NewAPI(token, base, nil)
 		if err != nil {
 			fmt.Fprintln(stderr, "could not configure Telegram transport")

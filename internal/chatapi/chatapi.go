@@ -179,7 +179,7 @@ type ChannelService interface {
 	PutLinkCode(context.Context, LinkCode) error
 	Links(context.Context, string) ([]ChannelLink, error)
 	UnlinkOwner(context.Context, string, string) (ChannelLink, error)
-	TelegramStatus(context.Context) (string, string, string, error)
+	TelegramStatus(context.Context) (string, string, string, string, error)
 }
 
 // Settings are the chat settings an admin can change.

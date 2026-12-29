@@ -4,6 +4,8 @@ package telegram
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +45,13 @@ func NewAPI(token, baseURL string, client *http.Client) (*API, error) {
 	copyClient := *client
 	copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &API{token: token, base: strings.TrimRight(baseURL, "/"), http: &copyClient}, nil
+}
+
+// TokenFingerprint identifies which mounted token this reader has loaded.
+// It is an internal comparison value and must not be exposed to users or logs.
+func (a *API) TokenFingerprint() string {
+	sum := sha256.Sum256([]byte(a.token))
+	return hex.EncodeToString(sum[:4])
 }
 
 // Call invokes one Bot API method and scrubs errors because Telegram includes

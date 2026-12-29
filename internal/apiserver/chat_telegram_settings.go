@@ -2,6 +2,8 @@ package apiserver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -15,6 +17,11 @@ const telegramSecretName = "agenthive-chat-telegram"
 
 var telegramTokenPattern = regexp.MustCompile(`^[0-9]{5,}:[A-Za-z0-9_-]{20,}$`)
 
+func telegramTokenFingerprint(token []byte) string {
+	sum := sha256.Sum256(token)
+	return hex.EncodeToString(sum[:4])
+}
+
 // handleTelegramSettings stores the bot token only in a Kubernetes Secret.
 func (s *Server) handleTelegramSettings(w http.ResponseWriter, r *http.Request) {
 	if s.telegramSecrets == nil || s.telegramNamespace == "" {
@@ -24,7 +31,7 @@ func (s *Server) handleTelegramSettings(w http.ResponseWriter, r *http.Request) 
 	secrets := s.telegramSecrets.CoreV1().Secrets(s.telegramNamespace)
 	switch r.Method {
 	case http.MethodGet:
-		_, err := secrets.Get(r.Context(), telegramSecretName, metav1.GetOptions{})
+		secret, err := secrets.Get(r.Context(), telegramSecretName, metav1.GetOptions{})
 		configured := err == nil
 		if err != nil && !apierrors.IsNotFound(err) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Telegram settings are unavailable"})
@@ -33,13 +40,16 @@ func (s *Server) handleTelegramSettings(w http.ResponseWriter, r *http.Request) 
 		state, detail, username := "off", "", ""
 		if configured {
 			state = "starting"
+			desiredFingerprint := telegramTokenFingerprint(secret.Data["token"])
 			if channels, ok := s.chat.(interface {
-				TelegramStatus(context.Context) (string, string, string, error)
+				TelegramStatus(context.Context) (string, string, string, string, error)
 			}); ok {
-				var status string
-				username, status, detail, err = channels.TelegramStatus(r.Context())
-				if err == nil && status != "" {
+				var status, activeFingerprint string
+				username, status, detail, activeFingerprint, err = channels.TelegramStatus(r.Context())
+				if err == nil && activeFingerprint == desiredFingerprint && activeFingerprint != "" && status != "" && status != "off" {
 					state = status
+				} else {
+					username, detail = "", ""
 				}
 			}
 		}

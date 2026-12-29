@@ -56,7 +56,7 @@ func (s *Server) handleChatChannels(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		username, _, _, _ := service.TelegramStatus(r.Context())
+		username, _, _, _, _ := service.TelegramStatus(r.Context())
 		configured := false
 		if s.telegramSecrets != nil {
 			_, err = s.telegramSecrets.CoreV1().Secrets(s.telegramNamespace).Get(r.Context(), telegramSecretName, metav1.GetOptions{})
@@ -84,7 +84,7 @@ func (s *Server) handleChatChannels(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	username, state, _, err := service.TelegramStatus(r.Context())
+	username, state, _, _, err := service.TelegramStatus(r.Context())
 	if err != nil || state != "connected" || username == "" {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Telegram bot is not connected"})
 		return

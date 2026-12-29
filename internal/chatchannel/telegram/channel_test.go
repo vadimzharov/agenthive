@@ -43,8 +43,10 @@ func (s *testOffsetStore) QuestionForChannelMessage(context.Context, string, str
 func (s *testOffsetStore) MessageForQuestion(context.Context, string, int64, string) (string, error) {
 	return "1", nil
 }
-func (s *testOffsetStore) SetTelegramStatus(context.Context, string, string) error { return nil }
-func (s *testOffsetStore) ActivateBot(context.Context, string, string, string) (int64, error) {
+func (s *testOffsetStore) SetTelegramStatus(context.Context, string, string, string) error {
+	return nil
+}
+func (s *testOffsetStore) ActivateBot(context.Context, string, string, string, string) (int64, error) {
 	return s.offset, nil
 }
 
