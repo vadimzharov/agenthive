@@ -37,12 +37,15 @@ import (
 	"github.com/vadimzharov/agenthive/internal/metrics"
 	"github.com/vadimzharov/agenthive/internal/version"
 	"gopkg.in/yaml.v3"
+	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type Server struct {
-	chat        chatapi.Service
-	chatEnabled bool
+	chat              chatapi.Service
+	chatEnabled       bool
+	telegramSecrets   kubernetes.Interface
+	telegramNamespace string
 
 	runEndedMu               sync.Mutex
 	runEnded                 map[string]*runEndedNudgeState
@@ -212,6 +215,11 @@ func (s *Server) SetChat(service chatapi.Service) { s.chat = service; s.chatEnab
 
 // SetChatEnabled records chart configuration even when the service is unreachable.
 func (s *Server) SetChatEnabled(enabled bool) { s.chatEnabled = enabled }
+
+// SetTelegramSecretClient configures the namespaced write-only bot token store.
+func (s *Server) SetTelegramSecretClient(k kubernetes.Interface, namespace string) {
+	s.telegramSecrets, s.telegramNamespace = k, namespace
+}
 
 func (s *Server) SetKnownUsers(k *KnownUsers) {
 	s.knownUsers = k
@@ -501,6 +509,9 @@ func (s *Server) routes() {
 	s.route("POST /api/chat/questions/{id}/redeliver", userFiltered, s.handleChatRedeliver)
 	s.route("GET /api/settings/chat", admin, s.handleChatSettings)
 	s.route("PUT /api/settings/chat", admin, s.handleChatSettings)
+	s.route("GET /api/settings/chat/telegram", admin, s.handleTelegramSettings)
+	s.route("PUT /api/settings/chat/telegram", admin, s.handleTelegramSettings)
+	s.route("DELETE /api/settings/chat/telegram", admin, s.handleTelegramSettings)
 
 	// Public config endpoint for the SPA to determine auth mode before
 	// attempting to authenticate. In proxy mode a 401 on /api/auth/me

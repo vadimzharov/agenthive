@@ -503,6 +503,7 @@ func run() error {
 		return err
 	}
 	srv.SetChatEnabled(chatEnabled)
+	srv.SetTelegramSecretClient(clientset, storeNamespace)
 	if chatEnabled {
 		base := fmt.Sprintf("https://agenthive-chat.%s.svc.%s:8443", storeNamespace, envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"))
 		chat := chatclient.NewRefreshing(base, func() (string, []byte, error) {
