@@ -21,6 +21,7 @@ import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { TagFilterBar } from "./TagFilterBar";
 import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { filterAgents, readTagState, writeTagState } from "../lib/tagFilter.js";
+import { openQuestionsByAgent } from "../lib/chat.js";
 
 function canEditInstance(inst, user, showOwners) {
   if (showOwners) return true;
@@ -55,6 +56,7 @@ export function AgentsPage({
   onDismissAgentNotFound,
   initialTemplate,
   onHelperTemplateOpened,
+  openChatQuestions,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [dialogTemplate, setDialogTemplate] = useState(null);
@@ -214,6 +216,10 @@ export function AgentsPage({
   const updateFilteredInstances = useMemo(
     () => (showUpdateFilter ? outdatedInstances : displayedInstances).filter((i) => taggedInstances.includes(i)),
     [showUpdateFilter, outdatedInstances, displayedInstances, taggedInstances]
+  );
+  const openQuestionsMap = useMemo(
+    () => openQuestionsByAgent(openChatQuestions),
+    [openChatQuestions]
   );
   const updateAllView = updateAllDialogView(updateAllResults);
 
@@ -422,6 +428,7 @@ export function AgentsPage({
             metricsRows={metricsRows}
             user={user}
             onRestartAgent={onRefresh}
+            openQuestionsMap={openQuestionsMap}
           />
         </Card>
       ) : (

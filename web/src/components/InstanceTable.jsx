@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks, CornerDownRight } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks, CornerDownRight, MessageCircle } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -24,7 +24,7 @@ import { TagChips } from "./TagChips";
 import { formatCPUCell, formatMemory, memoryBarModel, sparklineCoordinates } from "./metrics/usage.js";
 import { InstanceMenu } from "./InstanceMenu.jsx";
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user, onRestartAgent, onNavigate }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user, onRestartAgent, onNavigate, openQuestionsMap }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -186,6 +186,9 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             <TaskChip activeTask={inst.activeTask} onOpenAgentTab={() => onOpenAgentTab?.(inst, "tasks")} />
           )}
           {inst.spec.mode === "task" && inst.taskStatus && inst.taskStatus !== "Running" && <HandoffBadge handoff={currentTaskHandoff(inst)} />}
+          {inst.spec.mode !== "task" && openQuestionsMap?.get(inst.spec.id) > 0 && (
+            <ChatQuestionsChip count={openQuestionsMap.get(inst.spec.id)} agentId={inst.spec.id} onNavigate={onNavigate} />
+          )}
         </div>
         <PhaseDetail inst={inst} onOpenStatus={onOpenStatus} />
         {inst.spec.mode === "task" && <TaskTimeLine inst={inst} />}
@@ -443,4 +446,20 @@ function MemoryUsage({ memory }) {
     </span>
     <span className="whitespace-nowrap font-mono text-xs">{value} <span className="text-muted-foreground">/ {formatMemory(memory.limitBytes)}</span></span>
   </>;
+}
+
+// ChatQuestionsChip: shown on persistent agent rows when the agent has open
+// questions waiting for an answer. Links to the Chat page filtered to that agent.
+export function ChatQuestionsChip({ count, agentId, onNavigate }) {
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/10 border border-amber-500/40 px-2.5 py-0.5 text-xs font-medium text-amber-300 cursor-pointer hover:opacity-80"
+      title={`${count} open question${count !== 1 ? "s" : ""}: click to go to Chat`}
+      onClick={(e) => { e.stopPropagation(); onNavigate?.({ type: "chat", agent: agentId }); }}
+    >
+      <MessageCircle className="h-3 w-3" />
+      Asks you something
+    </button>
+  );
 }

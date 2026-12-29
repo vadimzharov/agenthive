@@ -21,6 +21,17 @@ export function channelLabel(channel) {
   }
 }
 
+// Build a Map<agentId, count> from open questions, for the agents table.
+export function openQuestionsByAgent(questions) {
+  const counts = new Map();
+  for (const q of questions || []) {
+    if (q.status === "open") {
+      counts.set(q.agentId, (counts.get(q.agentId) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
 // --- Page state ---
 //
 // tab        "open" (Waiting for you) or "all"

@@ -61,6 +61,7 @@ export default function App() {
   const [createError, setCreateError] = useState("");
   const [helperTemplateToOpen, setHelperTemplateToOpen] = useState(null);
   const [chatStatus, setChatStatus] = useState(null); // GET /api/chat
+  const [openChatQuestions, setOpenChatQuestions] = useState([]); // open questions for per-agent counts
   // Set by a page with something to lose on leaving (ConfigFilesPage's
   // open "Access files" session): returns false to cancel navigation.
   const [leaveGuard, setLeaveGuard] = useState(null);
@@ -194,6 +195,23 @@ export default function App() {
       document.removeEventListener("visibilitychange", poll);
     };
   }, [signedIn, refreshChatStatus]);
+
+  // Lightweight fetch of open questions for per-agent counts in the agents table.
+  // Runs once when chat is enabled, then refreshes with the chat status poll.
+  const refreshOpenQuestions = useCallback(async () => {
+    if (!chatStatus?.enabled) { setOpenChatQuestions([]); return; }
+    try {
+      const page = await api.getChatQuestions({ status: "open", limit: 200 });
+      setOpenChatQuestions(page.questions || []);
+    } catch {
+      // Keep the last state; the table just won't show the marks.
+    }
+  }, [chatStatus?.enabled]);
+  useEffect(() => { refreshOpenQuestions(); }, [refreshOpenQuestions]);
+  const refreshChatStatusAndQuestions = useCallback(() => {
+    refreshChatStatus();
+    refreshOpenQuestions();
+  }, [refreshChatStatus, refreshOpenQuestions]);
 
   const handleLogin = useCallback(async (username, password) => {
     setLoginError("");
@@ -429,6 +447,7 @@ export default function App() {
         user={user}
         authMode={authMode}
         onTransferOwner={handleTransferOwner}
+        openChatQuestions={openChatQuestions}
       />
     );
   } else if (activeView.type === "settings") {
@@ -438,7 +457,7 @@ export default function App() {
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "chat") {
-    page = <ChatPage agent={activeView.agent} instances={instances} status={chatStatus} onChanged={refreshChatStatus} onNavigate={navigate} />;
+    page = <ChatPage agent={activeView.agent} instances={instances} status={chatStatus} onChanged={refreshChatStatusAndQuestions} onNavigate={navigate} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} authMode={authMode} onCreate={handleCreate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "webhooks") {
@@ -496,6 +515,7 @@ export default function App() {
         onDismissAgentNotFound={() => setAgentNotFound("")}
         initialTemplate={helperTemplateToOpen}
         onHelperTemplateOpened={() => setHelperTemplateToOpen(null)}
+        openChatQuestions={openChatQuestions}
       />
     );
   }

@@ -17,7 +17,8 @@ import { hintFor } from "./statusErrors.js";
 import { agentPageHelperValues, failedAgentHelperValues, failedAgentLogTails } from "../lib/helper/agentFailure.js";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
-import { UpdateBadge, SkillsOutdatedBadge } from "./InstanceTable";
+import { UpdateBadge, SkillsOutdatedBadge, ChatQuestionsChip } from "./InstanceTable";
+import { openQuestionsByAgent } from "../lib/chat.js";
 import { UpdateDialog } from "./UpdateDialog";
 import { RerunDialog } from "./RerunDialog";
 import { StopStartDialog } from "./StopStartDialog";
@@ -58,7 +59,7 @@ import { canEmbedIDE, ideSurface, shouldMountIDEFrame, shouldResetOpenedIDE } fr
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, onNavigate, onCreateHelper, instances = [] }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, onNavigate, onCreateHelper, instances = [], openChatQuestions }) {
   const [outputControls, setOutputControls] = useState(null);
   const [helperLogLines, setHelperLogLines] = useState("");
   const [focusPreference, setFocusPreference] = useState(readFocusMode);
@@ -115,6 +116,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // table does: the live `instance` is replaced on every poll, and the
   // dialog resets its form (and jumps back to Review) whenever
   // instance.spec changes.
+  const openQuestionsMap = React.useMemo(
+    () => openQuestionsByAgent(openChatQuestions),
+    [openChatQuestions]
+  );
   const [editInstance, setEditInstance] = useState(null);
   const openEdit = () => {
     setEditInstance(instance);
@@ -524,6 +529,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             )}
             {!restoreOnHold && instance.skillsOutdated && instance.skillsOutdated.length > 0 && (
               <SkillsOutdatedBadge outdated={instance.skillsOutdated} onSkillsOutdated={() => setUpdateOpen(true)} />
+            )}
+            {instance.spec.mode !== "task" && openQuestionsMap?.get(instance.spec.id) > 0 && (
+              <ChatQuestionsChip count={openQuestionsMap.get(instance.spec.id)} agentId={instance.spec.id} onNavigate={onNavigate} />
             )}
             {focusAvailableForRoute && <Button variant="ghost" size="sm" aria-label="Enter focus mode" title="Enter focus mode" onClick={() => setFocusPreference(true)}><Maximize2 className="h-3.5 w-3.5" /><span className="sr-only">Focus</span></Button>}
             {headerRight}
