@@ -66,7 +66,7 @@ test("parseLocation: /settings → settings view", () => {
 });
 
 test("settings group paths parse and build for every group", () => {
-  for (const group of ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "ask-helper", "backup", "status"]) {
+  for (const group of ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "ask-helper", "chat", "backup", "status"]) {
     const view = { type: "settings", group };
     assert.deepEqual(parseLocation(pathForView(view)), view);
   }
@@ -103,6 +103,29 @@ test("parseLocation: /saved-configs/<id>/files → saved-config-files view", () 
 test("parseLocation: URL-encoded saved config name", () => {
   const view = parseLocation("/saved-configs/my%2Fconfig/files");
   assert.equal(view.name, "my/config");
+});
+
+test("parseLocation: /chat → chat view", () => {
+  assert.deepEqual(parseLocation("/chat"), { type: "chat" });
+});
+
+test("parseLocation: /chat?agent=<id> → chat view with agent", () => {
+  assert.deepEqual(parseLocation("/chat?agent=abc123"), { type: "chat", agent: "abc123" });
+});
+
+test("pathForView: chat → /chat", () => {
+  assert.equal(pathForView({ type: "chat" }), "/chat");
+});
+
+test("pathForView: chat with agent → /chat?agent=<id>", () => {
+  assert.equal(pathForView({ type: "chat", agent: "abc123" }), "/chat?agent=abc123");
+});
+
+test("round-trip: chat with agent filter", () => {
+  const view = { type: "chat", agent: "my-agent" };
+  const path = pathForView(view);
+  const parsed = parseLocation(path);
+  assert.deepEqual(parsed, view);
 });
 
 test("parseLocation: /harness → harness view", () => {
@@ -199,6 +222,7 @@ test("round-trip: parse → pathForView → parse for all view types", () => {
     { type: "saved-configs" },
     { type: "saved-config-files", name: "my-config" },
     { type: "harness" },
+    { type: "chat" },
     { type: "login" },
   ];
 

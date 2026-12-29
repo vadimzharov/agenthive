@@ -5,10 +5,11 @@ import { api } from "../../lib/api";
 import { DOCS } from "../../lib/docsLinks";
 import { SettingCard, CardBody, StatusBadge } from "./SettingCard";
 
-export function StatusGroup() {
+export function StatusGroup({ chatStatus }) {
   return <>
     <InternalTLSCard />
     <AgentMetricsCard />
+    <ChatStatusCard chatStatus={chatStatus} />
   </>;
 }
 
@@ -101,6 +102,25 @@ function AgentMetricsCard() {
           <Row label="Backing filesystem"><div className="flex max-w-md items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded bg-muted"><div className={`h-full ${pct > 80 ? "bg-amber-400" : "bg-purple-400"}`} style={{ width: `${pct}%` }} /></div><span className="whitespace-nowrap">{fmtBytes(used)} of {fmtBytes(size)} used</span></div></Row>
         </>}
       </dl>}
+    </CardBody>
+  </SettingCard>;
+}
+
+function ChatStatusCard({ chatStatus }) {
+  const enabled = chatStatus?.enabled;
+  const available = chatStatus?.available;
+  const badge = enabled
+    ? <StatusBadge tone={available ? "ok" : "warn"}>{available ? "On" : "Unavailable"}</StatusBadge>
+    : <StatusBadge tone="off">Off</StatusBadge>;
+  return <SettingCard id="chat-status" title="Chat service" badge={badge} help="The chat service lets agents ask their owner questions. Set in the agenthive chart (chat.enabled).">
+    <CardBody>
+      {!enabled ? <p className="text-sm text-muted-foreground">Chat is turned off. An administrator enables it with <code>chat.enabled</code> in the Helm chart.</p> : <>
+        <dl className="grid max-w-3xl grid-cols-[minmax(140px,180px)_1fr] gap-x-6 gap-y-2 text-sm">
+          <Row label="Status">{available ? "Running" : "Unavailable"}</Row>
+          {!available && <Row label="Reason">{chatStatus?.reason || "—"}</Row>}
+          <Row label="Open questions">{chatStatus?.openQuestions || 0}</Row>
+        </dl>
+      </>}
     </CardBody>
   </SettingCard>;
 }

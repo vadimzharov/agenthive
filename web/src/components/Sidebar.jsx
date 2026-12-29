@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Container, LayoutTemplate, Network, Webhook } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Container, LayoutTemplate, Network, Webhook, MessageSquare } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
 import { DOCS } from "../lib/docsLinks";
 import { navItemVisible } from "../lib/authModes";
+
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
 // it (one cell lit -- the active agent -- two dormant), plus a pair of
@@ -103,7 +104,7 @@ function VersionLabel() {
 // Shared sidebar content -- used by both the inline desktop sidebar and
 // the mobile drawer.  `onClose` is called when a nav action completes in
 // drawer mode (to close the overlay).
-function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, onClose, onToggleCollapsed }) {
+function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, onClose, onToggleCollapsed, chatStatus }) {
   function handleNavigate(view) {
     onNavigate(view);
     onClose?.();
@@ -178,6 +179,27 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
         })}
 
         <div className="pt-2 space-y-1">
+          {/* Chat — shown only when the chat service is enabled */}
+          {chatStatus?.enabled && (
+            <button
+              type="button"
+              onClick={() => handleNavigate({ type: "chat" })}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                active.type === "chat"
+                  ? "bg-accent/10 text-accent"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              <MessageSquare className="h-4 w-4" />
+              Chat
+              {chatStatus.openQuestions > 0 && (
+                <span className="ml-auto shrink-0 inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full bg-accent/20 text-accent text-xs font-semibold" title={`${chatStatus.openQuestions} open question${chatStatus.openQuestions !== 1 ? "s" : ""}`}>
+                  {chatStatus.openQuestions}
+                </span>
+              )}
+            </button>
+          )}
           {NAV_ITEMS.filter((item) => navItemVisible(item, authMode, isAdmin)).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -247,7 +269,7 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
   );
 }
 
-export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, collapsed, onToggleCollapsed }) {
+export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, collapsed, onToggleCollapsed, chatStatus }) {
   if (collapsed) {
     return (
       <aside className="sidebar-desktop sticky top-0 h-screen w-10 shrink-0 border-r border-border bg-muted/30 flex flex-col items-center">
@@ -268,6 +290,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
         isAdmin={isAdmin}
         authMode={authMode}
         onToggleCollapsed={onToggleCollapsed}
+        chatStatus={chatStatus}
       />
     </aside>
   );
@@ -275,7 +298,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
 
 // Mobile drawer: overlay sidebar with backdrop, opens/closes with state.
 // Closes on navigation, backdrop click, and Escape key.
-export function MobileDrawer({ open, onClose, active, onNavigate, instances, user, onLogout, isAdmin, authMode }) {
+export function MobileDrawer({ open, onClose, active, onNavigate, instances, user, onLogout, isAdmin, authMode, chatStatus }) {
   useEffect(() => {
     if (!open) return;
     function handleKey(e) {
@@ -306,6 +329,7 @@ export function MobileDrawer({ open, onClose, active, onNavigate, instances, use
           isAdmin={isAdmin}
           authMode={authMode}
           onClose={onClose}
+          chatStatus={chatStatus}
         />
       </div>
     </div>

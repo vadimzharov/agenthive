@@ -33,6 +33,69 @@ spec:
     requiresModel: true
     env: []
   files:
+    - path: /home/pi/.pi/agent/extensions/agenthive-chat.ts
+      mode: replace
+      content: |
+        {{- if .chat.enabled }}
+        import fs from "node:fs";
+        import path from "node:path";
+        const root = "/tmp/agenthive-chat-wake";
+        const validID = (id) => /^[A-Za-z0-9_-]{1,128}$/.test(id || "");
+
+        export default function (pi) {
+          let sessionID = "";
+          let timer;
+          const inFlight = new Set();
+          const stop = () => {
+            if (timer) clearInterval(timer);
+            timer = undefined;
+            if (sessionID) {
+              fs.rmSync(path.join(root, "sessions", sessionID), { recursive: true, force: true });
+              sessionID = "";
+            }
+          };
+          pi.on("session_start", (_event, ctx) => {
+            stop();
+            const id = ctx.sessionManager.getSessionId();
+            if (!validID(id)) return;
+            sessionID = id;
+            process.env.PI_SESSION_ID = id;
+            fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+            fs.chmodSync(root, 0o700);
+            fs.mkdirSync(path.join(root, "sessions"), { recursive: true, mode: 0o700 });
+            fs.chmodSync(path.join(root, "sessions"), 0o700);
+            const sessionDir = path.join(root, "sessions", id);
+            fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
+            fs.chmodSync(path.dirname(sessionDir), 0o700);
+            fs.chmodSync(sessionDir, 0o700);
+            fs.writeFileSync(path.join(sessionDir, "open"), String(process.pid), { mode: 0o600 });
+            const inbox = path.join(root, "inbox", id);
+            fs.mkdirSync(inbox, { recursive: true, mode: 0o700 });
+            fs.chmodSync(path.join(root, "inbox"), 0o700);
+            fs.chmodSync(inbox, 0o700);
+            timer = setInterval(() => {
+              let names;
+              try { names = fs.readdirSync(inbox).sort(); } catch { return; }
+              for (const name of names) {
+                if (!/^[0-9]+$/.test(name) || inFlight.has(name)) continue;
+                const answer = path.join(inbox, name);
+                inFlight.add(name);
+                void Promise.resolve().then(async () => {
+                  const activeSession = id;
+                  const text = fs.readFileSync(answer, "utf8");
+                  if (sessionID !== activeSession) return;
+                  await pi.sendUserMessage(text, { deliverAs: "followUp" });
+                  fs.unlinkSync(answer);
+                }).catch(() => {}).finally(() => inFlight.delete(name));
+              }
+            }, 500);
+            timer.unref?.();
+          });
+          pi.on("session_shutdown", stop);
+        }
+        {{- else }}
+        // Chat is disabled for this agent.
+        {{- end }}
     - path: /home/pi/.pi/agent/models.json
       mode: replace
       content: |
@@ -51,6 +114,27 @@ spec:
         {{- end }}
   interactive:
     terminal: {command: [pi]}
+    wake:
+      sessionEnv: PI_SESSION_ID
+      check:
+        - /bin/sh
+        - -c
+        - >-
+          marker="/tmp/agenthive-chat-wake/sessions/$AGENTHIVE_WAKE_SESSION/open";
+          [ -r "$marker" ] || exit 3; pid=$(cat "$marker");
+          [ -r "/proc/$pid/cmdline" ] || exit 3;
+          cmdline=$(tr '\000' ' ' < "/proc/$pid/cmdline") || exit 3;
+          case "$cmdline" in *pi-coding-agent*|*/bin/pi*) exit 0 ;; *) exit 3 ;; esac
+      send:
+        - /bin/sh
+        - -c
+        - >-
+          inbox="/tmp/agenthive-chat-wake/inbox/$AGENTHIVE_WAKE_SESSION";
+          umask 077; mkdir -p "$inbox";
+          chmod 700 /tmp/agenthive-chat-wake /tmp/agenthive-chat-wake/inbox "$inbox";
+          printf '%s' "$AGENTHIVE_WAKE_MESSAGE" > "$inbox/$AGENTHIVE_WAKE_QUESTION.tmp.$$";
+          mv "$inbox/$AGENTHIVE_WAKE_QUESTION.tmp.$$" "$inbox/$AGENTHIVE_WAKE_QUESTION"
+      resume: [pi, --session-id, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
   task:
     command: [pi, -p, --approve]
     session:

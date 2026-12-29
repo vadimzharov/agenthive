@@ -34,6 +34,10 @@ func TestAgentDefinitionChangeMarksAgentBehind(t *testing.T) {
 	if got := reasons(); len(got) != 0 {
 		t.Fatalf("catalog-only change marked the agent behind: %v", got)
 	}
+	current.Interactive.Wake = &v1alpha1.AgentInteractiveWakeSpec{SessionEnv: "CLAUDE_CODE_SESSION_ID", Check: []string{"check"}, Resume: []string{"resume"}}
+	if got := reasons(); len(got) != 0 {
+		t.Fatalf("wake policy marked an agent without Chat behind: %v", got)
+	}
 	current.Install = v1alpha1.AgentInstallSpec{Image: "node:24-alpine"}
 	if got := reasons(); len(got) != 1 || got[0] != "agent definition changed" {
 		t.Fatalf("install change reasons = %v, want [agent definition changed]", got)

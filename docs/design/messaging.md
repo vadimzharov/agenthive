@@ -150,27 +150,25 @@ Every built-in agent type has a way in that leaves the terminal's input line
 alone. All four worked in the
 [second trial](#second-trial-waiting-in-an-open-terminal).
 
-| Agent type | How it's woken |
-|---|---|
-| Claude Code | The waiting command runs in the background, without the 10-minute limit. Claude Code goes idle, and continues by itself when the command ends. |
-| Codex | `codex queue --thread <id> --message <text>` |
-| opencode | its server's API, `POST /api/session/{id}/prompt` |
-| pi | a small extension that calls `pi.sendUserMessage()` |
+| Agent type | Session ID | Is the session open? | Send to an open session | Resume a closed session |
+|---|---|---|---|---|
+| Claude Code | `CLAUDE_CODE_SESSION_ID` | A `~/.claude/sessions/*.json` file has that `sessionId` and its `pid` is alive. | The waiting `ah answer` command ends by itself. | `claude --resume <id> "<text>"` |
+| Codex | `CODEX_THREAD_ID` | Its `~/.codex/thread-writer-locks/<id>.lock` is locked. | `codex queue --thread <id> --message "<text>"` | `codex resume <id> "<text>"` |
+| opencode 2.x | `OPENCODE_SESSION_ID` | It is the session with the newest `time.viewed` in `GET /api/session`. | `POST /api/session/{id}/prompt` with `{"text": …}`. The server needs basic auth from `OPENCODE_SERVER_USERNAME` and `OPENCODE_SERVER_PASSWORD`. | Send the prompt through the API, then open a tab with `opencode --server http://localhost:4096 --session <id>`. |
+| pi 1.12.0 | `PI_SESSION_ID` | Its extension records the active session. | The extension takes the answer from its private inbox and calls `pi.sendUserMessage()`. | `pi --session-id <id> "<text>"` |
 
 - **The agent definition says how**, next to how it continues a session. For a
   definition without it, `ah answer` waits its 10 minutes, and the owner then
   has to tell the agent in the terminal that the answer is there.
 - **The answer goes to the session that asked**, never to whichever one is
-  open. `ah` stores the session's ID with the question. Codex and pi give it to
-  commands as an environment variable; how to find it for Claude Code and
-  opencode is **[open]**.
+  open. `ah` stores the session's ID with the question, and the agent
+  definition tells AgentHive how to check, send to, or resume that session.
 - **After a pod restart** the terminal starts a new session. AgentHive has to
   resume the one that asked first. This also applies to Claude Code, whose
   background command ends with the pod.
 - **If the owner has started another session** in that terminal meanwhile, the
   answer opens the old session in a new terminal tab and continues it there.
-  The open session isn't disturbed *(maintainer)*. This wasn't part of the
-  trial.
+  The open session isn't disturbed *(maintainer)*.
 
 ### The command must be allowed
 

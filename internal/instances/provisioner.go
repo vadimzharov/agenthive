@@ -313,6 +313,21 @@ func (p *Provisioner) SetDefinitionClient(c client.Client, namespace string) {
 	installDefinitionLookup(p)
 }
 
+// AgentDefinitionSpec returns the validated runtime definition for an agent.
+func (p *Provisioner) AgentDefinitionSpec(ctx context.Context, agentType AgentType) (*v1alpha1.AgentDefinitionSpec, error) {
+	if p.definitionClient != nil {
+		definition, ok := p.validAgentDefinition(ctx, agentType)
+		if !ok {
+			return nil, fmt.Errorf("agent definition %q is unavailable or invalid", agentType)
+		}
+		return definition.Spec.DeepCopy(), nil
+	}
+	if seed := builtInSeedSpec(agentType); seed != nil {
+		return seed.DeepCopy(), nil
+	}
+	return nil, fmt.Errorf("agent definition %q is unavailable", agentType)
+}
+
 func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType AgentType) error {
 	if p.definitionClient == nil {
 		return nil

@@ -160,6 +160,36 @@ spec:
                     required:
                     - command
                     type: object
+                  wake:
+                    description: |-
+                      AgentInteractiveWakeSpec describes how an interactive session can be found,
+                      checked, and resumed when an answer arrives.
+                    properties:
+                      check:
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      resume:
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      send:
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      sessionEnv:
+                        maxLength: 128
+                        minLength: 1
+                        pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                        type: string
+                    required:
+                    - check
+                    - resume
+                    - sessionEnv
+                    type: object
                   web:
                     properties:
                       command:

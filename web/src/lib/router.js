@@ -51,13 +51,20 @@ export function parseLocation(location) {
 
   // /settings/<group>
   if (segments.length === 2 && segments[0] === "settings") {
-    const groups = ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "ask-helper", "backup", "status"];
+    const groups = ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "ask-helper", "chat", "backup", "status"];
     return { type: "settings", group: groups.includes(segments[1]) ? segments[1] : "defaults" };
   }
 
   // /credentials
   if (segments.length === 1 && segments[0] === "credentials") {
     return { type: "credentials" };
+  }
+
+  // /chat?agent=<id>
+  if (segments.length === 1 && segments[0] === "chat") {
+    const params = new URL(location, "http://localhost").searchParams;
+    const agent = params.get("agent");
+    return agent ? { type: "chat", agent } : { type: "chat" };
   }
 
   // /templates
@@ -132,6 +139,8 @@ export function pathForView(view) {
       return `/settings/${view.group || "defaults"}`;
     case "credentials":
       return "/credentials";
+    case "chat":
+      return view.agent ? `/chat?agent=${encodeURIComponent(view.agent)}` : "/chat";
     case "templates":
       return "/templates";
     case "api-keys":

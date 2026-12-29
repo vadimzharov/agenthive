@@ -776,4 +776,28 @@ export const api = {
   deleteRestoreCurrent: () => request("/api/restores/current", { method: "DELETE", headers: { "Content-Type": "application/json" } }),
   // Lightweight status for every signed-in user (banner).
   getRestoreStatus: () => request("/api/restore-status"),
+
+  // Chat (issue #1334 part C)
+  getChatStatus: () => request("/api/chat"),
+  getChatQuestions: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.agent) qs.set("agent", params.agent);
+    if (params.status) qs.set("status", params.status);
+    if (params.before) qs.set("before", params.before);
+    if (params.limit) qs.set("limit", params.limit);
+    const query = qs.toString();
+    return request(`/api/chat/questions${query ? `?${query}` : ""}`);
+  },
+  getChatQuestion: (id) => request(`/api/chat/questions/${encodeURIComponent(id)}`),
+  dismissChatQuestion: (id) => request(`/api/chat/questions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  answerChatQuestion: (id, text) => request(`/api/chat/questions/${encodeURIComponent(id)}/answer`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+  }),
+  redeliverChatQuestion: (id) => request(`/api/chat/questions/${encodeURIComponent(id)}/redeliver`, {
+    method: "POST",
+  }),
+  getChatSettings: () => request("/api/settings/chat"),
+  setChatSettings: (payload) => request("/api/settings/chat", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
 };

@@ -45,6 +45,15 @@ var (
 
 type workspaceReaperRunnable struct{ provisioner *instances.Provisioner }
 
+type chatDeliveryRunnable struct{ server *apiserver.Server }
+
+func (r chatDeliveryRunnable) Start(ctx context.Context) error {
+	r.server.RunChatDeliveries(ctx)
+	return nil
+}
+
+func (r chatDeliveryRunnable) NeedLeaderElection() bool { return true }
+
 func (r workspaceReaperRunnable) Start(ctx context.Context) error {
 	r.provisioner.RunWorkspaceReaper(ctx)
 	return nil
