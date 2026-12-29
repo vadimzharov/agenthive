@@ -36,7 +36,7 @@ key digests and webhook signing values are included only when selected and
 allowed by the UI settings. Saved configs are optional and may contain logins
 or session history.
 
-Chat history is an optional backup part. Select **Include chat** to include questions, notes and answers. If a backup containing chat is restored where the chat service is disabled, the restore report says the chat data was skipped.
+Chat history is an optional backup part. Select **Include chat history** to include questions, notes, answers and linked Telegram accounts. The Telegram bot's token is included only with **Include secret values**; without it, enter the token again after a restore. If a backup containing chat is restored where the chat service is disabled, the restore report says the chat data was skipped.
 
 It omits agents' own access keys, signing keys, internal TLS keys, chat service credentials, task output,
 build history, metrics history, and the Helm values file and Secrets it

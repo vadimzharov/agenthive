@@ -161,6 +161,9 @@ including what an agent can still do.
   AgentHive's code.
 - **Automation**: a [REST API](https://vadimzharov.github.io/agenthive/api/), the [`ah` CLI](https://vadimzharov.github.io/agenthive/reference/cli/),
   and a [skill for the coding agent on your laptop](https://vadimzharov.github.io/agenthive/use/local-coding-agent/).
+- **Answer agents from anywhere**: with [Chat](https://vadimzharov.github.io/agenthive/use/chat/), an agent asks you a
+  question from its terminal session. You answer in AgentHive or in
+  [Telegram](https://vadimzharov.github.io/agenthive/use/chat-telegram/), and it continues, even a day later.
 - **Know what's going on**: clear reasons when an agent fails, CPU and memory
   history, and [Telegram messages](https://vadimzharov.github.io/agenthive/use/capabilities/telegram/) when an
   agent finishes or needs you.
