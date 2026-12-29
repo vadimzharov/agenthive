@@ -66,6 +66,10 @@ func (c *Client) call(ctx context.Context, path string, in, out any) error {
 	if resp.StatusCode >= 400 {
 		var e result
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&e)
+		if e.Question != nil && out != nil {
+			b, _ := json.Marshal(e.Question)
+			_ = json.Unmarshal(b, out)
+		}
 		switch resp.StatusCode {
 		case 404:
 			return chatapi.ErrNotFound
