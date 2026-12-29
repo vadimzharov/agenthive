@@ -1,0 +1,61 @@
+package telegram
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCallNeverReturnsBotToken(t *testing.T) {
+	const token = "123456:secretTokenValue_abcdefghijklmnopqrstuvwxyz"
+	for _, tc := range []struct {
+		name   string
+		server func(*testing.T) (*httptest.Server, *http.Client)
+	}{
+		{"connection", func(t *testing.T) (*httptest.Server, *http.Client) {
+			s := httptest.NewServer(http.NotFoundHandler())
+			s.Close()
+			return s, &http.Client{Timeout: time.Second}
+		}},
+		{"timeout", func(t *testing.T) (*httptest.Server, *http.Client) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { time.Sleep(50 * time.Millisecond) }))
+			return s, &http.Client{Timeout: 5 * time.Millisecond}
+		}},
+		{"redirect", func(t *testing.T) (*httptest.Server, *http.Client) {
+			var s *httptest.Server
+			s = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, s.URL+r.URL.Path, http.StatusTemporaryRedirect)
+			}))
+			return s, &http.Client{Timeout: time.Second}
+		}},
+		{"unauthorized", func(t *testing.T) (*httptest.Server, *http.Client) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"ok":false,"description":"rejected ` + token + `"}`))
+			}))
+			return s, &http.Client{Timeout: time.Second}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, client := tc.server(t)
+			if s != nil {
+				defer s.Close()
+			}
+			base := "http://127.0.0.1:1"
+			if s != nil {
+				base = s.URL
+			}
+			api, err := NewAPI(token, base, client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = api.Call(context.Background(), "getMe", map[string]any{}, nil)
+			if err == nil || strings.Contains(err.Error(), token) {
+				t.Fatalf("error leaked token: %v", err)
+			}
+		})
+	}
+}
