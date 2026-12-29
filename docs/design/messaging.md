@@ -119,7 +119,7 @@ Non-goals for the first version:
 | 20 | `auth.mode: none` | **Unavailable**, like AgentHive access and webhooks: there's no owner to act for. |
 | 21 | The answer takes long | The agent waits for up to 10 minutes, then **ends its turn and is woken with the answer** *(maintainer: no tokens while waiting)*. |
 | 22 | How a waiting session is woken | **The agent type's own way in**, described in its definition, not text typed into the terminal. |
-| 23 | Several channels | A question goes to **every channel the owner has linked, and the first answer counts** (proposed). The others show it as answered. |
+| 23 | Several channels | A question goes to **every channel the owner has linked, and the first answer counts** *(maintainer)*. The others show it as answered. |
 
 ## Asking from an open terminal
 
