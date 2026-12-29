@@ -607,6 +607,28 @@ func run() error {
 		webhookServer = &http.Server{Addr: webhookAddr, Handler: srv.WebhookHandler(), ReadHeaderTimeout: 10 * time.Second}
 	}
 
+	chatEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_CHAT_ENABLED"), "true")
+	if chatEnabled {
+		service, domain := "agenthive-chat", envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local")
+		if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, service, domain, time.Now()); err != nil {
+			log.Printf("chat service credentials unavailable: %v", err)
+		}
+		go func() {
+			ticker := time.NewTicker(5 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, service, domain, time.Now()); err != nil {
+						log.Printf("chat service credential renewal failed: %v", err)
+					}
+				}
+			}
+		}()
+	}
+
 	tlsEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_ENABLED"), "true")
 	var tlsServer *http.Server
 	var tlsCertMu sync.RWMutex
