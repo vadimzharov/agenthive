@@ -387,38 +387,54 @@ func (s *Store) Deliveries(ctx context.Context, wait time.Duration) ([]chatapi.Q
 	}
 	until := s.now().Add(wait)
 	for {
+		s.write.Lock()
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			s.write.Unlock()
+			return nil, err
+		}
 		now := s.now().Format(time.RFC3339Nano)
-		rows, err := s.db.QueryContext(ctx, "SELECT id FROM questions WHERE status='answered' AND delivery IN ('pending','failed') AND (waiting_until IS NULL OR waiting_until<?) AND (lease_until IS NULL OR lease_until<?) ORDER BY id", now, now)
+		rows, err := tx.QueryContext(ctx, "SELECT id FROM questions WHERE status='answered' AND delivery='pending' AND (waiting_until IS NULL OR waiting_until<?) AND (lease_until IS NULL OR lease_until<?) ORDER BY id", now, now)
+		ids := []int64{}
+		if err == nil {
+			for rows.Next() {
+				var id int64
+				if err = rows.Scan(&id); err != nil {
+					break
+				}
+				ids = append(ids, id)
+			}
+			if e := rows.Err(); err == nil {
+				err = e
+			}
+			rows.Close()
+		}
+		out := []chatapi.Question{}
+		if err == nil {
+			lease := s.now().Add(time.Minute).Format(time.RFC3339Nano)
+			for _, id := range ids {
+				if _, err = tx.ExecContext(ctx, "UPDATE questions SET lease_until=? WHERE id=?", lease, id); err != nil {
+					break
+				}
+				q, e := get(ctx, tx, id)
+				if e != nil {
+					err = e
+					break
+				}
+				out = append(out, q)
+			}
+		}
+		if err == nil {
+			err = tx.Commit()
+		} else {
+			_ = tx.Rollback()
+		}
+		s.write.Unlock()
 		if err != nil {
 			return nil, err
 		}
-		ids := []int64{}
-		for rows.Next() {
-			var id int64
-			if err = rows.Scan(&id); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			ids = append(ids, id)
-		}
-		rows.Close()
-		if len(ids) > 0 {
-			s.write.Lock()
-			for _, id := range ids {
-				_, err = s.db.ExecContext(ctx, "UPDATE questions SET lease_until=? WHERE id=? AND (lease_until IS NULL OR lease_until<?)", s.now().Add(time.Minute).Format(time.RFC3339Nano), id, now)
-				if err != nil {
-					break
-				}
-			}
-			s.write.Unlock()
-			out := []chatapi.Question{}
-			for _, id := range ids {
-				x, e := s.Get(ctx, id)
-				if e == nil && x.Delivery != chatapi.DeliveryDelivered {
-					out = append(out, x)
-				}
-			}
-			return out, err
+		if len(out) > 0 {
+			return out, nil
 		}
 		if !s.now().Before(until) {
 			return nil, nil

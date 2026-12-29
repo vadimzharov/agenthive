@@ -179,3 +179,31 @@ func TestTimedOutTakeKeepsWaiterGrace(t *testing.T) {
 		t.Fatal("timed out poll cleared the waiter grace")
 	}
 }
+
+func TestDeliveriesLeasesOnlyPendingAndExpires(t *testing.T) {
+	s, now := testStore(t)
+	q := ask(t, s)
+	if _, err := s.AnswerQuestion(context.Background(), q.ID, chatapi.Answer{Text: "answer", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Deliveries(context.Background(), 0)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first=%v err=%v", len(first), err)
+	}
+	second, err := s.Deliveries(context.Background(), 0)
+	if err != nil || len(second) != 0 {
+		t.Fatalf("second=%v err=%v", len(second), err)
+	}
+	*now = now.Add(time.Minute + time.Second)
+	third, err := s.Deliveries(context.Background(), 0)
+	if err != nil || len(third) != 1 {
+		t.Fatalf("third=%v err=%v", len(third), err)
+	}
+	if err = s.Delivered(context.Background(), q.ID, chatapi.DeliveryResult{State: chatapi.DeliveryFailed}); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := s.Deliveries(context.Background(), 0)
+	if err != nil || len(failed) != 0 {
+		t.Fatalf("failed offered again: %v err=%v", len(failed), err)
+	}
+}
