@@ -41,12 +41,12 @@ import (
 )
 
 type Server struct {
-	chat        chatapi.Service
 	chatEnabled bool
 
 	runEndedMu               sync.Mutex
 	runEnded                 map[string]*runEndedNudgeState
 	provisioner              *instances.Provisioner
+	chat                     chatapi.Service
 	webhookTaskStarter       webhookTaskStarter
 	sessionCommandExecutor   sessionCommandExecutor
 	uploadFile               instanceFileUploader
@@ -205,16 +205,24 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 	return s, nil
 }
 
-// SetKnownUsers enables recording of signed-in subjects for the admin
-// owners overview (GET /api/owners).
-// SetChat enables the optional chat service client.
-func (s *Server) SetChat(service chatapi.Service) { s.chat = service; s.chatEnabled = service != nil }
-
 // SetChatEnabled records chart configuration even when the service is unreachable.
 func (s *Server) SetChatEnabled(enabled bool) { s.chatEnabled = enabled }
 
 func (s *Server) SetKnownUsers(k *KnownUsers) {
 	s.knownUsers = k
+}
+
+// SetChat enables the optional chat service and its leader-only delivery loop.
+func (s *Server) SetChat(service chatapi.Service) {
+	s.chat = service
+	if service != nil {
+		s.chatEnabled = true
+	}
+}
+
+// RunChatDeliveries runs the delivery worker for the elected API replica.
+func (s *Server) RunChatDeliveries(ctx context.Context) {
+	instances.RunChatDeliveries(ctx, s.chat, s)
 }
 
 func (s *Server) ImageBuildService() *imagebuilds.Service { return s.imageBuilds }

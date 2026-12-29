@@ -516,6 +516,9 @@ func run() error {
 		if err := mgr.Add(apiserver.ChatSyncRunnable{Server: srv}); err != nil {
 			return fmt.Errorf("register chat sync: %w", err)
 		}
+		if err := mgr.Add(chatDeliveryRunnable{server: srv}); err != nil {
+			return fmt.Errorf("register chat delivery worker: %w", err)
+		}
 	}
 	srv.SetWebhookPublicHost(os.Getenv("AGENTHIVE_WEBHOOK_PUBLIC_HOST"))
 	srv.SetSurfacePublicURL(os.Getenv("AGENTHIVE_PUBLIC_URL"))

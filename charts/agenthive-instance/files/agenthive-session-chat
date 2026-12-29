@@ -1,0 +1,21 @@
+#!/bin/sh
+# Terminal launcher rendered only for agents with the Chat capability.
+set -eu
+
+usage() { echo 'usage: agenthive-session [name]' >&2; exit 2; }
+detach=${AGENTHIVE_SESSION_DETACH:-}
+[ "$#" -le 1 ] || usage
+name=${1:-agent}
+case "$name" in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) usage ;; esac
+[ "${#name}" -le 32 ] || usage
+
+. "${AGENTHIVE_ENTRYPOINT_DIR:-/etc/agent-entrypoint}/agenthive-session-common"
+agenthive_session_setup
+set -- /bin/sh -c '. "$AGENTHIVE_ENTRYPOINT_DIR/agent-commands.sh" && agent_terminal'
+
+if [ "$detach" = 1 ]; then
+  tmux has-session -t "=$name" 2>/dev/null && { echo 'session already exists' >&2; exit 1; }
+  agenthive_tmux_run new-session -d -s "$name" "$@"
+else
+  agenthive_tmux_run new-session -A -s "$name" "$@"
+fi

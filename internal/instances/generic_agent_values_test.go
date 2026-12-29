@@ -178,6 +178,34 @@ func TestPiDefinitionProvidesSaveConfigProfile(t *testing.T) {
 	}
 }
 
+func TestPiChatExtensionOnlyRendersWithChatCapability(t *testing.T) {
+	p := seededDefinitions(t)
+	withoutChat, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: AgentType("pi")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := withoutChat["files"].([]map[string]interface{})
+	for _, file := range files {
+		if file["path"] == "/home/pi/.pi/agent/extensions/agenthive-chat.ts" {
+			t.Fatal("Pi Chat extension rendered without the Chat capability")
+		}
+	}
+	withChat, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: AgentType("pi"), Capabilities: map[string]json.RawMessage{"chat": []byte("{}")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = withChat["files"].([]map[string]interface{})
+	for _, file := range files {
+		if file["path"] == "/home/pi/.pi/agent/extensions/agenthive-chat.ts" {
+			if content, _ := file["content"].(string); !strings.Contains(content, "sendUserMessage") {
+				t.Fatal("Pi Chat extension did not render its enabled source")
+			}
+			return
+		}
+	}
+	t.Fatal("Pi Chat extension missing with Chat capability")
+}
+
 func containsStringTest(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

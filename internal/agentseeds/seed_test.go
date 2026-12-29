@@ -53,12 +53,24 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 			if d.Spec.DisplayName != w.name || image != w.image+":"+w.tag || d.Spec.Paths.Config != w.home || d.Spec.User.Name != w.owner || (d.Spec.Interactive.Terminal != nil) != w.terminal {
 				t.Fatalf("seed profile fields mismatch: %+v", d.Spec)
 			}
+			if d.Spec.Interactive.Wake == nil || d.Spec.Interactive.Wake.SessionEnv == "" || len(d.Spec.Interactive.Wake.Check) == 0 || len(d.Spec.Interactive.Wake.Resume) == 0 {
+				t.Fatalf("seed wake contract missing: %+v", d.Spec.Interactive.Wake)
+			}
 			if seed.ID == "pi" {
 				if d.Spec.Install.NPM == nil || d.Spec.Install.NPM.Version != "1.12.0" || d.Spec.Install.NPM.Integrity != "sha512-DI7YaoRnLoudJD1Foj+eN1aqTuXowMkM8Biix+IAstlSNPOMSdcESqQO8/YGLenf/JZOBzt5Cgc4FZs+ZANtXQ==" {
 					t.Fatalf("pi install pin mismatch: %+v", d.Spec.Install.NPM)
 				}
 				if d.Spec.Task == nil || d.Spec.Task.Output != "text" || d.Spec.Task.Session == nil {
 					t.Fatalf("pi task contract mismatch: %+v", d.Spec.Task)
+				}
+				foundWakeExtension := false
+				for _, file := range d.Spec.Files {
+					if file.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.ts" {
+						foundWakeExtension = strings.Contains(file.Content, ".chat.enabled") && strings.Contains(file.Content, "sendUserMessage") && strings.Contains(file.Content, "0o700")
+					}
+				}
+				if !foundWakeExtension {
+					t.Fatal("pi Chat extension must be gated by chat.enabled and use private inbox delivery")
 				}
 			}
 			if len(d.Spec.SaveConfig.Excludes) != len(w.excludes) {

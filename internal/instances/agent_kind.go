@@ -119,10 +119,33 @@ func installDefinitionLookup(p *Provisioner) {
 // agentDefinitionHash hashes the parts of an agent's definition that reach
 // its pod (not its name, summary, icon or catalog fields), so editing what
 // the Create dialog shows doesn't mark agents behind. "" for unknown types.
+var chatOnlyAgentFiles = map[string]struct{}{
+	"/home/pi/.pi/agent/extensions/agenthive-chat.ts":            {},
+	"/etc/claude-code/managed-settings.d/50-agenthive-chat.json": {},
+}
+
+func isChatOnlyAgentFile(filePath string) bool {
+	_, ok := chatOnlyAgentFiles[filePath]
+	return ok
+}
+
 func agentDefinitionHash(t AgentType) string {
 	spec := agentSpecFor(t)
 	if spec == nil {
 		return ""
+	}
+	interactive := spec.Interactive
+	if interactive != nil {
+		withoutWake := *interactive
+		withoutWake.Wake = nil
+		interactive = &withoutWake
+	}
+	files := make([]v1alpha1.AgentFileSpec, 0, len(spec.Files))
+	for _, file := range spec.Files {
+		if isChatOnlyAgentFile(file.Path) {
+			continue
+		}
+		files = append(files, file)
 	}
 	rendered := struct {
 		Install     v1alpha1.AgentInstallSpec      `json:"install"`
@@ -135,7 +158,7 @@ func agentDefinitionHash(t AgentType) string {
 		Interactive *v1alpha1.AgentInteractiveSpec `json:"interactive"`
 		Task        *v1alpha1.AgentTaskSpec        `json:"task"`
 		Adapter     string                         `json:"adapter"`
-	}{spec.Install, spec.User, spec.Paths, spec.Env, spec.Files, spec.LLM, spec.Setup, spec.Interactive, spec.Task, spec.Adapter}
+	}{spec.Install, spec.User, spec.Paths, spec.Env, files, spec.LLM, spec.Setup, interactive, spec.Task, spec.Adapter}
 	data, err := json.Marshal(rendered)
 	if err != nil {
 		return ""
