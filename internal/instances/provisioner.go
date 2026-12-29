@@ -4198,6 +4198,9 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 	if spec.Mode == "task" {
 		return nil
 	}
+	if spec.Stopped {
+		return nil
+	}
 	renderedWith := spec.RenderedWithCR
 	// A create that hasn't finished yet has no fingerprint because nothing
 	// was applied yet, not because an older AgentHive rendered it.
