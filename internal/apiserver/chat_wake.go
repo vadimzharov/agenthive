@@ -156,11 +156,11 @@ func wakeCommandScript(command []string, withMessage bool) string {
 		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_MESSAGE_FILE", "__AGENTHIVE_WAKE_MESSAGE_FILE__")
 		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_SESSION", `"$AGENTHIVE_WAKE_SESSION"`)
 		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_QUESTION", `"$AGENTHIVE_WAKE_QUESTION"`)
-		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_MESSAGE", `"$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE")"`)
+		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_MESSAGE", `"$AGENTHIVE_WAKE_MESSAGE"`)
 		script = strings.ReplaceAll(script, "__AGENTHIVE_WAKE_MESSAGE_FILE__", `"$AGENTHIVE_WAKE_MESSAGE_FILE"`)
 		prefix := "set -eu; "
 		if withMessage {
-			prefix += `trap 'rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"' EXIT; `
+			prefix += `AGENTHIVE_WAKE_MESSAGE=$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE"); export AGENTHIVE_WAKE_MESSAGE; trap 'rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"' EXIT; `
 		}
 		return prefix + script
 	}
@@ -180,7 +180,7 @@ func wakeCommandScript(command []string, withMessage bool) string {
 	}
 	script := "set -eu; "
 	if withMessage {
-		script += `trap 'rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"' EXIT; `
+		script += `AGENTHIVE_WAKE_MESSAGE=$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE"); export AGENTHIVE_WAKE_MESSAGE; trap 'rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"' EXIT; `
 	}
 	return script + strings.Join(args, " ")
 }

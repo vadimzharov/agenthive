@@ -8818,6 +8818,18 @@ components:
       type: object
       description: Declarative AgentDefinition spec.
       properties:
+        interactive:
+          type: object
+          properties:
+            wake:
+              type: object
+              description: Optional commands AgentHive uses to check, message, or resume an interactive session after its owner answers a question. Answer text is made available through a private file and is never interpolated into command text.
+              required: [sessionEnv, check, resume]
+              properties:
+                sessionEnv: {type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,127}$', description: Environment variable containing the session ID.}
+                check: {type: array, minItems: 1, items: {type: string}, description: "Command that exits 0 for an open session, 3 for a closed session, and any other code for an error."}
+                send: {type: array, minItems: 1, items: {type: string}, description: Optional command for sending an answer to an open session.}
+                resume: {type: array, minItems: 1, items: {type: string}, description: Command for resuming a closed session.}
         install:
           type: object
           properties:
