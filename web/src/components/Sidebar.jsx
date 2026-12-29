@@ -4,7 +4,7 @@ import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChec
 import { cn, describeUpdate } from "../lib/utils";
 import { DOCS } from "../lib/docsLinks";
 import { navItemVisible } from "../lib/authModes";
-import { countOpen } from "../lib/chat.js";
+
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
 // it (one cell lit -- the active agent -- two dormant), plus a pair of
@@ -58,59 +58,7 @@ const NAV_ITEMS = [
   { id: "network", label: "Network", icon: Network, adminOnly: true },
 ];
 
-// Poll /api/chat every 15 s while the tab is visible to get the open
-// question count for the sidebar badge. Returns { enabled, openCount }.
-function useChatStatus() {
-  const [status, setStatus] = useState({ enabled: false, openCount: 0 });
 
-  useEffect(() => {
-    let cancelled = false;
-    let timer;
-
-    const doFetch = async () => {
-      try {
-        const data = await api.getChatStatus();
-        if (!cancelled) {
-          setStatus({
-            enabled: data.enabled === true,
-            openCount: typeof data.openQuestions === "number" ? data.openQuestions : 0,
-          });
-        }
-      } catch {
-        // Chat unavailable — keep current state.
-      }
-    };
-
-    const schedule = () => {
-      if (timer) clearInterval(timer);
-      if (document.visibilityState === "visible") {
-        timer = setInterval(doFetch, 15000);
-      }
-    };
-
-    doFetch();
-    schedule();
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        doFetch();
-        schedule();
-      } else if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-
-    return () => {
-      cancelled = true;
-      if (timer) clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, []);
-
-  return status;
-}
 
 // "Agents" isn't a flat nav item like Settings/Credentials -- it's a
 // header plus a live, expanded-by-default list of every deployed
@@ -323,8 +271,11 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
   );
 }
 
-export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, collapsed, onToggleCollapsed }) {
-  const chatStatus = useChatStatus();
+export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, collapsed, onToggleCollapsed, chatStatus, openCount }) {
+  // Build chat status from App's centralized state (review item 11).
+  const chatBadge = chatStatus?.enabled
+    ? { enabled: true, openCount: openCount ?? 0 }
+    : { enabled: false, openCount: 0 };
   if (collapsed) {
     return (
       <aside className="sidebar-desktop sticky top-0 h-screen w-10 shrink-0 border-r border-border bg-muted/30 flex flex-col items-center">
@@ -345,7 +296,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
         isAdmin={isAdmin}
         authMode={authMode}
         onToggleCollapsed={onToggleCollapsed}
-        chatStatus={chatStatus}
+        chatStatus={chatBadge}
       />
     </aside>
   );
@@ -353,8 +304,10 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
 
 // Mobile drawer: overlay sidebar with backdrop, opens/closes with state.
 // Closes on navigation, backdrop click, and Escape key.
-export function MobileDrawer({ open, onClose, active, onNavigate, instances, user, onLogout, isAdmin, authMode }) {
-  const chatStatus = useChatStatus();
+export function MobileDrawer({ open, onClose, active, onNavigate, instances, user, onLogout, isAdmin, authMode, chatStatus, openCount }) {
+  const chatBadge = chatStatus?.enabled
+    ? { enabled: true, openCount: openCount ?? 0 }
+    : { enabled: false, openCount: 0 };
   useEffect(() => {
     if (!open) return;
     function handleKey(e) {
@@ -385,7 +338,7 @@ export function MobileDrawer({ open, onClose, active, onNavigate, instances, use
           isAdmin={isAdmin}
           authMode={authMode}
           onClose={onClose}
-          chatStatus={chatStatus}
+          chatStatus={chatBadge}
         />
       </div>
     </div>

@@ -60,9 +60,11 @@ export function parseLocation(location) {
     return { type: "credentials" };
   }
 
-  // /chat
+  // /chat?agent=<id>
   if (segments.length === 1 && segments[0] === "chat") {
-    return { type: "chat" };
+    const params = new URL(location, "http://localhost").searchParams;
+    const agent = params.get("agent");
+    return agent ? { type: "chat", agent } : { type: "chat" };
   }
 
   // /templates
@@ -138,7 +140,7 @@ export function pathForView(view) {
     case "credentials":
       return "/credentials";
     case "chat":
-      return "/chat";
+      return view.agent ? `/chat?agent=${encodeURIComponent(view.agent)}` : "/chat";
     case "templates":
       return "/templates";
     case "api-keys":
