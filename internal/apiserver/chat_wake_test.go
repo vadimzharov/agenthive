@@ -80,7 +80,7 @@ case "$0" in
   */jq) cat ;;
   */flock) exit 1 ;;
   */opencode) printf '%s' "$*" > "$AGENTHIVE_CAPTURE_CLI" ;;
-  *) printf '%s' "$*" > "$AGENTHIVE_CAPTURE" ;;
+  *) printf '%s\0' "$@" > "$AGENTHIVE_CAPTURE" ;;
 esac
 `
 				if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
@@ -99,7 +99,7 @@ esac
 			captureCLI := filepath.Join(dir, "capture-cli")
 			wakeID := fmt.Sprintf("wake-test-%d", os.Getpid())
 			questionID := fmt.Sprint(os.Getpid())
-			message := "quotes ' \"; $(touch no); `echo nope`\n" + strings.Repeat("x", 16*1024)
+			message := "quotes ' \"; $(touch no); `echo nope`\n" + strings.Repeat("x", 16*1024) + "\n"
 			messageFile := filepath.Join(dir, "message")
 			if err := os.WriteFile(messageFile, []byte(message), 0o600); err != nil {
 				t.Fatal(err)
@@ -111,6 +111,21 @@ esac
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(filepath.Join(lockDir, wakeID+".lock"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if seed.ID == "claude" {
+				cmd := exec.Command("bash", "-c", "exec -a claude sleep 30")
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
+				dead := fmt.Sprintf(`{"sessionId":%q,"pid":99999999}`, wakeID)
+				live := fmt.Sprintf(`{"sessionId":%q,"pid":%d}`, wakeID, cmd.Process.Pid)
+				if err := os.WriteFile(filepath.Join(home, ".claude/sessions/a-dead.json"), []byte(dead), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(home, ".claude/sessions/z-live.json"), []byte(live), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -151,8 +166,15 @@ esac
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !strings.Contains(string(got), strings.Repeat("x", 128)) {
-					t.Fatalf("command %q did not receive answer text", command[0])
+				if seed.ID == "opencode" && command[0] == "/bin/sh" {
+					if string(got) != message {
+						t.Fatalf("opencode body changed: got %d bytes, want %d", len(got), len(message))
+					}
+				} else {
+					args := strings.Split(string(got), "\x00")
+					if len(args) < 2 || args[len(args)-2] != message {
+						t.Fatalf("command %q did not receive exact answer text", command[0])
+					}
 				}
 			}
 		})
