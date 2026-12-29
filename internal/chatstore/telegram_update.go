@@ -152,11 +152,15 @@ func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbou
 			return false, err
 		}
 		for _, x := range old {
+			if x.id == u.ExternalUserID {
+				continue
+			}
 			if err = queueTelegramDirect(ctx, tx, x.id, "direct_notice", "Your Telegram account was unlinked from AgentHive.", now); err != nil {
 				return false, err
 			}
 		}
-		if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Linked to AgentHive user "+owner+". This account can now answer that user's agents.", now); err != nil {
+		ownerName := strings.TrimPrefix(owner, "local:")
+		if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Linked to AgentHive user "+ownerName+". This account can now answer that user's agents.", now); err != nil {
 			return false, err
 		}
 		if err = queueOpenTelegramQuestions(ctx, tx, owner, now); err != nil {

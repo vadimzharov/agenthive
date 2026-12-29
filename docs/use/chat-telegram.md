@@ -8,7 +8,7 @@ When your administrator has configured Telegram, you can link your Telegram acco
 2. Open the link shown on the page. The code is valid for 10 minutes and can be used once.
 3. Start a private chat with the bot. Your open questions appear after the account is linked.
 
-A Telegram account can link to one AgentHive user. Linking again replaces the previous connection. The bot tells the previous account that it was unlinked.
+A Telegram account can link to one AgentHive user. Linking again replaces the previous connection. The bot tells a different previous account that it was unlinked.
 
 ## Answer a question
 
@@ -18,4 +18,4 @@ Telegram questions longer than its message limit include a text file with the fu
 
 ## Unlink
 
-Use **Disconnect Telegram** on the Chat page, or send `/stop` to the bot. You can link again at any time.
+Use **Disconnect** on the Chat page, or send `/stop` to the bot. You can link again at any time.

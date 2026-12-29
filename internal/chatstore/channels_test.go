@@ -115,6 +115,28 @@ func TestTelegramUpdateConsumesCodeAndReplacesAccount(t *testing.T) {
 	}
 }
 
+func TestTelegramRelinkDoesNotUnlinkSameAccountAndUsesPublicOwnerName(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg-same", Owner: "local:alice", DisplayName: "Alice", LinkedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutLinkCode(ctx, LinkCode{Channel: "telegram", Hash: "relink", Owner: "local:alice", Expires: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-same", DisplayName: "Alice", CodeAttempt: true, CodeHash: "relink", Offset: 1}); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := s.DueChannelMessages(ctx, now.Add(time.Second), 10)
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("messages=%+v err=%v", messages, err)
+	}
+	if messages[0].ExternalUserID != "tg-same" || messages[0].Payload != "Linked to AgentHive user alice. This account can now answer that user's agents." {
+		t.Fatalf("unexpected relink notice: %+v", messages[0])
+	}
+}
+
 func TestQuestionLifecycleQueuesChannelDeliveryAndState(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
