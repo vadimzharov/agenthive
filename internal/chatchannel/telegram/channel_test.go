@@ -20,12 +20,12 @@ type testOffsetStore struct {
 	bot    string
 }
 
-func (s *testOffsetStore) BotState(context.Context, string) (int64, string, error) {
+func (s *testOffsetStore) BotState(context.Context, string) (int64, string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.offset, s.bot, nil
+	return s.offset, s.bot, "bot", nil
 }
-func (s *testOffsetStore) SaveBotState(_ context.Context, _ string, o int64, b string) error {
+func (s *testOffsetStore) SaveBotState(_ context.Context, _ string, o int64, b, _ string) error {
 	s.mu.Lock()
 	s.offset = o
 	s.bot = b
@@ -42,6 +42,7 @@ func (s *testOffsetStore) QuestionForChannelMessage(context.Context, string, str
 func (s *testOffsetStore) MessageForQuestion(context.Context, string, int64, string) (string, error) {
 	return "1", nil
 }
+func (s *testOffsetStore) SetTelegramStatus(context.Context, string, string) error { return nil }
 
 type eventSink struct{ ch chan chatchannel.Update }
 

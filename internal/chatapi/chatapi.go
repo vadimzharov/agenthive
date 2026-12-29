@@ -156,6 +156,34 @@ type DeliveryResult struct {
 	RetryAfterSeconds int      `json:"retryAfterSeconds,omitempty"`
 }
 
+// ChannelLink is one owner account connection to a channel.
+type ChannelLink struct {
+	Channel        string    `json:"channel"`
+	ExternalUserID string    `json:"externalUserId"`
+	Owner          string    `json:"owner"`
+	DisplayName    string    `json:"displayName"`
+	LinkedAt       time.Time `json:"linkedAt"`
+	Blocked        bool      `json:"blocked"`
+}
+
+// LinkCode contains only the digest persisted by the chat service.
+type LinkCode struct {
+	Channel string    `json:"channel"`
+	Hash    string    `json:"hash"`
+	Owner   string    `json:"owner"`
+	Expires time.Time `json:"expiresAt"`
+}
+
+// ChannelService is the private API for linked external accounts.
+type ChannelService interface {
+	PutLinkCode(context.Context, LinkCode) error
+	CompleteLink(context.Context, string, string, string, string, time.Time) (string, []ChannelLink, error)
+	Links(context.Context, string) ([]ChannelLink, error)
+	UnlinkOwner(context.Context, string, string) (ChannelLink, error)
+	TelegramBotUsername(context.Context) (string, error)
+	TelegramStatus(context.Context) (string, string, string, error)
+}
+
 // Settings are the chat settings an admin can change.
 type Settings struct {
 	HistoryDays int `json:"historyDays"`

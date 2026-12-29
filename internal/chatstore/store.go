@@ -16,7 +16,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 4
+const schemaVersion = 7
 
 // Store serializes writes and uses an injected clock for expiry behavior.
 type Store struct {
@@ -71,8 +71,9 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 			`CREATE TABLE link_codes (channel TEXT NOT NULL, code_hash TEXT NOT NULL, owner TEXT NOT NULL, expires_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(channel,code_hash))`,
 			`CREATE TABLE channel_messages (channel TEXT NOT NULL, question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE, external_user_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(channel,question_id,external_user_id))`,
 			`CREATE TABLE channel_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, owner TEXT NOT NULL, question_id INTEGER REFERENCES questions(id) ON DELETE CASCADE, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, UNIQUE(channel,question_id,kind,owner))`,
-			`CREATE TABLE channel_state (channel TEXT PRIMARY KEY, update_offset INTEGER NOT NULL DEFAULT 0, bot_id TEXT NOT NULL DEFAULT '')`,
-			`PRAGMA user_version=4`,
+			`CREATE TABLE channel_state (channel TEXT PRIMARY KEY, update_offset INTEGER NOT NULL DEFAULT 0, bot_id TEXT NOT NULL DEFAULT '', bot_username TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'off', error TEXT NOT NULL DEFAULT '')`,
+			`CREATE TABLE pending_answers (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, text TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(channel,external_user_id))`,
+			`PRAGMA user_version=7`,
 		} {
 			if _, err := tx.Exec(q); err != nil {
 				_ = tx.Rollback()
@@ -117,9 +118,78 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 				db.Close()
 				return nil, err
 			}
+			version = 4
+		}
+		if version == 4 {
+			if err := migrateBotUsername(db); err != nil {
+				db.Close()
+				return nil, err
+			}
+			version = 5
+		}
+		if version == 5 {
+			if err := migrateTelegramStatus(db); err != nil {
+				db.Close()
+				return nil, err
+			}
+			version = 6
+		}
+		if version == 6 {
+			if err := migratePendingAnswers(db); err != nil {
+				db.Close()
+				return nil, err
+			}
 		}
 	}
 	return s, nil
+}
+
+func migratePendingAnswers(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(`CREATE TABLE pending_answers (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, text TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(channel,external_user_id))`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`PRAGMA user_version=7`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func migrateTelegramStatus(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(`ALTER TABLE channel_state ADD COLUMN state TEXT NOT NULL DEFAULT 'off'`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`ALTER TABLE channel_state ADD COLUMN error TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`PRAGMA user_version=6`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func migrateBotUsername(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(`ALTER TABLE channel_state ADD COLUMN bot_username TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`PRAGMA user_version=5`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func migrateChannels(db *sql.DB) error {

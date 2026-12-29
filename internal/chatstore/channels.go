@@ -3,29 +3,17 @@ package chatstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
 
-// ChannelLink is one owner's account on a chat channel.
-type ChannelLink struct {
-	Channel        string    `json:"channel"`
-	ExternalUserID string    `json:"externalUserId"`
-	Owner          string    `json:"owner"`
-	DisplayName    string    `json:"displayName"`
-	LinkedAt       time.Time `json:"linkedAt"`
-	Blocked        bool      `json:"blocked"`
-}
+// ChannelLink is the chat API account-link shape.
+type ChannelLink = chatapi.ChannelLink
 
-// LinkCode stores only a digest of a short lived one-use code.
-type LinkCode struct {
-	Channel string
-	Hash    string
-	Owner   string
-	Expires time.Time
-	Used    bool
-}
+// LinkCode is the chat API one-use link-code shape.
+type LinkCode = chatapi.LinkCode
 
 // OutboxMessage is durable work for a channel sender.
 type OutboxMessage struct {
@@ -101,6 +89,80 @@ func (s *Store) Unlink(ctx context.Context, channel, externalID string) error {
 	return err
 }
 
+// CompleteLink atomically consumes a code and replaces the user's Telegram account.
+func (s *Store) CompleteLink(ctx context.Context, channel, hash, externalID, displayName string, now time.Time) (string, []ChannelLink, error) {
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	defer tx.Rollback()
+	var owner string
+	var expires int64
+	var used int
+	err = tx.QueryRowContext(ctx, `SELECT owner,expires_at,used FROM link_codes WHERE channel=? AND code_hash=?`, channel, hash).Scan(&owner, &expires, &used)
+	if err == sql.ErrNoRows || used != 0 || expires <= now.UTC().UnixNano() {
+		return "", nil, chatapi.ErrNotFound
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE link_codes SET used=1 WHERE channel=? AND code_hash=? AND used=0`, channel, hash); err != nil {
+		return "", nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links WHERE channel=? AND (external_user_id=? OR owner=?)`, channel, externalID, owner)
+	if err != nil {
+		return "", nil, err
+	}
+	var previous []ChannelLink
+	for rows.Next() {
+		var old ChannelLink
+		var linked int64
+		var blocked int
+		if err = rows.Scan(&old.Channel, &old.ExternalUserID, &old.Owner, &old.DisplayName, &linked, &blocked); err != nil {
+			rows.Close()
+			return "", nil, err
+		}
+		old.LinkedAt = time.Unix(0, linked).UTC()
+		old.Blocked = blocked != 0
+		previous = append(previous, old)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return "", nil, err
+	}
+	rows.Close()
+	if _, err = tx.ExecContext(ctx, `DELETE FROM channel_links WHERE channel=? AND (external_user_id=? OR owner=?)`, channel, externalID, owner); err != nil {
+		return "", nil, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at,blocked) VALUES(?,?,?,?,?,0)`, channel, externalID, owner, displayName, now.UTC().UnixNano()); err != nil {
+		return "", nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", nil, err
+	}
+	return owner, previous, nil
+}
+
+// UnlinkOwner removes and returns one owner's account for a channel.
+func (s *Store) UnlinkOwner(ctx context.Context, channel, owner string) (ChannelLink, error) {
+	var l ChannelLink
+	var linked int64
+	var blocked int
+	err := s.db.QueryRowContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links WHERE channel=? AND owner=?`, channel, owner).Scan(&l.Channel, &l.ExternalUserID, &l.Owner, &l.DisplayName, &linked, &blocked)
+	if err == sql.ErrNoRows {
+		return l, chatapi.ErrNotFound
+	}
+	if err != nil {
+		return l, err
+	}
+	l.LinkedAt = time.Unix(0, linked).UTC()
+	l.Blocked = blocked != 0
+	_, err = s.db.ExecContext(ctx, `DELETE FROM channel_links WHERE channel=? AND owner=?`, channel, owner)
+	return l, err
+}
+
 // SetLinkBlocked records Telegram's blocked-bot response; a later user message clears it.
 func (s *Store) SetLinkBlocked(ctx context.Context, channel, externalID string, blocked bool) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE channel_links SET blocked=? WHERE channel=? AND external_user_id=?`, boolInt(blocked), channel, externalID)
@@ -116,7 +178,7 @@ func (s *Store) PutLinkCode(ctx context.Context, c LinkCode) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO link_codes(channel,code_hash,owner,expires_at,used) VALUES(?,?,?,?,?)`, c.Channel, c.Hash, c.Owner, c.Expires.UTC().UnixNano(), boolInt(c.Used))
+	_, err = s.db.ExecContext(ctx, `INSERT INTO link_codes(channel,code_hash,owner,expires_at,used) VALUES(?,?,?,?,0)`, c.Channel, c.Hash, c.Owner, c.Expires.UTC().UnixNano())
 	return err
 }
 
@@ -146,20 +208,20 @@ func (s *Store) ConsumeLinkCode(ctx context.Context, channel, hash string) (stri
 }
 
 // SaveBotState commits an update offset with its bot identity.
-func (s *Store) SaveBotState(ctx context.Context, channel string, offset int64, botID string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_state(channel,update_offset,bot_id) VALUES(?,?,?) ON CONFLICT(channel) DO UPDATE SET update_offset=excluded.update_offset,bot_id=excluded.bot_id`, channel, offset, botID)
+func (s *Store) SaveBotState(ctx context.Context, channel string, offset int64, botID, username string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_state(channel,update_offset,bot_id,bot_username) VALUES(?,?,?,?) ON CONFLICT(channel) DO UPDATE SET update_offset=excluded.update_offset,bot_id=excluded.bot_id,bot_username=excluded.bot_username`, channel, offset, botID, username)
 	return err
 }
 
 // BotState reads the last Telegram update offset and bot identity.
-func (s *Store) BotState(ctx context.Context, channel string) (int64, string, error) {
+func (s *Store) BotState(ctx context.Context, channel string) (int64, string, string, error) {
 	var offset int64
-	var botID string
-	err := s.db.QueryRowContext(ctx, `SELECT update_offset,bot_id FROM channel_state WHERE channel=?`, channel).Scan(&offset, &botID)
+	var botID, username string
+	err := s.db.QueryRowContext(ctx, `SELECT update_offset,bot_id,bot_username FROM channel_state WHERE channel=?`, channel).Scan(&offset, &botID, &username)
 	if err == sql.ErrNoRows {
-		return 0, "", nil
+		return 0, "", "", nil
 	}
-	return offset, botID, err
+	return offset, botID, username, err
 }
 
 // QueueChannelMessage durably queues a send or state update.
@@ -248,4 +310,112 @@ func (s *Store) MessageForQuestion(ctx context.Context, channel string, question
 		return "", chatapi.ErrNotFound
 	}
 	return id, err
+}
+
+// TelegramBotUsername returns the current bot username saved by its reader.
+func (s *Store) TelegramBotUsername(ctx context.Context) (string, error) {
+	_, _, name, err := s.BotState(ctx, "telegram")
+	return name, err
+}
+
+// SetTelegramStatus records connection state without storing the token.
+func (s *Store) SetTelegramStatus(ctx context.Context, state, detail string) error {
+	if state != "off" && state != "starting" && state != "connected" && state != "error" {
+		return chatapi.ErrInvalid
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_state(channel,state,error) VALUES('telegram',?,?) ON CONFLICT(channel) DO UPDATE SET state=excluded.state,error=excluded.error`, state, detail)
+	return err
+}
+
+// TelegramStatus returns the last connection state and safe public error.
+func (s *Store) TelegramStatus(ctx context.Context) (string, string, string, error) {
+	var username, state, detail string
+	err := s.db.QueryRowContext(ctx, `SELECT bot_username,state,error FROM channel_state WHERE channel='telegram'`).Scan(&username, &state, &detail)
+	if err == sql.ErrNoRows {
+		return "", "off", "", nil
+	}
+	return username, state, detail, err
+}
+
+// SavePendingAnswer retains a typed answer briefly while the owner selects a question.
+func (s *Store) SavePendingAnswer(ctx context.Context, channel, externalID, text string, expires time.Time) error {
+	if channel == "" || externalID == "" || text == "" || len(text) > chatapi.MaxTextBytes {
+		return chatapi.ErrInvalid
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO pending_answers(channel,external_user_id,text,expires_at) VALUES(?,?,?,?) ON CONFLICT(channel,external_user_id) DO UPDATE SET text=excluded.text,expires_at=excluded.expires_at`, channel, externalID, text, expires.UTC().UnixNano())
+	return err
+}
+
+// TakePendingAnswer returns and deletes a live selection payload exactly once.
+func (s *Store) TakePendingAnswer(ctx context.Context, channel, externalID string) (string, error) {
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var text string
+	var expires int64
+	err = tx.QueryRowContext(ctx, `SELECT text,expires_at FROM pending_answers WHERE channel=? AND external_user_id=?`, channel, externalID).Scan(&text, &expires)
+	if err == sql.ErrNoRows {
+		return "", chatapi.ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM pending_answers WHERE channel=? AND external_user_id=?`, channel, externalID); err != nil {
+		return "", err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", err
+	}
+	if expires <= s.now().UnixNano() {
+		return "", chatapi.ErrNotFound
+	}
+	return text, nil
+}
+
+// AnswerTelegram commits the first answer and the polling offset in one transaction.
+func (s *Store) AnswerTelegram(ctx context.Context, id int64, a chatapi.Answer, offset int64, botID, username string) (chatapi.Question, error) {
+	if a.Text == "" || len(a.Text) > chatapi.MaxTextBytes || a.By == "" {
+		return chatapi.Question{}, chatapi.ErrInvalid
+	}
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return chatapi.Question{}, err
+	}
+	defer tx.Rollback()
+	q, err := get(ctx, tx, id, s.now)
+	if err != nil {
+		return q, err
+	}
+	var answerErr error
+	if q.Status == chatapi.StatusAnswered {
+		answerErr = &alreadyAnswered{q: q}
+	} else if q.Status != chatapi.StatusOpen {
+		answerErr = chatapi.ErrClosed
+	} else {
+		a.At = s.now()
+		b, _ := json.Marshal(a)
+		if _, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0 WHERE id=?`, string(b), id); err != nil {
+			return q, err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO channel_state(channel,update_offset,bot_id,bot_username) VALUES('telegram',?,?,?) ON CONFLICT(channel) DO UPDATE SET update_offset=excluded.update_offset,bot_id=excluded.bot_id,bot_username=excluded.bot_username`, offset, botID, username); err != nil {
+		return q, err
+	}
+	if err = tx.Commit(); err != nil {
+		return q, err
+	}
+	if answerErr == nil {
+		s.signal(id)
+	}
+	updated, err := s.Get(ctx, id)
+	if err != nil {
+		return q, err
+	}
+	return updated, answerErr
 }

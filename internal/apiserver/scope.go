@@ -33,7 +33,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 		"GET /api/credentials", "GET /api/repositories", "GET /api/templates", "GET /api/templates/{id}", "GET /api/custom-skills", "GET /api/saved-configs",
 		"GET /api/capabilities", "GET /api/capabilities/{id}", "GET /api/agent-definitions", "GET /api/settings/llm-endpoints",
 		"GET /api/settings/litellm-endpoints", "GET /api/agent-defaults", "GET /api/runtime-classes",
-		"GET /api/settings/harness-tool-images", "GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "GET /api/settings/chat",
+		"GET /api/settings/harness-tool-images", "GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "GET /api/chat/channels", "POST /api/chat/channels/telegram/link", "DELETE /api/chat/channels/telegram", "GET /api/settings/chat",
 	} {
 		m[pattern] = true
 	}

@@ -65,17 +65,22 @@ func (c *Client) refresh() error {
 }
 
 type payload struct {
-	ID          int64                  `json:"id"`
-	Question    chatapi.NewQuestion    `json:"question"`
-	Filter      chatapi.Filter         `json:"filter"`
-	Take        chatapi.Take           `json:"take"`
-	Answer      chatapi.Answer         `json:"answer"`
-	Delivery    chatapi.DeliveryResult `json:"delivery"`
-	Settings    chatapi.Settings       `json:"settings"`
-	AgentID     string                 `json:"agentId"`
-	Name        string                 `json:"name"`
-	Owner       string                 `json:"owner"`
-	WaitSeconds int                    `json:"waitSeconds"`
+	ID             int64                  `json:"id"`
+	Question       chatapi.NewQuestion    `json:"question"`
+	Filter         chatapi.Filter         `json:"filter"`
+	Take           chatapi.Take           `json:"take"`
+	Answer         chatapi.Answer         `json:"answer"`
+	Delivery       chatapi.DeliveryResult `json:"delivery"`
+	Settings       chatapi.Settings       `json:"settings"`
+	AgentID        string                 `json:"agentId"`
+	Name           string                 `json:"name"`
+	Owner          string                 `json:"owner"`
+	WaitSeconds    int                    `json:"waitSeconds"`
+	LinkCode       chatapi.LinkCode       `json:"linkCode"`
+	Channel        string                 `json:"channel"`
+	CodeHash       string                 `json:"codeHash"`
+	ExternalUserID string                 `json:"externalUserId"`
+	DisplayName    string                 `json:"displayName"`
 }
 type result struct {
 	Result   json.RawMessage   `json:"result"`
@@ -321,3 +326,43 @@ func (c *Client) Import(ctx context.Context, r io.Reader) error {
 func (c *Client) String() string { u, _ := url.Parse(c.base); return u.Host }
 
 var _ chatapi.Service = (*Client)(nil)
+
+func (c *Client) PutLinkCode(ctx context.Context, code chatapi.LinkCode) error {
+	return c.call(ctx, "/v1/link-code", payload{LinkCode: code}, nil)
+}
+func (c *Client) CompleteLink(ctx context.Context, channel, hash, externalID, displayName string, linkedAt time.Time) (string, []chatapi.ChannelLink, error) {
+	var out struct {
+		Owner    string                `json:"owner"`
+		Previous []chatapi.ChannelLink `json:"previous"`
+	}
+	err := c.call(ctx, "/v1/complete-link", payload{Channel: channel, CodeHash: hash, ExternalUserID: externalID, DisplayName: displayName}, &out)
+	return out.Owner, out.Previous, err
+}
+func (c *Client) Links(ctx context.Context, owner string) ([]chatapi.ChannelLink, error) {
+	var out []chatapi.ChannelLink
+	err := c.call(ctx, "/v1/links", payload{Owner: owner}, &out)
+	return out, err
+}
+func (c *Client) UnlinkOwner(ctx context.Context, channel, owner string) (chatapi.ChannelLink, error) {
+	var out chatapi.ChannelLink
+	err := c.call(ctx, "/v1/unlink", payload{Channel: channel, Owner: owner}, &out)
+	return out, err
+}
+
+var _ chatapi.ChannelService = (*Client)(nil)
+
+func (c *Client) TelegramBotUsername(ctx context.Context) (string, error) {
+	var name string
+	err := c.call(ctx, "/v1/telegram-bot", payload{}, &name)
+	return name, err
+}
+
+func (c *Client) TelegramStatus(ctx context.Context) (string, string, string, error) {
+	var out struct {
+		BotUsername string `json:"botUsername"`
+		State       string `json:"state"`
+		Error       string `json:"error"`
+	}
+	err := c.call(ctx, "/v1/telegram-status", payload{}, &out)
+	return out.BotUsername, out.State, out.Error, err
+}

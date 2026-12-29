@@ -22,17 +22,22 @@ type Server struct {
 	SecretFile string
 }
 type request struct {
-	ID          int64                  `json:"id"`
-	Question    chatapi.NewQuestion    `json:"question"`
-	Filter      chatapi.Filter         `json:"filter"`
-	Take        chatapi.Take           `json:"take"`
-	Answer      chatapi.Answer         `json:"answer"`
-	Delivery    chatapi.DeliveryResult `json:"delivery"`
-	Settings    chatapi.Settings       `json:"settings"`
-	AgentID     string                 `json:"agentId"`
-	Name        string                 `json:"name"`
-	Owner       string                 `json:"owner"`
-	WaitSeconds int                    `json:"waitSeconds"`
+	ID             int64                  `json:"id"`
+	Question       chatapi.NewQuestion    `json:"question"`
+	Filter         chatapi.Filter         `json:"filter"`
+	Take           chatapi.Take           `json:"take"`
+	Answer         chatapi.Answer         `json:"answer"`
+	Delivery       chatapi.DeliveryResult `json:"delivery"`
+	Settings       chatapi.Settings       `json:"settings"`
+	AgentID        string                 `json:"agentId"`
+	Name           string                 `json:"name"`
+	Owner          string                 `json:"owner"`
+	WaitSeconds    int                    `json:"waitSeconds"`
+	LinkCode       chatapi.LinkCode       `json:"linkCode"`
+	Channel        string                 `json:"channel"`
+	CodeHash       string                 `json:"codeHash"`
+	ExternalUserID string                 `json:"externalUserId"`
+	DisplayName    string                 `json:"displayName"`
 }
 type response struct {
 	Result   any               `json:"result,omitempty"`
@@ -123,6 +128,53 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "/v1/agents":
 		out, err = s.Service.Agents(ctx)
+	case "/v1/link-code":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			err = cs.PutLinkCode(ctx, in.LinkCode)
+		}
+	case "/v1/complete-link":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			var owner string
+			var previous []chatapi.ChannelLink
+			owner, previous, err = cs.CompleteLink(ctx, in.Channel, in.CodeHash, in.ExternalUserID, in.DisplayName, time.Now().UTC())
+			out = map[string]any{"owner": owner, "previous": previous}
+		}
+	case "/v1/links":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.Links(ctx, in.Owner)
+		}
+	case "/v1/unlink":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.UnlinkOwner(ctx, in.Channel, in.Owner)
+		}
+	case "/v1/telegram-bot":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.TelegramBotUsername(ctx)
+		}
+	case "/v1/telegram-status":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			var name, state, detail string
+			name, state, detail, err = cs.TelegramStatus(ctx)
+			out = map[string]string{"botUsername": name, "state": state, "error": detail}
+		}
 
 	default:
 		http.NotFound(w, r)

@@ -275,3 +275,14 @@ func TestTelegramTokenSettingsAreWriteOnly(t *testing.T) {
 		t.Fatalf("delete status=%d body=%s", w.Code, w.Body.String())
 	}
 }
+
+func TestChatChannelsRequireSignedInSubject(t *testing.T) {
+	s := newAuthTestServer()
+	s.SetChat(&chatStub{})
+	r := httptest.NewRequest(http.MethodGet, "/api/chat/channels", nil)
+	w := httptest.NewRecorder()
+	s.handleChatChannels(w, chatRequest("", "user", r))
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "signed-in user") {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}

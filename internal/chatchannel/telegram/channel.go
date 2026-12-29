@@ -19,11 +19,14 @@ type update struct {
 	Callback      *callback `json:"callback_query"`
 }
 type message struct {
-	ID    int64    `json:"message_id"`
-	Text  string   `json:"text"`
-	From  user     `json:"from"`
-	Chat  chat     `json:"chat"`
-	Reply *message `json:"reply_to_message"`
+	ID       int64    `json:"message_id"`
+	Text     string   `json:"text"`
+	From     user     `json:"from"`
+	Chat     chat     `json:"chat"`
+	Reply    *message `json:"reply_to_message"`
+	Photo    []any    `json:"photo"`
+	Voice    any      `json:"voice"`
+	Document any      `json:"document"`
 }
 type user struct {
 	ID        int64  `json:"id"`
@@ -49,11 +52,12 @@ type bot struct {
 
 // OffsetStore persists the single-reader cursor and identity of the bot.
 type OffsetStore interface {
-	BotState(context.Context, string) (int64, string, error)
-	SaveBotState(context.Context, string, int64, string) error
+	BotState(context.Context, string) (int64, string, string, error)
+	SaveBotState(context.Context, string, int64, string, string) error
 	BindChannelMessage(context.Context, string, int64, string, string) error
 	QuestionForChannelMessage(context.Context, string, string, string) (int64, error)
 	MessageForQuestion(context.Context, string, int64, string) (string, error)
+	SetTelegramStatus(context.Context, string, string) error
 }
 
 // Channel polls one bot and sends validated private-chat updates to the dispatcher.
@@ -73,18 +77,24 @@ func NewChannel(api *API, store OffsetStore) *Channel { return &Channel{api: api
 
 // Start validates the bot identity and starts the only getUpdates reader.
 func (c *Channel) Start(ctx context.Context, callbacks chatchannel.Callbacks) error {
+	_ = c.store.SetTelegramStatus(ctx, "starting", "")
 	var info bot
 	if err := c.api.Call(ctx, "getMe", map[string]any{}, &info); err != nil {
 		c.setError(err.Error())
+		_ = c.store.SetTelegramStatus(ctx, "error", err.Error())
 		return err
 	}
-	offset, oldBot, err := c.store.BotState(ctx, "telegram")
+	offset, oldBot, _, err := c.store.BotState(ctx, "telegram")
 	if err != nil {
 		return err
 	}
 	if oldBot != "" && oldBot != strconv.FormatInt(info.ID, 10) {
 		offset = 0
 	}
+	if err = c.store.SaveBotState(ctx, "telegram", offset, strconv.FormatInt(info.ID, 10), info.Username); err != nil {
+		return err
+	}
+	_ = c.store.SetTelegramStatus(ctx, "connected", "")
 	c.mu.Lock()
 	if c.cancel != nil {
 		c.mu.Unlock()
@@ -111,13 +121,15 @@ func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, off
 			if ctx.Err() != nil {
 				return
 			}
-			c.setError(err.Error())
+			detail := err.Error()
 			if apiErr, ok := err.(*APIError); ok && apiErr.Code == 401 {
-				c.setError("Telegram rejected the token.")
+				detail = "Telegram rejected the token."
 			}
 			if apiErr, ok := err.(*APIError); ok && apiErr.Code == 409 {
-				c.setError("Another program reads this bot's messages. Give AgentHive a bot of its own.")
+				detail = "Another program reads this bot's messages. Give AgentHive a bot of its own."
 			}
+			c.setError(detail)
+			_ = c.store.SetTelegramStatus(ctx, "error", detail)
 			if !sleepContext(ctx, pause) {
 				return
 			}
@@ -145,7 +157,7 @@ func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, off
 }
 
 func (c *Channel) incoming(u update, info bot) chatchannel.Update {
-	out := chatchannel.Update{BotID: strconv.FormatInt(info.ID, 10), Offset: u.ID + 1}
+	out := chatchannel.Update{BotID: strconv.FormatInt(info.ID, 10), BotUsername: info.Username, Offset: u.ID + 1}
 	if u.EditedMessage != nil {
 		return out
 	}
@@ -159,14 +171,22 @@ func (c *Channel) incoming(u update, info bot) chatchannel.Update {
 		out.DisplayName = displayName(u.Callback.From)
 		out.CallbackData = u.Callback.Data
 	}
-	if m == nil || m.Chat.Type != "private" || m.From.IsBot {
-		return chatchannel.Update{Offset: u.ID + 1, BotID: out.BotID}
+	if m == nil || m.Chat.Type != "private" {
+		return chatchannel.Update{Offset: u.ID + 1, BotID: out.BotID, BotUsername: info.Username}
+	}
+	if u.Callback != nil {
+		if u.Callback.From.IsBot {
+			return chatchannel.Update{Offset: u.ID + 1, BotID: out.BotID, BotUsername: info.Username}
+		}
+	} else if m.From.IsBot {
+		return chatchannel.Update{Offset: u.ID + 1, BotID: out.BotID, BotUsername: info.Username}
 	}
 	if out.ExternalUserID == "" {
 		out.ExternalUserID = strconv.FormatInt(m.From.ID, 10)
 		out.DisplayName = displayName(m.From)
 	}
 	out.Text = m.Text
+	out.Unsupported = len(m.Photo) > 0 || m.Voice != nil || m.Document != nil
 	if m.Reply != nil {
 		out.ReplyToMessageID = strconv.FormatInt(m.Reply.ID, 10)
 	}
@@ -331,3 +351,26 @@ func truncateUTF16(prefix, text, suffix string, limit int) string {
 }
 
 var _ chatchannel.Linker = (*Channel)(nil)
+
+// SendNotice sends a plain text status message to a private account.
+func (c *Channel) SendNotice(ctx context.Context, account chatchannel.Account, text string) error {
+	_, err := c.sendMessage(ctx, account.ExternalUserID, text)
+	return err
+}
+
+// SendQuestionChoices presents owner-scoped buttons for an ambiguous answer.
+func (c *Channel) SendQuestionChoices(ctx context.Context, account chatchannel.Account, text string, choices []chatchannel.QuestionChoice) error {
+	buttons := make([][]map[string]string, 0, len(choices))
+	for _, choice := range choices {
+		buttons = append(buttons, []map[string]string{{"text": choice.Label, "callback_data": strconv.FormatInt(choice.ID, 10)}})
+	}
+	var sent message
+	return c.api.Call(ctx, "sendMessage", map[string]any{"chat_id": account.ExternalUserID, "text": text, "reply_markup": map[string]any{"inline_keyboard": buttons}}, &sent)
+}
+
+// AcknowledgeCallback closes the Telegram button spinner with a short result.
+func (c *Channel) AcknowledgeCallback(ctx context.Context, id, text string) error {
+	return c.api.Call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": id, "text": text}, nil)
+}
+
+var _ chatchannel.QuestionChooser = (*Channel)(nil)

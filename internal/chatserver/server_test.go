@@ -41,3 +41,29 @@ func TestServerReadsRotatedSecretFile(t *testing.T) {
 		t.Fatalf("new token status after rotation=%d", got)
 	}
 }
+
+func TestChannelLinkRoutesAreBackedByStore(t *testing.T) {
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "chat.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	srv := &Server{Service: store, Secret: "test"}
+	post := func(path, body string) string {
+		r := httptest.NewRequest("POST", path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer test")
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		if w.Code >= 300 {
+			t.Fatalf("%s status=%d body=%s", path, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	post("/v1/link-code", `{"linkCode":{"channel":"telegram","hash":"sha256","owner":"owner-a","expiresAt":"2099-01-01T00:00:00Z"}}`)
+	post("/v1/complete-link", `{"channel":"telegram","codeHash":"sha256","externalUserId":"123","displayName":"Ada"}`)
+	body := post("/v1/links", `{"owner":"owner-a"}`)
+	if !strings.Contains(body, `"externalUserId":"123"`) {
+		t.Fatalf("links body=%s", body)
+	}
+	post("/v1/unlink", `{"channel":"telegram","owner":"owner-a"}`)
+}

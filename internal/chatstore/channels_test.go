@@ -27,10 +27,10 @@ func TestMigrateSchemaThreeAddsChannelTables(t *testing.T) {
 	}
 	defer s.Shutdown()
 	var version int
-	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 4 {
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 7 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
-	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state"} {
+	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers"} {
 		var name string
 		if err = s.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
 			t.Fatalf("table %s: %v", table, err)
@@ -73,5 +73,34 @@ func TestChannelLinksCodesAndOutboxPersist(t *testing.T) {
 	pending, err = s.DueChannelMessages(ctx, linked, 10)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("pending after finish=%+v err=%v", pending, err)
+	}
+}
+
+func TestCompleteLinkConsumesCodeAndEnforcesUniqueOwner(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	put := func(hash string) {
+		t.Helper()
+		if err := s.PutLinkCode(ctx, LinkCode{Channel: "telegram", Hash: hash, Owner: "owner-a", Expires: now.Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("first")
+	owner, _, err := s.CompleteLink(ctx, "telegram", "first", "tg-a", "Ada", now)
+	if err != nil || owner != "owner-a" {
+		t.Fatalf("owner=%q err=%v", owner, err)
+	}
+	put("replace")
+	owner, previous, err := s.CompleteLink(ctx, "telegram", "replace", "tg-b", "Ada B", now)
+	if err != nil || owner != "owner-a" || len(previous) != 1 || previous[0].ExternalUserID != "tg-a" {
+		t.Fatalf("owner=%q previous=%+v err=%v", owner, previous, err)
+	}
+	links, err := s.Links(ctx, "owner-a")
+	if err != nil || len(links) != 1 || links[0].ExternalUserID != "tg-b" {
+		t.Fatalf("links=%+v err=%v", links, err)
+	}
+	if _, _, err = s.CompleteLink(ctx, "telegram", "replace", "tg-b", "Ada B", now); err == nil {
+		t.Fatal("used code was accepted twice")
 	}
 }

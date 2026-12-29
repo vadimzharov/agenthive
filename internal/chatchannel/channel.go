@@ -38,8 +38,11 @@ type Update struct {
 	Text             string
 	ReplyToMessageID string
 	CallbackData     string
+	CallbackQueryID  string
+	Unsupported      bool
 	Offset           int64
 	BotID            string
+	BotUsername      string
 }
 
 // Callbacks deliver channel events to the common chat service. Receive must
@@ -53,6 +56,12 @@ type Callbacks interface {
 type Account struct {
 	ExternalUserID string
 	DisplayName    string
+}
+
+// QuestionChoice is a channel button that selects one open question.
+type QuestionChoice struct {
+	ID    int64
+	Label string
 }
 
 // QuestionState is the state a channel should show on an existing question.
@@ -72,6 +81,11 @@ type Channel interface {
 	SendQuestion(context.Context, Account, Question) (string, error)
 	SendNote(context.Context, Account, Note) error
 	UpdateQuestion(context.Context, Account, int64, QuestionState) error
+}
+
+// QuestionChooser sends short-lived question selection buttons.
+type QuestionChooser interface {
+	SendQuestionChoices(context.Context, Account, string, []QuestionChoice) error
 }
 
 // Linker adds account-linking operations to a channel implementation.

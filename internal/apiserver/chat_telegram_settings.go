@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -29,11 +30,20 @@ func (s *Server) handleTelegramSettings(w http.ResponseWriter, r *http.Request) 
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Telegram settings are unavailable"})
 			return
 		}
-		state := "off"
+		state, detail, username := "off", "", ""
 		if configured {
 			state = "starting"
+			if channels, ok := s.chat.(interface {
+				TelegramStatus(context.Context) (string, string, string, error)
+			}); ok {
+				var status string
+				username, status, detail, err = channels.TelegramStatus(r.Context())
+				if err == nil && status != "" {
+					state = status
+				}
+			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"configured": configured, "botUsername": "", "state": state, "error": ""})
+		writeJSON(w, http.StatusOK, map[string]any{"configured": configured, "botUsername": username, "state": state, "error": detail})
 	case http.MethodPut:
 		var in struct {
 			Token string `json:"token"`
