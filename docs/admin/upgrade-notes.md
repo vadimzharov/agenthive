@@ -17,7 +17,7 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 
 - **Chat** is off by default. Turning it on (`chat.enabled`) creates a 1 GiB
   volume claim, which stays when you turn Chat off again. See
-  [Optional chat service](install.md#optional-chat-service). Nothing to do when you leave it off.
+  [Turn on chat](chat.md). Nothing to do when you leave it off.
 - `ah` now has its own version, 1.1.0, separate from the AgentHive version.
   Agents with `ah` show **Update available**: use **Update**, then **Restart**.
 - Chat needs the built-in agent definitions of this release. A definition

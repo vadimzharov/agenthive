@@ -238,6 +238,12 @@ func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 		{http.MethodPost, "/api/saved-configs/example/edit-session/save"},
 		{http.MethodGet, "/api/custom-skills/example"},
 		{http.MethodPost, "/api/instances/bcdfghjklmnp/agenthive-access/rotate"},
+		{http.MethodGet, "/api/chat/channels"},
+		{http.MethodPost, "/api/chat/channels/telegram/link"},
+		{http.MethodDelete, "/api/chat/channels/telegram"},
+		{http.MethodGet, "/api/settings/chat/telegram"},
+		{http.MethodPut, "/api/settings/chat/telegram"},
+		{http.MethodDelete, "/api/settings/chat/telegram"},
 	} {
 		apiKeyE2EAssertStatus(t, server, tc.method, tc.path, `{}`, headers, http.StatusForbidden)
 	}

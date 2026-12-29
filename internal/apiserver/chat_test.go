@@ -11,6 +11,8 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/chatapi"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 type chatStub struct {
@@ -20,6 +22,15 @@ type chatStub struct {
 	gotFilter         chatapi.Filter
 	listPage          chatapi.Page
 	answerErr         error
+}
+
+type telegramStatusStub struct {
+	chatStub
+	username, state, detail, fingerprint string
+}
+
+func (c *telegramStatusStub) TelegramStatus(context.Context) (string, string, string, string, error) {
+	return c.username, c.state, c.detail, c.fingerprint, nil
 }
 
 func (c *chatStub) Get(context.Context, int64) (chatapi.Question, error) { return c.question, c.getErr }
@@ -220,7 +231,7 @@ func TestChatUnavailableReturns503OnEveryUserRoute(t *testing.T) {
 	}
 }
 func TestChatRoutesDenyInstanceKeys(t *testing.T) {
-	for _, pattern := range []string{"GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "POST /api/chat/questions/{id}/answer", "DELETE /api/chat/questions/{id}"} {
+	for _, pattern := range []string{"GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "POST /api/chat/questions/{id}/answer", "DELETE /api/chat/questions/{id}", "GET /api/chat/channels", "POST /api/chat/channels/telegram/link", "DELETE /api/chat/channels/telegram", "GET /api/settings/chat/telegram", "PUT /api/settings/chat/telegram", "DELETE /api/settings/chat/telegram"} {
 		if instanceAllowedPatterns[pattern] {
 			t.Errorf("instance key allowed on %s", pattern)
 		}
@@ -242,5 +253,64 @@ func TestChatAdminCrossUserMutationAuditUsesFinalStatus(t *testing.T) {
 	s.handleChatAnswer(w, chatRequest("local:admin", "admin", r))
 	if w.Code != 409 || !strings.Contains(audit.String(), "\"status\":409") || strings.Contains(audit.String(), "secret question") {
 		t.Fatalf("status=%d audit=%s body=%s", w.Code, audit.String(), w.Body.String())
+	}
+}
+
+func TestTelegramTokenSettingsAreWriteOnly(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	s := newAuthTestServer()
+	s.SetTelegramSecretClient(client, "agenthive")
+	secret := "123456:abcdefghijklmnopqrstuvwxyzABCDE"
+	put := httptest.NewRequest(http.MethodPut, "/api/settings/chat/telegram", strings.NewReader(`{"token":"`+secret+`"}`))
+	w := httptest.NewRecorder()
+	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", put))
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), secret) {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	stored, err := client.CoreV1().Secrets("agenthive").Get(context.Background(), telegramSecretName, metav1.GetOptions{})
+	if err != nil || string(stored.Data["token"]) != secret {
+		t.Fatalf("stored token missing: err=%v", err)
+	}
+	get := httptest.NewRequest(http.MethodGet, "/api/settings/chat/telegram", nil)
+	w = httptest.NewRecorder()
+	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", get))
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), secret) || !strings.Contains(w.Body.String(), `"configured":true`) {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	status := &telegramStatusStub{username: "old_bot", state: "connected", fingerprint: "different"}
+	s.SetChat(status)
+	w = httptest.NewRecorder()
+	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", get))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"starting"`) || strings.Contains(w.Body.String(), "old_bot") || strings.Contains(w.Body.String(), "tokenFingerprint") {
+		t.Fatalf("stale token status was exposed: status=%d body=%s", w.Code, w.Body.String())
+	}
+	status.fingerprint = telegramTokenFingerprint([]byte(secret))
+	w = httptest.NewRecorder()
+	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", get))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"connected"`) || !strings.Contains(w.Body.String(), `"botUsername":"old_bot"`) || strings.Contains(w.Body.String(), status.fingerprint) {
+		t.Fatalf("matching token status was not shown safely: status=%d body=%s", w.Code, w.Body.String())
+	}
+	status.state = "off"
+	w = httptest.NewRecorder()
+	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", get))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"starting"`) {
+		t.Fatalf("configured off service did not show starting: status=%d body=%s", w.Code, w.Body.String())
+	}
+	del := httptest.NewRequest(http.MethodDelete, "/api/settings/chat/telegram", nil)
+	w = httptest.NewRecorder()
+	s.handleTelegramSettings(w, chatRequest("local:admin", "admin", del))
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestChatChannelsRequireSignedInSubject(t *testing.T) {
+	s := newAuthTestServer()
+	s.SetChat(&chatStub{})
+	r := httptest.NewRequest(http.MethodGet, "/api/chat/channels", nil)
+	w := httptest.NewRecorder()
+	s.handleChatChannels(w, chatRequest("", "user", r))
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "signed-in user") {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 }

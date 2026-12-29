@@ -481,15 +481,20 @@ show that it's answered.
   be reachable from the internet. Telegram allows one such reader per bot, and
   the chat service has one replica.
 - **Each user links their own account.** **Chat → Connect Telegram** shows a
-  code that's valid for 10 minutes. The user sends it to the bot. Messages from
-  any account that isn't linked are dropped, without an answer.
+  code that's valid for 10 minutes and once. The user sends it to the bot.
+  After five wrong codes in an hour, further codes from that account are
+  ignored. Messages from any account that isn't linked are dropped, without an
+  answer.
 - **Matching a reply:** answering a bot message with Telegram's **Reply** goes
   to that conversation. Without it, the message goes to the only open question.
   If there are several, the bot asks which one.
 - **Starting something new:** `/to architect Check the retry design`. `/agents`
   lists the user's agents.
-- **Long texts:** Telegram allows 4,096 characters per message. A longer reply
-  is cut, with the full text as a file.
+- **Long questions and notes:** Telegram allows 4,096 UTF-16 units per message.
+  The bot sends a shortened message and the full text as a file. Replies are
+  plain text; photos, voice messages and files are not accepted yet.
+- **Unlinking:** send `/stop` to the bot or disconnect Telegram in the Chat page.
+  A new link replaces the old account link, and the old account is told.
 - **What the bot sends:** questions and messages from agents to this user, and
   the answers to what the user wrote in Telegram. An answer to something written
   in the web UI stays there. Conversations between agents are never sent; if one

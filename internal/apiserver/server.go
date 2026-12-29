@@ -37,11 +37,14 @@ import (
 	"github.com/vadimzharov/agenthive/internal/metrics"
 	"github.com/vadimzharov/agenthive/internal/version"
 	"gopkg.in/yaml.v3"
+	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type Server struct {
-	chatEnabled bool
+	chatEnabled       bool
+	telegramSecrets   kubernetes.Interface
+	telegramNamespace string
 
 	runEndedMu               sync.Mutex
 	runEnded                 map[string]*runEndedNudgeState
@@ -213,6 +216,11 @@ func (s *Server) SetChatEnabled(enabled bool) {
 	}
 }
 
+// SetTelegramSecretClient configures the namespaced write-only bot token store.
+func (s *Server) SetTelegramSecretClient(k kubernetes.Interface, namespace string) {
+	s.telegramSecrets, s.telegramNamespace = k, namespace
+}
+
 func (s *Server) SetKnownUsers(k *KnownUsers) {
 	s.knownUsers = k
 }
@@ -319,6 +327,18 @@ func (r combinedRoleResolver) RoleForSubject(subject string) (string, bool) {
 // SetLocalAuth sets the LocalAuthenticator for auth.mode=local.
 func (s *Server) SetLocalAuth(la *LocalAuthenticator) {
 	s.localAuth = la
+	la.SetRemovedUserHandler(func(username string) {
+		if channels, ok := s.chat.(chatapi.ChannelService); ok {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_, err := channels.UnlinkOwner(ctx, chatapi.ChannelTelegram, "local:"+username)
+				if err != nil && !errors.Is(err, chatapi.ErrNotFound) {
+					log.Printf("Telegram account unlink after local user removal failed")
+				}
+			}()
+		}
+	})
 	s.authMode = AuthModeLocal
 	s.authenticator = la
 }
@@ -507,6 +527,9 @@ func (s *Server) routes() {
 	// Auth identity endpoint (issue #223)
 	s.route("GET /api/auth/me", user, s.handleAuthMe)
 	s.route("GET /api/chat", userFiltered, s.handleChatStatus)
+	s.route("GET /api/chat/channels", userFiltered, s.handleChatChannels)
+	s.route("POST /api/chat/channels/telegram/link", userFiltered, s.handleChatChannels)
+	s.route("DELETE /api/chat/channels/telegram", userFiltered, s.handleChatChannels)
 	s.route("GET /api/chat/questions", userFiltered, s.handleChatQuestions)
 	s.route("GET /api/chat/questions/{id}", userFiltered, s.handleChatQuestion)
 	s.route("DELETE /api/chat/questions/{id}", userFiltered, s.handleChatClose)
@@ -514,6 +537,9 @@ func (s *Server) routes() {
 	s.route("POST /api/chat/questions/{id}/redeliver", userFiltered, s.handleChatRedeliver)
 	s.route("GET /api/settings/chat", admin, s.handleChatSettings)
 	s.route("PUT /api/settings/chat", admin, s.handleChatSettings)
+	s.route("GET /api/settings/chat/telegram", admin, s.handleTelegramSettings)
+	s.route("PUT /api/settings/chat/telegram", admin, s.handleTelegramSettings)
+	s.route("DELETE /api/settings/chat/telegram", admin, s.handleTelegramSettings)
 
 	// Public config endpoint for the SPA to determine auth mode before
 	// attempting to authenticate. In proxy mode a 401 on /api/auth/me

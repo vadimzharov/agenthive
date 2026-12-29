@@ -38,7 +38,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 	} {
 		m[pattern] = true
 	}
-	for _, pattern := range []string{"GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "DELETE /api/chat/questions/{id}", "POST /api/chat/questions/{id}/answer", "POST /api/chat/questions/{id}/redeliver", "GET /api/settings/chat", "PUT /api/settings/chat"} {
+	for _, pattern := range []string{"GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "DELETE /api/chat/questions/{id}", "POST /api/chat/questions/{id}/answer", "POST /api/chat/questions/{id}/redeliver", "GET /api/chat/channels", "POST /api/chat/channels/telegram/link", "DELETE /api/chat/channels/telegram", "GET /api/settings/chat", "PUT /api/settings/chat"} {
 		m[pattern] = false
 	}
 	return m
@@ -219,7 +219,13 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/chat":                                       true,
 	"GET /api/chat/questions":                             true,
 	"GET /api/chat/questions/{id}":                        true,
+	"GET /api/chat/channels":                              true,
+	"POST /api/chat/channels/telegram/link":               false,
+	"DELETE /api/chat/channels/telegram":                  false,
 	"GET /api/settings/chat":                              false,
+	"GET /api/settings/chat/telegram":                     false,
+	"PUT /api/settings/chat/telegram":                     false,
+	"DELETE /api/settings/chat/telegram":                  false,
 	"GET /api/settings/task-handoff":                      true,
 	"PUT /api/settings/task-handoff":                      false,
 	"PUT /api/settings/harness-tool-images":               false,

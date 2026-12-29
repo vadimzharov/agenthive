@@ -67,6 +67,7 @@ var Registry = []Entry{
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-proxy-token-key", Decision: LeftOut, Reason: "generated again"},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-internal-tls*", Decision: LeftOut, Reason: "generated again"},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-chat", Decision: LeftOut, Reason: "generated again"},
+	{Kind: "Secret", Resource: secrets, Name: "agenthive-chat-telegram", Decision: Secret, Reason: "Telegram bot token"},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-initial-admin", Decision: LeftOut, Reason: "no longer valid"},
 }
 

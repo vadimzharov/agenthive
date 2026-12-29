@@ -27,6 +27,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Uninstall AgentHive](admin/uninstall.md) | Remove AgentHive cleanly. |
 | [Back up and restore](admin/backup-and-restore.md) | Make an encrypted control-plane backup and recover AgentHive after losing a control plane or cluster. |
 | [Use AgentHive](use/index.md) | What to set up before the first agent, and a map of the UI. |
+| [Answer questions in Telegram](use/chat-telegram.md) | Link an account and answer questions from your agents. |
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |
 | [Images](use/images.md) | Get help with a recipe or a failed image build. |
@@ -46,6 +47,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Images](admin/images.md) | Build custom images, manage recipes and builds, and add toolbox images to the catalog. |
 | [Create your own agent](admin/create-your-own-agent.md) | Define, validate and use a custom coding agent. |
 | [Settings](admin/settings.md) | The fleet-wide Settings page. |
+| [Turn on chat](admin/chat.md) | Enable the chat service and connect Telegram. |
 | [Set up Ask helper](admin/ask-helper.md) | Create and select the helper agent, choose its model. |
 | [Create an agent](use/create-agent.md) | Step-by-step guide to the create dialog, and what to do when creating fails. |
 | [Edit an agent](use/edit-agent.md) | What you can change later, when it applies, and missing credentials. |
