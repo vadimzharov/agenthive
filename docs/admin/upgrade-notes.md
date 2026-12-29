@@ -15,7 +15,7 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 
 ## v0.10.7 {#v0107}
 
-- Agents with AgentHive access report the end of a task run, so AgentHive
+- Only agents with AgentHive access report the end of a task run, so AgentHive
   notices it within about a second. In v0.10.7, existing agents do not show
   **Update available** for this change. To apply it, **Edit** the agent,
   save it, then **Restart** it; until then AgentHive checks every 5 seconds,
