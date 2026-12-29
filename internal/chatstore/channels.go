@@ -235,7 +235,7 @@ func (s *Store) QueueChannelMessage(ctx context.Context, m OutboxMessage) error 
 	if createdAt.IsZero() {
 		createdAt = m.NextTry
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,attempts,next_try,created_at) VALUES(?,?,?,?,?,0,?,?) ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET payload=excluded.payload,next_try=excluded.next_try`, m.Channel, m.Owner, m.QuestionID, m.Kind, m.Payload, m.NextTry.UTC().UnixNano(), createdAt.UTC().UnixNano())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,attempts,next_try,created_at) VALUES(?,?,?,?,?,0,?,?) ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET attempts=CASE WHEN channel_outbox.payload<>excluded.payload THEN 0 ELSE channel_outbox.attempts END,payload=excluded.payload,next_try=excluded.next_try,created_at=CASE WHEN channel_outbox.payload<>excluded.payload THEN excluded.created_at ELSE channel_outbox.created_at END`, m.Channel, m.Owner, m.QuestionID, m.Kind, m.Payload, m.NextTry.UTC().UnixNano(), createdAt.UTC().UnixNano())
 	return err
 }
 
@@ -281,12 +281,12 @@ func (s *Store) DueChannelMessages(ctx context.Context, now time.Time, limit int
 }
 
 // FinishChannelMessage removes delivered work or schedules another attempt.
-func (s *Store) FinishChannelMessage(ctx context.Context, id int64, retryAt *time.Time) error {
+func (s *Store) FinishChannelMessage(ctx context.Context, id int64, payload string, retryAt *time.Time) error {
 	if retryAt == nil {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM channel_outbox WHERE id=?`, id)
+		_, err := s.db.ExecContext(ctx, `DELETE FROM channel_outbox WHERE id=? AND payload=?`, id, payload)
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE channel_outbox SET next_try=? WHERE id=?`, retryAt.UTC().UnixNano(), id)
+	_, err := s.db.ExecContext(ctx, `UPDATE channel_outbox SET next_try=? WHERE id=? AND payload=?`, retryAt.UTC().UnixNano(), id, payload)
 	return err
 }
 
@@ -435,7 +435,7 @@ type channelQueueExec interface {
 }
 
 func queueOwnerChannelMessage(ctx context.Context, tx channelQueueExec, owner string, id int64, kind, payload string, now time.Time) error {
-	rows, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,next_try,created_at) SELECT channel,owner,?, ?, ?, ?, ? FROM channel_links WHERE owner=? ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET payload=excluded.payload,next_try=excluded.next_try`, id, kind, payload, now.UTC().UnixNano(), now.UTC().UnixNano(), owner)
+	rows, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,next_try,created_at) SELECT channel,owner,?, ?, ?, ?, ? FROM channel_links WHERE owner=? ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET attempts=CASE WHEN channel_outbox.payload<>excluded.payload THEN 0 ELSE channel_outbox.attempts END,payload=excluded.payload,next_try=excluded.next_try,created_at=CASE WHEN channel_outbox.payload<>excluded.payload THEN excluded.created_at ELSE channel_outbox.created_at END`, id, kind, payload, now.UTC().UnixNano(), now.UTC().UnixNano(), owner)
 	_ = rows
 	return err
 }

@@ -71,7 +71,7 @@ func TestChannelLinksCodesAndOutboxPersist(t *testing.T) {
 	if err != nil || len(pending) != 1 || pending[0].Attempts != 0 {
 		t.Fatalf("pending=%+v err=%v", pending, err)
 	}
-	if err = s.FinishChannelMessage(ctx, pending[0].ID, nil); err != nil {
+	if err = s.FinishChannelMessage(ctx, pending[0].ID, pending[0].Payload, nil); err != nil {
 		t.Fatal(err)
 	}
 	pending, err = s.DueChannelMessages(ctx, linked, 10)
@@ -120,7 +120,7 @@ func TestQuestionLifecycleQueuesChannelDeliveryAndState(t *testing.T) {
 	if err != nil || len(pending) != 1 || pending[0].Kind != "question" {
 		t.Fatalf("question outbox=%+v err=%v", pending, err)
 	}
-	if err = s.FinishChannelMessage(ctx, pending[0].ID, nil); err != nil {
+	if err = s.FinishChannelMessage(ctx, pending[0].ID, pending[0].Payload, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.AnswerQuestion(ctx, q.ID, chatapi.Answer{Text: "yes", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
@@ -382,5 +382,45 @@ func TestCodeShapedTelegramTextFallsBackToLinkedAnswer(t *testing.T) {
 	got, err = s.Get(ctx, q.ID)
 	if err != nil || got.Answer == nil || got.Answer.Text != "KUBERNETES" {
 		t.Fatalf("unlinked code-shaped message changed the answer: question=%+v err=%v", got, err)
+	}
+}
+
+func TestChangedChannelPayloadSurvivesStaleDeliveryCompletion(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	q, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", Owner: "owner", Text: "update"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "owner", DisplayName: "Owner", LinkedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	queue := func(payload string, when time.Time) {
+		t.Helper()
+		tx, beginErr := s.db.BeginTx(ctx, nil)
+		if beginErr != nil {
+			t.Fatal(beginErr)
+		}
+		if beginErr = queueOwnerChannelMessage(ctx, tx, "owner", q.ID, "question_state", payload, when); beginErr != nil {
+			_ = tx.Rollback()
+			t.Fatal(beginErr)
+		}
+		if beginErr = tx.Commit(); beginErr != nil {
+			t.Fatal(beginErr)
+		}
+	}
+	queue("old state", now)
+	old, err := s.DueChannelMessages(ctx, now, 10)
+	if err != nil || len(old) != 1 || old[0].Payload != "old state" {
+		t.Fatalf("old delivery=%+v err=%v", old, err)
+	}
+	queue("new state", now.Add(time.Second))
+	if err = s.FinishChannelMessage(ctx, old[0].ID, old[0].Payload, nil); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.DueChannelMessages(ctx, now.Add(time.Second), 10)
+	if err != nil || len(current) != 1 || current[0].Payload != "new state" || current[0].Attempts != 0 {
+		t.Fatalf("updated delivery=%+v err=%v", current, err)
 	}
 }

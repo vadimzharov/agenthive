@@ -83,7 +83,7 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 	if m.ExternalUserID != "" {
 		link, err = d.Store.Link(ctx, m.Channel, m.ExternalUserID)
 		if err != nil && m.Owner != "" {
-			_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+			_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 			return
 		}
 		if err != nil {
@@ -93,7 +93,7 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 	} else {
 		link, err = d.Store.Link(ctx, m.Channel, externalIDForOwner(ctx, d.Store, m.Owner))
 		if err != nil {
-			_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+			_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 			return
 		}
 	}
@@ -101,7 +101,7 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 	if m.Kind == "question" || m.Kind == "question_file" {
 		current, getErr := d.Store.Get(ctx, m.QuestionID.Int64)
 		if errors.Is(getErr, chatapi.ErrNotFound) || (getErr == nil && current.Status != chatapi.StatusOpen) {
-			_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+			_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 			return
 		}
 		if getErr != nil {
@@ -120,7 +120,7 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 			Text      string `json:"text"`
 		}
 		if err = json.Unmarshal([]byte(m.Payload), &payload); err != nil {
-			_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+			_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 			return
 		}
 		if m.Kind == "note" {
@@ -180,11 +180,11 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 		err = chatapi.ErrInvalid
 	}
 	if err == nil {
-		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+		_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 		return
 	}
 	if errors.Is(err, chatapi.ErrNotFound) {
-		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+		_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 		return
 	}
 	d.retryOutbound(ctx, m, err, link)
@@ -193,19 +193,19 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 func (d *Telegram) retryOutbound(ctx context.Context, m chatstore.OutboxMessage, err error, link chatstore.ChannelLink) {
 	var apiErr *telegram.APIError
 	if errors.As(err, &apiErr) && apiErr.Code == 400 {
-		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+		_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 		return
 	}
 	if errors.As(err, &apiErr) && apiErr.Code == 403 {
 		if m.Owner == "" {
-			_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+			_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 			return
 		}
 		_ = d.Store.SetLinkBlocked(ctx, m.Channel, link.ExternalUserID, true)
 		return
 	}
 	if !(errors.As(err, &apiErr) && apiErr.Code == 429) && !m.CreatedAt.IsZero() && d.now().Sub(m.CreatedAt) >= 24*time.Hour {
-		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+		_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 		return
 	}
 	delay := time.Second * time.Duration(1<<min(m.Attempts, 6))
@@ -216,7 +216,7 @@ func (d *Telegram) retryOutbound(ctx context.Context, m chatstore.OutboxMessage,
 		delay = time.Duration(apiErr.RetryAfter) * time.Second
 	}
 	next := d.now().Add(delay)
-	_ = d.Store.FinishChannelMessage(ctx, m.ID, &next)
+	_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, &next)
 }
 
 func externalIDForOwner(ctx context.Context, s *chatstore.Store, owner string) string {
