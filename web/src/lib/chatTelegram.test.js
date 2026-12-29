@@ -53,7 +53,8 @@ test("linkedDisplayName", () => {
 test("codeTimeLeft and isCodeValid", () => {
 	// Future expiry
 	const future = new Date(Date.now() + 300_000).toISOString();
-	assert.ok(codeTimeLeft(future) >= 300, "should be ~300s");
+	assert.ok(codeTimeLeft(future) >= 299, "should be ~300s");
+	assert.ok(codeTimeLeft(future) <= 300, "should be <= 300s");
 	assert.equal(isCodeValid(future), true);
 
 	// Past expiry
