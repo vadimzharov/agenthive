@@ -38,6 +38,7 @@ nav:
           - Put an app on a URL: use/publish-an-app.md
       - Tasks and automation:
           - Tasks: use/tasks.md
+          - Answer questions in Telegram: use/chat-telegram.md
           - Webhooks: use/webhooks.md
           - API keys: use/api-keys.md
           - Use from a local coding agent: use/local-coding-agent.md
@@ -73,6 +74,7 @@ nav:
       - Create your own agent: admin/create-your-own-agent.md
       - Hermes Agent example: admin/example-hermes-agent.md
       - Settings: admin/settings.md
+      - Turn on chat: admin/chat.md
       - Set up Ask helper: admin/ask-helper.md
       - Uninstall AgentHive: admin/uninstall.md
   - Concepts:

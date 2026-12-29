@@ -8640,6 +8640,114 @@ paths:
         "200": {description: Updated chat settings}
         "400": {$ref: "#/components/responses/BadRequest"}
         "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/settings/chat/telegram:
+    get:
+      operationId: getTelegramSettings
+      summary: Read Telegram bot connection status
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      responses:
+        "200":
+          description: Telegram status; the bot token is never returned
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [configured, botUsername, state, error]
+                properties:
+                  configured: {type: boolean}
+                  botUsername: {type: string}
+                  state: {type: string, enum: [off, starting, connected, error]}
+                  error: {type: string}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+    put:
+      operationId: putTelegramSettings
+      summary: Set the Telegram bot token
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, minLength: 26, writeOnly: true}
+      responses:
+        "200": {description: Token saved; response never contains the token}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+    delete:
+      operationId: deleteTelegramSettings
+      summary: Remove the Telegram bot token
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      responses:
+        "200": {description: Telegram integration disabled}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/chat/channels:
+    get:
+      operationId: listChatChannels
+      summary: List the caller's linked chat channels
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      responses:
+        "200":
+          description: Linked channel accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channels]
+                properties:
+                  channels:
+                    type: array
+                    items:
+                      type: object
+                      required: [channel, configured, linked, blocked]
+                      properties:
+                        channel: {type: string, enum: [telegram]}
+                        configured: {type: boolean}
+                        linked: {type: boolean}
+                        blocked: {type: boolean}
+                        displayName: {type: string}
+                        linkedAt: {type: string, format: date-time}
+                        botUsername: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/chat/channels/telegram/link:
+    post:
+      operationId: createTelegramLinkCode
+      summary: Create a short-lived Telegram account link code
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      responses:
+        "200":
+          description: Code valid for ten minutes; use it once in a private chat with the bot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expiresAt, botUsername, url]
+                properties:
+                  code: {type: string}
+                  expiresAt: {type: string, format: date-time}
+                  botUsername: {type: string}
+                  url: {type: string, format: uri}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/chat/channels/telegram:
+    delete:
+      operationId: unlinkTelegramAccount
+      summary: Unlink the caller's Telegram account
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      responses:
+        "200": {description: Telegram account unlinked}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
 
 components:
   parameters:

@@ -16,6 +16,7 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 ## v0.10.8 {#v0108}
 
 - The optional chat service is off by default. Enabling it creates a persistent 1 GiB volume claim; select a storage class appropriate for a single pod using SQLite. The claim is retained when chat is disabled. No action is needed when leaving chat disabled.
+- Telegram chat adds an optional bot-token Secret and automatic chat database migrations. Configure the token in **Settings** after enabling chat; existing agents do not need to be recreated.
 
 ## v0.10.7 {#v0107}
 
