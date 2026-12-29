@@ -58,6 +58,7 @@ type OffsetStore interface {
 	QuestionForChannelMessage(context.Context, string, string, string) (int64, error)
 	MessageForQuestion(context.Context, string, int64, string) (string, error)
 	SetTelegramStatus(context.Context, string, string) error
+	ResetChannelAccounts(context.Context, string) error
 }
 
 // Channel polls one bot and sends validated private-chat updates to the dispatcher.
@@ -89,6 +90,9 @@ func (c *Channel) Start(ctx context.Context, callbacks chatchannel.Callbacks) er
 		return err
 	}
 	if oldBot != "" && oldBot != strconv.FormatInt(info.ID, 10) {
+		if err = c.store.ResetChannelAccounts(ctx, "telegram"); err != nil {
+			return err
+		}
 		offset = 0
 	}
 	if err = c.store.SaveBotState(ctx, "telegram", offset, strconv.FormatInt(info.ID, 10), info.Username); err != nil {

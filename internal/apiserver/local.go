@@ -28,17 +28,19 @@ import (
 // It reads user credentials from a Kubernetes Secret (htpasswd format,
 // bcrypt only), validates session cookies, and handles login/logout.
 type LocalAuthenticator struct {
-	clientset   kubernetes.Interface
-	namespace   string
-	secretName  string
-	adminUsers  map[string]struct{}
-	sessionKey  []byte
-	store       atomic.Value // *userStore
-	dummyHash   []byte       // bcrypt hash for constant-time comparison (cost matches loaded hashes); guarded by dummyMu
-	dummyMu     sync.RWMutex // the Secret watch rewrites dummyHash while login handlers read it
-	rateLimiter *LoginRateLimiter
-	stopCh      chan struct{}
-	audit       *AuditLogger
+	clientset          kubernetes.Interface
+	namespace          string
+	secretName         string
+	adminUsers         map[string]struct{}
+	sessionKey         []byte
+	store              atomic.Value // *userStore
+	dummyHash          []byte       // bcrypt hash for constant-time comparison (cost matches loaded hashes); guarded by dummyMu
+	dummyMu            sync.RWMutex // the Secret watch rewrites dummyHash while login handlers read it
+	rateLimiter        *LoginRateLimiter
+	stopCh             chan struct{}
+	audit              *AuditLogger
+	removedMu          sync.RWMutex
+	removedUserHandler func(string)
 }
 
 // userStore holds the parsed user data, swapped atomically on Secret updates.
@@ -172,11 +174,26 @@ func (la *LocalAuthenticator) parseAndStore(sec *corev1.Secret) {
 		}
 	}
 
-	la.store.Store(&userStore{
-		users:      users,
-		adminUsers: adminUsers,
-	})
+	previous := la.store.Load().(*userStore)
+	la.store.Store(&userStore{users: users, adminUsers: adminUsers})
+	la.removedMu.RLock()
+	handler := la.removedUserHandler
+	la.removedMu.RUnlock()
+	if handler != nil {
+		for username := range previous.users {
+			if _, exists := users[username]; !exists {
+				handler(username)
+			}
+		}
+	}
 	log.Printf("[local-auth] loaded %d user(s) from Secret %q", len(users), sec.Name)
+}
+
+// SetRemovedUserHandler is called when a valid users Secret removes an account.
+func (la *LocalAuthenticator) SetRemovedUserHandler(handler func(string)) {
+	la.removedMu.Lock()
+	la.removedUserHandler = handler
+	la.removedMu.Unlock()
 }
 
 // parseHtpasswd parses an htpasswd-formatted file (bcrypt only).

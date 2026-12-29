@@ -461,3 +461,20 @@ func (s *Store) RecordWrongLinkCode(ctx context.Context, channel, externalID str
 	}
 	return true, tx.Commit()
 }
+
+// ResetChannelAccounts removes account and message state when the bot identity changes.
+func (s *Store) ResetChannelAccounts(ctx context.Context, channel string) error {
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`DELETE FROM channel_links WHERE channel=?`, `DELETE FROM link_codes WHERE channel=?`, `DELETE FROM channel_messages WHERE channel=?`, `DELETE FROM channel_outbox WHERE channel=?`} {
+		if _, err = tx.ExecContext(ctx, q, channel); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

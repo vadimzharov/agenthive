@@ -43,6 +43,7 @@ func (s *testOffsetStore) MessageForQuestion(context.Context, string, int64, str
 	return "1", nil
 }
 func (s *testOffsetStore) SetTelegramStatus(context.Context, string, string) error { return nil }
+func (s *testOffsetStore) ResetChannelAccounts(context.Context, string) error      { return nil }
 
 type eventSink struct{ ch chan chatchannel.Update }
 

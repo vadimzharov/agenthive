@@ -1,6 +1,7 @@
 package chatstore
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"path/filepath"
@@ -147,5 +148,106 @@ func TestWrongLinkCodesAreLimitedPerAccount(t *testing.T) {
 	allowed, err = s.RecordWrongLinkCode(ctx, "telegram", "tg", now.Add(time.Hour+time.Second))
 	if err != nil || !allowed {
 		t.Fatalf("expired window allowed=%v err=%v", allowed, err)
+	}
+}
+
+func TestAgentAndHistoryCleanupRemoveChannelState(t *testing.T) {
+	s, now := testStore(t)
+	ctx := context.Background()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "local:owner", DisplayName: "Owner", LinkedAt: *now}); err != nil {
+		t.Fatal(err)
+	}
+	q := ask(t, s)
+	if err := s.BindChannelMessage(ctx, "telegram", q.ID, "tg", "91"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DueChannelMessages(ctx, now.Add(time.Second), 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteAgent(ctx, q.AgentID); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM channel_messages WHERE question_id=?`, q.ID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("deleted agent message rows=%d err=%v", n, err)
+	}
+	q = ask(t, s)
+	if err := s.BindChannelMessage(ctx, "telegram", q.ID, "tg", "92"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AnswerQuestion(ctx, q.ID, chatapi.Answer{Text: "yes", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delivered(ctx, q.ID, chatapi.DeliveryResult{State: chatapi.DeliveryDelivered}); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(100 * 24 * time.Hour)
+	if err := s.CleanHistory(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM channel_messages WHERE question_id=?`, q.ID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("cleaned history message rows=%d err=%v", n, err)
+	}
+}
+
+func TestExportExcludesCodesOffsetsAndUnsentMessages(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "owner", DisplayName: "Owner", LinkedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutLinkCode(ctx, LinkCode{Channel: "telegram", Hash: "private-code-digest", Owner: "owner", Expires: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveBotState(ctx, "telegram", 99, "bot-id", "bot-name"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.QueueChannelMessage(ctx, OutboxMessage{Channel: "telegram", Owner: "owner", Kind: "note", Payload: "private-pending-text", NextTry: now}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := s.Export(ctx, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"private-code-digest", "private-pending-text", "bot-id", "bot-name", "99"} {
+		if bytes.Contains(out.Bytes(), []byte(secret)) {
+			t.Fatalf("export included transient channel data %q", secret)
+		}
+	}
+}
+
+func TestResetChannelAccountsClearsBotBoundState(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "owner", DisplayName: "Owner", LinkedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutLinkCode(ctx, LinkCode{Channel: "telegram", Hash: "digest", Owner: "owner", Expires: now.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	q := ask(t, s)
+	if err := s.BindChannelMessage(ctx, "telegram", q.ID, "tg", "msg"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.QueueChannelMessage(ctx, OutboxMessage{Channel: "telegram", Owner: "owner", QuestionID: sql.NullInt64{Int64: q.ID, Valid: true}, Kind: "question", Payload: "q", NextTry: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResetChannelAccounts(ctx, "telegram"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Link(ctx, "telegram", "tg"); err == nil {
+		t.Fatal("old account link remains")
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM link_codes WHERE channel='telegram'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("codes=%d err=%v", count, err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM channel_messages WHERE channel='telegram'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("messages=%d err=%v", count, err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM channel_outbox WHERE channel='telegram'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("outbox=%d err=%v", count, err)
 	}
 }

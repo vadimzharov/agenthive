@@ -913,3 +913,18 @@ func TestProxyTokenRoleResolvedInLocalMode(t *testing.T) {
 		t.Fatalf("unknown user's token: status %d, want 401", c)
 	}
 }
+
+func TestLocalUserRemovalNotifiesChatUnlink(t *testing.T) {
+	la := NewLocalAuthenticator(fake.NewSimpleClientset(), "test", "users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	adminHash, _ := bcrypt.GenerateFromPassword([]byte("admin-pass"), bcrypt.DefaultCost)
+	aliceHash, _ := bcrypt.GenerateFromPassword([]byte("alice-pass"), bcrypt.DefaultCost)
+	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "users"}, Data: map[string][]byte{"htpasswd": []byte("admin:" + string(adminHash) + "\nalice:" + string(aliceHash))}}
+	removed := []string{}
+	la.SetRemovedUserHandler(func(username string) { removed = append(removed, username) })
+	la.parseAndStore(sec)
+	sec.Data["htpasswd"] = []byte("admin:" + string(adminHash))
+	la.parseAndStore(sec)
+	if len(removed) != 1 || removed[0] != "alice" {
+		t.Fatalf("removed=%v", removed)
+	}
+}
