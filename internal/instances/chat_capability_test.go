@@ -17,6 +17,9 @@ func TestChatCapabilityIsPersistentAndCatalogued(t *testing.T) {
 	if capability.RequiresToolbox() {
 		t.Fatal("chat should not require the full toolbox")
 	}
+	if _, ok := interface{}(capability).(SkillProvider); !ok {
+		t.Fatal("chat must provide its agent skill")
+	}
 	if err := capability.Validate(spec, AgentOpenCode); err != nil {
 		t.Fatalf("persistent agent rejected: %v", err)
 	}
@@ -94,5 +97,22 @@ func TestAgentGetsAHForChatAndAccess(t *testing.T) {
 				t.Fatalf("agentGetsAH = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestChatSkillRendersOnlyWhenEnabled(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		values := baseValues()
+		values["skills"] = map[string]interface{}{"chat": map[string]interface{}{"enabled": enabled}}
+		rendered := renderInstanceChart(t, values)
+		found := false
+		for _, manifest := range rendered {
+			if strings.Contains(manifest, "name: test-skill-chat") {
+				found = strings.Contains(manifest, "Ask your owner") && strings.Contains(manifest, "ah answer <number>")
+			}
+		}
+		if found != enabled {
+			t.Fatalf("chat enabled=%v rendered skill=%v", enabled, found)
+		}
 	}
 }

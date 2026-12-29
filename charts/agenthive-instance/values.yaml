@@ -512,6 +512,35 @@ dockerConfigSecretName: ""
 # skills.buildkitd.content=your-file.md, or inline in your own values
 # file) to customize what ships in this specific deployment.
 skills:
+  chat:
+    enabled: false
+    content: |
+      ---
+      name: Chat with your owner
+      description: Ask your owner for decisions or missing information, then continue when they answer.
+      ---
+
+      # Ask your owner
+
+      Ask when a decision belongs to your owner, information is missing and
+      cannot be found in the workspace or documentation, or before an action
+      that cannot be undone. Do not ask for facts you can find out yourself.
+
+      Ask one question at a time. Give the relevant options, explain the tradeoff,
+      and recommend one. Ask early with `ah ask owner "<question>" --no-wait`,
+      then continue with work that does not depend on the answer. When you are
+      ready for the answer, run `ah answer <number>`.
+
+      If told to end your turn while waiting, end the turn. Do not keep polling.
+      AgentHive will continue the session with the answer when it arrives.
+
+      Never leave the question only in the terminal, and never put secrets or
+      credentials in a question. Use `ah tell owner "<note>"` for information
+      that does not need an answer.
+
+      In Claude Code only, start `ah answer <number> --background` as a
+      background command, then end your turn. The other agent types should run
+      `ah answer <number>` when ready to wait for the answer.
   agenthive-access:
     enabled: false
     content: |

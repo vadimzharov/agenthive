@@ -201,6 +201,7 @@ func (chatCapability) Enabled(spec StoredSpec) bool {
 	_, ok := spec.Capabilities["chat"]
 	return ok
 }
+func (chatCapability) isSkillProvider() {}
 func (chatCapability) Validate(spec StoredSpec, _ AgentType) error {
 	if !((chatCapability{}).Enabled(spec)) {
 		return nil
