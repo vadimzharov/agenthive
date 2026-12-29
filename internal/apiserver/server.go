@@ -47,6 +47,7 @@ type Server struct {
 	runEndedMu               sync.Mutex
 	runEnded                 map[string]*runEndedNudgeState
 	provisioner              *instances.Provisioner
+	chat                     chatapi.Service
 	webhookTaskStarter       webhookTaskStarter
 	sessionCommandExecutor   sessionCommandExecutor
 	uploadFile               instanceFileUploader
@@ -215,6 +216,14 @@ func (s *Server) SetChatEnabled(enabled bool) { s.chatEnabled = enabled }
 
 func (s *Server) SetKnownUsers(k *KnownUsers) {
 	s.knownUsers = k
+}
+
+// SetChat enables the optional chat service and its leader-only delivery loop.
+func (s *Server) SetChat(service chatapi.Service) { s.chat = service }
+
+// RunChatDeliveries runs the delivery worker for the elected API replica.
+func (s *Server) RunChatDeliveries(ctx context.Context) {
+	instances.RunChatDeliveries(ctx, s.chat, s)
 }
 
 func (s *Server) ImageBuildService() *imagebuilds.Service { return s.imageBuilds }

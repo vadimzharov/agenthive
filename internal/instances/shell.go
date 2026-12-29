@@ -158,6 +158,13 @@ func (p *Provisioner) ExecCommandAgentByID(ctx context.Context, target ShellTarg
 	return p.execNonInteractive(ctx, target, command, nil, stdout)
 }
 
+// ExecCommandAgentByIDInput runs a non-interactive agent command with a
+// private stdin stream. Callers use it for user text that must not be placed
+// in an exec argument or command log.
+func (p *Provisioner) ExecCommandAgentByIDInput(ctx context.Context, target ShellTarget, command []string, stdin io.Reader, stdout io.Writer) error {
+	return p.execNonInteractive(ctx, target, command, stdin, stdout)
+}
+
 // execInTarget resolves the shell target for name and runs command in
 // the pod's container, bridging stdin/stdout/resize.  Used by both Exec
 // (root shell) and ExecAgent (agent-uid shell).

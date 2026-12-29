@@ -552,6 +552,9 @@ func run() error {
 	if err := mgr.Add(workspaceReaperRunnable{provisioner: provisioner}); err != nil {
 		return fmt.Errorf("registering workspace reaper: %w", err)
 	}
+	if err := mgr.Add(chatDeliveryRunnable{server: srv}); err != nil {
+		return fmt.Errorf("registering chat delivery worker: %w", err)
+	}
 	if err := mgr.Add(childCleanupRunnable{provisioner: provisioner, audit: srv.AuditLogger(), client: mgr.GetClient(), namespace: storeNamespace, restoreActive: func(ctx context.Context) bool {
 		return restoreBlocks(ctx, clientset, storeNamespace, "child and webhook agent cleanup")
 	}}); err != nil {
