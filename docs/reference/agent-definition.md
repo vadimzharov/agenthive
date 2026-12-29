@@ -151,12 +151,35 @@ not exposed by definition reads.
 | `interactive.web.port` | Port used by the web interface. |
 | `interactive.web.passwordEnv` | Optional environment variable name for its password. |
 | `interactive.web.terminal.command` | Optional terminal command paired with the web interface. |
+| `interactive.wake.sessionEnv` | Environment variable that contains the interactive session ID. |
+| `interactive.wake.check` | Command that exits 0 for an open session, 3 for a closed session, and another code on error. |
+| `interactive.wake.send` | Optional command that sends the answer to an open session. |
+| `interactive.wake.resume` | Command that resumes a closed session. |
 | `task.command` | Required argument array when `task` is configured; supports template values. AgentHive appends `-- "$AGENT_TASK_INSTRUCTIONS"` when it runs the command, so the CLI must accept a prompt after `--`. |
 | `task.output` | Empty (default behavior), `text`, or `adapter`; other values are rejected. The opencode adapter requires `adapter`. |
 | `task.session.generate` | Generate a session identifier using the supported strategy (the built-in Claude definition uses `uuid`). |
 | `task.session.fromOutput` | Regular expression with exactly one capture group used to extract a session identifier. |
 | `task.session.fromAdapter` | Obtain the session identifier from the adapter; requires `adapter`. |
 | `task.session.startArgs`, `task.session.resumeArgs` | Optional argument placement and values for starting or resuming a session. Args support templates. |
+
+Commands under `interactive.wake` receive the session ID as
+`AGENTHIVE_WAKE_SESSION` and the answer as `AGENTHIVE_WAKE_MESSAGE`. AgentHive
+stages answer text through stdin into a private file; it does not interpolate
+the text into a command string. A definition with `send` uses it for an open
+session. A definition without `send` leaves an open session waiting for the
+agent's own `ah answer` command to finish. When the session is closed,
+`resume` starts the same session with the answer.
+
+For example, a definition can use a CLI's own resume command:
+
+```yaml
+interactive:
+  wake:
+    sessionEnv: CODEX_THREAD_ID
+    check: [/bin/sh, -c, 'flock -n "$HOME/.codex/thread-writer-locks/$AGENTHIVE_WAKE_SESSION.lock" -c true && exit 3 || exit 0']
+    send: [codex, queue, --thread, "$AGENTHIVE_WAKE_SESSION", --message, "$AGENTHIVE_WAKE_MESSAGE"]
+    resume: [codex, resume, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
+```
 
 When `task.session` is present, the definition advertises task continuation
 as available (`canContinue`). Exactly one of `generate`, `fromOutput`, or

@@ -120,6 +120,22 @@ type AgentLLMSpec struct {
 type AgentInteractiveSpec struct {
 	Terminal *AgentInteractiveSurfaceSpec `json:"terminal,omitempty"`
 	Web      *AgentInteractiveWebSpec     `json:"web,omitempty"`
+	Wake     *AgentInteractiveWakeSpec    `json:"wake,omitempty"`
+}
+
+// AgentInteractiveWakeSpec describes how an interactive session can be found,
+// checked, and resumed when an answer arrives.
+type AgentInteractiveWakeSpec struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^[A-Za-z_][A-Za-z0-9_]*$`
+	SessionEnv string `json:"sessionEnv"`
+	// +kubebuilder:validation:MinItems=1
+	Check []string `json:"check"`
+	// +kubebuilder:validation:MinItems=1
+	Send []string `json:"send,omitempty"`
+	// +kubebuilder:validation:MinItems=1
+	Resume []string `json:"resume"`
 }
 type AgentInteractiveSurfaceSpec struct {
 	Command []string `json:"command"`

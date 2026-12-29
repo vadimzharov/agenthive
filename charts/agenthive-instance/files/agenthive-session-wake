@@ -1,0 +1,27 @@
+#!/bin/sh
+# Starts a parked session in a new tmux tab using its definition command.
+set -eu
+
+usage() { echo 'invalid wake session request' >&2; exit 2; }
+[ "$#" -eq 3 ] || usage
+name=$1
+command=$2
+started=$3
+case "$name" in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) usage ;; esac
+[ "${#name}" -le 32 ] || usage
+[ -n "${AGENTHIVE_WAKE_SESSION:-}" ] || usage
+[ -n "$started" ] || usage
+
+. "${AGENTHIVE_ENTRYPOINT_DIR:-/etc/agent-entrypoint}/agenthive-session-common"
+agenthive_session_setup
+printf '%s' "$name" > "$started"
+chmod 600 "$started"
+if ! agenthive_tmux_run new-session -d -s "$name" env \
+  "AGENTHIVE_WAKE_SESSION=$AGENTHIVE_WAKE_SESSION" \
+  "AGENTHIVE_WAKE_QUESTION=${AGENTHIVE_WAKE_QUESTION:-}" \
+  "AGENTHIVE_WAKE_MESSAGE_FILE=${AGENTHIVE_WAKE_MESSAGE_FILE:-}" \
+  "AGENTHIVE_WAKE_DELIVERED_FILE=${AGENTHIVE_WAKE_DELIVERED_FILE:-}" \
+  /bin/sh -c "$command"; then
+  rm -f -- "$started"
+  exit 1
+fi

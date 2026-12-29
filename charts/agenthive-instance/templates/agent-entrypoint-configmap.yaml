@@ -5,9 +5,27 @@ metadata:
   labels:
     agenthive.io/instance-id: {{ default .Release.Name .Values.instanceId | quote }}
   namespace: {{ .Release.Namespace }}
+{{- $chatEnabled := false }}
+{{- $agentValues := index .Values "agent" }}
+{{- if $agentValues }}
+{{- $chatValues := index $agentValues "chat" }}
+{{- if $chatValues }}
+{{- $chatEnabled = index $chatValues "enabled" }}
+{{- end }}
+{{- end }}
 data:
   agenthive-session: |
+    {{- if $chatEnabled }}
+    {{- .Files.Get "files/agenthive-session-chat" | nindent 4 }}
+    {{- else }}
     {{- .Files.Get "files/agenthive-session" | nindent 4 }}
+    {{- end }}
+  {{- if $chatEnabled }}
+  agenthive-session-common: |
+    {{- .Files.Get "files/agenthive-session-common" | nindent 4 }}
+  agenthive-session-wake: |
+    {{- .Files.Get "files/agenthive-session-wake" | nindent 4 }}
+  {{- end }}
   agent-entrypoint.sh: |
     {{- .Files.Get "files/agent-entrypoint.sh" | nindent 4 }}
   agent-files.sh: |
