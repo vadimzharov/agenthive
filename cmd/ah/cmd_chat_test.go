@@ -1,17 +1,222 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/vadimzharov/agenthive/internal/chatapi"
+	"github.com/vadimzharov/agenthive/internal/chatstore"
 )
+
+func TestChatCommandsAgainstPersistentStore(t *testing.T) {
+	store, err := chatstore.Open(t.TempDir()+"/chat.db", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := make(chan int64, 4)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/agent/questions", func(w http.ResponseWriter, r *http.Request) {
+		agentID, agentName, owner, ok := e2eAgentKey(r)
+		if !ok {
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Kind      chatapi.Kind `json:"kind"`
+			Text      string       `json:"text"`
+			SessionID string       `json:"sessionId"`
+			TaskID    string       `json:"taskId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, `{"error":"bad request"}`, http.StatusBadRequest)
+			return
+		}
+		q, err := store.Ask(r.Context(), chatapi.NewQuestion{Kind: req.Kind, Text: req.Text, AgentID: agentID, AgentName: agentName, Owner: owner, Origin: chatapi.Origin{SessionID: req.SessionID, TaskID: req.TaskID}})
+		if err != nil {
+			http.Error(w, `{"error":"ask failed"}`, http.StatusBadRequest)
+			return
+		}
+		created <- q.ID
+		writeE2EJSON(w, http.StatusCreated, q)
+	})
+	mux.HandleFunc("POST /api/agent/questions/{id}/take", func(w http.ResponseWriter, r *http.Request) {
+		agentID, _, _, ok := e2eAgentKey(r)
+		if !ok {
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		var req chatapi.Take
+		if err == nil {
+			err = json.NewDecoder(r.Body).Decode(&req)
+		}
+		if err != nil {
+			http.Error(w, `{"error":"bad request"}`, http.StatusBadRequest)
+			return
+		}
+		q, err := store.Take(r.Context(), id, chatapi.Take{AgentID: agentID, WaitSeconds: req.WaitSeconds, Park: req.Park})
+		if err != nil {
+			http.Error(w, `{"error":"question not found"}`, http.StatusNotFound)
+			return
+		}
+		writeE2EJSON(w, http.StatusOK, q)
+	})
+	mux.HandleFunc("POST /api/chat/questions/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer owner-key" {
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		var req struct {
+			Text string `json:"text"`
+		}
+		if err == nil {
+			err = json.NewDecoder(r.Body).Decode(&req)
+		}
+		if err != nil {
+			http.Error(w, `{"error":"bad request"}`, http.StatusBadRequest)
+			return
+		}
+		q, err := store.AnswerQuestion(r.Context(), id, chatapi.Answer{Text: req.Text, By: "local:owner", Channel: chatapi.ChannelWeb})
+		if err != nil {
+			http.Error(w, `{"error":"answer failed"}`, http.StatusBadRequest)
+			return
+		}
+		writeE2EJSON(w, http.StatusOK, q)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	t.Setenv("AGENTHIVE_URL", server.URL)
+	t.Setenv("AGENTHIVE_API_KEY", "agent-a-key")
+	t.Setenv("AGENTHIVE_SESSION_ENV", "CHAT_E2E_SESSION")
+	t.Setenv("CHAT_E2E_SESSION", "session-live")
+
+	oldWait, oldPoll, oldDelay, oldMax := chatWaitLimit, chatPollInterval, chatRetryDelay, chatRetryMaxDelay
+	chatWaitLimit, chatPollInterval, chatRetryDelay, chatRetryMaxDelay = 2*time.Second, time.Second, time.Millisecond, 3*time.Millisecond
+	defer func() {
+		chatWaitLimit, chatPollInterval, chatRetryDelay, chatRetryMaxDelay = oldWait, oldPoll, oldDelay, oldMax
+	}()
+	firstOut := make(chan struct {
+		output string
+		code   int
+	}, 1)
+	go func() {
+		code := 0
+		output := captureStdout(func() {
+			code = run([]string{"ask", "owner", "Should I proceed?"})
+		})
+		firstOut <- struct {
+			output string
+			code   int
+		}{output: output, code: code}
+	}()
+	firstID := <-created
+	if err := postE2EAnswer(server.URL, firstID, "Proceed with the migration."); err != nil {
+		t.Fatal(err)
+	}
+	first := <-firstOut
+	if first.code != 0 || strings.TrimSpace(first.output) != "Proceed with the migration." {
+		t.Fatalf("ah ask output=%q exit=%d", first.output, first.code)
+	}
+	firstQuestion, err := store.Get(context.Background(), firstID)
+	if err != nil || firstQuestion.Delivery != chatapi.DeliveryDelivered {
+		t.Fatalf("first delivery=%+v err=%v", firstQuestion, err)
+	}
+
+	secondOutput := captureStdout(func() {
+		if code := run([]string{"ask", "owner", "--no-wait", "Which option?"}); code != 0 {
+			t.Fatalf("ah ask --no-wait exit=%d", code)
+		}
+	})
+	secondID, err := strconv.ParseInt(strings.TrimSpace(secondOutput), 10, 64)
+	if err != nil {
+		t.Fatalf("ah ask --no-wait output=%q: %v", secondOutput, err)
+	}
+	chatWaitLimit, chatPollInterval = time.Millisecond, time.Second
+	parkedOutput := captureStdout(func() {
+		if code := run([]string{"answer", strconv.FormatInt(secondID, 10)}); code != 0 {
+			t.Fatalf("ah answer exit=%d", code)
+		}
+	})
+	if !strings.Contains(parkedOutput, "End your turn now") {
+		t.Fatalf("parked answer output=%q", parkedOutput)
+	}
+	parked, err := store.Get(context.Background(), secondID)
+	if err != nil || !parked.Parked || parked.Origin.SessionID != "session-live" {
+		t.Fatalf("parked question=%+v err=%v", parked, err)
+	}
+	wrongAgent := apiClient{base: server.URL, key: "agent-b-key", http: server.Client()}
+	body := []byte(`{"waitSeconds":0,"park":false}`)
+	_, status, err := wrongAgent.do(http.MethodPost, "/api/agent/questions/"+strconv.FormatInt(secondID, 10)+"/take", body)
+	if err != nil || status != http.StatusNotFound {
+		t.Fatalf("other agent take status=%d err=%v", status, err)
+	}
+	if err := postE2EAnswer(server.URL, secondID, "Choose option two."); err != nil {
+		t.Fatal(err)
+	}
+	deliveries, err := store.Deliveries(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, q := range deliveries {
+		if q.ID == secondID && q.Origin.SessionID == "session-live" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("parked answer is not pending delivery with its session: %+v", deliveries)
+	}
+}
+
+func e2eAgentKey(r *http.Request) (id, name, owner string, ok bool) {
+	switch r.Header.Get("Authorization") {
+	case "Bearer agent-a-key":
+		return "agent-a", "Agent A", "local:owner", true
+	case "Bearer agent-b-key":
+		return "agent-b", "Agent B", "local:owner", true
+	default:
+		return "", "", "", false
+	}
+}
+
+func writeE2EJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		fmt.Fprintln(w, `{"error":"encode failed"}`)
+	}
+}
+
+func postE2EAnswer(base string, id int64, text string) error {
+	body, _ := json.Marshal(map[string]string{"text": text})
+	req, err := http.NewRequest(http.MethodPost, base+"/api/chat/questions/"+strconv.FormatInt(id, 10)+"/answer", strings.NewReader(string(body)))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer owner-key")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("owner answer status=%d", resp.StatusCode)
+	}
+	return nil
+}
 
 type chatRoundTripper func(*http.Request) (*http.Response, error)
 
