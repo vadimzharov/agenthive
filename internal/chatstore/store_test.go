@@ -1,6 +1,7 @@
 package chatstore
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"path/filepath"
@@ -93,5 +94,40 @@ func TestRestartOnDisk(t *testing.T) {
 	got, err := s.Get(context.Background(), q.ID)
 	if err != nil || got.Text != "persist" {
 		t.Fatalf("got=%+v err=%v", got, err)
+	}
+}
+
+func TestExportImportRoundTrip(t *testing.T) {
+	s, _ := testStore(t)
+	q := ask(t, s)
+	if _, err := s.AnswerQuestion(context.Background(), q.ID, chatapi.Answer{Text: "answer", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSettings(context.Background(), chatapi.Settings{HistoryDays: 44}); err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err := s.Export(context.Background(), &data); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "copy.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Shutdown()
+	if err := dst.Import(context.Background(), &data); err != nil {
+		t.Fatal(err)
+	}
+	got, err := dst.Get(context.Background(), q.ID)
+	if err != nil || got.Answer == nil || got.Answer.Text != "answer" {
+		t.Fatalf("question=%+v err=%v", got, err)
+	}
+	settings, err := dst.GetSettings(context.Background())
+	if err != nil || settings.HistoryDays != 44 {
+		t.Fatalf("settings=%+v err=%v", settings, err)
+	}
+	agents, err := dst.Agents(context.Background())
+	if err != nil || len(agents) != 1 || agents[0].ID != "agent-a" {
+		t.Fatalf("agents=%+v err=%v", agents, err)
 	}
 }

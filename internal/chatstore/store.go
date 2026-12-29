@@ -469,21 +469,15 @@ func (s *Store) PutSettings(ctx context.Context, v chatapi.Settings) error {
 }
 
 // Agents lists the known agent identities.
-type Agent struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Owner string `json:"owner"`
-}
-
-func (s *Store) Agents(ctx context.Context) ([]Agent, error) {
+func (s *Store) Agents(ctx context.Context) ([]chatapi.Agent, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id,name,owner FROM agents ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []Agent{}
+	out := []chatapi.Agent{}
 	for rows.Next() {
-		var a Agent
+		var a chatapi.Agent
 		if err = rows.Scan(&a.ID, &a.Name, &a.Owner); err != nil {
 			return nil, err
 		}
@@ -496,7 +490,7 @@ type exportLine struct {
 	Version  int               `json:"version"`
 	Type     string            `json:"type"`
 	Question *chatapi.Question `json:"question,omitempty"`
-	Agent    *Agent            `json:"agent,omitempty"`
+	Agent    *chatapi.Agent    `json:"agent,omitempty"`
 	Settings *chatapi.Settings `json:"settings,omitempty"`
 }
 
