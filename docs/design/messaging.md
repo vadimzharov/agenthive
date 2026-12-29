@@ -407,10 +407,10 @@ Your team: developer (codex-2, running), security (codex-3, busy)
 | Rights in Kubernetes | as today | **none**, no service account token |
 | Reachable from | as today | AgentHive only |
 
-**Between them** there is a small internal API in both directions, over the
-in-cluster HTTPS from #465, with a shared secret that AgentHive creates. The
-chat service can ask for exactly two things: start a run for a stored message,
-and cancel it. AgentHive decides each time whether that's allowed.
+**Between them** there is a small internal API, over in-cluster HTTPS with a
+shared secret that AgentHive creates. Only AgentHive calls it. The chat service
+can't call AgentHive: AgentHive asks it for answers to deliver, and decides each
+time whether that's allowed.
 
 **Why not inside AgentHive:** the history grows and needs a real store, chat
 apps bring outside connections and tokens, and many installs won't use it. As a
@@ -425,6 +425,24 @@ uses operations such as "add message" and "next message for this agent". The
 AgentHive binary is built without cgo, so it needs a SQLite driver written in
 Go. If one file isn't enough some day, PostgreSQL can be a second
 implementation, for the chat service only.
+
+### The internal API
+
+`internal/chatapi` has the types and the operations. The store in the chat
+service and the client in AgentHive implement the same interface.
+
+- **A question has two states.** One is for the owner (open, answered, closed),
+  one for the agent (nothing to deliver, pending, delivered, failed).
+- **The first answer counts.** A later one is rejected, together with the answer
+  that counted, so every channel can show it.
+- **Waiting is a poll of up to 25 seconds**, repeated by `ah answer`. The last
+  one also parks the question, in one step, so an answer can't fall in between.
+- **AgentHive only delivers what nobody waits for.** While an `ah answer` polls,
+  it gets the answer itself. 45 seconds after its last poll, it counts as gone,
+  for example after a pod restart.
+- **A delivery is leased for a minute.** If AgentHive restarts in the middle, it
+  gets the delivery again. The message to the agent names the question number,
+  so a repeat does no harm.
 
 ## Knowing when a run ends
 
@@ -542,9 +560,9 @@ Proposed defaults. Admins can change those marked *.
   click. Text sent through Telegram leaves the cluster.
 - **Tokens** of chat apps are write-only, as credentials are. They're in a
   Kubernetes Secret that only the chat service mounts.
-- **A broken-into chat service** could start runs on agents that have Chat, for
-  messages between sides that may talk to each other. It couldn't open
-  terminals, read credentials or change agents.
+- **A broken-into chat service** could send false answers to agents that asked
+  something, and later start runs on agents that have Chat. It couldn't call
+  AgentHive, open terminals, read credentials or change agents.
 - **Who can read a conversation:** the owner and the admins, as with tasks and
   terminals. An admin reading someone else's is recorded in the audit log.
 - **Audit log:** who sent to whom, when, and the result. Never the text.
@@ -576,7 +594,16 @@ Users, through AgentHive as today:
 
 | Route | Purpose |
 |---|---|
-| `GET /api/chat` | available or not, and the number of waiting questions |
+| `GET /api/chat` | available or not and why, and the number of open questions |
+| `GET /api/chat/questions` | the caller's questions and notes; `agent`, `status`, `before`, `limit` |
+| `GET`, `DELETE /api/chat/questions/{id}` | one question; delete closes an open one |
+| `POST /api/chat/questions/{id}/answer` | answer it; `409` with the answer that counted |
+| `POST /api/chat/questions/{id}/redeliver` | try again after a failed delivery |
+
+Later phases add:
+
+| Route | Purpose |
+|---|---|
 | `GET`, `POST /api/chat/conversations` | list, or start one with an agent |
 | `GET`, `DELETE /api/chat/conversations/{id}` | messages (`?wait=` for new ones), or delete |
 | `POST /api/chat/conversations/{id}/messages` | write, also to one side of a conversation between agents |
@@ -591,8 +618,8 @@ Agents, with their key and the Chat capability:
 | Route | Purpose |
 |---|---|
 | `GET /api/agent/peers` | `ah peers` |
-| `POST /api/agent/messages` | `ah ask`, `ah tell` |
-| `GET /api/agent/messages/{id}?wait=` | wait for the reply (`ah answer`) |
+| `POST /api/agent/questions` | `ah ask owner`, `ah tell owner` |
+| `POST /api/agent/questions/{id}/take` | wait for the answer, and park (`ah answer`) |
 | `POST /api/agent/runs/{id}/ended` | the hint that a run ended |
 
 ## Install, storage and backup
@@ -607,8 +634,8 @@ chat:
 ```
 
 - This adds a Kubernetes Deployment with one replica, a volume, a Service and a
-  NetworkPolicy. Only AgentHive can connect to it. It can connect to AgentHive,
-  DNS and the internet on port 443.
+  NetworkPolicy. Only AgentHive can connect to it. It can connect to DNS and the
+  internet on port 443.
 - SQLite needs a volume that one node mounts. Network file systems such as NFS
   aren't supported for it.
 - **Turning it off** keeps the volume. Agents keep the capability, and `ah ask`
