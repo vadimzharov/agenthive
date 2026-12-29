@@ -959,7 +959,7 @@ func (s *Server) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
 	var outdated []*instances.StoredSpec
 	imageChanges := make(map[string]*instances.AgentImageChange)
 	for _, inst := range specs {
-		if inst.UpdateAvailable == nil && len(inst.SkillsOutdated) == 0 {
+		if !isUpdateAllCandidate(inst) {
 			continue
 		}
 		stored, err := s.provisioner.GetStoredSpecByID(ctx, inst.Spec.ID)
@@ -973,6 +973,10 @@ func (s *Server) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
 	skipOpenCodeUpgrade := r.URL.Query().Get("skipOpencodeV1ToV2") == "true"
 	response := runUpdateAllWithImageChangeSkip(ctx, outdated, r.URL.Query().Get("restart") == "true", skipOpenCodeUpgrade, imageChanges, s.provisioner.UpdateInstance)
 	writeJSON(w, http.StatusOK, response)
+}
+
+func isUpdateAllCandidate(inst *instances.Instance) bool {
+	return inst != nil && (inst.UpdateAvailable != nil || len(inst.SkillsOutdated) > 0)
 }
 
 func filterUpdateAllSpecs(specs []*instances.StoredSpec, role, actor string) []*instances.StoredSpec {
@@ -1205,6 +1209,9 @@ func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
+		if s.chat != nil {
+			_ = s.chat.UpdateAgent(r.Context(), inst.Spec.ID, inst.Spec.Name, inst.Spec.Owner)
+		}
 		s.writeInstance(w, r, http.StatusOK, inst)
 	}
 }

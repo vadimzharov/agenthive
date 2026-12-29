@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -507,7 +508,11 @@ func (s *Server) runRestore(b *restore.Backup, upload restoreUpload, req restore
 		fail("writing the objects", err)
 		return
 	}
-	res, err := b.Write(ctx, cluster, restore.WriteOptions{Options: req.options(), Checksum: upload.SHA256, SavedConfigsKept: kept})
+	opts := restore.WriteOptions{Options: req.options(), Checksum: upload.SHA256, SavedConfigsKept: kept, ChatUnavailable: s.chat == nil}
+	if s.chat != nil {
+		opts.ImportChat = func(ctx context.Context) error { return s.chat.Import(ctx, bytes.NewReader(b.ChatExport)) }
+	}
+	res, err := b.Write(ctx, cluster, opts)
 	if err != nil {
 		fail("writing the objects", err)
 		return

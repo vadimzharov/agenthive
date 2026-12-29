@@ -1,0 +1,15 @@
+{{- $chat := .Values.chat | default dict -}}
+{{- if $chat.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: agenthive-chat
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: agenthive-chat
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+{{- end }}

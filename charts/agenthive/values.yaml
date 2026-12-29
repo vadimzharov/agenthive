@@ -329,3 +329,11 @@ tls:
     #  duration: 8760h
     #  renewBefore: 720h
 clusterDomain: cluster.local
+
+# Optional persistent question and answer service.
+chat:
+  enabled: false
+  storage:
+    size: 1Gi
+    storageClassName: ""
+  resources: {}

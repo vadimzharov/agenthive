@@ -1,0 +1,99 @@
+{{- $chat := .Values.chat | default dict -}}
+{{- $storage := $chat.storage | default dict -}}
+{{- if $chat.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agenthive-chat
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agenthive-chat
+  template:
+    metadata:
+      labels:
+        app: agenthive-chat
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: chat
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["chat", "--data-dir=/var/lib/agenthive-chat", "--cert-file=/var/run/chat/tls.crt", "--key-file=/var/run/chat/tls.key", "--secret-file=/var/run/chat/secret"]
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- $resources := $chat.resources | default dict }}
+            {{- if empty $resources }}
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+            {{- else }}
+            {{- toYaml $resources | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/agenthive-chat
+            - name: credentials
+              mountPath: /var/run/chat
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: agenthive-chat
+        - name: credentials
+          secret:
+            secretName: agenthive-chat
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+              - key: secret
+                path: secret
+{{- end }}

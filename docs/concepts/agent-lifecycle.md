@@ -42,6 +42,9 @@ Changing a global Harness or routing setting does not continuously re-render exi
 
 `updateAvailable` compares each persistent agent's last successful render fingerprint with the current chart and only the global input categories relevant to that agent. Thus a browser setting change is relevant to browser-enabled agents, not agents without that capability; routing matters only for agents with at least one host (`internal/instances/fingerprint.go`). The reason labels include:
 
+Stopped agents don't show these reasons: **Start** renders the agent again with
+the current inputs.
+
 - `instance chart changed`;
 - `runtime image`;
 - capability image or resource changes (`buildkit image/resources`, `registry image/resources`, `codeServer image/resources`, `browser image/resources`), only when that capability is enabled;
@@ -49,6 +52,9 @@ Changing a global Harness or routing setting does not continuously re-render exi
 - `buildkit certificate expires soon`, only when buildkit is enabled and the mTLS certificate will expire within 30 days;
 - `routing`, only when the agent has a host;
 - `built-in skills`, only when applicable skills render;
+- `AgentHive CLI <old> → <new>` when an agent that receives `ah` needs a
+  major or minor CLI update. Patch-only changes do not mark agents; agents
+  without `ah` have no CLI fingerprint.
 - `Volumes need migrating to v0.7.0` for persistent agents whose PVCs still
   use the pre-v0.7.0 Kubernetes StatefulSet layout;
 - `rendered by an older AgentHive` when there is no prior fingerprint.

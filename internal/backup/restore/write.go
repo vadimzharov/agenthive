@@ -43,6 +43,10 @@ type WriteOptions struct {
 	// SavedConfigsKept are the backup's saved configs that weren't copied
 	// because a file with the same name exists. They go into the report.
 	SavedConfigsKept []string
+	ChatUnavailable  bool
+	// ImportChat writes the backup's chat history. It runs after all objects
+	// are written; if it fails, the report says so and the restore goes on.
+	ImportChat func(context.Context) error
 }
 
 // Result is the outcome of Write.
@@ -113,6 +117,9 @@ func (b *Backup) Write(ctx context.Context, c Cluster, opts WriteOptions) (*Resu
 	for _, name := range opts.SavedConfigsKept {
 		state.record(ReportEntry{Kind: "SavedConfig", Name: name, Result: ResultSkipped, Reason: "a saved config with this name already exists"})
 	}
+	if b.Manifest.Includes != nil && b.Manifest.Includes.Chat && opts.ChatUnavailable {
+		state.record(ReportEntry{Kind: "Chat", Name: chatEntryName, Result: ResultSkipped, Reason: "chat service is not enabled on this install"})
+	}
 	state.UpdatedAt = now().UTC()
 	if err := writeState(ctx, c.Kubernetes, c.Namespace, state); err != nil {
 		return nil, fmt.Errorf("saving the restore state: %w", err)
@@ -128,6 +135,13 @@ func (b *Backup) Write(ctx context.Context, c Cluster, opts WriteOptions) (*Resu
 		}
 		return &Result{State: state}, err
 	}
+	if len(b.ChatExport) > 0 && opts.ImportChat != nil {
+		entry := ReportEntry{Kind: "Chat", Name: chatEntryName, Result: ResultCreated}
+		if err := opts.ImportChat(ctx); err != nil {
+			entry.Result, entry.Reason = ResultFailed, "the chat history wasn't restored: "+err.Error()
+		}
+		state.record(entry)
+	}
 	state.Phase = PhaseRestart
 	state.Error = ""
 	state.UpdatedAt = now().UTC()
@@ -136,6 +150,8 @@ func (b *Backup) Write(ctx context.Context, c Cluster, opts WriteOptions) (*Resu
 	}
 	return &Result{State: state, RestartNeeded: true}, nil
 }
+
+const chatEntryName = "questions and answers"
 
 type writer struct {
 	c     Cluster

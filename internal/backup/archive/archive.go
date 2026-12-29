@@ -119,6 +119,7 @@ type Manifest struct {
 type Includes struct {
 	SecretValues bool `json:"secretValues"`
 	SavedConfigs bool `json:"savedConfigs"`
+	Chat         bool `json:"chat"`
 }
 
 // AgentRef identifies the agent in an agent backup.
