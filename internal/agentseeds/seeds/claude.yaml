@@ -184,9 +184,11 @@ spec:
           let files=[]; try { files=fs.readdirSync(dir); } catch { process.exit(3); }
           for (const name of files) { if (!name.endsWith('.json')) continue;
             try { const s=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));
-              if (s.sessionId===process.env.AGENTHIVE_WAKE_SESSION) {
-                try { process.kill(s.pid,0); process.exit(0); } catch { process.exit(3); }
-              }
+              if (s.sessionId!==process.env.AGENTHIVE_WAKE_SESSION) continue;
+              try { process.kill(s.pid,0);
+                const cmd=fs.readFileSync(`/proc/${s.pid}/cmdline`).toString();
+                if (cmd.includes('claude')) process.exit(0);
+              } catch {}
             } catch {} }
           process.exit(3)
       resume: [claude, --resume, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
