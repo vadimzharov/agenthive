@@ -186,7 +186,7 @@ func TestPiChatExtensionOnlyRendersWithChatCapability(t *testing.T) {
 	}
 	files := withoutChat["files"].([]map[string]interface{})
 	for _, file := range files {
-		if file["path"] == "/home/pi/.pi/agent/extensions/agenthive-chat.js" {
+		if file["path"] == "/home/pi/.pi/agent/extensions/agenthive-chat.ts" {
 			t.Fatal("Pi Chat extension rendered without the Chat capability")
 		}
 	}
@@ -196,7 +196,7 @@ func TestPiChatExtensionOnlyRendersWithChatCapability(t *testing.T) {
 	}
 	files = withChat["files"].([]map[string]interface{})
 	for _, file := range files {
-		if file["path"] == "/home/pi/.pi/agent/extensions/agenthive-chat.js" {
+		if file["path"] == "/home/pi/.pi/agent/extensions/agenthive-chat.ts" {
 			if content, _ := file["content"].(string); !strings.Contains(content, "sendUserMessage") {
 				t.Fatal("Pi Chat extension did not render its enabled source")
 			}

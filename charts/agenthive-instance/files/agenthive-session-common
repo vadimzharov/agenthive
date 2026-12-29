@@ -1,0 +1,18 @@
+#!/bin/sh
+# Shared setup for the Chat-enabled terminal and wake launchers.
+set -eu
+
+agenthive_session_setup() {
+  export LANG=C.UTF-8 LC_ALL=C.UTF-8
+  cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace
+  export AGENTHIVE_ENTRYPOINT_DIR="${AGENTHIVE_ENTRYPOINT_DIR:-/etc/agent-entrypoint}"
+}
+
+agenthive_tmux_run() {
+  exec tmux start-server \
+    \; set-option -g history-limit 20000 \
+    \; set-option -g mouse on \
+    \; set-option -g set-clipboard on \
+    \; set-option -as terminal-features ',xterm*:hyperlinks' \
+    \; "$@"
+}

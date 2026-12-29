@@ -132,7 +132,7 @@ func agentDefinitionHash(t AgentType) string {
 	}
 	files := make([]v1alpha1.AgentFileSpec, 0, len(spec.Files))
 	for _, file := range spec.Files {
-		if file.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.js" {
+		if file.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.ts" {
 			continue
 		}
 		files = append(files, file)

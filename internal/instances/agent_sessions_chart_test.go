@@ -63,3 +63,28 @@ func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
 		})
 	}
 }
+
+func TestChatWakeLaunchersRenderOnlyWithChat(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "off", true: "on"}[enabled], func(t *testing.T) {
+			values := baseValues()
+			values["agent"] = map[string]interface{}{"chat": map[string]interface{}{"enabled": enabled}}
+			var config corev1.ConfigMap
+			for name, doc := range renderInstanceChart(t, values) {
+				if strings.HasSuffix(name, "agent-entrypoint-configmap.yaml") {
+					if err := yaml.Unmarshal([]byte(doc), &config); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			_, common := config.Data["agenthive-session-common"]
+			_, wake := config.Data["agenthive-session-wake"]
+			if common != enabled || wake != enabled {
+				t.Fatalf("chat launchers present: common=%t wake=%t, chat=%t", common, wake, enabled)
+			}
+			if enabled && (!strings.Contains(config.Data["agenthive-session"], "agenthive-session-common") || !strings.Contains(config.Data["agenthive-session-wake"], "agenthive_tmux_run")) {
+				t.Fatal("Chat launchers don't share the tmux setup")
+			}
+		})
+	}
+}

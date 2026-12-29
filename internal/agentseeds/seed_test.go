@@ -65,7 +65,7 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 				}
 				foundWakeExtension := false
 				for _, file := range d.Spec.Files {
-					if file.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.js" {
+					if file.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.ts" {
 						foundWakeExtension = strings.Contains(file.Content, ".chat.enabled") && strings.Contains(file.Content, "sendUserMessage") && strings.Contains(file.Content, "0o700")
 					}
 				}

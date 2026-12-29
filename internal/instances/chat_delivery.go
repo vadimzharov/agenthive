@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 )
 
 const chatDeliveryAgentConcurrency = 4
+const chatDeliveryDeadline = 45 * time.Second
 
 // ChatDeliveryService is the delivery portion of chatapi.Service. Keeping the
 // runner on this small interface makes its lease and scheduling behavior
@@ -29,26 +31,39 @@ func RunChatDeliveries(ctx context.Context, service ChatDeliveryService, deliver
 	if service == nil || deliverer == nil {
 		return
 	}
+	backoff := time.Second
+	loggedUnavailable := false
 	for ctx.Err() == nil {
 		questions, err := service.Deliveries(ctx, chatapi.MaxWait)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
-			timer := time.NewTimer(time.Second)
+			if !loggedUnavailable {
+				log.Printf("chat delivery service is unavailable; retrying with backoff")
+				loggedUnavailable = true
+			}
+			timer := time.NewTimer(backoff)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
 				return
 			case <-timer.C:
 			}
+			backoff *= 2
+			if backoff > 30*time.Second {
+				backoff = 30 * time.Second
+			}
 			continue
 		}
+		backoff = time.Second
+		loggedUnavailable = false
 		processChatDeliveries(ctx, service, deliverer, questions)
 	}
 }
 
 func processChatDeliveries(ctx context.Context, service ChatDeliveryService, deliverer ChatAnswerDeliverer, questions []chatapi.Question) {
+	leaseDeadline := time.Now().Add(55 * time.Second)
 	groups := make(map[string][]chatapi.Question)
 	order := make([]string, 0, len(questions))
 	for _, q := range questions {
@@ -69,10 +84,12 @@ func processChatDeliveries(ctx context.Context, service ChatDeliveryService, del
 			defer wg.Done()
 			defer func() { <-sem }()
 			for _, q := range groups[agentID] {
-				if ctx.Err() != nil {
+				if ctx.Err() != nil || time.Until(leaseDeadline) < chatDeliveryDeadline {
 					return
 				}
-				result := deliverer.DeliverChatAnswer(ctx, q)
+				deliveryCtx, cancel := context.WithTimeout(ctx, chatDeliveryDeadline)
+				result := deliverer.DeliverChatAnswer(deliveryCtx, q)
+				cancel()
 				if result.State == "" {
 					result = chatapi.DeliveryResult{State: chatapi.DeliveryPending, RetryAfterSeconds: 30}
 				}

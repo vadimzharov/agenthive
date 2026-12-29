@@ -394,7 +394,7 @@ func renderAgentFiles(name string, spec StoredSpec, s v1alpha1.AgentDefinitionSp
 	files := make([]map[string]interface{}, 0, len(s.Files))
 	fileBytes := 0
 	for _, f := range s.Files {
-		if f.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.js" && !spec.hasChatCapability() {
+		if f.Path == "/home/pi/.pi/agent/extensions/agenthive-chat.ts" && !spec.hasChatCapability() {
 			continue
 		}
 		content := f.Content

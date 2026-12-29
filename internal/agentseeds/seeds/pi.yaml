@@ -33,23 +33,24 @@ spec:
     requiresModel: true
     env: []
   files:
-    - path: /home/pi/.pi/agent/extensions/agenthive-chat.js
+    - path: /home/pi/.pi/agent/extensions/agenthive-chat.ts
       mode: replace
       content: |
         {{- if .chat.enabled }}
         import fs from "node:fs";
         import path from "node:path";
-        const root = "/home/pi/.cache/agenthive/chat-wake";
+        const root = "/tmp/agenthive-chat-wake";
         const validID = (id) => /^[A-Za-z0-9_-]{1,128}$/.test(id || "");
 
         export default function (pi) {
           let sessionID = "";
           let timer;
+          const inFlight = new Set();
           const stop = () => {
             if (timer) clearInterval(timer);
             timer = undefined;
             if (sessionID) {
-              fs.rmSync(path.join(root, "sessions", sessionID), { force: true });
+              fs.rmSync(path.join(root, "sessions", sessionID), { recursive: true, force: true });
               sessionID = "";
             }
           };
@@ -59,24 +60,33 @@ spec:
             if (!validID(id)) return;
             sessionID = id;
             process.env.PI_SESSION_ID = id;
+            fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+            fs.chmodSync(root, 0o700);
+            fs.mkdirSync(path.join(root, "sessions"), { recursive: true, mode: 0o700 });
+            fs.chmodSync(path.join(root, "sessions"), 0o700);
             const sessionDir = path.join(root, "sessions", id);
             fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
+            fs.chmodSync(path.dirname(sessionDir), 0o700);
+            fs.chmodSync(sessionDir, 0o700);
             fs.writeFileSync(path.join(sessionDir, "open"), String(process.pid), { mode: 0o600 });
             const inbox = path.join(root, "inbox", id);
             fs.mkdirSync(inbox, { recursive: true, mode: 0o700 });
+            fs.chmodSync(path.join(root, "inbox"), 0o700);
+            fs.chmodSync(inbox, 0o700);
             timer = setInterval(() => {
               let names;
               try { names = fs.readdirSync(inbox).sort(); } catch { return; }
               for (const name of names) {
-                if (!/^[0-9]+$/.test(name)) continue;
+                if (!/^[0-9]+$/.test(name) || inFlight.has(name)) continue;
                 const answer = path.join(inbox, name);
-                try {
+                inFlight.add(name);
+                void Promise.resolve().then(async () => {
+                  const activeSession = id;
                   const text = fs.readFileSync(answer, "utf8");
+                  if (sessionID !== activeSession) return;
+                  await pi.sendUserMessage(text, { deliverAs: "followUp" });
                   fs.unlinkSync(answer);
-                  pi.sendUserMessage(text);
-                } catch (error) {
-                  if (error.code !== "ENOENT") throw error;
-                }
+                }).catch(() => {}).finally(() => inFlight.delete(name));
               }
             }, 500);
             timer.unref?.();
@@ -110,17 +120,20 @@ spec:
         - /bin/sh
         - -c
         - >-
-          marker="$HOME/.cache/agenthive/chat-wake/sessions/$AGENTHIVE_WAKE_SESSION/open";
+          marker="/tmp/agenthive-chat-wake/sessions/$AGENTHIVE_WAKE_SESSION/open";
           [ -r "$marker" ] || exit 3; pid=$(cat "$marker");
-          kill -0 "$pid" 2>/dev/null || exit 3
+          [ -r "/proc/$pid/cmdline" ] || exit 3;
+          cmdline=$(tr '\000' ' ' < "/proc/$pid/cmdline") || exit 3;
+          case "$cmdline" in *pi-coding-agent*|*/bin/pi*) exit 0 ;; *) exit 3 ;; esac
       send:
         - /bin/sh
         - -c
         - >-
-          inbox="$HOME/.cache/agenthive/chat-wake/inbox/$AGENTHIVE_WAKE_SESSION";
+          inbox="/tmp/agenthive-chat-wake/inbox/$AGENTHIVE_WAKE_SESSION";
           umask 077; mkdir -p "$inbox";
-          cat "$AGENTHIVE_WAKE_MESSAGE_FILE" > "$inbox/$AGENTHIVE_WAKE_QUESTION.tmp";
-          mv "$inbox/$AGENTHIVE_WAKE_QUESTION.tmp" "$inbox/$AGENTHIVE_WAKE_QUESTION"
+          chmod 700 /tmp/agenthive-chat-wake /tmp/agenthive-chat-wake/inbox "$inbox";
+          printf '%s' "$AGENTHIVE_WAKE_MESSAGE" > "$inbox/$AGENTHIVE_WAKE_QUESTION.tmp.$$";
+          mv "$inbox/$AGENTHIVE_WAKE_QUESTION.tmp.$$" "$inbox/$AGENTHIVE_WAKE_QUESTION"
       resume: [pi, --session-id, "$AGENTHIVE_WAKE_SESSION", "$AGENTHIVE_WAKE_MESSAGE"]
   task:
     command: [pi, -p, --approve]

@@ -25,6 +25,10 @@ func wakePending(detail string) chatapi.DeliveryResult {
 	return chatapi.DeliveryResult{State: chatapi.DeliveryPending, Detail: detail, RetryAfterSeconds: 30}
 }
 
+func wakePendingAfter(detail string, seconds int) chatapi.DeliveryResult {
+	return chatapi.DeliveryResult{State: chatapi.DeliveryPending, Detail: detail, RetryAfterSeconds: seconds}
+}
+
 func wakeFailed(detail string) chatapi.DeliveryResult {
 	return chatapi.DeliveryResult{State: chatapi.DeliveryFailed, Detail: detail}
 }
@@ -37,6 +41,8 @@ func wakeAdvice(id int64) string {
 // leader-only chat delivery loop. Answer text is passed only over stdin to a
 // private file; commands receive its path through the environment.
 func (s *Server) DeliverChatAnswer(ctx context.Context, q chatapi.Question) chatapi.DeliveryResult {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
 	spec, err := s.provisioner.GetStoredSpecByID(ctx, q.AgentID)
 	if errors.Is(err, instances.ErrNotFound) {
 		return wakeFailed("The agent no longer exists.")
@@ -83,16 +89,34 @@ func (s *Server) DeliverChatAnswer(ctx context.Context, q chatapi.Question) chat
 	return result
 }
 
+type chatTaskContinuation interface {
+	TaskRecord(context.Context, string, string) (instances.TaskRecord, error)
+	StartTask(context.Context, string, instances.TaskRequest) (instances.TaskRecord, error)
+}
+
 func (s *Server) continueTaskWithAnswer(ctx context.Context, q chatapi.Question) chatapi.DeliveryResult {
-	record, err := s.provisioner.TaskRecord(ctx, q.AgentID, q.Origin.TaskID)
+	return continueChatTaskWithAnswer(ctx, s.provisioner, q)
+}
+
+func continueChatTaskWithAnswer(ctx context.Context, tasks chatTaskContinuation, q chatapi.Question) chatapi.DeliveryResult {
+	record, err := tasks.TaskRecord(ctx, q.AgentID, q.Origin.TaskID)
 	if err != nil {
+		if errors.Is(err, instances.ErrNotFound) || errors.Is(err, instances.ErrTaskNotFound) {
+			return wakeFailed("The task session no longer exists.")
+		}
 		return wakePending("The task session isn't ready to continue.")
 	}
 	if record.Status == "Running" || record.Status == "Queued" {
 		return wakePending("The task is still running.")
 	}
-	_, err = s.provisioner.StartTask(ctx, q.AgentID, instances.TaskRequest{Instructions: instances.ChatWakeMessage(q), ContinueTask: q.Origin.TaskID})
+	_, err = tasks.StartTask(ctx, q.AgentID, instances.TaskRequest{Instructions: instances.ChatWakeMessage(q), ContinueTask: q.Origin.TaskID})
 	if err != nil {
+		if errors.Is(err, instances.ErrNotFound) || errors.Is(err, instances.ErrTaskNotFound) {
+			return wakeFailed("The task session no longer exists.")
+		}
+		if errors.Is(err, instances.ErrTaskConflict) && !strings.Contains(err.Error(), "agent is stopped") && !strings.Contains(err.Error(), "agent is not Running") && !strings.Contains(err.Error(), "agent is restarting") {
+			return wakeFailed("The task session can't be continued: " + err.Error())
+		}
 		return wakePending("The task session couldn't be continued yet.")
 	}
 	return chatapi.DeliveryResult{State: chatapi.DeliveryDelivered}
@@ -131,13 +155,15 @@ func (s *Server) deliverWakeCommand(ctx context.Context, target instances.ShellT
 	open := err == nil
 	if err != nil {
 		var exit utilsexec.ExitError
-		if !errors.As(err, &exit) || exit.ExitStatus() != 3 {
-			return wakeFailed("The agent session status couldn't be checked.")
+		if errors.As(err, &exit) && exit.ExitStatus() == 3 {
+			open = false
+		} else {
+			return wakePending("The agent session status couldn't be checked.")
 		}
 	}
 	if open {
 		if len(wake.Send) == 0 {
-			return wakePending(wakeAdvice(questionID))
+			return wakePendingAfter(fmt.Sprintf("The session is open but isn't waiting for this answer. Tell it in the terminal: ah answer %d", questionID), 60)
 		}
 		if err := s.runWakeCommand(ctx, target, wake.SessionEnv, sessionID, questionID, wake.Send, messageFile); err != nil {
 			return wakePending("The answer is waiting for the agent session.")
@@ -155,12 +181,10 @@ func wakeCommandScript(command []string, withMessage bool) string {
 		script := command[2]
 		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_MESSAGE_FILE", "__AGENTHIVE_WAKE_MESSAGE_FILE__")
 		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_SESSION", `"$AGENTHIVE_WAKE_SESSION"`)
-		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_QUESTION", `"$AGENTHIVE_WAKE_QUESTION"`)
-		script = strings.ReplaceAll(script, "$AGENTHIVE_WAKE_MESSAGE", `"$AGENTHIVE_WAKE_MESSAGE"`)
 		script = strings.ReplaceAll(script, "__AGENTHIVE_WAKE_MESSAGE_FILE__", `"$AGENTHIVE_WAKE_MESSAGE_FILE"`)
 		prefix := "set -eu; "
 		if withMessage {
-			prefix += `AGENTHIVE_WAKE_MESSAGE=$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE"); export AGENTHIVE_WAKE_MESSAGE; trap 'rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"' EXIT; `
+			prefix += `AGENTHIVE_WAKE_MESSAGE=$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE"; printf '__AGENTHIVE_WAKE_END__'); AGENTHIVE_WAKE_MESSAGE=${AGENTHIVE_WAKE_MESSAGE%__AGENTHIVE_WAKE_END__}; rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"; export AGENTHIVE_WAKE_MESSAGE; `
 		}
 		return prefix + script
 	}
@@ -180,9 +204,9 @@ func wakeCommandScript(command []string, withMessage bool) string {
 	}
 	script := "set -eu; "
 	if withMessage {
-		script += `AGENTHIVE_WAKE_MESSAGE=$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE"); export AGENTHIVE_WAKE_MESSAGE; trap 'rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"' EXIT; `
+		script += `AGENTHIVE_WAKE_MESSAGE=$(cat -- "$AGENTHIVE_WAKE_MESSAGE_FILE"; printf '__AGENTHIVE_WAKE_END__'); AGENTHIVE_WAKE_MESSAGE=${AGENTHIVE_WAKE_MESSAGE%__AGENTHIVE_WAKE_END__}; rm -f -- "$AGENTHIVE_WAKE_MESSAGE_FILE"; export AGENTHIVE_WAKE_MESSAGE; `
 	}
-	return script + strings.Join(args, " ")
+	return script + "exec " + strings.Join(args, " ")
 }
 
 func shellQuoteWakeArg(arg string) string {
@@ -234,12 +258,20 @@ func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTa
 			return wakePending("The answer tab is already opening.")
 		}
 	}
-	commandArgs := []string{"tmux", "new-session", "-d", "-s", tab, "env", sessionEnv + "=" + sessionID, "AGENTHIVE_WAKE_SESSION=" + sessionID, "AGENTHIVE_WAKE_QUESTION=" + strconv.FormatInt(questionID, 10), "AGENTHIVE_WAKE_MESSAGE_FILE=" + messageFile, "/bin/sh", "-c", script}
+	deliveredFile := fmt.Sprintf("/tmp/agenthive-wake-delivered-%d", questionID)
+	cleanupCtx, cleanupCancel := context.WithTimeout(ctx, chatWakeExecTimeout)
+	_ = s.execSessionCommand(cleanupCtx, target, []string{"rm", "-f", "--", deliveredFile}, io.Discard)
+	cleanupCancel()
+	commandArgs := []string{"env", "AGENTHIVE_WAKE_ENV_NAME=" + sessionEnv, "AGENTHIVE_WAKE_SESSION=" + sessionID, "AGENTHIVE_WAKE_QUESTION=" + strconv.FormatInt(questionID, 10), "AGENTHIVE_WAKE_MESSAGE_FILE=" + messageFile, "AGENTHIVE_WAKE_DELIVERED_FILE=" + deliveredFile, "/etc/agent-entrypoint/agenthive-session-wake", tab, script}
 	startCtx, startCancel := context.WithTimeout(ctx, chatWakeExecTimeout)
 	err = s.execSessionCommand(startCtx, target, commandArgs, io.Discard)
 	startCancel()
 	if err != nil {
-		return wakeFailed("The answer session couldn't be started.")
+		var exit utilsexec.ExitError
+		if errors.As(err, &exit) && (exit.ExitStatus() == 126 || exit.ExitStatus() == 127) {
+			return wakeFailed(fmt.Sprintf("The terminal can't be resumed. Tell it in its terminal: ah answer %d", questionID))
+		}
+		return wakePending("The answer session couldn't be started yet.")
 	}
 	timer := time.NewTimer(3 * time.Second)
 	defer timer.Stop()
@@ -252,7 +284,19 @@ func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTa
 	defer checkCancel()
 	var checkOut bytes.Buffer
 	if err := s.execSessionCommand(checkCtx, target, []string{"tmux", "has-session", "-t", "=" + tab}, &checkOut); err != nil {
-		return wakeFailed("The answer session ended before it could continue.")
+		var exit utilsexec.ExitError
+		if errors.As(err, &exit) && exit.ExitStatus() == 1 {
+			markerCtx, markerCancel := context.WithTimeout(ctx, chatWakeExecTimeout)
+			markerErr := s.execSessionCommand(markerCtx, target, []string{"test", "-f", deliveredFile}, io.Discard)
+			markerCancel()
+			if markerErr == nil {
+				_ = s.execSessionCommand(ctx, target, []string{"rm", "-f", "--", deliveredFile}, io.Discard)
+				return chatapi.DeliveryResult{State: chatapi.DeliveryDelivered}
+			}
+			return wakeFailed("The answer session ended before it could continue.")
+		}
+		return wakePending("The answer session is starting.")
 	}
+	_ = s.execSessionCommand(ctx, target, []string{"rm", "-f", "--", deliveredFile}, io.Discard)
 	return chatapi.DeliveryResult{State: chatapi.DeliveryDelivered}
 }
