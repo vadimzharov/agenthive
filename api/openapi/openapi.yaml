@@ -9497,12 +9497,16 @@ components:
         version:
           type: string
           description: Build version string.
+        cliVersion:
+          type: string
+          description: Version of the `ah` CLI shipped with this server.
         maxUploadBytes:
           type: integer
           format: int64
           description: Configured maximum size in bytes for each uploaded file.
       required:
         - version
+        - cliVersion
         - maxUploadBytes
 
     AuthIdentity:
@@ -14432,12 +14436,14 @@ components:
       summary: Release version
       value:
         version: v0.1.0
+        cliVersion: 1.0.0
         maxUploadBytes: 52428800
 
     VersionDev:
       summary: Dev build version
       value:
         version: sha-a1b2c3d
+        cliVersion: 1.0.0
         maxUploadBytes: 52428800
 
     AuthIdentityLocalAdmin:
