@@ -102,6 +102,12 @@ func TestChatAdminCrossUserAuditOmitsText(t *testing.T) {
 	s.auditLogger = NewAuditLogger(&audit)
 	stub := &chatStub{question: chatapi.Question{ID: 4, Owner: "local:bob", Text: "must not be logged"}}
 	s.SetChat(stub)
+	withoutOwner := chatRequest("local:admin", "admin", httptest.NewRequest("GET", "/api/chat/questions/4", nil))
+	missing := httptest.NewRecorder()
+	s.handleChatQuestion(missing, withoutOwner)
+	if missing.Code != 404 {
+		t.Fatalf("admin without owner status=%d", missing.Code)
+	}
 	r := chatRequest("local:admin", "admin", httptest.NewRequest("GET", "/api/chat/questions/4?owner=local:bob", nil))
 	w := httptest.NewRecorder()
 	s.handleChatQuestion(w, r)
@@ -119,7 +125,7 @@ func TestChatErrorWireMapping(t *testing.T) {
 		err      error
 		status   int
 		question bool
-	}{{wrapped, 409, true}, {chatapi.ErrClosed, 409, false}, {chatapi.ErrTooManyOpen, 429, false}, {chatapi.ErrTooManyPerHour, 429, false}} {
+	}{{wrapped, 409, true}, {chatapi.ErrClosed, 409, false}, {chatapi.ErrTooManyOpen, 429, false}, {chatapi.ErrTooManyPerHour, 429, false}, {chatapi.ErrNotFound, 404, false}, {chatapi.ErrInvalid, 400, false}, {chatapi.ErrUnavailable, 503, false}} {
 		w := httptest.NewRecorder()
 		chatError(w, tc.err)
 		if w.Code != tc.status {

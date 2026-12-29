@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -174,6 +175,21 @@ func TestContractQuestionRateLimit(t *testing.T) {
 		_, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindNote, AgentID: "agent-a", AgentName: "A", Owner: "owner", Text: "over-limit"})
 		if !errors.Is(err, chatapi.ErrTooManyPerHour) {
 			t.Fatalf("rate limit error=%v", err)
+		}
+	})
+}
+
+func TestContractTextAndSettingsLimits(t *testing.T) {
+	serviceCases(t, func(t *testing.T, s chatapi.Service) {
+		ctx := context.Background()
+		q := chatapi.NewQuestion{Kind: chatapi.KindNote, AgentID: "agent", AgentName: "Agent", Owner: "owner", Text: strings.Repeat("x", chatapi.MaxTextBytes+1)}
+		if _, err := s.Ask(ctx, q); !errors.Is(err, chatapi.ErrInvalid) {
+			t.Fatalf("text limit error=%v", err)
+		}
+		for _, days := range []int{0, 3651} {
+			if err := s.PutSettings(ctx, chatapi.Settings{HistoryDays: days}); !errors.Is(err, chatapi.ErrInvalid) {
+				t.Errorf("historyDays %d error=%v", days, err)
+			}
 		}
 	})
 }

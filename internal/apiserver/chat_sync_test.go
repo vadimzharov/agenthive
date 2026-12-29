@@ -30,7 +30,7 @@ func TestReconcileChatAgentsUpdatesOnlyChangedAndDeletesDirectNotFound(t *testin
 	ctx := context.Background()
 	svc := &chatSyncStub{known: []chatapi.Agent{{ID: "same", Name: "Same", Owner: "alice"}, {ID: "rename", Name: "Old", Owner: "alice"}, {ID: "transfer", Name: "Moved", Owner: "alice"}, {ID: "gone", Name: "Gone", Owner: "alice"}, {ID: "uncertain", Name: "Unknown", Owner: "alice"}}}
 	current := []chatapi.Agent{{ID: "same", Name: "Same", Owner: "alice"}, {ID: "rename", Name: "New", Owner: "alice"}, {ID: "transfer", Name: "Moved", Owner: "bob"}}
-	reconcileChatAgents(ctx, svc, svc.known, current, func(id string) error {
+	reconcileChatAgents(ctx, svc, svc.known, current, nil, func(id string) error {
 		if id == "gone" {
 			return instances.ErrNotFound
 		}
@@ -44,13 +44,10 @@ func TestReconcileChatAgentsUpdatesOnlyChangedAndDeletesDirectNotFound(t *testin
 	}
 }
 func TestReconcileChatAgentsDoesNothingWhenListingFails(t *testing.T) {
-	svc := &chatSyncStub{listErr: errors.New("list failed")}
-	known, err := svc.Agents(context.Background())
-	if err == nil {
-		t.Fatal("expected listing failure")
-	}
-	if known != nil || len(svc.updates) != 0 || len(svc.deleted) != 0 {
-		t.Fatalf("known=%v updates=%v deleted=%v", known, svc.updates, svc.deleted)
+	svc := &chatSyncStub{known: []chatapi.Agent{{ID: "gone", Name: "Gone", Owner: "alice"}}}
+	reconcileChatAgents(context.Background(), svc, svc.known, nil, errors.New("list failed"), func(string) error { return instances.ErrNotFound })
+	if len(svc.updates) != 0 || len(svc.deleted) != 0 {
+		t.Fatalf("updates=%v deleted=%v", svc.updates, svc.deleted)
 	}
 }
 

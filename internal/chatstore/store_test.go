@@ -251,3 +251,18 @@ func TestImportRejectsTruncatedExport(t *testing.T) {
 		t.Fatal("truncated export accepted")
 	}
 }
+
+func TestOpenRefusesNewerSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "newer.db")
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec("PRAGMA user_version=99"); err != nil {
+		t.Fatal(err)
+	}
+	s.Shutdown()
+	if _, err = Open(path, nil); err == nil || !strings.Contains(err.Error(), "newer than supported") {
+		t.Fatalf("Open error=%v", err)
+	}
+}

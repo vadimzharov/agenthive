@@ -51,10 +51,13 @@ func (r ChatSyncRunnable) sync(ctx context.Context) {
 			current = append(current, chatapi.Agent{ID: inst.Spec.ID, Name: inst.Spec.Name, Owner: inst.Spec.Owner})
 		}
 	}
-	reconcileChatAgents(ctx, s.chat, known, current, func(id string) error { _, e := s.provisioner.Get(adminCtx, id); return e })
+	reconcileChatAgents(ctx, s.chat, known, current, nil, func(id string) error { _, e := s.provisioner.Get(adminCtx, id); return e })
 }
 
-func reconcileChatAgents(ctx context.Context, service chatapi.Service, known, current []chatapi.Agent, get func(string) error) {
+func reconcileChatAgents(ctx context.Context, service chatapi.Service, known, current []chatapi.Agent, listErr error, get func(string) error) {
+	if listErr != nil {
+		return
+	}
 	knownByID := make(map[string]chatapi.Agent, len(known))
 	for _, agent := range known {
 		knownByID[agent.ID] = agent
