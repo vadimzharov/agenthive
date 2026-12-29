@@ -68,7 +68,7 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 			`INSERT INTO settings(key,value) VALUES('historyDays','90')`,
 			`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
 			`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
-			`CREATE TABLE channel_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, owner TEXT NOT NULL, external_user_id TEXT NOT NULL DEFAULT '', question_id INTEGER REFERENCES questions(id) ON DELETE CASCADE, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, UNIQUE(channel,question_id,kind,owner))`,
+			`CREATE TABLE channel_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, owner TEXT NOT NULL, external_user_id TEXT NOT NULL DEFAULT '', question_id INTEGER REFERENCES questions(id) ON DELETE CASCADE, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, UNIQUE(channel,question_id,kind,owner))`,
 			`CREATE TABLE channel_state (channel TEXT PRIMARY KEY, update_offset INTEGER NOT NULL DEFAULT 0, bot_id TEXT NOT NULL DEFAULT '', bot_username TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'off', error TEXT NOT NULL DEFAULT '')`,
 			`CREATE TABLE pending_answers (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, text TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(channel,external_user_id))`,
 			`CREATE TABLE link_failures (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, attempted_at INTEGER NOT NULL)`,
@@ -164,6 +164,12 @@ func migrateDirectOutbox(db *sql.DB) error {
 	}
 	defer tx.Rollback()
 	if _, err = tx.Exec(`ALTER TABLE channel_outbox ADD COLUMN external_user_id TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`ALTER TABLE channel_outbox ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`UPDATE channel_outbox SET created_at=next_try WHERE created_at=0`); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`PRAGMA user_version=9`); err != nil {

@@ -2,6 +2,7 @@ package chatdispatch
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -380,5 +381,88 @@ func TestForbiddenSendBlocksLinkUntilUserReturns(t *testing.T) {
 	messages, err = store.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
 	if err != nil || len(messages) != 1 {
 		t.Fatalf("returned messages=%+v err=%v", messages, err)
+	}
+}
+
+func TestTelegramOutboundDropsTerminalErrorsAndAgesOutRetries(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name       string
+		kind       string
+		status     int
+		retryAfter int
+		missingMap bool
+		old        bool
+		wantRetry  bool
+	}{
+		{name: "missing message edit", kind: "question_state", missingMap: true},
+		{name: "bad request", kind: "question", status: http.StatusBadRequest},
+		{name: "expired server error", kind: "question", status: http.StatusInternalServerError, old: true},
+		{name: "429 keeps retrying", kind: "question", status: http.StatusTooManyRequests, retryAfter: 5, old: true, wantRetry: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.status == 0 {
+					t.Errorf("unexpected Telegram request %s", r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprintf(w, `{"ok":false,"error_code":%d,"description":"test error","parameters":{"retry_after":%d}}`, tc.status, tc.retryAfter)
+			}))
+			defer server.Close()
+			api, err := telegram.NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			store, err := chatstore.Open(filepath.Join(t.TempDir(), "outbound.db"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Shutdown()
+			ctx := context.Background()
+			q, err := store.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", Owner: "owner", Text: "retry"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = store.PutLink(ctx, chatapi.ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "owner", DisplayName: "Owner", LinkedAt: now}); err != nil {
+				t.Fatal(err)
+			}
+			createdAt := now
+			if tc.old {
+				createdAt = now.Add(-25 * time.Hour)
+			}
+			payload := `{"id":1,"agentName":"Agent","text":"retry"}`
+			if tc.missingMap {
+				payload = string(chatapi.StatusAnswered)
+			}
+			if err = store.QueueChannelMessage(ctx, chatstore.OutboxMessage{Channel: "telegram", Owner: "owner", QuestionID: sql.NullInt64{Int64: q.ID, Valid: true}, Kind: tc.kind, Payload: payload, NextTry: now, CreatedAt: createdAt}); err != nil {
+				t.Fatal(err)
+			}
+			items, err := store.DueChannelMessages(ctx, now, 10)
+			if err != nil || len(items) != 1 {
+				t.Fatalf("due items=%+v err=%v", items, err)
+			}
+			d := &Telegram{Store: store, Channel: telegram.NewChannel(api, store), Now: func() time.Time { return now }}
+			d.deliver(ctx, items[0])
+			if tc.wantRetry {
+				items, err = store.DueChannelMessages(ctx, now.Add(4*time.Second), 10)
+				if err != nil || len(items) != 0 {
+					t.Fatalf("429 retry was due too early: items=%+v err=%v", items, err)
+				}
+				items, err = store.DueChannelMessages(ctx, now.Add(5*time.Second), 10)
+			} else {
+				items, err = store.DueChannelMessages(ctx, now.Add(2*time.Hour), 10)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantRetry && len(items) != 1 {
+				t.Fatalf("429 retry was discarded: items=%+v", items)
+			}
+			if !tc.wantRetry && len(items) != 0 {
+				t.Fatalf("terminal/expired message remained queued: %+v", items)
+			}
+		})
 	}
 }

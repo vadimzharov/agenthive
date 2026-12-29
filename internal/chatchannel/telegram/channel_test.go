@@ -189,6 +189,31 @@ func TestUpdateQuestionKeepsQuestionAndWinningAnswer(t *testing.T) {
 	}
 }
 
+func TestAcknowledgeCallbackTruncatesTelegramText(t *testing.T) {
+	var text string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID   string `json:"callback_query_id"`
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in.ID != "cb" {
+			t.Errorf("callback id=%q", in.ID)
+		}
+		text = in.Text
+		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+	}))
+	defer server.Close()
+	api, _ := NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	channel := NewChannel(api, &testOffsetStore{})
+	if err := channel.AcknowledgeCallback(context.Background(), "cb", strings.Repeat("🧪", 300)); err != nil {
+		t.Fatal(err)
+	}
+	if utf16Units(text) > 200 {
+		t.Fatalf("callback acknowledgment has %d UTF-16 units", utf16Units(text))
+	}
+}
+
 type failingSink struct{}
 
 func (failingSink) Receive(context.Context, chatchannel.Update) error {

@@ -313,12 +313,12 @@ func scanChannelLink(row rowScanner) (ChannelLink, error) {
 	return l, nil
 }
 func queueTelegramDirect(ctx context.Context, tx *sql.Tx, externalID, kind, payload string, now time.Time) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try) VALUES('telegram','',?,?,?,?)`, externalID, kind, payload, now.UnixNano())
+	_, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try,created_at) VALUES('telegram','',?,?,?,?,?)`, externalID, kind, payload, now.UnixNano(), now.UnixNano())
 	return err
 }
 func queueCallback(ctx context.Context, tx *sql.Tx, u TelegramInbound, text string, now time.Time) error {
 	payload, _ := json.Marshal(callbackNotice{ID: u.CallbackQueryID, Text: text})
-	_, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try) VALUES('telegram','',?,?,?,?)`, u.ExternalUserID, "callback_ack", string(payload), now.UnixNano())
+	_, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try,created_at) VALUES('telegram','',?,?,?,?,?)`, u.ExternalUserID, "callback_ack", string(payload), now.UnixNano(), now.UnixNano())
 	return err
 }
 func queueOpenTelegramQuestions(ctx context.Context, tx *sql.Tx, owner string, now time.Time) error {

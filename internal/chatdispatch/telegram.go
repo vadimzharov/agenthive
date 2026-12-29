@@ -169,10 +169,22 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
 		return
 	}
+	if errors.Is(err, chatapi.ErrNotFound) {
+		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+		return
+	}
 	var apiErr *telegram.APIError
+	if errors.As(err, &apiErr) && apiErr.Code == 400 {
+		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
+		return
+	}
 	if errors.As(err, &apiErr) && apiErr.Code == 403 {
 		_ = d.Store.SetLinkBlocked(ctx, m.Channel, link.ExternalUserID, true)
 		_ = d.Store.FinishChannelMessage(ctx, m.ID, &time.Time{})
+		return
+	}
+	if !(errors.As(err, &apiErr) && apiErr.Code == 429) && !m.CreatedAt.IsZero() && d.now().Sub(m.CreatedAt) >= 24*time.Hour {
+		_ = d.Store.FinishChannelMessage(ctx, m.ID, nil)
 		return
 	}
 	delay := time.Second * time.Duration(1<<min(m.Attempts, 6))

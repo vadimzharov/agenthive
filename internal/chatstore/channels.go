@@ -26,6 +26,7 @@ type OutboxMessage struct {
 	Payload        string
 	Attempts       int
 	NextTry        time.Time
+	CreatedAt      time.Time
 }
 
 // PutLink atomically replaces either side of an account/channel association.
@@ -230,7 +231,11 @@ func (s *Store) QueueChannelMessage(ctx context.Context, m OutboxMessage) error 
 	if m.Channel == "" || m.Owner == "" || m.Kind == "" || m.Payload == "" {
 		return chatapi.ErrInvalid
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,attempts,next_try) VALUES(?,?,?,?,?,0,?) ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET payload=excluded.payload,next_try=excluded.next_try`, m.Channel, m.Owner, m.QuestionID, m.Kind, m.Payload, m.NextTry.UTC().UnixNano())
+	createdAt := m.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = m.NextTry
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,attempts,next_try,created_at) VALUES(?,?,?,?,?,0,?,?) ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET payload=excluded.payload,next_try=excluded.next_try`, m.Channel, m.Owner, m.QuestionID, m.Kind, m.Payload, m.NextTry.UTC().UnixNano(), createdAt.UTC().UnixNano())
 	return err
 }
 
@@ -246,19 +251,20 @@ func (s *Store) DueChannelMessages(ctx context.Context, now time.Time, limit int
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.channel,o.owner,o.external_user_id,o.question_id,o.kind,o.payload,o.attempts,o.next_try FROM channel_outbox o WHERE o.next_try<=? AND (o.external_user_id<>'' OR EXISTS(SELECT 1 FROM channel_links l WHERE l.channel=o.channel AND l.owner=o.owner AND l.blocked=0)) ORDER BY o.id LIMIT ?`, now.UTC().UnixNano(), limit)
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.channel,o.owner,o.external_user_id,o.question_id,o.kind,o.payload,o.attempts,o.next_try,o.created_at FROM channel_outbox o WHERE o.next_try<=? AND (o.external_user_id<>'' OR EXISTS(SELECT 1 FROM channel_links l WHERE l.channel=o.channel AND l.owner=o.owner AND l.blocked=0)) ORDER BY o.id LIMIT ?`, now.UTC().UnixNano(), limit)
 	if err != nil {
 		return nil, err
 	}
 	var out []OutboxMessage
 	for rows.Next() {
 		var m OutboxMessage
-		var next int64
-		if err = rows.Scan(&m.ID, &m.Channel, &m.Owner, &m.ExternalUserID, &m.QuestionID, &m.Kind, &m.Payload, &m.Attempts, &next); err != nil {
+		var next, createdAt int64
+		if err = rows.Scan(&m.ID, &m.Channel, &m.Owner, &m.ExternalUserID, &m.QuestionID, &m.Kind, &m.Payload, &m.Attempts, &next, &createdAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		m.NextTry = time.Unix(0, next).UTC()
+		m.CreatedAt = time.Unix(0, createdAt).UTC()
 		out = append(out, m)
 	}
 	if err = rows.Err(); err != nil {
@@ -429,7 +435,7 @@ type channelQueueExec interface {
 }
 
 func queueOwnerChannelMessage(ctx context.Context, tx channelQueueExec, owner string, id int64, kind, payload string, now time.Time) error {
-	rows, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,next_try) SELECT channel,owner,?, ?, ?, ? FROM channel_links WHERE owner=? ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET payload=excluded.payload,next_try=excluded.next_try`, id, kind, payload, now.UTC().UnixNano(), owner)
+	rows, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,next_try,created_at) SELECT channel,owner,?, ?, ?, ?, ? FROM channel_links WHERE owner=? ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET payload=excluded.payload,next_try=excluded.next_try`, id, kind, payload, now.UTC().UnixNano(), now.UTC().UnixNano(), owner)
 	_ = rows
 	return err
 }
@@ -524,6 +530,6 @@ func (s *Store) QueueDirectChannelMessage(ctx context.Context, externalID, kind,
 	if externalID == "" || kind == "" || payload == "" {
 		return chatapi.ErrInvalid
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try) VALUES('telegram','',?,?,?,?)`, externalID, kind, payload, now.UTC().UnixNano())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try,created_at) VALUES('telegram','',?,?,?,?,?)`, externalID, kind, payload, now.UTC().UnixNano(), now.UTC().UnixNano())
 	return err
 }

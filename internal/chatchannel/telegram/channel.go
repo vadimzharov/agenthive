@@ -405,6 +405,7 @@ func (c *Channel) SendQuestionChoices(ctx context.Context, account chatchannel.A
 
 // AcknowledgeCallback closes the Telegram button spinner with a short result.
 func (c *Channel) AcknowledgeCallback(ctx context.Context, id, text string) error {
+	text = truncateUTF16("", text, "", 200)
 	return c.api.Call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": id, "text": text}, nil)
 }
 
