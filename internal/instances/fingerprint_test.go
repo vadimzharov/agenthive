@@ -645,10 +645,19 @@ func TestAHCLIIsFingerprintedOnlyForAgentsThatGetIt(t *testing.T) {
 	if _, ok := updatedWithout.HarnessHashes["ahCLI"]; ok {
 		t.Fatal("agent that lost ah retained its ahCLI fingerprint")
 	}
-	if got := computeUpdateAvailable(StoredSpec{Mode: "task", RenderedWithCR: &v1alpha1.RenderedWithStatus{ChartHash: ChartHash()}}, inputs, nil, ChartHash()); got != nil {
-		t.Fatalf("task agent update = %#v, want nil", got)
+	oldCLI := &v1alpha1.RenderedWithStatus{ChartHash: ChartHash(), HarnessHashes: map[string]string{"ahCLI": "0.9.0"}}
+	with.RenderedWithCR = oldCLI
+	if got := computeUpdateAvailable(with, inputs, nil, ChartHash()); got == nil || !contains(got.Reasons, "AgentHive CLI 0.9.0 → 1.0.0") {
+		t.Fatalf("running agent with ah update = %#v, want CLI reason", got)
 	}
-	if got := computeUpdateAvailable(StoredSpec{Mode: "persistent", Stopped: true, RenderedWithCR: &v1alpha1.RenderedWithStatus{ChartHash: ChartHash()}}, inputs, nil, ChartHash()); got != nil {
-		t.Fatalf("stopped agent update = %#v, want nil", got)
+	task := with
+	task.Mode = "task"
+	if got := computeUpdateAvailable(task, inputs, nil, ChartHash()); got != nil {
+		t.Fatalf("task agent with ah update = %#v, want nil as for other update reasons", got)
+	}
+	stopped := with
+	stopped.Stopped = true
+	if got := computeUpdateAvailable(stopped, inputs, nil, ChartHash()); got != nil {
+		t.Fatalf("stopped agent with ah update = %#v, want nil per current stopped-agent behavior", got)
 	}
 }
