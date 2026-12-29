@@ -105,7 +105,9 @@ cat question.txt | ah ask owner - --no-wait
 If there is still no answer after ten minutes, the command prints an
 instruction to end the turn. A definition without a wake command instead tells
 the agent to run `ah answer <number>` when its owner says the answer is ready.
-Temporary network failures are retried.
+Connection refusals and HTTP 503 responses are retried for up to two minutes.
+If another request error occurs, the command warns that the question may have
+been sent; check Chat before asking again.
 
 ### `ah answer <number>`
 
