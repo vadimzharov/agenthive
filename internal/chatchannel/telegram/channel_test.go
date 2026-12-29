@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,7 +44,9 @@ func (s *testOffsetStore) MessageForQuestion(context.Context, string, int64, str
 	return "1", nil
 }
 func (s *testOffsetStore) SetTelegramStatus(context.Context, string, string) error { return nil }
-func (s *testOffsetStore) ResetChannelAccounts(context.Context, string) error      { return nil }
+func (s *testOffsetStore) ActivateBot(context.Context, string, string, string) (int64, error) {
+	return s.offset, nil
+}
 
 type eventSink struct{ ch chan chatchannel.Update }
 
@@ -139,8 +142,13 @@ func TestLongQuestionUsesUTF16LimitAndSendsFullTextFile(t *testing.T) {
 	store := &testOffsetStore{}
 	channel := NewChannel(api, store)
 	full := strings.Repeat("🧪", 2100)
-	id, err := channel.SendQuestion(context.Background(), chatchannel.Account{ExternalUserID: "7"}, chatchannel.Question{ID: 42, AgentName: "Agent", Text: full})
+	account := chatchannel.Account{ExternalUserID: "7"}
+	question := chatchannel.Question{ID: 42, AgentName: "Agent", Text: full}
+	id, err := channel.SendQuestion(context.Background(), account, question)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err = channel.SendQuestionFile(context.Background(), account, question); err != nil {
 		t.Fatal(err)
 	}
 	if id != "99" || utf16Units(messageText) > 4096 || !strings.Contains(messageText, "Reply to this message") {
@@ -148,5 +156,109 @@ func TestLongQuestionUsesUTF16LimitAndSendsFullTextFile(t *testing.T) {
 	}
 	if documentName != "question-42.txt" || documentText != full {
 		t.Fatalf("document=%q text length=%d", documentName, len(documentText))
+	}
+}
+
+func TestUpdateQuestionKeepsQuestionAndWinningAnswer(t *testing.T) {
+	var edited string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		edited = in.Text
+		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+	}))
+	defer server.Close()
+	api, _ := NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	store := &testOffsetStore{}
+	channel := NewChannel(api, store)
+	if err := channel.UpdateQuestion(context.Background(), chatchannel.Account{ExternalUserID: "tg"}, chatchannel.Question{ID: 5, AgentName: "Build agent", Text: "Which queue?", AnswerText: "Use the work queue.", AnsweredBy: "local:alice", AnswerChannel: "web"}, chatchannel.QuestionAnswered); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Which queue?", "Answered by alice in AgentHive: Use the work queue."} {
+		if !strings.Contains(edited, want) {
+			t.Fatalf("edited message missing %q: %s", want, edited)
+		}
+	}
+}
+
+type failingSink struct{}
+
+func (failingSink) Receive(context.Context, chatchannel.Update) error {
+	return errors.New("disk unavailable")
+}
+
+func TestStartRetriesGetMeAndKeeps409Status(t *testing.T) {
+	getMe := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/getMe") {
+			getMe++
+			if getMe == 1 {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"ok":false,"error_code":401,"description":"bad token"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"id":42,"username":"owner_bot"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":false,"error_code":409,"description":"conflict"}`))
+	}))
+	defer server.Close()
+	api, _ := NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	channel := NewChannel(api, &testOffsetStore{})
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := channel.Start(ctx, eventSink{ch: make(chan chatchannel.Update, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(4 * time.Second)
+	for {
+		_, username, detail := channel.Status()
+		if username == "owner_bot" && strings.Contains(detail, "Another program reads this bot") {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("start did not retry or 409 status missing: username=%q error=%q getMe=%d", username, detail, getMe)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	cancel()
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
+	defer stopCancel()
+	if err := channel.Stop(stopCtx); err != nil {
+		t.Fatal(err)
+	}
+	if getMe < 2 {
+		t.Fatalf("getMe attempts=%d", getMe)
+	}
+}
+
+func TestReceiveFailurePausesBeforeRetryingSameUpdate(t *testing.T) {
+	polls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/getMe") {
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"id":42,"username":"bot"}}`))
+			return
+		}
+		polls++
+		_, _ = w.Write([]byte(`{"ok":true,"result":[{"update_id":1,"message":{"message_id":5,"text":"answer","from":{"id":9,"is_bot":false},"chat":{"id":9,"type":"private"}}}]}`))
+	}))
+	defer server.Close()
+	api, _ := NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	channel := NewChannel(api, &testOffsetStore{})
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := channel.Start(ctx, failingSink{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	cancel()
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
+	defer stopCancel()
+	if err := channel.Stop(stopCtx); err != nil {
+		t.Fatal(err)
+	}
+	if polls != 1 {
+		t.Fatalf("same update was retried without a pause: polls=%d", polls)
 	}
 }

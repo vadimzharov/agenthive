@@ -111,6 +111,11 @@ func TestMultipleQuestionsKeepTypedAnswerUntilButtonSelection(t *testing.T) {
 	if err = dispatch.Receive(ctx, chatchannel.Update{ExternalUserID: "tg", Text: "answer intended for B", Offset: 1}); err != nil {
 		t.Fatal(err)
 	}
+	queued, err := store.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(queued) != 1 || queued[0].Kind != "question_choices" {
+		t.Fatalf("choice outbox=%+v err=%v", queued, err)
+	}
+	dispatch.deliver(ctx, queued[0])
 	if selected == "" || selected != fmt.Sprint(second.ID) {
 		t.Fatalf("selected question id=%q want=%d", selected, second.ID)
 	}

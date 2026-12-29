@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +32,7 @@ func TestMigrateSchemaThreeAddsChannelTables(t *testing.T) {
 	}
 	defer s.Shutdown()
 	var version int
-	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 8 {
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 9 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers", "link_failures"} {
@@ -234,8 +236,12 @@ func TestResetChannelAccountsClearsBotBoundState(t *testing.T) {
 	if err := s.QueueChannelMessage(ctx, OutboxMessage{Channel: "telegram", Owner: "owner", QuestionID: sql.NullInt64{Int64: q.ID, Valid: true}, Kind: "question", Payload: "q", NextTry: now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ResetChannelAccounts(ctx, "telegram"); err != nil {
+	if err := s.SaveBotState(ctx, "telegram", 88, "old-bot", "oldname"); err != nil {
 		t.Fatal(err)
+	}
+	newOffset, err := s.ActivateBot(ctx, "telegram", "new-bot", "newname")
+	if err != nil || newOffset != 0 {
+		t.Fatalf("offset=%d err=%v", newOffset, err)
 	}
 	if _, err := s.Link(ctx, "telegram", "tg"); err == nil {
 		t.Fatal("old account link remains")
@@ -249,5 +255,103 @@ func TestResetChannelAccountsClearsBotBoundState(t *testing.T) {
 	}
 	if err := s.db.QueryRow(`SELECT count(*) FROM channel_outbox WHERE channel='telegram'`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("outbox=%d err=%v", count, err)
+	}
+}
+
+func TestLongQuestionAndFileAreSeparateOutboxItems(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "local:owner", DisplayName: "Owner", LinkedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Repeat("x", 5000)
+	q, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", AgentName: "Agent", Owner: "local:owner", Text: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := s.DueChannelMessages(ctx, now.Add(time.Second), 10)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("items=%+v err=%v", items, err)
+	}
+	if items[0].Kind != "question" || items[1].Kind != "question_file" || items[1].Payload != text || items[0].QuestionID.Int64 != q.ID {
+		t.Fatalf("items=%+v", items)
+	}
+}
+
+func TestTelegramAnswerAndOffsetSurviveRestartTogether(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "atomic.db")
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", Owner: "owner", Text: "restart"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.AnswerTelegram(context.Background(), q.ID, chatapi.Answer{Text: "first", By: "owner", Channel: chatapi.ChannelTelegram}, 44, "bot", "botname")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+	offset, bot, name, err := s.BotState(context.Background(), "telegram")
+	if err != nil || offset != 44 || bot != "bot" || name != "botname" {
+		t.Fatalf("state=(%d,%q,%q) err=%v", offset, bot, name, err)
+	}
+	got, err := s.Get(context.Background(), q.ID)
+	if err != nil || got.Answer == nil || got.Answer.Text != "first" {
+		t.Fatalf("question=%+v err=%v", got, err)
+	}
+	_, err = s.AnswerTelegram(context.Background(), q.ID, chatapi.Answer{Text: "second", By: "owner", Channel: chatapi.ChannelTelegram}, 45, "bot", "botname")
+	if !errors.Is(err, chatapi.ErrAlreadyAnswered) {
+		t.Fatalf("duplicate answer error=%v", err)
+	}
+	got, err = s.Get(context.Background(), q.ID)
+	if err != nil || got.Answer == nil || got.Answer.Text != "first" {
+		t.Fatalf("first answer changed: %+v err=%v", got, err)
+	}
+}
+
+func TestTelegramUpdateRollsBackActionWhenOffsetCannotCommit(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	q, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", Owner: "owner", Text: "atomic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "owner", DisplayName: "Owner", LinkedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`CREATE TRIGGER reject_telegram_cursor BEFORE INSERT ON channel_state BEGIN SELECT RAISE(ABORT, 'test cursor failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	in := TelegramInbound{ExternalUserID: "tg", Text: "answer", Offset: 8, BotID: "bot"}
+	if err = s.ProcessTelegramUpdate(ctx, in); err == nil {
+		t.Fatal("expected cursor write to abort")
+	}
+	got, err := s.Get(ctx, q.ID)
+	if err != nil || got.Answer != nil {
+		t.Fatalf("answer survived failed cursor transaction: question=%+v err=%v", got, err)
+	}
+	if _, err = s.db.Exec(`DROP TRIGGER reject_telegram_cursor`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ProcessTelegramUpdate(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Get(ctx, q.ID)
+	if err != nil || got.Answer == nil || got.Answer.Text != "answer" {
+		t.Fatalf("question=%+v err=%v", got, err)
+	}
+	offset, _, _, err := s.BotState(ctx, "telegram")
+	if err != nil || offset != 8 {
+		t.Fatalf("offset=%d err=%v", offset, err)
 	}
 }

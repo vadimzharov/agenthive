@@ -40,7 +40,9 @@ func NewAPI(token, baseURL string, client *http.Client) (*API, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 70 * time.Second}
 	}
-	return &API{token: token, base: strings.TrimRight(baseURL, "/"), http: client}, nil
+	copyClient := *client
+	copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &API{token: token, base: strings.TrimRight(baseURL, "/"), http: &copyClient}, nil
 }
 
 // Call invokes one Bot API method and scrubs errors because Telegram includes
@@ -60,6 +62,9 @@ func (a *API) Call(ctx context.Context, method string, input, output any) error 
 		return a.scrub(err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return a.scrub(fmt.Errorf("Telegram redirected with HTTP %d", resp.StatusCode))
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return a.scrub(err)
@@ -127,6 +132,9 @@ func (a *API) SendDocument(ctx context.Context, chatID, name string, content []b
 		return a.scrub(err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return a.scrub(fmt.Errorf("Telegram redirected with HTTP %d", resp.StatusCode))
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return a.scrub(err)

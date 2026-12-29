@@ -17,14 +17,15 @@ type LinkCode = chatapi.LinkCode
 
 // OutboxMessage is durable work for a channel sender.
 type OutboxMessage struct {
-	ID         int64
-	Channel    string
-	Owner      string
-	QuestionID sql.NullInt64
-	Kind       string
-	Payload    string
-	Attempts   int
-	NextTry    time.Time
+	ID             int64
+	Channel        string
+	Owner          string
+	ExternalUserID string
+	QuestionID     sql.NullInt64
+	Kind           string
+	Payload        string
+	Attempts       int
+	NextTry        time.Time
 }
 
 // PutLink atomically replaces either side of an account/channel association.
@@ -245,7 +246,7 @@ func (s *Store) DueChannelMessages(ctx context.Context, now time.Time, limit int
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.channel,o.owner,o.question_id,o.kind,o.payload,o.attempts,o.next_try FROM channel_outbox o WHERE o.next_try<=? AND EXISTS(SELECT 1 FROM channel_links l WHERE l.channel=o.channel AND l.owner=o.owner AND l.blocked=0) ORDER BY o.id LIMIT ?`, now.UTC().UnixNano(), limit)
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.channel,o.owner,o.external_user_id,o.question_id,o.kind,o.payload,o.attempts,o.next_try FROM channel_outbox o WHERE o.next_try<=? AND (o.external_user_id<>'' OR EXISTS(SELECT 1 FROM channel_links l WHERE l.channel=o.channel AND l.owner=o.owner AND l.blocked=0)) ORDER BY o.id LIMIT ?`, now.UTC().UnixNano(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +254,7 @@ func (s *Store) DueChannelMessages(ctx context.Context, now time.Time, limit int
 	for rows.Next() {
 		var m OutboxMessage
 		var next int64
-		if err = rows.Scan(&m.ID, &m.Channel, &m.Owner, &m.QuestionID, &m.Kind, &m.Payload, &m.Attempts, &next); err != nil {
+		if err = rows.Scan(&m.ID, &m.Channel, &m.Owner, &m.ExternalUserID, &m.QuestionID, &m.Kind, &m.Payload, &m.Attempts, &next); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -477,4 +478,52 @@ func (s *Store) ResetChannelAccounts(ctx context.Context, channel string) error 
 		}
 	}
 	return tx.Commit()
+}
+
+// ActivateBot atomically switches bot identity and removes state tied to another bot.
+func (s *Store) ActivateBot(ctx context.Context, channel, botID, username string) (int64, error) {
+	if channel == "" || botID == "" {
+		return 0, chatapi.ErrInvalid
+	}
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var old string
+	var offset int64
+	err = tx.QueryRowContext(ctx, `SELECT bot_id,update_offset FROM channel_state WHERE channel=?`, channel).Scan(&old, &offset)
+	if err != nil && err != sql.ErrNoRows {
+		return 0, err
+	}
+	if err == sql.ErrNoRows {
+		offset = 0
+	}
+	if old != "" && old != botID {
+		for _, q := range []string{`DELETE FROM channel_links WHERE channel=?`, `DELETE FROM link_codes WHERE channel=?`, `DELETE FROM channel_messages WHERE channel=?`, `DELETE FROM channel_outbox WHERE channel=?`} {
+			if _, err = tx.ExecContext(ctx, q, channel); err != nil {
+				return 0, err
+			}
+		}
+		offset = 0
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO channel_state(channel,update_offset,bot_id,bot_username,state,error) VALUES(?,?,?,?,'connected','') ON CONFLICT(channel) DO UPDATE SET update_offset=excluded.update_offset,bot_id=excluded.bot_id,bot_username=excluded.bot_username,state='connected',error=''`, channel, offset, botID, username)
+	if err != nil {
+		return 0, err
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	return offset, nil
+}
+
+// QueueDirectChannelMessage targets an account even if processing unlinks it.
+func (s *Store) QueueDirectChannelMessage(ctx context.Context, externalID, kind, payload string, now time.Time) error {
+	if externalID == "" || kind == "" || payload == "" {
+		return chatapi.ErrInvalid
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try) VALUES('telegram','',?,?,?,?)`, externalID, kind, payload, now.UTC().UnixNano())
+	return err
 }

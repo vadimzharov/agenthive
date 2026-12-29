@@ -59,3 +59,20 @@ func TestCallNeverReturnsBotToken(t *testing.T) {
 		})
 	}
 }
+
+func TestRedirectIsNotFollowed(t *testing.T) {
+	called := false
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(http.StatusOK) }))
+	defer target.Close()
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusFound)
+	}))
+	defer source.Close()
+	api, _ := NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", source.URL, source.Client())
+	if err := api.Call(context.Background(), "getMe", map[string]any{}, nil); err == nil {
+		t.Fatal("redirect was accepted")
+	}
+	if called {
+		t.Fatal("redirect target received a request")
+	}
+}

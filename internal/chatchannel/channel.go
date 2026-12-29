@@ -5,16 +5,18 @@ package chatchannel
 
 import (
 	"context"
-	"time"
 )
 
 // Question is the owner-facing information a channel needs to present a
 // question. The owner is an internal identity and must not be exposed by a
 // channel unless it is explicitly used for a confirmation message.
 type Question struct {
-	ID        int64
-	AgentName string
-	Text      string
+	ID            int64
+	AgentName     string
+	Text          string
+	AnswerText    string
+	AnsweredBy    string
+	AnswerChannel string
 }
 
 // Note is a message addressed to an account, without an answer expected.
@@ -40,6 +42,8 @@ type Update struct {
 	CallbackData     string
 	CallbackQueryID  string
 	Unsupported      bool
+	CodeAttempt      bool
+	CodeHash         string
 	Offset           int64
 	BotID            string
 	BotUsername      string
@@ -79,8 +83,12 @@ type Channel interface {
 	Start(context.Context, Callbacks) error
 	Stop(context.Context) error
 	SendQuestion(context.Context, Account, Question) (string, error)
+	SendQuestionFile(context.Context, Account, Question) error
 	SendNote(context.Context, Account, Note) error
-	UpdateQuestion(context.Context, Account, int64, QuestionState) error
+	SendFile(context.Context, Account, string, string) error
+	UpdateQuestion(context.Context, Account, Question, QuestionState) error
+	SendNotice(context.Context, Account, string) error
+	AcknowledgeCallback(context.Context, string, string) error
 }
 
 // QuestionChooser sends short-lived question selection buttons.
@@ -93,6 +101,5 @@ type Linker interface {
 	Channel
 	BotUsername(context.Context) (string, error)
 	SendLinkConfirmation(context.Context, Account, string) error
-	SendLinkCode(context.Context, Account, string, time.Time) error
 	Unlink(context.Context, Account) error
 }

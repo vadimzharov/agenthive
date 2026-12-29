@@ -19,14 +19,23 @@ type update struct {
 	Callback      *callback `json:"callback_query"`
 }
 type message struct {
-	ID       int64    `json:"message_id"`
-	Text     string   `json:"text"`
-	From     user     `json:"from"`
-	Chat     chat     `json:"chat"`
-	Reply    *message `json:"reply_to_message"`
-	Photo    []any    `json:"photo"`
-	Voice    any      `json:"voice"`
-	Document any      `json:"document"`
+	ID        int64    `json:"message_id"`
+	Text      string   `json:"text"`
+	From      user     `json:"from"`
+	Chat      chat     `json:"chat"`
+	Reply     *message `json:"reply_to_message"`
+	Photo     []any    `json:"photo"`
+	Voice     any      `json:"voice"`
+	Audio     any      `json:"audio"`
+	Video     any      `json:"video"`
+	Animation any      `json:"animation"`
+	Document  any      `json:"document"`
+	Sticker   any      `json:"sticker"`
+	Contact   any      `json:"contact"`
+	Location  any      `json:"location"`
+	Venue     any      `json:"venue"`
+	Poll      any      `json:"poll"`
+	Dice      any      `json:"dice"`
 }
 type user struct {
 	ID        int64  `json:"id"`
@@ -58,7 +67,7 @@ type OffsetStore interface {
 	QuestionForChannelMessage(context.Context, string, string, string) (int64, error)
 	MessageForQuestion(context.Context, string, int64, string) (string, error)
 	SetTelegramStatus(context.Context, string, string) error
-	ResetChannelAccounts(context.Context, string) error
+	ActivateBot(context.Context, string, string, string) (int64, error)
 }
 
 // Channel polls one bot and sends validated private-chat updates to the dispatcher.
@@ -76,29 +85,8 @@ type Channel struct {
 // NewChannel constructs a Telegram channel with durable update state.
 func NewChannel(api *API, store OffsetStore) *Channel { return &Channel{api: api, store: store} }
 
-// Start validates the bot identity and starts the only getUpdates reader.
+// Start launches the single reader. Network errors leave it retrying until Stop.
 func (c *Channel) Start(ctx context.Context, callbacks chatchannel.Callbacks) error {
-	_ = c.store.SetTelegramStatus(ctx, "starting", "")
-	var info bot
-	if err := c.api.Call(ctx, "getMe", map[string]any{}, &info); err != nil {
-		c.setError(err.Error())
-		_ = c.store.SetTelegramStatus(ctx, "error", err.Error())
-		return err
-	}
-	offset, oldBot, _, err := c.store.BotState(ctx, "telegram")
-	if err != nil {
-		return err
-	}
-	if oldBot != "" && oldBot != strconv.FormatInt(info.ID, 10) {
-		if err = c.store.ResetChannelAccounts(ctx, "telegram"); err != nil {
-			return err
-		}
-		offset = 0
-	}
-	if err = c.store.SaveBotState(ctx, "telegram", offset, strconv.FormatInt(info.ID, 10), info.Username); err != nil {
-		return err
-	}
-	_ = c.store.SetTelegramStatus(ctx, "connected", "")
 	c.mu.Lock()
 	if c.cancel != nil {
 		c.mu.Unlock()
@@ -107,44 +95,72 @@ func (c *Channel) Start(ctx context.Context, callbacks chatchannel.Callbacks) er
 	runCtx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
 	c.done = make(chan struct{})
-	c.botID = strconv.FormatInt(info.ID, 10)
-	c.username = info.Username
 	done := c.done
 	c.mu.Unlock()
-	go c.poll(runCtx, callbacks, offset, info, done)
+	_ = c.store.SetTelegramStatus(runCtx, "starting", "")
+	go c.run(runCtx, callbacks, done)
 	return nil
 }
 
-func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, offset int64, info bot, done chan struct{}) {
+func (c *Channel) run(ctx context.Context, callbacks chatchannel.Callbacks, done chan struct{}) {
 	defer close(done)
 	pause := time.Second
 	for ctx.Err() == nil {
-		var updates []update
-		err := c.api.Call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 25, "allowed_updates": []string{"message", "callback_query"}}, &updates)
+		var info bot
+		err := c.api.Call(ctx, "getMe", map[string]any{}, &info)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
-			detail := err.Error()
-			if apiErr, ok := err.(*APIError); ok && apiErr.Code == 401 {
-				detail = "Telegram rejected the token."
-			}
-			if apiErr, ok := err.(*APIError); ok && apiErr.Code == 409 {
-				detail = "Another program reads this bot's messages. Give AgentHive a bot of its own."
-			}
+			detail := telegramErrorDetail(err)
 			c.setError(detail)
 			_ = c.store.SetTelegramStatus(ctx, "error", detail)
 			if !sleepContext(ctx, pause) {
 				return
 			}
-			pause *= 2
-			if pause > time.Minute {
-				pause = time.Minute
+			pause = nextPause(pause)
+			continue
+		}
+		offset, err := c.store.ActivateBot(ctx, "telegram", strconv.FormatInt(info.ID, 10), info.Username)
+		if err != nil {
+			c.setError("Telegram state could not be loaded.")
+			_ = c.store.SetTelegramStatus(ctx, "error", "Telegram state could not be loaded.")
+			if !sleepContext(ctx, pause) {
+				return
 			}
+			pause = nextPause(pause)
+			continue
+		}
+		c.mu.Lock()
+		c.botID = strconv.FormatInt(info.ID, 10)
+		c.username = info.Username
+		c.mu.Unlock()
+		c.setError("")
+		_ = c.store.SetTelegramStatus(ctx, "connected", "")
+		pause = c.poll(ctx, callbacks, offset, info, pause)
+	}
+}
+
+func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, offset int64, info bot, pause time.Duration) time.Duration {
+	for ctx.Err() == nil {
+		var updates []update
+		err := c.api.Call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 25, "allowed_updates": []string{"message", "callback_query"}}, &updates)
+		if err != nil {
+			if ctx.Err() != nil {
+				return pause
+			}
+			detail := telegramErrorDetail(err)
+			c.setError(detail)
+			_ = c.store.SetTelegramStatus(ctx, "error", detail)
+			if !sleepContext(ctx, pause) {
+				return pause
+			}
+			pause = nextPause(pause)
 			continue
 		}
 		pause = time.Second
 		c.setError("")
+		_ = c.store.SetTelegramStatus(ctx, "connected", "")
 		for _, u := range updates {
 			if u.ID < offset {
 				continue
@@ -152,12 +168,40 @@ func (c *Channel) poll(ctx context.Context, callbacks chatchannel.Callbacks, off
 			incoming := c.incoming(u, info)
 			incoming.Offset = u.ID + 1
 			if err := callbacks.Receive(ctx, incoming); err != nil {
-				c.setError(err.Error())
+				if ctx.Err() != nil {
+					return pause
+				}
+				c.setError("Telegram update could not be saved.")
+				_ = c.store.SetTelegramStatus(ctx, "error", "Telegram update could not be saved.")
+				if !sleepContext(ctx, pause) {
+					return pause
+				}
+				pause = nextPause(pause)
 				break
 			}
 			offset = u.ID + 1
 		}
 	}
+	return pause
+}
+
+func telegramErrorDetail(err error) string {
+	if apiErr, ok := err.(*APIError); ok {
+		if apiErr.Code == 401 {
+			return "Telegram rejected the token."
+		}
+		if apiErr.Code == 409 {
+			return "Another program reads this bot's messages. Give AgentHive a bot of its own."
+		}
+	}
+	return err.Error()
+}
+func nextPause(pause time.Duration) time.Duration {
+	pause *= 2
+	if pause > time.Minute {
+		return time.Minute
+	}
+	return pause
 }
 
 func (c *Channel) incoming(u update, info bot) chatchannel.Update {
@@ -190,7 +234,7 @@ func (c *Channel) incoming(u update, info bot) chatchannel.Update {
 		out.DisplayName = displayName(m.From)
 	}
 	out.Text = m.Text
-	out.Unsupported = len(m.Photo) > 0 || m.Voice != nil || m.Document != nil
+	out.Unsupported = len(m.Photo) > 0 || m.Voice != nil || m.Audio != nil || m.Video != nil || m.Animation != nil || m.Document != nil || m.Sticker != nil || m.Contact != nil || m.Location != nil || m.Venue != nil || m.Poll != nil || m.Dice != nil
 	if m.Reply != nil {
 		out.ReplyToMessageID = strconv.FormatInt(m.Reply.ID, 10)
 	}
@@ -257,56 +301,49 @@ func (c *Channel) sendMessage(ctx context.Context, externalID, text string) (str
 func (c *Channel) SendQuestion(ctx context.Context, account chatchannel.Account, q chatchannel.Question) (string, error) {
 	prefix := fmt.Sprintf("%s asks (question %d):\n\n", q.AgentName, q.ID)
 	suffix := "\n\nReply to this message to answer."
-	text := prefix + q.Text + suffix
-	var file []byte
-	if utf16Units(text) > 4096 {
-		file = []byte(q.Text)
-		text = truncateUTF16(prefix, q.Text, suffix, 4096)
-	}
-	messageID, err := c.sendMessage(ctx, account.ExternalUserID, text)
+	text := truncateUTF16(prefix, q.Text, suffix, 4096)
+	id, err := c.sendMessage(ctx, account.ExternalUserID, text)
 	if err != nil {
 		return "", err
 	}
-	if err = c.store.BindChannelMessage(ctx, "telegram", q.ID, account.ExternalUserID, messageID); err != nil {
+	if err = c.store.BindChannelMessage(ctx, "telegram", q.ID, account.ExternalUserID, id); err != nil {
 		return "", err
 	}
-	if file != nil {
-		if err = c.api.SendDocument(ctx, account.ExternalUserID, fmt.Sprintf("question-%d.txt", q.ID), file); err != nil {
-			return messageID, err
-		}
-	}
-	return messageID, nil
+	return id, nil
+}
+
+// SendQuestionFile sends the full text as a separate, independently retryable send.
+func (c *Channel) SendQuestionFile(ctx context.Context, account chatchannel.Account, q chatchannel.Question) error {
+	return c.api.SendDocument(ctx, account.ExternalUserID, fmt.Sprintf("question-%d.txt", q.ID), []byte(q.Text))
 }
 
 // SendNote sends an owner addressed note without a reply instruction.
 func (c *Channel) SendNote(ctx context.Context, account chatchannel.Account, n chatchannel.Note) error {
-	text := fmt.Sprintf("%s: %s", n.AgentName, n.Text)
-	if utf16Units(text) > 4096 {
-		_, err := c.sendMessage(ctx, account.ExternalUserID, truncateUTF16("", text, "", 4096))
-		if err != nil {
-			return err
-		}
-		return c.api.SendDocument(ctx, account.ExternalUserID, "note.txt", []byte(n.Text))
-	}
-	_, err := c.sendMessage(ctx, account.ExternalUserID, text)
-	return err
+	text := truncateUTF16("", fmt.Sprintf("%s: %s", n.AgentName, n.Text), "", 4096)
+	return c.SendNotice(ctx, account, text)
+}
+func (c *Channel) SendFile(ctx context.Context, account chatchannel.Account, name, text string) error {
+	return c.api.SendDocument(ctx, account.ExternalUserID, name, []byte(text))
 }
 
 // UpdateQuestion edits the original bot message after another channel answers or dismisses it.
-func (c *Channel) UpdateQuestion(ctx context.Context, account chatchannel.Account, questionID int64, state chatchannel.QuestionState) error {
-	messageID, err := c.store.QuestionForChannelMessage(ctx, "telegram", account.ExternalUserID, "0")
-	if err == nil {
-		_ = messageID
-	}
-	// Message IDs are resolved by question for this account through the mapping.
-	id, err := c.store.MessageForQuestion(ctx, "telegram", questionID, account.ExternalUserID)
+func (c *Channel) UpdateQuestion(ctx context.Context, account chatchannel.Account, q chatchannel.Question, state chatchannel.QuestionState) error {
+	id, err := c.store.MessageForQuestion(ctx, "telegram", q.ID, account.ExternalUserID)
 	if err != nil {
 		return err
 	}
-	text := "This question was answered in AgentHive."
-	if state == chatchannel.QuestionDismissed {
-		text = "This question was dismissed in AgentHive."
+	header := fmt.Sprintf("%s asks (question %d):\n\n", q.AgentName, q.ID)
+	prefix := truncateUTF16(header, q.Text, "\n\n", 3000)
+	line := "\n\nThis question was dismissed in AgentHive."
+	if state == chatchannel.QuestionAnswered {
+		who := strings.TrimPrefix(q.AnsweredBy, "local:")
+		where := q.AnswerChannel
+		if where == "web" {
+			where = "AgentHive"
+		}
+		line = fmt.Sprintf("\n\nAnswered by %s in %s: %s", who, where, q.AnswerText)
 	}
+	text := truncateUTF16(prefix, line, "", 4096)
 	return c.api.Call(ctx, "editMessageText", map[string]any{"chat_id": account.ExternalUserID, "message_id": id, "text": text}, nil)
 }
 
@@ -317,14 +354,6 @@ func (c *Channel) BotUsername(context.Context) (string, error) {
 		return "", fmt.Errorf("Telegram bot is not connected")
 	}
 	return c.username, nil
-}
-func (c *Channel) SendLinkCode(ctx context.Context, account chatchannel.Account, code string, _ time.Time) error {
-	username, err := c.BotUsername(ctx)
-	if err != nil {
-		return err
-	}
-	_, err = c.sendMessage(ctx, account.ExternalUserID, "Open https://t.me/"+username+"?start="+code+" to link this account.")
-	return err
 }
 func (c *Channel) SendLinkConfirmation(ctx context.Context, account chatchannel.Account, owner string) error {
 	_, err := c.sendMessage(ctx, account.ExternalUserID, "Linked to AgentHive user "+owner+". This account can now answer that user's agents.")
