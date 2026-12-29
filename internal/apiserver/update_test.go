@@ -17,6 +17,16 @@ import (
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 )
 
+func TestUpdateAllIncludesAHCLIUpdate(t *testing.T) {
+	inst := &instances.Instance{UpdateAvailable: &instances.UpdateAvailable{Reasons: []string{"AgentHive CLI 1.0.0 → 1.1.0"}}}
+	if !isUpdateAllCandidate(inst) {
+		t.Fatal("agent marked for ah CLI update is not included in Update all")
+	}
+	if isUpdateAllCandidate(&instances.Instance{Spec: instances.StoredSpec{Mode: "task"}}) {
+		t.Fatal("task agent without an update should not be included in Update all")
+	}
+}
+
 func TestRunUpdateAllIsSequentialAndContinuesAfterFailure(t *testing.T) {
 	specs := []*instances.StoredSpec{
 		{ID: "first", Name: "first", Mode: "persistent"},
