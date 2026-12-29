@@ -16,7 +16,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 // Store serializes writes and uses an injected clock for expiry behavior.
 type Store struct {
@@ -61,13 +61,13 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 			return nil, txErr
 		}
 		for _, q := range []string{
-			`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until TEXT, parked INTEGER NOT NULL DEFAULT 0, lease_until TEXT, due_at TEXT)`,
+			`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until INTEGER, parked INTEGER NOT NULL DEFAULT 0, lease_until INTEGER, due_at INTEGER)`,
 			`CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL)`,
 			`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 			`INSERT INTO settings(key,value) VALUES('historyDays','90')`,
 			`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
 			`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
-			`PRAGMA user_version=2`,
+			`PRAGMA user_version=3`,
 		} {
 			if _, err := tx.Exec(q); err != nil {
 				_ = tx.Rollback()
@@ -79,13 +79,88 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 			db.Close()
 			return nil, err
 		}
-	} else if version == 1 {
-		if _, err := db.Exec("ALTER TABLE questions ADD COLUMN due_at TEXT; PRAGMA user_version=2"); err != nil {
-			db.Close()
-			return nil, err
+	} else {
+		if version == 1 {
+			if _, err := db.Exec("ALTER TABLE questions ADD COLUMN due_at TEXT; PRAGMA user_version=2"); err != nil {
+				db.Close()
+				return nil, err
+			}
+			version = 2
+		}
+		if version == 2 {
+			if err := migrateIntegerTimes(db); err != nil {
+				db.Close()
+				return nil, err
+			}
 		}
 	}
 	return s, nil
+}
+
+func migrateIntegerTimes(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(`ALTER TABLE questions RENAME TO questions_v2`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,agent_id TEXT NOT NULL,agent_name TEXT NOT NULL,owner TEXT NOT NULL,origin TEXT NOT NULL,text TEXT NOT NULL,created_at INTEGER NOT NULL,status TEXT NOT NULL,answer TEXT,delivery TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',waiting_until INTEGER,parked INTEGER NOT NULL DEFAULT 0,lease_until INTEGER,due_at INTEGER)`); err != nil {
+		return err
+	}
+	rows, err := tx.Query(`SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,answer,delivery,detail,waiting_until,parked,lease_until,due_at FROM questions_v2`)
+	if err != nil {
+		return err
+	}
+	type legacy struct {
+		id                                                                        int64
+		kind, agent, name, owner, origin, text, created, status, delivery, detail string
+		answer, waiting, lease, due                                               sql.NullString
+		parked                                                                    int
+	}
+	var all []legacy
+	for rows.Next() {
+		var x legacy
+		if err = rows.Scan(&x.id, &x.kind, &x.agent, &x.name, &x.owner, &x.origin, &x.text, &x.created, &x.status, &x.answer, &x.delivery, &x.detail, &x.waiting, &x.parked, &x.lease, &x.due); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, x)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	timestamp := func(v sql.NullString) any {
+		if !v.Valid {
+			return nil
+		}
+		t, e := time.Parse(time.RFC3339Nano, v.String)
+		if e != nil {
+			return nil
+		}
+		return t.UnixNano()
+	}
+	for _, x := range all {
+		created, e := time.Parse(time.RFC3339Nano, x.created)
+		if e != nil {
+			return fmt.Errorf("migrate timestamp for question %d: %w", x.id, e)
+		}
+		var answer any
+		if x.answer.Valid {
+			answer = x.answer.String
+		}
+		_, err = tx.Exec(`INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,status,answer,delivery,detail,waiting_until,parked,lease_until,due_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, x.id, x.kind, x.agent, x.name, x.owner, x.origin, x.text, created.UnixNano(), x.status, answer, x.delivery, x.detail, timestamp(x.waiting), x.parked, timestamp(x.lease), timestamp(x.due))
+		if err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(`DROP TABLE questions_v2; CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC); CREATE INDEX questions_agent_created ON questions(agent_id,created_at); PRAGMA user_version=3`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Shutdown() error { return s.db.Close() }
@@ -139,7 +214,7 @@ func (s *Store) Ask(ctx context.Context, q chatapi.NewQuestion) (chatapi.Questio
 			return chatapi.Question{}, chatapi.ErrTooManyOpen
 		}
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM questions WHERE agent_id=? AND created_at>=?", q.AgentID, s.now().Add(-time.Hour).Format(time.RFC3339Nano)).Scan(&n); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM questions WHERE agent_id=? AND created_at>=?", q.AgentID, s.now().Add(-time.Hour).UnixNano()).Scan(&n); err != nil {
 		return chatapi.Question{}, err
 	}
 	if n >= chatapi.MaxQuestionsPerHour {
@@ -150,7 +225,7 @@ func (s *Store) Ask(ctx context.Context, q chatapi.NewQuestion) (chatapi.Questio
 	if q.Kind == chatapi.KindQuestion {
 		st = chatapi.StatusOpen
 	}
-	res, err := tx.ExecContext(ctx, "INSERT INTO questions(kind,agent_id,agent_name,owner,origin,text,created_at,status,delivery) VALUES(?,?,?,?,?,?,?,?,?)", q.Kind, q.AgentID, q.AgentName, q.Owner, mustJSON(q.Origin), q.Text, now.Format(time.RFC3339Nano), st, del)
+	res, err := tx.ExecContext(ctx, "INSERT INTO questions(kind,agent_id,agent_name,owner,origin,text,created_at,status,delivery) VALUES(?,?,?,?,?,?,?,?,?)", q.Kind, q.AgentID, q.AgentName, q.Owner, mustJSON(q.Origin), q.Text, now.UnixNano(), st, del)
 	if err != nil {
 		return chatapi.Question{}, err
 	}
@@ -174,8 +249,9 @@ type rowScanner interface{ Scan(...any) error }
 
 func scanQuestion(row rowScanner, now func() time.Time) (chatapi.Question, error) {
 	var x chatapi.Question
-	var origin, created, answer string
-	var waiting sql.NullString
+	var origin, answer string
+	var created int64
+	var waiting sql.NullInt64
 	var parked int
 	err := row.Scan(&x.ID, &x.Kind, &x.AgentID, &x.AgentName, &x.Owner, &origin, &x.Text, &created, &x.Status, &answer, &x.Delivery, &x.Detail, &parked, &waiting)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -185,10 +261,10 @@ func scanQuestion(row rowScanner, now func() time.Time) (chatapi.Question, error
 		return x, err
 	}
 	_ = json.Unmarshal([]byte(origin), &x.Origin)
-	x.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	x.CreatedAt = time.Unix(0, created).UTC()
 	x.Parked = parked != 0
 	if waiting.Valid {
-		until, _ := time.Parse(time.RFC3339Nano, waiting.String)
+		until := time.Unix(0, waiting.Int64).UTC()
 		x.Waiting = until.After(now())
 	}
 	if answer != "" {
@@ -318,7 +394,7 @@ func (s *Store) Take(ctx context.Context, id int64, t chatapi.Take) (chatapi.Que
 			return s.Get(ctx, id)
 		}
 		until := s.now().Add(chatapi.WaiterGrace)
-		_, err = tx.ExecContext(ctx, "UPDATE questions SET waiting_until=? WHERE id=?", until.Format(time.RFC3339Nano), id)
+		_, err = tx.ExecContext(ctx, "UPDATE questions SET waiting_until=? WHERE id=?", until.UnixNano(), id)
 		if err == nil {
 			err = tx.Commit()
 		} else {
@@ -422,7 +498,7 @@ func (s *Store) Deliveries(ctx context.Context, wait time.Duration) ([]chatapi.Q
 			s.write.Unlock()
 			return nil, err
 		}
-		now := s.now().Format(time.RFC3339Nano)
+		now := s.now().UnixNano()
 		rows, err := tx.QueryContext(ctx, "SELECT id FROM questions WHERE status='answered' AND delivery='pending' AND (waiting_until IS NULL OR waiting_until<?) AND (lease_until IS NULL OR lease_until<?) AND (due_at IS NULL OR due_at<=?) ORDER BY id", now, now, now)
 		ids := []int64{}
 		if err == nil {
@@ -440,7 +516,7 @@ func (s *Store) Deliveries(ctx context.Context, wait time.Duration) ([]chatapi.Q
 		}
 		out := []chatapi.Question{}
 		if err == nil {
-			lease := s.now().Add(time.Minute).Format(time.RFC3339Nano)
+			lease := s.now().Add(time.Minute).UnixNano()
 			for _, id := range ids {
 				if _, err = tx.ExecContext(ctx, "UPDATE questions SET lease_until=? WHERE id=?", lease, id); err != nil {
 					break
@@ -498,7 +574,7 @@ func (s *Store) Delivered(ctx context.Context, id int64, r chatapi.DeliveryResul
 	}
 	var due any
 	if r.State == chatapi.DeliveryPending && r.RetryAfterSeconds > 0 {
-		due = s.now().Add(time.Duration(r.RetryAfterSeconds) * time.Second).Format(time.RFC3339Nano)
+		due = s.now().Add(time.Duration(r.RetryAfterSeconds) * time.Second).UnixNano()
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE questions SET delivery=?,detail=?,lease_until=NULL,due_at=? WHERE id=?", r.State, r.Detail, due, id)
 	if err != nil {
@@ -679,7 +755,7 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				b, _ := json.Marshal(q.Answer)
 				a = string(b)
 			}
-			_, err = tx.ExecContext(ctx, "INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,status,answer,delivery,detail,parked) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", q.ID, q.Kind, q.AgentID, q.AgentName, q.Owner, mustJSON(q.Origin), q.Text, q.CreatedAt.Format(time.RFC3339Nano), q.Status, a, q.Delivery, q.Detail, boolInt(q.Parked))
+			_, err = tx.ExecContext(ctx, "INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,status,answer,delivery,detail,parked) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", q.ID, q.Kind, q.AgentID, q.AgentName, q.Owner, mustJSON(q.Origin), q.Text, q.CreatedAt.UnixNano(), q.Status, a, q.Delivery, q.Detail, boolInt(q.Parked))
 		case "agent":
 			if l.Agent == nil {
 				return chatapi.ErrInvalid
@@ -706,7 +782,7 @@ func (s *Store) CleanHistory(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cut := s.now().Add(-time.Duration(st.HistoryDays) * 24 * time.Hour).Format(time.RFC3339Nano)
+	cut := s.now().Add(-time.Duration(st.HistoryDays) * 24 * time.Hour).UnixNano()
 	_, err = s.db.ExecContext(ctx, "DELETE FROM questions WHERE created_at<? AND (kind='note' OR status IN ('answered','closed')) AND NOT (status='answered' AND delivery!='delivered')", cut)
 	return err
 }
