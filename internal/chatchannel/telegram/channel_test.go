@@ -66,7 +66,7 @@ func TestChannelPollsPrivateHumanMessagesAndDropsOtherUpdates(t *testing.T) {
 		}
 		polls++
 		if polls == 1 {
-			_, _ = w.Write([]byte(`{"ok":true,"result":[{"update_id":10,"message":{"message_id":5,"text":"hello","from":{"id":9,"first_name":"Ada","is_bot":false},"chat":{"id":9,"type":"private"}}},{"update_id":11,"message":{"message_id":6,"text":"group","from":{"id":9,"is_bot":false},"chat":{"id":7,"type":"group"}}},{"update_id":12,"edited_message":{"message_id":7,"text":"edit","from":{"id":9,"is_bot":false},"chat":{"id":9,"type":"private"}}},{"update_id":13,"message":{"message_id":8,"text":"bot","from":{"id":8,"is_bot":true},"chat":{"id":8,"type":"private"}}}]}`))
+			_, _ = w.Write([]byte(`{"ok":true,"result":[{"update_id":10,"message":{"message_id":5,"text":"hello","from":{"id":9,"first_name":"Ada","is_bot":false},"chat":{"id":9,"type":"private"}}},{"update_id":11,"message":{"message_id":6,"text":"group","from":{"id":9,"is_bot":false},"chat":{"id":7,"type":"group"}}},{"update_id":12,"edited_message":{"message_id":7,"text":"edit","from":{"id":9,"is_bot":false},"chat":{"id":9,"type":"private"}}},{"update_id":13,"message":{"message_id":8,"text":"bot","from":{"id":8,"is_bot":true},"chat":{"id":8,"type":"private"}}},{"update_id":14,"callback_query":{"id":"cb-human","data":"42","from":{"id":9,"first_name":"Ada","is_bot":false},"message":{"message_id":9,"text":"bot's question text","from":{"id":42,"is_bot":true},"chat":{"id":9,"type":"private"}}}},{"update_id":15,"callback_query":{"id":"cb-bot","data":"42","from":{"id":42,"is_bot":true},"message":{"message_id":9,"text":"bot's question text","from":{"id":42,"is_bot":true},"chat":{"id":9,"type":"private"}}}},{"update_id":16,"message":{"message_id":10,"photo":[{}],"from":{"id":9,"is_bot":false},"chat":{"id":9,"type":"private"}}}]}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"ok":false,"error_code":409,"description":"conflict"}`))
@@ -82,7 +82,7 @@ func TestChannelPollsPrivateHumanMessagesAndDropsOtherUpdates(t *testing.T) {
 	if err = c.Start(ctx, sink); err != nil {
 		t.Fatal(err)
 	}
-	for want := int64(11); want <= 14; want++ {
+	for want := int64(11); want <= 17; want++ {
 		select {
 		case got := <-sink.ch:
 			if got.Offset != want {
@@ -91,8 +91,14 @@ func TestChannelPollsPrivateHumanMessagesAndDropsOtherUpdates(t *testing.T) {
 			if want == 11 && (got.ExternalUserID != "9" || got.Text != "hello") {
 				t.Fatalf("message=%+v", got)
 			}
-			if want > 11 && got.ExternalUserID != "" {
+			if want > 11 && want != 15 && want != 17 && got.ExternalUserID != "" {
 				t.Fatalf("non-private or automated update escaped filter: %+v", got)
+			}
+			if want == 15 && (got.ExternalUserID != "9" || got.CallbackData != "42" || got.Text != "") {
+				t.Fatalf("human callback was not kept separate from bot message: %+v", got)
+			}
+			if want == 17 && (got.ExternalUserID != "9" || !got.Unsupported) {
+				t.Fatalf("unsupported private content was not marked: %+v", got)
 			}
 		case <-time.After(time.Second):
 			t.Fatalf("missing update offset %d", want)

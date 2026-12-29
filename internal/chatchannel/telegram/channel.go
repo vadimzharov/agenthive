@@ -226,6 +226,7 @@ func (c *Channel) incoming(u update, info bot) chatchannel.Update {
 		if u.Callback.From.IsBot {
 			return chatchannel.Update{Offset: u.ID + 1, BotID: out.BotID, BotUsername: info.Username}
 		}
+		return out
 	} else if m.From.IsBot {
 		return chatchannel.Update{Offset: u.ID + 1, BotID: out.BotID, BotUsername: info.Username}
 	}

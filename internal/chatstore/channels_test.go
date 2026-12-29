@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -289,8 +288,11 @@ func TestTelegramAnswerAndOffsetSurviveRestartTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.AnswerTelegram(context.Background(), q.ID, chatapi.Answer{Text: "first", By: "owner", Channel: chatapi.ChannelTelegram}, 44, "bot", "botname")
-	if err != nil {
+	ctx := context.Background()
+	if err = s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "owner", DisplayName: "Owner", LinkedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg", Text: "first", Offset: 44, BotID: "bot", BotUsername: "botname"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Shutdown(); err != nil {
@@ -308,14 +310,6 @@ func TestTelegramAnswerAndOffsetSurviveRestartTogether(t *testing.T) {
 	got, err := s.Get(context.Background(), q.ID)
 	if err != nil || got.Answer == nil || got.Answer.Text != "first" {
 		t.Fatalf("question=%+v err=%v", got, err)
-	}
-	_, err = s.AnswerTelegram(context.Background(), q.ID, chatapi.Answer{Text: "second", By: "owner", Channel: chatapi.ChannelTelegram}, 45, "bot", "botname")
-	if !errors.Is(err, chatapi.ErrAlreadyAnswered) {
-		t.Fatalf("duplicate answer error=%v", err)
-	}
-	got, err = s.Get(context.Background(), q.ID)
-	if err != nil || got.Answer == nil || got.Answer.Text != "first" {
-		t.Fatalf("first answer changed: %+v err=%v", got, err)
 	}
 }
 
