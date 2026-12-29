@@ -1,0 +1,19 @@
+{{- $chat := .Values.chat | default dict -}}
+{{- $storage := $chat.storage | default dict -}}
+{{- if $chat.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agenthive-chat
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $storage.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $storage.size | default "1Gi" }}
+{{- end }}

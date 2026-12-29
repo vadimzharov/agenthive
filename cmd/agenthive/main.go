@@ -51,6 +51,8 @@ import (
 	"github.com/vadimzharov/agenthive/internal/backup/restore"
 	"github.com/vadimzharov/agenthive/internal/builtintemplates"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
+	"github.com/vadimzharov/agenthive/internal/chatclient"
+	"github.com/vadimzharov/agenthive/internal/chatcommand"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
@@ -70,6 +72,12 @@ var _ instances.CredentialValidator = (*credentials.Manager)(nil)
 var _ instances.CredentialReferenceMigrator = (*credentials.Manager)(nil)
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "chat" {
+		if err := chatcommand.RunCommand(context.Background(), os.Args[2:], os.Stderr); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "backup" {
 		if err := backup.RunCommand(context.Background(), os.Args[2:], os.Stdout, os.Stderr); err != nil {
 			log.Fatal(err)
@@ -469,9 +477,45 @@ func run() error {
 		return fmt.Errorf("ensuring proxy token signing key: %w", err)
 	}
 
+	chatEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_CHAT_ENABLED"), "true")
+	if chatEnabled {
+		service, domain := "agenthive-chat", envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local")
+		if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, service, domain, time.Now()); err != nil {
+			log.Printf("chat service credentials unavailable: %v", err)
+		}
+		go func() {
+			ticker := time.NewTicker(5 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, service, domain, time.Now()); err != nil {
+						log.Printf("chat service credential renewal failed: %v", err)
+					}
+				}
+			}
+		}()
+	}
 	srv, err := apiserver.New(provisioner, credsManager, agentSettings, imageRecipes, customSkills, webDir, proxyTokenKey, docsDir)
 	if err != nil {
 		return err
+	}
+	srv.SetChatEnabled(chatEnabled)
+	if chatEnabled {
+		base := fmt.Sprintf("https://agenthive-chat.%s.svc.%s:8443", storeNamespace, envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"))
+		chat := chatclient.NewRefreshing(base, func() (string, []byte, error) {
+			sec, e := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.ChatSecretName, metav1.GetOptions{})
+			if e != nil {
+				return "", nil, e
+			}
+			return string(sec.Data["secret"]), sec.Data["ca.crt"], nil
+		})
+		srv.SetChat(chat)
+		if err := mgr.Add(apiserver.ChatSyncRunnable{Server: srv}); err != nil {
+			return fmt.Errorf("register chat sync: %w", err)
+		}
 	}
 	srv.SetWebhookPublicHost(os.Getenv("AGENTHIVE_WEBHOOK_PUBLIC_HOST"))
 	srv.SetSurfacePublicURL(os.Getenv("AGENTHIVE_PUBLIC_URL"))

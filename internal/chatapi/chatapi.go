@@ -10,6 +10,7 @@ package chatapi
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
 )
 
@@ -160,6 +161,13 @@ type Settings struct {
 	HistoryDays int `json:"historyDays"`
 }
 
+// Agent is the identity tracked by the chat store for a known agent.
+type Agent struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Owner string `json:"owner"`
+}
+
 // Errors the service returns; the client maps HTTP statuses back to them.
 var (
 	ErrNotFound = errors.New("question not found")
@@ -209,4 +217,10 @@ type Service interface {
 	DeleteAgent(ctx context.Context, agentID string) error
 	GetSettings(ctx context.Context) (Settings, error)
 	PutSettings(ctx context.Context, s Settings) error
+	// Agents returns the identities known to the store.
+	Agents(ctx context.Context) ([]Agent, error)
+	// Export and Import use versioned JSON lines; imports preserve IDs and
+	// require an empty destination store.
+	Export(ctx context.Context, w io.Writer) error
+	Import(ctx context.Context, r io.Reader) error
 }

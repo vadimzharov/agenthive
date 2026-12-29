@@ -210,6 +210,12 @@ The **toolbox** (agent-tools) is optional per agent, and can be an image
 you build yourself; it only needs the same layout, `/opt/agent-tools/bin`
 and `/opt/agent-tools-root`.
 
+## Optional chat service
+
+Set `chat.enabled: true` to run the private chat service alongside AgentHive. It uses the AgentHive image, one replica, and a persistent volume claim named `agenthive-chat`. The volume is kept when chat is turned off and is adopted again when chat is enabled. Choose a storage class that supports a single read/write mount; NFS is not supported for SQLite storage.
+
+The chart creates the service and restricts incoming connections to AgentHive. AgentHive creates the service's certificate authority, certificate, and shared secret in a Kubernetes Secret. The chat pod has no Kubernetes service account token or Kubernetes API rights. Chat is disabled by default.
+
 ## In-cluster HTTPS
 
 The chart enables AgentHive's internal HTTPS listener by default. Its Kubernetes Service

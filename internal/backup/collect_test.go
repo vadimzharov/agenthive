@@ -325,3 +325,10 @@ func encodeCollection(t *testing.T, collection *Collection) []byte {
 	}
 	return output.Bytes()
 }
+
+func TestChatSecretIsGeneratedAgain(t *testing.T) {
+	entry, ok := Match("Secret", "agenthive-chat")
+	if !ok || entry.Decision != LeftOut || entry.Reason != "generated again" {
+		t.Fatalf("chat Secret backup entry=%+v found=%v", entry, ok)
+	}
+}

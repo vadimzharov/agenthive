@@ -375,3 +375,8 @@ direct path, allow egress from pods labelled `agenthive.io/transfer: "true"`
 in agent namespaces to the AgentHive pods on TCP `8443`, and to DNS.
 
 
+
+
+## Chat service network access
+
+When `chat.enabled` is true, the chat service accepts HTTPS connections from the AgentHive pod on port 8443. Its NetworkPolicy permits DNS and TCP 443 to addresses outside the private IPv4 ranges. The chat service has no public Service or ingress route. AgentHive creates and mounts its private CA and shared secret; do not expose either value.

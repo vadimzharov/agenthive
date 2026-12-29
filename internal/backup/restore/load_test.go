@@ -140,3 +140,25 @@ func TestLoadRefusesCraftedArchives(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadChatExportWhenDeclared(t *testing.T) {
+	var out bytes.Buffer
+	w, err := archive.NewWriter(&out, restorePass, archive.Manifest{Kind: archive.KindControlPlane, Namespace: "agenthive", Includes: &archive.Includes{Chat: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("{\\\"version\\\":1,\\\"type\\\":\\\"header\\\"}\\n{\\\"version\\\":1,\\\"type\\\":\\\"complete\\\"}\\n")
+	if err = w.AddFile(&tar.Header{Name: "chat/questions.jsonl", Mode: 0600, Size: int64(len(data)), Typeflag: tar.TypeReg}, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(bytes.NewReader(out.Bytes()), restorePass, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.ChatExport, data) {
+		t.Fatalf("chat export=%q", got.ChatExport)
+	}
+}

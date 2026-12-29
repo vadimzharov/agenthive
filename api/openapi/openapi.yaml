@@ -8519,6 +8519,128 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
 
 
+  /api/chat:
+    get:
+      operationId: getChatStatus
+      summary: Get chat service availability and open question count
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      responses:
+        "200":
+          description: Chat status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, available, reason, openQuestions]
+                properties:
+                  enabled: {type: boolean}
+                  available: {type: boolean}
+                  reason: {type: string}
+                  openQuestions: {type: integer}
+  /api/chat/questions:
+    get:
+      operationId: listChatQuestions
+      summary: List questions owned by the caller
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      parameters:
+        - {name: owner, in: query, schema: {type: string}, description: Admin only; selects another owner's questions.}
+        - {name: before, in: query, schema: {type: integer, format: int64}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
+        - {name: agent, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string, enum: [open, answered, closed, note]}}
+      responses:
+        "200": {description: A page of questions}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/chat/questions/{id}:
+    get:
+      operationId: getChatQuestion
+      summary: Get a question owned by the caller
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: owner, in: query, schema: {type: string}, description: Admin only; required to access another owner's question.}
+      responses:
+        "200": {description: Question}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+    delete:
+      operationId: closeChatQuestion
+      summary: Close an open question owned by the caller
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: owner, in: query, schema: {type: string}, description: Admin only; required to access another owner.}
+      responses:
+        "200": {description: Closed question}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/chat/questions/{id}/answer:
+    post:
+      operationId: answerChatQuestion
+      summary: Answer a question owned by the caller
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: owner, in: query, schema: {type: string}, description: Admin only; required to access another owner.}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 16384}
+      responses:
+        "200": {description: Answered question}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/chat/questions/{id}/redeliver:
+    post:
+      operationId: redeliverChatQuestion
+      summary: Retry delivery of an answer to its agent
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: owner, in: query, schema: {type: string}, description: Admin only; required to access another owner.}
+      responses:
+        "200": {description: Question queued for delivery}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/settings/chat:
+    get:
+      operationId: getChatSettings
+      summary: Read chat retention settings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      responses:
+        "200": {description: Chat settings}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+    put:
+      operationId: putChatSettings
+      summary: Update chat retention settings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [historyDays]
+              properties:
+                historyDays: {type: integer, minimum: 1, maximum: 3650}
+      responses:
+        "200": {description: Updated chat settings}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+
 components:
   parameters:
     CapabilityID:
@@ -8602,9 +8724,10 @@ components:
           items: {type: string}
     BackupOptions:
       type: object
-      required: [secretValues, reason]
+      required: [secretValues, reason, chat]
       properties:
         secretValues: {type: boolean, description: Whether secret values can be included in a backup.}
+        chat: {type: boolean, description: Whether the chat service is available to include in the backup.}
         reason:
           type: string
           description: 'Why secret values are disabled: empty when allowed, `authModeNone` when auth.mode is none, `turnedOffByChart` when backup.ui.secretValues is false.'
@@ -8625,6 +8748,7 @@ components:
         passphrase: {type: string, minLength: 16, writeOnly: true}
         includeSecretValues: {type: boolean, default: false}
         includeSavedConfigs: {type: boolean, default: false}
+        includeChat: {type: boolean, default: false, description: "Include chat questions, notes and answers when the service is available."}
     CreateControlPlaneBackupResponse:
       type: object
       required: [downloadUrl, expiresAt]

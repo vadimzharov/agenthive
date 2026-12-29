@@ -22,11 +22,12 @@ type Limits struct {
 	// SavedConfigBytes bounds all saved-config files together. They are
 	// streamed to disk, never held in memory.
 	SavedConfigBytes int64
+	ChatBytes        int64
 }
 
 var secretsResource = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
 
-var DefaultLimits = Limits{Objects: 20000, ObjectBytes: 1 << 20, TotalBytes: 64 << 20, SavedConfigBytes: 4 << 30}
+var DefaultLimits = Limits{Objects: 20000, ObjectBytes: 1 << 20, TotalBytes: 64 << 20, SavedConfigBytes: 4 << 30, ChatBytes: 256 << 20}
 
 // Backup contains validated objects and archive metadata. Secret values are
 // retained only in memory for the later restore writer.
@@ -34,6 +35,7 @@ type Backup struct {
 	Manifest     archive.Manifest
 	Objects      []*unstructured.Unstructured
 	SavedConfigs []SavedConfig
+	ChatExport   []byte
 }
 
 // Load decrypts and validates a control-plane archive without exposing object
@@ -59,6 +61,22 @@ func Load(r io.Reader, passphrase string, limits Limits) (*Backup, error) {
 		}
 		if err != nil {
 			return nil, err
+		}
+		if h.Name == "chat/questions.jsonl" {
+			if m.Includes == nil || !m.Includes.Chat {
+				return nil, fmt.Errorf("chat data was not declared in the manifest")
+			}
+			if b.ChatExport != nil {
+				return nil, fmt.Errorf("duplicate chat export")
+			}
+			if h.Typeflag != tar.TypeReg || h.Size > limits.ChatBytes {
+				return nil, fmt.Errorf("invalid or oversized chat export")
+			}
+			b.ChatExport, err = io.ReadAll(io.LimitReader(ar, limits.ChatBytes+1))
+			if err != nil || int64(len(b.ChatExport)) != h.Size {
+				return nil, fmt.Errorf("invalid chat export entry")
+			}
+			continue
 		}
 		if strings.HasPrefix(h.Name, savedConfigsPrefix) {
 			if err := b.addSavedConfig(h, limits); err != nil {
@@ -153,6 +171,9 @@ func normalizedLimits(l Limits) Limits {
 	}
 	if l.SavedConfigBytes <= 0 {
 		l.SavedConfigBytes = DefaultLimits.SavedConfigBytes
+	}
+	if l.ChatBytes <= 0 {
+		l.ChatBytes = DefaultLimits.ChatBytes
 	}
 	return l
 }

@@ -1209,6 +1209,9 @@ func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
+		if s.chat != nil {
+			_ = s.chat.UpdateAgent(r.Context(), inst.Spec.ID, inst.Spec.Name, inst.Spec.Owner)
+		}
 		s.writeInstance(w, r, http.StatusOK, inst)
 	}
 }

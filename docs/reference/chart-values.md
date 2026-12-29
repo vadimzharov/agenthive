@@ -242,4 +242,13 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 |---|---|
 | `clusterDomain` | `cluster.local` |
 
+### `chat`
+
+| Value | Default |
+|---|---|
+| `chat.enabled` | `false` |
+| `chat.storage.size` | `1Gi` |
+| `chat.storage.storageClassName` | *(empty)* |
+| `chat.resources` | `{}` |
+
 <!-- generated-values:end -->
