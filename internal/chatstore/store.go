@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"sync"
 	"time"
 
@@ -31,18 +32,19 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 	if clock == nil {
 		clock = time.Now
 	}
-	db, err := sql.Open("sqlite", path)
+	dsn := path
+	if path != ":memory:" {
+		u := url.URL{Scheme: "file", Path: path}
+		u.RawQuery = "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=temp_store(2)"
+		dsn = u.String()
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, clock: clock, wake: make(map[int64]chan struct{})}
-	for _, q := range []string{"PRAGMA journal_mode=WAL", "PRAGMA busy_timeout=5000", "PRAGMA foreign_keys=ON"} {
-		if _, err := db.Exec(q); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
+
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		db.Close()
@@ -53,17 +55,29 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 		return nil, fmt.Errorf("chat database schema version %d is newer than supported version %d", version, schemaVersion)
 	}
 	if version == 0 {
+		tx, txErr := db.Begin()
+		if txErr != nil {
+			db.Close()
+			return nil, txErr
+		}
 		for _, q := range []string{
 			`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until TEXT, parked INTEGER NOT NULL DEFAULT 0, lease_until TEXT, due_at TEXT)`,
 			`CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL)`,
 			`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 			`INSERT INTO settings(key,value) VALUES('historyDays','90')`,
+			`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
+			`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
 			`PRAGMA user_version=2`,
 		} {
-			if _, err := db.Exec(q); err != nil {
+			if _, err := tx.Exec(q); err != nil {
+				_ = tx.Rollback()
 				db.Close()
 				return nil, err
 			}
+		}
+		if err := tx.Commit(); err != nil {
+			db.Close()
+			return nil, err
 		}
 	} else if version == 1 {
 		if _, err := db.Exec("ALTER TABLE questions ADD COLUMN due_at TEXT; PRAGMA user_version=2"); err != nil {
@@ -153,11 +167,17 @@ func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 func get(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, id int64, now func() time.Time) (chatapi.Question, error) {
+	return scanQuestion(q.QueryRowContext(ctx, "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until FROM questions WHERE id=?", id), now)
+}
+
+type rowScanner interface{ Scan(...any) error }
+
+func scanQuestion(row rowScanner, now func() time.Time) (chatapi.Question, error) {
 	var x chatapi.Question
 	var origin, created, answer string
 	var waiting sql.NullString
 	var parked int
-	err := q.QueryRowContext(ctx, "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until FROM questions WHERE id=?", id).Scan(&x.ID, &x.Kind, &x.AgentID, &x.AgentName, &x.Owner, &origin, &x.Text, &created, &x.Status, &answer, &x.Delivery, &x.Detail, &parked, &waiting)
+	err := row.Scan(&x.ID, &x.Kind, &x.AgentID, &x.AgentName, &x.Owner, &origin, &x.Text, &created, &x.Status, &answer, &x.Delivery, &x.Detail, &parked, &waiting)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, chatapi.ErrNotFound
 	}
@@ -189,7 +209,7 @@ func (s *Store) List(ctx context.Context, f chatapi.Filter) (chatapi.Page, error
 	if f.Limit > 200 {
 		f.Limit = 200
 	}
-	query := "SELECT id FROM questions WHERE 1=1"
+	query := "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until FROM questions WHERE 1=1"
 	args := []any{}
 	if f.Owner != "" {
 		query += " AND owner=?"
@@ -214,26 +234,23 @@ func (s *Store) List(ctx context.Context, f chatapi.Filter) (chatapi.Page, error
 		return chatapi.Page{}, err
 	}
 	defer rows.Close()
-	ids := []int64{}
+	questions := []chatapi.Question{}
 	for rows.Next() {
-		var id int64
-		if err = rows.Scan(&id); err != nil {
-			return chatapi.Page{}, err
-		}
-		ids = append(ids, id)
-	}
-	p := chatapi.Page{More: len(ids) > f.Limit}
-	if p.More {
-		ids = ids[:f.Limit]
-	}
-	for _, id := range ids {
-		x, e := s.Get(ctx, id)
+		q, e := scanQuestion(rows, s.now)
 		if e != nil {
-			return p, e
+			return chatapi.Page{}, e
 		}
-		p.Questions = append(p.Questions, x)
+		questions = append(questions, q)
 	}
-	return p, rows.Err()
+	if err = rows.Err(); err != nil {
+		return chatapi.Page{}, err
+	}
+	p := chatapi.Page{More: len(questions) > f.Limit}
+	if p.More {
+		questions = questions[:f.Limit]
+	}
+	p.Questions = questions
+	return p, nil
 }
 func (s *Store) CountOpen(ctx context.Context, owner string) (int, error) {
 	var n int
@@ -493,21 +510,38 @@ func (s *Store) UpdateAgent(ctx context.Context, id, name, owner string) error {
 	if id == "" || owner == "" {
 		return chatapi.ErrInvalid
 	}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,owner=excluded.owner", id, name, owner)
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "UPDATE questions SET agent_name=?,owner=? WHERE agent_id=?", name, owner, id)
-	return err
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,owner=excluded.owner", id, name, owner); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE questions SET agent_name=?,owner=? WHERE agent_id=?", name, owner, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 func (s *Store) DeleteAgent(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM questions WHERE agent_id=?", id)
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "DELETE FROM agents WHERE id=?", id)
-	return err
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "DELETE FROM questions WHERE agent_id=?", id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM agents WHERE id=?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
+
 func (s *Store) GetSettings(ctx context.Context) (chatapi.Settings, error) {
 	var v int
 	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key='historyDays'").Scan(&v)
