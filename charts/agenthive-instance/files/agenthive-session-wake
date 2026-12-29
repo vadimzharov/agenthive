@@ -3,16 +3,20 @@
 set -eu
 
 usage() { echo 'invalid wake session request' >&2; exit 2; }
-[ "$#" -eq 2 ] || usage
+[ "$#" -eq 3 ] || usage
 name=$1
 command=$2
+started=$3
 case "$name" in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) usage ;; esac
 [ "${#name}" -le 32 ] || usage
 [ -n "${AGENTHIVE_WAKE_ENV_NAME:-}" ] || usage
 [ -n "${AGENTHIVE_WAKE_SESSION:-}" ] || usage
+[ -n "$started" ] || usage
 
 . "${AGENTHIVE_ENTRYPOINT_DIR:-/etc/agent-entrypoint}/agenthive-session-common"
 agenthive_session_setup
+: > "$started"
+chmod 600 "$started"
 agenthive_tmux_run new-session -d -s "$name" env \
   "AGENTHIVE_WAKE_SESSION=$AGENTHIVE_WAKE_SESSION" \
   "AGENTHIVE_WAKE_QUESTION=${AGENTHIVE_WAKE_QUESTION:-}" \

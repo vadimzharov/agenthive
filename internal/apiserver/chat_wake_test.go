@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -305,7 +306,10 @@ func (f *fakeWakeExecutor) ExecCommandAgentByID(_ context.Context, _ instances.S
 	if len(command) > 0 && command[0] == "env" {
 		if strings.Contains(strings.Join(command, " "), "agenthive-session-wake") {
 			if !f.startEnds {
-				f.sessions[command[len(command)-2]] = true
+				i := slices.Index(command, "/etc/agent-entrypoint/agenthive-session-wake")
+				if i >= 0 && i+1 < len(command) {
+					f.sessions[command[i+1]] = true
+				}
 			}
 			return nil
 		}

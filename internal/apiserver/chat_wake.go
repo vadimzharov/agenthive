@@ -234,6 +234,11 @@ func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTa
 			used[name] = true
 		}
 	}
+	startedFile := fmt.Sprintf("/tmp/agenthive-wake-started-%d", questionID)
+	answerTab := "answer-" + strconv.FormatInt(questionID, 10)
+	if used[answerTab] || (used["agent"] && s.execSessionCommand(ctx, target, []string{"test", "-f", startedFile}, io.Discard) == nil) {
+		return chatapi.DeliveryResult{State: chatapi.DeliveryDelivered}
+	}
 	tab := "agent"
 	if used[tab] {
 		if len(used) >= maxAgentSessions {
@@ -251,13 +256,17 @@ func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTa
 	cleanupCtx, cleanupCancel := context.WithTimeout(ctx, chatWakeExecTimeout)
 	_ = s.execSessionCommand(cleanupCtx, target, []string{"rm", "-f", "--", deliveredFile}, io.Discard)
 	cleanupCancel()
-	commandArgs := []string{"env", "AGENTHIVE_WAKE_ENV_NAME=" + sessionEnv, "AGENTHIVE_WAKE_SESSION=" + sessionID, "AGENTHIVE_WAKE_QUESTION=" + strconv.FormatInt(questionID, 10), "AGENTHIVE_WAKE_MESSAGE_FILE=" + messageFile, "AGENTHIVE_WAKE_DELIVERED_FILE=" + deliveredFile, "/etc/agent-entrypoint/agenthive-session-wake", tab, script}
+	startedCtx, startedCancel := context.WithTimeout(ctx, chatWakeExecTimeout)
+	_ = s.execSessionCommand(startedCtx, target, []string{"rm", "-f", "--", startedFile}, io.Discard)
+	startedCancel()
+	commandArgs := []string{"env", "AGENTHIVE_WAKE_SESSION=" + sessionID, "AGENTHIVE_WAKE_QUESTION=" + strconv.FormatInt(questionID, 10), "AGENTHIVE_WAKE_MESSAGE_FILE=" + messageFile, "AGENTHIVE_WAKE_DELIVERED_FILE=" + deliveredFile, "/etc/agent-entrypoint/agenthive-session-wake", tab, script, startedFile}
 	startCtx, startCancel := context.WithTimeout(ctx, chatWakeExecTimeout)
 	err = s.execSessionCommand(startCtx, target, commandArgs, io.Discard)
 	startCancel()
 	if err != nil {
 		var exit utilsexec.ExitError
 		if errors.As(err, &exit) && (exit.ExitStatus() == 126 || exit.ExitStatus() == 127) {
+			_ = s.execSessionCommand(context.WithoutCancel(ctx), target, []string{"rm", "-f", "--", startedFile}, io.Discard)
 			return wakeFailed(fmt.Sprintf("The terminal can't be resumed. Tell it in its terminal: ah answer %d", questionID))
 		}
 		return wakePending("The answer session couldn't be started yet.")
