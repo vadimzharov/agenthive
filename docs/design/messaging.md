@@ -4,9 +4,17 @@ Status: **agreed** with the maintainer on 2026-12-27 (tracking issues #190 and
 #103). Decisions marked *(maintainer)* were made explicitly in the discussion;
 the others were proposed here and reviewed with it. The
 [trial](#trial-on-k8s03) ran the same day; what it left open is marked
-**[open]**. No code exists yet.
+**[open]**. **Changed on 2026-12-29:** an agent that asks from its open
+terminal is now the first use case *(maintainer)*, after a
+[second trial](#second-trial-waiting-in-an-open-terminal). Only phase 1 is
+built.
 
-**Conclusion:** a message to an agent starts an **unattended run that
+**Conclusion:** an agent working in its **open terminal** can ask its owner
+something with `ah ask owner`. The owner answers in any connected chat channel,
+and the agent continues in the same session. If the answer takes long, the
+agent stops and uses no tokens until AgentHive wakes it.
+
+A message that doesn't answer such a question starts an **unattended run that
 continues the conversation's session**, the way a continued task works today.
 The run's handoff is the reply. An optional **chat service**, enabled in the
 Helm chart, keeps the conversations and connects to Telegram and later Slack.
@@ -22,6 +30,7 @@ Mockups: [`docs/design/103/`](103/README.md).
 - [Where things stand today](#where-things-stand-today)
 - [Decisions](#decisions)
 - [An example](#an-example)
+- [Asking from an open terminal](#asking-from-an-open-terminal)
 - [How a message is delivered](#how-a-message-is-delivered)
 - [Conversations and sessions](#conversations-and-sessions)
 - [When a message can't be delivered](#when-a-message-cant-be-delivered)
@@ -36,6 +45,7 @@ Mockups: [`docs/design/103/`](103/README.md).
 - [API](#api)
 - [Install, storage and backup](#install-storage-and-backup)
 - [Trial on k8s03](#trial-on-k8s03)
+- [Second trial: waiting in an open terminal](#second-trial-waiting-in-an-open-terminal)
 - [Phasing](#phasing)
 - [Alternatives considered](#alternatives-considered)
 
@@ -43,7 +53,12 @@ Mockups: [`docs/design/103/`](103/README.md).
 
 Goals:
 
-- An agent can ask its owner something, and continue with the answer.
+- An agent working in its open terminal can ask its owner something, and
+  continue with the answer in the same session. The owner doesn't have to go
+  back to the terminal. This is the first thing to build *(maintainer)*.
+- Waiting for the answer costs nothing, even for a day *(maintainer)*.
+- The chat belongs to AgentHive. Telegram, and later Slack, are only channels
+  to it *(maintainer)*.
 - The owner can send an agent work from the browser, a phone or a chat app,
   without opening its terminal.
 - Independent agents with roles, such as an architect, a developer and a
@@ -59,7 +74,8 @@ Non-goals for the first version:
 - An agent in more than one team.
 - Group chats. A conversation has two sides, plus the owner, who can step in.
 - Sending files. Agents share larger results through a Git branch.
-- Seeing the conversation in the agent's open terminal.
+- Seeing a conversation that runs unattended in the agent's open terminal. An
+  answer to a question asked in the terminal does arrive there.
 
 ## Where things stand today
 
@@ -81,7 +97,7 @@ Non-goals for the first version:
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Where a message arrives | **In a separate, unattended run** that continues the conversation's session, never typed into the open terminal *(maintainer)*. |
+| 1 | Where a message arrives | **An answer goes to the session that asked**, also when that's the open terminal *(maintainer, 2026-12-29)*. Any other message starts **a separate, unattended run** that continues the conversation's session *(maintainer)*. Nothing is ever typed into the terminal. |
 | 2 | The agent is busy | **The message waits** *(maintainer)*. Two runs could change the same files. |
 | 3 | The agent is stopped | **Reject, and tell the sender** *(maintainer)*. Chat never starts an agent that someone stopped. |
 | 4 | Who can message whom | **Only agents in the same team, all of one owner** *(maintainer: chosen agents, same owner)*. The owner can chat with each of their agents, with or without a team. |
@@ -98,9 +114,78 @@ Non-goals for the first version:
 | 15 | What Telegram sends a user | **Questions and messages addressed to them**, and the answers to what they wrote in Telegram. Nothing from conversations between agents *(maintainer)*. |
 | 16 | Limits | 20 messages between two agents, then a pause; 90 days of history *(maintainer)*. The other [limits](#limits) are proposed. |
 | 17 | Read receipts | **None.** An agent can't see whether its owner has read a question *(maintainer)*. |
-| 18 | Order | **Telegram before teams** *(maintainer)*. |
+| 18 | Order | **Ask and answer first, with Telegram in the same release.** Then messages the owner starts, then teams *(maintainer, 2026-12-29)*. |
 | 19 | Telegram bots | **One per install** *(maintainer)*. Each user links their own account. |
 | 20 | `auth.mode: none` | **Unavailable**, like AgentHive access and webhooks: there's no owner to act for. |
+| 21 | The answer takes long | The agent waits for up to 10 minutes, then **ends its turn and is woken with the answer** *(maintainer: no tokens while waiting)*. |
+| 22 | How a waiting session is woken | **The agent type's own way in**, described in its definition, not text typed into the terminal. |
+| 23 | Several channels | A question goes to **every channel the owner has linked, and the first answer counts** *(maintainer)*. The others show it as answered. |
+
+## Asking from an open terminal
+
+The owner gives an agent work in its terminal and leaves. The agent needs a
+decision.
+
+1. The agent runs `ah ask owner --no-wait "Queue or cron for retries?"`. The
+   command returns at once with a question number, and the agent goes on with
+   everything that doesn't need the answer.
+2. The question appears in **Chat** and in every channel the owner has linked.
+3. When the agent needs the answer, it runs `ah answer 42`. If the owner has
+   answered, it gets the text and continues.
+4. If not, the command waits for up to 10 minutes. Then it says: "Your owner
+   hasn't answered yet. End your turn now. You will be continued in this
+   session with the answer." The agent is **parked**: it's idle in its terminal
+   and makes no model calls.
+5. The owner answers, minutes or days later. AgentHive hands the answer to the
+   session that asked, and the agent continues with everything it knew.
+
+`ah ask owner "..."` without `--no-wait` does steps 1 and 3 in one command.
+
+The answer doesn't wait for a running task of the agent, just as typing in the
+terminal doesn't.
+
+### Waking a parked session
+
+Every built-in agent type has a way in that leaves the terminal's input line
+alone. All four worked in the
+[second trial](#second-trial-waiting-in-an-open-terminal).
+
+| Agent type | How it's woken |
+|---|---|
+| Claude Code | The waiting command runs in the background, without the 10-minute limit. Claude Code goes idle, and continues by itself when the command ends. |
+| Codex | `codex queue --thread <id> --message <text>` |
+| opencode | its server's API, `POST /api/session/{id}/prompt` |
+| pi | a small extension that calls `pi.sendUserMessage()` |
+
+- **The agent definition says how**, next to how it continues a session. For a
+  definition without it, `ah answer` waits its 10 minutes, and the owner then
+  has to tell the agent in the terminal that the answer is there.
+- **The answer goes to the session that asked**, never to whichever one is
+  open. `ah` stores the session's ID with the question. Codex and pi give it to
+  commands as an environment variable; how to find it for Claude Code and
+  opencode is **[open]**.
+- **After a pod restart** the terminal starts a new session. AgentHive has to
+  resume the one that asked first. This also applies to Claude Code, whose
+  background command ends with the pod.
+- **If the owner has started another session** in that terminal meanwhile, the
+  answer opens the old session in a new terminal tab and continues it there.
+  The open session isn't disturbed *(maintainer)*. This wasn't part of the
+  trial.
+
+### The command must be allowed
+
+`ah ask` and `ah answer` have to run without a permission prompt, or the agent
+gets stuck on the question itself. In the second trial, Claude Code asked for
+permission in manual mode, and its auto mode once blocked `ah ask` as a write to
+an external system. The Chat capability therefore adds an allow rule for these
+two commands, and for nothing else.
+
+### What this doesn't cover
+
+- **An agent that writes its question in the terminal** instead of using `ah`.
+  The skill tells it not to. How often agents forget is **[open]**.
+- **Permission prompts and the agent's own question dialogs.** They don't reach
+  the chat in the first version.
 
 ## An example
 
@@ -170,15 +255,11 @@ so there's no fallback that searches the output for an answer.
 
 ### From the terminal
 
-You can also tell the agent in the terminal to ask someone. That session isn't
-one AgentHive can continue, so there `ah ask` **waits and prints the reply**,
-for up to 10 minutes. After that it prints a command to fetch the reply later.
-`ah` knows the difference, so the agent doesn't need to: a run has
-`AGENTHIVE_RUN_ID` set, and AgentHive checks that this run is active.
-
-All four built-in agent types waited 9.5 minutes for a command in the trial and
-then used its answer. Codex calls the model now and then while it waits. The
-trial used unattended runs; the open terminal wasn't tried.
+You can also tell the agent in the terminal to ask someone, or it asks on its
+own. The answer comes back to that session, see
+[Asking from an open terminal](#asking-from-an-open-terminal). `ah` knows the
+difference, so the agent doesn't need to: a run has `AGENTHIVE_RUN_ID` set, and
+AgentHive checks that this run is active.
 
 ## Conversations and sessions
 
@@ -207,8 +288,10 @@ reads its history again. What the CLIs do when the history no longer fits is
 | Agent is busy | The message waits. The sender sees its place. |
 | Agent is restarting | The message waits for up to 15 minutes, then it's rejected. |
 | Agent is stopped | Rejected at once: `ah ask` fails with "architect is stopped". Messages already waiting when someone stops the agent are rejected too, as waiting tasks are cancelled today. |
-| The asking agent is stopped when the reply comes | The reply is kept in the conversation, marked "not delivered". The owner can send it again. |
+| The agent that asked in a run is stopped when the reply comes | The reply is kept in the conversation, marked "not delivered". The owner can send it again. |
 | The run fails, times out or is cancelled | The sender gets a reply that says so, and why. |
+| The agent restarts while it's parked in its terminal | The question stays open. The answer resumes the session that asked. |
+| The agent is stopped when the answer to a terminal question comes | The answer is kept, and handed over once the agent runs again. |
 | The agent restarts during a run | The run failed. It isn't repeated automatically, because it may have done half the work. **Send again** is a button for the owner. |
 | The chat service is down | **Chat** says so and `ah ask` fails. Tasks and terminals aren't affected. Finished runs report later. |
 | AgentHive is down | Messages wait in the chat service, including those from Telegram. |
@@ -285,6 +368,9 @@ $ ah ask architect "Queue or cron for retries?"
 Sent. Finish this run now. You will be continued with the reply.
 
 $ ah ask owner "Can I drop support for the old API?"
+$ ah ask owner --no-wait "Queue or cron for retries?"
+Question 42 sent to your owner. Go on with everything that doesn't depend on
+the answer. When you need it, run: ah answer 42
 $ ah tell owner "The release is ready for review."
 ```
 
@@ -367,7 +453,10 @@ once a minute. Existing agents keep five-second checks until their next
 
 ## Telegram and other chat apps
 
-The agent never knows which app is used. It asks `owner`.
+The agent never knows which app is used. It asks `owner`. The web UI is the
+channel that's always there, so chat works without any chat app. A question goes
+to every channel its owner has linked. The first answer counts, and the others
+show that it's answered.
 
 - **One bot per install, a private chat per user** *(maintainer)*. An admin adds the
   bot token in **Settings**. The agents' pods no longer need it, or access to
@@ -503,7 +592,7 @@ Agents, with their key and the Chat capability:
 |---|---|
 | `GET /api/agent/peers` | `ah peers` |
 | `POST /api/agent/messages` | `ah ask`, `ah tell` |
-| `GET /api/agent/messages/{id}?wait=` | wait for the reply, in the terminal |
+| `GET /api/agent/messages/{id}?wait=` | wait for the reply (`ah answer`) |
 | `POST /api/agent/runs/{id}/ended` | the hint that a run ended |
 
 ## Install, storage and backup
@@ -560,17 +649,49 @@ Measure that with simulated agents or on a larger cluster.
 
 Phase 1 still comes first: it removes the delay in row 2.
 
+## Second trial: waiting in an open terminal
+
+Run on k8s03 on 2026-12-29 with v0.10.7, one agent of each built-in type in its
+normal terminal session, and a script in place of `ah`. All used the same model.
+Most cases ran once.
+
+| # | Question | Result |
+|---|---|---|
+| 1 | Does the agent ask, do other work and only then wait? | **Yes**, all four. |
+| 2 | Does an answer after 5 minutes reach the waiting command? | **Yes**, all four. |
+| 3 | Does the agent end its turn after 9 minutes without an answer? | **Yes**, all four. None asked again or guessed. |
+| 4 | Does it continue correctly when woken later? | **Yes**, all four, within 2 to 8 seconds and with details from before the wait. The longest time parked was about 20 minutes. |
+| 5 | Can it be woken without typing into the terminal? | **Yes**, all four, see [Waking a parked session](#waking-a-parked-session). With Codex, half-typed text in the input line stayed as it was. |
+| 6 | Does it survive a pod restart while parked? | **Yes**, all four, once the session was resumed by its ID. |
+| 7 | Can `ah ask` be blocked? | **Yes**, by Claude Code, in manual and in auto mode. Its first long wait failed that way. An allow rule fixed it in auto mode; manual mode wasn't tried again. |
+
+Rows 3 and 4 were measured with text inserted into the terminal, and row 5
+separately with shorter waits.
+
+**Inserting text into the terminal** worked when the agent was idle, but it's
+fragile. Next to a half-typed "please delete ", the answer became part of that
+sentence, and Claude Code started to work out what to delete. At a permission
+prompt it was lost without a trace.
+
+Not tried **[open]**: a pause of a day, other models, and agents that weren't
+told in their work to ask the owner.
+
 ## Phasing
 
 Each phase is an issue of its own, filed after this note is agreed.
 
 1. **Run tracking:** the report at the end of a run, the check once a minute,
    separate workers. Useful without chat.
-2. **Chat with your agents:** the chat service, the Chat capability with
-   `ah ask owner` and `ah tell owner`, **Chat** in the UI.
-3. **Telegram:** the first connection to a chat app (#190). Agents are addressed
-   by name, since there are no roles yet.
-4. **Teams:** the team object, roles, `ah peers`, messages between agents (#103).
+2. **Ask and answer** (#1334): the chat service, the Chat capability with
+   `ah ask owner`, `ah answer` and `ah tell owner`, waking a parked session, and
+   a page in the UI that lists the questions and takes the answers.
+3. **Telegram** (#1335): the first external channel (#190). It brings the
+   questions to the user and takes the answers. In the same release as phase 2.
+4. **Messages the owner starts** (#1365): conversations that start unattended runs, the
+   full **Chat** UI, and `/to` and `/agents` in Telegram. Agents are addressed by
+   name, since there are no roles yet.
+5. **Teams** (#1336): the team object, roles, `ah peers`, messages between
+   agents (#103).
 
 **Later:** Slack, opening a conversation in a terminal tab, files, an agent in
 several teams, creating a team from a template, and an A2A endpoint for agents
@@ -581,7 +702,14 @@ outside AgentHive.
 - **Typing into the open terminal.** The conversation would be in the session
   you see. But the text could mix with what you're typing or answer a
   permission prompt, and opencode's terminal is optional. Rejected
-  *(maintainer)*.
+  *(maintainer)*. The second trial confirmed the risk and found a better way for
+  each agent type.
+- **Asking again every 10 minutes** until the owner answers. Simple, but each
+  try is a model call with the whole session as input: about 144 in a day.
+  Rejected *(maintainer)*.
+- **Extending the Telegram capability** to read answers. Telegram allows one
+  reader per bot, so every agent would need its own bot, and it would work for
+  Telegram only. Rejected *(maintainer)*.
 - **Running a message next to a running task.** Faster replies, but two runs
   could change the same files. Rejected *(maintainer)*.
 - **Holding messages for a stopped agent, or starting it.** The sender would
