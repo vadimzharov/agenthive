@@ -477,17 +477,25 @@ func run() error {
 		return fmt.Errorf("ensuring proxy token signing key: %w", err)
 	}
 
+	chatEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_CHAT_ENABLED"), "true")
+	if chatEnabled {
+		if _, err := agenthivetls.EnsureChatSecret(ctx, clientset, storeNamespace, "agenthive-chat", envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), time.Now()); err != nil {
+			log.Printf("chat service credentials unavailable: %v", err)
+		}
+	}
 	srv, err := apiserver.New(provisioner, credsManager, agentSettings, imageRecipes, customSkills, webDir, proxyTokenKey, docsDir)
 	if err != nil {
 		return err
 	}
-	chatEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_CHAT_ENABLED"), "true")
 	if chatEnabled {
 		secret, getErr := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.ChatSecretName, metav1.GetOptions{})
 		if getErr == nil {
 			base := fmt.Sprintf("https://agenthive-chat.%s.svc.%s:8443", storeNamespace, envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"))
 			if chat, clientErr := chatclient.New(base, string(secret.Data["secret"]), secret.Data["ca.crt"]); clientErr == nil {
 				srv.SetChat(chat)
+				if err := mgr.Add(apiserver.ChatSyncRunnable{Server: srv}); err != nil {
+					return fmt.Errorf("register chat sync: %w", err)
+				}
 			} else {
 				log.Printf("chat service client unavailable: %v", clientErr)
 			}
