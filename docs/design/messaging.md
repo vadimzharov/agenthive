@@ -168,8 +168,9 @@ alone. All four worked in the
   resume the one that asked first. This also applies to Claude Code, whose
   background command ends with the pod.
 - **If the owner has started another session** in that terminal meanwhile, the
-  answer mustn't replace it. Where it goes instead is **[open]**. A new
-  terminal tab that resumes the old session is one option.
+  answer opens the old session in a new terminal tab and continues it there.
+  The open session isn't disturbed *(maintainer)*. This wasn't part of the
+  trial.
 
 ### The command must be allowed
 
@@ -686,7 +687,7 @@ Each phase is an issue of its own, filed after this note is agreed.
    a page in the UI that lists the questions and takes the answers.
 3. **Telegram** (#1335): the first external channel (#190). It brings the
    questions to the user and takes the answers. In the same release as phase 2.
-4. **Messages the owner starts:** conversations that start unattended runs, the
+4. **Messages the owner starts** (#1365): conversations that start unattended runs, the
    full **Chat** UI, and `/to` and `/agents` in Telegram. Agents are addressed by
    name, since there are no roles yet.
 5. **Teams** (#1336): the team object, roles, `ah peers`, messages between
