@@ -592,3 +592,58 @@ func TestChangingToolsDeliveryDefaultDoesNotMarkExistingAgentUpdated(t *testing.
 		}
 	}
 }
+
+func TestAHCLIFingerprintUpdateReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		old  map[string]string
+		new  map[string]string
+		want string
+	}{
+		{name: "missing", old: map[string]string{}, new: map[string]string{"ahCLI": "1.0.0"}, want: "AgentHive CLI 1.0.0"},
+		{name: "equal", old: map[string]string{"ahCLI": "1.0.0"}, new: map[string]string{"ahCLI": "1.0.0"}},
+		{name: "older patch", old: map[string]string{"ahCLI": "1.0.0"}, new: map[string]string{"ahCLI": "1.0.1"}},
+		{name: "older minor", old: map[string]string{"ahCLI": "1.0.0"}, new: map[string]string{"ahCLI": "1.1.0"}, want: "AgentHive CLI 1.0.0 → 1.1.0"},
+		{name: "older major", old: map[string]string{"ahCLI": "1.0.0"}, new: map[string]string{"ahCLI": "2.0.0"}, want: "AgentHive CLI 1.0.0 → 2.0.0"},
+		{name: "newer after downgrade", old: map[string]string{"ahCLI": "2.0.0"}, new: map[string]string{"ahCLI": "1.0.0"}, want: "AgentHive CLI 2.0.0 → 1.0.0"},
+		{name: "invalid stored version", old: map[string]string{"ahCLI": "unknown"}, new: map[string]string{"ahCLI": "1.0.0"}, want: "AgentHive CLI 1.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plain := ComputeUpdateReasons(&RenderedWith{ChartHash: "chart", HarnessHashes: tc.old}, "chart", tc.new)
+			cr := computeUpdateReasonsFromCR(&v1alpha1.RenderedWithStatus{ChartHash: "chart", HarnessHashes: tc.old}, "chart", tc.new)
+			for label, got := range map[string][]string{"rendered": plain, "CR": cr} {
+				if tc.want == "" {
+					if len(got) != 0 {
+						t.Errorf("%s reasons = %v, want none", label, got)
+					}
+				} else if len(got) != 1 || got[0] != tc.want {
+					t.Errorf("%s reasons = %v, want [%q]", label, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestAHCLIIsFingerprintedOnlyForAgentsThatGetIt(t *testing.T) {
+	inputs := renderInputs{}
+	without := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
+	with := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{}`)}}
+	if _, ok := renderHashes(without, inputs)["ahCLI"]; ok {
+		t.Fatal("agent without ah has an ahCLI fingerprint")
+	}
+	if got := renderHashes(with, inputs)["ahCLI"]; got != "1.0.0" {
+		t.Fatalf("agent with ah fingerprint = %q, want 1.0.0", got)
+	}
+	updated := computeRenderedWith(with, inputs)
+	without.RenderedWithCR = updated.toCR()
+	updatedWithout := computeRenderedWith(without, inputs)
+	if _, ok := updatedWithout.HarnessHashes["ahCLI"]; ok {
+		t.Fatal("agent that lost ah retained its ahCLI fingerprint")
+	}
+	if got := computeUpdateAvailable(StoredSpec{Mode: "task", RenderedWithCR: &v1alpha1.RenderedWithStatus{ChartHash: ChartHash()}}, inputs, nil, ChartHash()); got != nil {
+		t.Fatalf("task agent update = %#v, want nil", got)
+	}
+	if got := computeUpdateAvailable(StoredSpec{Mode: "persistent", Stopped: true, RenderedWithCR: &v1alpha1.RenderedWithStatus{ChartHash: ChartHash()}}, inputs, nil, ChartHash()); got != nil {
+		t.Fatalf("stopped agent update = %#v, want nil", got)
+	}
+}

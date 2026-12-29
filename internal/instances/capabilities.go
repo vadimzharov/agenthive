@@ -132,6 +132,12 @@ func (agenthiveAccessCapability) Enabled(spec StoredSpec) bool {
 	_, ok := spec.Capabilities["agenthive-access"]
 	return ok
 }
+
+// agentGetsAH centralizes which agents receive the ah CLI. Extend this when
+// another capability starts installing ah.
+func agentGetsAH(spec StoredSpec) bool {
+	return (agenthiveAccessCapability{}).Enabled(spec)
+}
 func (c agenthiveAccessCapability) Validate(spec StoredSpec, _ AgentType) error {
 	if !c.Enabled(spec) {
 		return nil
@@ -143,7 +149,7 @@ func (c agenthiveAccessCapability) Validate(spec StoredSpec, _ AgentType) error 
 }
 func (agenthiveAccessCapability) isSkillProvider() {}
 func (agenthiveAccessCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
-	if !(agenthiveAccessCapability{}).Enabled(ctx.spec) {
+	if !agentGetsAH(ctx.spec) {
 		return
 	}
 	var settings struct {
