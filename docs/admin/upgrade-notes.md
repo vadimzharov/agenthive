@@ -34,10 +34,15 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 ## v0.10.8 {#v0108}
 
 - The `ah` command now has its own version, separate from the AgentHive
-  version. Agents that have `ah` show **Update available** once so the CLI
-  can be updated; use **Update**, then **Restart**. `ah version` reports the
+  version. Agents with `ah` show **Update available** so the CLI can be
+  updated to 1.1.0; use **Update**, then **Restart**. `ah version` reports the
   CLI version shipped by AgentHive, so its version can differ from the
   AgentHive version without indicating a downgrade.
+- Built-in agent definitions include the Chat wake configuration. A built-in
+  definition edited on the Harness page keeps the owner's version instead of
+  being replaced during upgrade. Add the `interactive.wake` configuration to
+  that definition before enabling Chat, or reset the definition to its built-in
+  version.
 
 ## v0.10.6 {#v0106}
 

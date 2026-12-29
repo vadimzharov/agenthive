@@ -379,12 +379,20 @@ lifecycle routes. AgentHive creates children with the same owner as the
 parent and records the parent relationship. A child cannot enable the
 capability, so the hierarchy has one child level.
 
-The key has no expiry. Disabling the capability or deleting the parent
-revokes it; owners can rotate it through the AgentHive access panel on the
-parent page. Rotation restarts the parent workload. The key is written to the Secret `agenthive-access` in the agent's own
+The key has no expiry. Disabling the last capability that uses it or deleting
+the agent revokes it; removing AgentHive access while Chat remains enabled
+keeps the key. Owners can rotate it through the AgentHive access panel on the
+agent page. Rotation restarts the workload. The key is written to the Secret `agenthive-access` in the agent's own
 namespace for the agent to use, and its value
 is never returned to the UI or API caller. Metadata contains only the key
 ID, issue time, and approximate last-use time. See the [API key guide](../api/guides/conventions.md#instance-scoped-api-keys).
+
+An agent with **Chat** but without **AgentHive access** uses the same key and
+CLI, scoped to creating its own questions and taking answers for them. It can
+also use `GET /api/version` and `GET /api/auth/me`. It cannot create or manage
+child agents, read other agents, or use the key or credential management
+routes. Enabling AgentHive access adds its child-agent permissions to that
+same key; removing Chat keeps the key while AgentHive access remains enabled.
 
 **Indirect credential reach.** An orchestrator can attach resources
 available to its owner to children: credentials, repositories, custom
@@ -423,7 +431,7 @@ children are deleted after `finishedChildTTL` (24 hours by default).
 **Network path.** Agents reach the control plane over its internal HTTPS
 listener, using `AGENTHIVE_URL` and the CA file at `AGENTHIVE_CA_FILE`.
 When the proxy-only `auth.networkPolicy` is enabled, the policy admits
-AgentHive access agents on port 8443 through their marked namespaces in
+AgentHive access and Chat agents on port 8443 through their marked namespaces in
 addition to the configured proxy peers; arbitrary agents remain blocked.
 
 ## Helper questions {#helper-questions}

@@ -52,7 +52,7 @@ for oauth2-proxy, `--skip-auth-route=GET=^/downloads/ah/`.
 
 ## In agent pods
 
-Agents with the AgentHive access capability have `ah` at
+Agents with the AgentHive access or Chat capability have `ah` at
 `/opt/agenthive/cli/ah`, on `PATH` right after `/opt/agenthive/bin`, and
 their API key in the read-only file `/etc/agenthive/access/api-key`. An
 `ah-install` init container copies the binary from the AgentHive image,
@@ -88,6 +88,39 @@ ah run ended 0123456789abcdef
 `ah run ended --check` exits successfully without contacting AgentHive when
 this CLI has the command and its URL and key are configured. Task runners use
 it to keep older installed CLIs on the existing five-second check interval.
+
+### `ah ask owner <text>`
+
+Ask the agent's owner a question and wait up to ten minutes for an answer.
+The text can be read from standard input with `-`. `--no-wait` prints the
+question number and returns immediately; run `ah answer <number>` later to
+wait for the answer.
+
+```sh
+ah ask owner "Should I update the API first?"
+ah ask owner --no-wait "Which of these two designs should I use?"
+cat question.txt | ah ask owner - --no-wait
+```
+
+If there is still no answer after ten minutes, the command prints an
+instruction to end the turn. A definition without a wake command instead tells
+the agent to run `ah answer <number>` when its owner says the answer is ready.
+Temporary network failures are retried.
+
+### `ah answer <number>`
+
+Wait for the answer to a question. The command polls for up to ten minutes,
+then parks the question so AgentHive can continue the session when the owner
+answers. Before each poll, it checks that the session which asked is still
+open. If it has closed, the command stops without taking the answer; AgentHive
+will continue the old session separately.
+
+`--background` waits without a time limit and never parks. Claude Code should
+run this option as a background command, then end its turn.
+
+### `ah tell owner <text>`
+
+Send a one-way note to the owner. The command does not wait for a reply.
 
 ### `ah limits`
 
