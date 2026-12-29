@@ -343,8 +343,14 @@ func TestTelegramUpdateRollsBackActionWhenOffsetCannotCommit(t *testing.T) {
 	if _, err = s.db.Exec(`DROP TRIGGER reject_telegram_cursor`); err != nil {
 		t.Fatal(err)
 	}
+	wake := s.waiter(q.ID)
 	if err = s.ProcessTelegramUpdate(ctx, in); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("Telegram answer did not wake the waiting agent")
 	}
 	got, err = s.Get(ctx, q.ID)
 	if err != nil || got.Answer == nil || got.Answer.Text != "answer" {

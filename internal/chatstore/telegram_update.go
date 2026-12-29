@@ -55,12 +55,19 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 	}
 	defer tx.Rollback()
 	now := s.now()
+	var signalID int64
 	finish := func() error {
 		_, e := tx.ExecContext(ctx, `INSERT INTO channel_state(channel,update_offset,bot_id,bot_username,state,error) VALUES('telegram',?,?,?,?, '') ON CONFLICT(channel) DO UPDATE SET update_offset=excluded.update_offset,bot_id=excluded.bot_id,bot_username=excluded.bot_username`, u.Offset, u.BotID, u.BotUsername, "connected")
 		if e != nil {
 			return e
 		}
-		return tx.Commit()
+		if e = tx.Commit(); e != nil {
+			return e
+		}
+		if signalID != 0 {
+			s.signal(signalID)
+		}
+		return nil
 	}
 	if u.ExternalUserID == "" {
 		return finish()
@@ -73,6 +80,11 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 	}
 	link, err := scanChannelLink(tx.QueryRowContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links WHERE channel='telegram' AND external_user_id=?`, u.ExternalUserID))
 	if err == chatapi.ErrNotFound {
+		if u.CallbackQueryID != "" {
+			if err = queueCallback(ctx, tx, u, "That question is not available to this account.", now); err != nil {
+				return err
+			}
+		}
 		return finish()
 	}
 	if err != nil {
@@ -96,7 +108,7 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 		}
 		return finish()
 	}
-	if err = s.processLinkedAnswer(ctx, tx, u, link, now); err != nil {
+	if err = s.processLinkedAnswer(ctx, tx, u, link, now, &signalID); err != nil {
 		return err
 	}
 	return finish()
@@ -162,7 +174,7 @@ func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbou
 	return err
 }
 
-func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramInbound, link ChannelLink, now time.Time) error {
+func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramInbound, link ChannelLink, now time.Time, signalID *int64) error {
 	questionID := int64(0)
 	answerText := u.Text
 	callback := u.CallbackQueryID != ""
@@ -269,6 +281,7 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 	if _, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0 WHERE id=?`, string(encoded), q.ID); err != nil {
 		return err
 	}
+	*signalID = q.ID
 	if err = queueOwnerChannelMessage(ctx, tx, q.Owner, q.ID, "question_state", string(chatapi.StatusAnswered), now); err != nil {
 		return err
 	}
