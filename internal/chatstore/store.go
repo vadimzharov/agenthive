@@ -110,7 +110,7 @@ func (s *Store) Ask(ctx context.Context, q chatapi.NewQuestion) (chatapi.Questio
 		var id int64
 		err = tx.QueryRowContext(ctx, "SELECT id FROM questions WHERE kind=? AND agent_id=? AND origin=? AND text=? AND status=? LIMIT 1", q.Kind, q.AgentID, mustJSON(q.Origin), q.Text, chatapi.StatusOpen).Scan(&id)
 		if err == nil {
-			return get(ctx, tx, id)
+			return get(ctx, tx, id, s.now)
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return chatapi.Question{}, err
@@ -152,7 +152,7 @@ func (s *Store) Ask(ctx context.Context, q chatapi.NewQuestion) (chatapi.Questio
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 func get(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, id int64) (chatapi.Question, error) {
+}, id int64, now func() time.Time) (chatapi.Question, error) {
 	var x chatapi.Question
 	var origin, created, answer string
 	var waiting sql.NullString
@@ -169,7 +169,7 @@ func get(ctx context.Context, q interface {
 	x.Parked = parked != 0
 	if waiting.Valid {
 		until, _ := time.Parse(time.RFC3339Nano, waiting.String)
-		x.Waiting = until.After(time.Now().UTC())
+		x.Waiting = until.After(now())
 	}
 	if answer != "" {
 		var a chatapi.Answer
@@ -180,7 +180,7 @@ func get(ctx context.Context, q interface {
 	return x, nil
 }
 func (s *Store) Get(ctx context.Context, id int64) (chatapi.Question, error) {
-	return get(ctx, s.db, id)
+	return get(ctx, s.db, id, s.now)
 }
 func (s *Store) List(ctx context.Context, f chatapi.Filter) (chatapi.Page, error) {
 	if f.Limit <= 0 {
@@ -257,7 +257,7 @@ func (s *Store) Take(ctx context.Context, id int64, t chatapi.Take) (chatapi.Que
 			s.write.Unlock()
 			return chatapi.Question{}, err
 		}
-		x, err := get(ctx, tx, id)
+		x, err := get(ctx, tx, id, s.now)
 		if err != nil {
 			tx.Rollback()
 			s.write.Unlock()
@@ -340,7 +340,7 @@ func (s *Store) AnswerQuestion(ctx context.Context, id int64, a chatapi.Answer) 
 		return chatapi.Question{}, err
 	}
 	defer tx.Rollback()
-	q, err := get(ctx, tx, id)
+	q, err := get(ctx, tx, id, s.now)
 	if err != nil {
 		return q, err
 	}
@@ -421,7 +421,7 @@ func (s *Store) Deliveries(ctx context.Context, wait time.Duration) ([]chatapi.Q
 				if _, err = tx.ExecContext(ctx, "UPDATE questions SET lease_until=? WHERE id=?", lease, id); err != nil {
 					break
 				}
-				q, e := get(ctx, tx, id)
+				q, e := get(ctx, tx, id, s.now)
 				if e != nil {
 					err = e
 					break
@@ -462,7 +462,7 @@ func (s *Store) Delivered(ctx context.Context, id int64, r chatapi.DeliveryResul
 		return err
 	}
 	defer tx.Rollback()
-	q, err := get(ctx, tx, id)
+	q, err := get(ctx, tx, id, s.now)
 	if err != nil {
 		return err
 	}
