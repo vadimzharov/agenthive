@@ -531,7 +531,8 @@ skills:
       then continue with work that does not depend on the answer. When you are
       ready for the answer, run `ah answer <number>`.
 
-      If told to end your turn while waiting, end the turn. Do not keep polling.
+      If you are told not to wait, do not run `ah answer`: end your turn after
+      asking. The same applies when `ah answer` stops waiting: do not poll.
       AgentHive will continue the session with the answer when it arrives.
 
       Never leave the question only in the terminal, and never put secrets or
