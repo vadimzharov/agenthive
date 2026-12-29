@@ -27,6 +27,9 @@ func (p NetworkPolicyPeer) toPeer() networkingv1.NetworkPolicyPeer {
 // per-instance fields an admin sets per deployment through the UI (see
 // CreateRequest).
 type ProvisionerConfig struct {
+	// ChatEnabled records whether the optional Chat service is enabled by the
+	// AgentHive chart, independently of whether the service is reachable.
+	ChatEnabled bool
 	// AgentHiveCLIImage is the control plane image used to install the ah CLI
 	// into instances with AgentHive access enabled.
 	AgentHiveCLIImage AgentHiveCLIImage

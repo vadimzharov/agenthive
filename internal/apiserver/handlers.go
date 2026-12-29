@@ -2885,6 +2885,10 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 	entries := make([]instances.CapabilityInfo, 0, len(instances.AllCatalogCapabilities()))
 	for _, c := range instances.AllCatalogCapabilities() {
 		info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
+		if info.ID == "chat" && !s.chatEnabled {
+			reason := "Chat is off on this install. An administrator turns it on with chat.enabled."
+			info.Available, info.UnavailableReason = false, &reason
+		}
 		s.applyToolsDeliveryDefault(&info)
 		if err := s.applyAgentHiveAccessSchema(r.Context(), &info); err != nil {
 			writeError(w, http.StatusInternalServerError, err)

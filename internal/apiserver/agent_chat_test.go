@@ -38,7 +38,7 @@ func (f *takeChatService) Take(_ context.Context, id int64, req chatapi.Take) (c
 
 func TestAgentTakeUsesKeyAgentAndService(t *testing.T) {
 	service := &takeChatService{q: chatapi.Question{ID: 42, Status: chatapi.StatusAnswered}}
-	s := &Server{chatService: service}
+	s := &Server{chat: service}
 	r := httptest.NewRequest(http.MethodPost, "/api/agent/questions/42/take", strings.NewReader(`{"waitSeconds":25,"park":true}`))
 	r.SetPathValue("id", "42")
 	r = r.WithContext(withIdentity(r.Context(), Identity{Via: "api-key", APIKeyScope: "instance", Instance: "agent-123"}, "user"))
@@ -51,7 +51,7 @@ func TestAgentTakeUsesKeyAgentAndService(t *testing.T) {
 
 func TestAgentTakeRefusesQuestionOwnedByAnotherAgent(t *testing.T) {
 	service := &takeChatService{err: chatapi.ErrNotFound}
-	s := &Server{chatService: service}
+	s := &Server{chat: service}
 	r := httptest.NewRequest(http.MethodPost, "/api/agent/questions/42/take", strings.NewReader(`{"waitSeconds":0,"park":false}`))
 	r.SetPathValue("id", "42")
 	r = r.WithContext(withIdentity(r.Context(), Identity{Via: "api-key", APIKeyScope: "instance", Instance: "other-agent"}, "user"))
@@ -71,7 +71,7 @@ func TestAgentQuestionUsesStoredAgentIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := &askChatService{q: chatapi.Question{ID: 42, AgentID: spec.ID}}
-	s := &Server{provisioner: p, chatService: service}
+	s := &Server{provisioner: p, chat: service}
 	body := `{"kind":"question","text":"Should I ship this?","sessionId":"session-1"}`
 	r := httptest.NewRequest(http.MethodPost, "/api/agent/questions", strings.NewReader(body))
 	r = r.WithContext(withIdentity(r.Context(), Identity{Subject: spec.Owner, Via: "api-key", APIKeyScope: "instance", Instance: spec.ID}, "user"))

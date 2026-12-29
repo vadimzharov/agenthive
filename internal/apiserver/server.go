@@ -206,7 +206,12 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 }
 
 // SetChatEnabled records chart configuration even when the service is unreachable.
-func (s *Server) SetChatEnabled(enabled bool) { s.chatEnabled = enabled }
+func (s *Server) SetChatEnabled(enabled bool) {
+	s.chatEnabled = enabled
+	if s.provisioner != nil {
+		s.provisioner.SetChatEnabled(enabled)
+	}
+}
 
 func (s *Server) SetKnownUsers(k *KnownUsers) {
 	s.knownUsers = k
@@ -229,10 +234,6 @@ func (s *Server) ImageBuildService() *imagebuilds.Service { return s.imageBuilds
 
 // SetMetricsService enables the optional metrics API.
 func (s *Server) SetMetricsService(m *metrics.Service) { s.metrics = m }
-
-// SetChatService enables the agent-facing Chat API. A nil service means Chat
-// is not enabled or cannot be reached.
-func (s *Server) SetChatService(service chatapi.Service) { s.chatService = service }
 
 func (s *Server) SetAuthMode(mode AuthMode) {
 	s.authMode = mode

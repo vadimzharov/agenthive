@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -16,6 +17,9 @@ import (
 // or all fields pass. Returns *FieldGatedError with every refused field
 // named, so the UI can highlight each one.
 func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateRequest) error {
+	if !p.cfg.ChatEnabled && CapabilityMapEnables(req.Capabilities, "chat") {
+		return errors.New("Chat is off on this install. An administrator turns it on with chat.enabled.")
+	}
 	isAdmin := role.IsAdmin(ctx)
 	if isAdmin {
 		return nil
@@ -117,6 +121,13 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 		detail = details[0]
 	}
 	return &FieldGatedError{Fields: fields, Detail: detail}
+}
+
+func (p *Provisioner) validateChatCapabilityChange(existing, proposed map[string]json.RawMessage) error {
+	if !p.cfg.ChatEnabled && !CapabilityMapEnables(existing, "chat") && CapabilityMapEnables(proposed, "chat") {
+		return errors.New("Chat is off on this install. An administrator turns it on with chat.enabled.")
+	}
+	return nil
 }
 
 // validateUpdateGating checks an UpdateRequest for gated fields that a

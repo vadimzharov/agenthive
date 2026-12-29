@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -45,6 +46,66 @@ func TestAskNoWaitSendsTextAndOrigin(t *testing.T) {
 	})
 	if strings.TrimSpace(out) != "42" {
 		t.Fatalf("stdout = %q", out)
+	}
+}
+
+func TestAskDoesNotResendAfterAmbiguousConnectionFailure(t *testing.T) {
+	calls := 0
+	client := &apiClient{base: "http://agenthive.test", http: &http.Client{Transport: chatRoundTripper(func(*http.Request) (*http.Response, error) {
+		calls++ // The service stored the question; only its response was lost.
+		return nil, io.ErrUnexpectedEOF
+	})}}
+	_, code := askOwner(client, "question", "Should I continue?")
+	if code != 1 || calls != 1 {
+		t.Fatalf("exit=%d requests=%d; an ambiguous failure must not resend", code, calls)
+	}
+}
+
+func TestAskRetriesConnectionRefusedAnd503Only(t *testing.T) {
+	oldDelay, oldMax, oldLimit := chatRetryDelay, chatRetryMaxDelay, chatAskWaitLimit
+	chatRetryDelay, chatRetryMaxDelay, chatAskWaitLimit = time.Millisecond, 2*time.Millisecond, time.Second
+	defer func() { chatRetryDelay, chatRetryMaxDelay, chatAskWaitLimit = oldDelay, oldMax, oldLimit }()
+	calls := 0
+	client := &apiClient{base: "http://agenthive.test", http: &http.Client{Transport: chatRoundTripper(func(*http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return nil, syscall.ECONNREFUSED
+		}
+		if calls == 2 {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"Chat is off"}`))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusCreated, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":42}`))}, nil
+	})}}
+	q, code := askOwner(client, "question", "Should I continue?")
+	if code != 0 || q.ID != 42 || calls != 3 {
+		t.Fatalf("question=%+v exit=%d requests=%d", q, code, calls)
+	}
+}
+
+func TestAskStopsAfterTwoMinutesOf503(t *testing.T) {
+	oldDelay, oldMax, oldLimit := chatRetryDelay, chatRetryMaxDelay, chatAskWaitLimit
+	chatRetryDelay, chatRetryMaxDelay, chatAskWaitLimit = time.Millisecond, 2*time.Millisecond, 8*time.Millisecond
+	defer func() { chatRetryDelay, chatRetryMaxDelay, chatAskWaitLimit = oldDelay, oldMax, oldLimit }()
+	calls := 0
+	client := &apiClient{base: "http://agenthive.test", http: &http.Client{Transport: chatRoundTripper(func(*http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"Chat is off"}`))}, nil
+	})}}
+	var code int
+	_ = captureStderr(func() { _, code = askOwner(client, "question", "Should I continue?") })
+	if code != 1 || calls < 2 {
+		t.Fatalf("exit=%d requests=%d; expected bounded retries", code, calls)
+	}
+}
+
+func TestAskRejectsEmptyTextBeforeRequest(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
+	defer server.Close()
+	var code int
+	_ = captureStderr(func() { code = cmdAsk(chatTestClient(server), []string{"owner", ""}, false) })
+	if code != 2 || calls != 0 {
+		t.Fatalf("exit=%d requests=%d", code, calls)
 	}
 }
 
@@ -127,6 +188,45 @@ func TestAnswerRetriesNetworkFailure(t *testing.T) {
 	}
 }
 
+func TestAnswerRetries503WithBackoffAndStopsAtDeadline(t *testing.T) {
+	oldWait, oldPoll, oldDelay, oldMax := chatWaitLimit, chatPollInterval, chatRetryDelay, chatRetryMaxDelay
+	chatWaitLimit, chatPollInterval, chatRetryDelay, chatRetryMaxDelay = 12*time.Millisecond, time.Second, time.Millisecond, 3*time.Millisecond
+	defer func() {
+		chatWaitLimit, chatPollInterval, chatRetryDelay, chatRetryMaxDelay = oldWait, oldPoll, oldDelay, oldMax
+	}()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.Error(w, `{"error":"Chat is down"}`, http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	var code int
+	errText := captureStderr(func() { code = cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+	if code != 1 || calls < 2 || !strings.Contains(errText, "Chat isn't available") {
+		t.Fatalf("exit=%d requests=%d stderr=%q", code, calls, errText)
+	}
+}
+
+func TestAnswerRetries503UntilServiceReturns(t *testing.T) {
+	oldWait, oldPoll, oldDelay := chatWaitLimit, chatPollInterval, chatRetryDelay
+	chatWaitLimit, chatPollInterval, chatRetryDelay = time.Second, time.Second, time.Millisecond
+	defer func() { chatWaitLimit, chatPollInterval, chatRetryDelay = oldWait, oldPoll, oldDelay }()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			http.Error(w, `{"error":"temporarily down"}`, http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":42,"status":"answered","answer":{"text":"ready"}}`))
+	}))
+	defer server.Close()
+	out := captureStdout(func() { _ = cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+	if calls != 2 || strings.TrimSpace(out) != "ready" {
+		t.Fatalf("calls=%d stdout=%q", calls, out)
+	}
+}
+
 func TestAnswerStopsWhenSessionClosed(t *testing.T) {
 	check := t.TempDir() + "/check.sh"
 	if err := os.WriteFile(check, []byte("exit 3\n"), 0o600); err != nil {
@@ -141,6 +241,32 @@ func TestAnswerStopsWhenSessionClosed(t *testing.T) {
 	out := captureStdout(func() { cmdAnswer(chatTestClient(server), []string{"42"}, false) })
 	if called || !strings.Contains(out, "session that asked was closed") {
 		t.Fatalf("called=%v stdout=%q", called, out)
+	}
+}
+
+func TestChatSessionCheckOnlyTreatsExitThreeAsClosed(t *testing.T) {
+	t.Setenv("AGENTHIVE_SESSION_ENV", "CHAT_TEST_SESSION")
+	t.Setenv("CHAT_TEST_SESSION", "session")
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{{"open", "exit 0\n", false}, {"check error", "exit 1\n", false}, {"closed", "exit 3\n", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := t.TempDir() + "/check.sh"
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("AGENTHIVE_WAKE_CHECK_FILE", path)
+			err := checkChatSession()
+			if errors.Is(err, errChatSessionClosed) != tc.want {
+				t.Fatalf("checkChatSession() = %v, want closed=%v", err, tc.want)
+			}
+		})
+	}
+	t.Setenv("AGENTHIVE_WAKE_CHECK_FILE", t.TempDir()+"/missing-check.sh")
+	if err := checkChatSession(); err != nil {
+		t.Fatalf("missing wake check should not stop the wait: %v", err)
 	}
 }
 

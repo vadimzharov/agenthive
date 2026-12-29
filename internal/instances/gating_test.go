@@ -84,3 +84,35 @@ func TestUpdateGatingUsesCapabilityMap(t *testing.T) {
 		}
 	}
 }
+
+func TestChatAvailabilityGatesCreateAndOnlyNewCapabilityOnUpdate(t *testing.T) {
+	chat := map[string]json.RawMessage{"chat": json.RawMessage(`{}`)}
+	plain := map[string]json.RawMessage{}
+	prov := &Provisioner{}
+	if err := prov.validateCreateGating(userCtx(), CreateRequest{Capabilities: chat}); err == nil || err.Error() != "Chat is off on this install. An administrator turns it on with chat.enabled." {
+		t.Fatalf("create with Chat while disabled = %v", err)
+	}
+	prov.SetChatEnabled(true)
+	if err := prov.validateCreateGating(userCtx(), CreateRequest{Capabilities: chat}); err != nil {
+		t.Fatalf("create with Chat while enabled = %v", err)
+	}
+	prov.SetChatEnabled(false)
+	if err := prov.validateChatCapabilityChange(plain, chat); err == nil {
+		t.Fatal("adding Chat while disabled was accepted")
+	}
+	for _, tc := range []struct {
+		name string
+		old  map[string]json.RawMessage
+		new  map[string]json.RawMessage
+	}{{"unrelated update with Chat already present", chat, chat}, {"remove Chat", chat, plain}, {"unrelated update without Chat", plain, plain}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := prov.validateChatCapabilityChange(tc.old, tc.new); err != nil {
+				t.Fatalf("update rejected: %v", err)
+			}
+		})
+	}
+	prov.SetChatEnabled(true)
+	if err := prov.validateChatCapabilityChange(plain, chat); err != nil {
+		t.Fatalf("adding Chat while enabled = %v", err)
+	}
+}

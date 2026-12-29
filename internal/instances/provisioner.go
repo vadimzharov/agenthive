@@ -3546,6 +3546,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 			proposed.EnvCredentialIDs = req.EnvCredentialIDs
 			proposed.EnvCredentialNames = req.EnvCredentialNames
 		}
+		if err := p.validateChatCapabilityChange(existing.Capabilities, proposed.Capabilities); err != nil {
+			return err
+		}
 		if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 			return err
 		}
@@ -3579,6 +3582,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		return err
 	}
 	normalizeCapabilities(&proposed)
+	if err := p.validateChatCapabilityChange(existing.Capabilities, proposed.Capabilities); err != nil {
+		return err
+	}
 	if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 		return err
 	}
@@ -3595,6 +3601,9 @@ func (p *Provisioner) SetSurfacePublicHosts(public, webhook string) {
 	p.cfg.SurfacePublicHost = public
 	p.cfg.WebhookPublicHost = webhook
 }
+
+// SetChatEnabled records the chart's Chat feature gate for create/update validation.
+func (p *Provisioner) SetChatEnabled(enabled bool) { p.cfg.ChatEnabled = enabled }
 
 func (p *Provisioner) validateSurfaceAuthAvailability(ctx context.Context, next StoredSpec, previous *StoredSpec) error {
 	if next.IngressAuth != "" && next.IngressAuth != "password" && next.IngressAuth != "agenthive" {

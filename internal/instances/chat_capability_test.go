@@ -71,7 +71,7 @@ func TestClaudeChatPermissionsFileOnlyRendersWithChat(t *testing.T) {
 				continue
 			}
 			found = true
-			if file["mode"] != "overlay" || !strings.Contains(file["content"].(string), `"Bash(ah ask:*)"`) || !strings.Contains(file["content"].(string), `"Bash(ah answer:*)"`) {
+			if file["mode"] != "overlay" || !strings.Contains(file["content"].(string), `"Bash(ah ask:*)"`) || !strings.Contains(file["content"].(string), `"Bash(ah answer:*)"`) || !strings.Contains(file["content"].(string), `"Bash(ah tell:*)"`) {
 				t.Fatalf("unexpected Claude chat managed settings: %#v", file)
 			}
 		}

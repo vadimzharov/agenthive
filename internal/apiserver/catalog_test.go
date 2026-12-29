@@ -247,6 +247,33 @@ func TestCatalogListTiersAndCategories(t *testing.T) {
 	}
 }
 
+func TestChatCatalogAvailabilityTracksChartSetting(t *testing.T) {
+	s := newCatalogTestServer(t)
+	for _, tc := range []struct {
+		enabled bool
+		want    string
+	}{{enabled: false, want: "Chat is off on this install. An administrator turns it on with chat.enabled."}, {enabled: true}} {
+		s.SetChatEnabled(tc.enabled)
+		rec := doCatalogRequest(s, http.MethodGet, "/api/capabilities", nil)
+		var entries []instances.CapabilityInfo
+		if err := json.NewDecoder(rec.Body).Decode(&entries); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.ID != "chat" {
+				continue
+			}
+			if tc.want == "" {
+				if !entry.Available || entry.UnavailableReason != nil {
+					t.Fatalf("enabled Chat catalog entry = %+v", entry)
+				}
+			} else if entry.Available || entry.UnavailableReason == nil || *entry.UnavailableReason != tc.want {
+				t.Fatalf("disabled Chat catalog entry = %+v", entry)
+			}
+		}
+	}
+}
+
 func TestCatalogListAllAvailableForAdmin(t *testing.T) {
 	s := newCatalogTestServer(t)
 	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)

@@ -22,7 +22,7 @@ type agentTakeQuestionRequest struct {
 }
 
 func (s *Server) handleAgentQuestion(w http.ResponseWriter, r *http.Request) {
-	if s.chatService == nil {
+	if s.chat == nil {
 		writeError(w, http.StatusServiceUnavailable, chatapi.ErrUnavailable)
 		return
 	}
@@ -52,19 +52,21 @@ func (s *Server) handleAgentQuestion(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	question, err := s.chatService.Ask(r.Context(), chatapi.NewQuestion{
+	question, err := s.chat.Ask(r.Context(), chatapi.NewQuestion{
 		Kind: req.Kind, AgentID: spec.ID, AgentName: spec.Name, Owner: spec.Owner,
 		Origin: chatapi.Origin{SessionID: req.SessionID, TaskID: req.TaskID}, Text: req.Text,
 	})
 	if err != nil {
-		writeAgentChatError(w, err)
+		if !writeAgentChatLimitError(w, err) {
+			chatError(w, err)
+		}
 		return
 	}
 	writeJSON(w, http.StatusCreated, question)
 }
 
 func (s *Server) handleAgentTakeQuestion(w http.ResponseWriter, r *http.Request) {
-	if s.chatService == nil {
+	if s.chat == nil {
 		writeError(w, http.StatusServiceUnavailable, chatapi.ErrUnavailable)
 		return
 	}
@@ -87,23 +89,20 @@ func (s *Server) handleAgentTakeQuestion(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, chatapi.ErrInvalid)
 		return
 	}
-	question, err := s.chatService.Take(r.Context(), questionID, chatapi.Take{AgentID: id.Instance, WaitSeconds: req.WaitSeconds, Park: req.Park})
+	question, err := s.chat.Take(r.Context(), questionID, chatapi.Take{AgentID: id.Instance, WaitSeconds: req.WaitSeconds, Park: req.Park})
 	if err != nil {
-		writeAgentChatError(w, err)
+		if !writeAgentChatLimitError(w, err) {
+			chatError(w, err)
+		}
 		return
 	}
 	writeJSON(w, http.StatusOK, question)
 }
 
-func writeAgentChatError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, chatapi.ErrUnavailable):
-		writeError(w, http.StatusServiceUnavailable, err)
-	case errors.Is(err, chatapi.ErrTooManyOpen), errors.Is(err, chatapi.ErrTooManyPerHour):
+func writeAgentChatLimitError(w http.ResponseWriter, err error) bool {
+	if errors.Is(err, chatapi.ErrTooManyOpen) || errors.Is(err, chatapi.ErrTooManyPerHour) {
 		writeError(w, http.StatusTooManyRequests, errors.New("Chat has reached its question limit. Wait for an answer, then try again."))
-	case errors.Is(err, chatapi.ErrNotFound):
-		writeError(w, http.StatusNotFound, err)
-	default:
-		writeError(w, http.StatusBadRequest, err)
+		return true
 	}
+	return false
 }

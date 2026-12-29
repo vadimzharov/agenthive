@@ -9,14 +9,18 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
 
 var chatWaitLimit = 10 * time.Minute
+var chatAskWaitLimit = 2 * time.Minute
 var chatPollInterval = chatapi.MaxWait
 var chatRetryDelay = time.Second
+var chatRetryMaxDelay = 30 * time.Second
 
 const chatWakeCheckFile = "/etc/agenthive/chat/wake-check.sh"
 
@@ -45,6 +49,9 @@ func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 	if err != nil {
 		return fail(err, 2)
 	}
+	if strings.TrimSpace(text) == "" {
+		return fail(errors.New("question text cannot be empty"), 2)
+	}
 	question, code := askOwner(c, chatapi.KindQuestion, text)
 	if code != 0 {
 		return code
@@ -64,6 +71,9 @@ func cmdTell(c *apiClient, args []string, asJSON bool) int {
 	if err != nil {
 		return fail(err, 2)
 	}
+	if strings.TrimSpace(text) == "" {
+		return fail(errors.New("note text cannot be empty"), 2)
+	}
 	question, code := askOwner(c, chatapi.KindNote, text)
 	if code != 0 {
 		return code
@@ -78,25 +88,46 @@ func cmdTell(c *apiClient, args []string, asJSON bool) int {
 }
 
 func askOwner(c *apiClient, kind chatapi.Kind, text string) (cliQuestion, int) {
+	if strings.TrimSpace(text) == "" {
+		return cliQuestion{}, fail(errors.New("text cannot be empty"), 2)
+	}
 	body, _ := json.Marshal(map[string]string{"kind": string(kind), "text": text, "sessionId": chatSessionID(), "taskId": os.Getenv("AGENTHIVE_TASK_ID")})
-	var b []byte
+	deadline := time.Now().Add(chatAskWaitLimit)
+	delay := chatRetryDelay
+	lastReason := "service did not become available"
 	for {
-		var status int
-		var err error
-		b, status, err = c.do(http.MethodPost, "/api/agent/questions", body)
-		if err == nil && status < 500 {
-			if status < 200 || status >= 300 {
-				return cliQuestion{}, fail(fmt.Errorf("%s", serverMessage(b)), 1)
+		b, status, err := c.do(http.MethodPost, "/api/agent/questions", body)
+		if err == nil && status >= 200 && status < 300 {
+			var q cliQuestion
+			if err := json.Unmarshal(b, &q); err != nil || q.ID < 1 {
+				return cliQuestion{}, fail(errors.New("AgentHive returned an invalid question"), 1)
 			}
-			break
+			return q, 0
 		}
-		time.Sleep(chatRetryDelay)
+		if err == nil && status < 500 {
+			return cliQuestion{}, fail(fmt.Errorf("%s", serverMessage(b)), 1)
+		}
+		if err != nil && !errors.Is(err, syscall.ECONNREFUSED) {
+			return cliQuestion{}, fail(fmt.Errorf("the question may have been sent; check Chat before asking again: %w", err), 1)
+		}
+		if err == nil && status != http.StatusServiceUnavailable {
+			return cliQuestion{}, fail(fmt.Errorf("the question may have been sent; check Chat before asking again: %s", serverMessage(b)), 1)
+		}
+		if err != nil {
+			lastReason = err.Error()
+		} else {
+			lastReason = serverMessage(b)
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return cliQuestion{}, fail(fmt.Errorf("Chat isn't available: %s", lastReason), 1)
+		}
+		if delay > left {
+			delay = left
+		}
+		time.Sleep(delay)
+		delay = nextChatRetryDelay(delay)
 	}
-	var q cliQuestion
-	if err := json.Unmarshal(b, &q); err != nil || q.ID < 1 {
-		return cliQuestion{}, fail(errors.New("AgentHive returned an invalid question"), 1)
-	}
-	return q, 0
 }
 
 func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
@@ -117,12 +148,12 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 		return fail(errors.New("question number must be a positive integer"), 2)
 	}
 	deadline := time.Now().Add(chatWaitLimit)
+	delay := chatRetryDelay
+	lastFailure := ""
 	for {
 		if err := checkChatSession(); errors.Is(err, errChatSessionClosed) {
 			fmt.Fprintln(os.Stdout, "The session that asked was closed. The answer will continue it in its own tab. Nothing to do here.")
 			return 0
-		} else if err != nil {
-			return fail(fmt.Errorf("check the session that asked: %w", err), 1)
 		}
 		wait := chatPollInterval
 		park := false
@@ -137,12 +168,24 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 		}
 		q, retry, err := takeQuestion(c, id, wait, park)
 		if retry {
-			time.Sleep(chatRetryDelay)
+			lastFailure = err.Error()
+			if !background && time.Until(deadline) <= 0 {
+				return fail(fmt.Errorf("Chat isn't available: %s", lastFailure), 1)
+			}
+			if !background {
+				delay = min(delay, time.Until(deadline))
+			}
+			if delay > 0 {
+				time.Sleep(delay)
+			}
+			delay = nextChatRetryDelay(delay)
 			continue
 		}
 		if err != nil {
 			return fail(err, 1)
 		}
+		lastFailure = ""
+		delay = chatRetryDelay
 		if q.Answer != nil {
 			if asJSON {
 				b, _ := json.Marshal(q)
@@ -171,7 +214,10 @@ func takeQuestion(c *apiClient, id int64, wait time.Duration, park bool) (cliQue
 	body, _ := json.Marshal(map[string]any{"waitSeconds": int(wait.Seconds()), "park": park})
 	b, status, err := c.doWithTimeout(http.MethodPost, "/api/agent/questions/"+strconv.FormatInt(id, 10)+"/take", body, chatapi.MaxWait+10*time.Second)
 	if err != nil || status >= 500 {
-		return cliQuestion{}, true, nil
+		if err != nil {
+			return cliQuestion{}, true, err
+		}
+		return cliQuestion{}, true, fmt.Errorf("HTTP %d: %s", status, serverMessage(b))
 	}
 	if status < 200 || status >= 300 {
 		return cliQuestion{}, false, fmt.Errorf("%s", serverMessage(b))
@@ -197,14 +243,14 @@ func checkChatSession() error {
 		return nil
 	}
 	if os.Getenv(name) == "" {
-		return errors.New("the session ID environment variable is empty")
+		return nil
 	}
 	path := os.Getenv("AGENTHIVE_WAKE_CHECK_FILE")
 	if path == "" {
 		path = chatWakeCheckFile
 	}
 	if _, err := os.Stat(path); err != nil {
-		return err
+		return nil
 	}
 	cmd := exec.Command("/bin/sh", path)
 	cmd.Env = append(os.Environ(), "AGENTHIVE_WAKE_SESSION="+os.Getenv(name))
@@ -213,7 +259,14 @@ func checkChatSession() error {
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 3 {
 		return errChatSessionClosed
 	}
-	return err
+	return nil
+}
+
+func nextChatRetryDelay(delay time.Duration) time.Duration {
+	if delay <= 0 {
+		return chatRetryDelay
+	}
+	return min(delay*2, chatRetryMaxDelay)
 }
 
 func readChatText(arg string) (string, error) {
