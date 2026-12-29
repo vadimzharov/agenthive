@@ -75,7 +75,7 @@ func TestSeedWakeCommandsRunWithStandIns(t *testing.T) {
 			for _, name := range []string{"codex", "claude", "pi", "opencode", "curl", "jq", "flock"} {
 				body := `#!/bin/sh
 case "$0" in
-  */curl) case " $* " in *"/api/session "*) printf '[{"id":"wake-session"}]';; *) cat > "$AGENTHIVE_CAPTURE";; esac ;;
+				  */curl) case " $* " in *"/api/session "*) printf '[{"id":"%s"}]' "$AGENTHIVE_WAKE_SESSION";; *) cat > "$AGENTHIVE_CAPTURE";; esac ;;
   */jq) cat ;;
   */flock) exit 1 ;;
   */opencode) printf '%s' "$*" > "$AGENTHIVE_CAPTURE_CLI" ;;
@@ -96,34 +96,20 @@ esac
 			}
 			capture := filepath.Join(dir, "capture")
 			captureCLI := filepath.Join(dir, "capture-cli")
+			wakeID := fmt.Sprintf("wake-test-%d", os.Getpid())
+			questionID := fmt.Sprint(os.Getpid())
 			message := "quotes ' \"; $(touch no); `echo nope`\n" + strings.Repeat("x", 16*1024)
 			messageFile := filepath.Join(dir, "message")
 			if err := os.WriteFile(messageFile, []byte(message), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			env := append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "HOME="+home, "AGENTHIVE_WAKE_SESSION=wake-session", "AGENTHIVE_WAKE_QUESTION=42", "AGENTHIVE_WAKE_MESSAGE_FILE="+messageFile, "AGENTHIVE_CAPTURE="+capture, "AGENTHIVE_CAPTURE_CLI="+captureCLI, "AGENTHIVE_WAKE_DELIVERED_FILE="+filepath.Join(dir, "delivered"), "AGENTHIVE_WAKE_MESSAGE="+message)
-			if seed.ID == "pi" {
-				// pi's marker is tied to a live process whose argv names the CLI.
-				cmd := exec.Command("bash", "-c", "exec -a pi-coding-agent sleep 30")
-				if err := cmd.Start(); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
-				markerDir := "/tmp/agenthive-chat-wake/sessions/wake-session"
-				if err := os.MkdirAll(markerDir, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(markerDir, "open"), []byte(fmt.Sprint(cmd.Process.Pid)), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = os.RemoveAll("/tmp/agenthive-chat-wake") })
-			}
+			env := append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "HOME="+home, "AGENTHIVE_WAKE_SESSION="+wakeID, "AGENTHIVE_WAKE_QUESTION="+questionID, "AGENTHIVE_WAKE_MESSAGE_FILE="+messageFile, "AGENTHIVE_CAPTURE="+capture, "AGENTHIVE_CAPTURE_CLI="+captureCLI, "AGENTHIVE_WAKE_DELIVERED_FILE="+filepath.Join(dir, "delivered"), "AGENTHIVE_WAKE_MESSAGE="+message)
 			if seed.ID == "codex" {
 				lockDir := filepath.Join(home, ".codex/thread-writer-locks")
 				if err := os.MkdirAll(lockDir, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(lockDir, "wake-session.lock"), nil, 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(lockDir, wakeID+".lock"), nil, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -147,7 +133,9 @@ esac
 					t.Fatalf("command %q: %v", command[0], err)
 				}
 				if seed.ID == "pi" && len(wake.Send) != 0 && command[0] == wake.Send[0] {
-					got, err := os.ReadFile(filepath.Join("/tmp/agenthive-chat-wake/inbox/wake-session", "42"))
+					inboxFile := filepath.Join("/tmp/agenthive-chat-wake/inbox", wakeID, questionID)
+					t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(inboxFile)) })
+					got, err := os.ReadFile(inboxFile)
 					if err != nil || string(got) != message {
 						t.Fatalf("pi send did not stage the exact answer: %v", err)
 					}
