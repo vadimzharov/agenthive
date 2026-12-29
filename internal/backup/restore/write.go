@@ -43,6 +43,7 @@ type WriteOptions struct {
 	// SavedConfigsKept are the backup's saved configs that weren't copied
 	// because a file with the same name exists. They go into the report.
 	SavedConfigsKept []string
+	ChatUnavailable  bool
 }
 
 // Result is the outcome of Write.
@@ -112,6 +113,9 @@ func (b *Backup) Write(ctx context.Context, c Cluster, opts WriteOptions) (*Resu
 	}
 	for _, name := range opts.SavedConfigsKept {
 		state.record(ReportEntry{Kind: "SavedConfig", Name: name, Result: ResultSkipped, Reason: "a saved config with this name already exists"})
+	}
+	if b.Manifest.Includes != nil && b.Manifest.Includes.Chat && opts.ChatUnavailable {
+		state.record(ReportEntry{Kind: "Chat", Name: "questions and answers", Result: ResultSkipped, Reason: "chat service is not enabled on this install"})
 	}
 	state.UpdatedAt = now().UTC()
 	if err := writeState(ctx, c.Kubernetes, c.Namespace, state); err != nil {

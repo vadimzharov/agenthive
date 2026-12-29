@@ -26,6 +26,9 @@ func TestControlPlaneBackupTokenStore(t *testing.T) {
 	if !ok || entry.passphrase != "passphrase-that-is-long-enough" || !entry.includeSecrets || entry.includeSaved {
 		t.Fatalf("consumed entry = %#v, %v", entry, ok)
 	}
+	if !entry.includeChat == false {
+		t.Fatal("chat inclusion default should be false")
+	}
 	if _, ok := store.Consume(token, "local:admin", now); ok {
 		t.Fatal("token was reusable")
 	}
@@ -155,5 +158,18 @@ func TestBackupOptionsCallerRules(t *testing.T) {
 	}
 	if got := call(Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"); got != http.StatusOK {
 		t.Fatalf("admin = %d", got)
+	}
+}
+
+func TestControlPlaneBackupTokenKeepsChatOption(t *testing.T) {
+	store := newControlPlaneBackupTokenStore()
+	now := time.Now()
+	token, _, err := store.IssueWithChat("local:admin", "long enough passphrase", false, false, true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := store.Consume(token, "local:admin", now)
+	if !ok || !entry.includeChat {
+		t.Fatalf("entry=%+v ok=%v", entry, ok)
 	}
 }
