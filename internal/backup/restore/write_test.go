@@ -342,3 +342,27 @@ func TestWriteReportsChatSkippedWhenServiceIsOff(t *testing.T) {
 		t.Fatalf("chat skip missing from restore report: %+v", res.State.Entries)
 	}
 }
+
+func TestWriteImportsChatAndGoesOnWhenItFails(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		result string
+	}{{"works", nil, ResultCreated}, {"fails", errors.New("service down"), ResultFailed}} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := loadWith(t, false)
+			b.Manifest.Includes.Chat = true
+			b.ChatExport = []byte("{}")
+			calls := 0
+			opts := writeOpts()
+			opts.ImportChat = func(context.Context) error { calls++; return tc.err }
+			res, err := b.Write(context.Background(), freshInstall(), opts)
+			if err != nil || !res.RestartNeeded || res.State.Phase != PhaseRestart {
+				t.Fatalf("res=%+v err=%v", res, err)
+			}
+			if calls != 1 || res.State.Counts["Chat"][tc.result] != 1 {
+				t.Fatalf("calls=%d counts=%v", calls, res.State.Counts)
+			}
+		})
+	}
+}

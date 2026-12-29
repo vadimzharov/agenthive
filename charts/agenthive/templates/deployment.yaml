@@ -363,24 +363,9 @@ spec:
             - name: metrics
               mountPath: /var/lib/agenthive/metrics
             {{- end }}
-            {{- if ((.Values.chat | default dict).enabled) }}
-            - name: chat-credentials
-              mountPath: /var/run/secrets/agenthive-chat
-              readOnly: true
-            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
-        {{- if ((.Values.chat | default dict).enabled) }}
-        - name: chat-credentials
-          secret:
-            secretName: agenthive-chat
-            items:
-              - key: ca.crt
-                path: ca.crt
-              - key: secret
-                path: secret
-        {{- end }}
         - name: saved-configs
           persistentVolumeClaim:
             claimName: agenthive-saved-configs

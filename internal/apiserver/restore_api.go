@@ -508,16 +508,14 @@ func (s *Server) runRestore(b *restore.Backup, upload restoreUpload, req restore
 		fail("writing the objects", err)
 		return
 	}
-	res, err := b.Write(ctx, cluster, restore.WriteOptions{Options: req.options(), Checksum: upload.SHA256, SavedConfigsKept: kept, ChatUnavailable: b.Manifest.Includes != nil && b.Manifest.Includes.Chat && s.chat == nil})
+	opts := restore.WriteOptions{Options: req.options(), Checksum: upload.SHA256, SavedConfigsKept: kept, ChatUnavailable: s.chat == nil}
+	if s.chat != nil {
+		opts.ImportChat = func(ctx context.Context) error { return s.chat.Import(ctx, bytes.NewReader(b.ChatExport)) }
+	}
+	res, err := b.Write(ctx, cluster, opts)
 	if err != nil {
 		fail("writing the objects", err)
 		return
-	}
-	if len(b.ChatExport) > 0 && s.chat != nil {
-		if err := s.chat.Import(ctx, bytes.NewReader(b.ChatExport)); err != nil {
-			fail("restoring chat history", err)
-			return
-		}
 	}
 	if err := os.Remove(filepath.Join(dir, upload.ID)); err != nil && !os.IsNotExist(err) {
 		log.Printf("restore: deleting the upload: %v", err)

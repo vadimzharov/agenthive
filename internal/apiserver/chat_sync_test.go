@@ -29,7 +29,7 @@ func (s *chatSyncStub) DeleteAgent(_ context.Context, id string) error {
 func TestReconcileChatAgentsUpdatesOnlyChangedAndDeletesDirectNotFound(t *testing.T) {
 	ctx := context.Background()
 	svc := &chatSyncStub{known: []chatapi.Agent{{ID: "same", Name: "Same", Owner: "alice"}, {ID: "rename", Name: "Old", Owner: "alice"}, {ID: "transfer", Name: "Moved", Owner: "alice"}, {ID: "gone", Name: "Gone", Owner: "alice"}, {ID: "uncertain", Name: "Unknown", Owner: "alice"}}}
-	current := []chatapi.Agent{{ID: "same", Name: "Same", Owner: "alice"}, {ID: "rename", Name: "New", Owner: "alice"}, {ID: "transfer", Name: "Moved", Owner: "bob"}}
+	current := []chatapi.Agent{{ID: "same", Name: "Same", Owner: "alice"}, {ID: "rename", Name: "New", Owner: "alice"}, {ID: "transfer", Name: "Moved", Owner: "bob"}, {ID: "never-asked", Name: "New", Owner: "alice"}}
 	reconcileChatAgents(ctx, svc, svc.known, current, nil, func(id string) error {
 		if id == "gone" {
 			return instances.ErrNotFound

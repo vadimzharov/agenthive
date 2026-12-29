@@ -744,7 +744,7 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 	s.write.Lock()
 	defer s.write.Unlock()
 	var n int
-	if err := s.db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM questions)+(SELECT count(*) FROM agents)").Scan(&n); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM questions").Scan(&n); err != nil {
 		return err
 	}
 	if n != 0 {
@@ -773,7 +773,7 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 			if l.Agent == nil {
 				return chatapi.ErrInvalid
 			}
-			_, err = tx.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?)", l.Agent.ID, l.Agent.Name, l.Agent.Owner)
+			_, err = tx.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING", l.Agent.ID, l.Agent.Name, l.Agent.Owner)
 		case "settings":
 			if l.Settings == nil || l.Settings.HistoryDays < 1 || l.Settings.HistoryDays > 3650 {
 				return chatapi.ErrInvalid

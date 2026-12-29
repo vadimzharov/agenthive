@@ -65,7 +65,8 @@ func reconcileChatAgents(ctx context.Context, service chatapi.Service, known, cu
 	live := make(map[string]struct{}, len(current))
 	for _, agent := range current {
 		live[agent.ID] = struct{}{}
-		if old, ok := knownByID[agent.ID]; !ok || old.Name != agent.Name || old.Owner != agent.Owner {
+		// An agent the service doesn't know has never asked anything.
+		if old, ok := knownByID[agent.ID]; ok && (old.Name != agent.Name || old.Owner != agent.Owner) {
 			_ = service.UpdateAgent(ctx, agent.ID, agent.Name, agent.Owner)
 		}
 	}
