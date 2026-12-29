@@ -85,6 +85,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             onOpenMetrics={() => onOpenAgentTab?.(inst, "metrics")}
             onRestartAgent={onRestartAgent}
             onNavigate={onNavigate}
+            openQuestionsMap={openQuestionsMap}
           />
           );
         })}
@@ -93,7 +94,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
   );
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user, onRestartAgent, onNavigate }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user, onRestartAgent, onNavigate, openQuestionsMap }) {
   const restoreOnHold = isRestoreOnHold(inst);
   const pAction = restoreOnHold ? null : primaryAction(inst);
   const conditionStates = instanceConditions(inst);

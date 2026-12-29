@@ -8,8 +8,6 @@ continues in the same session.
 The **Chat** link appears in the sidebar only when the chat service is turned
 on in your AgentHive install.
 
-![Chat page](../images/chat.png)
-
 ## Waiting for you and All views
 
 The **Waiting for you** tab shows only open questions, oldest first. The

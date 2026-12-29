@@ -27,7 +27,7 @@ export const DOCS = {
   credentials: "/docs/use/credentials/#credentials",
   savedConfigs: "/docs/use/credentials/#saved-configs",
   settingsPage: "/docs/admin/settings/",
-  installPage: "/docs/admin/install/
+  installPage: "/docs/admin/install/",
 
   imagesPage: "/docs/admin/images/",
   tasksOnPersistentAgents: "/docs/use/tasks/#tasks-on-persistent-agents",
