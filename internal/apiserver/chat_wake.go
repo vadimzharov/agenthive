@@ -137,7 +137,7 @@ func (s *Server) writeWakeMessage(ctx context.Context, target instances.ShellTar
 }
 
 func (s *Server) removeWakeMessage(ctx context.Context, target instances.ShellTarget, file string) error {
-	ctx, cancel := context.WithTimeout(ctx, chatWakeExecTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	return s.provisioner.ExecCommandAgentByID(ctx, target, []string{"rm", "-f", "--", file}, io.Discard)
 }
@@ -266,7 +266,9 @@ func (s *Server) resumeWakeSession(ctx context.Context, target instances.ShellTa
 	if err != nil {
 		var exit utilsexec.ExitError
 		if errors.As(err, &exit) && (exit.ExitStatus() == 126 || exit.ExitStatus() == 127) {
-			_ = s.execSessionCommand(context.WithoutCancel(ctx), target, []string{"rm", "-f", "--", startedFile}, io.Discard)
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			_ = s.execSessionCommand(cleanupCtx, target, []string{"rm", "-f", "--", startedFile}, io.Discard)
+			cleanupCancel()
 			return wakeFailed(fmt.Sprintf("The terminal can't be resumed. Tell it in its terminal: ah answer %d", questionID))
 		}
 		return wakePending("The answer session couldn't be started yet.")

@@ -9,7 +9,6 @@ command=$2
 started=$3
 case "$name" in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) usage ;; esac
 [ "${#name}" -le 32 ] || usage
-[ -n "${AGENTHIVE_WAKE_ENV_NAME:-}" ] || usage
 [ -n "${AGENTHIVE_WAKE_SESSION:-}" ] || usage
 [ -n "$started" ] || usage
 
