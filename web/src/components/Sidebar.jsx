@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Container, LayoutTemplate, Network, Webhook } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Container, LayoutTemplate, Network, Webhook, MessageSquare } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
 import { DOCS } from "../lib/docsLinks";
 import { navItemVisible } from "../lib/authModes";
+import { countOpen } from "../lib/chat.js";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
 // it (one cell lit -- the active agent -- two dormant), plus a pair of
@@ -57,6 +58,60 @@ const NAV_ITEMS = [
   { id: "network", label: "Network", icon: Network, adminOnly: true },
 ];
 
+// Poll /api/chat every 15 s while the tab is visible to get the open
+// question count for the sidebar badge. Returns { enabled, openCount }.
+function useChatStatus() {
+  const [status, setStatus] = useState({ enabled: false, openCount: 0 });
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer;
+
+    const doFetch = async () => {
+      try {
+        const data = await api.getChatStatus();
+        if (!cancelled) {
+          setStatus({
+            enabled: data.enabled === true,
+            openCount: typeof data.openQuestions === "number" ? data.openQuestions : 0,
+          });
+        }
+      } catch {
+        // Chat unavailable — keep current state.
+      }
+    };
+
+    const schedule = () => {
+      if (timer) clearInterval(timer);
+      if (document.visibilityState === "visible") {
+        timer = setInterval(doFetch, 15000);
+      }
+    };
+
+    doFetch();
+    schedule();
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        doFetch();
+        schedule();
+      } else if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  return status;
+}
+
 // "Agents" isn't a flat nav item like Settings/Credentials -- it's a
 // header plus a live, expanded-by-default list of every deployed
 // instance underneath it, so picking one is a single click from
@@ -103,7 +158,7 @@ function VersionLabel() {
 // Shared sidebar content -- used by both the inline desktop sidebar and
 // the mobile drawer.  `onClose` is called when a nav action completes in
 // drawer mode (to close the overlay).
-function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, onClose, onToggleCollapsed }) {
+function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, onClose, onToggleCollapsed, chatStatus }) {
   function handleNavigate(view) {
     onNavigate(view);
     onClose?.();
@@ -178,6 +233,27 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
         })}
 
         <div className="pt-2 space-y-1">
+          {/* Chat — shown only when the chat service is enabled */}
+          {chatStatus.enabled && (
+            <button
+              type="button"
+              onClick={() => handleNavigate({ type: "chat" })}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                active.type === "chat"
+                  ? "bg-accent/10 text-accent"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              <MessageSquare className="h-4 w-4" />
+              Chat
+              {chatStatus.openCount > 0 && (
+                <span className="ml-auto shrink-0 inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full bg-accent/20 text-accent text-xs font-semibold" title={`${chatStatus.openCount} open question${chatStatus.openCount !== 1 ? "s" : ""}`}>
+                  {chatStatus.openCount}
+                </span>
+              )}
+            </button>
+          )}
           {NAV_ITEMS.filter((item) => navItemVisible(item, authMode, isAdmin)).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -248,6 +324,7 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
 }
 
 export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, collapsed, onToggleCollapsed }) {
+  const chatStatus = useChatStatus();
   if (collapsed) {
     return (
       <aside className="sidebar-desktop sticky top-0 h-screen w-10 shrink-0 border-r border-border bg-muted/30 flex flex-col items-center">
@@ -268,6 +345,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
         isAdmin={isAdmin}
         authMode={authMode}
         onToggleCollapsed={onToggleCollapsed}
+        chatStatus={chatStatus}
       />
     </aside>
   );
@@ -276,6 +354,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
 // Mobile drawer: overlay sidebar with backdrop, opens/closes with state.
 // Closes on navigation, backdrop click, and Escape key.
 export function MobileDrawer({ open, onClose, active, onNavigate, instances, user, onLogout, isAdmin, authMode }) {
+  const chatStatus = useChatStatus();
   useEffect(() => {
     if (!open) return;
     function handleKey(e) {
@@ -306,6 +385,7 @@ export function MobileDrawer({ open, onClose, active, onNavigate, instances, use
           isAdmin={isAdmin}
           authMode={authMode}
           onClose={onClose}
+          chatStatus={chatStatus}
         />
       </div>
     </div>

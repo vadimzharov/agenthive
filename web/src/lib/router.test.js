@@ -105,6 +105,14 @@ test("parseLocation: URL-encoded saved config name", () => {
   assert.equal(view.name, "my/config");
 });
 
+test("parseLocation: /chat → chat view", () => {
+  assert.deepEqual(parseLocation("/chat"), { type: "chat" });
+});
+
+test("pathForView: chat → /chat", () => {
+  assert.equal(pathForView({ type: "chat" }), "/chat");
+});
+
 test("parseLocation: /harness → harness view", () => {
   assert.deepEqual(parseLocation("/harness"), { type: "harness" });
 });

@@ -60,6 +60,11 @@ export function parseLocation(location) {
     return { type: "credentials" };
   }
 
+  // /chat
+  if (segments.length === 1 && segments[0] === "chat") {
+    return { type: "chat" };
+  }
+
   // /templates
   if (segments.length === 1 && segments[0] === "templates") {
     return { type: "templates" };
@@ -132,6 +137,8 @@ export function pathForView(view) {
       return `/settings/${view.group || "defaults"}`;
     case "credentials":
       return "/credentials";
+    case "chat":
+      return "/chat";
     case "templates":
       return "/templates";
     case "api-keys":

@@ -15,6 +15,7 @@ import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
 import { ImagesPage } from "./components/images/ImagesPage";
 import { TemplatesPage } from "./components/templates/TemplatesPage";
+import { ChatPage } from "./components/ChatPage";
 import { WebhooksPage } from "./components/WebhooksPage";
 import { WebhookForm } from "./components/WebhookForm";
 import { LoginPage } from "./components/LoginPage";
@@ -413,6 +414,8 @@ export default function App() {
     page = <NetworkPage authMode={authMode} onCreateHelper={openHelperTemplate} setLeaveGuard={setLeaveGuard} />;
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
+  } else if (activeView.type === "chat") {
+    page = <ChatPage onNavigate={navigate} initialAgentId={new URLSearchParams(window.location.search).get("agent")} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} authMode={authMode} onCreate={handleCreate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "webhooks") {
