@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -406,5 +408,48 @@ func TestChangedChannelPayloadSurvivesStaleDeliveryCompletion(t *testing.T) {
 	current, err := s.DueChannelMessages(ctx, now.Add(time.Second), 10)
 	if err != nil || len(current) != 1 || current[0].Payload != "new state" || current[0].Attempts != 0 {
 		t.Fatalf("updated delivery=%+v err=%v", current, err)
+	}
+}
+
+func TestTelegramQuestionChoicesAreLimitedToNewestTen(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg", Owner: "owner", DisplayName: "Owner", LinkedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	var questions []chatapi.Question
+	for i := 0; i < 12; i++ {
+		q, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: fmt.Sprintf("agent-%d", i), AgentName: fmt.Sprintf("Agent %d", i), Owner: "owner", Text: fmt.Sprintf("Question %d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		questions = append(questions, q)
+	}
+	if err := s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg", Text: "answer", Offset: 1}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := s.DueChannelMessages(ctx, now.Add(time.Second), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected telegramChoices
+	found := false
+	for _, item := range items {
+		if item.Kind == "question_choices" {
+			if err = json.Unmarshal([]byte(item.Payload), &selected); err != nil {
+				t.Fatal(err)
+			}
+			found = true
+		}
+	}
+	if !found || len(selected.Choices) != 10 {
+		t.Fatalf("choices=%+v found=%v", selected.Choices, found)
+	}
+	if selected.Choices[0].ID != questions[11].ID || selected.Choices[9].ID != questions[2].ID {
+		t.Fatalf("choice range first=%d tenth=%d", selected.Choices[0].ID, selected.Choices[9].ID)
+	}
+	if !strings.Contains(selected.Text, "Reply to a question to answer an older one.") {
+		t.Fatalf("prompt=%q", selected.Text)
 	}
 }

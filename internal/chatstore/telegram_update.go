@@ -190,7 +190,7 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 		}
 	}
 	if questionID == 0 {
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM questions WHERE owner=? AND kind='question' AND status='open' ORDER BY id DESC LIMIT 201`, link.Owner)
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM questions WHERE owner=? AND kind='question' AND status='open' ORDER BY id DESC LIMIT 11`, link.Owner)
 		if err != nil {
 			return err
 		}
@@ -215,8 +215,9 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 			if _, err = tx.ExecContext(ctx, `INSERT INTO pending_answers(channel,external_user_id,text,expires_at) VALUES('telegram',?,?,?) ON CONFLICT(channel,external_user_id) DO UPDATE SET text=excluded.text,expires_at=excluded.expires_at`, u.ExternalUserID, u.Text, now.Add(10*time.Minute).UnixNano()); err != nil {
 				return err
 			}
-			choices := make([]telegramChoice, 0, len(ids))
-			for _, id := range ids {
+			choiceCount := min(len(ids), 10)
+			choices := make([]telegramChoice, 0, choiceCount)
+			for _, id := range ids[:choiceCount] {
 				q, e := get(ctx, tx, id, s.now)
 				if e != nil {
 					return e
@@ -228,7 +229,11 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 				}
 				choices = append(choices, telegramChoice{ID: q.ID, Label: label})
 			}
-			body, _ := json.Marshal(telegramChoices{Text: "Which question should get this answer?", Choices: choices})
+			choicePrompt := "Which question should get this answer?"
+			if len(ids) > choiceCount {
+				choicePrompt += " Reply to a question to answer an older one."
+			}
+			body, _ := json.Marshal(telegramChoices{Text: choicePrompt, Choices: choices})
 			if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "question_choices", string(body), now); err != nil {
 				return err
 			}
