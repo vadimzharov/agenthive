@@ -45,7 +45,7 @@ spec:
         - name: chat
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["chat", "--data-dir=/var/lib/agenthive-chat", "--cert-file=/var/run/chat/tls.crt", "--key-file=/var/run/chat/tls.key", "--secret-file=/var/run/chat/secret"]
+          args: ["chat", "--data-dir=/var/lib/agenthive-chat", "--cert-file=/var/run/chat/tls.crt", "--key-file=/var/run/chat/tls.key", "--secret-file=/var/run/chat/secret", "--telegram-token-file=/var/run/telegram/token"]
           ports:
             - name: https
               containerPort: 8443
@@ -82,6 +82,9 @@ spec:
             - name: credentials
               mountPath: /var/run/chat
               readOnly: true
+            - name: telegram-token
+              mountPath: /var/run/telegram
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -96,4 +99,11 @@ spec:
                 path: tls.key
               - key: secret
                 path: secret
+        - name: telegram-token
+          secret:
+            secretName: agenthive-chat-telegram
+            optional: true
+            items:
+              - key: token
+                path: token
 {{- end }}

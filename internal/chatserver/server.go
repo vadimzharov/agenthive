@@ -33,6 +33,8 @@ type request struct {
 	Name        string                 `json:"name"`
 	Owner       string                 `json:"owner"`
 	WaitSeconds int                    `json:"waitSeconds"`
+	LinkCode    chatapi.LinkCode       `json:"linkCode"`
+	Channel     string                 `json:"channel"`
 }
 type response struct {
 	Result   any               `json:"result,omitempty"`
@@ -123,6 +125,36 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "/v1/agents":
 		out, err = s.Service.Agents(ctx)
+	case "/v1/link-code":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			err = cs.PutLinkCode(ctx, in.LinkCode)
+		}
+	case "/v1/links":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.Links(ctx, in.Owner)
+		}
+	case "/v1/unlink":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.UnlinkOwner(ctx, in.Channel, in.Owner)
+		}
+	case "/v1/telegram-status":
+		cs, ok := s.Service.(chatapi.ChannelService)
+		if !ok {
+			err = chatapi.ErrUnavailable
+		} else {
+			var name, state, detail, fingerprint string
+			name, state, detail, fingerprint, err = cs.TelegramStatus(ctx)
+			out = map[string]string{"botUsername": name, "state": state, "error": detail, "tokenFingerprint": fingerprint}
+		}
 
 	default:
 		http.NotFound(w, r)

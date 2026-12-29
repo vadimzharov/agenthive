@@ -47,6 +47,7 @@ edit the agent or customize a template.
 | [Kubernetes sandbox](k8s-sandbox.md) | A dedicated namespace the agent can deploy workloads into | persistent, task | Yes |
 | [Kubernetes awareness](k8s-awareness.md) | An informational skill about the agent's K8s environment | persistent, task | No |
 | [AgentHive access](agenthive-access.md) | Lets an agent create and manage child agents | persistent, task | Yes |
+| [Chat](chat.md) | Lets a persistent agent ask its owner and continue with an answer | persistent | No |
 | [AgentHive docs](agenthive-docs.md) | Lets an agent read the documentation served by this install | persistent, task | Yes |
 | [Telegram](telegram.md) | Send one-way messages and files to a Telegram chat | persistent, task | Yes |
 

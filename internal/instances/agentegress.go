@@ -85,7 +85,7 @@ func (p *Provisioner) egressRequirementsForSpec(ctx context.Context, spec Stored
 	if _, enabled := spec.Capabilities["buildkit"]; enabled {
 		requirements = append(requirements, buildkitClientEgressRequirement(spec.Namespace))
 	}
-	if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
+	if agentGetsAH(spec) {
 		requirements = append(requirements, egressrequirements.Requirement{Capability: "agenthive-access", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": p.cfg.AgentHiveNamespace}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 8080}}})
 	}
 	return requirements, nil

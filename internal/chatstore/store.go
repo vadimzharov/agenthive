@@ -11,12 +11,13 @@ import (
 	"net/url"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 // Store serializes writes and uses an injected clock for expiry behavior.
 type Store struct {
@@ -60,15 +61,16 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 			db.Close()
 			return nil, txErr
 		}
-		for _, q := range []string{
+		statements := append([]string{
 			`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until INTEGER, parked INTEGER NOT NULL DEFAULT 0, lease_until INTEGER, due_at INTEGER)`,
 			`CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL)`,
 			`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 			`INSERT INTO settings(key,value) VALUES('historyDays','90')`,
 			`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
 			`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
-			`PRAGMA user_version=3`,
-		} {
+		}, channelTables()...)
+		statements = append(statements, `PRAGMA user_version=4`)
+		for _, q := range statements {
 			if _, err := tx.Exec(q); err != nil {
 				_ = tx.Rollback()
 				db.Close()
@@ -105,9 +107,48 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 				db.Close()
 				return nil, err
 			}
+			version = 3
+		}
+		if version == 3 {
+			if err := migrateChannels(db); err != nil {
+				db.Close()
+				return nil, err
+			}
+			version = 4
 		}
 	}
 	return s, nil
+}
+
+func migrateChannels(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	statements := append(channelTables(), `PRAGMA user_version=4`)
+	for _, q := range statements {
+		if _, err = tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func channelTables() []string {
+	return append(channelCoreTables(),
+		`CREATE TABLE channel_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, owner TEXT NOT NULL, external_user_id TEXT NOT NULL DEFAULT '', question_id INTEGER REFERENCES questions(id) ON DELETE CASCADE, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, UNIQUE(channel,question_id,kind,owner))`,
+		`CREATE TABLE channel_state (channel TEXT PRIMARY KEY, update_offset INTEGER NOT NULL DEFAULT 0, bot_id TEXT NOT NULL DEFAULT '', bot_username TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'off', error TEXT NOT NULL DEFAULT '', token_fingerprint TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE pending_answers (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, text TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(channel,external_user_id))`,
+	)
+}
+
+func channelCoreTables() []string {
+	return []string{
+		`CREATE TABLE channel_links (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, owner TEXT NOT NULL, display_name TEXT NOT NULL, linked_at INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(channel,external_user_id), UNIQUE(channel,owner))`,
+		`CREATE TABLE link_codes (channel TEXT NOT NULL, code_hash TEXT NOT NULL, owner TEXT NOT NULL, expires_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(channel,code_hash))`,
+		`CREATE TABLE channel_messages (channel TEXT NOT NULL, question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE, external_user_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(channel,question_id,external_user_id))`,
+	}
 }
 
 func migrateIntegerTimes(db *sql.DB) error {
@@ -246,12 +287,35 @@ func (s *Store) Ask(ctx context.Context, q chatapi.NewQuestion) (chatapi.Questio
 	if _, err = tx.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,owner=excluded.owner", q.AgentID, q.AgentName, q.Owner); err != nil {
 		return chatapi.Question{}, err
 	}
+	payload := mustJSON(struct {
+		ID        int64        `json:"id"`
+		Kind      chatapi.Kind `json:"kind"`
+		AgentName string       `json:"agentName"`
+		Text      string       `json:"text"`
+	}{id, q.Kind, q.AgentName, q.Text})
+	channelKind := "question"
+	if q.Kind == chatapi.KindNote {
+		channelKind = "note"
+	}
+	if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, channelKind, payload, now); err != nil {
+		return chatapi.Question{}, err
+	}
+	if telegramUTF16Units(q.Text) > 4096 {
+		fileKind := "question_file"
+		if q.Kind == chatapi.KindNote {
+			fileKind = "note_file"
+		}
+		if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, fileKind, q.Text, now); err != nil {
+			return chatapi.Question{}, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return chatapi.Question{}, err
 	}
 	return s.Get(ctx, id)
 }
-func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+func telegramUTF16Units(v string) int { return len(utf16.Encode([]rune(v))) }
+func mustJSON(v any) string           { b, _ := json.Marshal(v); return string(b) }
 func get(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, id int64, now func() time.Time) (chatapi.Question, error) {
@@ -442,6 +506,31 @@ func (e *alreadyAnswered) Error() string              { return chatapi.ErrAlread
 func (e *alreadyAnswered) Unwrap() error              { return chatapi.ErrAlreadyAnswered }
 func (e *alreadyAnswered) Question() chatapi.Question { return e.q }
 
+func answerQuestionTx(ctx context.Context, tx *sql.Tx, id int64, a chatapi.Answer, now time.Time) (chatapi.Question, error) {
+	q, err := get(ctx, tx, id, func() time.Time { return now })
+	if err != nil {
+		return q, err
+	}
+	if a.Text == "" || len(a.Text) > chatapi.MaxTextBytes || a.By == "" || a.Channel == "" {
+		return q, chatapi.ErrInvalid
+	}
+	if q.Status == chatapi.StatusAnswered {
+		return q, &alreadyAnswered{q: q}
+	}
+	if q.Status != chatapi.StatusOpen {
+		return q, chatapi.ErrClosed
+	}
+	a.At = now.UTC()
+	b, _ := json.Marshal(a)
+	if _, err = tx.ExecContext(ctx, "UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0 WHERE id=?", string(b), id); err != nil {
+		return q, err
+	}
+	if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, "question_state", string(chatapi.StatusAnswered), now); err != nil {
+		return q, err
+	}
+	return q, nil
+}
+
 func (s *Store) AnswerQuestion(ctx context.Context, id int64, a chatapi.Answer) (chatapi.Question, error) {
 	if a.Text == "" || len(a.Text) > chatapi.MaxTextBytes || a.By == "" || a.Channel == "" {
 		return chatapi.Question{}, chatapi.ErrInvalid
@@ -453,19 +542,7 @@ func (s *Store) AnswerQuestion(ctx context.Context, id int64, a chatapi.Answer) 
 		return chatapi.Question{}, err
 	}
 	defer tx.Rollback()
-	q, err := get(ctx, tx, id, s.now)
-	if err != nil {
-		return q, err
-	}
-	if q.Status == chatapi.StatusAnswered {
-		return q, &alreadyAnswered{q: q}
-	}
-	if q.Status != chatapi.StatusOpen {
-		return q, chatapi.ErrClosed
-	}
-	a.At = s.now()
-	b, _ := json.Marshal(a)
-	_, err = tx.ExecContext(ctx, "UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0 WHERE id=?", string(b), id)
+	q, err := answerQuestionTx(ctx, tx, id, a, s.now())
 	if err != nil {
 		return q, err
 	}
@@ -485,8 +562,18 @@ func (s *Store) Close(ctx context.Context, id int64) (chatapi.Question, error) {
 	if q.Status != chatapi.StatusOpen {
 		return q, chatapi.ErrClosed
 	}
-	_, err = s.db.ExecContext(ctx, "UPDATE questions SET status='closed' WHERE id=?", id)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
+		return q, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "UPDATE questions SET status='closed' WHERE id=?", id); err != nil {
+		return q, err
+	}
+	if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, "question_state", string(chatapi.StatusClosed), s.now()); err != nil {
+		return q, err
+	}
+	if err = tx.Commit(); err != nil {
 		return q, err
 	}
 	s.signal(id)
@@ -593,6 +680,11 @@ func (s *Store) Delivered(ctx context.Context, id int64, r chatapi.DeliveryResul
 	if err != nil {
 		return err
 	}
+	if r.State == chatapi.DeliveryFailed {
+		if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, "delivery_failure", fmt.Sprintf("Answer to question %d could not be delivered: %s", id, r.Detail), s.now()); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 func (s *Store) UpdateAgent(ctx context.Context, id, name, owner string) error {
@@ -668,6 +760,7 @@ type exportLine struct {
 	Question *chatapi.Question `json:"question,omitempty"`
 	Agent    *chatapi.Agent    `json:"agent,omitempty"`
 	Settings *chatapi.Settings `json:"settings,omitempty"`
+	Link     *ChannelLink      `json:"link,omitempty"`
 }
 
 func (s *Store) Export(ctx context.Context, w io.Writer) error {
@@ -704,6 +797,33 @@ func (s *Store) Export(ctx context.Context, w io.Writer) error {
 	}
 	for i := range agents {
 		if err = enc.Encode(exportLine{Version: 1, Type: "agent", Agent: &agents[i]}); err != nil {
+			return err
+		}
+	}
+	linkRows, err := s.db.QueryContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links ORDER BY channel,owner`)
+	if err != nil {
+		return err
+	}
+	var links []ChannelLink
+	for linkRows.Next() {
+		var l ChannelLink
+		var linked int64
+		var blocked int
+		if err = linkRows.Scan(&l.Channel, &l.ExternalUserID, &l.Owner, &l.DisplayName, &linked, &blocked); err != nil {
+			linkRows.Close()
+			return err
+		}
+		l.LinkedAt = time.Unix(0, linked).UTC()
+		l.Blocked = blocked != 0
+		links = append(links, l)
+	}
+	if err = linkRows.Err(); err != nil {
+		linkRows.Close()
+		return err
+	}
+	linkRows.Close()
+	for i := range links {
+		if err = enc.Encode(exportLine{Version: 1, Type: "link", Link: &links[i]}); err != nil {
 			return err
 		}
 	}
@@ -774,6 +894,11 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				return chatapi.ErrInvalid
 			}
 			_, err = tx.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING", l.Agent.ID, l.Agent.Name, l.Agent.Owner)
+		case "link":
+			if l.Link == nil || l.Link.Channel == "" || l.Link.Owner == "" || l.Link.ExternalUserID == "" {
+				return chatapi.ErrInvalid
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at,blocked) VALUES(?,?,?,?,?,?) ON CONFLICT(channel,external_user_id) DO NOTHING`, l.Link.Channel, l.Link.ExternalUserID, l.Link.Owner, l.Link.DisplayName, l.Link.LinkedAt.UTC().UnixNano(), boolInt(l.Link.Blocked))
 		case "settings":
 			if l.Settings == nil || l.Settings.HistoryDays < 1 || l.Settings.HistoryDays > 3650 {
 				return chatapi.ErrInvalid

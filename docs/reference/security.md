@@ -16,7 +16,7 @@ Kubernetes Secret there, so the credential must not grant push access.
 
 ## Chat service
 
-The optional chat service is disabled by default. When enabled, it runs as one non-root pod with a read-only root filesystem, no Kubernetes service account token, and no Kubernetes API rights. Its NetworkPolicy permits ingress only from AgentHive on port 8443 and egress only for DNS and HTTPS outside private IPv4 ranges. AgentHive creates a private CA, service certificate, and bearer secret in the `agenthive-chat` Secret. The Secret is generated again after a restore; the SQLite question history is stored on the chat service's persistent volume.
+The optional chat service is disabled by default. When enabled, it runs as one non-root pod with a read-only root filesystem, no Kubernetes service account token, and no Kubernetes API rights. Its NetworkPolicy permits ingress only from AgentHive on port 8443 and egress only for DNS and HTTPS outside private IPv4 ranges. AgentHive creates a private CA, service certificate, and bearer secret in the `agenthive-chat` Kubernetes Secret, then reads it through the Kubernetes API. It stores the Telegram bot token separately in the `agenthive-chat-telegram` Kubernetes Secret; only the chat service mounts that token. The token is never returned by an API response or written to logs. A linked Telegram account can answer questions belonging to that AgentHive user; messages from unlinked accounts and groups are ignored. The generated connection Secret is recreated after a restore, while the SQLite question history and account links remain on the chat service's persistent volume.
 
 ## Sign-in and sessions
 
@@ -379,12 +379,20 @@ lifecycle routes. AgentHive creates children with the same owner as the
 parent and records the parent relationship. A child cannot enable the
 capability, so the hierarchy has one child level.
 
-The key has no expiry. Disabling the capability or deleting the parent
-revokes it; owners can rotate it through the AgentHive access panel on the
-parent page. Rotation restarts the parent workload. The key is written to the Secret `agenthive-access` in the agent's own
+The key has no expiry. Disabling the last capability that uses it or deleting
+the agent revokes it; removing AgentHive access while Chat remains enabled
+keeps the key. Owners can rotate it through the AgentHive access panel on the
+agent page. Rotation restarts the workload. The key is written to the Secret `agenthive-access` in the agent's own
 namespace for the agent to use, and its value
 is never returned to the UI or API caller. Metadata contains only the key
 ID, issue time, and approximate last-use time. See the [API key guide](../api/guides/conventions.md#instance-scoped-api-keys).
+
+An agent with **Chat** but without **AgentHive access** uses the same key and
+CLI, scoped to creating its own questions and taking answers for them. It can
+also use `GET /api/version` and `GET /api/auth/me`. It cannot create or manage
+child agents, read other agents, or use the key or credential management
+routes. Enabling AgentHive access adds its child-agent permissions to that
+same key; removing Chat keeps the key while AgentHive access remains enabled.
 
 **Indirect credential reach.** An orchestrator can attach resources
 available to its owner to children: credentials, repositories, custom
@@ -423,7 +431,7 @@ children are deleted after `finishedChildTTL` (24 hours by default).
 **Network path.** Agents reach the control plane over its internal HTTPS
 listener, using `AGENTHIVE_URL` and the CA file at `AGENTHIVE_CA_FILE`.
 When the proxy-only `auth.networkPolicy` is enabled, the policy admits
-AgentHive access agents on port 8443 through their marked namespaces in
+AgentHive access and Chat agents on port 8443 through their marked namespaces in
 addition to the configured proxy peers; arbitrary agents remain blocked.
 
 ## Helper questions {#helper-questions}

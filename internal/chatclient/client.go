@@ -76,6 +76,8 @@ type payload struct {
 	Name        string                 `json:"name"`
 	Owner       string                 `json:"owner"`
 	WaitSeconds int                    `json:"waitSeconds"`
+	LinkCode    chatapi.LinkCode       `json:"linkCode"`
+	Channel     string                 `json:"channel"`
 }
 type result struct {
 	Result   json.RawMessage   `json:"result"`
@@ -321,3 +323,30 @@ func (c *Client) Import(ctx context.Context, r io.Reader) error {
 func (c *Client) String() string { u, _ := url.Parse(c.base); return u.Host }
 
 var _ chatapi.Service = (*Client)(nil)
+
+func (c *Client) PutLinkCode(ctx context.Context, code chatapi.LinkCode) error {
+	return c.call(ctx, "/v1/link-code", payload{LinkCode: code}, nil)
+}
+func (c *Client) Links(ctx context.Context, owner string) ([]chatapi.ChannelLink, error) {
+	var out []chatapi.ChannelLink
+	err := c.call(ctx, "/v1/links", payload{Owner: owner}, &out)
+	return out, err
+}
+func (c *Client) UnlinkOwner(ctx context.Context, channel, owner string) (chatapi.ChannelLink, error) {
+	var out chatapi.ChannelLink
+	err := c.call(ctx, "/v1/unlink", payload{Channel: channel, Owner: owner}, &out)
+	return out, err
+}
+
+var _ chatapi.ChannelService = (*Client)(nil)
+
+func (c *Client) TelegramStatus(ctx context.Context) (string, string, string, string, error) {
+	var out struct {
+		BotUsername      string `json:"botUsername"`
+		State            string `json:"state"`
+		Error            string `json:"error"`
+		TokenFingerprint string `json:"tokenFingerprint"`
+	}
+	err := c.call(ctx, "/v1/telegram-status", payload{}, &out)
+	return out.BotUsername, out.State, out.Error, out.TokenFingerprint, err
+}

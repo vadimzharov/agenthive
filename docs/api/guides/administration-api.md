@@ -607,3 +607,20 @@ for the file format and request options.
 ## Agent metrics status
 
 `GET /api/metrics/status` reports whether metrics are enabled, the source, availability, reason, interval and retention. `available` is omitted until the first collection attempt completes; `collecting` is true during that initial attempt. Admin responses also include `lastCollection`, `lastCleanup` and `storage`; those fleet-wide fields are omitted for other signed-in users. With metrics disabled, only `enabled` and `source` are meaningful. Read-only API keys may call this route. See [Agent metrics](working-with-agents.md#agent-metrics) for per-agent history.
+
+## Telegram channels
+
+An administrator configures one Telegram bot for the install. The token is write-only: `PUT` accepts it, while `GET` returns only whether it is configured, its public username, and connection state. `DELETE` removes the token.
+
+Signed-in users can list their linked channels, request a one-use link code, and unlink Telegram. Link codes expire after 10 minutes. `GET /api/chat/channels` is allowed for read-only API keys; link creation and unlinking require a normal user session. Agent API keys cannot use these routes. Users without an authenticated subject, including `auth.mode: none`, receive `400`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/settings/chat/telegram` | Read `configured`, `botUsername`, `state` and a safe `error` message. The token is never returned. |
+| `PUT /api/settings/chat/telegram` | Store the bot token in a Kubernetes Secret. |
+| `DELETE /api/settings/chat/telegram` | Remove the bot token. |
+| `GET /api/chat/channels` | List the caller's channel links and their blocked state. |
+| `POST /api/chat/channels/telegram/link` | Create a 10-minute code and Telegram deep link. |
+| `DELETE /api/chat/channels/telegram` | Unlink the caller's Telegram account. |
+
+A linked account can answer only questions owned by that AgentHive user. A reply to a bot question selects it directly. Without a reply, one open question is selected automatically; if several are open, the bot returns buttons for the caller to choose. The first answer counts.

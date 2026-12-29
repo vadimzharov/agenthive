@@ -27,6 +27,8 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 	cert := fs.String("cert-file", "/var/run/agenthive-chat/tls.crt", "TLS certificate file")
 	key := fs.String("key-file", "/var/run/agenthive-chat/tls.key", "TLS key file")
 	secret := fs.String("secret-file", "/var/run/agenthive-chat/secret", "bearer secret file")
+	telegramToken := fs.String("telegram-token-file", "/var/run/telegram/token", "optional Telegram token file")
+	telegramBase := fs.String("telegram-api-base", "", "Telegram API base URL (tests only)")
 	addr := fs.String("listen", ":8443", "HTTPS listen address")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -58,6 +60,7 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 	defer stop()
 	errch := make(chan error, 1)
 	go func() { errch <- srv.ListenAndServeTLS("", "") }()
+	go watchTelegram(ctx, *telegramToken, *telegramBase, store, stderr)
 	go func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()

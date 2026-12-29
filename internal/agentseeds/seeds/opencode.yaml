@@ -72,7 +72,8 @@ spec:
           body=$(curl -fsS -u "$OPENCODE_SERVER_USERNAME:$OPENCODE_SERVER_PASSWORD"
           http://127.0.0.1:4096/api/session) || exit 1;
           result=$(printf '%s' "$body" | jq -r --arg s "$AGENTHIVE_WAKE_SESSION"
-          '(.data // .) | max_by(.time.viewed // 0) | (.id == $s)') || exit 1;
+          '(.data // .) | map(select(.parentID == null))
+          | max_by([.time.viewed // 0, .time.busy // 0, .time.created // 0] | max) | (.id == $s)') || exit 1;
           case "$result" in true) exit 0 ;; false) exit 3 ;; *) exit 1 ;; esac
       send:
         - /bin/sh

@@ -102,6 +102,10 @@ func TestRestartOnDisk(t *testing.T) {
 func TestExportImportRoundTrip(t *testing.T) {
 	s, _ := testStore(t)
 	q := ask(t, s)
+	link := ChannelLink{Channel: "telegram", ExternalUserID: "tg-owner", Owner: "local:owner", DisplayName: "Owner", LinkedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	if err := s.PutLink(context.Background(), link); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.AnswerQuestion(context.Background(), q.ID, chatapi.Answer{Text: "answer", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +135,10 @@ func TestExportImportRoundTrip(t *testing.T) {
 	agents, err := dst.Agents(context.Background())
 	if err != nil || len(agents) != 1 || agents[0].ID != "agent-a" {
 		t.Fatalf("agents=%+v err=%v", agents, err)
+	}
+	links, err := dst.Links(context.Background(), "local:owner")
+	if err != nil || len(links) != 1 || links[0].ExternalUserID != "tg-owner" {
+		t.Fatalf("links=%+v err=%v", links, err)
 	}
 }
 

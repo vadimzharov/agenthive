@@ -29,6 +29,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 		"GET /api/instances/{id}/tasks/{taskId}", "GET /api/instances/{id}/tasks/{taskId}/output", "GET /api/instances/{id}/tasks/{taskId}/handoff",
 		"GET /api/instances/{id}/tasks/{taskId}/logs", "DELETE /api/instances/{id}/tasks/{taskId}",
 		"POST /api/agent/runs/{id}/ended",
+		"POST /api/agent/questions", "POST /api/agent/questions/{id}/take",
 		"GET /api/instances/{id}/logs",
 		"GET /api/credentials", "GET /api/repositories", "GET /api/templates", "GET /api/templates/{id}", "GET /api/custom-skills", "GET /api/saved-configs",
 		"GET /api/capabilities", "GET /api/capabilities/{id}", "GET /api/agent-definitions", "GET /api/settings/llm-endpoints",
@@ -37,7 +38,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 	} {
 		m[pattern] = true
 	}
-	for _, pattern := range []string{"GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "DELETE /api/chat/questions/{id}", "POST /api/chat/questions/{id}/answer", "POST /api/chat/questions/{id}/redeliver", "GET /api/settings/chat", "PUT /api/settings/chat"} {
+	for _, pattern := range []string{"GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "DELETE /api/chat/questions/{id}", "POST /api/chat/questions/{id}/answer", "POST /api/chat/questions/{id}/redeliver", "GET /api/chat/channels", "POST /api/chat/channels/telegram/link", "DELETE /api/chat/channels/telegram", "GET /api/settings/chat", "PUT /api/settings/chat"} {
 		m[pattern] = false
 	}
 	return m
@@ -45,6 +46,8 @@ var instanceAllowedPatterns = func() map[string]bool {
 
 var readOnlyAllowedPatterns = map[string]bool{
 	"POST /api/agent/runs/{id}/ended":         false,
+	"POST /api/agent/questions":               false,
+	"POST /api/agent/questions/{id}/take":     false,
 	"GET /api/helper":                         false,
 	"POST /api/helper/questions":              false,
 	"GET /api/helper/questions/{id}":          false,
@@ -216,7 +219,13 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/chat":                                       true,
 	"GET /api/chat/questions":                             true,
 	"GET /api/chat/questions/{id}":                        true,
+	"GET /api/chat/channels":                              true,
+	"POST /api/chat/channels/telegram/link":               false,
+	"DELETE /api/chat/channels/telegram":                  false,
 	"GET /api/settings/chat":                              false,
+	"GET /api/settings/chat/telegram":                     false,
+	"PUT /api/settings/chat/telegram":                     false,
+	"DELETE /api/settings/chat/telegram":                  false,
 	"GET /api/settings/task-handoff":                      true,
 	"PUT /api/settings/task-handoff":                      false,
 	"PUT /api/settings/harness-tool-images":               false,
@@ -287,6 +296,32 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/image-build-target":        false,
 	"POST /api/settings/image-build-target/check": false,
 	"GET /{path...}":                              false,
+}
+
+// chatKeyAllowedPatterns is the complete surface available to an instance
+// key issued for chat alone. Keep this explicit: instance keys normally have
+// access to the child-agent API, which a chat key must never inherit.
+var chatKeyAllowedPatterns = map[string]bool{
+	"GET /api/version":                    true,
+	"GET /api/auth/me":                    true,
+	"POST /api/agent/runs/{id}/ended":     true,
+	"POST /api/agent/questions":           true,
+	"POST /api/agent/questions/{id}/take": true,
+}
+
+func instanceKeyRouteAllowed(pattern string, resolved InstanceKeyResolution) bool {
+	if !resolved.Enabled || !resolved.Exists {
+		return false
+	}
+	// Chat endpoints are a separate capability boundary. An access key keeps
+	// its normal routes, but only agents with Chat may submit or take questions.
+	if pattern == "POST /api/agent/questions" || pattern == "POST /api/agent/questions/{id}/take" {
+		return resolved.HasChat
+	}
+	if resolved.HasChat && !resolved.HasAccess {
+		return chatKeyAllowedPatterns[pattern]
+	}
+	return true
 }
 
 func init() {

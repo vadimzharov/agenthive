@@ -66,7 +66,7 @@ func (c *apiClient) doWithTimeout(method, path string, body []byte, timeout time
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, 0, err
+		return nil, resp.StatusCode, err
 	}
 	return b, resp.StatusCode, nil
 }
