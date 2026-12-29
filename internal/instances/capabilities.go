@@ -191,8 +191,7 @@ func (agenthiveAccessCapability) ApplyValues(ctx capabilityContext, values map[s
 }
 
 // chatCapability lets a persistent agent ask its owner a question through
-// AgentHive. The service availability check is performed by the provisioner
-// before create/update; the capability itself owns only the per-agent values.
+// AgentHive and adds the per-agent chart values for that capability.
 type chatCapability struct{}
 
 func (chatCapability) Name() string          { return "chat" }

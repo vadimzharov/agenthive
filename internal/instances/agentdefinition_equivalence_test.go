@@ -190,6 +190,12 @@ func assertSeedMatchesRenderedPod(t *testing.T, typ AgentType, mode string, spec
 			if file["fromAdapter"] == true {
 				continue
 			}
+			// The Claude Chat allowlist is present in its built-in definition,
+			// but its template renders empty unless Chat is enabled. These
+			// equivalence cases intentionally render agents without Chat.
+			if file["path"] == claudeChatManagedSettingsPath && strings.Contains(file["content"].(string), ".chat.enabled") {
+				continue
+			}
 			if !mounts[file["path"].(string)] {
 				t.Errorf("%s rendered pod does not mount seed file %q", typ, file["path"])
 			}

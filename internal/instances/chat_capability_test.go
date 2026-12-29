@@ -103,7 +103,7 @@ func TestAgentGetsAHForChatAndAccess(t *testing.T) {
 func TestChatSkillRendersOnlyWhenEnabled(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		values := baseValues()
-		values["skills"] = map[string]interface{}{"chat": map[string]interface{}{"enabled": enabled}}
+		values["skills"] = map[string]interface{}{"chat": map[string]interface{}{"enabled": enabled, "content": "Ask your owner\n\nah answer <number>"}}
 		rendered := renderInstanceChart(t, values)
 		found := false
 		for _, manifest := range rendered {

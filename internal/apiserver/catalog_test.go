@@ -229,6 +229,7 @@ func TestCatalogListTiersAndCategories(t *testing.T) {
 		"k8s-sandbox":      {"extension", "Kubernetes"},
 		"agenthive-access": {"core", "Orchestration"},
 		"agenthive-docs":   {"core", "AgentHive"},
+		"chat":             {"core", "Collaboration"},
 	}
 
 	for _, e := range entries {
