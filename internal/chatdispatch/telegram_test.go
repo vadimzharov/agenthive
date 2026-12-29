@@ -540,3 +540,34 @@ func TestTelegramOutboundDropsTerminalErrorsAndAgesOutRetries(t *testing.T) {
 		})
 	}
 }
+
+func TestStartCommandIsNotAnAnswer(t *testing.T) {
+	ctx := context.Background()
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "chat.db"), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	if err = store.PutLink(ctx, chatstore.ChannelLink{Channel: chatapi.ChannelTelegram, ExternalUserID: "tg", Owner: "local:alice", DisplayName: "@alice", LinkedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	question, err := store.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", AgentName: "dev", Owner: "local:alice", Text: "Which folder?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatch := &Telegram{Store: store}
+	for i, text := range []string{"/start", "/start K7QM2XWPAB", " /start "} {
+		if err = dispatch.Receive(ctx, chatchannel.Update{ExternalUserID: "tg", Text: text, Offset: int64(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := store.Get(ctx, question.ID); got.Status != chatapi.StatusOpen {
+			t.Fatalf("%q answered the question", text)
+		}
+	}
+	if err = dispatch.Receive(ctx, chatchannel.Update{ExternalUserID: "tg", Text: "/workspace/data", Offset: 9}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.Get(ctx, question.ID); got.Answer == nil || got.Answer.Text != "/workspace/data" {
+		t.Fatalf("a path did not answer the question: %+v", got.Answer)
+	}
+}

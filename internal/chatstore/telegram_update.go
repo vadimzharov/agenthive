@@ -111,6 +111,15 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 		}
 		return finish()
 	}
+	// Telegram sends /start when someone opens a bot, and /start <code> for a
+	// link that was used or has expired. Neither is an answer; other texts with
+	// a slash, such as a path, are.
+	if command := strings.Fields(u.Text); u.CallbackQueryID == "" && len(command) > 0 && command[0] == "/start" {
+		if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "This account is linked to AgentHive user "+strings.TrimPrefix(link.Owner, "local:")+". Reply to a question to answer it, or send /stop to unlink.", now); err != nil {
+			return err
+		}
+		return finish()
+	}
 	if err = s.processLinkedAnswer(ctx, tx, u, link, now, &signalID); err != nil {
 		return err
 	}
