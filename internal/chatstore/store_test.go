@@ -3,6 +3,7 @@ package chatstore
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -160,5 +161,21 @@ func TestParkWaitsUntilWaitSeconds(t *testing.T) {
 	}
 	if !got.Parked {
 		t.Fatalf("question not parked: %+v", got)
+	}
+}
+
+func TestTimedOutTakeKeepsWaiterGrace(t *testing.T) {
+	s, _ := Open(filepath.Join(t.TempDir(), "chat.db"), nil)
+	defer s.Shutdown()
+	q := ask(t, s)
+	if _, err := s.Take(context.Background(), q.ID, chatapi.Take{AgentID: "agent-a", WaitSeconds: 1}); err != nil {
+		t.Fatal(err)
+	}
+	var waiting sql.NullString
+	if err := s.db.QueryRow("SELECT waiting_until FROM questions WHERE id=?", q.ID).Scan(&waiting); err != nil {
+		t.Fatal(err)
+	}
+	if !waiting.Valid {
+		t.Fatal("timed out poll cleared the waiter grace")
 	}
 }
