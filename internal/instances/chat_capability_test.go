@@ -171,7 +171,7 @@ func TestChatSkillRendersOnlyWhenEnabled(t *testing.T) {
 		found := false
 		for _, manifest := range rendered {
 			if strings.Contains(manifest, "name: test-skill-chat") {
-				found = found || strings.Contains(manifest, "Ask your owner") && strings.Contains(manifest, "ah answer <number>")
+				found = found || (strings.Contains(manifest, "Ask your owner") && strings.Contains(manifest, "ah answer <number>"))
 			}
 		}
 		if found != enabled {
