@@ -800,4 +800,16 @@ export const api = {
   setChatSettings: (payload) => request("/api/settings/chat", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
+
+  // Chat channels (Telegram, issue #1335)
+  getChatChannels: () => request("/api/chat/channels"),
+  createTelegramLinkCode: () => request("/api/chat/channels/telegram/link", { method: "POST" }),
+  deleteTelegramLink: () => request("/api/chat/channels/telegram", { method: "DELETE" }),
+
+  // Telegram bot settings (admin)
+  getTelegramSettings: () => request("/api/settings/chat/telegram"),
+  setTelegramSettings: (payload) => request("/api/settings/chat/telegram", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  deleteTelegramSettings: () => request("/api/settings/chat/telegram", { method: "DELETE" }),
 };
