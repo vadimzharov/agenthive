@@ -11,9 +11,11 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
@@ -189,6 +191,62 @@ esac
 				if _, err := os.Stat(filepath.Join(dir, "delivered")); !os.IsNotExist(err) {
 					t.Fatal("opencode marked a failed prompt delivered")
 				}
+			}
+		})
+	}
+}
+
+// pi replaces its command line by its title, "pi".
+func TestPiWakeCheckFindsTheOpenSession(t *testing.T) {
+	if os.Getenv("AGENTHIVE_TEST_STAND_IN") != "" {
+		time.Sleep(30 * time.Second)
+		return
+	}
+	var check []string
+	for _, seed := range agentseeds.Seeds() {
+		if seed.ID == "pi" {
+			var def v1alpha1.AgentDefinition
+			if err := yaml.Unmarshal([]byte(seed.YAML), &def); err != nil {
+				t.Fatal(err)
+			}
+			check = def.Spec.Interactive.Wake.Check
+		}
+	}
+	if len(check) == 0 {
+		t.Fatal("pi has no wake check")
+	}
+	for _, tc := range []struct {
+		title string
+		want  int
+	}{
+		{"pi", 0},
+		{"/home/pi/.cache/agent-cli/@earendil-works/pi-coding-agent@1.12.0/bin/pi", 0},
+		{"pip", 3},
+		{"sleep", 3},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			// This test binary, sleeping under another name.
+			process := exec.Command(os.Args[0], "-test.run=^TestPiWakeCheckFindsTheOpenSession$")
+			process.Args[0] = tc.title
+			process.Env = append(os.Environ(), "AGENTHIVE_TEST_STAND_IN=1")
+			if err := process.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = process.Process.Kill(); _ = process.Wait() }()
+			id := fmt.Sprintf("test-check-%d", process.Process.Pid)
+			dir := filepath.Join("/tmp/agenthive-chat-wake/sessions", id)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(dir)
+			if err := os.WriteFile(filepath.Join(dir, "open"), []byte(strconv.Itoa(process.Process.Pid)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(check[0], check[1:]...)
+			cmd.Env = append(os.Environ(), "AGENTHIVE_WAKE_SESSION="+id)
+			_ = cmd.Run()
+			if got := cmd.ProcessState.ExitCode(); got != tc.want {
+				t.Fatalf("check exit code = %d, want %d", got, tc.want)
 			}
 		})
 	}
