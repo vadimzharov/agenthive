@@ -17,7 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 9
+const schemaVersion = 4
 
 // Store serializes writes and uses an injected clock for expiry behavior.
 type Store struct {
@@ -61,19 +61,16 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 			db.Close()
 			return nil, txErr
 		}
-		for _, q := range append([]string{
+		statements := append([]string{
 			`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until INTEGER, parked INTEGER NOT NULL DEFAULT 0, lease_until INTEGER, due_at INTEGER)`,
 			`CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL)`,
 			`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 			`INSERT INTO settings(key,value) VALUES('historyDays','90')`,
 			`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
 			`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
-			`CREATE TABLE channel_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, owner TEXT NOT NULL, external_user_id TEXT NOT NULL DEFAULT '', question_id INTEGER REFERENCES questions(id) ON DELETE CASCADE, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, UNIQUE(channel,question_id,kind,owner))`,
-			`CREATE TABLE channel_state (channel TEXT PRIMARY KEY, update_offset INTEGER NOT NULL DEFAULT 0, bot_id TEXT NOT NULL DEFAULT '', bot_username TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'off', error TEXT NOT NULL DEFAULT '')`,
-			`CREATE TABLE pending_answers (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, text TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(channel,external_user_id))`,
-			`CREATE TABLE link_failures (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, attempted_at INTEGER NOT NULL)`,
-			`PRAGMA user_version=9`,
-		}, channelCoreTables()...) {
+		}, channelTables()...)
+		statements = append(statements, `PRAGMA user_version=4`)
+		for _, q := range statements {
 			if _, err := tx.Exec(q); err != nil {
 				_ = tx.Rollback()
 				db.Close()
@@ -119,126 +116,8 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 			}
 			version = 4
 		}
-		if version == 4 {
-			if err := migrateBotUsername(db); err != nil {
-				db.Close()
-				return nil, err
-			}
-			version = 5
-		}
-		if version == 5 {
-			if err := migrateTelegramStatus(db); err != nil {
-				db.Close()
-				return nil, err
-			}
-			version = 6
-		}
-		if version == 6 {
-			if err := migratePendingAnswers(db); err != nil {
-				db.Close()
-				return nil, err
-			}
-			version = 7
-		}
-		if version == 7 {
-			if err := migrateLinkFailures(db); err != nil {
-				db.Close()
-				return nil, err
-			}
-			version = 8
-		}
-		if version == 8 {
-			if err := migrateDirectOutbox(db); err != nil {
-				db.Close()
-				return nil, err
-			}
-		}
 	}
 	return s, nil
-}
-
-func migrateDirectOutbox(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`ALTER TABLE channel_outbox ADD COLUMN external_user_id TEXT NOT NULL DEFAULT ''`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`ALTER TABLE channel_outbox ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`UPDATE channel_outbox SET created_at=next_try WHERE created_at=0`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`PRAGMA user_version=9`); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func migrateLinkFailures(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`CREATE TABLE link_failures (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, attempted_at INTEGER NOT NULL)`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`PRAGMA user_version=8`); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func migratePendingAnswers(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`CREATE TABLE pending_answers (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, text TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(channel,external_user_id))`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`PRAGMA user_version=7`); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func migrateTelegramStatus(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`ALTER TABLE channel_state ADD COLUMN state TEXT NOT NULL DEFAULT 'off'`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`ALTER TABLE channel_state ADD COLUMN error TEXT NOT NULL DEFAULT ''`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`PRAGMA user_version=6`); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func migrateBotUsername(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`ALTER TABLE channel_state ADD COLUMN bot_username TEXT NOT NULL DEFAULT ''`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`PRAGMA user_version=5`); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 func migrateChannels(db *sql.DB) error {
@@ -247,16 +126,22 @@ func migrateChannels(db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range append(channelCoreTables(),
-		`CREATE TABLE channel_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, owner TEXT NOT NULL, question_id INTEGER REFERENCES questions(id) ON DELETE CASCADE, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, UNIQUE(channel,question_id,kind,owner))`,
-		`CREATE TABLE channel_state (channel TEXT PRIMARY KEY, update_offset INTEGER NOT NULL DEFAULT 0, bot_id TEXT NOT NULL DEFAULT '')`,
-		`PRAGMA user_version=4`,
-	) {
+	statements := append(channelTables(), `PRAGMA user_version=4`)
+	for _, q := range statements {
 		if _, err = tx.Exec(q); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+func channelTables() []string {
+	return append(channelCoreTables(),
+		`CREATE TABLE channel_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, owner TEXT NOT NULL, external_user_id TEXT NOT NULL DEFAULT '', question_id INTEGER REFERENCES questions(id) ON DELETE CASCADE, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, UNIQUE(channel,question_id,kind,owner))`,
+		`CREATE TABLE channel_state (channel TEXT PRIMARY KEY, update_offset INTEGER NOT NULL DEFAULT 0, bot_id TEXT NOT NULL DEFAULT '', bot_username TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'off', error TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE pending_answers (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, text TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(channel,external_user_id))`,
+		`CREATE TABLE link_failures (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, attempted_at INTEGER NOT NULL)`,
+	)
 }
 
 func channelCoreTables() []string {
