@@ -91,3 +91,16 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 		t.Fatal("redirect target received a request")
 	}
 }
+
+func TestNetworkErrorIsReadable(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+	api, err := NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = api.Call(context.Background(), "getMe", map[string]any{}, nil)
+	if err == nil || !strings.HasPrefix(err.Error(), "Telegram can't be reached: ") || strings.Contains(err.Error(), "/bot") {
+		t.Fatalf("error = %v", err)
+	}
+}
