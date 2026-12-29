@@ -3,7 +3,7 @@ package chatstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
@@ -395,24 +395,9 @@ func (s *Store) AnswerTelegram(ctx context.Context, id int64, a chatapi.Answer, 
 		return chatapi.Question{}, err
 	}
 	defer tx.Rollback()
-	q, err := get(ctx, tx, id, s.now)
-	if err != nil {
-		return q, err
-	}
-	var answerErr error
-	if q.Status == chatapi.StatusAnswered {
-		answerErr = &alreadyAnswered{q: q}
-	} else if q.Status != chatapi.StatusOpen {
-		answerErr = chatapi.ErrClosed
-	} else {
-		a.At = s.now()
-		b, _ := json.Marshal(a)
-		if _, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0 WHERE id=?`, string(b), id); err != nil {
-			return q, err
-		}
-		if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, "question_state", string(chatapi.StatusAnswered), s.now()); err != nil {
-			return q, err
-		}
+	q, answerErr := answerQuestionTx(ctx, tx, id, a, s.now())
+	if answerErr != nil && !errors.Is(answerErr, chatapi.ErrAlreadyAnswered) && !errors.Is(answerErr, chatapi.ErrClosed) {
+		return q, answerErr
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO channel_state(channel,update_offset,bot_id,bot_username) VALUES('telegram',?,?,?) ON CONFLICT(channel) DO UPDATE SET update_offset=excluded.update_offset,bot_id=excluded.bot_id,bot_username=excluded.bot_username`, offset, botID, username); err != nil {
 		return q, err

@@ -283,14 +283,11 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Only text for now.", now)
 	}
 	answer := chatapi.Answer{Text: answerText, By: link.Owner, Channel: chatapi.ChannelTelegram, At: now}
-	encoded, _ := json.Marshal(answer)
-	if _, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0 WHERE id=?`, string(encoded), q.ID); err != nil {
+	answered, err := answerQuestionTx(ctx, tx, q.ID, answer, now)
+	if err != nil {
 		return err
 	}
-	*signalID = q.ID
-	if err = queueOwnerChannelMessage(ctx, tx, q.Owner, q.ID, "question_state", string(chatapi.StatusAnswered), now); err != nil {
-		return err
-	}
+	*signalID = answered.ID
 	if callback {
 		return queueCallback(ctx, tx, u, "Answer sent.", now)
 	}

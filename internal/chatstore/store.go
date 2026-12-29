@@ -507,6 +507,31 @@ func (e *alreadyAnswered) Error() string              { return chatapi.ErrAlread
 func (e *alreadyAnswered) Unwrap() error              { return chatapi.ErrAlreadyAnswered }
 func (e *alreadyAnswered) Question() chatapi.Question { return e.q }
 
+func answerQuestionTx(ctx context.Context, tx *sql.Tx, id int64, a chatapi.Answer, now time.Time) (chatapi.Question, error) {
+	q, err := get(ctx, tx, id, func() time.Time { return now })
+	if err != nil {
+		return q, err
+	}
+	if a.Text == "" || len(a.Text) > chatapi.MaxTextBytes || a.By == "" || a.Channel == "" {
+		return q, chatapi.ErrInvalid
+	}
+	if q.Status == chatapi.StatusAnswered {
+		return q, &alreadyAnswered{q: q}
+	}
+	if q.Status != chatapi.StatusOpen {
+		return q, chatapi.ErrClosed
+	}
+	a.At = now.UTC()
+	b, _ := json.Marshal(a)
+	if _, err = tx.ExecContext(ctx, "UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0 WHERE id=?", string(b), id); err != nil {
+		return q, err
+	}
+	if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, "question_state", string(chatapi.StatusAnswered), now); err != nil {
+		return q, err
+	}
+	return q, nil
+}
+
 func (s *Store) AnswerQuestion(ctx context.Context, id int64, a chatapi.Answer) (chatapi.Question, error) {
 	if a.Text == "" || len(a.Text) > chatapi.MaxTextBytes || a.By == "" || a.Channel == "" {
 		return chatapi.Question{}, chatapi.ErrInvalid
@@ -518,23 +543,8 @@ func (s *Store) AnswerQuestion(ctx context.Context, id int64, a chatapi.Answer) 
 		return chatapi.Question{}, err
 	}
 	defer tx.Rollback()
-	q, err := get(ctx, tx, id, s.now)
+	q, err := answerQuestionTx(ctx, tx, id, a, s.now())
 	if err != nil {
-		return q, err
-	}
-	if q.Status == chatapi.StatusAnswered {
-		return q, &alreadyAnswered{q: q}
-	}
-	if q.Status != chatapi.StatusOpen {
-		return q, chatapi.ErrClosed
-	}
-	a.At = s.now()
-	b, _ := json.Marshal(a)
-	_, err = tx.ExecContext(ctx, "UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0 WHERE id=?", string(b), id)
-	if err != nil {
-		return q, err
-	}
-	if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, "question_state", string(chatapi.StatusAnswered), s.now()); err != nil {
 		return q, err
 	}
 	if err = tx.Commit(); err != nil {
