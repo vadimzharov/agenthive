@@ -357,15 +357,6 @@ func (c *Channel) BotUsername(context.Context) (string, error) {
 	}
 	return c.username, nil
 }
-func (c *Channel) SendLinkConfirmation(ctx context.Context, account chatchannel.Account, owner string) error {
-	_, err := c.sendMessage(ctx, account.ExternalUserID, "Linked to AgentHive user "+owner+". This account can now answer that user's agents.")
-	return err
-}
-func (c *Channel) Unlink(ctx context.Context, account chatchannel.Account) error {
-	_, err := c.sendMessage(ctx, account.ExternalUserID, "Your Telegram account was unlinked from AgentHive.")
-	return err
-}
-
 func utf16Units(s string) int { return len(utf16.Encode([]rune(s))) }
 func truncateUTF16(prefix, text, suffix string, limit int) string {
 	budget := limit - utf16Units(prefix) - utf16Units(suffix)

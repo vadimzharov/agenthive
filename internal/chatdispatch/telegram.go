@@ -37,8 +37,8 @@ func (d *Telegram) Receive(ctx context.Context, u chatchannel.Update) error {
 	if strings.HasPrefix(code, "/start ") {
 		code = strings.TrimSpace(strings.TrimPrefix(code, "/start "))
 	}
-	codeAttempt := u.CodeAttempt || (code != "" && !strings.HasPrefix(code, "/") && len(code) == 10 && strings.Trim(code, "23456789ABCDEFGHJKLMNPQRSTUVWXYZ") == "")
-	codeHash := u.CodeHash
+	codeAttempt := code != "" && !strings.HasPrefix(code, "/") && len(code) == 10 && strings.Trim(code, "23456789ABCDEFGHJKLMNPQRSTUVWXYZ") == ""
+	codeHash := ""
 	if codeAttempt {
 		if codeHash == "" {
 			sum := sha256.Sum256([]byte(code))

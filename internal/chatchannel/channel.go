@@ -42,8 +42,6 @@ type Update struct {
 	CallbackData     string
 	CallbackQueryID  string
 	Unsupported      bool
-	CodeAttempt      bool
-	CodeHash         string
 	Offset           int64
 	BotID            string
 	BotUsername      string
@@ -100,6 +98,4 @@ type QuestionChooser interface {
 type Linker interface {
 	Channel
 	BotUsername(context.Context) (string, error)
-	SendLinkConfirmation(context.Context, Account, string) error
-	Unlink(context.Context, Account) error
 }

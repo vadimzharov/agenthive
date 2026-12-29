@@ -34,7 +34,7 @@ func TestMigrateSchemaThreeAddsChannelTables(t *testing.T) {
 	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 4 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
-	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers", "link_failures"} {
+	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers"} {
 		var name string
 		if err = s.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
 			t.Fatalf("table %s: %v", table, err)
@@ -80,7 +80,7 @@ func TestChannelLinksCodesAndOutboxPersist(t *testing.T) {
 	}
 }
 
-func TestCompleteLinkConsumesCodeAndEnforcesUniqueOwner(t *testing.T) {
+func TestTelegramUpdateConsumesCodeAndReplacesAccount(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
 	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
@@ -91,21 +91,25 @@ func TestCompleteLinkConsumesCodeAndEnforcesUniqueOwner(t *testing.T) {
 		}
 	}
 	put("first")
-	owner, _, err := s.CompleteLink(ctx, "telegram", "first", "tg-a", "Ada", now)
-	if err != nil || owner != "owner-a" {
-		t.Fatalf("owner=%q err=%v", owner, err)
+	if err := s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-a", DisplayName: "Ada", CodeAttempt: true, CodeHash: "first", Offset: 1}); err != nil {
+		t.Fatal(err)
 	}
 	put("replace")
-	owner, previous, err := s.CompleteLink(ctx, "telegram", "replace", "tg-b", "Ada B", now)
-	if err != nil || owner != "owner-a" || len(previous) != 1 || previous[0].ExternalUserID != "tg-a" {
-		t.Fatalf("owner=%q previous=%+v err=%v", owner, previous, err)
+	if err := s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-b", DisplayName: "Ada B", CodeAttempt: true, CodeHash: "replace", Offset: 2}); err != nil {
+		t.Fatal(err)
 	}
 	links, err := s.Links(ctx, "owner-a")
 	if err != nil || len(links) != 1 || links[0].ExternalUserID != "tg-b" {
 		t.Fatalf("links=%+v err=%v", links, err)
 	}
-	if _, _, err = s.CompleteLink(ctx, "telegram", "replace", "tg-b", "Ada B", now); err == nil {
-		t.Fatal("used code was accepted twice")
+	if _, err = s.Link(ctx, "telegram", "tg-a"); err == nil {
+		t.Fatal("replaced Telegram account remained linked")
+	}
+	if err = s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-c", DisplayName: "Ada C", CodeAttempt: true, CodeHash: "replace", Offset: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Link(ctx, "telegram", "tg-c"); err == nil {
+		t.Fatal("used code linked another account")
 	}
 }
 
@@ -129,26 +133,6 @@ func TestQuestionLifecycleQueuesChannelDeliveryAndState(t *testing.T) {
 	pending, err = s.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
 	if err != nil || len(pending) != 1 || pending[0].Kind != "question_state" || pending[0].Payload != "answered" {
 		t.Fatalf("state outbox=%+v err=%v", pending, err)
-	}
-}
-
-func TestWrongLinkCodesAreLimitedPerAccount(t *testing.T) {
-	s, _ := testStore(t)
-	ctx := context.Background()
-	now := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
-	for i := 0; i < 5; i++ {
-		allowed, err := s.RecordWrongLinkCode(ctx, "telegram", "tg", now.Add(time.Duration(i)*time.Minute))
-		if err != nil || !allowed {
-			t.Fatalf("attempt %d allowed=%v err=%v", i, allowed, err)
-		}
-	}
-	allowed, err := s.RecordWrongLinkCode(ctx, "telegram", "tg", now.Add(5*time.Minute))
-	if err != nil || allowed {
-		t.Fatalf("sixth attempt allowed=%v err=%v", allowed, err)
-	}
-	allowed, err = s.RecordWrongLinkCode(ctx, "telegram", "tg", now.Add(time.Hour+time.Second))
-	if err != nil || !allowed {
-		t.Fatalf("expired window allowed=%v err=%v", allowed, err)
 	}
 }
 

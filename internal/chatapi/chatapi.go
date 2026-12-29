@@ -177,10 +177,8 @@ type LinkCode struct {
 // ChannelService is the private API for linked external accounts.
 type ChannelService interface {
 	PutLinkCode(context.Context, LinkCode) error
-	CompleteLink(context.Context, string, string, string, string, time.Time) (string, []ChannelLink, error)
 	Links(context.Context, string) ([]ChannelLink, error)
 	UnlinkOwner(context.Context, string, string) (ChannelLink, error)
-	TelegramBotUsername(context.Context) (string, error)
 	TelegramStatus(context.Context) (string, string, string, error)
 }
 

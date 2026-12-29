@@ -60,10 +60,21 @@ func TestChannelLinkRoutesAreBackedByStore(t *testing.T) {
 		return w.Body.String()
 	}
 	post("/v1/link-code", `{"linkCode":{"channel":"telegram","hash":"sha256","owner":"owner-a","expiresAt":"2099-01-01T00:00:00Z"}}`)
-	post("/v1/complete-link", `{"channel":"telegram","codeHash":"sha256","externalUserId":"123","displayName":"Ada"}`)
+	if err = store.ProcessTelegramUpdate(httptest.NewRequest("POST", "/", nil).Context(), chatstore.TelegramInbound{ExternalUserID: "123", DisplayName: "Ada", CodeAttempt: true, CodeHash: "sha256", Offset: 1}); err != nil {
+		t.Fatal(err)
+	}
 	body := post("/v1/links", `{"owner":"owner-a"}`)
 	if !strings.Contains(body, `"externalUserId":"123"`) {
 		t.Fatalf("links body=%s", body)
 	}
 	post("/v1/unlink", `{"channel":"telegram","owner":"owner-a"}`)
+	for _, path := range []string{"/v1/complete-link", "/v1/telegram-bot"} {
+		r := httptest.NewRequest("POST", path, strings.NewReader(`{}`))
+		r.Header.Set("Authorization", "Bearer test")
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		if w.Code != 404 {
+			t.Errorf("removed route %s status=%d", path, w.Code)
+		}
+	}
 }

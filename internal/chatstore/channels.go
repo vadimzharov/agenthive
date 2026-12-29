@@ -91,62 +91,6 @@ func (s *Store) Unlink(ctx context.Context, channel, externalID string) error {
 	return err
 }
 
-// CompleteLink atomically consumes a code and replaces the user's Telegram account.
-func (s *Store) CompleteLink(ctx context.Context, channel, hash, externalID, displayName string, now time.Time) (string, []ChannelLink, error) {
-	s.write.Lock()
-	defer s.write.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", nil, err
-	}
-	defer tx.Rollback()
-	var owner string
-	var expires int64
-	var used int
-	err = tx.QueryRowContext(ctx, `SELECT owner,expires_at,used FROM link_codes WHERE channel=? AND code_hash=?`, channel, hash).Scan(&owner, &expires, &used)
-	if err == sql.ErrNoRows || used != 0 || expires <= now.UTC().UnixNano() {
-		return "", nil, chatapi.ErrNotFound
-	}
-	if err != nil {
-		return "", nil, err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE link_codes SET used=1 WHERE channel=? AND code_hash=? AND used=0`, channel, hash); err != nil {
-		return "", nil, err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links WHERE channel=? AND (external_user_id=? OR owner=?)`, channel, externalID, owner)
-	if err != nil {
-		return "", nil, err
-	}
-	var previous []ChannelLink
-	for rows.Next() {
-		var old ChannelLink
-		var linked int64
-		var blocked int
-		if err = rows.Scan(&old.Channel, &old.ExternalUserID, &old.Owner, &old.DisplayName, &linked, &blocked); err != nil {
-			rows.Close()
-			return "", nil, err
-		}
-		old.LinkedAt = time.Unix(0, linked).UTC()
-		old.Blocked = blocked != 0
-		previous = append(previous, old)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return "", nil, err
-	}
-	rows.Close()
-	if _, err = tx.ExecContext(ctx, `DELETE FROM channel_links WHERE channel=? AND (external_user_id=? OR owner=?)`, channel, externalID, owner); err != nil {
-		return "", nil, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at,blocked) VALUES(?,?,?,?,?,0)`, channel, externalID, owner, displayName, now.UTC().UnixNano()); err != nil {
-		return "", nil, err
-	}
-	if err = tx.Commit(); err != nil {
-		return "", nil, err
-	}
-	return owner, previous, nil
-}
-
 // UnlinkOwner removes and returns one owner's account for a channel.
 func (s *Store) UnlinkOwner(ctx context.Context, channel, owner string) (ChannelLink, error) {
 	var l ChannelLink
@@ -319,12 +263,6 @@ func (s *Store) MessageForQuestion(ctx context.Context, channel string, question
 	return id, err
 }
 
-// TelegramBotUsername returns the current bot username saved by its reader.
-func (s *Store) TelegramBotUsername(ctx context.Context) (string, error) {
-	_, _, name, err := s.BotState(ctx, "telegram")
-	return name, err
-}
-
 // SetTelegramStatus records connection state without storing the token.
 func (s *Store) SetTelegramStatus(ctx context.Context, state, detail string) error {
 	if state != "off" && state != "starting" && state != "connected" && state != "error" {
@@ -423,35 +361,6 @@ func queueOwnerChannelMessage(ctx context.Context, tx channelQueueExec, owner st
 	rows, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,next_try,created_at) SELECT channel,owner,?, ?, ?, ?, ? FROM channel_links WHERE owner=? ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET attempts=CASE WHEN channel_outbox.payload<>excluded.payload THEN 0 ELSE channel_outbox.attempts END,payload=excluded.payload,next_try=excluded.next_try,created_at=CASE WHEN channel_outbox.payload<>excluded.payload THEN excluded.created_at ELSE channel_outbox.created_at END`, id, kind, payload, now.UTC().UnixNano(), now.UTC().UnixNano(), owner)
 	_ = rows
 	return err
-}
-
-// RecordWrongLinkCode allows five failed code attempts per channel account per hour.
-func (s *Store) RecordWrongLinkCode(ctx context.Context, channel, externalID string, now time.Time) (bool, error) {
-	if channel == "" || externalID == "" {
-		return false, chatapi.ErrInvalid
-	}
-	s.write.Lock()
-	defer s.write.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	cut := now.UTC().Add(-time.Hour).UnixNano()
-	if _, err = tx.ExecContext(ctx, `DELETE FROM link_failures WHERE attempted_at<?`, cut); err != nil {
-		return false, err
-	}
-	var count int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM link_failures WHERE channel=? AND external_user_id=? AND attempted_at>=?`, channel, externalID, cut).Scan(&count); err != nil {
-		return false, err
-	}
-	if count >= 5 {
-		return false, tx.Commit()
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO link_failures(channel,external_user_id,attempted_at) VALUES(?,?,?)`, channel, externalID, now.UTC().UnixNano()); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
 }
 
 // ResetChannelAccounts removes account and message state when the bot identity changes.

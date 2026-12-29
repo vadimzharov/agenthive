@@ -167,17 +167,7 @@ func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbou
 	if err != nil && err != sql.ErrNoRows {
 		return false, err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM link_failures WHERE attempted_at<?`, now.Add(-time.Hour).UnixNano()); err != nil {
-		return false, err
-	}
-	var count int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM link_failures WHERE channel='telegram' AND external_user_id=? AND attempted_at>=?`, u.ExternalUserID, now.Add(-time.Hour).UnixNano()).Scan(&count); err != nil {
-		return false, err
-	}
-	if count < 5 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO link_failures(channel,external_user_id,attempted_at) VALUES('telegram',?,?)`, u.ExternalUserID, now.UnixNano())
-	}
-	return false, err
+	return false, nil
 }
 
 func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramInbound, link ChannelLink, now time.Time, signalID *int64) error {
