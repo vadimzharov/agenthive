@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowLeft, MoreVertical, Send } from "lucide-react";
+import { ArrowLeft, MoreVertical, Send, Terminal } from "lucide-react";
 import { Button } from "../ui/button.jsx";
 import { Textarea } from "../ui/input.jsx";
 import { formatRelativeTime } from "../../lib/utils.js";
