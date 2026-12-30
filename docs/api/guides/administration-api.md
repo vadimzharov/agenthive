@@ -608,6 +608,41 @@ for the file format and request options.
 
 `GET /api/metrics/status` reports whether metrics are enabled, the source, availability, reason, interval and retention. `available` is omitted until the first collection attempt completes; `collecting` is true during that initial attempt. Admin responses also include `lastCollection`, `lastCleanup` and `storage`; those fleet-wide fields are omitted for other signed-in users. With metrics disabled, only `enabled` and `source` are meaningful. Read-only API keys may call this route. See [Agent metrics](working-with-agents.md#agent-metrics) for per-agent history.
 
+## Conversations with agents
+
+The owner of a persistent agent with the Chat capability can write to it. Each
+message starts a run in the conversation's own session, and the run's handoff
+is the reply. Start a conversation with `POST /api/chat/conversations`:
+
+```json
+{"agentId": "abc123def456", "text": "Review the open changes and report what needs attention."}
+```
+
+Then read `GET /api/chat/conversations/{id}` until its `state` is no longer
+`waiting` or `working`:
+
+| `state` | Meaning |
+|---|---|
+| `waiting` | A message or an answer waits for the agent. |
+| `working` | The agent works on it. |
+| `asking` | The agent asked something. Answer it with `POST /api/chat/questions/{id}/answer`. |
+| `done` | The newest entry in `items` is the reply. |
+| `failed`, `rejected` | The newest entry says why in `detail`. `POST /api/chat/messages/{id}/resend` tries again when `canResend` is true. |
+
+| Route | Purpose |
+|---|---|
+| `GET /api/chat/threads` | List conversations, questions and notes. `waiting` has the ones with an open question. |
+| `POST /api/chat/conversations/{id}/messages` | Send the next message. |
+| `DELETE /api/chat/messages/{id}` | Take back a message that still waits. |
+| `GET /api/chat/runs/{id}/output` | Read a run's output, also while it runs. |
+| `POST /api/chat/runs/{id}/stop` | Stop a run. |
+| `DELETE /api/chat/conversations/{id}` | Delete a conversation that has no active run. |
+| `GET`, `PUT /api/settings/chat` | Read or change the limits (admin). Fields missing in a `PUT` stay as they are. |
+
+A message to a stopped agent returns `409`, one over a limit `429`. Admins can
+read other users' conversations but not write in them. Read-only API keys can
+use the `GET` routes except the run output; agent API keys can't use any.
+
 ## Telegram channels
 
 An administrator configures one Telegram bot for the install. The token is write-only: `PUT` accepts it, while `GET` returns only whether it is configured, its public username, and connection state. `DELETE` removes the token.

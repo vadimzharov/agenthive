@@ -6,7 +6,7 @@ fails, the agent is blocked, or it needs a human decision. Messages leave the
 cluster and are delivered to Telegram's servers.
 
 This is outbound only: the agent cannot read replies from the chat. To answer
-your agents' questions in Telegram, use [Chat](../chat-telegram.md), which has
+your agents' questions in Telegram, use [Chat](../chat.md), which has
 its own bot. Every
 message and photo or document caption starts with `From: <agent name>` so
 recipients can tell which agent sent it.

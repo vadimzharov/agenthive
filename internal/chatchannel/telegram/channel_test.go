@@ -56,7 +56,24 @@ func (s eventSink) Receive(_ context.Context, u chatchannel.Update) error { s.ch
 
 func TestChannelPollsPrivateHumanMessagesAndDropsOtherUpdates(t *testing.T) {
 	var polls int
+	menuSet := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/setMyCommands") {
+			var body struct {
+				Commands []struct {
+					Command string `json:"command"`
+				} `json:"commands"`
+				Scope struct {
+					Type string `json:"type"`
+				} `json:"scope"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Commands) != 3 || body.Commands[0].Command != "agents" || body.Commands[1].Command != "to" || body.Commands[2].Command != "stop" || body.Scope.Type != "all_private_chats" {
+				t.Errorf("unexpected command menu: %+v err=%v", body, err)
+			}
+			menuSet = true
+			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+			return
+		}
 		if r.URL.Path == "/bot123456:abcdefghijklmnopqrstuvwxyzABCDE/getMe" {
 			_, _ = w.Write([]byte(`{"ok":true,"result":{"id":42,"username":"bot"}}`))
 			return
@@ -105,6 +122,9 @@ func TestChannelPollsPrivateHumanMessagesAndDropsOtherUpdates(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatalf("missing update offset %d", want)
 		}
+	}
+	if !menuSet {
+		t.Fatal("private command menu wasn't configured")
 	}
 	cancel()
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
@@ -225,6 +245,10 @@ func (failingSink) Receive(context.Context, chatchannel.Update) error {
 func TestStartRetriesGetMeAndKeeps409Status(t *testing.T) {
 	getMe := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/setMyCommands") {
+			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/getMe") {
 			getMe++
 			if getMe == 1 {
@@ -270,6 +294,10 @@ func TestStartRetriesGetMeAndKeeps409Status(t *testing.T) {
 func TestReceiveFailurePausesBeforeRetryingSameUpdate(t *testing.T) {
 	polls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/setMyCommands") {
+			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/getMe") {
 			_, _ = w.Write([]byte(`{"ok":true,"result":{"id":42,"username":"bot"}}`))
 			return

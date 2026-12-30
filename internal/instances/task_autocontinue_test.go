@@ -141,6 +141,27 @@ func TestAutoContinueCancellationDuringRoundTwoStopsRunner(t *testing.T) {
 	}
 }
 
+func TestChatRunIsRemindedOnceOfAMissingReply(t *testing.T) {
+	for _, agent := range []AgentType{AgentClaude, AgentCodex, AgentOpenCode} {
+		for mode, want := range map[string]struct{ reason, calls string }{
+			"handoff":            {"handoff", "1"},
+			"chat-asked":         {"asked", "1"},
+			"chat-second":        {"handoff", "2"},
+			"chat-never":         {"max-rounds", "2"},
+			"chat-failed-second": {"max-rounds", "2"},
+			"failed":             {"failed", "1"},
+		} {
+			got := runAutoContinueFixture(t, agent, mode, 2, 30)
+			if got.reason != want.reason || got.calls != want.calls {
+				t.Errorf("%s/%s: %s after %s calls, want %s after %s", agent, mode, got.reason, got.calls, want.reason, want.calls)
+			}
+			if want.calls == "2" && !strings.Contains(got.args, "continue prompt") {
+				t.Errorf("%s/%s: no reminder: %s", agent, mode, got.args)
+			}
+		}
+	}
+}
+
 type autoContinueFixtureResult struct {
 	reason       string
 	calls        string
@@ -197,6 +218,9 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 		"  timeout-second) if [ \"$n\" -eq 1 ]; then printf 'change\\n' > round-1; else sleep 5; fi;;\n" +
 		"  cancel-second) if [ \"$n\" -eq 1 ]; then printf 'change\\n' > round-1; else touch \"$TASK_CANCEL_STARTED\"; sleep 20; fi;;\n" +
 		"  failed) exit 7;;\n" +
+		"  chat-asked) : > \"$AGENTHIVE_ASKED_FILE\";;\n" +
+		"  chat-second) if [ \"$n\" -eq 2 ]; then printf 'captured\\n' > \"$AGENTHIVE_HANDOFF_FILE\"; fi;;\n" +
+		"  chat-failed-second) [ \"$n\" -eq 1 ] || exit 7;;\n" +
 		"esac\n" +
 		"if [ \"$TASK_TEST_MODE\" != no-session ] && [ \"$TASK_TEST_MODE\" != continue-no-output ]; then echo 'session id: 01234567-89ab-4cde-8fab-0123456789ab'; fi\n"
 	cliName := "codex"
@@ -233,6 +257,9 @@ func runAutoContinueFixture(t *testing.T, agent AgentType, mode string, maxRound
 	req := TaskRequest{Instructions: "not embedded", TimeoutSeconds: timeoutSeconds, AutoContinue: &TaskAutoContinueRequest{MaxRounds: maxRounds}}
 	if agent == AgentClaude {
 		req.sessionID = "11111111-2222-4333-8444-555555555555"
+	}
+	if strings.HasPrefix(mode, "chat-") {
+		req.Kind = taskKindChat
 	}
 	if mode == "continue-no-output" {
 		req.sessionID = "22222222-3333-4444-8555-666666666666"

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/chatchannel"
@@ -569,5 +571,85 @@ func TestStartCommandIsNotAnAnswer(t *testing.T) {
 	}
 	if got, _ := store.Get(ctx, question.ID); got.Answer == nil || got.Answer.Text != "/workspace/data" {
 		t.Fatalf("a path did not answer the question: %+v", got.Answer)
+	}
+}
+
+func TestConversationMessagesCanBeRepliedTo(t *testing.T) {
+	var texts, files []string
+	failFile := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendDocument") {
+			if failFile {
+				failFile = false
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"ok":false,"error_code":429,"description":"slow down","parameters":{"retry_after":7}}`))
+				return
+			}
+			file, _, err := r.FormFile("document")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			b, _ := io.ReadAll(file)
+			files = append(files, string(b))
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":99}}`))
+			return
+		}
+		var body struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		texts = append(texts, body.Text)
+		fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, 70+len(texts))
+	}))
+	defer server.Close()
+	api, _ := telegram.NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "conversation.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(store.PutLink(ctx, chatapi.ChannelLink{Channel: "telegram", ExternalUserID: "tg-1", Owner: "owner", DisplayName: "A", LinkedAt: time.Now().UTC()}))
+	must(store.PutDirectory(ctx, []chatapi.DirectoryAgent{{ID: "agent", Name: "builder", Owner: "owner", State: chatapi.DirectoryRunning}}))
+	dispatch := &Telegram{Store: store, Channel: telegram.NewChannel(api, store)}
+	deliver := func(after time.Duration) {
+		t.Helper()
+		due, err := store.DueChannelMessages(ctx, time.Now().Add(after), 10)
+		must(err)
+		for _, m := range due {
+			dispatch.deliver(ctx, m)
+		}
+	}
+	must(dispatch.Receive(ctx, chatchannel.Update{ExternalUserID: "tg-1", Text: "/to builder first", Offset: 1}))
+	deliver(time.Second)
+	runs, err := store.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v, %v", runs, err)
+	}
+	long := strings.Repeat("ü😀", 2000)
+	must(store.UpdateRun(ctx, runs[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}))
+	must(store.FinishRun(ctx, runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: long}))
+	deliver(time.Second)
+	if len(texts) != 2 || !strings.HasPrefix(texts[0], "Sent to builder.") || !strings.HasPrefix(texts[1], "builder:\nü😀") || !strings.HasSuffix(texts[1], "The full text is in the file.") || len(utf16.Encode([]rune(texts[1]))) > 4096 {
+		t.Fatalf("sent %d messages", len(texts))
+	}
+	// Only the file is sent again.
+	deliver(2 * time.Minute)
+	if len(texts) != 2 || len(files) != 1 || files[0] != "builder:\n"+long {
+		t.Fatalf("%d messages and %d files", len(texts), len(files))
+	}
+	for i, id := range []string{"71", "72"} {
+		must(dispatch.Receive(ctx, chatchannel.Update{ExternalUserID: "tg-1", Text: "go on", ReplyToMessageID: id, Offset: int64(i + 2)}))
+	}
+	detail, err := store.GetConversation(ctx, runs[0].ConversationID, 0, 20)
+	if err != nil || len(detail.Items) != 4 || detail.Items[3].Text != "go on" {
+		t.Fatalf("items = %+v, %v", detail.Items, err)
 	}
 }

@@ -33,10 +33,10 @@ func TestMigrateSchemaThreeAddsChannelTables(t *testing.T) {
 	}
 	defer s.Shutdown()
 	var version int
-	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 4 {
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
-	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers"} {
+	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers", "conversation_channel_messages"} {
 		var name string
 		if err = s.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
 			t.Fatalf("table %s: %v", table, err)
@@ -132,7 +132,7 @@ func TestTelegramRelinkDoesNotUnlinkSameAccountAndUsesPublicOwnerName(t *testing
 	if err != nil || len(messages) != 1 {
 		t.Fatalf("messages=%+v err=%v", messages, err)
 	}
-	if messages[0].ExternalUserID != "tg-same" || messages[0].Payload != "Linked to AgentHive user alice. This account can now answer that user's agents." {
+	if messages[0].ExternalUserID != "tg-same" || !strings.Contains(messages[0].Payload, "/agents") || !strings.Contains(messages[0].Payload, "/to <name> <text>") {
 		t.Fatalf("unexpected relink notice: %+v", messages[0])
 	}
 }

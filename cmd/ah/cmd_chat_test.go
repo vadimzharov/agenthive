@@ -519,3 +519,68 @@ func TestReadChatTextFromStdinPreservesBytes(t *testing.T) {
 		t.Fatalf("stdin bytes=%d err=%v, want %d bytes unchanged", len(got), err, len(text))
 	}
 }
+
+func TestQuestionInAConversationRun(t *testing.T) {
+	old := chatWaitLimit
+	chatWaitLimit = time.Millisecond
+	defer func() { chatWaitLimit = old }()
+	asked := t.TempDir() + "/asked"
+	t.Setenv("AGENTHIVE_TASK_ID", "0123456789abcdef")
+	t.Setenv("AGENTHIVE_ASKED_FILE", asked)
+	// Runs start without this, but must end also if it's set.
+	t.Setenv("AGENTHIVE_SESSION_WAIT", "background")
+	reply := `{"id":42,"status":"open"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(reply))
+	}))
+	defer server.Close()
+	marked := func(want bool) {
+		t.Helper()
+		if _, err := os.Stat(asked); (err == nil) != want {
+			t.Fatalf("marked as waiting = %v, want %v", err == nil, want)
+		}
+	}
+	out := captureStdout(func() { cmdAsk(chatTestClient(server), []string{"owner", "Which one?"}, false) })
+	if !strings.Contains(out, "End this run now") || strings.Contains(out, "--background") {
+		t.Fatalf("stdout=%q", out)
+	}
+	marked(true)
+	for _, end := range []string{`{"id":42,"status":"answered","answer":{"text":"this"}}`, `{"id":42,"status":"closed"}`} {
+		markAsked(true)
+		reply = end
+		captureStdout(func() { cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+		marked(false)
+	}
+}
+
+func TestHelpIsNotSentToTheOwner(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("request %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	c := chatTestClient(server)
+	for name, run := range map[string]func([]string) int{
+		"ask":    func(args []string) int { return cmdAsk(c, args, false) },
+		"tell":   func(args []string) int { return cmdTell(c, args, false) },
+		"answer": func(args []string) int { return cmdAnswer(c, args, false) },
+	} {
+		for _, help := range []string{"-h", "--help"} {
+			for _, args := range [][]string{{help}, {"owner", help}} {
+				code := -1
+				out := captureStdout(func() { code = run(args) })
+				if code != 0 || !strings.HasPrefix(out, "Usage: ah "+name) {
+					t.Errorf("%s %v: exit %d, %q", name, args, code, out)
+				}
+			}
+		}
+	}
+	for name, run := range map[string]func() int{
+		"ask":  func() int { return cmdAsk(c, []string{"owner", "--nowait"}, false) },
+		"tell": func() int { return cmdTell(c, []string{"owner", "--json-output"}, false) },
+	} {
+		if code := run(); code != 2 {
+			t.Errorf("%s with an unknown option: exit %d", name, code)
+		}
+	}
+}

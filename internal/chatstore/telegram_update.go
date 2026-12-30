@@ -69,6 +69,14 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 		}
 		return nil
 	}
+	var savedOffset int64
+	offsetErr := tx.QueryRowContext(ctx, `SELECT update_offset FROM channel_state WHERE channel='telegram'`).Scan(&savedOffset)
+	if offsetErr != nil && offsetErr != sql.ErrNoRows {
+		return offsetErr
+	}
+	if offsetErr == nil && u.Offset <= savedOffset {
+		return finish()
+	}
 	if u.ExternalUserID == "" {
 		return finish()
 	}
@@ -94,7 +102,7 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 		return err
 	}
 	if strings.TrimSpace(u.Text) == "/stop" {
-		if _, err = tx.ExecContext(ctx, `DELETE FROM channel_links WHERE channel='telegram' AND owner=?`, link.Owner); err != nil {
+		if err = unlinkAccount(ctx, tx, link); err != nil {
 			return err
 		}
 		if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Your Telegram account was unlinked from AgentHive.", now); err != nil {
@@ -115,12 +123,21 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 	// link that was used or has expired. Neither is an answer; other texts with
 	// a slash, such as a path, are.
 	if command := strings.Fields(u.Text); u.CallbackQueryID == "" && len(command) > 0 && command[0] == "/start" {
-		if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "This account is linked to AgentHive user "+strings.TrimPrefix(link.Owner, "local:")+". Reply to a question to answer it, or send /stop to unlink.", now); err != nil {
+		if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "This account is linked to AgentHive user "+strings.TrimPrefix(link.Owner, "local:")+". Use /agents to list your agents and /to <name> <text> to start a conversation. Reply to a question to answer it, or send /stop to unlink.", now); err != nil {
 			return err
 		}
 		return finish()
 	}
-	if err = s.processLinkedAnswer(ctx, tx, u, link, now, &signalID); err != nil {
+	command, rest := telegramCommand(u.Text)
+	switch {
+	case u.CallbackQueryID == "" && command == "/agents":
+		err = queueTelegramAgents(ctx, tx, link, now)
+	case u.CallbackQueryID == "" && command == "/to":
+		err = s.processTelegramTo(ctx, tx, link, rest, now)
+	default:
+		err = s.processLinkedAnswer(ctx, tx, u, link, now, &signalID)
+	}
+	if err != nil {
 		return err
 	}
 	return finish()
@@ -135,15 +152,14 @@ func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbou
 		if _, err = tx.ExecContext(ctx, `UPDATE link_codes SET used=1 WHERE channel='telegram' AND code_hash=? AND used=0`, u.CodeHash); err != nil {
 			return false, err
 		}
-		rows, e := tx.QueryContext(ctx, `SELECT external_user_id,display_name FROM channel_links WHERE channel='telegram' AND (external_user_id=? OR owner=?)`, u.ExternalUserID, owner)
+		rows, e := tx.QueryContext(ctx, `SELECT external_user_id,owner FROM channel_links WHERE channel='telegram' AND (external_user_id=? OR owner=?)`, u.ExternalUserID, owner)
 		if e != nil {
 			return false, e
 		}
-		type oldAccount struct{ id, name string }
-		var old []oldAccount
+		var old []ChannelLink
 		for rows.Next() {
-			var x oldAccount
-			if e = rows.Scan(&x.id, &x.name); e != nil {
+			x := ChannelLink{Channel: "telegram"}
+			if e = rows.Scan(&x.ExternalUserID, &x.Owner); e != nil {
 				rows.Close()
 				return false, e
 			}
@@ -154,22 +170,24 @@ func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbou
 			return false, e
 		}
 		rows.Close()
-		if _, err = tx.ExecContext(ctx, `DELETE FROM channel_links WHERE channel='telegram' AND (external_user_id=? OR owner=?)`, u.ExternalUserID, owner); err != nil {
-			return false, err
+		for _, x := range old {
+			if err = unlinkAccount(ctx, tx, x); err != nil {
+				return false, err
+			}
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at,blocked) VALUES('telegram',?,?,?,?,0)`, u.ExternalUserID, owner, u.DisplayName, now.UnixNano()); err != nil {
 			return false, err
 		}
 		for _, x := range old {
-			if x.id == u.ExternalUserID {
+			if x.ExternalUserID == u.ExternalUserID {
 				continue
 			}
-			if err = queueTelegramDirect(ctx, tx, x.id, "direct_notice", "Your Telegram account was unlinked from AgentHive.", now); err != nil {
+			if err = queueTelegramDirect(ctx, tx, x.ExternalUserID, "direct_notice", "Your Telegram account was unlinked from AgentHive.", now); err != nil {
 				return false, err
 			}
 		}
 		ownerName := strings.TrimPrefix(owner, "local:")
-		if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Linked to AgentHive user "+ownerName+". This account can now answer that user's agents.", now); err != nil {
+		if err = queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Linked to AgentHive user "+ownerName+". Use /agents to list your agents and /to <name> <text> to start a conversation. Reply to a question to answer it.", now); err != nil {
 			return false, err
 		}
 		if err = queueOpenTelegramQuestions(ctx, tx, owner, now); err != nil {
@@ -195,10 +213,11 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 		questionID = id
 	}
 	if u.ReplyToMessageID != "" {
-		if err := tx.QueryRowContext(ctx, `SELECT question_id FROM channel_messages WHERE channel='telegram' AND external_user_id=? AND message_id=?`, u.ExternalUserID, u.ReplyToMessageID).Scan(&questionID); err != nil {
-			if err == sql.ErrNoRows {
-				return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "That question is not available to this account.", now)
-			}
+		err := tx.QueryRowContext(ctx, `SELECT question_id FROM channel_messages WHERE channel='telegram' AND external_user_id=? AND message_id=?`, u.ExternalUserID, u.ReplyToMessageID).Scan(&questionID)
+		if err == sql.ErrNoRows {
+			return s.continueTelegramConversation(ctx, tx, u, link, now)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -222,7 +241,7 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 		}
 		rows.Close()
 		if len(ids) == 0 {
-			return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "No question is waiting for you.", now)
+			return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Nothing was sent. Use Reply on a message, or /to and a name. No question is waiting for you.", now)
 		}
 		if len(ids) > 1 {
 			if _, err = tx.ExecContext(ctx, `INSERT INTO pending_answers(channel,external_user_id,text,expires_at) VALUES('telegram',?,?,?) ON CONFLICT(channel,external_user_id) DO UPDATE SET text=excluded.text,expires_at=excluded.expires_at`, u.ExternalUserID, u.Text, now.Add(10*time.Minute).UnixNano()); err != nil {
@@ -277,15 +296,20 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 			return queueCallback(ctx, tx, u, "That choice expired. Send your answer again.", now)
 		}
 	}
-	if q.Status == chatapi.StatusAnswered && q.Answer != nil {
-		text := fmt.Sprintf("Question %d was already answered: %s", q.ID, q.Answer.Text)
-		if callback {
-			return queueCallback(ctx, tx, u, text, now)
-		}
-		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", text, now)
-	}
 	if q.Status != chatapi.StatusOpen {
-		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "That question is not waiting for this account.", now)
+		var conversationID int64
+		if err = tx.QueryRowContext(ctx, `SELECT COALESCE(conversation_id,0) FROM questions WHERE id=?`, q.ID).Scan(&conversationID); err != nil {
+			return err
+		}
+		switch {
+		case callback && q.Status == chatapi.StatusAnswered:
+			return queueCallback(ctx, tx, u, "Nothing was sent: this question was already answered.", now)
+		case callback:
+			return queueCallback(ctx, tx, u, "Nothing was sent: this question was dismissed.", now)
+		case conversationID != 0:
+			return s.sendTelegramMessage(ctx, tx, link, q.AgentID, q.AgentName, conversationID, answerText, now)
+		}
+		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", cannotContinue(q, answerText), now)
 	}
 	if answerText == "" {
 		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Only text for now.", now)
@@ -321,6 +345,7 @@ func queueTelegramDirect(ctx context.Context, tx *sql.Tx, externalID, kind, payl
 	_, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try,created_at) VALUES('telegram','',?,?,?,?,?)`, externalID, kind, payload, now.UnixNano(), now.UnixNano())
 	return err
 }
+
 func queueCallback(ctx context.Context, tx *sql.Tx, u TelegramInbound, text string, now time.Time) error {
 	payload, _ := json.Marshal(callbackNotice{ID: u.CallbackQueryID, Text: text})
 	_, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try,created_at) VALUES('telegram','',?,?,?,?,?)`, u.ExternalUserID, "callback_ack", string(payload), now.UnixNano(), now.UnixNano())

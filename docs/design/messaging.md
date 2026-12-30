@@ -6,8 +6,9 @@ the others were proposed here and reviewed with it. The
 [trial](#trial-on-k8s03) ran the same day; what it left open is marked
 **[open]**. **Changed on 2026-12-29:** an agent that asks from its open
 terminal is now the first use case *(maintainer)*, after a
-[second trial](#second-trial-waiting-in-an-open-terminal). Only phase 1 is
-built.
+[second trial](#second-trial-waiting-in-an-open-terminal). Phases 1 to 3 are
+built (v0.10.8). **Changed on 2026-12-30:** decisions 24 to 27, for the
+conversations an owner starts (#1365) *(maintainer)*.
 
 **Conclusion:** an agent working in its **open terminal** can ask its owner
 something with `ah ask owner`. The owner answers in any connected chat channel,
@@ -22,7 +23,8 @@ AgentHive itself keeps deciding who may talk to whom, and starts the runs. An
 agent's owner chats with it in the web UI or in Telegram. Agents talk to each
 other when their owner puts them in the same **team**, where each has a role.
 
-Mockups: [`docs/design/103/`](103/README.md).
+Mockups: [`docs/design/1365/`](1365/README.md) for the **Chat** page and
+Telegram, [`docs/design/103/`](103/README.md) for teams.
 
 ## Contents
 
@@ -120,6 +122,10 @@ Non-goals for the first version:
 | 21 | The answer takes long | The agent waits for up to 10 minutes, then **ends its turn and is woken with the answer** *(maintainer: no tokens while waiting)*. |
 | 22 | How a waiting session is woken | **The agent type's own way in**, described in its definition, not text typed into the terminal. |
 | 23 | Several channels | A question goes to **every channel the owner has linked, and the first answer counts** *(maintainer)*. The others show it as answered. |
+| 24 | A message the owner starts | Goes to **a separate session**, which doesn't know the agent's open terminal. The UI and the bot say so when a conversation starts *(maintainer, 2026-12-30)*. |
+| 25 | A reply to a note, or to an answered terminal question | **Rejected with an explanation**, and nothing starts *(maintainer, 2026-12-30)*. Claude Code can't receive a new message in an open session unless it already waits for an answer, so this wouldn't work for every agent type. |
+| 26 | The Chat page | **One list, with "Waiting for you" on top** *(maintainer, 2026-12-30)*. A question from a terminal is its own entry next to the conversations. |
+| 27 | A conversation outgrows the model's context | **The agent's own compaction handles it.** If a run still fails, the conversation shows the error and offers **New conversation**. |
 
 ## Asking from an open terminal
 
@@ -276,8 +282,12 @@ developer with the architect. The architect's reply continues the developer's
 session with Alice, because that's where the question came from.
 
 A long conversation makes each run slower and more expensive, since the agent
-reads its history again. What the CLIs do when the history no longer fits is
-**[open]**. **New conversation** is the way to start clean.
+reads its history again. When the history no longer fits, the agent's own
+compaction shortens it. How well that works with each agent type is **[open]**.
+**New conversation** is the way to start clean.
+
+**The conversation keeps its session ID.** The chat service stores it with the
+conversation, because an agent keeps only its 20 newest tasks.
 
 ## When a message can't be delivered
 
@@ -489,7 +499,10 @@ show that it's answered.
   to that conversation. Without it, the message goes to the only open question.
   If there are several, the bot asks which one.
 - **Starting something new:** `/to architect Check the retry design`. `/agents`
-  lists the user's agents.
+  lists the user's agents. The bot says that this is a new conversation and
+  doesn't continue the agent's terminal session.
+- **A reply to a note or to an answered terminal question** isn't sent. The bot
+  says why, and how to start a conversation instead.
 - **Long questions and notes:** Telegram allows 4,096 UTF-16 units per message.
   The bot sends a shortened message and the full text as a file. Replies are
   plain text; photos, voice messages and files are not accepted yet.
@@ -536,7 +549,7 @@ Proposed defaults. Admins can change those marked *.
 |---|---|---|
 | Messages between two agents without the owner * | 20, then the conversation is **paused** | Two agents can't talk forever. The owner is asked to continue or stop. |
 | Runs started by chat at the same time, per user * | 5 | One user can't use all of the cluster or the LLM budget. |
-| Runs started by chat at the same time, whole install * | no limit (proposed) | A model gateway may serve only a few sessions at once. More messages wait in the queue. |
+| Runs started by chat at the same time, whole install * | no limit | A model gateway may serve only a few sessions at once. More messages wait in the queue. |
 | Messages per agent and hour * | 60 | As above. |
 | Waiting messages per agent | 20 | Then the sender gets "too many waiting messages". |
 | Length of a run * | 60 minutes | As for tasks. |
@@ -574,8 +587,13 @@ Proposed defaults. Admins can change those marked *.
 
 The mockups show each of these.
 
-- **Chat** in the sidebar, with the number of questions waiting for you. The
-  list has two tabs: **Conversations** and **Teams**.
+- **Chat** in the sidebar, with the number of questions waiting for you.
+- **One list**, with **Waiting for you** on top and everything else below, newest
+  first. It holds conversations, questions from a terminal and notes. Phase 5
+  adds a second tab, **Teams**.
+- **A question from a terminal** takes one answer. After that, and for a note,
+  there's no text field: the page says that the session continues in the
+  terminal, and offers **Open terminal** and **New conversation**.
 - **A conversation** shows messages, what the agent is doing, and the run's
   output on request. Text arrives in blocks, not word by word, so a running
   answer shows the elapsed time and the live log.

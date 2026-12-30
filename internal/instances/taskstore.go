@@ -22,8 +22,11 @@ import (
 const (
 	taskRequestPrefix          = "agenthive-task-req-"
 	taskOutputRecordPrefix     = "agenthive-task-output-"
+	chatRunResultPrefix        = "agenthive-chat-run-result-"
 	taskStateLabel             = "agenthive.io/task-state"
 	taskIDLabel                = "agenthive.io/task-id"
+	taskKindLabel              = "agenthive.io/task-kind"
+	chatRunResultLabel         = "agenthive.io/chat-run-result"
 	taskKey                    = "request.json"
 	taskOutputDataKey          = "output"
 	taskHandoffDataKey         = "handoff"
@@ -55,12 +58,14 @@ func validTaskID(id string) bool {
 }
 
 type storedTaskRequest struct {
-	ID            string      `json:"id"`
-	Request       TaskRequest `json:"request"`
-	RequestedBy   string      `json:"requestedBy"`
-	CreatedAt     time.Time   `json:"createdAt"`
-	SessionID     string      `json:"sessionId,omitempty"`
-	ContinuedFrom string      `json:"continuedFrom,omitempty"`
+	ID              string      `json:"id"`
+	Kind            string      `json:"kind,omitempty"`
+	Request         TaskRequest `json:"request"`
+	RequestedBy     string      `json:"requestedBy"`
+	CreatedAt       time.Time   `json:"createdAt"`
+	SessionID       string      `json:"sessionId,omitempty"`
+	ContinuedFrom   string      `json:"continuedFrom,omitempty"`
+	ContinueSession bool        `json:"continueSession,omitempty"`
 }
 
 func taskRequestName(instanceID, taskID string) string {
@@ -69,7 +74,6 @@ func taskRequestName(instanceID, taskID string) string {
 func taskOutputRecordName(instanceID, taskID string) string {
 	return taskOutputRecordPrefix + instanceID + "-" + taskID
 }
-
 func newTaskID() (string, error) {
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
@@ -79,6 +83,10 @@ func newTaskID() (string, error) {
 }
 
 func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req TaskRequest, requester string) (TaskRecord, error) {
+	return s.createTaskRequest(ctx, instanceID, "", req, requester)
+}
+
+func (s *Store) createTaskRequest(ctx context.Context, instanceID, requestedID string, req TaskRequest, requester string) (TaskRecord, error) {
 	cr, err := s.GetCR(ctx, instanceID)
 	if err != nil {
 		return TaskRecord{}, err
@@ -101,6 +109,9 @@ func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req Ta
 	if req.TimeoutSeconds < 1 || req.TimeoutSeconds > 86400 {
 		return TaskRecord{}, fmt.Errorf("%w: timeoutSeconds must be between 1 and 86400", ErrTaskInvalid)
 	}
+	if req.Kind == taskKindChat && (len(req.Repos) != 0 || req.ContinueTask != "") {
+		return TaskRecord{}, fmt.Errorf("%w: chat runs cannot clone repositories or continue a task", ErrTaskInvalid)
+	}
 	for _, repo := range req.Repos {
 		if err := ValidateSSHRepoURL(repo.URL); err != nil {
 			return TaskRecord{}, fmt.Errorf("%w: repository URL must be a supported SSH URL", ErrTaskInvalid)
@@ -114,23 +125,36 @@ func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req Ta
 		return TaskRecord{}, err
 	}
 	if len(list.Items) >= maxQueuedTasks {
-		return TaskRecord{}, fmt.Errorf("%w: task queue is full", ErrTaskConflict)
+		return TaskRecord{}, ErrTaskQueueFull
 	}
-	id, err := newTaskID()
-	if err != nil {
-		return TaskRecord{}, err
+	id := requestedID
+	if id == "" {
+		id, err = newTaskID()
+		if err != nil {
+			return TaskRecord{}, err
+		}
 	}
 	now := time.Now().UTC()
-	payload, err := json.Marshal(storedTaskRequest{ID: id, Request: req, RequestedBy: requester, CreatedAt: now, SessionID: req.sessionID, ContinuedFrom: req.continuedFrom})
+	payload, err := json.Marshal(storedTaskRequest{ID: id, Kind: req.Kind, Request: req, RequestedBy: requester, CreatedAt: now, SessionID: req.sessionID, ContinuedFrom: req.continuedFrom, ContinueSession: req.ContinueSession})
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: taskRequestName(instanceID, id), Namespace: s.namespace, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceID, taskIDLabel: id, taskStateLabel: "queued"}, OwnerReferences: []metav1.OwnerReference{ownerRefTo(cr)}}, Data: map[string]string{taskKey: string(payload)}}
+	labels := map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceID, taskIDLabel: id, taskStateLabel: "queued"}
+	if req.Kind != "" {
+		labels[taskKindLabel] = req.Kind
+	}
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: taskRequestName(instanceID, id), Namespace: s.namespace, Labels: labels, OwnerReferences: []metav1.OwnerReference{ownerRefTo(cr)}}, Data: map[string]string{taskKey: string(payload)}}
 	if _, err := s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{}); err != nil {
 		return TaskRecord{}, err
 	}
-	preview := truncate(strings.TrimSpace(req.Instructions), 2048)
-	return TaskRecord{ID: id, Status: "Queued", CreatedAt: &now, RequestedBy: requester, Preview: preview, Workdir: taskWorkdir(req, id), TimeoutSeconds: req.TimeoutSeconds, ContinuedFrom: req.continuedFrom, QueuedCount: len(list.Items) + 1, Handoff: taskHandoffSummary(req), AutoContinue: initialAutoContinueStatus(req)}, nil
+	return TaskRecord{ID: id, Kind: req.Kind, Status: "Queued", CreatedAt: &now, RequestedBy: requester, Preview: taskPreview(req), Workdir: taskWorkdir(req, id), TimeoutSeconds: req.TimeoutSeconds, ContinuedFrom: req.continuedFrom, QueuedCount: len(list.Items) + 1, Handoff: taskHandoffSummary(req), AutoContinue: initialAutoContinueStatus(req)}, nil
+}
+
+func taskPreview(req TaskRequest) string {
+	if req.Kind == taskKindChat {
+		return chatRunTitle
+	}
+	return truncate(strings.TrimSpace(req.Instructions), 2048)
 }
 
 func (s *Store) ListTaskRequests(ctx context.Context, instanceID string) ([]*corev1.ConfigMap, error) {
@@ -156,6 +180,8 @@ func (s *Store) ListTaskRequests(ctx context.Context, instanceID string) ([]*cor
 func decodeTaskRequest(cm *corev1.ConfigMap) (storedTaskRequest, error) {
 	var req storedTaskRequest
 	err := json.Unmarshal([]byte(cm.Data[taskKey]), &req)
+	req.Request.Kind = req.Kind
+	req.Request.ContinueSession = req.ContinueSession
 	return req, err
 }
 
@@ -227,7 +253,7 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 	}
 	var dropped []string
 	if err := s.UpdateStatus(ctx, instanceID, func(st *v1alpha1.AgentInstanceStatus) {
-		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, EndedBy: record.EndedBy, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(record.Handoff.State), Outcome: string(record.Handoff.Outcome)}, AutoContinue: autoContinueStatusToAPI(record.AutoContinue)}
+		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Kind: record.Kind, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, EndedBy: record.EndedBy, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(record.Handoff.State), Outcome: string(record.Handoff.Outcome)}, AutoContinue: autoContinueStatusToAPI(record.AutoContinue)}
 		found := false
 		for i := range st.Tasks {
 			if st.Tasks[i].ID == record.ID {
@@ -249,12 +275,21 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 			}
 			return ti.After(tj.Time)
 		})
-		if len(st.Tasks) > maxTaskHistory {
-			for _, old := range st.Tasks[maxTaskHistory:] {
-				dropped = append(dropped, old.ID)
+		normalCount := 0
+		kept := st.Tasks[:0]
+		for _, entry := range st.Tasks {
+			if entry.Kind == taskKindChat {
+				kept = append(kept, entry)
+				continue
 			}
-			st.Tasks = st.Tasks[:maxTaskHistory]
+			normalCount++
+			if normalCount <= maxTaskHistory {
+				kept = append(kept, entry)
+			} else {
+				dropped = append(dropped, entry.ID)
+			}
 		}
+		st.Tasks = kept
 		setActiveTaskSummary(st)
 	}); err != nil {
 		return err
@@ -359,7 +394,7 @@ func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 	queued := 0
 	for _, r := range st.Tasks {
 		if r.Status == "Running" {
-			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
+			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Kind: r.Kind, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
 			return
 		}
 		if r.Status == "Queued" {
@@ -370,18 +405,18 @@ func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 	// first and the queue is FIFO, so that is the last Queued record.
 	for i := len(st.Tasks) - 1; i >= 0; i-- {
 		if r := st.Tasks[i]; r.Status == "Queued" {
-			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
+			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Kind: r.Kind, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
 			return
 		}
 	}
 }
 
 func taskRecordFromCR(r v1alpha1.AgentTaskRecord) TaskRecord {
-	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, SessionID: r.SessionID, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom, Handoff: handoffSummaryValue(r.Handoff), AutoContinue: autoContinueStatusFromAPI(r.AutoContinue)}
+	return TaskRecord{ID: r.ID, Kind: r.Kind, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, SessionID: r.SessionID, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom, Handoff: handoffSummaryValue(r.Handoff), AutoContinue: autoContinueStatusFromAPI(r.AutoContinue)}
 }
 
 func initialAutoContinueStatus(req TaskRequest) *TaskAutoContinueStatus {
-	if req.AutoContinue == nil {
+	if req.AutoContinue == nil || req.Kind == taskKindChat {
 		return nil
 	}
 	return &TaskAutoContinueStatus{MaxRounds: req.AutoContinue.MaxRounds, Round: 1}

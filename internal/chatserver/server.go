@@ -13,7 +13,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
 
-const maxBody = 256 << 10
+const maxBody = 1 << 20
 const maxArchive = 256 << 20
 
 type Server struct {
@@ -22,19 +22,31 @@ type Server struct {
 	SecretFile string
 }
 type request struct {
-	ID          int64                  `json:"id"`
-	Question    chatapi.NewQuestion    `json:"question"`
-	Filter      chatapi.Filter         `json:"filter"`
-	Take        chatapi.Take           `json:"take"`
-	Answer      chatapi.Answer         `json:"answer"`
-	Delivery    chatapi.DeliveryResult `json:"delivery"`
-	Settings    chatapi.Settings       `json:"settings"`
-	AgentID     string                 `json:"agentId"`
-	Name        string                 `json:"name"`
-	Owner       string                 `json:"owner"`
-	WaitSeconds int                    `json:"waitSeconds"`
-	LinkCode    chatapi.LinkCode       `json:"linkCode"`
-	Channel     string                 `json:"channel"`
+	ID                   int64                        `json:"id"`
+	Question             chatapi.NewQuestion          `json:"question"`
+	Filter               chatapi.Filter               `json:"filter"`
+	Take                 chatapi.Take                 `json:"take"`
+	Answer               chatapi.Answer               `json:"answer"`
+	Delivery             chatapi.DeliveryResult       `json:"delivery"`
+	Settings             chatapi.Settings             `json:"settings"`
+	AgentID              string                       `json:"agentId"`
+	Name                 string                       `json:"name"`
+	Owner                string                       `json:"owner"`
+	WaitSeconds          int                          `json:"waitSeconds"`
+	LinkCode             chatapi.LinkCode             `json:"linkCode"`
+	Channel              string                       `json:"channel"`
+	ThreadFilter         chatapi.ThreadFilter         `json:"threadFilter"`
+	Message              chatapi.NewMessage           `json:"message"`
+	ConversationID       int64                        `json:"conversationId"`
+	Before               int64                        `json:"before"`
+	Limit                int                          `json:"limit"`
+	RunID                string                       `json:"runId"`
+	RunUpdate            chatapi.RunUpdate            `json:"runUpdate"`
+	RunResult            chatapi.RunResult            `json:"runResult"`
+	RunWaitSeconds       int                          `json:"runWaitSeconds"`
+	ItemID               int64                        `json:"itemId"`
+	Directory            []chatapi.DirectoryAgent     `json:"directory"`
+	ConversationSettings chatapi.ConversationSettings `json:"conversationSettings"`
 }
 type response struct {
 	Result   any               `json:"result,omitempty"`
@@ -92,6 +104,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var out any
 	var err error
+	cs, hasConversations := s.Service.(chatapi.ConversationService)
 	switch r.URL.Path {
 	case "/v1/ask":
 		out, err = s.Service.Ask(ctx, in.Question)
@@ -156,6 +169,106 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out = map[string]string{"botUsername": name, "state": state, "error": detail, "tokenFingerprint": fingerprint}
 		}
 
+	case "/v1/chat/threads":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.Threads(ctx, in.ThreadFilter)
+		}
+	case "/v1/chat/send":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.SendMessage(ctx, in.Message)
+		}
+	case "/v1/chat/conversation":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.GetConversation(ctx, in.ConversationID, in.Before, in.Limit)
+		}
+	case "/v1/chat/item":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			var item chatapi.Item
+			var conversation chatapi.Conversation
+			item, conversation, err = cs.GetItem(ctx, in.ItemID)
+			out = struct {
+				Item         chatapi.Item         `json:"item"`
+				Conversation chatapi.Conversation `json:"conversation"`
+			}{item, conversation}
+		}
+	case "/v1/chat/cancel":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.CancelMessage(ctx, in.ItemID)
+		}
+	case "/v1/chat/resend":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.Resend(ctx, in.ItemID)
+		}
+	case "/v1/chat/delete":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			err = cs.DeleteConversation(ctx, in.ConversationID)
+		}
+	case "/v1/chat/run":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			var info chatapi.RunInfo
+			var conversation chatapi.Conversation
+			var output string
+			info, conversation, output, err = cs.GetRun(ctx, in.RunID)
+			out = struct {
+				Info         chatapi.RunInfo      `json:"info"`
+				Conversation chatapi.Conversation `json:"conversation"`
+				Output       string               `json:"output"`
+			}{info, conversation, output}
+		}
+	case "/v1/chat/runs":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.Runs(ctx, time.Duration(in.RunWaitSeconds)*time.Second)
+		}
+	case "/v1/chat/run-update":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			err = cs.UpdateRun(ctx, in.RunID, in.RunUpdate)
+		}
+	case "/v1/chat/run-finish":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			err = cs.FinishRun(ctx, in.RunID, in.RunResult)
+		}
+	case "/v1/chat/active-runs":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = cs.ActiveRuns(ctx)
+		}
+	case "/v1/chat/directory":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else {
+			err = cs.PutDirectory(ctx, in.Directory)
+		}
+	case "/v1/chat/settings":
+		if !hasConversations {
+			err = chatapi.ErrUnavailable
+		} else if r.URL.Query().Get("write") == "true" {
+			err = cs.PutConversationSettings(ctx, in.ConversationSettings)
+		} else {
+			out, err = cs.GetConversationSettings(ctx)
+		}
 	default:
 		http.NotFound(w, r)
 		return
@@ -172,11 +285,17 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, chatapi.ErrNotFound):
 		code = http.StatusNotFound
+	case errors.Is(err, chatapi.ErrConversationNotFound) || errors.Is(err, chatapi.ErrMessageNotFound) || errors.Is(err, chatapi.ErrRunNotFound):
+		code = http.StatusNotFound
 	case errors.Is(err, chatapi.ErrAlreadyAnswered):
+		code = http.StatusConflict
+	case errors.Is(err, chatapi.ErrRunActive) || errors.Is(err, chatapi.ErrNotWaiting):
 		code = http.StatusConflict
 	case errors.Is(err, chatapi.ErrClosed):
 		code = http.StatusGone
 	case errors.Is(err, chatapi.ErrTooManyOpen) || errors.Is(err, chatapi.ErrTooManyPerHour):
+		code = http.StatusTooManyRequests
+	case errors.Is(err, chatapi.ErrTooManyWaiting) || errors.Is(err, chatapi.ErrTooManyMessages):
 		code = http.StatusTooManyRequests
 	case errors.Is(err, chatapi.ErrInvalid):
 		code = http.StatusBadRequest
