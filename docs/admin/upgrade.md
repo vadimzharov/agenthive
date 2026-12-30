@@ -106,6 +106,7 @@ helm rollback agenthive <revision> -n agenthive
 
 | Rolling back to | What to know |
 |---|---|
+| v0.10.8 | If **Chat** is on, the chat service doesn't start with the database of a newer version. Delete the `agenthive-chat` volume claim to start with an empty history, and restore the chat history from a backup made with v0.10.8 if you have one. |
 | v0.10.7 or older | Remove **Chat** from your agents first: older versions don't have it. After you upgrade again, open **Harness** and reset the **Claude Code** and **pi** definitions if they show as edited. Otherwise AgentHive can't continue their sessions with an answer. |
 | v0.8.3 or older | Switch **Agent egress** back to **Open** on the Network page first, and wait until the agents' policies are removed. Older versions don't manage egress policies, so agents would stay restricted with no way to change it. |
 | v0.8.2 or older | Open **Harness → Toolbox** first, clear **Tools provided** on every entry, and save. Older versions can't read those lists, and creating agents would fail. |
