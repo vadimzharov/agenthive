@@ -5,39 +5,40 @@ The agent asks from its terminal; you answer on the **Chat** page in the web UI
 or in a linked Telegram account. The answer returns to the same agent session,
 so the agent picks up where it left off.
 
-**Chat can only be started by the agent right now.** You can't begin a
-conversation from the web UI. To talk to an agent today, use its terminal or
-create a [task](tasks.md).
+**You can't start a conversation in Chat.** Only the agent can, by asking you
+something. To give an agent work, use its terminal or create a
+[task](tasks.md).
 
 ## Set up Chat
 
-Every step is required. The first two are done by an administrator; the last
-two by each agent owner and user.
+Do these steps in order. To answer only on the **Chat** page, skip the two for
+Telegram.
 
 | Step | Who | Details |
 |---|---|---|
-| Turn on the chat service | Admin | Set `chat.enabled: true` in the Helm chart and upgrade. Sign-in must be on. See [Set up Chat](../admin/chat.md). |
+| Turn on the chat service. Sign-in must be on | Admin | `chat.enabled` in the Helm chart. See [Set up Chat](../admin/chat.md). |
 | Add the Telegram bot token (Telegram only) | Admin | **Settings** → **Chat** → **Telegram**. See [Set up Chat](../admin/chat.md). |
 | Add the **Chat** capability to each agent | Agent owner | **Capabilities** step in the create or edit dialog. See the [Chat capability](capabilities/chat.md). If the agent shows **Restart pending**, restart it. |
 | Link a Telegram account (Telegram only) | Each user | **Chat** → **Connect Telegram**. See [Answer questions in Telegram](chat-telegram.md). |
 
 ## Test it
 
-After the **Chat** capability is added and the agent is running, open its
-terminal and type:
+When the agent with the **Chat** capability is running, open its terminal and
+give it this prompt:
 
 ```
-ah ask owner "Reply with yes to confirm Chat is working."
+Ask me with "ah ask owner" which color I like. Then tell me my answer.
 ```
+
+It's a prompt for the agent, not a command for the **Bash** tab.
 
 Then check these places:
 
-- **Chat page** — a question card appears on the **Waiting for you** tab. Type
-  `yes` and click **Send answer**. The card updates to show your answer and
-  the delivery status.
-- **Agent terminal** — the agent prints your answer and continues.
-- **Telegram** — if you linked your account, the question arrives as a message
-  from the bot. Reply to it with `yes` to answer from Telegram instead.
+- **Chat page:** the question appears under **Waiting for you**. Type an answer
+  and click **Send answer**. The card then says **Delivered to the agent**.
+- **Telegram:** if you linked your account, the bot sends you the same question.
+  You can answer it there with Telegram's **Reply** instead.
+- **Agent's terminal:** the agent continues and tells you your answer.
 
 ## Who gets a question
 
@@ -134,7 +135,7 @@ one-way messages to a Telegram chat.
 | | Chat | Telegram capability |
 |---|---|---|
 | Direction | Two-way: agent asks, you answer | One-way: agent sends, you can't reply through it |
-| Bot | One bot for the install, shared by all users | Each agent uses its own bot and chat ID |
+| Bot | One bot for the install, added by an admin | The bot in the credential you attach to the agent |
 | Who sets it up | Admin turns on the service; agent owner adds the capability | Agent owner creates a bot, saves credentials, adds the capability |
 | Photos and files | Text only | Text, photos, and documents up to 50 MB |
 | What it's for | Decisions, missing information, blocking questions | Notifications when a task finishes or fails, alerts |
@@ -146,11 +147,11 @@ See the [Chat capability](capabilities/chat.md) page and the
 
 | What you see | Why, and what to do |
 |---|---|
-| No **Chat** in the sidebar | The chat service is off. Ask an administrator to set `chat.enabled: true` in the Helm chart and upgrade. Sign-in must be on. |
+| No **Chat** in the sidebar | The chat service is off. Ask an administrator to set `chat.enabled: true` in the Helm chart and upgrade. |
 | No **Connect Telegram** button | The admin hasn't added a Telegram bot token yet. Ask them to go to **Settings** → **Chat** → **Telegram** and enter a bot token. |
-| The bot shows **Starting** | A new token takes up to 2 minutes to connect. The **Chat** page and **Settings** poll for it automatically. |
-| The bot shows **Error** | The bot token is invalid or the chat service can't reach Telegram. Check that the token is correct in **Settings** → **Chat** → **Telegram**, and that outbound HTTPS to Telegram is allowed. |
-| The agent asks only in its terminal, not on the **Chat** page | The agent doesn't have the **Chat** capability. Add it on the **Capabilities** step and restart the agent when it shows **Restart pending**. |
+| The bot shows **Starting** (**Settings** → **Chat**, admins only) | A new token takes up to 2 minutes to connect. |
+| The bot shows **Error** | The reason is next to it: Telegram rejected the token, the chat service can't reach Telegram, or another program reads the same bot. Each AgentHive install needs a bot of its own. |
+| The agent asks only in its terminal, not on the **Chat** page | The agent doesn't have the **Chat** capability, or it wasn't restarted after you added it. If it has it, tell the agent to use `ah ask owner` for its questions. |
 | "Waiting for the agent: …" | The agent's session is open but not waiting for this answer, the agent is stopped, or it's restarting. Wait for the retry, or tell the agent in its terminal to run `ah answer <number>`. |
-| "Couldn't be delivered: …" | The agent no longer exists, the session has no wake command, or the terminal can't be resumed. Click **Try again** to retry. If it keeps failing, tell the agent in its terminal to run `ah answer <number>`. |
-| The bot doesn't react | Check these in order: your Telegram account is linked (**Chat** → **Connect Telegram**), you're in a private chat (not a group), the code hasn't expired (create a new one). |
+| "Couldn't be delivered: …" | The reason is in the text. Click **Try again**. If it fails again, tell the agent in its terminal to run `ah answer <number>`. |
+| The bot doesn't react | It ignores accounts that aren't linked, groups, and expired codes. Open **Chat** → **Connect Telegram**, and send the new code in a private chat with the bot. |

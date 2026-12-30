@@ -7,27 +7,35 @@ the answer returns to the same agent session.
 ## Requirements
 
 - **Sign-in must be on.** Chat requires authentication (`auth.mode` set to
-  `local`, `proxy` or `oidc`). An agent with the **Chat** capability won't
-  start if sign-in is off. See [Sign-in setup](sign-in.md).
+  `local`, `proxy` or `oidc`). Without it, nobody
+  can add the **Chat** capability to an agent. See [Sign-in setup](sign-in.md).
 - **A persistent volume.** The chat service stores questions, answers, Telegram
-  links and delivery work in a SQLite database on a persistent volume. Choose
-  a storage class that supports a single read/write mount; NFS is not supported
-  for SQLite storage. See [Storage](../reference/storage.md).
-- **Outbound HTTPS.** The chat service connects to Telegram to send questions
-  and receive replies. It needs outbound DNS and HTTPS access to
+  links and delivery work in a SQLite database on a persistent volume. Use
+  a storage class whose volumes are mounted by one node at a time. Network file
+  systems such as NFS aren't supported. See [Storage](../reference/storage.md).
+- **Outbound HTTPS, for Telegram only.** The chat service connects to Telegram to
+  send questions and receive replies. It needs outbound DNS and HTTPS access to
   `api.telegram.org`. AgentHive does not need to accept connections from
   Telegram. See [Network isolation](network.md).
 
 ## Enable the service
 
-Set `chat.enabled` to `true` in the AgentHive Helm values and upgrade the
-release:
+Add this to the values file you installed AgentHive with:
+
+```yaml
+chat:
+  enabled: true
+```
+
+Then upgrade the release with that file, and with the version you run:
 
 ```sh
 helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
-  --namespace agenthive \
-  --set chat.enabled=true
+  --version <x.y.z> -n agenthive -f agenthive-values.yaml
 ```
+
+Always pass the whole values file. With `--set chat.enabled=true` alone, Helm
+sets everything else back to the defaults, sign-in included.
 
 The chart creates the chat service alongside AgentHive, using the same image
 and one replica. It creates a persistent volume claim named `agenthive-chat`.
@@ -40,9 +48,9 @@ token or Kubernetes API rights.
 
 ## Check that it runs
 
-Open **Settings** → **Cluster status**. The **Chat** row shows whether the
-service is available. If it shows a reason, the settings appear when it's
-back.
+Open **Settings** → **Cluster status**. The **Chat service** card shows whether
+the service is on and available, and the reason if it isn't. When it's on,
+**Chat** also appears in the sidebar for all users.
 
 ## Telegram bot
 
@@ -55,9 +63,12 @@ To let users answer questions in Telegram, add a bot token:
    and save it.
 
 Use this bot only for AgentHive: two programs can't read the same bot's
-messages. The token is write-only in AgentHive — it is stored in a Kubernetes
-Secret and mounted only into the chat service. It is not placed in an agent's
-pod.
+messages. AgentHive never shows the token again. It stores it in a Kubernetes
+Secret that only the chat service mounts. Agents don't get it.
+
+Telegram receives the text of questions, notes and answers, and the IDs of the
+Telegram accounts. The bot works in private chats only, and ignores accounts
+that aren't linked.
 
 After saving a token, the bot starts within 2 minutes. The chat service
 notices token changes without a restart.
