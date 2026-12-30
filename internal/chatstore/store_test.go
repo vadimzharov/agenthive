@@ -184,6 +184,50 @@ func TestSendMessageOwnershipLimitsAndCancel(t *testing.T) {
 	}
 }
 
+func TestRunLeaseKeepsIDAcrossRetryAndFinishIsIdempotent(t *testing.T) {
+	s, now := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "owner", By: "owner", Text: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	runID := runs[0].ID
+	if len(runID) != 16 || strings.ToLower(runID) != runID {
+		t.Fatalf("run id=%q", runID)
+	}
+	if err = s.UpdateRun(context.Background(), runID, chatapi.RunUpdate{State: chatapi.RunRetry, RetryAfterSeconds: 1}); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(2 * time.Second)
+	runs, err = s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 || runs[0].ID != runID {
+		t.Fatalf("retried runs=%+v err=%v", runs, err)
+	}
+	if err = s.UpdateRun(context.Background(), runID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishRun(context.Background(), runID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "reply", Output: "log"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.UpdateRun(context.Background(), runID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := s.GetConversation(context.Background(), item.ConversationID, 0, 0)
+	if err != nil || len(detail.Items) != 2 || detail.Items[1].Kind != chatapi.ItemReply {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+	_, _, output, err := s.GetRun(context.Background(), runID)
+	if err != nil || output != "log" {
+		t.Fatalf("output=%q err=%v", output, err)
+	}
+}
+
 func TestExportImportRoundTrip(t *testing.T) {
 	s, _ := testStore(t)
 	q := ask(t, s)
