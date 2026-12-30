@@ -28,6 +28,12 @@ func migrateConversations(db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`INSERT OR IGNORE INTO settings(key,value) VALUES('historyDays','90')`); err != nil {
+		return err
+	}
 	for _, q := range conversationTables() {
 		if _, err = tx.Exec(q); err != nil {
 			return err

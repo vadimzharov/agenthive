@@ -65,19 +65,31 @@ func (c *Client) refresh() error {
 }
 
 type payload struct {
-	ID          int64                  `json:"id"`
-	Question    chatapi.NewQuestion    `json:"question"`
-	Filter      chatapi.Filter         `json:"filter"`
-	Take        chatapi.Take           `json:"take"`
-	Answer      chatapi.Answer         `json:"answer"`
-	Delivery    chatapi.DeliveryResult `json:"delivery"`
-	Settings    chatapi.Settings       `json:"settings"`
-	AgentID     string                 `json:"agentId"`
-	Name        string                 `json:"name"`
-	Owner       string                 `json:"owner"`
-	WaitSeconds int                    `json:"waitSeconds"`
-	LinkCode    chatapi.LinkCode       `json:"linkCode"`
-	Channel     string                 `json:"channel"`
+	ID                   int64                        `json:"id"`
+	Question             chatapi.NewQuestion          `json:"question"`
+	Filter               chatapi.Filter               `json:"filter"`
+	Take                 chatapi.Take                 `json:"take"`
+	Answer               chatapi.Answer               `json:"answer"`
+	Delivery             chatapi.DeliveryResult       `json:"delivery"`
+	Settings             chatapi.Settings             `json:"settings"`
+	AgentID              string                       `json:"agentId"`
+	Name                 string                       `json:"name"`
+	Owner                string                       `json:"owner"`
+	WaitSeconds          int                          `json:"waitSeconds"`
+	LinkCode             chatapi.LinkCode             `json:"linkCode"`
+	Channel              string                       `json:"channel"`
+	ThreadFilter         chatapi.ThreadFilter         `json:"threadFilter"`
+	Message              chatapi.NewMessage           `json:"message"`
+	ConversationID       int64                        `json:"conversationId"`
+	Before               int64                        `json:"before"`
+	Limit                int                          `json:"limit"`
+	RunID                string                       `json:"runId"`
+	RunUpdate            chatapi.RunUpdate            `json:"runUpdate"`
+	RunResult            chatapi.RunResult            `json:"runResult"`
+	RunWaitSeconds       int                          `json:"runWaitSeconds"`
+	ItemID               int64                        `json:"itemId"`
+	Directory            []chatapi.DirectoryAgent     `json:"directory"`
+	ConversationSettings chatapi.ConversationSettings `json:"conversationSettings"`
 }
 type result struct {
 	Result   json.RawMessage   `json:"result"`
@@ -124,8 +136,26 @@ func (c *Client) call(ctx context.Context, path string, in, out any) error {
 			}
 			switch resp.StatusCode {
 			case 404:
-				return chatapi.ErrNotFound
+				if e.Error == "" {
+					return chatapi.ErrUnavailable
+				}
+				switch e.Error {
+				case chatapi.ErrConversationNotFound.Error():
+					return chatapi.ErrConversationNotFound
+				case chatapi.ErrMessageNotFound.Error():
+					return chatapi.ErrMessageNotFound
+				case chatapi.ErrRunNotFound.Error():
+					return chatapi.ErrRunNotFound
+				default:
+					return chatapi.ErrNotFound
+				}
 			case 409:
+				if e.Error == chatapi.ErrRunActive.Error() {
+					return chatapi.ErrRunActive
+				}
+				if e.Error == chatapi.ErrNotWaiting.Error() {
+					return chatapi.ErrNotWaiting
+				}
 				if e.Question != nil {
 					return &alreadyAnswered{q: *e.Question}
 				}
@@ -133,6 +163,12 @@ func (c *Client) call(ctx context.Context, path string, in, out any) error {
 			case 410:
 				return chatapi.ErrClosed
 			case 429:
+				if e.Error == chatapi.ErrTooManyWaiting.Error() {
+					return chatapi.ErrTooManyWaiting
+				}
+				if e.Error == chatapi.ErrTooManyMessages.Error() {
+					return chatapi.ErrTooManyMessages
+				}
 				if strings.Contains(e.Error, "unanswered") {
 					return chatapi.ErrTooManyOpen
 				}
@@ -145,7 +181,7 @@ func (c *Client) call(ctx context.Context, path string, in, out any) error {
 		}
 		defer resp.Body.Close()
 		var result result
-		if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); err != nil {
 			return chatapi.ErrUnavailable
 		}
 		if out != nil {
