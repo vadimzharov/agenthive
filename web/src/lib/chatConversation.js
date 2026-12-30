@@ -23,13 +23,15 @@ export function messageStateText(item) {
 //
 // items  entries in the order they were written, the oldest first
 // more   whether there are older ones to load
+// key    the entry the state is for, so that it isn't shown or loaded for the
+//        next one before that is opened
 // gen    grows when another conversation is opened: answers to requests made
 //        before that are for the other one
 // rev    grows with every change made here: a refresh requested before it
 //        would bring back the old state
 
 export function createConversationState() {
-  return { gen: 0, rev: 0, conversation: null, items: [], more: false, loaded: false, error: "" };
+  return { key: "", gen: 0, rev: 0, conversation: null, items: [], more: false, loaded: false, error: "" };
 }
 
 const byId = (a, b) => a.id - b.id;
@@ -51,7 +53,7 @@ export function conversationReducer(state, action) {
 
   switch (action.type) {
     case "open": // another conversation: nothing is loaded yet
-      return { ...createConversationState(), gen: state.gen + 1, rev: state.rev + 1 };
+      return { ...createConversationState(), key: action.key || "", gen: state.gen + 1, rev: state.rev + 1 };
     case "page": { // GET /api/chat/conversations/{id}
       const { items, more, ...conversation } = action.detail;
       return { ...state, ...mergeNewestPage(state, items || [], !!more), conversation, loaded: true, error: "" };
@@ -174,11 +176,11 @@ export function chatAgents(instances, threads, user, authMode) {
 
 // Entries with where the active run goes: below what it's about, above the
 // messages that still wait.
-export function withActiveRun(items, run) {
+export function withActiveRun(items, run, asking = false) {
   if (!run) return items;
   const firstWaiting = items.findIndex((i) => i.kind === "message" && i.state === "waiting");
   const at = firstWaiting < 0 ? items.length : firstWaiting;
-  return [...items.slice(0, at), { id: "run", kind: "working", run }, ...items.slice(at)];
+  return [...items.slice(0, at), { id: "run", kind: "working", run, asking }, ...items.slice(at)];
 }
 
 // A run can write several entries. Its duration and output belong to the last.

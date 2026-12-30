@@ -7,7 +7,7 @@ import { Button } from "../ui/button.jsx";
 import { Tag } from "./ChatList.jsx";
 
 export function PlainText({ children, className }) {
-  return <div className={cn("whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]", className)}>{children}</div>;
+  return <div className={cn("whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]", className)}>{typeof children === "string" ? children.trim() : children}</div>;
 }
 
 export function LinkButton({ className, ...props }) {
@@ -58,12 +58,12 @@ function Elapsed({ since }) {
   return <>{duration(since, now)}</>;
 }
 
-function WorkingRow({ agentName, run, output, busy, onStop }) {
+function WorkingRow({ agentName, run, asking, output, busy, onStop }) {
   return (
     <Row
       name={agentName}
       aside={<>
-        <Tag tone="info"><i className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" aria-hidden="true" />{run.startedAt ? <>Working, <Elapsed since={run.startedAt} /></> : "Starting"}</Tag>
+        {asking ? <Tag tone="accent">Waiting for your answer</Tag> : <Tag tone="info"><i className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" aria-hidden="true" />{run.startedAt ? <>Working, <Elapsed since={run.startedAt} /></> : "Starting"}</Tag>}
         <LinkButton className="text-xs text-muted-foreground" onClick={() => onStop(run.id)} disabled={busy}>Stop</LinkButton>
       </>}
     >
@@ -133,7 +133,7 @@ export function TerminalEntry({ question, me, busy, onRedeliver }) {
 // One entry of a conversation.
 export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, actions }) {
   const { kind, run } = item;
-  if (kind === "working") return <WorkingRow agentName={agentName} run={run} output={output} busy={busy} onStop={actions.stop} />;
+  if (kind === "working") return <WorkingRow agentName={agentName} run={run} asking={item.asking} output={output} busy={busy} onStop={actions.stop} />;
 
   if (kind === "message") {
     const who = person(item.by, me);

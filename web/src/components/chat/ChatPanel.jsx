@@ -40,7 +40,7 @@ function usePoll(fn, enabled) {
 export function ChatPanel({ agent = "", single = false, conversation = "", question = "", onOpen, onAgentChange, instances, user, authMode, available, reason, onChanged, onNavigate, help, footer, empty }) {
   const [threads, dispatchThreads] = useReducer(threadsReducer, agent, createThreadsState);
   const [detail, dispatchDetail] = useReducer(conversationReducer, undefined, createConversationState);
-  const [asked, setAsked] = useState(null); // the open question or note
+  const [askedState, setAsked] = useState(null); // the open question or note
   const [drafts, setDrafts] = useState({});
   const [newText, setNewText] = useState("");
   const [newOpen, setNewOpen] = useState(false);
@@ -55,6 +55,8 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
   const detailRef = useRef(detail);
   detailRef.current = detail;
   const entryKey = conversation ? `conversation-${conversation}` : question ? `question-${question}` : "";
+  const opened = detail.key === entryKey;
+  const asked = opened ? askedState : null;
   const keyRef = useRef(entryKey);
   keyRef.current = entryKey;
 
@@ -63,7 +65,7 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
   }, [agent]);
 
   useEffect(() => {
-    dispatchDetail({ type: "open" });
+    dispatchDetail({ type: "open", key: entryKey });
     setAsked(null);
     setError("");
     setOutputs({});
@@ -115,7 +117,7 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
   const [wake, setWake] = useState(0);
   const changedAt = thread ? `${thread.state} ${thread.updatedAt}` : "";
   const pollEntry = useCallback(() => refreshEntry(), [refreshEntry, changedAt, wake]); // eslint-disable-line react-hooks/exhaustive-deps
-  usePoll(pollEntry, available && !!entryKey);
+  usePoll(pollEntry, available && !!entryKey && opened);
 
   const refreshAll = () => { setWake((n) => n + 1); refreshList(); onChanged?.(); };
 
@@ -136,12 +138,12 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
   }
 
   const agents = chatAgents(instances, [...threads.waiting, ...threads.recent], user, authMode);
-  const state = conversation ? detail : null;
-  const agentId = detail.conversation?.agentId || asked?.agentId || thread?.agentId || agent;
+  const state = conversation && opened ? detail : null;
+  const agentId = state?.conversation?.agentId || asked?.agentId || thread?.agentId || agent;
   const entryAgent = agents.find((a) => a.id === agentId) || null;
-  const composer = asked ? questionComposer(asked) : detail.conversation ? conversationComposer(detail, entryAgent || { exists: false }) : { mode: "none", title: "" };
+  const composer = asked ? questionComposer(asked) : state?.conversation ? conversationComposer(state, entryAgent || { exists: false }) : { mode: "none", title: "" };
   const draft = drafts[composer.draftKey] || "";
-  const unsent = unsentAnswers(asked ? [{ kind: "question", question: asked }] : detail.items, drafts);
+  const unsent = unsentAnswers(asked ? [{ kind: "question", question: asked }] : state?.items || [], drafts);
   const writeDraft = (key, text) => setDrafts((d) => setDraft(d, key, text));
 
   const actions = {

@@ -46,7 +46,7 @@ export function ChatDetail({
   const pane = useRef(null);
   const place = useRef({ key: "", atEnd: true, height: 0, first: 0 });
   const conversation = state?.conversation;
-  const items = conversation ? withActiveRun(state.items, conversation.run) : [];
+  const items = conversation ? withActiveRun(state.items, conversation.run, conversation.state === "asking") : [];
   const first = state?.items[0]?.id || 0;
   const run = conversation?.run;
 
@@ -72,7 +72,8 @@ export function ChatDetail({
     </Button>
   );
   const lastOfRun = lastEntryOfRun(items);
-  const rejected = conversation?.state === "rejected" && agent?.exists && agent.stopped;
+  const stopped = conversation && agent?.exists && agent.stopped;
+  const rejected = conversation?.state === "rejected";
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={subtitle || "Conversation"}>
@@ -104,13 +105,13 @@ export function ChatDetail({
           {items.map((item) => (
             <ChatEntry key={item.id} item={item} agentName={name} me={me} busy={busy} isLastOfRun={lastOfRun.has(item.id)} output={item.run && outputs[item.run.id]} actions={actions} />
           ))}
-          {rejected && (
-            <Bar danger title="This agent is stopped" actions={<Button type="button" variant="secondary" className="min-h-10" onClick={actions.startAgent} disabled={busy}>Start agent</Button>}>
-              Chat never starts an agent by itself. Start it, then use <strong>Send again</strong>.
+          {stopped && (
+            <Bar danger={rejected} title="This agent is stopped" actions={<Button type="button" variant="secondary" className="min-h-10" onClick={actions.startAgent} disabled={busy}>Start agent</Button>}>
+              Chat never starts an agent by itself. {rejected ? <>Start it, then use <strong>Send again</strong>.</> : "Start it to go on with this conversation."}
             </Bar>
           )}
           {unsent.map(({ question: q, text }) => (
-            <Bar key={q.id} title={q.status === "answered" ? "Somebody else answered first" : "This question was dismissed"} actions={<Button type="button" variant="ghost" className="min-h-10" onClick={() => actions.discard(q.id)}>Discard text</Button>}>
+            <Bar key={q.id} title={q.status === "answered" ? "This question was already answered" : "This question was dismissed"} actions={<Button type="button" variant="ghost" className="min-h-10" onClick={() => actions.discard(q.id)}>Discard text</Button>}>
               <p>Your text, not sent:</p>
               <PlainText className="mt-1 text-foreground">{text}</PlainText>
             </Bar>

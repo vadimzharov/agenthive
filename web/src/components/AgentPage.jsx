@@ -600,7 +600,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
         {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} />}
-        {activeTab === "chat" && <AgentChatTab instance={instance} instances={instances} user={user} authMode={authMode} status={chatStatus} onChanged={onChatChanged} onNavigate={onNavigate} />}
+        {activeTab === "chat" && (
+          <div className="flex h-full shrink-0 flex-col">
+            <AgentChatTab instance={instance} instances={instances} user={user} authMode={authMode} status={chatStatus} onChanged={onChatChanged} onNavigate={onNavigate} />
+          </div>
+        )}
         {!restoreOnHold && activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab
             instance={instance}

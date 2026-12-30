@@ -51,7 +51,7 @@ export function ChatSettingsGroup({ chatStatus, onTelegramBotState }) {
           {!valid && <p role="alert" className="mt-2 text-sm text-destructive">Enter a whole number from 1 to 3650.</p>}
         </SettingRow>
       </SettingCard>
-      <SettingCard id="chat-limits" title="Limits for conversations" help="They keep one user from using the whole cluster or the model budget. More messages wait." form={limits} onSave={saveLimits} saveDisabled={Object.keys(chatLimits).some(limitError)}>
+      <SettingCard id="chat-limits" title="Limits for conversations" help="They keep one user from using the whole cluster or the model budget." form={limits} onSave={saveLimits} saveDisabled={Object.keys(chatLimits).some(limitError)}>
         {Object.entries(chatLimits).map(([field, { label, help }]) => (
           <SettingRow key={field} label={label} help={help} htmlFor={`chat-${field}`}>
             <Input id={`chat-${field}`} inputMode="numeric" className="max-w-[10rem]" placeholder={field === "maxRuns" ? "No limit" : undefined} value={limits.value[field]}

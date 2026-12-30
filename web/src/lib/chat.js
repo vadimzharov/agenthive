@@ -31,9 +31,9 @@ const wholeNumber = (max) => (text) => (/^\d{1,6}$/.test(text) && Number(text) >
 // The limits for conversations, in the order they're shown. Values are kept
 // as typed; an empty limit for the install means none, 0 in the API.
 export const chatLimits = {
-  maxRunsPerUser: { label: "Runs at the same time, per user", help: "Each run works on one message or answer.", error: wholeNumber(999999) },
+  maxRunsPerUser: { label: "Runs at the same time, per user", help: "Each run works on one message or answer. More messages wait.", error: wholeNumber(999999) },
   maxRuns: { label: "Runs at the same time, whole install", help: "Empty: no limit.", error: (text) => (text === "" ? "" : wholeNumber(999999)(text)) },
-  messagesPerHour: { label: "Messages per agent and hour", error: wholeNumber(999999) },
+  messagesPerHour: { label: "Messages per agent and hour", help: "Further messages are refused.", error: wholeNumber(999999) },
   runMinutes: { label: "Longest run", help: "Minutes, 1 to 1440. A longer run is stopped.", error: wholeNumber(1440) },
 };
 

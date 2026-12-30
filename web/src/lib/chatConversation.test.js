@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  answerDraft, conversationComposer, conversationReducer, createConversationState, messageDraft, messageStateText,
-  oldestItemId, questionComposer, setDraft, unsentAnswers,
+  answerDraft, chatAgents, conversationComposer, conversationReducer, createConversationState, duration, initials, lastEntryOfRun, messageDraft, messageStateText,
+  oldestItemId, questionComposer, setDraft, unsentAnswers, withActiveRun,
 } from "./chatConversation.js";
 
 const msg = (id, extra = {}) => ({ id, kind: "message", text: `m${id}`, state: "done", ...extra });
@@ -101,4 +101,36 @@ test("typed text is kept per question and per conversation", () => {
   assert.equal(unsentAnswers([ask(1, 5, "answered")], drafts)[0].text, "yes", "somebody else answered first");
   drafts = setDraft(drafts, answerDraft(5), "");
   assert.deepEqual(drafts, { [messageDraft(5)]: "next" });
+});
+
+test("the active run goes above the messages that still wait", () => {
+  const items = [msg(1), msg(2, { state: "waiting" }), msg(3, { state: "waiting" })];
+  assert.deepEqual(withActiveRun(items, { id: "r" }).map((i) => i.id), [1, "run", 2, 3]);
+  assert.deepEqual(withActiveRun([msg(1)], { id: "r" }, true)[1], { id: "run", kind: "working", run: { id: "r" }, asking: true });
+  assert.equal(withActiveRun(items, undefined), items);
+});
+
+test("a run's duration and output belong to its last entry, once it ended", () => {
+  const ended = { id: "a", startedAt: "2026-01-01T10:00:00Z", endedAt: "2026-01-01T10:01:00Z" };
+  const items = [msg(1, { run: ended }), { id: 2, kind: "note", run: ended }, { id: 3, kind: "reply", run: ended }, { id: 4, kind: "question", run: { id: "b" } }];
+  assert.deepEqual([...lastEntryOfRun(items)], [3]);
+});
+
+test("durations are short", () => {
+  const at = (s) => new Date(Date.UTC(2026, 0, 1) + s * 1000).toISOString();
+  for (const [s, text] of [[0, "0s"], [48, "48s"], [400, "6m 40s"], [3900, "1h 5m"], [-5, "0s"]]) assert.equal(duration(at(0), at(s)), text);
+  assert.equal(initials("codex-2"), "Co");
+});
+
+test("only the user's own persistent agents, and those of old entries", () => {
+  const inst = (id, spec, extra) => ({ spec: { id, name: id, mode: "persistent", owner: "local:kim", ...spec }, ...extra });
+  const list = [
+    inst("b", { capabilities: { chat: {} } }, { activeTask: { status: "Running" } }),
+    inst("a", { stopped: true }), inst("task", { mode: "task" }), inst("other", { owner: "local:sam" }),
+  ];
+  const agents = chatAgents(list, [{ agentId: "gone", agentName: "gone" }], { subject: "local:kim" }, "local");
+  assert.deepEqual(agents.map((a) => a.id), ["a", "b", "gone"]);
+  assert.deepEqual(agents[1], { id: "b", name: "b", exists: true, stopped: false, hasChat: true, busy: true });
+  assert.equal(agents[0].stopped, true);
+  assert.equal(agents[2].exists, false);
 });
