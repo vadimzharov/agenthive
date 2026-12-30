@@ -626,7 +626,7 @@ type TaskRequest struct {
 	continuedFrom   string
 	handoffMaxBytes int
 	OpenCodeTitle   string `json:"-"`
-	Kind            string `json:"kind,omitempty"`
+	Kind            string `json:"-"`
 }
 
 // TaskAutoContinueRequest asks the task runner to start further rounds when
@@ -645,6 +645,7 @@ type TaskAutoContinueStatus struct {
 
 type TaskSummary struct {
 	ID          string     `json:"id"`
+	Kind        string     `json:"kind,omitempty"`
 	Status      string     `json:"status"`
 	StartedAt   *time.Time `json:"startedAt,omitempty"`
 	Preview     string     `json:"preview,omitempty"`

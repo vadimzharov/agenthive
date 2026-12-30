@@ -4033,7 +4033,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		}
 	}
 	if active := activeTask(spec.TaskRecords); active != nil {
-		inst.ActiveTask = &TaskSummary{ID: active.ID, Status: active.Status, StartedAt: active.StartedAt, Preview: active.Preview, QueuedCount: active.QueuedCount}
+		inst.ActiveTask = &TaskSummary{ID: active.ID, Kind: active.Kind, Status: active.Status, StartedAt: active.StartedAt, Preview: active.Preview, QueuedCount: active.QueuedCount}
 	}
 	if spec.IngressHost != "" {
 		inst.URL = "https://" + spec.IngressHost

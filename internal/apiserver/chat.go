@@ -215,25 +215,90 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 	if s.chatUnavailable(w) {
 		return
 	}
+	if s.conversations == nil {
+		chatError(w, chatapi.ErrUnavailable)
+		return
+	}
 	if r.Method == http.MethodGet {
-		x, err := s.chat.GetSettings(r.Context())
+		history, err := s.chat.GetSettings(r.Context())
 		if err != nil {
 			chatError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, x)
+		conversations, err := s.conversations.GetConversationSettings(r.Context())
+		if err != nil {
+			writeConversationError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"historyDays": history.HistoryDays, "maxRunsPerUser": conversations.MaxRunsPerUser, "maxRuns": conversations.MaxRuns, "messagesPerHour": conversations.MessagesPerHour, "runMinutes": conversations.RunMinutes})
+		s.auditChatSettings(r, http.StatusOK)
 		return
 	}
-	var x chatapi.Settings
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&x) != nil {
-		chatError(w, chatapi.ErrInvalid)
+	var patch struct {
+		HistoryDays     *int `json:"historyDays"`
+		MaxRunsPerUser  *int `json:"maxRunsPerUser"`
+		MaxRuns         *int `json:"maxRuns"`
+		MessagesPerHour *int `json:"messagesPerHour"`
+		RunMinutes      *int `json:"runMinutes"`
+	}
+	if err := decodeChatBody(w, r, 4096, &patch); err != nil {
+		writeError(w, http.StatusBadRequest, chatapi.ErrInvalid)
 		return
 	}
-	if err := s.chat.PutSettings(r.Context(), x); err != nil {
+	history, err := s.chat.GetSettings(r.Context())
+	if err != nil {
 		chatError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, x)
+	conversations, err := s.conversations.GetConversationSettings(r.Context())
+	if err != nil {
+		writeConversationError(w, err)
+		return
+	}
+	if patch.HistoryDays != nil {
+		history.HistoryDays = *patch.HistoryDays
+	}
+	if patch.MaxRunsPerUser != nil {
+		conversations.MaxRunsPerUser = *patch.MaxRunsPerUser
+	}
+	if patch.MaxRuns != nil {
+		conversations.MaxRuns = *patch.MaxRuns
+	}
+	if patch.MessagesPerHour != nil {
+		conversations.MessagesPerHour = *patch.MessagesPerHour
+	}
+	if patch.RunMinutes != nil {
+		conversations.RunMinutes = *patch.RunMinutes
+	}
+	if conversations.MaxRunsPerUser < 1 || conversations.MaxRuns < 0 || conversations.MessagesPerHour < 1 || conversations.RunMinutes < 1 || conversations.RunMinutes > 1440 {
+		writeError(w, http.StatusBadRequest, chatapi.ErrInvalid)
+		return
+	}
+	if err := s.chat.PutSettings(r.Context(), history); err != nil {
+		chatError(w, err)
+		return
+	}
+	if err := s.conversations.PutConversationSettings(r.Context(), conversations); err != nil {
+		writeConversationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"historyDays": history.HistoryDays, "maxRunsPerUser": conversations.MaxRunsPerUser, "maxRuns": conversations.MaxRuns, "messagesPerHour": conversations.MessagesPerHour, "runMinutes": conversations.RunMinutes})
+	s.auditChatSettings(r, http.StatusOK)
+}
+
+func (s *Server) auditChatSettings(r *http.Request, status int) {
+	if s.auditLogger == nil {
+		return
+	}
+	var rec AuditRecord
+	rec.RequestID = requestIDFromContext(r.Context())
+	rec.Action = "chat.settings"
+	rec.Status = status
+	rec.Actor.Subject = identityFromContext(r.Context()).Subject
+	rec.Actor.Role = roleFromContext(r.Context())
+	rec.Actor.Via = identityFromContext(r.Context()).Via
+	rec.Target.Kind = "chat-settings"
+	s.auditLogger.Log(rec)
 }
 func chatError(w http.ResponseWriter, err error) {
 	status := statusForChatError(err)

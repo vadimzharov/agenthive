@@ -1495,6 +1495,27 @@ func (p *Provisioner) ChatRunState(ctx context.Context, agentID, runID string) (
 	return err == nil, false, err
 }
 
+func (p *Provisioner) CancelChatRun(ctx context.Context, agentID, runID string) error {
+	cm, err := p.store.client.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(agentID, runID), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return ErrTaskNotFound
+	}
+	if err != nil {
+		return err
+	}
+	req, err := decodeTaskRequest(cm)
+	if err != nil || req.Request.Kind != "chat" {
+		return ErrTaskNotFound
+	}
+	if cm.Labels[taskStateLabel] == "queued" {
+		return p.finishQueuedChatRun(ctx, agentID, req, "stopped by owner")
+	}
+	if cm.Labels[taskStateLabel] != "running" {
+		return ErrTaskConflict
+	}
+	return p.cancelActiveTask(ctx, agentID, "stopped by owner")
+}
+
 // cancelActiveTask terminates active work before an intentional workload
 // replacement. Queued requests remain durable and run after the Pod is ready.
 func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) error {

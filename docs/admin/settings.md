@@ -289,6 +289,12 @@ status.
 questions, and answers that haven't reached the agent yet, are never deleted by
 age.
 
+**Conversation limits** apply to messages owners send to agents: at most 5
+active runs per owner, 60 messages per agent per hour, and 60 minutes per run
+by default. **Maximum active runs** limits the whole installation; leave it
+empty for no installation-wide limit. An owner at their limit does not block
+another owner's runs. A limit change applies to runs that start afterward.
+
 **Telegram** connects one bot for the install. Paste the token from @BotFather;
 the bot connects within 2 minutes, and the card shows its name and state or the
 error. The token is never shown again. **Replace token** with one of another bot,

@@ -60,6 +60,7 @@ func validTaskID(id string) bool {
 
 type storedTaskRequest struct {
 	ID            string      `json:"id"`
+	Kind          string      `json:"kind,omitempty"`
 	Request       TaskRequest `json:"request"`
 	RequestedBy   string      `json:"requestedBy"`
 	CreatedAt     time.Time   `json:"createdAt"`
@@ -216,7 +217,7 @@ func (s *Store) createTaskRequest(ctx context.Context, instanceID, requestedID s
 		}
 	}
 	now := time.Now().UTC()
-	payload, err := json.Marshal(storedTaskRequest{ID: id, Request: req, RequestedBy: requester, CreatedAt: now, SessionID: req.sessionID, ContinuedFrom: req.continuedFrom})
+	payload, err := json.Marshal(storedTaskRequest{ID: id, Kind: req.Kind, Request: req, RequestedBy: requester, CreatedAt: now, SessionID: req.sessionID, ContinuedFrom: req.continuedFrom})
 	if err != nil {
 		return TaskRecord{}, err
 	}
@@ -276,6 +277,7 @@ func (s *Store) ListTaskRequests(ctx context.Context, instanceID string) ([]*cor
 func decodeTaskRequest(cm *corev1.ConfigMap) (storedTaskRequest, error) {
 	var req storedTaskRequest
 	err := json.Unmarshal([]byte(cm.Data[taskKey]), &req)
+	req.Request.Kind = req.Kind
 	return req, err
 }
 
@@ -488,7 +490,7 @@ func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 	queued := 0
 	for _, r := range st.Tasks {
 		if r.Status == "Running" {
-			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
+			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Kind: r.Kind, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
 			return
 		}
 		if r.Status == "Queued" {
@@ -499,7 +501,7 @@ func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 	// first and the queue is FIFO, so that is the last Queued record.
 	for i := len(st.Tasks) - 1; i >= 0; i-- {
 		if r := st.Tasks[i]; r.Status == "Queued" {
-			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
+			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Kind: r.Kind, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
 			return
 		}
 	}

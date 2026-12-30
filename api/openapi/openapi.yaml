@@ -8599,6 +8599,129 @@ paths:
                   available: {type: boolean}
                   reason: {type: string}
                   openQuestions: {type: integer}
+  /api/chat/threads:
+    get:
+      operationId: listChatThreads
+      summary: List conversations and waiting questions
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      parameters:
+        - {name: owner, in: query, schema: {type: string}, description: Admin only; selects another owner's threads.}
+        - {name: agent, in: query, schema: {type: string}}
+        - {name: before, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
+      responses:
+        "200": {description: Waiting questions and a page of recent threads, content: {application/json: {schema: {$ref: "#/components/schemas/ChatThreadPage"}}}}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/chat/conversations:
+    post:
+      operationId: createChatConversation
+      summary: Start a separate-session conversation with an owned Chat agent
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NewChatConversation"}
+            example: {agentId: "abc123def456", text: "Review the current changes and report what needs attention."}
+      responses:
+        "201": {description: Conversation and first message created}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "409": {description: The agent is stopped}
+        "429": {description: A configured Chat limit was reached}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/chat/conversations/{id}:
+    get:
+      operationId: getChatConversation
+      summary: Get a conversation and its newest items
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: before, in: query, schema: {type: integer, format: int64}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
+      responses:
+        "200": {description: Conversation detail, content: {application/json: {schema: {$ref: "#/components/schemas/ChatConversationDetail"}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      operationId: deleteChatConversation
+      summary: Delete an owned conversation
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "204": {description: Conversation deleted}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: The agent is still working on this conversation}
+  /api/chat/conversations/{id}/messages:
+    post:
+      operationId: sendChatMessage
+      summary: Send a message to an owned conversation
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ChatMessageRequest"}
+            example: {text: "Please check the failing case."}
+      responses:
+        "201": {description: Message created}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: The agent is stopped}
+        "429": {description: A configured Chat limit was reached}
+  /api/chat/messages/{id}:
+    delete:
+      operationId: cancelChatMessage
+      summary: Cancel a message that is still waiting
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "200": {description: Updated message}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: The message is no longer waiting}
+  /api/chat/messages/{id}/resend:
+    post:
+      operationId: resendChatMessage
+      summary: Start a new run for a rejected message or newest failure
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "202": {description: Message queued for another run}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: Message cannot be resent now}
+        "429": {description: A configured Chat limit was reached}
+  /api/chat/runs/{id}/output:
+    get:
+      operationId: getChatRunOutput
+      summary: Read the live or completed output of an owned chat run
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{16}$"}}
+      responses:
+        "200": {description: Last 64 KiB of output, content: {application/json: {schema: {$ref: "#/components/schemas/ChatRunOutput"}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/chat/runs/{id}/stop:
+    post:
+      operationId: stopChatRun
+      summary: Stop an owned chat run
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, pattern: "^[0-9a-f]{16}$"}}
+      responses:
+        "202": {description: Stop requested}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: Run is already finished}
   /api/chat/questions:
     get:
       operationId: listChatQuestions
@@ -8677,15 +8800,15 @@ paths:
   /api/settings/chat:
     get:
       operationId: getChatSettings
-      summary: Read chat retention settings
+      summary: Read chat retention and conversation run limits
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
       responses:
-        "200": {description: Chat settings}
+        "200": {description: Chat settings, content: {application/json: {schema: {$ref: "#/components/schemas/ChatConversationSettings"}}}}
         "503": {$ref: "#/components/responses/ServiceUnavailable"}
     put:
       operationId: putChatSettings
-      summary: Update chat retention settings
+      summary: Update chat settings; omitted fields keep their current values
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
       requestBody:
@@ -8694,9 +8817,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [historyDays]
+              additionalProperties: false
               properties:
                 historyDays: {type: integer, minimum: 1, maximum: 3650}
+                maxRunsPerUser: {type: integer, minimum: 1}
+                maxRuns: {type: integer, minimum: 0, description: 0 means no install-wide limit.}
+                messagesPerHour: {type: integer, minimum: 1}
+                runMinutes: {type: integer, minimum: 1, maximum: 1440}
+            example: {maxRuns: 20}
       responses:
         "200": {description: Updated chat settings}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -11934,12 +12062,96 @@ components:
         - createdAt
         - updatedAt
 
+    ChatThreadPage:
+      type: object
+      properties:
+        waiting: {type: array, items: {$ref: "#/components/schemas/ChatThread"}}
+        recent: {type: array, items: {$ref: "#/components/schemas/ChatThread"}}
+        next: {type: string}
+      required: [waiting, recent]
+    ChatThread:
+      type: object
+      properties:
+        kind: {type: string, enum: [conversation, question, note]}
+        id: {type: integer, format: int64}
+        agentId: {type: string}
+        agentName: {type: string}
+        owner: {type: string}
+        title: {type: string}
+        state: {type: string, enum: [asking, working, waiting, rejected, failed, done]}
+        questionStatus: {type: string, enum: [open, answered, closed, note]}
+        updatedAt: {type: string, format: date-time}
+      required: [kind, id, agentId, agentName, owner, title, state, updatedAt]
+    ChatConversationDetail:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        agentId: {type: string}
+        agentName: {type: string}
+        owner: {type: string}
+        title: {type: string}
+        state: {type: string, enum: [asking, working, waiting, rejected, failed, done]}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        items: {type: array, items: {$ref: "#/components/schemas/ChatItem"}}
+        more: {type: boolean}
+      required: [id, agentId, agentName, owner, title, state, createdAt, updatedAt, items, more]
+    ChatItem:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        conversationId: {type: integer, format: int64}
+        kind: {type: string, enum: [message, reply, question, note, failure]}
+        text: {type: string}
+        at: {type: string, format: date-time}
+        by: {type: string}
+        channel: {type: string}
+        state: {type: string, enum: [waiting, running, done, rejected, cancelled]}
+        detail: {type: string}
+        ahead: {type: integer}
+        canResend: {type: boolean}
+        run: {type: object, additionalProperties: true}
+      required: [id, conversationId, kind, at]
+    NewChatConversation:
+      type: object
+      additionalProperties: false
+      properties:
+        agentId: {type: string}
+        text: {type: string, minLength: 1, maxLength: 16384}
+      required: [agentId, text]
+    ChatMessageRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        text: {type: string, minLength: 1, maxLength: 16384}
+      required: [text]
+    ChatRunOutput:
+      type: object
+      properties:
+        output: {type: string, description: Last 64 KiB of run output.}
+        running: {type: boolean}
+      required: [output, running]
+    ChatConversationSettings:
+      type: object
+      properties:
+        historyDays: {type: integer, minimum: 1, maximum: 3650}
+        maxRunsPerUser: {type: integer, minimum: 1}
+        maxRuns: {type: integer, minimum: 0, description: 0 means no install-wide limit.}
+        messagesPerHour: {type: integer, minimum: 1}
+        runMinutes: {type: integer, minimum: 1, maximum: 1440}
+      required: [historyDays, maxRunsPerUser, maxRuns, messagesPerHour, runMinutes]
+      example: {historyDays: 90, maxRunsPerUser: 5, maxRuns: 0, messagesPerHour: 60, runMinutes: 60}
+
     TaskSummary:
       type: object
       description: Active or most-recent task summary.
       properties:
         id:
           type: string
+        kind:
+          type: string
+          enum: [chat]
+          description: Present when the active work is a Chat message.
         status:
           type: string
           description: "Task status (e.g. Running, Succeeded, Failed)."
@@ -12164,6 +12376,10 @@ components:
           type: string
           pattern: "^[0-9a-f]{16}$"
           description: Task ID (16-character hex).
+        kind:
+          type: string
+          enum: [chat]
+          description: Present for a chat run; chat runs are not listed by the task API.
         status:
           type: string
           enum: [Queued, Running, Succeeded, Failed, Cancelled]

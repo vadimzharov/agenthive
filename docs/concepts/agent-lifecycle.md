@@ -118,6 +118,16 @@ Task mode is a one-shot Job, not a persistent agent StatefulSet. It does not rep
 
 Task agents created by a webhook have a bounded Job deadline, measured from Job creation, and a completion-relative retention period. AgentHive removes finished webhook agents after that period unless deletion protection is enabled. Ordinary task agents have no Job deadline or webhook cleanup metadata. Webhook agents are marked with their webhook ID, which is also returned as `webhookId` by the instance API.
 
+## Chat runs on persistent agents
+
+An owner-started Chat message runs on a persistent agent through the same
+per-agent queue as tasks. It waits while the agent is busy, then uses the
+agent's terminal working directory and continues the conversation's own CLI
+session. That session is separate from the terminal session. Chat runs do not
+clone repositories, auto-continue, or count toward the 20 task-history entries.
+The run's handoff is the reply the owner sees; the owner does not see the
+terminal session or permission prompts.
+
 ## 7. Troubleshooting
 
 - **`reconcileError` / API `applyError`:** inspect `GET /api/instances/{id}` (or the list) for `applyError`, `phase`, `steps`, `requestId` and `observedRequestId`. The controller records the failed step and retries with backoff; fix the cause with an edit or correct the dependency, then watch status until the request is observed (`internal/instances/reconcile.go`, `internal/instances/types.go`).
