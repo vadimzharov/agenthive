@@ -77,6 +77,10 @@ type Origin struct {
 	SessionID string `json:"sessionId,omitempty"`
 	// TaskID is set when a task run asked instead of a terminal session.
 	TaskID string `json:"taskId,omitempty"`
+	// ConversationID is set by the chat service when TaskID is the run of a
+	// conversation. Its answer starts the conversation's next run, unless the
+	// run that asked is still waiting for it.
+	ConversationID int64 `json:"conversationId,omitempty"`
 }
 
 // Question is one question or note, with its answer.

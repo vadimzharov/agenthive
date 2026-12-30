@@ -4,6 +4,10 @@ Mockups for chatting with your agents, and for teams of agents that talk to
 each other. The design is in [messaging.md](../messaging.md). They are not the
 real app: agents, teams and messages are sample data.
 
+**Replaced in part:** the Chat page and Telegram changed on 2026-12-30. For those,
+see [`docs/design/1365/`](../1365/README.md). The screens about teams (03, 04 and
+07 to 09) still apply.
+
 - `mockup.html`: a clickable prototype (plain HTML + JS, no build step). Serve
   the folder, for example with `python3 -m http.server 8793`, and open
   <http://localhost:8793/mockup.html>.

@@ -452,6 +452,9 @@ spec:
                 properties:
                   id:
                     type: string
+                  kind:
+                    description: Kind identifies non-task work such as a chat run.
+                    type: string
                   preview:
                     type: string
                   queuedCount:
@@ -936,6 +939,9 @@ spec:
                       - state
                       type: object
                     id:
+                      type: string
+                    kind:
+                      description: Kind identifies non-task work such as a chat run.
                       type: string
                     podUid:
                       type: string

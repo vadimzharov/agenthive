@@ -591,6 +591,7 @@ func validateCustomEnv(vars []EnvVar) error {
 // output contents are stored separately from AgentInstance status.
 type TaskRecord struct {
 	ID             string                  `json:"id"`
+	Kind           string                  `json:"kind,omitempty"`
 	Status         string                  `json:"status"`
 	CreatedAt      *time.Time              `json:"createdAt,omitempty"`
 	StartedAt      *time.Time              `json:"startedAt,omitempty"`
@@ -625,6 +626,8 @@ type TaskRequest struct {
 	continuedFrom   string
 	handoffMaxBytes int
 	OpenCodeTitle   string `json:"-"`
+	Kind            string `json:"-"`
+	ContinueSession bool   `json:"-"`
 }
 
 // TaskAutoContinueRequest asks the task runner to start further rounds when
@@ -643,6 +646,7 @@ type TaskAutoContinueStatus struct {
 
 type TaskSummary struct {
 	ID          string     `json:"id"`
+	Kind        string     `json:"kind,omitempty"`
 	Status      string     `json:"status"`
 	StartedAt   *time.Time `json:"startedAt,omitempty"`
 	Preview     string     `json:"preview,omitempty"`

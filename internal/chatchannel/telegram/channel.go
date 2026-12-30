@@ -138,6 +138,14 @@ func (c *Channel) run(ctx context.Context, callbacks chatchannel.Callbacks, done
 		c.botID = strconv.FormatInt(info.ID, 10)
 		c.username = info.Username
 		c.mu.Unlock()
+		_ = c.api.Call(ctx, "setMyCommands", map[string]any{
+			"commands": []map[string]string{
+				{"command": "agents", "description": "List your agents"},
+				{"command": "to", "description": "Start a conversation with an agent"},
+				{"command": "stop", "description": "Unlink Telegram"},
+			},
+			"scope": map[string]string{"type": "all_private_chats"},
+		}, nil)
 		c.setError("")
 		_ = c.store.SetTelegramStatus(ctx, "connected", "", fingerprint)
 		pause = c.poll(ctx, callbacks, offset, info, fingerprint, pause)
@@ -324,8 +332,14 @@ func (c *Channel) SendQuestionFile(ctx context.Context, account chatchannel.Acco
 
 // SendNote sends an owner addressed note without a reply instruction.
 func (c *Channel) SendNote(ctx context.Context, account chatchannel.Account, n chatchannel.Note) error {
-	text := truncateUTF16("", fmt.Sprintf("%s: %s", n.AgentName, n.Text), "", 4096)
-	return c.SendNotice(ctx, account, text)
+	_, err := c.SendNoteMessage(ctx, account, n)
+	return err
+}
+
+// SendNoteMessage sends a note and returns the ID of the message, to explain a
+// Reply to it.
+func (c *Channel) SendNoteMessage(ctx context.Context, account chatchannel.Account, n chatchannel.Note) (string, error) {
+	return c.sendMessage(ctx, account.ExternalUserID, truncateUTF16("", fmt.Sprintf("%s: %s", n.AgentName, n.Text), "", 4096))
 }
 func (c *Channel) SendFile(ctx context.Context, account chatchannel.Account, name, text string) error {
 	return c.api.SendDocument(ctx, account.ExternalUserID, name, []byte(text))
@@ -338,7 +352,7 @@ func (c *Channel) UpdateQuestion(ctx context.Context, account chatchannel.Accoun
 		return err
 	}
 	header := fmt.Sprintf("%s asks (question %d):\n\n", q.AgentName, q.ID)
-	prefix := truncateUTF16(header, q.Text, "\n\n", 3000)
+	prefix := truncateUTF16(header, q.Text, "", 3000)
 	line := "\n\nThis question was dismissed in AgentHive."
 	if state == chatchannel.QuestionAnswered {
 		who := strings.TrimPrefix(q.AnsweredBy, "local:")
@@ -388,6 +402,15 @@ var _ chatchannel.Linker = (*Channel)(nil)
 func (c *Channel) SendNotice(ctx context.Context, account chatchannel.Account, text string) error {
 	_, err := c.sendMessage(ctx, account.ExternalUserID, text)
 	return err
+}
+
+// SendConversationMessage sends a message of a conversation and returns its ID.
+// A long one is shortened; the full text follows as a file.
+func (c *Channel) SendConversationMessage(ctx context.Context, account chatchannel.Account, text string) (string, error) {
+	if utf16Units(text) > 4096 {
+		text = truncateUTF16("", text, "…\n\nThe full text is in the file.", 4096)
+	}
+	return c.sendMessage(ctx, account.ExternalUserID, text)
 }
 
 // SendQuestionChoices presents owner-scoped buttons for an ambiguous answer.

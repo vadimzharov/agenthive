@@ -82,7 +82,7 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 	var err error
 	if m.ExternalUserID != "" {
 		link, err = d.Store.Link(ctx, m.Channel, m.ExternalUserID)
-		if err != nil && m.Owner != "" {
+		if (err != nil || (m.Owner != "" && link.Owner != m.Owner)) && m.Owner != "" {
 			_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 			return
 		}
@@ -124,7 +124,11 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 			return
 		}
 		if m.Kind == "note" {
-			err = d.Channel.SendNote(ctx, account, chatchannel.Note{AgentName: payload.AgentName, Text: payload.Text})
+			var messageID string
+			messageID, err = d.Channel.SendNoteMessage(ctx, account, chatchannel.Note{AgentName: payload.AgentName, Text: payload.Text})
+			if err == nil {
+				_ = d.Store.BindChannelMessage(ctx, m.Channel, payload.ID, link.ExternalUserID, messageID)
+			}
 		} else {
 			_, err = d.Channel.SendQuestion(ctx, account, chatchannel.Question{ID: payload.ID, AgentName: payload.AgentName, Text: payload.Text})
 		}
@@ -153,6 +157,14 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 		err = d.Channel.UpdateQuestion(ctx, account, question, state)
 	case "direct_notice":
 		err = d.Channel.SendNotice(ctx, account, m.Payload)
+	case "conversation_message":
+		var messageID string
+		if messageID, err = d.Channel.SendConversationMessage(ctx, account, m.Payload); err == nil {
+			// It was sent: without its ID only a Reply to it doesn't work.
+			_ = d.Store.BindConversationMessage(ctx, m.Channel, link.ExternalUserID, messageID, m.ConversationID.Int64)
+		}
+	case "conversation_file":
+		err = d.Channel.SendFile(ctx, account, fmt.Sprintf("reply-%d.txt", m.ConversationID.Int64), m.Payload)
 	case "callback_ack":
 		var payload struct {
 			ID   string `json:"id"`
