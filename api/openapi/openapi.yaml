@@ -12089,6 +12089,7 @@ components:
         title: {type: string}
         state: {type: string, enum: [asking, working, waiting, rejected, failed, done]}
         questionStatus: {type: string, enum: [open, answered, closed, note]}
+        fromTask: {type: boolean, description: "True for a question or note of a task, not of a terminal."}
         updatedAt: {type: string, format: date-time}
       required: [kind, id, agentId, agentName, owner, title, state, updatedAt]
     ChatConversationDetail:
@@ -12102,6 +12103,13 @@ components:
         state: {type: string, enum: [asking, working, waiting, rejected, failed, done]}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+        run:
+          type: object
+          description: The run the agent has now, for its live output and to stop it. Missing when there is none.
+          properties:
+            id: {type: string}
+            startedAt: {type: string, format: date-time}
+          required: [id]
         items: {type: array, items: {$ref: "#/components/schemas/ChatItem"}}
         more: {type: boolean}
       required: [id, agentId, agentName, owner, title, state, createdAt, updatedAt, items, more]
