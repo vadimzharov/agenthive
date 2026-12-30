@@ -76,7 +76,7 @@ nav:
       - Create your own agent: admin/create-your-own-agent.md
       - Hermes Agent example: admin/example-hermes-agent.md
       - Settings: admin/settings.md
-      - Turn on chat: admin/chat.md
+      - Set up Chat: admin/chat.md
       - Set up Ask helper: admin/ask-helper.md
       - Uninstall AgentHive: admin/uninstall.md
   - Concepts:

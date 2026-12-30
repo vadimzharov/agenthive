@@ -47,7 +47,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Images](admin/images.md) | Build custom images, manage recipes and builds, and add toolbox images to the catalog. |
 | [Create your own agent](admin/create-your-own-agent.md) | Define, validate and use a custom coding agent. |
 | [Settings](admin/settings.md) | The fleet-wide Settings page. |
-| [Turn on chat](admin/chat.md) | Enable the chat service and connect Telegram. |
+| [Set up Chat](admin/chat.md) | Enable the chat service, connect a Telegram bot, and turn it on in Helm. |
 | [Set up Ask helper](admin/ask-helper.md) | Create and select the helper agent, choose its model. |
 | [Create an agent](use/create-agent.md) | Step-by-step guide to the create dialog, and what to do when creating fails. |
 | [Edit an agent](use/edit-agent.md) | What you can change later, when it applies, and missing credentials. |
