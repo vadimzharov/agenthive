@@ -82,7 +82,7 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 	var err error
 	if m.ExternalUserID != "" {
 		link, err = d.Store.Link(ctx, m.Channel, m.ExternalUserID)
-		if err != nil && m.Owner != "" {
+		if (err != nil || (m.Owner != "" && link.Owner != m.Owner)) && m.Owner != "" {
 			_ = d.Store.FinishChannelMessage(ctx, m.ID, m.Payload, nil)
 			return
 		}

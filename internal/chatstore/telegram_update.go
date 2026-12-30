@@ -528,7 +528,7 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 			}
 			return queueTelegramConversationConfirmation(ctx, tx, link, item.ConversationID, q.AgentName, "Your message was sent. Reply to this message to continue.", now)
 		}
-		text := fmt.Sprintf("Question %d was already answered: %s", q.ID, q.Answer.Text)
+		text := fmt.Sprintf("That terminal question was already answered: %s. Use /to %s <text> to start a conversation.", q.Answer.Text, q.AgentName)
 		if callback {
 			return queueCallback(ctx, tx, u, text, now)
 		}

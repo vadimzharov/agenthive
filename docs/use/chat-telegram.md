@@ -19,3 +19,15 @@ Telegram questions longer than its message limit include a text file with the fu
 ## Unlink
 
 Use **Disconnect** on the Chat page, or send `/stop` to the bot. You can link again at any time.
+
+## Find your agents
+
+Send `/agents` to see your agents with Chat, their current state, and whether a message is waiting. The list includes only agents you own. If you have none, add the Chat capability with **Edit** on the agent.
+
+## Start a conversation
+
+Send `/to <agent name> <message>` to start a conversation. For example, `/to Build helper Review the deployment notes.` Agent names with spaces can be written in quotes, as in `/to "Build helper" Review the deployment notes.` The bot also matches the longest agent name at the start of an unquoted name.
+
+A conversation uses a separate session. It does not know what is open in the agent's terminal. Reply to the bot's confirmation or a conversation reply to send the next message in that conversation. You can also use `/to` to start another conversation.
+
+Messages wait while an agent is busy or starting. Chat does not start a stopped agent; start it in AgentHive first. Telegram replies to notes and closed terminal questions cannot reopen them; use `/to` with that agent's name to start a conversation instead.
