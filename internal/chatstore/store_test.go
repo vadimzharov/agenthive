@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -271,6 +272,45 @@ func TestConversationQuestionAnswerBecomesFollowupRun(t *testing.T) {
 	detail, err := s.GetConversation(context.Background(), item.ConversationID, 0, 0)
 	if err != nil || detail.State != chatapi.ThreadDone {
 		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+}
+
+func TestThreadsFilterAndCursorPagination(t *testing.T) {
+	s, _ := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	for n := 0; n < 3; n++ {
+		if _, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", AgentName: "A", Owner: "owner", By: "owner", Text: fmt.Sprintf("conversation %d", n)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent-a", AgentName: "A", Owner: "owner", Text: "terminal question"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindNote, AgentID: "agent-a", AgentName: "A", Owner: "other", Text: "private note"}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Threads(context.Background(), chatapi.ThreadFilter{Owner: "owner", Limit: 1})
+	if err != nil || len(page.Waiting) != 1 || len(page.Recent) != 1 || page.Next == "" {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	seen := map[string]bool{fmt.Sprintf("%s:%d", page.Recent[0].Kind, page.Recent[0].ID): true}
+	for page.Next != "" {
+		page, err = s.Threads(context.Background(), chatapi.ThreadFilter{Owner: "owner", Limit: 1, Before: page.Next})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, th := range page.Recent {
+			key := fmt.Sprintf("%s:%d", th.Kind, th.ID)
+			if seen[key] {
+				t.Fatalf("duplicate thread %s", key)
+			}
+			seen[key] = true
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("threads=%v", seen)
 	}
 }
 
