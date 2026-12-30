@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -304,6 +305,11 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 					return err
 				}
 			}
+			if !r.questionID.Valid {
+				if err = queueConversationOutcome(ctx, tx, r.conversationID, id, "rejected", u.Detail, now); err != nil {
+					return err
+				}
+			}
 			return touchConversation(ctx, tx, r.conversationID, now)
 		default:
 			return chatapi.ErrInvalid
@@ -363,6 +369,14 @@ func (s *Store) FinishRun(ctx context.Context, id string, res chatapi.RunResult)
 				return err
 			}
 		}
+		if err = queueConversationOutcome(ctx, tx, r.conversationID, id, string(res.Outcome), func() string {
+			if res.Outcome == chatapi.RunSucceeded {
+				return res.Handoff
+			}
+			return res.Reason
+		}(), now); err != nil {
+			return err
+		}
 		if res.SessionID != "" {
 			if _, err = tx.ExecContext(ctx, `UPDATE conversations SET session_id=? WHERE id=?`, res.SessionID, r.conversationID); err != nil {
 				return err
@@ -370,6 +384,32 @@ func (s *Store) FinishRun(ctx context.Context, id string, res chatapi.RunResult)
 		}
 		return touchConversation(ctx, tx, r.conversationID, now)
 	})
+}
+
+func queueConversationOutcome(ctx context.Context, tx *sql.Tx, conversationID int64, runID, outcome, text string, now time.Time) error {
+	var owner, agentName, title, channel string
+	if err := tx.QueryRowContext(ctx, `SELECT owner,agent_name,title FROM conversations WHERE id=?`, conversationID).Scan(&owner, &agentName, &title); err != nil {
+		return err
+	}
+	// The destination follows the owner's newest message or answer in this conversation.
+	_ = tx.QueryRowContext(ctx, `SELECT channel FROM (
+		SELECT i.channel AS channel,i.at AS at,i.id AS seq FROM conversation_items i WHERE i.conversation_id=? AND i.by=? AND i.kind='message'
+		UNION ALL SELECT json_extract(q.answer,'$.channel') AS channel,q.updated_at AS at,q.id AS seq FROM questions q WHERE q.conversation_id=? AND json_extract(q.answer,'$.by')=? AND q.status='answered'
+	) ORDER BY at DESC,seq DESC LIMIT 1`, conversationID, owner, conversationID, owner).Scan(&channel)
+	if channel != string(chatapi.ChannelTelegram) {
+		return nil
+	}
+	kind := "conversation_reply"
+	if outcome != string(chatapi.RunSucceeded) {
+		kind = "conversation_failure"
+		text = "The agent couldn't finish: " + text + "\n\nReply to send something new."
+	}
+	payload, err := json.Marshal(map[string]any{"conversationId": conversationID, "agentName": agentName, "title": title, "text": text, "kind": kind, "runId": runID})
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,kind,payload,next_try,created_at) VALUES('telegram',?,?,?,?,?)`, owner, kind, string(payload), now.UnixNano(), now.UnixNano())
+	return err
 }
 
 func (s *Store) ActiveRuns(ctx context.Context) ([]chatapi.ActiveRun, error) {

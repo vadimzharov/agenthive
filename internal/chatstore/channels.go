@@ -87,8 +87,14 @@ func (s *Store) Links(ctx context.Context, owner string) ([]ChannelLink, error) 
 
 // Unlink removes an external account mapping.
 func (s *Store) Unlink(ctx context.Context, channel, externalID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM channel_links WHERE channel=? AND external_user_id=?`, channel, externalID)
-	return err
+	return s.update(ctx, func(tx *sql.Tx) error {
+		for _, q := range []string{`DELETE FROM channel_outbox WHERE channel=? AND external_user_id=?`, `DELETE FROM conversation_channel_messages WHERE channel=? AND external_user_id=?`, `DELETE FROM channel_links WHERE channel=? AND external_user_id=?`} {
+			if _, err := tx.ExecContext(ctx, q, channel, externalID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // UnlinkOwner removes and returns one owner's account for a channel.
@@ -102,6 +108,11 @@ func (s *Store) UnlinkOwner(ctx context.Context, channel, owner string) (Channel
 	}
 	if err != nil {
 		return l, err
+	}
+	for _, q := range []string{`DELETE FROM channel_outbox WHERE channel=? AND owner=?`, `DELETE FROM conversation_channel_messages WHERE channel=? AND owner=?`} {
+		if _, err = s.db.ExecContext(ctx, q, channel, owner); err != nil {
+			return l, err
+		}
 	}
 	l.LinkedAt = time.Unix(0, linked).UTC()
 	l.Blocked = blocked != 0
@@ -240,6 +251,15 @@ func (s *Store) BindChannelMessage(ctx context.Context, channel string, question
 		return chatapi.ErrInvalid
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO channel_messages(channel,question_id,external_user_id,message_id) VALUES(?,?,?,?) ON CONFLICT(channel,question_id,external_user_id) DO UPDATE SET message_id=excluded.message_id`, channel, questionID, externalID, messageID)
+	return err
+}
+
+// BindConversationChannelMessage remembers a bot message that can continue a conversation.
+func (s *Store) BindConversationChannelMessage(ctx context.Context, channel, owner, externalID, messageID string, conversationID int64, kind string, questionID int64, now time.Time) error {
+	if channel == "" || owner == "" || externalID == "" || messageID == "" || conversationID < 1 || kind == "" {
+		return chatapi.ErrInvalid
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO conversation_channel_messages(channel,owner,external_user_id,message_id,conversation_id,kind,question_id,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(channel,external_user_id,message_id) DO UPDATE SET owner=excluded.owner,conversation_id=excluded.conversation_id,kind=excluded.kind,question_id=excluded.question_id,created_at=excluded.created_at`, channel, owner, externalID, messageID, conversationID, kind, nullableID(questionID), now.UTC().UnixNano())
 	return err
 }
 

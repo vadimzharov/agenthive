@@ -195,7 +195,7 @@ func TestTelegramRelinkDoesNotUnlinkSameAccountAndUsesPublicOwnerName(t *testing
 	if err != nil || len(messages) != 1 {
 		t.Fatalf("messages=%+v err=%v", messages, err)
 	}
-	if messages[0].ExternalUserID != "tg-same" || messages[0].Payload != "Linked to AgentHive user alice. This account can now answer that user's agents." {
+	if messages[0].ExternalUserID != "tg-same" || !strings.Contains(messages[0].Payload, "/agents") || !strings.Contains(messages[0].Payload, "/to <name> <text>") {
 		t.Fatalf("unexpected relink notice: %+v", messages[0])
 	}
 }

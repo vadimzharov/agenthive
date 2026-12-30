@@ -313,6 +313,24 @@ func TestAnswerInTelegramStartsARun(t *testing.T) {
 	}
 }
 
+func TestRunReplyRoutesToNewestTelegramConversationMessage(t *testing.T) {
+	c := newChat(t)
+	if err := c.PutLink(c.ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg-owner", Owner: "owner", DisplayName: "A", LinkedAt: *c.now}); err != nil {
+		c.t.Fatal(err)
+	}
+	item, err := c.SendMessage(c.ctx, chatapi.NewMessage{AgentID: "agent", AgentName: "Agent", Owner: "owner", By: "owner", Channel: chatapi.ChannelTelegram, Text: "first request"})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	run := c.start()
+	c.reply(run.ID, "done")
+	_ = item
+	messages, err := c.DueChannelMessages(c.ctx, c.now.Add(time.Minute), 10)
+	if err != nil || len(messages) != 1 || messages[0].Kind != "conversation_reply" || !strings.Contains(messages[0].Payload, "done") {
+		c.t.Fatalf("messages=%+v err=%v", messages, err)
+	}
+}
+
 func TestDismissedQuestionStartsNothing(t *testing.T) {
 	c := newChat(t)
 	id := c.send("a", 0, "x").ConversationID

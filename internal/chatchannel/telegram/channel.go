@@ -398,6 +398,27 @@ func (c *Channel) SendNotice(ctx context.Context, account chatchannel.Account, t
 	return err
 }
 
+// SendConversationMessage sends a plain, reply-addressable conversation item.
+func (c *Channel) SendConversationMessage(ctx context.Context, account chatchannel.Account, agentName, title, text string) (string, error) {
+	prefix := agentName
+	if title != "" {
+		prefix += " · " + title
+	}
+	prefix += ":\n\n"
+	full := text
+	short := truncateUTF16(prefix, full, "", 4096)
+	id, err := c.sendMessage(ctx, account.ExternalUserID, short)
+	if err != nil {
+		return "", err
+	}
+	if utf16Units(full)+utf16Units(prefix) > 4096 {
+		if err = c.SendFile(ctx, account, "conversation.txt", full); err != nil {
+			return "", err
+		}
+	}
+	return id, nil
+}
+
 // SendQuestionChoices presents owner-scoped buttons for an ambiguous answer.
 func (c *Channel) SendQuestionChoices(ctx context.Context, account chatchannel.Account, text string, choices []chatchannel.QuestionChoice) error {
 	buttons := make([][]map[string]string, 0, len(choices))

@@ -153,6 +153,25 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 		err = d.Channel.UpdateQuestion(ctx, account, question, state)
 	case "direct_notice":
 		err = d.Channel.SendNotice(ctx, account, m.Payload)
+	case "conversation_confirmation", "conversation_reply", "conversation_failure":
+		var payload struct {
+			ConversationID int64  `json:"conversationId"`
+			AgentName      string `json:"agentName"`
+			Title          string `json:"title"`
+			Text           string `json:"text"`
+			Kind           string `json:"kind"`
+		}
+		if err = json.Unmarshal([]byte(m.Payload), &payload); err == nil {
+			var messageID string
+			messageID, err = d.Channel.SendConversationMessage(ctx, account, payload.AgentName, payload.Title, payload.Text)
+			if err == nil {
+				kind := payload.Kind
+				if kind == "" {
+					kind = m.Kind
+				}
+				err = d.Store.BindConversationChannelMessage(ctx, "telegram", m.Owner, link.ExternalUserID, messageID, payload.ConversationID, kind, 0, d.now())
+			}
+		}
 	case "callback_ack":
 		var payload struct {
 			ID   string `json:"id"`
