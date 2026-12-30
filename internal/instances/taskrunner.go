@@ -240,7 +240,7 @@ func taskCommandShell(args []string) string {
 	return strings.Join(parts, " ")
 }
 
-func continuingRequest(req TaskRequest) bool { return req.ContinueTask != "" }
+func continuingRequest(req TaskRequest) bool { return req.ContinueTask != "" || req.ContinueSession }
 
 func validateAutoContinue(req TaskRequest, spec *v1alpha1.AgentDefinitionSpec) error {
 	if req.AutoContinue == nil {
@@ -386,7 +386,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	if req.AutoContinue != nil {
 		return taskAutoContinueRunnerScript(agent, id, workdir, req, spec)
 	}
-	cli, err := taskCommand(spec, req.sessionID, req.ContinueTask != "")
+	cli, err := taskCommand(spec, req.sessionID, continuingRequest(req))
 	if err != nil {
 		return "", err
 	}
@@ -399,11 +399,11 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
 	if req.Kind == "chat" {
-		b.WriteString("export AGENTHIVE_TASK_ID=" + shellQuote(id) + "\n")
+		b.WriteString("export AGENTHIVE_TASK_ID=" + shellQuote(id) + " CHAT_RUN=1 CHAT_SESSION_ID=" + shellQuote(req.sessionID) + "\n")
 	}
 	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport TASK_DIR AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
 	b.WriteString(taskRunEndSupport(id))
-	b.WriteString("finish() { rc=$1; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; report_run_ended; exit \"$rc\"; }\n")
+	b.WriteString("finish() { rc=$1; if [ \"$rc\" -eq 0 ] && [ \"$CHAT_RUN\" = 1 ] && [ ! -s \"$TASK_DIR/session.id\" ] && [ -n \"$CHAT_SESSION_ID\" ]; then printf '%s\\n' \"$CHAT_SESSION_ID\" > \"$TASK_DIR/session.id\"; fi; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; report_run_ended; exit \"$rc\"; }\n")
 	b.WriteString("mkdir -p \"$WORKDIR\" || finish 125\ncd \"$WORKDIR\" || finish 125\n")
 	for _, repo := range req.Repos {
 		name := repoDirectory(repo.URL)
@@ -425,7 +425,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125; fi\n")
 	if spec.Task.Session != nil {
 		sessionID := req.sessionID
-		if sessionID != "" && req.Kind != "chat" {
+		if sessionID != "" && (req.Kind != "chat" || req.ContinueSession) {
 			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
 		}
 		if spec.Task.Session.FromOutput != "" && !continuingRequest(req) {
@@ -477,7 +477,7 @@ func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskR
 			return "", fmt.Errorf("agent definition %q requests adapter task output without a task output adapter", agent)
 		}
 	}
-	first, err := taskCommand(spec, req.sessionID, req.ContinueTask != "")
+	first, err := taskCommand(spec, req.sessionID, continuingRequest(req))
 	if err != nil {
 		return "", err
 	}
@@ -712,13 +712,14 @@ func (p *Provisioner) StartChatRun(ctx context.Context, instanceID, runID, sessi
 		return TaskRecord{}, fmt.Errorf("%w: agent is restarting", ErrTaskConflict)
 	}
 	definition := agentSpecFor(AgentType(cr.Spec.AgentType))
+	continueSession := sessionID != ""
 	if sessionID == "" && definition != nil && definition.Task != nil && definition.Task.Session != nil && definition.Task.Session.Generate == "uuid" {
 		sessionID, err = newTaskSessionID()
 		if err != nil {
 			return TaskRecord{}, err
 		}
 	}
-	record, err := p.store.CreateChatRunRequest(ctx, instanceID, runID, sessionID, text, timeoutSeconds, ActorFrom(ctx))
+	record, err := p.store.CreateChatRunRequest(ctx, instanceID, runID, sessionID, text, timeoutSeconds, continueSession, ActorFrom(ctx))
 	if err != nil {
 		return TaskRecord{}, err
 	}

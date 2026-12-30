@@ -627,6 +627,7 @@ type TaskRequest struct {
 	handoffMaxBytes int
 	OpenCodeTitle   string `json:"-"`
 	Kind            string `json:"-"`
+	ContinueSession bool   `json:"-"`
 }
 
 // TaskAutoContinueRequest asks the task runner to start further rounds when

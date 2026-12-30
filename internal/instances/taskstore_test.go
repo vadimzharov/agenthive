@@ -145,11 +145,11 @@ func TestTaskRequestValidation(t *testing.T) {
 func TestCreateChatRunRequestUsesStableIDAndSafePreview(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	const runID = "0123456789abcdef"
-	first, err := store.CreateChatRunRequest(ctx, id, runID, "session-1", "sensitive owner message", 120, "local:alice")
+	first, err := store.CreateChatRunRequest(ctx, id, runID, "session-1", "sensitive owner message", 120, true, "local:alice")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.CreateChatRunRequest(ctx, id, runID, "session-1", "sensitive owner message", 120, "local:alice")
+	second, err := store.CreateChatRunRequest(ctx, id, runID, "session-1", "sensitive owner message", 120, true, "local:alice")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +162,10 @@ func TestCreateChatRunRequestUsesStableIDAndSafePreview(t *testing.T) {
 	}
 	if cm.Labels[taskKindLabel] != "chat" {
 		t.Fatalf("task kind label = %q", cm.Labels[taskKindLabel])
+	}
+	stored, err := decodeTaskRequest(cm)
+	if err != nil || !stored.Request.ContinueSession {
+		t.Fatalf("chat session continuation not persisted: request=%#v err=%v", stored.Request, err)
 	}
 }
 
@@ -190,7 +194,7 @@ func TestStoredChatRunResultSurvivesUntilDeleted(t *testing.T) {
 func TestChatRunStateTracksQueuedAndRunningRequests(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	const runID = "0123456789abcdef"
-	if _, err := store.CreateChatRunRequest(ctx, id, runID, "", "message", 60, "local:alice"); err != nil {
+	if _, err := store.CreateChatRunRequest(ctx, id, runID, "", "message", 60, false, "local:alice"); err != nil {
 		t.Fatal(err)
 	}
 	prov := &Provisioner{store: store}

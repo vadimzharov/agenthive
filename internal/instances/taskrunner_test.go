@@ -253,11 +253,35 @@ func TestChatTaskRunnerHasChatIdentityAndTitle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(script, "export AGENTHIVE_TASK_ID='0123456789abcdef'") || strings.Contains(script, "owner message") {
+		if !strings.Contains(script, "export AGENTHIVE_TASK_ID='0123456789abcdef'") || !strings.Contains(script, "CHAT_SESSION_ID='01234567-89ab-4cde-8fab-0123456789ab'") || !strings.Contains(script, `[ "$rc" -eq 0 ]`) || strings.Contains(script, "owner message") {
 			t.Errorf("%s chat runner identity or prompt boundary is wrong", agent)
 		}
 		if agent == AgentOpenCode && (!strings.Contains(script, "--title") || !strings.Contains(script, "Chat message")) {
 			t.Errorf("%s chat runner title missing", agent)
+		}
+	}
+}
+
+func TestChatRunSessionContinuationUsesResumeCommand(t *testing.T) {
+	piSeed, ok := agentseeds.CanonicalSeed("pi")
+	if !ok {
+		t.Fatal("pi seed is not registered")
+	}
+	cases := []struct {
+		name string
+		spec *v1alpha1.AgentDefinitionSpec
+	}{{"opencode", agentSpecFor(AgentOpenCode)}, {"claude", agentSpecFor(AgentClaude)}, {"codex", agentSpecFor(AgentCodex)}, {"pi", &piSeed.Spec}}
+	for _, tc := range cases {
+		spec := tc.spec
+		args, err := taskCommand(spec, "session-123", true)
+		if err != nil {
+			t.Fatalf("%s continuation command: %v", tc.name, err)
+		}
+		if tc.name == "codex" && !strings.Contains(strings.Join(args, " "), "exec resume session-123") {
+			t.Errorf("%s did not resume the stored chat session: %v", tc.name, args)
+		}
+		if !continuingRequest(TaskRequest{Kind: "chat", ContinueSession: true}) {
+			t.Errorf("%s chat continuation not detected", tc.name)
 		}
 	}
 }

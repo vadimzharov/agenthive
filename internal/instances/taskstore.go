@@ -59,13 +59,14 @@ func validTaskID(id string) bool {
 }
 
 type storedTaskRequest struct {
-	ID            string      `json:"id"`
-	Kind          string      `json:"kind,omitempty"`
-	Request       TaskRequest `json:"request"`
-	RequestedBy   string      `json:"requestedBy"`
-	CreatedAt     time.Time   `json:"createdAt"`
-	SessionID     string      `json:"sessionId,omitempty"`
-	ContinuedFrom string      `json:"continuedFrom,omitempty"`
+	ID              string      `json:"id"`
+	Kind            string      `json:"kind,omitempty"`
+	Request         TaskRequest `json:"request"`
+	RequestedBy     string      `json:"requestedBy"`
+	CreatedAt       time.Time   `json:"createdAt"`
+	SessionID       string      `json:"sessionId,omitempty"`
+	ContinuedFrom   string      `json:"continuedFrom,omitempty"`
+	ContinueSession bool        `json:"continueSession,omitempty"`
 }
 
 func taskRequestName(instanceID, taskID string) string {
@@ -136,7 +137,7 @@ func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req Ta
 	return s.createTaskRequest(ctx, instanceID, "", req, requester)
 }
 
-func (s *Store) CreateChatRunRequest(ctx context.Context, instanceID, id, sessionID, text string, timeoutSeconds int, requester string) (TaskRecord, error) {
+func (s *Store) CreateChatRunRequest(ctx context.Context, instanceID, id, sessionID, text string, timeoutSeconds int, continueSession bool, requester string) (TaskRecord, error) {
 	if !validTaskID(id) {
 		return TaskRecord{}, fmt.Errorf("%w: invalid chat run ID", ErrTaskInvalid)
 	}
@@ -164,7 +165,7 @@ func (s *Store) CreateChatRunRequest(ctx context.Context, instanceID, id, sessio
 	} else if !apierrors.IsNotFound(resultErr) {
 		return TaskRecord{}, resultErr
 	}
-	req := TaskRequest{Instructions: text, TimeoutSeconds: timeoutSeconds, Workdir: "/workspace", sessionID: sessionID, Kind: "chat", OpenCodeTitle: "Chat message", handoffMaxBytes: chatapi.MaxReplyBytes}
+	req := TaskRequest{Instructions: text, TimeoutSeconds: timeoutSeconds, Workdir: "/workspace", sessionID: sessionID, Kind: "chat", ContinueSession: continueSession, OpenCodeTitle: "Chat message", handoffMaxBytes: chatapi.MaxReplyBytes}
 	return s.createTaskRequest(ctx, instanceID, id, req, requester)
 }
 
@@ -217,7 +218,7 @@ func (s *Store) createTaskRequest(ctx context.Context, instanceID, requestedID s
 		}
 	}
 	now := time.Now().UTC()
-	payload, err := json.Marshal(storedTaskRequest{ID: id, Kind: req.Kind, Request: req, RequestedBy: requester, CreatedAt: now, SessionID: req.sessionID, ContinuedFrom: req.continuedFrom})
+	payload, err := json.Marshal(storedTaskRequest{ID: id, Kind: req.Kind, Request: req, RequestedBy: requester, CreatedAt: now, SessionID: req.sessionID, ContinuedFrom: req.continuedFrom, ContinueSession: req.ContinueSession})
 	if err != nil {
 		return TaskRecord{}, err
 	}
@@ -278,6 +279,7 @@ func decodeTaskRequest(cm *corev1.ConfigMap) (storedTaskRequest, error) {
 	var req storedTaskRequest
 	err := json.Unmarshal([]byte(cm.Data[taskKey]), &req)
 	req.Request.Kind = req.Kind
+	req.Request.ContinueSession = req.ContinueSession
 	return req, err
 }
 
