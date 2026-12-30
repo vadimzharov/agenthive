@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
 
 const taskPollInterval = 5 * time.Second
@@ -424,7 +425,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125; fi\n")
 	if spec.Task.Session != nil {
 		sessionID := req.sessionID
-		if sessionID != "" {
+		if sessionID != "" && req.Kind != "chat" {
 			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
 		}
 		if spec.Task.Session.FromOutput != "" && !continuingRequest(req) {
@@ -1062,8 +1063,11 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		req, derr := decodeTaskRequest(cms[0])
 		if derr == nil {
 			now := time.Now().UTC()
-			rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, AutoContinue: autoContinueStatusWithReason(req.Request, "cancelled")}
+			rec := TaskRecord{ID: req.ID, Kind: req.Request.Kind, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: taskPreview(req.Request), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, AutoContinue: autoContinueStatusWithReason(req.Request, "cancelled")}
 			rec.Reason = "cancelled while queued by " + firstNonEmpty(cms[0].Annotations[taskCancelActorAnnotation], "requester")
+			if req.Request.Kind == "chat" {
+				return true, reconcile.Result{}, p.finishQueuedChatRun(ctx, cr.Spec.ID, req, rec.Reason)
+			}
 			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
 		}
 	}
@@ -1265,6 +1269,14 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		}
 		started, err := p.runTask(ctx, cr.Spec.ID, target, AgentType(cr.Spec.AgentType), req, string(pod.UID))
 		if err != nil {
+			if req.Request.Kind == "chat" {
+				failure := chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: "The run failed before the agent could start it.", EndedAt: time.Now().UTC()}
+				if saveErr := p.store.SaveChatRunResult(ctx, cr.Spec.ID, req.ID, failure); saveErr != nil {
+					return true, reconcile.Result{}, saveErr
+				}
+				_ = p.store.client.CoreV1().ConfigMaps(p.store.namespace).Delete(ctx, taskRequestName(cr.Spec.ID, req.ID), metav1.DeleteOptions{})
+				return true, reconcile.Result{}, nil
+			}
 			rec.Status = "Failed"
 			rec.CompletedAt = &now
 			rec.Reason = truncate(err.Error(), 1024)
@@ -1363,11 +1375,99 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 	}
 	now := time.Now().UTC()
 	record.CompletedAt = &now
+	if record.Kind == "chat" {
+		outcome := chatapi.RunSucceeded
+		if status != "Succeeded" {
+			outcome = chatapi.RunFailed
+			reason = chatRunFailureReason(status, reason, record.ExitCode)
+		}
+		result := chatapi.RunResult{Outcome: outcome, Reason: reason, SessionID: record.SessionID, Handoff: record.HandoffBody, Output: truncateTail(output, chatapi.MaxRunOutputBytes), StartedAt: record.StartedAt, EndedAt: now}
+		if err := p.store.SaveChatRunResult(ctx, instanceID, record.ID, result); err != nil {
+			return err
+		}
+		if err := p.store.UpdateStatus(ctx, instanceID, func(st *v1alpha1.AgentInstanceStatus) {
+			out := st.Tasks[:0]
+			for _, entry := range st.Tasks {
+				if entry.ID != record.ID {
+					out = append(out, entry)
+				}
+			}
+			st.Tasks = out
+			setActiveTaskSummary(st)
+		}); err != nil {
+			return err
+		}
+		if err := p.store.client.CoreV1().ConfigMaps(p.store.namespace).Delete(ctx, taskRequestName(instanceID, record.ID), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+		p.clearTaskReadTimeout(instanceID, record.ID)
+		return nil
+	}
 	if err := p.store.SaveTaskRecord(ctx, instanceID, record, output); err != nil {
 		return err
 	}
 	p.clearTaskReadTimeout(instanceID, record.ID)
 	return nil
+}
+
+func chatRunFailureReason(status, reason string, exitCode *int) string {
+	if status == "Cancelled" {
+		switch {
+		case strings.Contains(reason, "delet"):
+			return "The agent was deleted during the run."
+		case strings.Contains(reason, "updat") || strings.Contains(reason, "edit"):
+			return "The agent was edited during the run."
+		case strings.Contains(reason, "restart"):
+			return "The agent restarted during the run."
+		case strings.Contains(reason, "stopp"):
+			return "The agent was stopped during the run."
+		default:
+			return "The run was stopped by the owner."
+		}
+	}
+	if strings.Contains(reason, "timed out") || strings.Contains(reason, "timeout") {
+		return "The run reached its time limit."
+	}
+	if strings.Contains(reason, "disappeared") {
+		return "The agent restarted during the run."
+	}
+	if exitCode != nil {
+		return fmt.Sprintf("The run failed with exit code %d.", *exitCode)
+	}
+	if strings.TrimSpace(reason) == "" {
+		return "The run failed before it could return a reply."
+	}
+	clean := strings.TrimSpace(reason)
+	if !strings.HasSuffix(clean, ".") {
+		clean += "."
+	}
+	return clean
+}
+
+func truncateTail(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return s[len(s)-limit:]
+}
+
+func (p *Provisioner) finishQueuedChatRun(ctx context.Context, id string, req storedTaskRequest, reason string) error {
+	result := chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: chatRunFailureReason("Cancelled", reason, nil), EndedAt: time.Now().UTC()}
+	if err := p.store.SaveChatRunResult(ctx, id, req.ID, result); err != nil {
+		return err
+	}
+	if err := p.store.client.CoreV1().ConfigMaps(p.store.namespace).Delete(ctx, taskRequestName(id, req.ID), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+func (p *Provisioner) PendingChatRunResults(ctx context.Context) ([]StoredChatRunResult, error) {
+	return p.store.PendingChatRunResults(ctx)
+}
+
+func (p *Provisioner) DeleteChatRunResult(ctx context.Context, agentID, runID string) error {
+	return p.store.DeleteChatRunResult(ctx, agentID, runID)
 }
 
 // cancelActiveTask terminates active work before an intentional workload
@@ -1399,7 +1499,7 @@ func (p *Provisioner) cancelActiveTaskUnlocked(ctx context.Context, id, reason s
 		if e != nil {
 			continue
 		}
-		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024), AutoContinue: autoContinueStatusWithReason(req.Request, "cancelled")}
+		rec := TaskRecord{ID: req.ID, Kind: req.Request.Kind, Status: "Cancelled", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: taskPreview(req.Request), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024), AutoContinue: autoContinueStatusWithReason(req.Request, "cancelled")}
 		for _, old := range cr.Status.Tasks {
 			if old.ID == req.ID {
 				rec.StartedAt = timePtr(old.StartedAt)
@@ -1430,6 +1530,10 @@ func (p *Provisioner) cancelActiveTaskUnlocked(ctx context.Context, id, reason s
 		}
 		if target.PodName != "" {
 			if err := p.finishTask(ctx, id, rec, "Cancelled", rec.Reason, target); err != nil {
+				return err
+			}
+		} else if req.Request.Kind == "chat" {
+			if err := p.finishQueuedChatRun(ctx, id, req, reason); err != nil {
 				return err
 			}
 		} else if err := p.store.SaveTaskRecord(ctx, id, rec, ""); err != nil {
@@ -1488,7 +1592,13 @@ func (p *Provisioner) cancelQueuedTasksUnlocked(ctx context.Context, id, reason 
 			continue
 		}
 		now := time.Now().UTC()
-		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024), AutoContinue: autoContinueStatusWithReason(req.Request, "cancelled")}
+		rec := TaskRecord{ID: req.ID, Kind: req.Request.Kind, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: taskPreview(req.Request), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024), AutoContinue: autoContinueStatusWithReason(req.Request, "cancelled")}
+		if req.Request.Kind == "chat" {
+			if err := p.finishQueuedChatRun(ctx, id, req, reason); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := p.store.SaveTaskRecord(ctx, id, rec, ""); err != nil {
 			return err
 		}

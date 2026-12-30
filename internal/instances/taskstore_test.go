@@ -6,8 +6,10 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/chatapi"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -160,6 +162,28 @@ func TestCreateChatRunRequestUsesStableIDAndSafePreview(t *testing.T) {
 	}
 	if cm.Labels[taskKindLabel] != "chat" {
 		t.Fatalf("task kind label = %q", cm.Labels[taskKindLabel])
+	}
+}
+
+func TestStoredChatRunResultSurvivesUntilDeleted(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	result := chatapi.RunResult{Outcome: chatapi.RunSucceeded, SessionID: "session-2", Handoff: "reply", Output: strings.Repeat("x", chatapi.MaxRunOutputBytes), EndedAt: time.Now().UTC()}
+	if err := store.SaveChatRunResult(ctx, id, "0123456789abcdef", result); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveChatRunResult(ctx, id, "0123456789abcdef", result); err != nil {
+		t.Fatalf("idempotent save: %v", err)
+	}
+	got, err := store.PendingChatRunResults(ctx)
+	if err != nil || len(got) != 1 || got[0].Result.SessionID != result.SessionID || len(got[0].Result.Output) != chatapi.MaxRunOutputBytes {
+		t.Fatalf("pending results = %#v, err=%v", got, err)
+	}
+	if err := store.DeleteChatRunResult(ctx, id, "0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.PendingChatRunResults(ctx)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("pending after delete = %#v, err=%v", got, err)
 	}
 }
 

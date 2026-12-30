@@ -48,7 +48,8 @@ type workspaceReaperRunnable struct{ provisioner *instances.Provisioner }
 type chatDeliveryRunnable struct{ server *apiserver.Server }
 
 func (r chatDeliveryRunnable) Start(ctx context.Context) error {
-	r.server.RunChatDeliveries(ctx)
+	go r.server.RunChatDeliveries(ctx)
+	r.server.RunChatRuns(ctx)
 	return nil
 }
 
