@@ -332,14 +332,14 @@ func (c *Channel) SendQuestionFile(ctx context.Context, account chatchannel.Acco
 
 // SendNote sends an owner addressed note without a reply instruction.
 func (c *Channel) SendNote(ctx context.Context, account chatchannel.Account, n chatchannel.Note) error {
-	text := truncateUTF16("", fmt.Sprintf("%s: %s", n.AgentName, n.Text), "", 4096)
-	return c.SendNotice(ctx, account, text)
+	_, err := c.SendNoteMessage(ctx, account, n)
+	return err
 }
 
-// SendNoteMessage returns the Telegram message ID so replies can be classified.
+// SendNoteMessage sends a note and returns the ID of the message, to explain a
+// Reply to it.
 func (c *Channel) SendNoteMessage(ctx context.Context, account chatchannel.Account, n chatchannel.Note) (string, error) {
-	text := truncateUTF16("", fmt.Sprintf("%s: %s", n.AgentName, n.Text), "", 4096)
-	return c.sendMessage(ctx, account.ExternalUserID, text)
+	return c.sendMessage(ctx, account.ExternalUserID, truncateUTF16("", fmt.Sprintf("%s: %s", n.AgentName, n.Text), "", 4096))
 }
 func (c *Channel) SendFile(ctx context.Context, account chatchannel.Account, name, text string) error {
 	return c.api.SendDocument(ctx, account.ExternalUserID, name, []byte(text))
@@ -404,25 +404,13 @@ func (c *Channel) SendNotice(ctx context.Context, account chatchannel.Account, t
 	return err
 }
 
-// SendConversationMessage sends a plain, reply-addressable conversation item.
-func (c *Channel) SendConversationMessage(ctx context.Context, account chatchannel.Account, agentName, title, text string) (string, error) {
-	prefix := agentName
-	if title != "" {
-		prefix += " · " + title
+// SendConversationMessage sends a message of a conversation and returns its ID.
+// A long one is shortened; the full text follows as a file.
+func (c *Channel) SendConversationMessage(ctx context.Context, account chatchannel.Account, text string) (string, error) {
+	if utf16Units(text) > 4096 {
+		text = truncateUTF16("", text, "…\n\nThe full text is in the file.", 4096)
 	}
-	prefix += ":\n\n"
-	full := text
-	short := truncateUTF16(prefix, full, "", 4096)
-	id, err := c.sendMessage(ctx, account.ExternalUserID, short)
-	if err != nil {
-		return "", err
-	}
-	if utf16Units(full)+utf16Units(prefix) > 4096 {
-		if err = c.SendFile(ctx, account, "conversation.txt", full); err != nil {
-			return "", err
-		}
-	}
-	return id, nil
+	return c.sendMessage(ctx, account.ExternalUserID, text)
 }
 
 // SendQuestionChoices presents owner-scoped buttons for an ambiguous answer.

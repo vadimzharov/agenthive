@@ -19,8 +19,10 @@ func conversationTables() []string {
 		`CREATE INDEX conversation_runs_conversation ON conversation_runs(conversation_id)`,
 		`CREATE INDEX conversation_items_waiting ON conversation_items(conversation_id) WHERE kind='message' AND state='waiting'`,
 		`CREATE TABLE chat_directory (agent_id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, state TEXT NOT NULL)`,
-		// Telegram reply targets are transport state, not part of conversation export/import.
-		`CREATE TABLE conversation_channel_messages (channel TEXT NOT NULL, owner TEXT NOT NULL, external_user_id TEXT NOT NULL, message_id TEXT NOT NULL, conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, kind TEXT NOT NULL, question_id INTEGER, created_at INTEGER NOT NULL, PRIMARY KEY(channel,external_user_id,message_id))`,
+		// The bot's messages that belong to a conversation, to know what a Reply
+		// is about. Like channel_messages, they aren't exported: another
+		// install has another bot, with other messages.
+		`CREATE TABLE conversation_channel_messages (channel TEXT NOT NULL, external_user_id TEXT NOT NULL, message_id TEXT NOT NULL, conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, PRIMARY KEY(channel,external_user_id,message_id))`,
 		`ALTER TABLE channel_outbox ADD COLUMN conversation_id INTEGER REFERENCES conversations(id) ON DELETE CASCADE`,
 		`ALTER TABLE questions ADD COLUMN conversation_id INTEGER REFERENCES conversations(id) ON DELETE CASCADE`,
 		`ALTER TABLE questions ADD COLUMN run_id TEXT`,

@@ -127,7 +127,7 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 			var messageID string
 			messageID, err = d.Channel.SendNoteMessage(ctx, account, chatchannel.Note{AgentName: payload.AgentName, Text: payload.Text})
 			if err == nil {
-				err = d.Store.BindChannelMessage(ctx, "telegram", payload.ID, link.ExternalUserID, messageID)
+				_ = d.Store.BindChannelMessage(ctx, m.Channel, payload.ID, link.ExternalUserID, messageID)
 			}
 		} else {
 			_, err = d.Channel.SendQuestion(ctx, account, chatchannel.Question{ID: payload.ID, AgentName: payload.AgentName, Text: payload.Text})
@@ -157,25 +157,14 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 		err = d.Channel.UpdateQuestion(ctx, account, question, state)
 	case "direct_notice":
 		err = d.Channel.SendNotice(ctx, account, m.Payload)
-	case "conversation_confirmation", "conversation_reply", "conversation_failure":
-		var payload struct {
-			ConversationID int64  `json:"conversationId"`
-			AgentName      string `json:"agentName"`
-			Title          string `json:"title"`
-			Text           string `json:"text"`
-			Kind           string `json:"kind"`
+	case "conversation_message":
+		var messageID string
+		if messageID, err = d.Channel.SendConversationMessage(ctx, account, m.Payload); err == nil {
+			// It was sent: without its ID only a Reply to it doesn't work.
+			_ = d.Store.BindConversationMessage(ctx, m.Channel, link.ExternalUserID, messageID, m.ConversationID.Int64)
 		}
-		if err = json.Unmarshal([]byte(m.Payload), &payload); err == nil {
-			var messageID string
-			messageID, err = d.Channel.SendConversationMessage(ctx, account, payload.AgentName, payload.Title, payload.Text)
-			if err == nil {
-				kind := payload.Kind
-				if kind == "" {
-					kind = m.Kind
-				}
-				err = d.Store.BindConversationChannelMessage(ctx, "telegram", m.Owner, link.ExternalUserID, messageID, payload.ConversationID, kind, 0, d.now())
-			}
-		}
+	case "conversation_file":
+		err = d.Channel.SendFile(ctx, account, fmt.Sprintf("reply-%d.txt", m.ConversationID.Int64), m.Payload)
 	case "callback_ack":
 		var payload struct {
 			ID   string `json:"id"`

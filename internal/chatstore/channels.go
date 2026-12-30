@@ -86,43 +86,56 @@ func (s *Store) Links(ctx context.Context, owner string) ([]ChannelLink, error) 
 	return out, rows.Err()
 }
 
-// Unlink removes an external account mapping.
+// Unlink removes an external account mapping and what belongs to it.
 func (s *Store) Unlink(ctx context.Context, channel, externalID string) error {
 	return s.update(ctx, func(tx *sql.Tx) error {
-		for _, q := range []string{`DELETE FROM channel_outbox WHERE channel=? AND external_user_id=?`, `DELETE FROM conversation_channel_messages WHERE channel=? AND external_user_id=?`, `DELETE FROM channel_messages WHERE channel=? AND external_user_id=?`, `DELETE FROM channel_links WHERE channel=? AND external_user_id=?`} {
-			if _, err := tx.ExecContext(ctx, q, channel, externalID); err != nil {
-				return err
-			}
+		l, err := scanChannelLink(tx.QueryRowContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links WHERE channel=? AND external_user_id=?`, channel, externalID))
+		if err == chatapi.ErrNotFound {
+			return nil
 		}
-		return nil
+		if err != nil {
+			return err
+		}
+		return unlinkAccount(ctx, tx, l)
 	})
 }
 
 // UnlinkOwner removes and returns one owner's account for a channel.
 func (s *Store) UnlinkOwner(ctx context.Context, channel, owner string) (ChannelLink, error) {
 	var l ChannelLink
-	var linked int64
-	var blocked int
-	err := s.db.QueryRowContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links WHERE channel=? AND owner=?`, channel, owner).Scan(&l.Channel, &l.ExternalUserID, &l.Owner, &l.DisplayName, &linked, &blocked)
-	if err == sql.ErrNoRows {
-		return l, chatapi.ErrNotFound
-	}
-	if err != nil {
-		return l, err
-	}
-	for _, q := range []string{`DELETE FROM channel_outbox WHERE channel=? AND owner=?`, `DELETE FROM conversation_channel_messages WHERE channel=? AND owner=?`, `DELETE FROM channel_messages WHERE channel=? AND external_user_id=?`} {
-		arg := owner
-		if q == `DELETE FROM channel_messages WHERE channel=? AND external_user_id=?` {
-			arg = l.ExternalUserID
+	err := s.update(ctx, func(tx *sql.Tx) error {
+		var err error
+		if l, err = scanChannelLink(tx.QueryRowContext(ctx, `SELECT channel,external_user_id,owner,display_name,linked_at,blocked FROM channel_links WHERE channel=? AND owner=?`, channel, owner)); err != nil {
+			return err
 		}
-		if _, err = s.db.ExecContext(ctx, q, channel, arg); err != nil {
-			return l, err
-		}
-	}
-	l.LinkedAt = time.Unix(0, linked).UTC()
-	l.Blocked = blocked != 0
-	_, err = s.db.ExecContext(ctx, `DELETE FROM channel_links WHERE channel=? AND owner=?`, channel, owner)
+		return unlinkAccount(ctx, tx, l)
+	})
 	return l, err
+}
+
+// unlinkAccount removes a link, what waits to be sent to it, and the message
+// IDs that its replies are matched with.
+func unlinkAccount(ctx context.Context, tx *sql.Tx, l ChannelLink) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_outbox WHERE channel=? AND (external_user_id=? OR owner=?)`, l.Channel, l.ExternalUserID, l.Owner); err != nil {
+		return err
+	}
+	for _, table := range []string{"conversation_channel_messages", "channel_messages", "pending_answers", "channel_links"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE channel=? AND external_user_id=?`, l.Channel, l.ExternalUserID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// clearChannel removes all accounts of a channel: another bot can't reach
+// them, and its message IDs mean something else.
+func clearChannel(ctx context.Context, tx *sql.Tx, channel string) error {
+	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "conversation_channel_messages", "pending_answers", "channel_outbox"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE channel=?`, channel); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetLinkBlocked records Telegram's blocked-bot response; a later user message clears it.
@@ -259,12 +272,13 @@ func (s *Store) BindChannelMessage(ctx context.Context, channel string, question
 	return err
 }
 
-// BindConversationChannelMessage remembers a bot message that can continue a conversation.
-func (s *Store) BindConversationChannelMessage(ctx context.Context, channel, owner, externalID, messageID string, conversationID int64, kind string, questionID int64, now time.Time) error {
-	if channel == "" || owner == "" || externalID == "" || messageID == "" || conversationID < 1 || kind == "" {
+// BindConversationMessage remembers a bot message that belongs to a
+// conversation, so that a Reply to it continues the conversation.
+func (s *Store) BindConversationMessage(ctx context.Context, channel, externalID, messageID string, conversationID int64) error {
+	if channel == "" || externalID == "" || messageID == "" || conversationID < 1 {
 		return chatapi.ErrInvalid
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO conversation_channel_messages(channel,owner,external_user_id,message_id,conversation_id,kind,question_id,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(channel,external_user_id,message_id) DO UPDATE SET owner=excluded.owner,conversation_id=excluded.conversation_id,kind=excluded.kind,question_id=excluded.question_id,created_at=excluded.created_at`, channel, owner, externalID, messageID, conversationID, kind, nullableID(questionID), now.UTC().UnixNano())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO conversation_channel_messages(channel,external_user_id,message_id,conversation_id) VALUES(?,?,?,?) ON CONFLICT(channel,external_user_id,message_id) DO UPDATE SET conversation_id=excluded.conversation_id`, channel, externalID, messageID, conversationID)
 	return err
 }
 
@@ -397,10 +411,8 @@ func (s *Store) ResetChannelAccounts(ctx context.Context, channel string) error 
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM channel_links WHERE channel=?`, `DELETE FROM link_codes WHERE channel=?`, `DELETE FROM channel_messages WHERE channel=?`, `DELETE FROM channel_outbox WHERE channel=?`} {
-		if _, err = tx.ExecContext(ctx, q, channel); err != nil {
-			return err
-		}
+	if err = clearChannel(ctx, tx, channel); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -427,10 +439,8 @@ func (s *Store) ActivateBot(ctx context.Context, channel, botID, username, token
 		offset = 0
 	}
 	if old != "" && old != botID {
-		for _, q := range []string{`DELETE FROM channel_links WHERE channel=?`, `DELETE FROM link_codes WHERE channel=?`, `DELETE FROM channel_messages WHERE channel=?`, `DELETE FROM channel_outbox WHERE channel=?`} {
-			if _, err = tx.ExecContext(ctx, q, channel); err != nil {
-				return 0, err
-			}
+		if err = clearChannel(ctx, tx, channel); err != nil {
+			return 0, err
 		}
 		offset = 0
 	}

@@ -20,14 +20,30 @@ Telegram questions longer than its message limit include a text file with the fu
 
 Use **Disconnect** on the Chat page, or send `/stop` to the bot. You can link again at any time.
 
-## Find your agents
-
-Send `/agents` to see your agents with Chat, their current state, and whether a message is waiting. The list includes only agents you own. If you have none, add the Chat capability with **Edit** on the agent.
-
 ## Start a conversation
 
-Send `/to <agent name> <message>` to start a conversation. For example, `/to Build helper Review the deployment notes.` Agent names with spaces can be written in quotes, as in `/to "Build helper" Review the deployment notes.` The bot also matches the longest agent name at the start of an unquoted name.
+Send `/to`, the name of an agent and your message:
 
-A conversation uses a separate session. It does not know what is open in the agent's terminal. Reply to the bot's confirmation or a conversation reply to send the next message in that conversation. You can also use `/to` to start another conversation.
+```
+/to builder Review the deployment notes.
+```
 
-Messages wait while an agent is busy or starting. Chat does not start a stopped agent; start it in AgentHive first. Telegram replies to notes and closed terminal questions cannot reopen them; use `/to` with that agent's name to start a conversation instead.
+The bot confirms it, and sends the agent's reply when it's done. You can write
+to your own agents that have Chat. `/agents` lists them and says which are busy
+or stopped. If a name could also be the start of a longer one, put it in quotes:
+`/to "my agent" beta test results`.
+
+A conversation has its own session. The agent doesn't know there what happens
+in its open terminal.
+
+If the agent is busy or starting, your message waits. If it's stopped, nothing
+is sent: start it in AgentHive first.
+
+## Continue a conversation
+
+Use Telegram's **Reply** on any message of the conversation. The agent's
+replies come to where you wrote last: to Telegram, or to the Chat page.
+
+You can't continue from a note, or from a question that was already answered,
+if it came from the agent's terminal or a task. The bot tells you how to start
+a conversation instead.
