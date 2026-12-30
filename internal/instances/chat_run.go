@@ -25,6 +25,8 @@ import (
 // taskKindChat marks the request, the status record and the active task.
 const taskKindChat = "chat"
 
+// chatRunTitle is also in the wake check of the opencode definition, which
+// leaves these sessions out.
 const chatRunTitle = "Chat message"
 
 // Reasons why StartChatRun can't start a run now. All are ErrTaskConflict.
