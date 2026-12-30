@@ -150,6 +150,40 @@ func TestMigrateVersion4PreservesQuestionsLinksAndOutbox(t *testing.T) {
 	}
 }
 
+func TestSendMessageOwnershipLimitsAndCancel(t *testing.T) {
+	s, now := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	msg := chatapi.NewMessage{AgentID: "agent-a", AgentName: "A", Owner: "owner", By: "owner", Channel: chatapi.ChannelWeb, Text: "first line\nsecond line"}
+	item, err := s.SendMessage(context.Background(), msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := s.GetConversation(context.Background(), item.ConversationID, 0, 0)
+	if err != nil || conversation.Title != "first line" || len(conversation.Items) != 1 {
+		t.Fatalf("conversation=%+v err=%v", conversation, err)
+	}
+	other := msg
+	other.Owner = "other"
+	if _, err = s.SendMessage(context.Background(), other); !errors.Is(err, chatapi.ErrConversationNotFound) {
+		t.Fatalf("other owner error=%v", err)
+	}
+	cancelled, err := s.CancelMessage(context.Background(), item.ID)
+	if err != nil || cancelled.State != chatapi.MessageCancelled {
+		t.Fatalf("cancelled=%+v err=%v", cancelled, err)
+	}
+	if _, err = s.CancelMessage(context.Background(), item.ID); !errors.Is(err, chatapi.ErrNotWaiting) {
+		t.Fatalf("second cancel=%v", err)
+	}
+	*now = now.Add(time.Hour)
+	tooLong := msg
+	tooLong.Text = strings.Repeat("x", chatapi.MaxTextBytes+1)
+	if _, err = s.SendMessage(context.Background(), tooLong); !errors.Is(err, chatapi.ErrInvalid) {
+		t.Fatalf("long message error=%v", err)
+	}
+}
+
 func TestExportImportRoundTrip(t *testing.T) {
 	s, _ := testStore(t)
 	q := ask(t, s)
