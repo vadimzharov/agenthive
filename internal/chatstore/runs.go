@@ -408,7 +408,7 @@ func queueConversationOutcome(ctx context.Context, tx *sql.Tx, conversationID in
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,kind,payload,next_try,created_at) VALUES('telegram',?,?,?,?,?)`, owner, kind, string(payload), now.UnixNano(), now.UnixNano())
+	_, err = tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,conversation_id,kind,payload,next_try,created_at) VALUES('telegram',?,?,?,?,?,?)`, owner, conversationID, kind, string(payload), now.UnixNano(), now.UnixNano())
 	return err
 }
 

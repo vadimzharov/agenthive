@@ -335,6 +335,12 @@ func (c *Channel) SendNote(ctx context.Context, account chatchannel.Account, n c
 	text := truncateUTF16("", fmt.Sprintf("%s: %s", n.AgentName, n.Text), "", 4096)
 	return c.SendNotice(ctx, account, text)
 }
+
+// SendNoteMessage returns the Telegram message ID so replies can be classified.
+func (c *Channel) SendNoteMessage(ctx context.Context, account chatchannel.Account, n chatchannel.Note) (string, error) {
+	text := truncateUTF16("", fmt.Sprintf("%s: %s", n.AgentName, n.Text), "", 4096)
+	return c.sendMessage(ctx, account.ExternalUserID, text)
+}
 func (c *Channel) SendFile(ctx context.Context, account chatchannel.Account, name, text string) error {
 	return c.api.SendDocument(ctx, account.ExternalUserID, name, []byte(text))
 }

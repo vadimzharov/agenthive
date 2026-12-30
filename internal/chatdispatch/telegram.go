@@ -124,7 +124,11 @@ func (d *Telegram) deliver(ctx context.Context, m chatstore.OutboxMessage) {
 			return
 		}
 		if m.Kind == "note" {
-			err = d.Channel.SendNote(ctx, account, chatchannel.Note{AgentName: payload.AgentName, Text: payload.Text})
+			var messageID string
+			messageID, err = d.Channel.SendNoteMessage(ctx, account, chatchannel.Note{AgentName: payload.AgentName, Text: payload.Text})
+			if err == nil {
+				err = d.Store.BindChannelMessage(ctx, "telegram", payload.ID, link.ExternalUserID, messageID)
+			}
 		} else {
 			_, err = d.Channel.SendQuestion(ctx, account, chatchannel.Question{ID: payload.ID, AgentName: payload.AgentName, Text: payload.Text})
 		}

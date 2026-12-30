@@ -21,6 +21,7 @@ func conversationTables() []string {
 		`CREATE TABLE chat_directory (agent_id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, state TEXT NOT NULL)`,
 		// Telegram reply targets are transport state, not part of conversation export/import.
 		`CREATE TABLE conversation_channel_messages (channel TEXT NOT NULL, owner TEXT NOT NULL, external_user_id TEXT NOT NULL, message_id TEXT NOT NULL, conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, kind TEXT NOT NULL, question_id INTEGER, created_at INTEGER NOT NULL, PRIMARY KEY(channel,external_user_id,message_id))`,
+		`ALTER TABLE channel_outbox ADD COLUMN conversation_id INTEGER REFERENCES conversations(id) ON DELETE CASCADE`,
 		`ALTER TABLE questions ADD COLUMN conversation_id INTEGER REFERENCES conversations(id) ON DELETE CASCADE`,
 		`ALTER TABLE questions ADD COLUMN run_id TEXT`,
 		`ALTER TABLE questions ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0`,

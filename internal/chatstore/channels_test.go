@@ -161,6 +161,9 @@ func TestTelegramToStartsOwnerConversationAndRejectsStoppedAgent(t *testing.T) {
 	if err := s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-to", Text: "/to my agent beta\nPlease check", Offset: 1}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-to", Text: "/to my agent beta\nPlease check", Offset: 1}); err != nil {
+		t.Fatal(err)
+	}
 	var agentID, body string
 	if err := s.db.QueryRow(`SELECT c.agent_id,i.text FROM conversations c JOIN conversation_items i ON i.conversation_id=c.id`).Scan(&agentID, &body); err != nil || agentID != "b" || body != "Please check" {
 		t.Fatalf("agent=%q body=%q err=%v", agentID, body, err)

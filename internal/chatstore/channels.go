@@ -22,6 +22,7 @@ type OutboxMessage struct {
 	Owner          string
 	ExternalUserID string
 	QuestionID     sql.NullInt64
+	ConversationID sql.NullInt64
 	Kind           string
 	Payload        string
 	Attempts       int
@@ -206,7 +207,7 @@ func (s *Store) DueChannelMessages(ctx context.Context, now time.Time, limit int
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.channel,o.owner,o.external_user_id,o.question_id,o.kind,o.payload,o.attempts,o.next_try,o.created_at FROM channel_outbox o WHERE o.next_try<=? AND (o.external_user_id<>'' OR EXISTS(SELECT 1 FROM channel_links l WHERE l.channel=o.channel AND l.owner=o.owner AND l.blocked=0)) ORDER BY o.id LIMIT ?`, now.UTC().UnixNano(), limit)
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.channel,o.owner,o.external_user_id,o.question_id,o.conversation_id,o.kind,o.payload,o.attempts,o.next_try,o.created_at FROM channel_outbox o WHERE o.next_try<=? AND (o.conversation_id IS NULL OR EXISTS(SELECT 1 FROM conversations c WHERE c.id=o.conversation_id AND c.owner=o.owner)) AND (o.external_user_id<>'' OR EXISTS(SELECT 1 FROM channel_links l WHERE l.channel=o.channel AND l.owner=o.owner AND l.blocked=0)) ORDER BY o.id LIMIT ?`, now.UTC().UnixNano(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +215,7 @@ func (s *Store) DueChannelMessages(ctx context.Context, now time.Time, limit int
 	for rows.Next() {
 		var m OutboxMessage
 		var next, createdAt int64
-		if err = rows.Scan(&m.ID, &m.Channel, &m.Owner, &m.ExternalUserID, &m.QuestionID, &m.Kind, &m.Payload, &m.Attempts, &next, &createdAt); err != nil {
+		if err = rows.Scan(&m.ID, &m.Channel, &m.Owner, &m.ExternalUserID, &m.QuestionID, &m.ConversationID, &m.Kind, &m.Payload, &m.Attempts, &next, &createdAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
