@@ -352,7 +352,7 @@ func (c *Channel) UpdateQuestion(ctx context.Context, account chatchannel.Accoun
 		return err
 	}
 	header := fmt.Sprintf("%s asks (question %d):\n\n", q.AgentName, q.ID)
-	prefix := truncateUTF16(header, q.Text, "\n\n", 3000)
+	prefix := truncateUTF16(header, q.Text, "", 3000)
 	line := "\n\nThis question was dismissed in AgentHive."
 	if state == chatchannel.QuestionAnswered {
 		who := strings.TrimPrefix(q.AnsweredBy, "local:")
