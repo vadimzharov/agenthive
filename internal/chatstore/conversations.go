@@ -178,59 +178,70 @@ func (s *Store) SendMessage(ctx context.Context, m chatapi.NewMessage) (chatapi.
 	}
 	var item chatapi.Item
 	err := s.update(ctx, func(tx *sql.Tx) error {
-		now := s.now()
-		var waiting, recent int
-		err := tx.QueryRowContext(ctx, `SELECT count(CASE WHEN i.state='waiting' THEN 1 END),count(CASE WHEN i.at>? THEN 1 END) FROM conversations c JOIN conversation_items i ON i.conversation_id=c.id WHERE c.agent_id=? AND i.kind='message'`, now.Add(-time.Hour).UnixNano(), m.AgentID).Scan(&waiting, &recent)
-		if err != nil {
-			return err
-		}
-		perHour, err := setting(ctx, tx, "messagesPerHour")
-		if err != nil {
-			return err
-		}
-		conversationID := m.ConversationID
-		if conversationID != 0 {
-			err = tx.QueryRowContext(ctx, `SELECT id FROM conversations WHERE id=? AND agent_id=? AND owner=?`, conversationID, m.AgentID, m.Owner).Scan(&conversationID)
-			if errors.Is(err, sql.ErrNoRows) {
-				return chatapi.ErrConversationNotFound
-			}
-			if err != nil {
-				return err
-			}
-		}
-		if waiting >= chatapi.MaxWaitingMessages {
-			return chatapi.ErrTooManyWaiting
-		}
-		if recent >= perHour {
-			return chatapi.ErrTooManyMessages
-		}
-		if conversationID == 0 {
-			res, err := tx.ExecContext(ctx, `INSERT INTO conversations(agent_id,agent_name,owner,title,state,created_at,updated_at) VALUES(?,?,?,?,'waiting',?,?)`, m.AgentID, m.AgentName, m.Owner, firstLine(m.Text), now.UnixNano(), now.UnixNano())
-			if err != nil {
-				return err
-			}
-			if conversationID, err = res.LastInsertId(); err != nil {
-				return err
-			}
-		}
-		// AgentHive asks for the known agents to notice deleted ones.
-		if _, err = tx.ExecContext(ctx, `INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,owner=excluded.owner`, m.AgentID, m.AgentName, m.Owner); err != nil {
-			return err
-		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO conversation_items(conversation_id,kind,text,at,by,channel,state) VALUES(?,'message',?,?,?,?,'waiting')`, conversationID, m.Text, now.UnixNano(), m.By, m.Channel)
-		if err != nil {
-			return err
-		}
-		id, err := res.LastInsertId()
-		if err != nil {
-			return err
-		}
-		if err = touchConversation(ctx, tx, conversationID, now); err != nil {
-			return err
-		}
-		item, err = s.loadItem(ctx, tx, id)
-		return err
+		var e error
+		item, e = s.sendMessageTx(ctx, tx, m, s.now())
+		return e
 	})
+	return item, err
+}
+
+func (s *Store) sendMessageTx(ctx context.Context, tx *sql.Tx, m chatapi.NewMessage, now time.Time) (chatapi.Item, error) {
+	if m.AgentID == "" || m.Owner == "" || strings.TrimSpace(m.Text) == "" || len(m.Text) > chatapi.MaxTextBytes || !utf8.ValidString(m.Text) {
+		return chatapi.Item{}, chatapi.ErrInvalid
+	}
+	if m.AgentName == "" {
+		m.AgentName = m.AgentID
+	}
+	var waiting, recent int
+	err := tx.QueryRowContext(ctx, `SELECT count(CASE WHEN i.state='waiting' THEN 1 END),count(CASE WHEN i.at>? THEN 1 END) FROM conversations c JOIN conversation_items i ON i.conversation_id=c.id WHERE c.agent_id=? AND i.kind='message'`, now.Add(-time.Hour).UnixNano(), m.AgentID).Scan(&waiting, &recent)
+	if err != nil {
+		return chatapi.Item{}, err
+	}
+	perHour, err := setting(ctx, tx, "messagesPerHour")
+	if err != nil {
+		return chatapi.Item{}, err
+	}
+	conversationID := m.ConversationID
+	if conversationID != 0 {
+		err = tx.QueryRowContext(ctx, `SELECT id FROM conversations WHERE id=? AND agent_id=? AND owner=?`, conversationID, m.AgentID, m.Owner).Scan(&conversationID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return chatapi.Item{}, chatapi.ErrConversationNotFound
+		}
+		if err != nil {
+			return chatapi.Item{}, err
+		}
+	}
+	if waiting >= chatapi.MaxWaitingMessages {
+		return chatapi.Item{}, chatapi.ErrTooManyWaiting
+	}
+	if recent >= perHour {
+		return chatapi.Item{}, chatapi.ErrTooManyMessages
+	}
+	if conversationID == 0 {
+		res, err := tx.ExecContext(ctx, `INSERT INTO conversations(agent_id,agent_name,owner,title,state,created_at,updated_at) VALUES(?,?,?,?,'waiting',?,?)`, m.AgentID, m.AgentName, m.Owner, firstLine(m.Text), now.UnixNano(), now.UnixNano())
+		if err != nil {
+			return chatapi.Item{}, err
+		}
+		if conversationID, err = res.LastInsertId(); err != nil {
+			return chatapi.Item{}, err
+		}
+	}
+	// AgentHive asks for the known agents to notice deleted ones.
+	if _, err = tx.ExecContext(ctx, `INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,owner=excluded.owner`, m.AgentID, m.AgentName, m.Owner); err != nil {
+		return chatapi.Item{}, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO conversation_items(conversation_id,kind,text,at,by,channel,state) VALUES(?,'message',?,?,?,?,'waiting')`, conversationID, m.Text, now.UnixNano(), m.By, m.Channel)
+	if err != nil {
+		return chatapi.Item{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return chatapi.Item{}, err
+	}
+	if err = touchConversation(ctx, tx, conversationID, now); err != nil {
+		return chatapi.Item{}, err
+	}
+	item, err := s.loadItem(ctx, tx, id)
 	return item, err
 }
 

@@ -1,8 +1,9 @@
-# Answer questions in Telegram
+# Use Chat in Telegram
 
 When your administrator has configured a Telegram bot, you can link your
 Telegram account to AgentHive. Questions from your agents then arrive in a
-private chat with the bot. Your answer returns only to the agent that asked.
+private chat with the bot, and you can write to your agents there. An answer
+returns only to the agent that asked.
 
 For the full Chat walkthrough — setup, testing, and troubleshooting — see
 [Chat](chat.md).
@@ -22,7 +23,8 @@ The code is valid for 10 minutes and can be used once. If it expired, click
 **Create a new code**. If there's no **Connect Telegram** button, your
 administrator hasn't added a bot yet.
 
-Anyone with access to your Telegram account can then answer your agents.
+Anyone with access to your Telegram account can then answer your agents and
+write to them.
 
 A Telegram account can link to one AgentHive user. Linking again replaces the
 previous connection. The bot tells the previous account that it was unlinked.
@@ -37,6 +39,34 @@ later answers are reported as already answered.
 Telegram questions longer than its message limit include a text file with the
 full question. Telegram accepts text answers. Photos, voice messages, and files
 are not accepted yet.
+
+## Start a conversation
+
+Send `/to`, the name of an agent and your message:
+
+```
+/to builder Review the deployment notes.
+```
+
+The bot confirms it, and sends the agent's reply when it's done. You can write
+to your own agents that have Chat. `/agents` lists them and says which are busy
+or stopped. If a name could also be the start of a longer one, put it in quotes:
+`/to "my agent" beta test results`.
+
+A conversation has its own session. The agent doesn't know there what happens
+in its open terminal.
+
+If the agent is busy or starting, your message waits. If it's stopped, nothing
+is sent: start it in AgentHive first.
+
+## Continue a conversation
+
+Use Telegram's **Reply** on any message of the conversation. The agent's
+replies come to where you wrote last: to Telegram, or to the Chat page.
+
+You can't continue from a note, or from a question that was already answered,
+if it came from the agent's terminal or a task. The bot tells you how to start
+a conversation instead.
 
 ## Unlink
 

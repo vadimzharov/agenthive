@@ -303,6 +303,8 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 				if err = queueOwnerChannelMessage(ctx, tx, q.Owner, q.ID, "delivery_failure", fmt.Sprintf("Answer to question %d could not be delivered: %s", q.ID, u.Detail), now); err != nil {
 					return err
 				}
+			} else if err = queueRunOutcome(ctx, tx, r.conversationID, "rejected", u.Detail, now); err != nil {
+				return err
 			}
 			return touchConversation(ctx, tx, r.conversationID, now)
 		default:
@@ -360,6 +362,12 @@ func (s *Store) FinishRun(ctx context.Context, id string, res chatapi.RunResult)
 		}
 		if kind != "" {
 			if _, err = tx.ExecContext(ctx, `INSERT INTO conversation_items(conversation_id,kind,text,detail,at,run_id) VALUES(?,?,?,?,?,?)`, r.conversationID, kind, text, res.Reason, now.UnixNano(), id); err != nil {
+				return err
+			}
+			if text == "" {
+				text = res.Reason
+			}
+			if err = queueRunOutcome(ctx, tx, r.conversationID, string(res.Outcome), text, now); err != nil {
 				return err
 			}
 		}
