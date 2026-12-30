@@ -9,11 +9,20 @@ For the full Chat walkthrough — setup, testing, and troubleshooting — see
 
 ## Link your account
 
-1. Open **Chat** and choose **Connect Telegram**.
-2. Open the link shown on the page. The code is valid for 10 minutes and can
-   be used once.
-3. Start a private chat with the bot. Your open questions appear after the
-   account is linked.
+1. In AgentHive, open **Chat** and click **Connect Telegram**.
+2. Click **Create code**.
+3. Click **Open Telegram** and press **Start** in the chat with the bot. That
+   sends the code for you. If Telegram is on another device, find the bot there
+   by the name in the dialog and send it the code as a message.
+4. The bot answers "Linked to AgentHive user …", and the dialog shows
+   **Connected as** with your Telegram name. The bot then sends you your open
+   questions.
+
+The code is valid for 10 minutes and can be used once. If it expired, click
+**Create a new code**. If there's no **Connect Telegram** button, your
+administrator hasn't added a bot yet.
+
+Anyone with access to your Telegram account can then answer your agents.
 
 A Telegram account can link to one AgentHive user. Linking again replaces the
 previous connection. The bot tells the previous account that it was unlinked.
