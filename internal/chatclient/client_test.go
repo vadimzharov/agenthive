@@ -3,11 +3,13 @@ package chatclient
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
@@ -55,6 +57,72 @@ func TestClientServerStoreContract(t *testing.T) {
 	}
 }
 
+func TestClientServerConversationContract(t *testing.T) {
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "chat.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	if err = store.PutDirectory(context.Background(), []chatapi.DirectoryAgent{{ID: "agent", Name: "Agent", Owner: "owner", State: chatapi.DirectoryRunning}}); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewTLSServer(&chatserver.Server{Service: store, Secret: "test-secret"})
+	defer ts.Close()
+	cert, _ := x509.ParseCertificate(ts.Certificate().Raw)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
+	client, err := New(ts.URL, "test-secret", ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err = client.GetConversation(ctx, 999, 0, 0); !errors.Is(err, chatapi.ErrConversationNotFound) {
+		t.Fatalf("missing conversation error=%v", err)
+	}
+	item, err := client.SendMessage(ctx, chatapi.NewMessage{AgentID: "agent", Owner: "owner", By: "owner", Text: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := client.Threads(ctx, chatapi.ThreadFilter{Owner: "owner"})
+	if err != nil || len(page.Recent) != 1 {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	runs, err := client.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = client.UpdateRun(ctx, runs[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = client.FinishRun(ctx, runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "done", Output: "output"}); err != nil {
+		t.Fatal(err)
+	}
+	info, conversation, output, err := client.GetRun(ctx, runs[0].ID)
+	if err != nil || info.ID != runs[0].ID || conversation.ID != item.ConversationID || output != "output" {
+		t.Fatalf("run=%+v conversation=%+v output=%q err=%v", info, conversation, output, err)
+	}
+}
+
+type legacyService struct{ chatapi.Service }
+
+func TestConversationClientGetsUnavailableFromOlderService(t *testing.T) {
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "chat.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	ts := httptest.NewTLSServer(&chatserver.Server{Service: legacyService{Service: store}, Secret: "test-secret"})
+	defer ts.Close()
+	cert, _ := x509.ParseCertificate(ts.Certificate().Raw)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
+	client, err := New(ts.URL, "test-secret", ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.Threads(context.Background(), chatapi.ThreadFilter{Owner: "owner"}); !errors.Is(err, chatapi.ErrUnavailable) {
+		t.Fatalf("error=%v", err)
+	}
+}
+
 func TestRefreshingClientReloadsSecretAfter401(t *testing.T) {
 	store, err := chatstore.Open(filepath.Join(t.TempDir(), "chat.db"), nil)
 	if err != nil {
@@ -90,5 +158,19 @@ func TestRefreshingClientReloadsSecretAfter401(t *testing.T) {
 	}
 	if !oldRejected || loads < 2 {
 		t.Fatalf("old rejected=%v credential loads=%d", oldRejected, loads)
+	}
+}
+
+func TestLongestConversationPageFitsTheResponse(t *testing.T) {
+	d := chatapi.ConversationDetail{}
+	for i := 0; i < 200; i++ {
+		d.Items = append(d.Items, chatapi.Item{ID: int64(i + 1), Text: strings.Repeat("\x01", chatapi.MaxReplyBytes)})
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) >= maxResponse {
+		t.Fatalf("%d bytes don't fit %d", len(b), maxResponse)
 	}
 }

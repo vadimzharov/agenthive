@@ -303,7 +303,7 @@ A changed limit applies to runs that start afterward.
 **Telegram** connects one bot for the install. Paste the token from @BotFather;
 the bot connects within 2 minutes, and the card shows its name and state or the
 error. The token is never shown again. **Replace token** with one of another bot,
-or **Remove**, disconnects all users. See [Turn on chat](chat.md).
+or **Remove**, disconnects all users. See [Set up Chat](chat.md).
 
 The group says so if chat is off (`chat.enabled` in the Helm chart) or if the
 service isn't available right now. **Cluster status** shows the state of the
