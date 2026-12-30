@@ -17,10 +17,19 @@ Until a helper is selected, only admins see the **Ask helper** button. It shows
 these steps.
 
 The button appears in the page headers for Agents, Templates, Repositories,
-Saved configs, Webhooks, API keys, Credentials, Images, Harness, Network and
-Settings. Images keeps the button on all three tabs. Template and agent dialogs
-also show it for the current step. After you save a helper in Settings, open
-pages update the button without a reload.
+Saved configs, Webhooks, API keys, Credentials, Images, Harness, Network,
+Settings and Chat. Images keeps the button on all three tabs. Template and agent
+dialogs also show it for the current step. After you save a helper in Settings,
+open pages update the button without a reload.
+
+On the Chat page, the helper receives Chat on, off or unavailable; whether the
+Telegram bot is configured; whether the signed-in user's Telegram account is
+linked, not linked or blocked; the number of open questions; and counts of the
+user's persistent agents with Chat and the user's persistent agents overall. It also receives
+the selected Open or All tab. In **Settings → Chat**, it receives the Chat
+group, Chat availability and the bot's configured, starting, connected or error
+state. It never receives question or answer text, agent names, the bot name, the
+Telegram account name or error text from those pages.
 
 You can use another agent if it is persistent, runs Claude Code, Codex, opencode
 or pi, and has the [AgentHive docs](../use/capabilities/agenthive-docs.md)

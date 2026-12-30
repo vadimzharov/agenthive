@@ -8,7 +8,7 @@ import { CardBody, SettingCard, SettingRow, StatusBadge } from "./SettingCard";
 
 // The install's Telegram bot. The token goes to the server once and is never
 // read back; the field is emptied when it's saved.
-export function TelegramSettingsCard() {
+export function TelegramSettingsCard({ onBotState }) {
   const [bot, setBot] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [token, setToken] = useState("");
@@ -22,6 +22,9 @@ export function TelegramSettingsCard() {
     try { setBot(await api.getTelegramSettings()); setLoadError(""); } catch (err) { setLoadError(err.message); }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    onBotState?.(!bot ? "unknown" : !bot.configured ? "not configured" : ["starting", "connected", "error"].includes(bot.state) ? bot.state : "unknown");
+  }, [bot, onBotState]);
   const starting = bot?.state === "starting";
   useEffect(() => {
     if (!starting || polls >= BOT_POLL_MAX) return undefined;

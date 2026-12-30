@@ -8,7 +8,7 @@ import { SettingCard, SettingRow } from "./SettingCard";
 import { TelegramSettingsCard } from "./TelegramSettingsCard";
 import { useSettingForm } from "./useSettingForm";
 
-export function ChatSettingsGroup({ chatStatus }) {
+export function ChatSettingsGroup({ chatStatus, onTelegramBotState }) {
   const form = useSettingForm({ historyDays: "" });
   const { load } = form;
   const enabled = !!chatStatus?.enabled;
@@ -44,7 +44,7 @@ export function ChatSettingsGroup({ chatStatus }) {
           {!valid && <p role="alert" className="mt-2 text-sm text-destructive">Enter a whole number from 1 to 3650.</p>}
         </SettingRow>
       </SettingCard>
-      <TelegramSettingsCard />
+      <TelegramSettingsCard onBotState={onTelegramBotState} />
     </>
   );
 }

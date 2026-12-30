@@ -26,6 +26,22 @@ export function validHistoryDays(text) {
   return /^\d{1,4}$/.test(text) && Number(text) >= 1 && Number(text) <= 3650;
 }
 
+// What to show when the current Chat list has no rows. A filtered list keeps
+// the existing short empty message; otherwise guide the user to setup or test.
+export function chatEmptyState({ agentsWithChat = 0, hasQuestions = false, agentFilter = "" } = {}) {
+  if (agentFilter || hasQuestions) return "default";
+  return agentsWithChat > 0 ? "test" : "setup";
+}
+
+// What the page offers for Telegram: "account" (connect or show the user's
+// account), "setup" and "ask-admin" when the install has no bot, or "" while
+// that isn't known. Without the last two, the missing button looks like a bug.
+export function telegramOffer({ channel, loaded, isAdmin }) {
+  if (channel) return "account";
+  if (!loaded) return "";
+  return isAdmin ? "setup" : "ask-admin";
+}
+
 // Build a Map<agentId, count> from open questions, for the agents table.
 export function openQuestionsByAgent(questions) {
   const counts = new Map();

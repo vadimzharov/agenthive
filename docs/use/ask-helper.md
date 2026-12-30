@@ -18,6 +18,7 @@ question. It can't look at your agents, change anything, or click for you.
 | **Images** | In the page header on **Recipes**, **Builds**, and **Build target**; the recipe editor and failed build use their own context |
 | **Harness**, **Network** (admins) | In the page header, also for one capability and in the preset editor |
 | **Settings** (admins) | In the page header |
+| **Chat** | In the page header, including when Chat is off or unavailable |
 | An agent | In the page header on every tab, including **Network** and **Status** |
 
 When an agent failed to start, the same header button explains the failure. It
@@ -43,7 +44,10 @@ A question may take up to 60 seconds. You can have one open question at a time.
 **Show what is sent** lists every value that goes with your question, such as the
 agent type, the current step and the message on screen. On page lists, it sends
 counts and a safe message; Images also sends the open tab, and Settings sends
-the open group. AgentHive adds your role and its version.
+the open group. The Chat page sends its tab, Chat availability, Telegram setup
+states, the open question count, and the number of agents with Chat and total
+agents. Settings → Chat sends the group, Chat availability and Telegram bot
+state. AgentHive adds your role and its version.
 
 On an agent page, it sends the agent type, mode, state, open tab, enabled
 capability IDs, whether it is a child agent, whether **Edit** is available, and

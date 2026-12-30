@@ -2885,16 +2885,7 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 	entries := make([]instances.CapabilityInfo, 0, len(instances.AllCatalogCapabilities()))
 	for _, c := range instances.AllCatalogCapabilities() {
 		info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
-		if info.ID == "chat" {
-			switch {
-			case !s.chatEnabled:
-				reason := "Chat is off on this install. An administrator turns it on with chat.enabled."
-				info.Available, info.UnavailableReason = false, &reason
-			case gating.AuthMode == "none":
-				reason := "requires authentication (auth.mode local, proxy or oidc)"
-				info.Available, info.UnavailableReason = false, &reason
-			}
-		}
+		s.applyCapabilityAvailability(&info, gating)
 		s.applyToolsDeliveryDefault(&info)
 		if err := s.applyAgentHiveAccessSchema(r.Context(), &info); err != nil {
 			writeError(w, http.StatusInternalServerError, err)
@@ -3101,12 +3092,29 @@ func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
 	}
 
 	info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
+	s.applyCapabilityAvailability(&info, gating)
 	s.applyToolsDeliveryDefault(&info)
 	if err := s.applyAgentHiveAccessSchema(r.Context(), &info); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
+}
+
+// applyCapabilityAvailability adds what only the server knows to the catalog's
+// own availability: whether this install runs the chat service.
+func (s *Server) applyCapabilityAvailability(info *instances.CapabilityInfo, gating instances.UserFieldGatingSettings) {
+	if info.ID != "chat" {
+		return
+	}
+	switch {
+	case !s.chatEnabled:
+		reason := "Chat is off on this install. An administrator turns it on with chat.enabled."
+		info.Available, info.UnavailableReason = false, &reason
+	case gating.AuthMode == "none":
+		reason := "requires authentication (auth.mode local, proxy or oidc)"
+		info.Available, info.UnavailableReason = false, &reason
+	}
 }
 
 func (s *Server) applyToolsDeliveryDefault(info *instances.CapabilityInfo) {
