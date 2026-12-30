@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -97,6 +98,12 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 		}
 		return finish()
 	}
+	if u.CallbackQueryID == "" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(u.Text)), "/to") {
+		if err = s.processTelegramTo(ctx, tx, u, link, now); err != nil {
+			return err
+		}
+		return finish()
+	}
 	if err != nil {
 		return err
 	}
@@ -131,6 +138,103 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 		return err
 	}
 	return finish()
+}
+
+func (s *Store) processTelegramTo(ctx context.Context, tx *sql.Tx, u TelegramInbound, link ChannelLink, now time.Time) error {
+	name, text, err := telegramToTarget(strings.TrimSpace(u.Text))
+	if err != nil {
+		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Write the message after the name, for example: /to my agent Please review this.", now)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT agent_id,name,state FROM chat_directory WHERE owner=? ORDER BY length(name) DESC,name COLLATE NOCASE`, link.Owner)
+	if err != nil {
+		return err
+	}
+	type candidate struct{ id, name, state string }
+	var agents []candidate
+	for rows.Next() {
+		var a candidate
+		if err = rows.Scan(&a.id, &a.name, &a.state); err != nil {
+			rows.Close()
+			return err
+		}
+		agents = append(agents, a)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	var match *candidate
+	if name == "" {
+		remaining := strings.TrimSpace(strings.TrimSpace(u.Text)[3:])
+		for i := range agents {
+			if len(remaining) >= len(agents[i].name) && strings.EqualFold(remaining[:len(agents[i].name)], agents[i].name) && (len(remaining) == len(agents[i].name) || remaining[len(agents[i].name)] == ' ' || remaining[len(agents[i].name)] == '\n' || remaining[len(agents[i].name)] == '\t') {
+				match = &agents[i]
+				text = strings.TrimSpace(remaining[len(agents[i].name):])
+				break
+			}
+		}
+	}
+	for i := range agents {
+		if match != nil {
+			break
+		}
+		if strings.EqualFold(name, agents[i].name) {
+			match = &agents[i]
+			break
+		}
+	}
+	if match == nil {
+		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "I couldn't find that agent. Use /agents to see your agents.", now)
+	}
+	if strings.TrimSpace(text) == "" {
+		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Write the message after the name, for example: /to my agent Please review this.", now)
+	}
+	if match.state == string(chatapi.DirectoryStopped) {
+		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "This agent is stopped. Chat doesn't start agents, so no message was sent.", now)
+	}
+	item, err := s.sendMessageTx(ctx, tx, chatapi.NewMessage{AgentID: match.id, AgentName: match.name, Owner: link.Owner, By: link.Owner, Channel: chatapi.ChannelTelegram, Text: text}, now)
+	if errors.Is(err, chatapi.ErrTooManyWaiting) {
+		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Too many messages are waiting for this agent. Try again when one finishes.", now)
+	}
+	if errors.Is(err, chatapi.ErrTooManyMessages) {
+		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "This agent has reached its message limit for the last hour.", now)
+	}
+	if errors.Is(err, chatapi.ErrInvalid) {
+		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "That message isn't valid or is too long.", now)
+	}
+	if err != nil {
+		return err
+	}
+	status := "Your message was sent in a separate session. It doesn't know about the agent's open terminal. Reply to this message to continue."
+	if match.state == string(chatapi.DirectoryBusy) || match.state == string(chatapi.DirectoryStarting) {
+		status = "Your message is waiting in a separate session. It doesn't know about the agent's open terminal. Reply to this message to continue."
+	}
+	payload, err := json.Marshal(map[string]any{"conversationId": item.ConversationID, "agentName": match.name, "text": status})
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,external_user_id,kind,payload,next_try,created_at) VALUES('telegram',?,?,?,?,?,?)`, link.Owner, u.ExternalUserID, "conversation_confirmation", string(payload), now.UnixNano(), now.UnixNano())
+	return err
+}
+
+func telegramToTarget(command string) (string, string, error) {
+	command = strings.TrimSpace(command)
+	if len(command) < 3 || !strings.EqualFold(command[:3], "/to") || (len(command) > 3 && command[3] != ' ' && command[3] != '\n' && command[3] != '\t') {
+		return "", "", chatapi.ErrInvalid
+	}
+	rest := strings.TrimSpace(command[3:])
+	if strings.HasPrefix(rest, "\"") {
+		end := strings.Index(rest[1:], "\"")
+		if end < 0 {
+			return "", "", chatapi.ErrInvalid
+		}
+		return rest[1 : end+1], strings.TrimSpace(rest[end+2:]), nil
+	}
+	if rest == "" {
+		return "", "", chatapi.ErrInvalid
+	}
+	return "", rest, nil
 }
 
 func (s *Store) queueTelegramAgents(ctx context.Context, tx *sql.Tx, owner, externalID string, now time.Time) error {

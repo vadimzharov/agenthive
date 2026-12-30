@@ -144,6 +144,40 @@ func TestTelegramAgentsListsOnlyLinkedOwnersAgentsInNameOrder(t *testing.T) {
 	}
 }
 
+func TestTelegramToStartsOwnerConversationAndRejectsStoppedAgent(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg-to", Owner: "owner-a", DisplayName: "A", LinkedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutDirectory(ctx, []chatapi.DirectoryAgent{
+		{ID: "a", Name: "my agent", Owner: "owner-a", State: chatapi.DirectoryRunning},
+		{ID: "b", Name: "my agent beta", Owner: "owner-a", State: chatapi.DirectoryBusy},
+		{ID: "x", Name: "secret", Owner: "owner-b", State: chatapi.DirectoryRunning},
+		{ID: "s", Name: "stopped one", Owner: "owner-a", State: chatapi.DirectoryStopped},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-to", Text: "/to my agent beta\nPlease check", Offset: 1}); err != nil {
+		t.Fatal(err)
+	}
+	var agentID, body string
+	if err := s.db.QueryRow(`SELECT c.agent_id,i.text FROM conversations c JOIN conversation_items i ON i.conversation_id=c.id`).Scan(&agentID, &body); err != nil || agentID != "b" || body != "Please check" {
+		t.Fatalf("agent=%q body=%q err=%v", agentID, body, err)
+	}
+	if err := s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-to", Text: "/to \"stopped one\" no", Offset: 2}); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM conversations`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("conversations=%d err=%v", count, err)
+	}
+	messages, err := s.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(messages) != 2 || !strings.Contains(messages[1].Payload, "Chat doesn't start agents") {
+		t.Fatalf("messages=%+v err=%v", messages, err)
+	}
+}
+
 func TestTelegramRelinkDoesNotUnlinkSameAccountAndUsesPublicOwnerName(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
