@@ -225,6 +225,53 @@ func (p *Provisioner) revokeInstanceKey(ctx context.Context, spec StoredSpec) er
 	return err
 }
 
+// SyncInstanceKeys removes the registered keys of agents that are gone or no
+// longer use ah, and registers the key an agent still has when its
+// registration is missing. Up to v0.10.8, every start removed the keys of
+// agents that have Chat without AgentHive access.
+func (p *Provisioner) SyncInstanceKeys(ctx context.Context) error {
+	if p.instanceKeys == nil {
+		return nil
+	}
+	if err := p.instanceKeys.SweepInstanceKeys(ctx, func(ctx context.Context, id string) (bool, error) {
+		spec, err := p.GetStoredSpecByID(ctx, id)
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return agentGetsAH(*spec), nil
+	}); err != nil {
+		return err
+	}
+	specs, err := p.store.ListSpecs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, spec := range specs {
+		if !agentGetsAH(spec) || spec.Restored != "" || spec.Namespace == "" {
+			continue
+		}
+		id, err := p.instanceKeys.InstanceKeyID(ctx, spec.ID)
+		if err != nil {
+			return err
+		}
+		if id != "" {
+			continue
+		}
+		switch id, err = p.instanceKeys.RegisterInstanceKey(ctx, spec.ID, spec.Namespace, "agenthive-access: orchestrator"); {
+		case errors.Is(err, apikeys.ErrNoInstanceKey):
+			// The agent is still being created, or its next edit issues a key.
+		case err != nil:
+			log.Printf("instance %q (%s): registering its API key: %v", spec.Name, spec.ID, err)
+		default:
+			log.Printf("instance %q (%s): registered its API key %s again", spec.Name, spec.ID, id)
+		}
+	}
+	return nil
+}
+
 func (p *Provisioner) issueInstanceKey(ctx context.Context, spec StoredSpec) error {
 	if p.instanceKeys == nil {
 		return nil
