@@ -1,238 +1,97 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  threadStateLabel,
-  threadStateColor,
-  createThreadsState,
-  threadsReducer,
-  allThreads,
-  findThread,
-  oldestRecentId,
-  threadsAnnouncement,
-  PAGE_SIZE,
-} from "./chatThreads.js";
+import { createThreadsState, findThread, threadKey, threadTag, threadsReducer } from "./chatThreads.js";
 
-const t = (id, extra = {}) => ({
-  id, kind: "conversation", agentId: "a1", agentName: "worker",
-  title: `thread ${id}`, state: "done", updatedAt: "2026-01-01T00:00:00Z",
-  ...extra,
-});
-
+// Thread n was changed at minute n: a larger number is newer.
+const at = (n) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+const conv = (id, extra = {}) => ({ kind: "conversation", id, agentId: "a1", agentName: "worker", title: `c${id}`, state: "done", updatedAt: at(id), ...extra });
+const ask = (id, extra = {}) => ({ ...conv(id), kind: "question", state: "asking", questionStatus: "open", ...extra });
+const page = (recent, next = "", waiting = []) => ({ type: "page", page: { waiting, recent, next } });
 const run = (state, ...actions) => actions.reduce(threadsReducer, state);
-const page = (waiting = [], recent = [], next = "", extra = {}) => (
-  { type: "page", page: { waiting, recent, next }, ...extra }
-);
+const loaded = (...args) => run(createThreadsState(), page(...args));
+const ids = (threads) => threads.map((t) => t.id);
 
-// --- Labels ---
-
-test("threadStateLabel returns the right text for each state", () => {
-  assert.equal(threadStateLabel("asking"), "Waiting for you");
-  assert.equal(threadStateLabel("working"), "Working");
-  assert.equal(threadStateLabel("waiting"), "Waiting for the agent");
-  assert.equal(threadStateLabel("rejected"), "Not delivered");
-  assert.equal(threadStateLabel("failed"), "Failed");
-  assert.equal(threadStateLabel("done"), "");
-  assert.equal(threadStateLabel(""), "");
+test("a conversation and a question with the same number are two entries", () => {
+  assert.notEqual(threadKey(conv(7)), threadKey(ask(7)));
+  assert.equal(threadKey(ask(7)), threadKey(ask(7, { kind: "note" })));
+  const s = run(loaded([conv(7)], "", [ask(7)]), { type: "deleted", key: "question-7" });
+  assert.deepEqual([s.waiting.length, ids(s.recent)], [0, [7]]);
+  assert.equal(findThread(s, "question-7"), null);
+  assert.equal(findThread(s, "conversation-7").title, "c7");
 });
 
-test("threadStateColor returns the right color class", () => {
-  assert.equal(threadStateColor("asking"), "acc");
-  assert.equal(threadStateColor("working"), "sky");
-  assert.equal(threadStateColor("waiting"), "");
-  assert.equal(threadStateColor("rejected"), "red");
-  assert.equal(threadStateColor("failed"), "red");
-  assert.equal(threadStateColor("done"), "ok");
-  assert.equal(threadStateColor(""), "");
+test("tags", () => {
+  assert.equal(threadTag(ask(1)).text, "Waiting for you");
+  assert.equal(threadTag(conv(1, { state: "working" })).text, "Working");
+  assert.equal(threadTag(conv(1, { state: "waiting" })).text, "Waiting for the agent");
+  assert.equal(threadTag(conv(1, { state: "rejected" })).text, "Not delivered");
+  assert.equal(threadTag(conv(1, { state: "failed" })).text, "Failed");
+  assert.equal(threadTag(ask(1, { state: "failed", questionStatus: "answered" })).text, "Not delivered");
+  assert.equal(threadTag(ask(1, { state: "done", questionStatus: "answered" })).text, "Answered");
+  assert.equal(threadTag(ask(1, { state: "done", questionStatus: "closed" })).text, "Dismissed");
+  assert.equal(threadTag(conv(1)), null);
+  assert.equal(threadTag(ask(1, { kind: "note", state: "done", questionStatus: "note" })), null);
 });
 
-// --- State creation ---
-
-test("createThreadsState initializes correctly", () => {
-  const s = createThreadsState();
-  assert.deepEqual(s.threads, []);
-  assert.deepEqual(s.waiting, []);
-  assert.equal(s.more, false);
-  assert.equal(s.next, "");
-  assert.equal(s.agent, "");
-  assert.equal(s.loaded, false);
-  assert.equal(s.error, "");
-  assert.equal(s.selectedId, null);
+test("a refresh updates entries, and an answered question moves to Recent", () => {
+  let s = loaded([conv(3, { state: "working" }), conv(1)], "", [ask(2)]);
+  s = run(s, page([ask(5, { id: 2, state: "done", questionStatus: "answered" }), conv(3), conv(1)]));
+  assert.deepEqual([ids(s.waiting), ids(s.recent)], [[], [2, 3, 1]]);
+  assert.equal(findThread(s, "conversation-3").state, "done");
 });
 
-test("createThreadsState accepts an agent filter", () => {
-  const s = createThreadsState("a2");
-  assert.equal(s.agent, "a2");
+test("a refresh keeps the older pages and their cursor", () => {
+  let s = run(loaded([conv(9), conv(8)], "to8"), { type: "older", before: "to8", page: { recent: [conv(7), conv(6)], next: "to6" } });
+  assert.deepEqual([ids(s.recent), s.next], [[9, 8, 7, 6], "to6"]);
+  // 6 changed: it moves up and must not be listed twice.
+  s = run(s, page([conv(6, { updatedAt: at(10) }), conv(9)], "to9"));
+  assert.deepEqual([ids(s.recent), s.next], [[6, 9, 8, 7], "to6"]);
 });
 
-// --- Page loading ---
-
-test("first page loads and marks loaded", () => {
-  const s = run(createThreadsState(), page([], [t(3), t(2), t(1)]));
-  assert.equal(s.loaded, true);
-  assert.equal(s.error, "");
-  assert.deepEqual(s.threads.map((x) => x.id), [3, 2, 1]);
-  assert.deepEqual(s.waiting, []);
-  assert.equal(s.more, false);
+test("a complete page replaces everything, so deleted entries go", () => {
+  const s = run(loaded([conv(3), conv(2), conv(1)]), page([conv(3), conv(1)]));
+  assert.deepEqual(ids(s.recent), [3, 1]);
 });
 
-test("first page with waiting entries", () => {
-  const s = run(createThreadsState(), page([t(10, { state: "asking" })], [t(3), t(2)]));
-  assert.deepEqual(s.waiting.map((x) => x.id), [10]);
-  assert.deepEqual(s.threads.map((x) => x.id), [3, 2]);
+test("more new entries than fit on a page: start over, and drop a late older page", () => {
+  const s = run(loaded([conv(2), conv(1)], "to1"), page([conv(9), conv(8)], "to8"));
+  assert.deepEqual([ids(s.recent), s.next], [[9, 8], "to8"]);
+  assert.equal(run(s, { type: "older", before: "to1", page: { recent: [conv(0)] } }), s);
 });
 
-test("first page with next cursor sets more", () => {
-  const s = run(createThreadsState(), page([], [t(3)], "cursor-abc"));
-  assert.equal(s.more, true);
-  assert.equal(s.next, "cursor-abc");
+test("times with a different number of decimals sort by time", () => {
+  const a = conv(1, { updatedAt: "2026-01-01T00:00:01Z" });
+  const b = conv(2, { updatedAt: "2026-01-01T00:00:01.5Z" });
+  assert.deepEqual(ids(run(loaded([a]), { type: "changed", thread: b }).recent), [2, 1]);
 });
 
-test("empty first page counts as loaded", () => {
-  const s = run(createThreadsState(), page([], []));
-  assert.equal(s.loaded, true);
-  assert.deepEqual(s.threads, []);
-  assert.deepEqual(s.waiting, []);
+test("a change made here moves the entry, and an older refresh can't undo it", () => {
+  const before = loaded([conv(5)], "", [ask(1), ask(3)]);
+  const s = run(before, { type: "changed", thread: ask(9, { id: 1, state: "waiting", questionStatus: "answered" }) });
+  assert.deepEqual([ids(s.waiting), ids(s.recent)], [[3], [1, 5]]);
+  assert.equal(run(s, { ...page([conv(5)], "", [ask(1), ask(3)]), rev: before.rev }), s);
+  assert.deepEqual(ids(run(s, { type: "changed", thread: ask(2) }).waiting), [2, 3]);
 });
 
-test("older page appends to threads", () => {
-  let s = run(createThreadsState(), page([], [t(5), t(4)], "c1"));
-  s = run(s, { type: "older", page: { waiting: [], recent: [t(3), t(2)], next: "c2" } });
-  assert.deepEqual(s.threads.map((x) => x.id), [5, 4, 3, 2]);
-  assert.equal(s.more, true);
-  assert.equal(s.next, "c2");
+test("another agent: empty list, and answers for the old one are ignored", () => {
+  const before = loaded([conv(1)], "to1");
+  const s = run(before, { type: "show", agent: "a2" });
+  assert.deepEqual([s.agent, s.recent, s.next, s.loaded], ["a2", [], "", false]);
+  assert.equal(run(s, { ...page([conv(1)]), gen: before.gen }), s);
 });
 
-test("more new threads than fit: older ones are dropped", () => {
-  let s = run(createThreadsState(), page([], [t(5), t(4)], "c1"));
-  // New page doesn't include 4 or 5, so there's a gap.
-  s = run(s, page([], [t(10), t(9)], "c2"));
-  assert.deepEqual(s.threads.map((x) => x.id), [10, 9]);
-});
-
-test("a failed refresh keeps the list", () => {
-  let s = run(createThreadsState(), page([], [t(1)]));
-  s = run(s, { type: "failed", error: "chat service unavailable" });
-  assert.equal(s.error, "chat service unavailable");
-  assert.deepEqual(s.threads.map((x) => x.id), [1]);
-});
-
-test("a good refresh after a failure clears the error", () => {
-  let s = run(createThreadsState(), page([], [t(1)]));
-  s = run(s, { type: "failed", error: "err" });
-  s = run(s, page([], [t(1)]));
+test("a failed refresh keeps the list, the next good one clears the error", () => {
+  let s = run(loaded([conv(1)]), { type: "failed", error: "offline" });
+  assert.deepEqual([ids(s.recent), s.error], [[1], "offline"]);
+  s = run(s, page([conv(1)]));
   assert.equal(s.error, "");
 });
 
-// --- Thread updates ---
-
-test("thread action updates a thread in recent", () => {
-  const s = run(createThreadsState(), page([], [t(2), t(1)]), {
-    type: "thread", thread: t(1, { state: "working" }),
-  });
-  assert.equal(s.threads[1].state, "working");
-});
-
-test("thread action updates a thread in waiting", () => {
-  const s = run(createThreadsState(), page([t(10, { state: "asking" })], []), {
-    type: "thread", thread: t(10, { state: "asking", title: "updated" }),
-  });
-  assert.equal(s.waiting[0].title, "updated");
-});
-
-test("thread moving from waiting to recent on state change", () => {
-  const s = run(createThreadsState(), page([t(10, { state: "asking" })], [t(2)]), {
-    type: "thread", thread: t(10, { state: "working" }),
-  });
-  assert.deepEqual(s.waiting, []);
-  assert.equal(s.threads.find((x) => x.id === 10)?.state, "working");
-});
-
-test("thread moving from recent to waiting on state change", () => {
-  const s = run(createThreadsState(), page([], [t(10), t(2)]), {
-    type: "thread", thread: t(10, { state: "asking" }),
-  });
-  assert.deepEqual(s.waiting.map((x) => x.id), [10]);
-  assert.equal(s.threads.find((x) => x.id === 10), undefined);
-});
-
-// --- Selection ---
-
-test("select and deselect", () => {
-  let s = run(createThreadsState(), page([], [t(1)]));
-  s = run(s, { type: "select", id: 1 });
-  assert.equal(s.selectedId, 1);
-  s = run(s, { type: "deselect" });
-  assert.equal(s.selectedId, null);
-});
-
-// --- Agent filter ---
-
-test("show with agent filter resets state", () => {
-  let s = run(createThreadsState(), page([], [t(1)]));
-  s = run(s, { type: "show", agent: "a2" });
-  assert.equal(s.agent, "a2");
-  assert.deepEqual(s.threads, []);
-  assert.equal(s.loaded, false);
-});
-
-test("show without agent keeps current agent", () => {
-  let s = run(createThreadsState("a1"), page([], [t(1)]));
-  s = run(s, { type: "show" });
-  assert.equal(s.agent, "a1");
-  assert.deepEqual(s.threads, []);
-});
-
-// --- Gen/rev guards ---
-
-test("answers for another gen are ignored", () => {
-  const s = run(createThreadsState(), { type: "show", agent: "a2" });
-  assert.equal(run(s, page([], [t(1)], "", { gen: 0 })), s);
-  assert.equal(run(s, { type: "failed", error: "x", gen: 0 }), s);
-  const updated = run(s, page([], [t(1)], "", { gen: s.gen }));
-  assert.equal(updated.threads.length, 1);
-});
-
-test("answers for an old rev are ignored", () => {
-  let s = run(createThreadsState(), page([], [t(1)]));
-  const oldRev = s.rev - 1;
-  const late = run(s, page([], [t(2), t(1)], "", { rev: oldRev }));
-  assert.equal(late.threads.length, 1);
-});
-
-// --- Helpers ---
-
-test("allThreads returns waiting first then recent", () => {
-  const s = run(createThreadsState(), page([t(10, { state: "asking" })], [t(3), t(2)]));
-  const ids = allThreads(s).map((x) => x.id);
-  assert.deepEqual(ids, [10, 3, 2]);
-});
-
-test("findThread searches both lists", () => {
-  const s = run(createThreadsState(), page([t(10, { state: "asking" })], [t(2)]));
-  assert.equal(findThread(s, 10).id, 10);
-  assert.equal(findThread(s, 2).id, 2);
-  assert.equal(findThread(s, 99), null);
-});
-
-test("oldestRecentId returns the last thread ID", () => {
-  const s = run(createThreadsState(), page([], [t(5), t(3), t(1)]));
-  assert.equal(oldestRecentId(s), 1);
-});
-
-test("oldestRecentId returns 0 for empty list", () => {
-  assert.equal(oldestRecentId(createThreadsState()), 0);
-});
-
-test("threadsAnnouncement announces new questions", () => {
-  let s = run(createThreadsState(), page([t(1, { state: "asking" })], []));
-  assert.equal(s.announcement, ""); // first page, no announcement
-  s = run(s, page([t(1, { state: "asking" }), t(2, { state: "asking" })], []));
+test("new questions are announced, but not on the first load", () => {
+  let s = loaded([], "", [ask(1)]);
+  assert.equal(s.announcement, "");
+  s = run(s, page([], "", [ask(1), ask(2)]));
   assert.equal(s.announcement, "New question from worker");
-  // Add two new ones at once
-  s = run(s, page([t(1, { state: "asking" }), t(2, { state: "asking" }), t(3, { state: "asking" }), t(4, { state: "asking" })], []));
+  s = run(s, page([], "", [ask(1), ask(2), ask(3), ask(4)]));
   assert.equal(s.announcement, "2 new questions");
-});
-
-test("PAGE_SIZE is exported", () => {
-  assert.equal(PAGE_SIZE, 50);
 });

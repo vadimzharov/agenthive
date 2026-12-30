@@ -1,320 +1,104 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  itemKindLabel,
-  messageStateLabel,
-  messageStateColor,
-  createConversationState,
-  conversationReducer,
-  allItems,
-  findItem,
-  oldestItemId,
-  composerAction,
-  questionToAnswer,
-  PAGE_SIZE,
+  answerDraft, conversationComposer, conversationReducer, createConversationState, messageDraft, messageStateText,
+  oldestItemId, questionComposer, setDraft, unsentAnswers,
 } from "./chatConversation.js";
 
-const item = (id, extra = {}) => ({
-  id, conversationId: 1, kind: "message", text: `item ${id}`,
-  at: "2026-01-01T00:00:0" + id + "Z", ...extra,
-});
-
-const question = (id, status = "open") => item(id, {
-  kind: "question", question: { id, status, text: `q ${id}` },
-});
-
+const msg = (id, extra = {}) => ({ id, kind: "message", text: `m${id}`, state: "done", ...extra });
+const ask = (id, questionId, status = "open") => ({ id, kind: "question", question: { id: questionId, kind: "question", status, origin: { taskId: "t" } } });
+const detail = (items, more = false, extra = {}) => ({ id: 5, agentName: "worker", state: "done", ...extra, items, more });
+const page = (...args) => ({ type: "page", detail: detail(...args) });
 const run = (state, ...actions) => actions.reduce(conversationReducer, state);
+const loaded = (...args) => run(createConversationState(), page(...args));
+const ids = (s) => s.items.map((i) => i.id);
+const ready = { exists: true, hasChat: true, stopped: false };
 
-const conv = (extra = {}) => ({
-  id: 1, agentId: "a1", agentName: "worker", owner: "me",
-  title: "test", state: "done", createdAt: "2026-01-01T00:00:00Z",
-  updatedAt: "2026-01-01T00:00:00Z", ...extra,
+test("a refresh updates the entries that are already there", () => {
+  const s = run(loaded([msg(1, { state: "running" })], false, { state: "working" }), page([msg(1), { id: 2, kind: "reply", text: "ok" }]));
+  assert.deepEqual([ids(s), s.items[0].state, s.conversation.state], [[1, 2], "done", "done"]);
+  assert.equal(s.conversation.items, undefined);
 });
 
-// --- Labels ---
-
-test("itemKindLabel returns the right text", () => {
-  assert.equal(itemKindLabel("message"), "Message");
-  assert.equal(itemKindLabel("reply"), "Reply");
-  assert.equal(itemKindLabel("question"), "Question");
-  assert.equal(itemKindLabel("note"), "Note");
-  assert.equal(itemKindLabel("failure"), "Failure");
-  assert.equal(itemKindLabel(""), "");
+test("older entries stay after a refresh, and the next page starts before them", () => {
+  let s = run(loaded([msg(8), msg(9)], true), { type: "older", before: 8, detail: detail([msg(6), msg(7)], true) });
+  assert.equal(oldestItemId(s), 6);
+  s = run(s, page([msg(9), msg(10)], true));
+  assert.deepEqual([ids(s), s.more], [[6, 7, 8, 9, 10], true]);
+  assert.equal(run(s, { type: "older", before: 8, detail: detail([msg(6), msg(7)]) }), s, "the same page twice");
 });
 
-test("messageStateLabel returns the right text", () => {
-  assert.equal(messageStateLabel("waiting"), "Waiting for the agent");
-  assert.equal(messageStateLabel("waiting", "agent busy"), "Waiting for the agent: agent busy");
-  assert.equal(messageStateLabel("running"), "Working");
-  assert.equal(messageStateLabel("done"), "Delivered to the agent");
-  assert.equal(messageStateLabel("rejected"), "Not delivered");
-  assert.equal(messageStateLabel("rejected", "agent stopped"), "Not delivered: agent stopped");
-  assert.equal(messageStateLabel("cancelled"), "Cancelled");
-  assert.equal(messageStateLabel(""), "");
+test("more new entries than fit on a page: start over", () => {
+  const s = run(loaded([msg(1), msg(2)]), page([msg(8), msg(9)], true));
+  assert.deepEqual([ids(s), s.more], [[8, 9], true]);
 });
 
-test("messageStateColor returns the right color class", () => {
-  assert.equal(messageStateColor("waiting"), "");
-  assert.equal(messageStateColor("running"), "sky");
-  assert.equal(messageStateColor("done"), "ok");
-  assert.equal(messageStateColor("rejected"), "red");
-  assert.equal(messageStateColor("cancelled"), "");
-  assert.equal(messageStateColor(""), "");
+test("what the user did shows at once, and an older refresh can't undo it", () => {
+  const before = loaded([msg(1)]);
+  let s = run(before, { type: "item", item: msg(2, { state: "waiting" }) });
+  assert.equal(run(s, { ...page([msg(1)]), rev: before.rev }), s);
+  s = run(s, { type: "item", item: msg(2, { state: "cancelled" }) });
+  assert.deepEqual([ids(s), s.items[1].state], [[1, 2], "cancelled"]);
 });
 
-// --- State creation ---
-
-test("createConversationState initializes correctly", () => {
-  const s = createConversationState();
-  assert.equal(s.conversation, null);
-  assert.deepEqual(s.items, []);
-  assert.deepEqual(s.older, []);
-  assert.equal(s.more, false);
-  assert.equal(s.loaded, false);
-  assert.equal(s.error, "");
-  assert.deepEqual(s.drafts, {});
-  assert.equal(s.selectedId, null);
+test("answers for another conversation are ignored", () => {
+  const before = loaded([msg(1)]);
+  const s = run(before, { type: "open" });
+  assert.deepEqual([s.loaded, s.items], [false, []]);
+  assert.equal(run(s, { ...page([msg(1)]), gen: before.gen }), s);
 });
 
-// --- Opening a conversation ---
-
-test("open sets the conversation and items", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(1), item(2)], more: false,
-  });
-  assert.equal(s.conversation.id, 1);
-  assert.deepEqual(s.items.map((i) => i.id), [1, 2]);
-  assert.equal(s.loaded, true);
-  assert.equal(s.more, false);
+test("a failed refresh keeps the entries", () => {
+  const s = run(loaded([msg(1)]), { type: "failed", error: "offline" });
+  assert.deepEqual([ids(s), s.error], [[1], "offline"]);
+  assert.equal(run(s, page([msg(1)])).error, "");
 });
 
-// --- Page refresh ---
-
-test("page refresh adds new items", () => {
-  let s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(1)], more: false,
-  });
-  s = run(s, { type: "page", items: [item(1), item(2)], more: false });
-  assert.deepEqual(s.items.map((i) => i.id), [1, 2]);
+test("the text under a message", () => {
+  assert.equal(messageStateText(msg(1, { state: "waiting", ahead: 1 })), "Waiting. The agent gets to 1 other message first.");
+  assert.equal(messageStateText(msg(1, { state: "waiting", ahead: 2, detail: "The agent is restarting." })), "Waiting. The agent is restarting.");
+  assert.equal(messageStateText(msg(1, { state: "waiting" })), "Waiting for the agent");
+  assert.equal(messageStateText(msg(1, { state: "rejected", detail: "the agent is stopped" })), "Not delivered: the agent is stopped");
+  assert.equal(messageStateText(msg(1)), "");
 });
 
-test("page refresh deduplicates items", () => {
-  let s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(1)], more: false,
-  });
-  s = run(s, { type: "page", items: [item(1)], more: false });
-  assert.equal(s.items.length, 1);
+test("the oldest open question is answered first, then messages are possible again", () => {
+  const s = loaded([msg(1), ask(2, 40, "answered"), ask(3, 41), ask(4, 42)], false, { state: "asking" });
+  const c = conversationComposer(s, ready);
+  assert.deepEqual([c.mode, c.question.id, c.draftKey], ["answer", 41, answerDraft(41)]);
+  assert.equal(conversationComposer(s, { ...ready, stopped: true }).mode, "answer", "an answer waits for a stopped agent");
+  const done = conversationComposer(loaded([msg(1), ask(2, 40, "answered")]), ready);
+  assert.deepEqual([done.mode, done.draftKey, done.placeholder], ["message", messageDraft(5), "Write to worker"]);
 });
 
-test("page refresh updates the conversation metadata", () => {
-  let s = run(createConversationState(), {
-    type: "open", conversation: conv({ state: "done" }), items: [], more: false,
-  });
-  s = run(s, { type: "page", items: [], more: false, conversation: conv({ state: "working" }) });
-  assert.equal(s.conversation.state, "working");
+test("an open question that isn't loaded blocks a new message", () => {
+  assert.equal(conversationComposer(loaded([msg(9)], true, { state: "asking" }), ready).mode, "disabled");
 });
 
-// --- Older items ---
-
-test("older loads items before the current page", () => {
-  let s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(3), item(2)], more: false,
-  });
-  s = run(s, { type: "older", items: [item(1)], more: false });
-  assert.deepEqual(s.older.map((i) => i.id), [1]);
+test("writing depends on the agent now, not on how the last message ended", () => {
+  const s = loaded([msg(1, { state: "rejected" })], false, { state: "rejected" });
+  assert.equal(conversationComposer(s, ready).mode, "message");
+  assert.equal(conversationComposer(s, { ...ready, stopped: true }).placeholder, "Start the agent to write to it.");
+  assert.equal(conversationComposer(s, { ...ready, hasChat: false }).placeholder, "Add Chat to the agent to write to it.");
+  assert.equal(conversationComposer(s, { exists: false }).placeholder, "This agent was deleted.");
+  assert.match(conversationComposer(loaded([msg(1)], false, { state: "working" }), ready).placeholder, /after this run/);
+  assert.equal(conversationComposer(createConversationState(), ready).mode, "none");
 });
 
-// --- Errors ---
-
-test("failed marks loaded and sets error", () => {
-  const s = run(createConversationState(), { type: "failed", error: "network error" });
-  assert.equal(s.loaded, true);
-  assert.equal(s.error, "network error");
+test("terminal and task questions can only be answered while they're open, notes never", () => {
+  const q = { id: 42, kind: "question", status: "open", origin: { sessionId: "s" } };
+  assert.deepEqual([questionComposer(q).mode, questionComposer(q).draftKey], ["answer", answerDraft(42)]);
+  assert.match(questionComposer(q).placeholder, /terminal session/);
+  assert.match(questionComposer({ ...q, origin: { taskId: "t" } }).placeholder, /task/);
+  assert.equal(questionComposer({ ...q, status: "answered" }).title, "This session continues in the terminal");
+  assert.equal(questionComposer({ ...q, kind: "note", status: "note" }).title, "You can't reply to a note");
 });
 
-test("a good page after a failure clears the error", () => {
-  let s = run(createConversationState(), { type: "failed", error: "err" });
-  s = run(s, { type: "page", items: [], more: false });
-  assert.equal(s.error, "");
-});
-
-// --- Drafts ---
-
-test("draft sets and clears typed text", () => {
-  let s = run(createConversationState(), { type: "draft", id: 1, text: "hello" });
-  assert.equal(s.drafts[1], "hello");
-  s = run(s, { type: "draft", id: 1, text: "" });
-  assert.equal(s.drafts[1], undefined);
-});
-
-test("drafts survive a page refresh", () => {
-  let s = run(createConversationState(), { type: "draft", id: 1, text: "draft" });
-  s = run(s, { type: "open", conversation: conv(), items: [item(1)], more: false });
-  // Open resets state, drafts are not preserved (new conversation).
-  assert.equal(s.drafts[1], undefined);
-});
-
-// --- Item updates ---
-
-test("item action updates a single item", () => {
-  let s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(1)], more: false,
-  });
-  s = run(s, { type: "item", item: item(1, { state: "done" }) });
-  assert.equal(s.items[0].state, "done");
-});
-
-// --- Sent message ---
-
-test("sent adds the new item and clears the draft", () => {
-  let s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [], more: false,
-  });
-  s = run(s, { type: "draft", id: 0, text: "my message" });
-  s = run(s, { type: "sent", item: item(2, { text: "my message" }), itemId: 0 });
-  assert.equal(s.items.length, 1);
-  assert.equal(s.items[0].text, "my message");
-  assert.equal(s.drafts[0], undefined);
-});
-
-// --- Selection ---
-
-test("select and deselect", () => {
-  let s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(1)], more: false,
-  });
-  s = run(s, { type: "select", id: 1 });
-  assert.equal(s.selectedId, 1);
-  s = run(s, { type: "deselect" });
-  assert.equal(s.selectedId, null);
-});
-
-// --- Gen/rev guards ---
-
-test("answers for another gen are ignored", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [], more: false,
-  });
-  assert.equal(run(s, { type: "page", items: [item(1)], more: false, gen: 0 }), s);
-  const updated = run(s, { type: "page", items: [item(1)], more: false, gen: s.gen });
-  assert.equal(updated.items.length, 1);
-});
-
-test("answers for an old rev are ignored", () => {
-  let s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(1)], more: false,
-  });
-  const oldRev = s.rev - 1;
-  const late = run(s, { type: "page", items: [item(2)], more: false, rev: oldRev });
-  assert.equal(late.items.length, 1);
-});
-
-// --- Helpers ---
-
-test("allItems returns older then current items", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(3), item(2)], more: false,
-  }, { type: "older", items: [item(1)], more: false });
-  const ids = allItems(s).map((i) => i.id);
-  assert.deepEqual(ids, [1, 3, 2]);
-});
-
-test("findItem searches both lists", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(2)], more: false,
-  }, { type: "older", items: [item(1)], more: false });
-  assert.equal(findItem(s, 1).id, 1);
-  assert.equal(findItem(s, 2).id, 2);
-  assert.equal(findItem(s, 99), null);
-});
-
-test("oldestItemId returns the first item ID", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [item(1), item(2)], more: false,
-  });
-  assert.equal(oldestItemId(s), 1);
-});
-
-test("oldestItemId returns 0 for empty items", () => {
-  assert.equal(oldestItemId(createConversationState()), 0);
-});
-
-// --- Composer action ---
-
-test("composerAction: absent when no conversation", () => {
-  const result = composerAction(createConversationState());
-  assert.equal(result.action, "absent");
-});
-
-test("composerAction: answer when there is an open question", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [question(1, "open")], more: false,
-  });
-  const result = composerAction(s);
-  assert.equal(result.action, "answer");
-  assert.ok(result.reason.includes("answer"));
-});
-
-test("composerAction: send when conversation is working", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv({ state: "working" }), items: [], more: false,
-  });
-  const result = composerAction(s);
-  assert.equal(result.action, "send");
-  assert.ok(result.reason.includes("after this run"));
-});
-
-test("composerAction: send when conversation is waiting", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv({ state: "waiting" }), items: [], more: false,
-  });
-  const result = composerAction(s);
-  assert.equal(result.action, "send");
-  assert.ok(result.reason.includes("after the message above"));
-});
-
-test("composerAction: disabled when conversation is rejected", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv({ state: "rejected" }), items: [], more: false,
-  });
-  const result = composerAction(s);
-  assert.equal(result.action, "disabled");
-  assert.ok(result.reason.includes("Start the agent"));
-});
-
-test("composerAction: send when conversation is done", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv({ state: "done" }), items: [], more: false,
-  });
-  const result = composerAction(s);
-  assert.equal(result.action, "send");
-});
-
-test("composerAction: send when conversation is failed", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv({ state: "failed" }), items: [], more: false,
-  });
-  const result = composerAction(s);
-  assert.equal(result.action, "send");
-});
-
-test("questionToAnswer returns the oldest open question", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv(),
-    items: [question(2, "open"), question(1, "open")],
-    more: false,
-  });
-  const q = questionToAnswer(s);
-  assert.equal(q.id, 1);
-});
-
-test("questionToAnswer returns null when no open questions", () => {
-  const s = run(createConversationState(), {
-    type: "open", conversation: conv(), items: [], more: false,
-  });
-  assert.equal(questionToAnswer(s), null);
-});
-
-test("PAGE_SIZE is exported", () => {
-  assert.equal(PAGE_SIZE, 100);
+test("typed text is kept per question and per conversation", () => {
+  let drafts = setDraft(setDraft({}, answerDraft(5), "yes"), messageDraft(5), "next");
+  assert.deepEqual([drafts[answerDraft(5)], drafts[messageDraft(5)]], ["yes", "next"]);
+  assert.deepEqual(unsentAnswers([ask(1, 5)], drafts), []);
+  assert.equal(unsentAnswers([ask(1, 5, "answered")], drafts)[0].text, "yes", "somebody else answered first");
+  drafts = setDraft(drafts, answerDraft(5), "");
+  assert.deepEqual(drafts, { [messageDraft(5)]: "next" });
 });
