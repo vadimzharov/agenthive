@@ -18,6 +18,7 @@ import { ChatSettingsGroup } from "./settings/ChatSettingsGroup";
 // card has unsaved edits, switching group, leaving the page or closing the
 // tab asks first.
 export function SettingsPage({ authMode, isAdmin = false, group = "defaults", onGroupChange, onNavigate, setLeaveGuard, onCreateHelper, chatStatus }) {
+  const [telegramBot, setTelegramBot] = useState("unknown");
   // No redirect: isAdmin is false until the sign-in state has loaded.
   const current = settingsGroup(group === "ask-helper" && !isAdmin ? "defaults" : group).id;
   const registry = useMemo(() => createDirtyRegistry(), []);
@@ -47,7 +48,7 @@ export function SettingsPage({ authMode, isAdmin = false, group = "defaults", on
   }, [dirty]);
 
   const context = useMemo(() => ({ group: current, registry }), [current, registry]);
-  return <SettingsShell group={current} dirtyGroups={dirtyGroups} onGroupChange={onGroupChange} isAdmin={isAdmin} onCreateHelper={onCreateHelper}>
+  return <SettingsShell group={current} dirtyGroups={dirtyGroups} onGroupChange={onGroupChange} isAdmin={isAdmin} onCreateHelper={onCreateHelper} chatStatus={chatStatus} telegramBot={telegramBot}>
     <SettingsGroupContext.Provider value={context}>
       {current === "defaults" && <AgentDefaultsGroup />}
       {current === "storage" && <StorageGroup />}
@@ -56,7 +57,7 @@ export function SettingsPage({ authMode, isAdmin = false, group = "defaults", on
       {current === "users" && <UsersGroup authMode={authMode} />}
       {current === "sandbox-permissions" && <SandboxPermissionsGroup isAdmin={isAdmin} />}
       {current === "ask-helper" && <HelperSettingsGroup />}
-      {current === "chat" && <ChatSettingsGroup chatStatus={chatStatus} />}
+      {current === "chat" && <ChatSettingsGroup chatStatus={chatStatus} onTelegramBotState={setTelegramBot} />}
       {current === "backup" && <BackupRestoreTile isAdmin />}
       {current === "status" && <StatusGroup chatStatus={chatStatus} />}
     </SettingsGroupContext.Provider>

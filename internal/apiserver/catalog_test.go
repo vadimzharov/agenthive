@@ -275,6 +275,57 @@ func TestChatCatalogAvailabilityTracksChartSetting(t *testing.T) {
 	}
 }
 
+func TestChatCapabilityAvailabilityMatchesListAndDetail(t *testing.T) {
+	s := newCatalogTestServer(t)
+	for _, tc := range []struct {
+		name       string
+		enabled    bool
+		authMode   AuthMode
+		wantReason string
+	}{
+		{name: "chat off", enabled: false, authMode: AuthModeLocal, wantReason: "Chat is off on this install. An administrator turns it on with chat.enabled."},
+		{name: "sign-in off", enabled: true, authMode: AuthModeNone, wantReason: "requires authentication (auth.mode local, proxy or oidc)"},
+		{name: "both on", enabled: true, authMode: AuthModeLocal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s.SetChatEnabled(tc.enabled)
+			s.authMode = tc.authMode
+			listRec := doCatalogRequest(s, http.MethodGet, "/api/capabilities", nil)
+			if listRec.Code != http.StatusOK {
+				t.Fatalf("list status = %d: %s", listRec.Code, listRec.Body.String())
+			}
+			var entries []instances.CapabilityInfo
+			if err := json.NewDecoder(listRec.Body).Decode(&entries); err != nil {
+				t.Fatal(err)
+			}
+			var listed instances.CapabilityInfo
+			for _, entry := range entries {
+				if entry.ID == "chat" {
+					listed = entry
+				}
+			}
+			detailRec := doCatalogRequest(s, http.MethodGet, "/api/capabilities/chat", nil)
+			if detailRec.Code != http.StatusOK {
+				t.Fatalf("detail status = %d: %s", detailRec.Code, detailRec.Body.String())
+			}
+			var detail instances.CapabilityInfo
+			if err := json.NewDecoder(detailRec.Body).Decode(&detail); err != nil {
+				t.Fatal(err)
+			}
+			if listed.Available != detail.Available || !reflect.DeepEqual(listed.UnavailableReason, detail.UnavailableReason) {
+				t.Fatalf("list availability (%v, %v) differs from detail (%v, %v)", listed.Available, listed.UnavailableReason, detail.Available, detail.UnavailableReason)
+			}
+			if tc.wantReason == "" {
+				if !detail.Available || detail.UnavailableReason != nil {
+					t.Fatalf("available case = %+v", detail)
+				}
+			} else if detail.Available || detail.UnavailableReason == nil || *detail.UnavailableReason != tc.wantReason {
+				t.Fatalf("unavailable case = %+v", detail)
+			}
+		})
+	}
+}
+
 func TestCatalogListAllAvailableForAdmin(t *testing.T) {
 	s := newCatalogTestServer(t)
 	s.SetChatEnabled(true)

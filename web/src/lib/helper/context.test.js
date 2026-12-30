@@ -96,6 +96,8 @@ test("new page places send counts and safe page context without names or secret 
     "credentials/list": { entryCount: 7 },
     "images/page": { tab: "Build target", recipeCount: 9, buildCount: 10 },
     "settings/page": { group: "ask-helper" },
+    "settings/chat": { group: "chat", chatState: "on", telegramBot: "connected" },
+    "chat/page": { chatState: "unavailable", telegramBot: "unknown", telegramAccount: "blocked", openQuestions: 2, agentsWithChat: 1, agentCount: 3, tab: "open" },
   };
   for (const [placeID, values] of Object.entries(safeValues)) {
     const source = {
@@ -112,6 +114,9 @@ test("new page places send counts and safe page context without names or secret 
   }
   assert.equal(buildHelperPlaceValues("images/page", { tab: "tab_SECRET_MARKER" }).tab, "");
   assert.equal(buildHelperPlaceValues("settings/page", { group: "group_SECRET_MARKER" }).group, "");
+  assert.equal(buildHelperPlaceValues("chat/page", { chatState: "on", telegramBot: "configured", telegramAccount: "linked", openQuestions: 4, agentsWithChat: 2, agentCount: 5, tab: "all", agentName: "PRIVATE_AGENT" }).agentName, undefined);
+  assert.equal(buildHelperPlaceValues("chat/page", { openQuestions: "2 agents" }).openQuestions, "");
+  assert.equal(buildHelperPlaceValues("settings/chat", { group: "users", chatState: "on" }).group, "");
   assert.equal(buildHelperPlaceValues("agents/list", { agentCount: "agent_SECRET_MARKER" }).agentCount, "");
 });
 
