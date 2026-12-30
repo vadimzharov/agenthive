@@ -30,10 +30,12 @@ import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { SURFACE_AUTH, surfaceAuthIssueLabel, surfaceUrls, extensionSurfaces } from "../lib/surfaceAuth";
 import { instanceActions, instanceConditions, isRestoreOnHold } from "../lib/instanceActions";
+import { hasChatTab } from "../lib/router.js";
 import { shouldShowRestartAfterSave } from "../lib/agentPage.js";
 import { HELPER_PLACES } from "../lib/docsLinks.js";
 import { agentPageNetworkHelperValues } from "../lib/helper/context.js";
 import { TasksTab } from "./TasksTab";
+import { AgentChatTab } from "./chat/AgentChatTab.jsx";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
 import { HandoffBadge } from "./handoffs/HandoffPanel";
@@ -59,7 +61,7 @@ import { canEmbedIDE, ideSurface, shouldMountIDEFrame, shouldResetOpenedIDE } fr
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, onNavigate, onCreateHelper, instances = [], openChatQuestions }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, onNavigate, onCreateHelper, instances = [], openChatQuestions, chatStatus, onChatChanged }) {
   const [outputControls, setOutputControls] = useState(null);
   const [helperLogLines, setHelperLogLines] = useState("");
   const [focusPreference, setFocusPreference] = useState(readFocusMode);
@@ -266,6 +268,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
     ...(!isTask && instance.spec.mode === "persistent" && instance.spec.capabilities?.["code-server"] != null ? [{ id: "ide", label: "IDE", pod: true }] : []),
     ...proxySurfaces.map((s) => ({ id: `surface:${s.capability}:${s.key}`, label: s.label, pod: true })),
+    ...(hasChatTab(instance) ? [{ id: "chat", label: "Chat" }] : []),
     ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },
     ...(metricsStatus?.enabled ? [{ id: "metrics", label: "Metrics" }] : []),
@@ -288,10 +291,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const ideCanEmbed = currentIDEEmbeddable;
   const ownerWarning = effectiveOwner(instance.spec.owner) === "none:" ? "You're viewing an unowned agent" : `You're viewing ${ownerDisplay}'s agent`;
   const privilegedBuildkit = instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged";
+  const chatRunning = instance.activeTask?.status === "Running" && instance.activeTask.kind === "chat";
   const focusWarningText = [
     showOwnerBanner ? ownerWarning : "",
     privilegedBuildkit ? "BuildKit runs privileged" : "",
-    instance.activeTask?.status === "Running" ? `Task running: ${instance.activeTask.preview || "untitled"}` : "",
+    instance.activeTask?.status !== "Running" ? "" : chatRunning ? "Working on a Chat message" : `Task running: ${instance.activeTask.preview || "untitled"}`,
     instance.phase === "Degraded" ? instance.message || "Agent is degraded" : "",
   ].filter(Boolean).join(" · ");
   const podSecurityLevel = instance.podSecurityLevel || "restricted";
@@ -449,7 +453,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           )}
           {showOwnerBanner && <WarningBadge icon={ShieldAlert} text={ownerWarning}>Owner</WarningBadge>}
           {privilegedBuildkit && <WarningBadge tone="red" icon={TriangleAlert} text="buildkitd runs privileged: anyone controlling this agent's builds can gain root on the node">Privileged BuildKit</WarningBadge>}
-          {instance.activeTask?.status === "Running" && <WarningBadge icon={TriangleAlert} text={`Task running: ${instance.activeTask.preview || "untitled"} — typing in TTY can interfere with the task`}>Task running</WarningBadge>}
+          {chatRunning && <WarningBadge icon={TriangleAlert} text="A message from Chat runs in a separate session in the same workspace. Changes you make at the same time can get in its way">Working on a Chat message</WarningBadge>}
+          {instance.activeTask?.status === "Running" && !chatRunning && <WarningBadge icon={TriangleAlert} text={`Task running: ${instance.activeTask.preview || "untitled"} — typing in TTY can interfere with the task`}>Task running</WarningBadge>}
           {isEphemeralTask && <HeaderPill className="border-sky-500/40 bg-sky-500/10 text-sky-300" title="Temporary workspace (an emptyDir, deleted with the task pod)">temporary · {instance.spec.storageWorkspaceSize || "10Gi"}</HeaderPill>}
           <PhaseBadge phase={restoreOnHold ? "OnHold" : instance.phase} title={[instance.message, conditionStates.restoreOnHold?.message || conditionStates.restoreOnHold?.reason, conditionStates.settingsOutOfDate?.message || conditionStates.settingsOutOfDate?.reason, stepSummary(instance)].filter(Boolean).join("\n")} />
           {isTask && instance.taskStatus && instance.taskStatus !== "Running" && currentTaskHandoff(instance) && <HandoffBadge handoff={currentTaskHandoff(instance)} />}
@@ -595,6 +600,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
         {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit && !restoreOnHold ? openEdit : null} />}
+        {activeTab === "chat" && <AgentChatTab instance={instance} instances={instances} user={user} authMode={authMode} status={chatStatus} onChanged={onChatChanged} onNavigate={onNavigate} />}
         {!restoreOnHold && activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab
             instance={instance}

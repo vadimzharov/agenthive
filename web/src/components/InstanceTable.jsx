@@ -184,7 +184,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             <SkillsOutdatedBadge outdated={inst.skillsOutdated} onSkillsOutdated={() => onUpdate?.(inst)} />
           )}
           {!restoreOnHold && inst.spec.mode !== "task" && inst.activeTask && (
-            <TaskChip activeTask={inst.activeTask} onOpenAgentTab={() => onOpenAgentTab?.(inst, "tasks")} />
+            <TaskChip activeTask={inst.activeTask} onOpenAgentTab={() => onOpenAgentTab?.(inst, inst.activeTask.kind === "chat" ? "chat" : "tasks")} />
           )}
           {inst.spec.mode === "task" && inst.taskStatus && inst.taskStatus !== "Running" && <HandoffBadge handoff={currentTaskHandoff(inst)} />}
           {inst.spec.mode !== "task" && openQuestionsMap?.get(inst.spec.id) > 0 && (

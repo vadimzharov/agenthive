@@ -2,6 +2,8 @@
 // text field does. Pure functions, no React. The types are in
 // internal/chatapi/conversations.go.
 
+import { effectiveOwner } from "./owner.js";
+
 export const PAGE_SIZE = 100;
 
 // The text under a message of the user.
@@ -149,3 +151,56 @@ export function conversationComposer({ conversation, items }, agent) {
     hint: "Runs without asking for permissions, like a task",
   };
 }
+
+// --- What the page shows ---
+
+// The agents the user can write to or has entries of, by name. Only owners
+// use Chat with an agent, admins included.
+export function chatAgents(instances, threads, user, authMode) {
+  const agents = new Map();
+  for (const { spec, activeTask } of instances || []) {
+    if (!spec || spec.mode === "task") continue;
+    if (authMode !== "none" && effectiveOwner(spec.owner) !== effectiveOwner(user?.subject)) continue;
+    agents.set(spec.id, {
+      id: spec.id, name: spec.name, exists: true, stopped: !!spec.stopped,
+      hasChat: spec.capabilities?.chat != null, busy: activeTask?.status === "Running" || activeTask?.queuedCount > 0,
+    });
+  }
+  for (const t of threads) {
+    if (!agents.has(t.agentId)) agents.set(t.agentId, { id: t.agentId, name: t.agentName, exists: false, stopped: false, hasChat: false, busy: false });
+  }
+  return [...agents.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Entries with where the active run goes: below what it's about, above the
+// messages that still wait.
+export function withActiveRun(items, run) {
+  if (!run) return items;
+  const firstWaiting = items.findIndex((i) => i.kind === "message" && i.state === "waiting");
+  const at = firstWaiting < 0 ? items.length : firstWaiting;
+  return [...items.slice(0, at), { id: "run", kind: "working", run }, ...items.slice(at)];
+}
+
+// A run can write several entries. Its duration and output belong to the last.
+export function lastEntryOfRun(items) {
+  const last = new Map();
+  for (const i of items) if (i.kind !== "message" && i.run?.endedAt) last.set(i.run.id, i.id);
+  return new Set(last.values());
+}
+
+// "48s", "6m 40s", "1h 5m"
+export function duration(from, to) {
+  const s = Math.max(0, Math.round((new Date(to) - new Date(from)) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+}
+
+// "10:22" today, with the date before that.
+export function entryTime(at, now = new Date()) {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return date.toDateString() === now.toDateString() ? time : `${date.toLocaleDateString()} ${time}`;
+}
+
+export const initials = (name) => (name ? name[0].toUpperCase() + name.slice(1, 2) : "?");

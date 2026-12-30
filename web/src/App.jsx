@@ -435,6 +435,8 @@ export default function App() {
         authMode={authMode}
         onTransferOwner={handleTransferOwner}
         openChatQuestions={openChatQuestions}
+        chatStatus={chatStatus}
+        onChatChanged={refreshChatStatus}
       />
     );
   } else if (activeView.type === "settings") {
@@ -510,7 +512,7 @@ export default function App() {
   // The agent page (TTY/Shell tabs) wants the full viewport (no centered
   // max-width column, no page padding) -- a real terminal panel should
   // fill the space it's given, same reasoning a code editor panel would.
-  const isFullBleed = activeView.type === "agent" || activeView.type === "saved-config-files";
+  const isFullBleed = activeView.type === "agent" || activeView.type === "chat" || activeView.type === "saved-config-files";
 
   // Restore waiting screen: shown after a restore apply starts and the
   // session becomes invalid. Polls /api/version until AgentHive is back,

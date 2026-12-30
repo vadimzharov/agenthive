@@ -277,6 +277,15 @@ body {
    area, not the viewport, is too narrow for three columns. The sidebar takes
    part of the viewport, so a viewport breakpoint clipped the header's badges
    (the left column is overflow-hidden) at common laptop widths. */
+/* The Chat page fills the window; its list and its entries scroll. */
+.chat-page {
+  height: 100vh;
+  height: 100dvh;
+}
+@media (max-width: 767px) {
+  .chat-page { height: calc(100dvh - 2.75rem); } /* below the mobile header */
+}
+
 .agent-page {
   container: agent-page / inline-size;
 }

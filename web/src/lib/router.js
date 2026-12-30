@@ -3,11 +3,11 @@
 // plus a createRouter() helper that wires pushState/popstate into App.jsx.
 
 // Valid agent tab names.
-const AGENT_TABS = ["terminal", "shell", "files", "browser", "ide", "status", "tasks", "metrics", "network"];
+const AGENT_TABS = ["terminal", "shell", "files", "browser", "ide", "status", "chat", "tasks", "metrics", "network"];
 
 // Agent tabs in display order; default tab is the first one the instance
 // actually has (terminal for regular instances, output for tasks).
-const AGENT_TAB_ORDER = ["terminal", "shell", "browser", "ide", "tasks", "status", "metrics", "network", "output"];
+const AGENT_TAB_ORDER = ["terminal", "shell", "browser", "ide", "chat", "tasks", "status", "metrics", "network", "output"];
 
 /**
  * Parse a URL pathname into a view object.
@@ -208,11 +208,17 @@ export function buildAvailableTabs(instance) {
     ...(hasBrowser ? ["browser"] : []),
     ...(hasIDE ? ["ide"] : []),
     ...proxySurfaces,
+    ...(hasChatTab(instance) ? ["chat"] : []),
     ...(spec.mode !== "task" ? ["tasks"] : []),
     "status",
     "metrics",
     "network",
   ];
+}
+
+// Task agents can't have Chat conversations.
+export function hasChatTab(instance) {
+  return instance?.spec?.mode !== "task" && instance?.spec?.capabilities?.chat != null;
 }
 
 export function resolveTab(view, availableTabs, isTask, isFinishedTask = false) {

@@ -28,21 +28,24 @@ export const STATUS_STYLES = {
   Cancelled: "bg-amber-950 text-amber-300",
 };
 
+const chipLabel = (activeTask) => (activeTask.kind === "chat" ? "CHAT" : "TASK");
+
 // Build the chip text from activeTask summary for the table/Hive.
 // "TASK 12m" (running), "TASK 12m · 2 queued" (running + queued), "TASK 2 queued".
 export function taskChipText(activeTask) {
   if (!activeTask) return null;
   const { status, startedAt, queuedCount } = activeTask;
+  const label = chipLabel(activeTask);
   if (status === "Running" && startedAt) {
     const elapsed = Date.now() - new Date(startedAt).getTime();
     const mins = Math.floor(elapsed / 60000);
-    const runningPart = mins < 1 ? "TASK <1m" : `TASK ${mins}m`;
+    const runningPart = mins < 1 ? `${label} <1m` : `${label} ${mins}m`;
     if (queuedCount > 0) return `${runningPart} · ${queuedCount} queued`;
     return runningPart;
   }
   if (status === "Running") {
-    if (queuedCount > 0) return `TASK · ${queuedCount} queued`;
-    return "TASK";
+    if (queuedCount > 0) return `${label} · ${queuedCount} queued`;
+    return label;
   }
   if (queuedCount > 0) return `TASK ${queuedCount} queued`;
   return null;
@@ -53,23 +56,30 @@ export function taskChipText(activeTask) {
 export function taskChipCompactText(activeTask) {
   if (!activeTask) return null;
   const { status, startedAt, queuedCount = 0 } = activeTask;
+  const label = chipLabel(activeTask);
   if (status === "Running") {
     let duration = "";
     if (startedAt) {
       const mins = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 60000));
       duration = mins < 1 ? "<1m" : mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h`;
     }
-    const running = duration ? `TASK ${duration}` : "TASK";
+    const running = duration ? `${label} ${duration}` : label;
     return queuedCount > 0 ? `${running} +${queuedCount}` : running;
   }
   return queuedCount > 0 ? `+${queuedCount} queued` : null;
+}
+
+// Names the running work in a sentence. Chat runs are in the task queue, but
+// the user knows them as messages.
+export function runningWork(activeTask) {
+  return activeTask.kind === "chat" ? "the work on a Chat message" : `the running task “${activeTask.preview || "untitled"}”`;
 }
 
 // Disclosure shown only on an explicit restart confirmation when a task
 // is currently running. Queued tasks remain persisted for after restart.
 export function restartTaskWarning(activeTask) {
   if (activeTask?.status !== "Running") return null;
-  const warning = `This cancels the running task “${activeTask.preview || "untitled"}”.`;
+  const warning = `This cancels ${runningWork(activeTask)}.`;
   if (!(activeTask.queuedCount > 0)) return warning;
   const count = activeTask.queuedCount;
   return `${warning} ${count} queued task${count === 1 ? "" : "s"} ${count === 1 ? "stays" : "stay"} queued and ${count === 1 ? "runs" : "run"} after the restart.`;

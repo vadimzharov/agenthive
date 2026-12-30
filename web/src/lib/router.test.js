@@ -350,6 +350,14 @@ test("buildAvailableTabs: task agents do not get the IDE tab", () => {
   assert.ok(!buildAvailableTabs(instance).includes("ide"));
 });
 
+test("buildAvailableTabs: Chat comes before Tasks, for persistent agents with the capability", () => {
+  const tabs = buildAvailableTabs({ spec: { mode: "persistent", capabilities: { chat: {} } } });
+  assert.equal(tabs.indexOf("chat") + 1, tabs.indexOf("tasks"));
+  assert.ok(!buildAvailableTabs({ spec: { mode: "persistent", capabilities: {} } }).includes("chat"));
+  assert.ok(!buildAvailableTabs({ spec: { mode: "task", capabilities: { chat: {} } } }).includes("chat"));
+  assert.deepEqual(parseLocation("/agents/abc123/chat"), { type: "agent", id: "abc123", tab: "chat" });
+});
+
 test("buildAvailableTabs: task agent without browser", () => {
   const instance = { spec: { mode: "task" } };
   const tabs = buildAvailableTabs(instance);

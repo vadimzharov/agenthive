@@ -3,6 +3,7 @@ import { Loader2, Play, Power } from "lucide-react";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { api } from "../lib/api";
+import { runningWork } from "../lib/taskHelpers.js";
 import { isMissingRestoredCredentialValueError } from "../lib/credentialNeeds";
 import { OpencodeUpgradeWarning } from "./OpencodeUpgradeWarning";
 
@@ -74,11 +75,11 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone, 
               </p>
               {instance?.activeTask?.status === "Running" && instance.activeTask.queuedCount > 0 ? (
                 <p className="text-sm text-amber-400 mb-2">
-                  This cancels the running task &ldquo;{instance.activeTask.preview || "untitled"}&rdquo; and {instance.activeTask.queuedCount} queued task{instance.activeTask.queuedCount > 1 ? "s" : ""}.
+                  This cancels {runningWork(instance.activeTask)} and {instance.activeTask.queuedCount} queued task{instance.activeTask.queuedCount > 1 ? "s" : ""}.
                 </p>
               ) : instance?.activeTask?.status === "Running" ? (
                 <p className="text-sm text-amber-400 mb-2">
-                  This cancels the running task &ldquo;{instance.activeTask.preview || "untitled"}&rdquo;.
+                  This cancels {runningWork(instance.activeTask)}.
                 </p>
               ) : instance?.activeTask?.queuedCount > 0 ? (
                 <p className="text-sm text-amber-400 mb-2">
