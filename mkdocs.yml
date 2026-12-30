@@ -35,7 +35,7 @@ nav:
           - Images: use/images.md
           - Ask helper: use/ask-helper.md
           - Chat: use/chat.md
-          - Answer questions in Telegram: use/chat-telegram.md
+          - Use Chat in Telegram: use/chat-telegram.md
           - External URLs: use/external-urls.md
           - Put an app on a URL: use/publish-an-app.md
       - Tasks and automation:

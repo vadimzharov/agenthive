@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import strict from "node:assert/strict";
-import { taskChipText, taskChipCompactText, restartTaskWarning, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES, stripAnsi, taskSourceLabel } from "./taskHelpers.js";
+import { runningWork, taskChipText, taskChipCompactText, restartTaskWarning, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES, stripAnsi, taskSourceLabel } from "./taskHelpers.js";
 
 test("task source identifies webhook-started tasks", () => {
   strict.equal(taskSourceLabel("webhook: deploy-hook"), "Started by webhook");
@@ -35,6 +35,12 @@ test("taskChipText: running with queued", () => {
   strict.equal(chip, "TASK 12m · 2 queued");
 });
 
+test("the chip names a running chat message", () => {
+  const startedAt = new Date(Date.now() - 12 * 60 * 1000).toISOString();
+  strict.equal(taskChipText({ kind: "chat", status: "Running", startedAt, queuedCount: 2 }), "CHAT 12m · 2 queued");
+  strict.equal(taskChipCompactText({ kind: "chat", status: "Running", startedAt, queuedCount: 0 }), "CHAT 12m");
+});
+
 test("taskChipText: no active task", () => {
   strict.equal(taskChipText(null), null);
   strict.equal(taskChipText({}), null);
@@ -58,6 +64,8 @@ test("restartTaskWarning discloses cancellation and queued-task behavior only fo
   strict.equal(restartTaskWarning({ status: "Running", queuedCount: 1 }), "This cancels the running task “untitled”. 1 queued task stays queued and runs after the restart.");
   strict.equal(restartTaskWarning({ status: "Queued", queuedCount: 1 }), null);
   strict.equal(restartTaskWarning(null), null);
+  strict.equal(restartTaskWarning({ kind: "chat", status: "Running", preview: "Chat message" }), "This cancels the work on a Chat message.");
+  strict.equal(runningWork({ preview: "Build" }), "the running task “Build”");
 });
 
 test("validateInstructions: under limit", () => {

@@ -4,6 +4,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Button } from "./ui/button";
 import { AlertTriangle } from "lucide-react";
 import { api } from "../lib/api";
+import { runningWork } from "../lib/taskHelpers.js";
 import { describeUpdate } from "../lib/utils";
 import { lineDiff } from "../lib/lineDiff";
 import { OpencodeUpgradeWarning } from "./OpencodeUpgradeWarning.jsx";
@@ -81,7 +82,7 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated, onBackUp
           )}
           {restart && instance?.activeTask?.status === "Running" && (
             <p className="text-xs text-amber-400 mb-2">
-              Restarting cancels the running task &ldquo;{instance.activeTask.preview || "untitled"}&rdquo;.
+              Restarting cancels {runningWork(instance.activeTask)}.
               {instance.activeTask.queuedCount > 0 && ` ${instance.activeTask.queuedCount} queued task${instance.activeTask.queuedCount > 1 ? "s" : ""} stay${instance.activeTask.queuedCount === 1 ? "s" : ""} queued and run after the restart.`}
             </p>
           )}

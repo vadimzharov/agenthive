@@ -1,13 +1,17 @@
 # Chat
 
-Chat lets an agent ask you a question and continue its work with your answer.
-The agent asks from its terminal; you answer on the **Chat** page in the web UI
-or in a linked Telegram account. The answer returns to the same agent session,
-so the agent picks up where it left off.
+In Chat, an agent can ask you a question and continue its work with your answer,
+and you can give an agent something to do without opening its terminal. Use the
+**Chat** page in the web UI or a linked Telegram account.
 
-**You can't start a conversation in Chat.** Only the agent can, by asking you
-something. To give an agent work, use its terminal or create a
-[task](tasks.md).
+There are two kinds of entries:
+
+- **Questions and notes from a terminal or a task.** The agent asks while it
+  works. Your answer returns to the same session, so the agent picks up where
+  it left off. You can only answer here, not send anything else.
+- **Conversations.** You start one with a message. The agent works on it in a
+  separate session and replies in Chat. You can keep writing, and the agent
+  can ask you questions there too.
 
 ## Set up Chat
 
@@ -19,7 +23,7 @@ Telegram.
 | Turn on the chat service. Sign-in must be on | Admin | `chat.enabled` in the Helm chart. See [Set up Chat](../admin/chat.md). |
 | Add the Telegram bot token (Telegram only) | Admin | **Settings** → **Chat** → **Telegram**. See [Set up Chat](../admin/chat.md). |
 | Add the **Chat** capability to each agent | Agent owner | **Capabilities** step in the create or edit dialog. See the [Chat capability](capabilities/chat.md). If the agent shows **Restart pending**, restart it. |
-| Link a Telegram account (Telegram only) | Each user | **Chat** → **Connect Telegram**. See [Answer questions in Telegram](chat-telegram.md). |
+| Link a Telegram account (Telegram only) | Each user | **Chat** → **Connect Telegram**. See [Use Chat in Telegram](chat-telegram.md). |
 
 ## Test it
 
@@ -34,15 +38,20 @@ It's a prompt for the agent, not a command for the **Bash** tab.
 
 Then check these places:
 
-- **Chat page:** the question appears under **Waiting for you**. Type an answer
-  and click **Send answer**. The card then says **Delivered to the agent**.
+- **Chat page:** the question appears under **Waiting for you**. Open it, type
+  an answer and click **Send answer**. Below your answer, it then says
+  **Delivered to the agent**.
 - **Telegram:** if you linked your account, the bot sends you the same question.
   You can answer it there with Telegram's **Reply** instead.
 - **Agent's terminal:** the agent continues and tells you your answer.
 
-## Who gets a question
+To test the other direction, click **New** on the **Chat** page, choose the
+agent and send it a message, for example "Which files are in the workspace?".
 
-A question goes to the owner of the agent that asked it. It appears on their
+## Who can use Chat with an agent
+
+Only the owner of an agent can use Chat with it. A question goes to the owner
+of the agent that asked it. It appears on their
 **Chat** page and, if they linked Telegram, in their private chat with the
 bot. Other users don't see it.
 
@@ -58,7 +67,8 @@ After an agent changes owner, its questions belong to the new owner. An open
 question that was already on the old owner's **Chat** page isn't sent again to
 the new owner's Telegram; it appears on the new owner's **Chat** page.
 
-The **Chat** page shows each admin only the questions of their own agents.
+The **Chat** page shows each admin only the entries of their own agents, and
+admins can't write to agents of others there.
 
 ### Example
 
@@ -74,54 +84,86 @@ one Telegram bot.
 - `review-bot` asks a question. Bob sees it on his **Chat** page and in his
   Telegram chat. Alice does not.
 
-## Waiting for you and All
+## The list
 
-The **Waiting for you** tab shows only open questions, oldest first. The
-**All** tab shows every question and answer, newest first, with **Load more**
-at the bottom.
+**Waiting for you** is at the top: open questions, oldest first, and
+conversations in which the agent asked you something. **Recent** has everything
+else, the last changed first. The icon tells a conversation from a question or
+note, and the line below says whether that came from the agent's terminal or a
+task.
 
-Use the agent picker to filter questions to a specific agent.
+Use the agent picker to see only one agent. On an agent's own page, the
+**Chat** tab has the same list for that agent.
 
-## Answering a question
+## Give an agent something to do
 
-Each open question shows:
+1. Click **New**.
+2. Choose the agent. A stopped agent, or one without the **Chat** capability,
+   can't be chosen.
+3. Write the message and click **Send**, or press Ctrl+Enter (Cmd+Enter on Mac).
 
-- Its number, the agent's name (click to open the agent's terminal), and
-  how long ago it was asked
-- The agent's text
-- A text field for your answer
+A conversation is a **separate session** of the agent:
 
-Type your answer and click **Send answer**, or press Ctrl+Enter (Cmd+Enter
-on Mac). Enter alone makes a new line.
+- The agent sees the same workspace and files, but doesn't know what you did
+  in its open terminal. The open terminal isn't interrupted, and doesn't
+  learn about the conversation either.
+- It works without asking for permissions, like a [task](tasks.md). See
+  [what a message in Chat can do](../reference/security.md#chat-service).
+- It remembers the conversation. In a long one, the agent summarizes older
+  parts to make room, and can lose details. For a new subject, start a new
+  conversation.
 
-If you start typing and the question is answered somewhere else, the card
-stays with your text and shows the answer that counted.
+While the agent works, you see **Working** with the time, its live output, and
+**Stop**. A message you send in the meantime waits and starts after that; until
+then you can use **Cancel message**. An agent works on one message or task at a
+time, so a message also waits for a running task.
 
-## What happens after you answer
+Below a reply, **Took** says how long it needed, and **Show output** has the
+output of the run.
 
-An answered question shows:
+### When there's no reply
 
-- Your answer text
-- Who answered and through which channel (Web, or Telegram)
-- Delivery status:
-  - **Delivered to the agent** — the answer reached the agent's session
-  - **Waiting for the agent: \<detail\>** — AgentHive is trying to deliver it
-  - **Couldn't be delivered: \<detail\>** — delivery failed. Click **Try
-    again** to retry
+| What you see | What to do |
+|---|---|
+| **This agent is stopped** | Chat never starts an agent by itself. Click **Start agent**. If a message wasn't delivered, click **Send again** when the agent is running. |
+| **The run failed, there's no answer** | The reason is next to it. Click **Send again**, or start a new conversation. |
+| **Stopped, there's no answer** | You used **Stop**. What the agent already changed in its workspace stays. |
+| **Waiting** with a reason | An administrator's [limit](../admin/settings.md#chat) is reached, or the agent is busy. The message starts by itself. |
 
-## Dismissing a question
+### Delete a conversation
 
-Click **Dismiss** to close a question without answering. An agent that has
-stopped waiting isn't continued. You can't undo a dismissal.
+Open the menu at the top right of the conversation and choose **Delete
+conversation**. It's removed for good, with the output of its runs. Files the
+agent created stay. While the agent works, stop the run first.
+
+## Answer a question
+
+Open the question, type your answer and click **Send answer**, or press
+Ctrl+Enter (Cmd+Enter on Mac). Enter alone makes a new line.
+
+If the question is answered somewhere else while you type, for example in
+Telegram, you see the answer that counted and your own text, which wasn't sent.
+
+Below your answer to a question from a terminal or a task:
+
+- **Delivered to the agent:** the answer reached the agent's session.
+- **Waiting for the agent: \<detail\>:** AgentHive is trying to deliver it.
+- **Couldn't be delivered: \<detail\>:** click **Try again**.
+
+After that, the session continues where it is. Use **Open terminal** or **Open
+tasks** to follow it.
+
+**Dismiss** closes a question without an answer. An agent that has stopped
+waiting isn't continued. You can't undo it.
 
 ## Notes from agents
 
-A note is a message from an agent that doesn't need an answer. It shows
-its text but has no answer field.
+A note is a message from an agent that doesn't need an answer. You can't reply
+to it. To react, use the agent's terminal or start a conversation.
 
 ## How long history is kept
 
-Questions, answers and notes are kept for 90 days, unless an administrator sets
+Conversations, questions, answers and notes are kept for 90 days, unless an administrator sets
 another number under [Settings → Chat](../admin/settings.md#chat). Open
 questions, and answers that haven't reached the agent yet, are kept until
 that's done.
@@ -129,16 +171,16 @@ that's done.
 ## Chat or the Telegram capability?
 
 Chat and the Telegram capability are separate features. Chat lets an agent
-ask you and get your answer back. The Telegram capability lets an agent send
+ask you and get your answer back, and lets you give it work. The Telegram capability lets an agent send
 one-way messages to a Telegram chat.
 
 | | Chat | Telegram capability |
 |---|---|---|
-| Direction | Two-way: agent asks, you answer | One-way: agent sends, you can't reply through it |
+| Direction | Two-way: the agent asks and you answer, or you give it work | One-way: agent sends, you can't reply through it |
 | Bot | One bot for the install, added by an admin | The bot in the credential you attach to the agent |
 | Who sets it up | Admin turns on the service; agent owner adds the capability | Agent owner creates a bot, saves credentials, adds the capability |
-| Photos and files | Text only | Text, photos, and documents up to 50 MB |
-| What it's for | Decisions, missing information, blocking questions | Notifications when a task finishes or fails, alerts |
+| Photos and files | Text only. A long reply comes to Telegram as a text file | Text, photos, and documents up to 50 MB |
+| What it's for | Decisions, missing information, work you start away from the terminal | Notifications when a task finishes or fails, alerts |
 
 See the [Chat capability](capabilities/chat.md) page and the
 [Telegram capability](capabilities/telegram.md) page for the full details.
@@ -148,7 +190,7 @@ See the [Chat capability](capabilities/chat.md) page and the
 | What you see | Why, and what to do |
 |---|---|
 | No **Chat** in the sidebar | The chat service is off. Ask an administrator to set `chat.enabled: true` in the Helm chart and upgrade. |
-| No **Connect Telegram** button | The admin hasn't added a Telegram bot token yet. Ask them to go to **Settings** → **Chat** → **Telegram** and enter a bot token. |
+| No **Connect Telegram** at the bottom of the list | No Telegram bot is set up. Admins see **Set up Telegram** there instead, which opens **Settings** → **Chat**. Everybody else needs to ask an administrator to add a bot. |
 | The bot shows **Starting** (**Settings** → **Chat**, admins only) | A new token takes up to 2 minutes to connect. |
 | The bot shows **Error** | The reason is next to it: Telegram rejected the token, the chat service can't reach Telegram, or another program reads the same bot. Each AgentHive install needs a bot of its own. |
 | The agent asks only in its terminal, not on the **Chat** page | The agent doesn't have the **Chat** capability, or it wasn't restarted after you added it. If it has it, tell the agent to use `ah ask owner` for its questions. |

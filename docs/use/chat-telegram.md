@@ -20,8 +20,8 @@ For the full Chat walkthrough — setup, testing, and troubleshooting — see
    questions.
 
 The code is valid for 10 minutes and can be used once. If it expired, click
-**Create a new code**. If there's no **Connect Telegram** button, your
-administrator hasn't added a bot yet.
+**Create a new code**. If there's no **Connect Telegram** button,
+no bot is set up yet. Admins see **Set up Telegram** instead.
 
 Anyone with access to your Telegram account can then answer your agents and
 write to them.

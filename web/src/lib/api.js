@@ -796,6 +796,35 @@ export const api = {
   redeliverChatQuestion: (id) => request(`/api/chat/questions/${encodeURIComponent(id)}/redeliver`, {
     method: "POST",
   }),
+
+  // Conversations (issue #1365 part B)
+  getChatThreads: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.agent) qs.set("agent", params.agent);
+    if (params.before) qs.set("before", params.before);
+    if (params.limit) qs.set("limit", params.limit);
+    const query = qs.toString();
+    return request(`/api/chat/threads${query ? `?${query}` : ""}`);
+  },
+  createChatConversation: (payload) => request("/api/chat/conversations", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  getChatConversation: (id, params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.before) qs.set("before", params.before);
+    if (params.limit) qs.set("limit", params.limit);
+    const query = qs.toString();
+    return request(`/api/chat/conversations/${encodeURIComponent(id)}${query ? `?${query}` : ""}`);
+  },
+  deleteChatConversation: (id) => request(`/api/chat/conversations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  sendChatMessage: (conversationId, text) => request(`/api/chat/conversations/${encodeURIComponent(conversationId)}/messages`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+  }),
+  deleteChatMessage: (id) => request(`/api/chat/messages/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  resendChatMessage: (id) => request(`/api/chat/messages/${encodeURIComponent(id)}/resend`, { method: "POST" }),
+  getChatRunOutput: (runId) => request(`/api/chat/runs/${encodeURIComponent(runId)}/output`),
+  stopChatRun: (runId) => request(`/api/chat/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" }),
+
   getChatSettings: () => request("/api/settings/chat"),
   setChatSettings: (payload) => request("/api/settings/chat", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),

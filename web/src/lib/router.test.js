@@ -128,6 +128,16 @@ test("round-trip: chat with agent filter", () => {
   assert.deepEqual(parsed, view);
 });
 
+test("chat conversation and question routes round-trip", () => {
+  for (const view of [
+    { type: "chat", conversation: "42" },
+    { type: "chat", question: "9" },
+    { type: "chat", agent: "worker", conversation: "42" },
+  ]) {
+    assert.deepEqual(parseLocation(pathForView(view)), view);
+  }
+});
+
 test("parseLocation: /harness → harness view", () => {
   assert.deepEqual(parseLocation("/harness"), { type: "harness" });
 });
@@ -338,6 +348,14 @@ test("buildAvailableTabs: persistent code-server agent has IDE after Browser", (
 test("buildAvailableTabs: task agents do not get the IDE tab", () => {
   const instance = { spec: { mode: "task", capabilities: { "code-server": {} } } };
   assert.ok(!buildAvailableTabs(instance).includes("ide"));
+});
+
+test("buildAvailableTabs: Chat comes before Tasks, for persistent agents with the capability", () => {
+  const tabs = buildAvailableTabs({ spec: { mode: "persistent", capabilities: { chat: {} } } });
+  assert.equal(tabs.indexOf("chat") + 1, tabs.indexOf("tasks"));
+  assert.ok(!buildAvailableTabs({ spec: { mode: "persistent", capabilities: {} } }).includes("chat"));
+  assert.ok(!buildAvailableTabs({ spec: { mode: "task", capabilities: { chat: {} } } }).includes("chat"));
+  assert.deepEqual(parseLocation("/agents/abc123/chat"), { type: "agent", id: "abc123", tab: "chat" });
 });
 
 test("buildAvailableTabs: task agent without browser", () => {

@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { api } from "../../lib/api";
-import { validHistoryDays } from "../../lib/chat.js";
+import { chatLimits, chatLimitsForm, chatLimitsPayload, validHistoryDays } from "../../lib/chat.js";
 import { DOCS } from "../../lib/docsLinks";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
@@ -10,12 +10,17 @@ import { useSettingForm } from "./useSettingForm";
 
 export function ChatSettingsGroup({ chatStatus, onTelegramBotState }) {
   const form = useSettingForm({ historyDays: "" });
+  const limits = useSettingForm({ maxRunsPerUser: "", maxRuns: "", messagesPerHour: "", runMinutes: "" });
   const { load } = form;
+  const { load: loadLimits } = limits;
   const enabled = !!chatStatus?.enabled;
   const available = enabled && !!chatStatus?.available;
   useEffect(() => {
-    if (available) load(api.getChatSettings().then((s) => ({ historyDays: String(s.historyDays) })));
-  }, [available, load]);
+    if (!available) return;
+    const settings = api.getChatSettings();
+    load(settings.then((s) => ({ historyDays: String(s.historyDays) })));
+    loadLimits(settings.then(chatLimitsForm));
+  }, [available, load, loadLimits]);
 
   if (!chatStatus) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (!enabled) {
@@ -35,14 +40,25 @@ export function ChatSettingsGroup({ chatStatus, onTelegramBotState }) {
     const s = await api.setChatSettings({ historyDays: Number(value.historyDays) });
     return { historyDays: String(s.historyDays) };
   });
+  const limitError = (field) => chatLimits[field].error(limits.value[field]);
+  const saveLimits = () => limits.save(async (value) => chatLimitsForm(await api.setChatSettings(chatLimitsPayload(value))));
   return (
     <>
-      <SettingCard id="chat-history" title="Chat history" help="Questions, answers and notes on the Chat page." form={form} onSave={save} saveDisabled={!valid}>
+      <SettingCard id="chat-history" title="Chat history" help="Conversations, questions, answers and notes on the Chat page." form={form} onSave={save} saveDisabled={!valid}>
         <SettingRow label="Keep for" htmlFor="chat-history-days" help="Days, 1 to 3650. Older entries are deleted once an hour. Open questions, and answers that haven't reached the agent, are kept.">
           <Input id="chat-history-days" type="number" min="1" max="3650" className="max-w-[10rem]" value={form.value.historyDays}
             onChange={(e) => form.update({ historyDays: e.target.value })} />
           {!valid && <p role="alert" className="mt-2 text-sm text-destructive">Enter a whole number from 1 to 3650.</p>}
         </SettingRow>
+      </SettingCard>
+      <SettingCard id="chat-limits" title="Limits for conversations" help="They keep one user from using the whole cluster or the model budget." form={limits} onSave={saveLimits} saveDisabled={Object.keys(chatLimits).some(limitError)}>
+        {Object.entries(chatLimits).map(([field, { label, help }]) => (
+          <SettingRow key={field} label={label} help={help} htmlFor={`chat-${field}`}>
+            <Input id={`chat-${field}`} inputMode="numeric" className="max-w-[10rem]" placeholder={field === "maxRuns" ? "No limit" : undefined} value={limits.value[field]}
+              onChange={(e) => limits.update((v) => ({ ...v, [field]: e.target.value.trim() }))} />
+            {limitError(field) && <p role="alert" className="mt-2 text-sm text-destructive">{limitError(field)}</p>}
+          </SettingRow>
+        ))}
       </SettingCard>
       <TelegramSettingsCard onBotState={onTelegramBotState} />
     </>
