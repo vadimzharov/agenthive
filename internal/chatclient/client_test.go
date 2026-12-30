@@ -73,6 +73,9 @@ func TestClientServerConversationContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
+	if _, err = client.GetConversation(ctx, 999, 0, 0); !errors.Is(err, chatapi.ErrConversationNotFound) {
+		t.Fatalf("missing conversation error=%v", err)
+	}
 	item, err := client.SendMessage(ctx, chatapi.NewMessage{AgentID: "agent", Owner: "owner", By: "owner", Text: "hello"})
 	if err != nil {
 		t.Fatal(err)
