@@ -18,6 +18,7 @@ The tabs across the top show different views of the same agent:
 | [**Files**](#files) | Upload files to the agent's workspace, config or other folders. |
 | [**Browser**](#browser) | Watch and use the browser the agent drives, when the Browser capability is on. |
 | [**IDE**](#ide) | Work in the agent's code-server IDE, when the code-server capability is on. |
+| **Chat** | Give the agent something to do, and answer its questions. Only with the [Chat capability](capabilities/chat.md), and only for the owner. See [Chat](chat.md). |
 | **Tasks** | Queue work for the agent and read the results. See [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents). |
 | **Web share** | View pages and files the agent has shared. See [Share pages and files](external-urls.md#share-pages-and-files). Appears when the Web share capability is on. |
 | [**Status**](#status) | See what's going on with the agent, and why if something is wrong. |

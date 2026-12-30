@@ -67,7 +67,7 @@ export function TelegramSettingsCard({ onBotState }) {
   return (
     <>
       <SettingCard id="chat-telegram" title="Telegram" badge={bot.configured && <StatusBadge tone={tone}>{label}</StatusBadge>}
-        help="One bot for the install. Users connect their own account on the Chat page, and get and answer their agents' questions there.">
+        help="One bot for the install. Users connect their own account on the Chat page. There, they answer their agents' questions and give them work.">
         {!bot.configured && (
           <CardBody>
             <ol className="list-inside list-decimal space-y-1 text-sm text-muted-foreground">

@@ -124,7 +124,7 @@ const BUILDERS = {
   "images/page": (form) => ({ tab: safeChoice(form.tab, ["Recipes", "Builds", "Build target"]), recipeCount: safeCount(form.recipeCount), buildCount: safeCount(form.buildCount), message: safePageMessage(form.message) }),
   "settings/page": (form) => ({ group: safeChoice(form.group, ["defaults", "storage", "routing", "policy", "users", "sandbox-permissions", "ask-helper", "backup", "status"]), message: safePageMessage(form.message) }),
   "settings/chat": (form) => ({ group: safeChoice(form.group, ["chat"]), chatState: safeChoice(form.chatState, ["on", "off", "unavailable"]), telegramBot: safeChoice(form.telegramBot, ["configured", "not configured", "unknown", "starting", "connected", "error"]) }),
-  "chat/page": (form) => ({ chatState: safeChoice(form.chatState, ["on", "off", "unavailable"]), telegramBot: safeChoice(form.telegramBot, ["configured", "not configured", "unknown"]), telegramAccount: safeChoice(form.telegramAccount, ["linked", "not linked", "blocked", "unknown"]), openQuestions: safeCount(form.openQuestions), agentsWithChat: safeCount(form.agentsWithChat), agentCount: safeCount(form.agentCount), tab: safeChoice(form.tab, ["open", "all"]) }),
+  "chat/page": (form) => ({ chatState: safeChoice(form.chatState, ["on", "off", "unavailable"]), telegramBot: safeChoice(form.telegramBot, ["configured", "not configured", "unknown"]), telegramAccount: safeChoice(form.telegramAccount, ["linked", "not linked", "blocked", "unknown"]), openQuestions: safeCount(form.openQuestions), agentsWithChat: safeCount(form.agentsWithChat), agentCount: safeCount(form.agentCount) }),
 };
 
 export function buildHelperPlaceValues(placeID, form = {}) {

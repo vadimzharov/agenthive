@@ -27,7 +27,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Uninstall AgentHive](admin/uninstall.md) | Remove AgentHive cleanly. |
 | [Back up and restore](admin/backup-and-restore.md) | Make an encrypted control-plane backup and recover AgentHive after losing a control plane or cluster. |
 | [Use AgentHive](use/index.md) | What to set up before the first agent, and a map of the UI. |
-| [Answer questions in Telegram](use/chat-telegram.md) | Link a Telegram account and answer your agents' questions there. |
+| [Use Chat in Telegram](use/chat-telegram.md) | Link a Telegram account, answer your agents' questions there and write to them. |
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |
 | [Images](use/images.md) | Get help with a recipe or a failed image build. |
@@ -74,7 +74,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Kubernetes sandbox](use/capabilities/k8s-sandbox.md) | A dedicated namespace for deploying workloads. |
 | [Kubernetes awareness](use/capabilities/k8s-awareness.md) | Informational skill about the K8s environment. |
 | [AgentHive access](use/capabilities/agenthive-access.md) | Lets an agent create and manage child agents. |
-| [Chat](use/capabilities/chat.md) | Lets a persistent agent ask its owner a question and continue with the answer. |
+| [Chat](use/capabilities/chat.md) | Lets a persistent agent ask its owner a question and continue with the answer, and lets the owner give it work. |
 | [AgentHive docs](use/capabilities/agenthive-docs.md) | Lets an agent read the documentation served by this install. |
 | [Telegram](use/capabilities/telegram.md) | Send one-way messages and files to a Telegram chat. |
 | [Storage](reference/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |

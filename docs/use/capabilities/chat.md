@@ -1,13 +1,15 @@
 # Chat
 
 This page covers the step an agent's owner does: adding the **Chat**
-capability so the agent can ask questions. For the full Chat walkthrough —
+capability so the agent can ask questions and get messages. For the full Chat walkthrough —
 what Chat is, setup, testing, and troubleshooting — see [Chat](../chat.md).
 
 The **Chat** capability lets a persistent agent ask its owner a question and
 continue the work when the owner answers. It is useful for choices that belong
 to the owner, missing information the agent cannot find, and decisions to make
-before an action that cannot be undone.
+before an action that cannot be undone. The owner can also [give the agent
+something to do](../chat.md#give-an-agent-something-to-do) from the **Chat**
+page or Telegram.
 
 ## Enable Chat
 

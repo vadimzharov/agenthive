@@ -56,7 +56,7 @@ export function ChatPage({ agent = "", conversation = "", question = "", instanc
       chatState: !enabled ? "off" : available ? "on" : "unavailable",
       telegramBot: !telegramLoaded ? "unknown" : telegram ? "configured" : "not configured",
       telegramAccount: telegram?.blocked ? "blocked" : telegram?.linked ? "linked" : "not linked",
-      openQuestions: status?.openQuestions, agentsWithChat: withChat, agentCount: agents.length, tab: "all",
+      openQuestions: status?.openQuestions, agentsWithChat: withChat, agentCount: agents.length,
     }} />
   );
   const offer = available ? telegramOffer({ channel: telegram, loaded: telegramLoaded, isAdmin }) : "";

@@ -164,6 +164,7 @@ including what an agent can still do.
 - **Answer agents from anywhere**: with [Chat](https://vadimzharov.github.io/agenthive/use/chat/), an agent asks you a
   question from its terminal session. You answer in AgentHive or in
   [Telegram](https://vadimzharov.github.io/agenthive/use/chat-telegram/), and it continues, even a day later.
+  You can also give an agent something to do from there, without its terminal.
 - **Know what's going on**: clear reasons when an agent fails, CPU and memory
   history, and [Telegram messages](https://vadimzharov.github.io/agenthive/use/capabilities/telegram/) when an
   agent finishes or needs you.

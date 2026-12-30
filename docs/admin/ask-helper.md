@@ -25,8 +25,7 @@ open pages update the button without a reload.
 On the Chat page, the helper receives Chat on, off or unavailable; whether the
 Telegram bot is configured; whether the signed-in user's Telegram account is
 linked, not linked or blocked; the number of open questions; and counts of the
-user's persistent agents with Chat and the user's persistent agents overall. It also receives
-the selected Open or All tab. In **Settings → Chat**, it receives the Chat
+user's persistent agents with Chat and the user's persistent agents overall. In **Settings → Chat**, it receives the Chat
 group, Chat availability and the bot's configured, starting, connected or error
 state. It never receives question or answer text, agent names, the bot name, the
 Telegram account name or error text from those pages.

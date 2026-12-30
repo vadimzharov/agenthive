@@ -44,7 +44,7 @@ export function ChatSettingsGroup({ chatStatus, onTelegramBotState }) {
   const saveLimits = () => limits.save(async (value) => chatLimitsForm(await api.setChatSettings(chatLimitsPayload(value))));
   return (
     <>
-      <SettingCard id="chat-history" title="Chat history" help="Questions, answers and notes on the Chat page." form={form} onSave={save} saveDisabled={!valid}>
+      <SettingCard id="chat-history" title="Chat history" help="Conversations, questions, answers and notes on the Chat page." form={form} onSave={save} saveDisabled={!valid}>
         <SettingRow label="Keep for" htmlFor="chat-history-days" help="Days, 1 to 3650. Older entries are deleted once an hour. Open questions, and answers that haven't reached the agent, are kept.">
           <Input id="chat-history-days" type="number" min="1" max="3650" className="max-w-[10rem]" value={form.value.historyDays}
             onChange={(e) => form.update({ historyDays: e.target.value })} />
