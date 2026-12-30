@@ -101,15 +101,41 @@ func (p *Provisioner) StartChatRun(ctx context.Context, instanceID, runID, sessi
 		return ErrAgentNotReady
 	}
 	req := TaskRequest{Instructions: text, TimeoutSeconds: timeoutSeconds, Workdir: "/workspace", Kind: taskKindChat, sessionID: sessionID, ContinueSession: sessionID != ""}
-	if session := taskSessionSpec(AgentType(cr.Spec.AgentType)); sessionID == "" && session != nil && session.Generate == "uuid" {
+	session := taskSessionSpec(AgentType(cr.Spec.AgentType))
+	if sessionID == "" && session != nil && session.Generate == "uuid" {
 		if req.sessionID, err = newTaskSessionID(); err != nil {
 			return err
 		}
+	}
+	if session != nil && session.ResumeArgs != nil {
+		// Round 2 is the reminder, see chatReminder.
+		req.AutoContinue = &TaskAutoContinueRequest{MaxRounds: 2}
 	}
 	if _, err = p.store.createTaskRequest(ctx, instanceID, runID, req, ActorFrom(ctx)); err != nil {
 		return err
 	}
 	return p.nudgeTasks(ctx, instanceID)
+}
+
+// chatReminderSeconds is how long the agent has to write a missing reply.
+const chatReminderSeconds = 600
+
+// chatRunEnv is what a chat run's environment has in addition: ah asks as this
+// run and leaves a mark while a question is open. Without the variables of the
+// terminal's session, it doesn't look for an open tab or wait in the
+// background.
+func chatRunEnv(id string, req TaskRequest) string {
+	if req.Kind != taskKindChat {
+		return ""
+	}
+	return "export AGENTHIVE_TASK_ID=" + shellQuote(id) + " AGENTHIVE_ASKED_FILE=" + shellQuote(taskPrivateDir(id)+"/asked") + "\nunset AGENTHIVE_SESSION_ENV AGENTHIVE_SESSION_WAIT\n"
+}
+
+// chatReminder asks once, in the same session, for a reply that is missing. An
+// agent that shortened its session during a long run may have forgotten where
+// its reply goes, and even the message.
+func chatReminder(req TaskRequest) string {
+	return "You ended this run without a task handoff, so your owner got no reply. If something is still missing, do it now, but don't repeat work that's done. Then write your complete reply to the handoff.\n\nThis is what the run was about:\n\n" + req.Instructions
 }
 
 func taskSessionSpec(agent AgentType) *v1alpha1.AgentTaskSessionSpec {

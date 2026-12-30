@@ -109,8 +109,8 @@ func (s *Store) createTaskRequest(ctx context.Context, instanceID, requestedID s
 	if req.TimeoutSeconds < 1 || req.TimeoutSeconds > 86400 {
 		return TaskRecord{}, fmt.Errorf("%w: timeoutSeconds must be between 1 and 86400", ErrTaskInvalid)
 	}
-	if req.Kind == taskKindChat && (len(req.Repos) != 0 || req.ContinueTask != "" || req.AutoContinue != nil) {
-		return TaskRecord{}, fmt.Errorf("%w: chat runs cannot clone repositories or auto-continue", ErrTaskInvalid)
+	if req.Kind == taskKindChat && (len(req.Repos) != 0 || req.ContinueTask != "") {
+		return TaskRecord{}, fmt.Errorf("%w: chat runs cannot clone repositories or continue a task", ErrTaskInvalid)
 	}
 	for _, repo := range req.Repos {
 		if err := ValidateSSHRepoURL(repo.URL); err != nil {
@@ -416,7 +416,7 @@ func taskRecordFromCR(r v1alpha1.AgentTaskRecord) TaskRecord {
 }
 
 func initialAutoContinueStatus(req TaskRequest) *TaskAutoContinueStatus {
-	if req.AutoContinue == nil {
+	if req.AutoContinue == nil || req.Kind == taskKindChat {
 		return nil
 	}
 	return &TaskAutoContinueStatus{MaxRounds: req.AutoContinue.MaxRounds, Round: 1}

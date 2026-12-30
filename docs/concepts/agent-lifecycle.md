@@ -125,7 +125,8 @@ question asked in such a conversation, starts one unattended run. It waits in
 the same per-agent queue as tasks, starts in the terminal's working directory
 and continues the conversation's own CLI session, which is separate from the
 open terminal. The run's [handoff](../api/guides/tasks.md#task-handoffs) is the
-reply. Chat runs clone no repositories, don't continue on their own, and aren't
+reply. If the agent ends a run without one, and isn't waiting for an answer,
+AgentHive reminds it once in the same session. Chat runs clone no repositories, don't continue on their own, and aren't
 part of the task history.
 
 - **The agent is restarting or being edited:** the message waits up to 15

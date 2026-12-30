@@ -192,6 +192,12 @@ func TestChatRunFromMessageToResult(t *testing.T) {
 					t.Errorf("runner lacks %q", want)
 				}
 			}
+			if reminder := f.pod.files["continue-instructions"]; !strings.Contains(reminder, "without a task handoff") || !strings.Contains(reminder, "secret owner text") || !strings.Contains(reminder, "## Task handoff") {
+				t.Fatalf("reminder = %q", reminder)
+			}
+			if cr.Status.Tasks[0].AutoContinue != nil {
+				t.Error("the reminder is shown as a round")
+			}
 			if agent == AgentOpenCode && !strings.Contains(script, "--title") {
 				t.Error("new opencode session has no title")
 			}

@@ -397,11 +397,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	}
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
-	if req.Kind == taskKindChat {
-		// ah asks as this run. Without the variables of the terminal's
-		// session, it doesn't look for an open tab or wait in the background.
-		b.WriteString("export AGENTHIVE_TASK_ID=" + shellQuote(id) + "\nunset AGENTHIVE_SESSION_ENV AGENTHIVE_SESSION_WAIT\n")
-	}
+	b.WriteString(chatRunEnv(id, req))
 	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport TASK_DIR AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
 	b.WriteString(taskRunEndSupport(id))
 	b.WriteString("finish() { rc=$1; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; report_run_ended; exit \"$rc\"; }\n")
@@ -492,6 +488,7 @@ func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskR
 	}
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
+	b.WriteString(chatRunEnv(id, req))
 	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport TASK_DIR AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
 	b.WriteString(taskRunEndSupport(id))
 	b.WriteString("finish() { rc=$1; reason=$2; printf '%s\\n' \"$round\" > \"$TASK_DIR/autoContinue.round\"; printf '%s\\n' \"$reason\" > \"$TASK_DIR/autoContinue.stopReason\"; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; report_run_ended; exit \"$rc\"; }\n")
@@ -519,10 +516,17 @@ func taskAutoContinueRunnerScript(agent AgentType, id, workdir string, req TaskR
 		b.WriteString("printf '%s\\n' " + shellQuote(req.sessionID) + " > \"$TASK_DIR/session.id\"\n")
 	}
 	b.WriteString("no_changes=0\nwhile [ \"$round\" -le \"$max_rounds\" ]; do\n  printf '%s\\n' \"$round\" > \"$TASK_DIR/autoContinue.round\"\n  if [ \"$round\" -gt 1 ]; then report_run_ended & fi\n  before=$(task_fingerprint 2>/dev/null); before_ok=$?\n  rm -f \"$TASK_DIR/cli.pgid\" \"$TASK_DIR/cli.rc\" \"$TASK_DIR/cli.done\" \"$TASK_DIR/ended-by\"\n  if [ \"$round\" -gt 1 ]; then AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/continue-instructions\"); export AGENTHIVE_INSTRUCTIONS; printf '%s\\n' \"--- round $round of $max_rounds ---\"; session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session; export session_id;\n")
-	writeAutoTaskRound(&b, spec, resume, req.TimeoutSeconds)
+	if req.Kind == taskKindChat {
+		writeAutoTaskRound(&b, spec, resume, min(req.TimeoutSeconds, chatReminderSeconds))
+		// Without a reply, the run has failed anyway. How the reminder ended
+		// says nothing about that.
+		b.WriteString("  rc=0\n")
+	} else {
+		writeAutoTaskRound(&b, spec, resume, req.TimeoutSeconds)
+	}
 	b.WriteString("  else\n")
 	writeAutoTaskRound(&b, spec, first, req.TimeoutSeconds)
-	b.WriteString("  fi\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  after=$(task_fingerprint 2>/dev/null); after_ok=$?\n  if [ \"$before_ok\" -eq 0 ] && [ \"$after_ok\" -eq 0 ] && [ \"$before\" = \"$after\" ]; then no_changes=$((no_changes + 1)); else no_changes=0; fi\n  [ \"$no_changes\" -lt 3 ] || finish 0 no-changes\n  session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session\n  round=$((round + 1))\ndone\n")
+	b.WriteString("  fi\n  [ \"$rc\" -eq 0 ] || finish \"$rc\" failed\n  [ ! -f \"$AGENTHIVE_HANDOFF_FILE\" ] || finish 0 handoff\n  [ ! -f \"$TASK_DIR/asked\" ] || finish 0 asked\n  [ \"$round\" -lt \"$max_rounds\" ] || finish 0 max-rounds\n  after=$(task_fingerprint 2>/dev/null); after_ok=$?\n  if [ \"$before_ok\" -eq 0 ] && [ \"$after_ok\" -eq 0 ] && [ \"$before\" = \"$after\" ]; then no_changes=$((no_changes + 1)); else no_changes=0; fi\n  [ \"$no_changes\" -lt 3 ] || finish 0 no-changes\n  session_id=$(cat \"$TASK_DIR/session.id\" 2>/dev/null); case \"$session_id\" in ''|*[!A-Za-z0-9._-]*) finish 0 no-session;; esac; [ \"${#session_id}\" -le 128 ] || finish 0 no-session\n  round=$((round + 1))\ndone\n")
 	return b.String(), nil
 }
 
@@ -1125,7 +1129,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		fields := strings.Fields(stateLines[0])
 		if len(stateLines) > 1 {
 			autoFields := strings.Fields(stateLines[1])
-			if len(autoFields) >= 2 && autoFields[0] == "AUTO" {
+			if len(autoFields) >= 2 && autoFields[0] == "AUTO" && active.Kind != taskKindChat {
 				if round, parseErr := strconv.Atoi(autoFields[1]); parseErr == nil && round > 0 {
 					if active.AutoContinue == nil {
 						active.AutoContinue = &TaskAutoContinueStatus{}
@@ -1506,6 +1510,9 @@ func taskHandoffInstruction(req TaskRequest, maxBytes int, taskID string) string
 }
 
 func taskAutoContinueInstruction(req TaskRequest, maxBytes int, taskID string) string {
+	if req.Kind == taskKindChat {
+		return chatReminder(req) + "\n\n" + taskHandoffInstruction(req, maxBytes, taskID)
+	}
 	return "Continue with the next unfinished step of this task. If everything is done or you are blocked, write the handoff now. Otherwise keep working and do not write a handoff yet.\n\n" + taskHandoffInstruction(req, maxBytes, taskID)
 }
 

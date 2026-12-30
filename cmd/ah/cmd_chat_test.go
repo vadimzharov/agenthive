@@ -520,19 +520,35 @@ func TestReadChatTextFromStdinPreservesBytes(t *testing.T) {
 	}
 }
 
-func TestUnansweredQuestionEndsAConversationRun(t *testing.T) {
+func TestQuestionInAConversationRun(t *testing.T) {
 	old := chatWaitLimit
 	chatWaitLimit = time.Millisecond
 	defer func() { chatWaitLimit = old }()
+	asked := t.TempDir() + "/asked"
 	t.Setenv("AGENTHIVE_TASK_ID", "0123456789abcdef")
-	// Runs start without these, but must end also if they are set.
+	t.Setenv("AGENTHIVE_ASKED_FILE", asked)
+	// Runs start without this, but must end also if it's set.
 	t.Setenv("AGENTHIVE_SESSION_WAIT", "background")
+	reply := `{"id":42,"status":"open"}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Write([]byte(`{"id":42,"status":"open"}`))
+		w.Write([]byte(reply))
 	}))
 	defer server.Close()
-	out := captureStdout(func() { cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+	marked := func(want bool) {
+		t.Helper()
+		if _, err := os.Stat(asked); (err == nil) != want {
+			t.Fatalf("marked as waiting = %v, want %v", err == nil, want)
+		}
+	}
+	out := captureStdout(func() { cmdAsk(chatTestClient(server), []string{"owner", "Which one?"}, false) })
 	if !strings.Contains(out, "End this run now") || strings.Contains(out, "--background") {
 		t.Fatalf("stdout=%q", out)
+	}
+	marked(true)
+	for _, end := range []string{`{"id":42,"status":"answered","answer":{"text":"this"}}`, `{"id":42,"status":"closed"}`} {
+		markAsked(true)
+		reply = end
+		captureStdout(func() { cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+		marked(false)
 	}
 }
