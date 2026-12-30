@@ -359,6 +359,25 @@ func TestRunFailureAndRejectedMessageRouteToTelegram(t *testing.T) {
 	}
 }
 
+func TestTelegramConversationOutboxStopsAfterOwnerChanges(t *testing.T) {
+	c := newChat(t)
+	if err := c.PutLink(c.ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg-owner", Owner: "owner", DisplayName: "A", LinkedAt: *c.now}); err != nil {
+		c.t.Fatal(err)
+	}
+	if _, err := c.SendMessage(c.ctx, chatapi.NewMessage{AgentID: "agent", AgentName: "agent", Owner: "owner", By: "owner", Channel: chatapi.ChannelTelegram, Text: "request"}); err != nil {
+		c.t.Fatal(err)
+	}
+	run := c.start()
+	c.reply(run.ID, "answer")
+	if err := c.UpdateAgent(c.ctx, "agent", "agent", "other-owner"); err != nil {
+		c.t.Fatal(err)
+	}
+	messages, err := c.DueChannelMessages(c.ctx, c.now.Add(time.Minute), 10)
+	if err != nil || len(messages) != 0 {
+		c.t.Fatalf("outbox after owner change=%+v err=%v", messages, err)
+	}
+}
+
 func TestDismissedQuestionStartsNothing(t *testing.T) {
 	c := newChat(t)
 	id := c.send("a", 0, "x").ConversationID

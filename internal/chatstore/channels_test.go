@@ -181,6 +181,71 @@ func TestTelegramToStartsOwnerConversationAndRejectsStoppedAgent(t *testing.T) {
 	}
 }
 
+func TestTelegramReplyToNoteAndAnsweredTerminalQuestionStartsNothing(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg-replies", Owner: "owner", DisplayName: "A", LinkedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	note, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindNote, AgentID: "agent", AgentName: "Build helper", Owner: "owner", Text: "A note", Origin: chatapi.Origin{SessionID: "session"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	question, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", AgentName: "Build helper", Owner: "owner", Text: "A question", Origin: chatapi.Origin{SessionID: "session"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AnswerQuestion(ctx, question.ID, chatapi.Answer{Text: "done", By: "owner", Channel: chatapi.ChannelWeb, At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.BindChannelMessage(ctx, "telegram", note.ID, "tg-replies", "note-message"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.BindChannelMessage(ctx, "telegram", question.ID, "tg-replies", "question-message"); err != nil {
+		t.Fatal(err)
+	}
+	for offset, reply := range []struct{ id, text string }{{"note-message", "reply to note"}, {"question-message", "reply to answered question"}} {
+		if err = s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-replies", ReplyToMessageID: reply.id, Text: reply.text, Offset: int64(offset + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err = s.db.QueryRow(`SELECT count(*) FROM conversation_items WHERE kind='message'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("conversation messages=%d err=%v", count, err)
+	}
+	messages, err := s.DueChannelMessages(ctx, time.Now().Add(time.Minute), 10)
+	if err != nil || len(messages) < 2 || !strings.Contains(messages[len(messages)-2].Payload, "/to Build helper") || !strings.Contains(messages[len(messages)-1].Payload, "terminal question") {
+		t.Fatalf("notices=%+v err=%v", messages, err)
+	}
+}
+
+func TestTelegramUnlinkRemovesConversationOutboxAndReplyIDs(t *testing.T) {
+	s, now := testStore(t)
+	ctx := context.Background()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg-unlink", Owner: "owner", DisplayName: "A", LinkedAt: *now}); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "agent", AgentName: "Agent", Owner: "owner", By: "owner", Channel: chatapi.ChannelTelegram, Text: "start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.BindConversationChannelMessage(ctx, "telegram", "owner", "tg-unlink", "remembered", item.ConversationID, "conversation_reply", 0, *now); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.QueueChannelMessage(ctx, OutboxMessage{Channel: "telegram", Owner: "owner", Kind: "conversation_reply", Payload: "reply", NextTry: *now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UnlinkOwner(ctx, "telegram", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"conversation_channel_messages", "channel_outbox"} {
+		var count int
+		if err = s.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("%s rows=%d err=%v", table, count, err)
+		}
+	}
+}
+
 func TestTelegramRelinkDoesNotUnlinkSameAccountAndUsesPublicOwnerName(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()

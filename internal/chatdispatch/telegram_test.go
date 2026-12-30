@@ -70,6 +70,63 @@ func TestTelegramReplyAnswersOnlyLinkedOwnersQuestion(t *testing.T) {
 	}
 }
 
+func TestConversationReplyUsesRememberedTelegramMessage(t *testing.T) {
+	var sentText string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") {
+			var body struct {
+				Text string `json:"text"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			sentText = body.Text
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":77}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	api, _ := telegram.NewAPI("123456:abcdefghijklmnopqrstuvwxyzABCDE", server.URL, server.Client())
+	store, err := chatstore.Open(filepath.Join(t.TempDir(), "conversation-reply.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Shutdown()
+	ctx := context.Background()
+	if err = store.PutLink(ctx, chatapi.ChannelLink{Channel: "telegram", ExternalUserID: "tg-1", Owner: "owner", DisplayName: "Ada", LinkedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.SendMessage(ctx, chatapi.NewMessage{AgentID: "agent", AgentName: "Build helper", Owner: "owner", By: "owner", Channel: chatapi.ChannelTelegram, Text: "first request"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := store.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = store.UpdateRun(ctx, runs[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.FinishRun(ctx, runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "first answer"}); err != nil {
+		t.Fatal(err)
+	}
+	outbox, err := store.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(outbox) != 1 {
+		t.Fatalf("outbox=%+v err=%v", outbox, err)
+	}
+	dispatch := &Telegram{Store: store, Channel: telegram.NewChannel(api, store)}
+	dispatch.deliver(ctx, outbox[0])
+	if !strings.Contains(sentText, "Build helper") || !strings.Contains(sentText, "first answer") {
+		t.Fatalf("conversation send=%q", sentText)
+	}
+	if err = dispatch.Receive(ctx, chatchannel.Update{ExternalUserID: "tg-1", Text: "continue", ReplyToMessageID: "77", Offset: 1}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := store.GetConversation(ctx, first.ConversationID, 0, 20)
+	if err != nil || len(detail.Items) != 3 || detail.Items[2].Text != "continue" {
+		t.Fatalf("conversation=%+v err=%v", detail.Items, err)
+	}
+}
+
 func TestMultipleQuestionsKeepTypedAnswerUntilButtonSelection(t *testing.T) {
 	var selected string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
