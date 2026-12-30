@@ -106,11 +106,30 @@ helm rollback agenthive <revision> -n agenthive
 
 | Rolling back to | What to know |
 |---|---|
+| v0.10.8 | If **Chat** is on, the chat service can't use the database of a newer version and doesn't start. See [Chat after going back to v0.10.8](#chat-after-going-back-to-v0108). |
 | v0.10.7 or older | Remove **Chat** from your agents first: older versions don't have it. After you upgrade again, open **Harness** and reset the **Claude Code** and **pi** definitions if they show as edited. Otherwise AgentHive can't continue their sessions with an answer. |
 | v0.8.3 or older | Switch **Agent egress** back to **Open** on the Network page first, and wait until the agents' policies are removed. Older versions don't manage egress policies, so agents would stay restricted with no way to change it. |
 | v0.8.2 or older | Open **Harness → Toolbox** first, clear **Tools provided** on every entry, and save. Older versions can't read those lists, and creating agents would fail. |
 | Below v0.7.0 | Not supported after the v0.7.0 upgrade changed the CRD or migrated volumes. Upgrade to a newer version instead, and don't re-create [AgentInstance records](backup-and-restore.md#agentinstance-backup) to get there. |
 | v0.3.x or older | Not possible once a release after v0.4.0 has started. It deletes the old records those versions read, so they would show no agents. |
+
+### Chat after going back to v0.10.8 {#chat-after-going-back-to-v0108}
+
+The chat service's log says that the database version is newer than supported.
+Everything else works. To use Chat again, start with an empty history:
+
+```sh
+kubectl scale deployment agenthive-chat --replicas=0 -n agenthive
+kubectl delete pvc agenthive-chat -n agenthive
+```
+
+Then run the command you went back with once more. It creates an empty volume
+and starts the service. If you have a backup with the chat history made with
+v0.10.8, restore it afterward.
+
+v0.10.8 also disconnects agents that have **Chat** but not **AgentHive access**
+whenever AgentHive restarts. To reconnect such an agent, remove **Chat** from
+it, save, add it again and save.
 
 ## Back up {#back-up}
 

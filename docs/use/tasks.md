@@ -182,6 +182,9 @@ dialog filled in from a succeeded or failed task; only the first 2 KiB of
 its instructions are kept, with a note when they were cut. **Purge**
 removes a finished task and its saved output.
 
+Messages in [Chat](chat.md) use the same queue: they wait for a running task,
+and tasks wait for them. They aren't listed as tasks.
+
 **Continue** appears for a succeeded or failed task when it captured a CLI
 session and the agent definition supports continuation. It opens a dialog
 with the original task and its first instruction line; enter the next

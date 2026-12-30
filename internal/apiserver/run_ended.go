@@ -26,10 +26,11 @@ func (s *Server) handleRunEnded(w http.ResponseWriter, r *http.Request) {
 	}
 	record, err := s.provisioner.TaskRecord(r.Context(), id.Instance, r.PathValue("id"))
 	if err != nil {
-		writeRunEndedTaskError(w, err)
-		return
-	}
-	if record.Status != "Running" {
+		if !s.isActiveChatRun(r, id.Instance, r.PathValue("id")) {
+			writeRunEndedTaskError(w, err)
+			return
+		}
+	} else if record.Status != "Running" {
 		writeError(w, http.StatusNotFound, instances.ErrTaskNotFound)
 		return
 	}

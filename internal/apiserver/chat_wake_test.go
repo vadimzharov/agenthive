@@ -211,6 +211,7 @@ func TestOpencodeWakeCheckFindsTheCurrentSession(t *testing.T) {
 		{"newer session listed first", `{"data":[{"id":"new","time":{"created":20,"busy":21}},{"id":"asked","time":{"created":10,"busy":11}}]}`, 3},
 		{"went back to the asking session", `{"data":[{"id":"asked","time":{"created":10,"busy":11,"viewed":30}},{"id":"new","time":{"created":20,"busy":21}}]}`, 0},
 		{"sub-session is working", `{"data":[{"id":"asked","time":{"created":10,"busy":11}},{"id":"child","parentID":"asked","time":{"created":20,"busy":21}}]}`, 0},
+		{"agent works on a conversation", `{"data":[{"id":"asked","time":{"created":10,"busy":11}},{"id":"chat","title":"Chat message","time":{"created":20,"busy":21}}]}`, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

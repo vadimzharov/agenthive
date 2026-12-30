@@ -214,7 +214,7 @@ and `/opt/agent-tools-root`.
 
 Set `chat.enabled: true` to run the private chat service alongside AgentHive. It uses the AgentHive image, one replica, and a persistent volume claim named `agenthive-chat`. The volume is kept when chat is turned off and is adopted again when chat is enabled. Choose a storage class that supports a single read/write mount; NFS is not supported for SQLite storage.
 
-The chart creates the service and restricts incoming connections to AgentHive. AgentHive creates the service's certificate authority, certificate, and shared secret in a Kubernetes Secret. The chat pod has no Kubernetes service account token or Kubernetes API rights. Chat is disabled by default. To let users answer in Telegram, see [Turn on chat](chat.md).
+The chart creates the service and restricts incoming connections to AgentHive. AgentHive creates the service's certificate authority, certificate, and shared secret in a Kubernetes Secret. The chat pod has no Kubernetes service account token or Kubernetes API rights. Chat is disabled by default. To let users answer in Telegram, see [Set up Chat](chat.md).
 
 ## In-cluster HTTPS
 

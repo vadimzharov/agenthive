@@ -365,6 +365,15 @@ func (s *Store) GetConversation(ctx context.Context, id, before int64, limit int
 		if d.Conversation, err = loadConversation(ctx, tx, id); err != nil {
 			return err
 		}
+		var run chatapi.RunInfo
+		var started sql.NullInt64
+		switch err = tx.QueryRowContext(ctx, `SELECT id,started_at FROM conversation_runs WHERE conversation_id=? AND state IN ('accepted','started') LIMIT 1`, id).Scan(&run.ID, &started); {
+		case err == nil:
+			run.StartedAt = timePointer(started)
+			d.Run = &run
+		case !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
 		d.Items, err = s.loadItems(ctx, tx, `SELECT id FROM conversation_items WHERE conversation_id=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?`, id, before, before, limit+1)
 		return err
 	})

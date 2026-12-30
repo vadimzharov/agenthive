@@ -527,7 +527,10 @@ type TaskPodStatus struct {
 // AgentTaskRecord is bounded metadata for a task run. Prompts and logs are
 // stored separately and are never copied into status.
 type AgentTaskRecord struct {
-	ID             string                   `json:"id"`
+	ID string `json:"id"`
+	// Kind identifies non-task work such as a chat run.
+	// +optional
+	Kind           string                   `json:"kind,omitempty"`
 	Status         string                   `json:"status"`
 	CreatedAt      *metav1.Time             `json:"createdAt,omitempty"`
 	StartedAt      *metav1.Time             `json:"startedAt,omitempty"`
@@ -571,7 +574,10 @@ type AgentTaskHandoffSummary struct {
 
 // AgentActiveTask is the summary included in list responses.
 type AgentActiveTask struct {
-	ID          string       `json:"id"`
+	ID string `json:"id"`
+	// Kind identifies non-task work such as a chat run.
+	// +optional
+	Kind        string       `json:"kind,omitempty"`
 	Status      string       `json:"status"`
 	StartedAt   *metav1.Time `json:"startedAt,omitempty"`
 	Preview     string       `json:"preview,omitempty"`

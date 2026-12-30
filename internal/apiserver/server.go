@@ -50,6 +50,7 @@ type Server struct {
 	runEnded                 map[string]*runEndedNudgeState
 	provisioner              *instances.Provisioner
 	chat                     chatapi.Service
+	conversations            chatapi.ConversationService
 	webhookTaskStarter       webhookTaskStarter
 	sessionCommandExecutor   sessionCommandExecutor
 	uploadFile               instanceFileUploader
@@ -228,6 +229,10 @@ func (s *Server) SetKnownUsers(k *KnownUsers) {
 // SetChat enables the optional chat service and its leader-only delivery loop.
 func (s *Server) SetChat(service chatapi.Service) {
 	s.chat = service
+	s.conversations = nil
+	if conversations, ok := service.(chatapi.ConversationService); ok {
+		s.conversations = conversations
+	}
 	if service != nil {
 		s.chatEnabled = true
 	}
@@ -527,6 +532,15 @@ func (s *Server) routes() {
 	// Auth identity endpoint (issue #223)
 	s.route("GET /api/auth/me", user, s.handleAuthMe)
 	s.route("GET /api/chat", userFiltered, s.handleChatStatus)
+	s.route("GET /api/chat/threads", userFiltered, s.handleChatThreads)
+	s.route("POST /api/chat/conversations", userFiltered, s.handleChatCreateConversation)
+	s.route("GET /api/chat/conversations/{id}", userFiltered, s.handleChatGetConversation)
+	s.route("DELETE /api/chat/conversations/{id}", userFiltered, s.handleChatDeleteConversation)
+	s.route("POST /api/chat/conversations/{id}/messages", userFiltered, s.handleChatSendMessage)
+	s.route("DELETE /api/chat/messages/{id}", userFiltered, s.handleChatCancelMessage)
+	s.route("POST /api/chat/messages/{id}/resend", userFiltered, s.handleChatResendMessage)
+	s.routeSensitive("GET /api/chat/runs/{id}/output", userFiltered, s.handleChatRunOutput)
+	s.route("POST /api/chat/runs/{id}/stop", userFiltered, s.handleChatStopRun)
 	s.route("GET /api/chat/channels", userFiltered, s.handleChatChannels)
 	s.route("POST /api/chat/channels/telegram/link", userFiltered, s.handleChatChannels)
 	s.route("DELETE /api/chat/channels/telegram", userFiltered, s.handleChatChannels)

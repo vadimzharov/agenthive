@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -32,10 +33,20 @@ type cliQuestion struct {
 	Answer *chatapi.Answer `json:"answer,omitempty"`
 }
 
+const (
+	askUsage    = "ah ask owner [--no-wait] <text>"
+	answerUsage = "ah answer <number> [--background]"
+	tellUsage   = "ah tell owner <text>"
+)
+
 func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 	noWait := false
 	words := make([]string, 0, len(args))
 	for _, arg := range args {
+		if isHelp(arg) {
+			fmt.Fprintln(os.Stdout, "Usage: "+askUsage)
+			return 0
+		}
 		if arg == "--no-wait" {
 			noWait = true
 		} else {
@@ -43,7 +54,7 @@ func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 		}
 	}
 	if len(words) != 2 || words[0] != "owner" {
-		return fail(errors.New("usage: ah ask owner [--no-wait] <text>"), 2)
+		return fail(errors.New("usage: "+askUsage), 2)
 	}
 	text, err := readChatText(words[1])
 	if err != nil {
@@ -56,6 +67,7 @@ func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 	if code != 0 {
 		return code
 	}
+	markAsked(true)
 	if noWait {
 		fmt.Fprintln(os.Stdout, question.ID)
 		if chatNeedsBackgroundWait() {
@@ -66,9 +78,26 @@ func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 	return cmdAnswer(c, []string{strconv.FormatInt(question.ID, 10)}, asJSON)
 }
 
+// markAsked tells the runner of a conversation's run that the run may end
+// without a reply, because it waits for the owner's answer.
+func markAsked(open bool) {
+	file := os.Getenv("AGENTHIVE_ASKED_FILE")
+	switch {
+	case file == "":
+	case open:
+		_ = os.WriteFile(file, nil, 0o600)
+	default:
+		_ = os.Remove(file)
+	}
+}
+
 func cmdTell(c *apiClient, args []string, asJSON bool) int {
+	if slices.ContainsFunc(args, isHelp) {
+		fmt.Fprintln(os.Stdout, "Usage: "+tellUsage)
+		return 0
+	}
 	if len(args) != 2 || args[0] != "owner" {
-		return fail(errors.New("usage: ah tell owner <text>"), 2)
+		return fail(errors.New("usage: "+tellUsage), 2)
 	}
 	text, err := readChatText(args[1])
 	if err != nil {
@@ -137,6 +166,10 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 	background := false
 	words := make([]string, 0, len(args))
 	for _, arg := range args {
+		if isHelp(arg) {
+			fmt.Fprintln(os.Stdout, "Usage: "+answerUsage)
+			return 0
+		}
 		if arg == "--background" {
 			background = true
 		} else {
@@ -144,7 +177,7 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 		}
 	}
 	if len(words) != 1 {
-		return fail(errors.New("usage: ah answer <number> [--background]"), 2)
+		return fail(errors.New("usage: "+answerUsage), 2)
 	}
 	id, err := strconv.ParseInt(words[0], 10, 64)
 	if err != nil || id < 1 {
@@ -189,6 +222,9 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 		}
 		lastFailure = ""
 		delay = chatRetryDelay
+		if q.Answer != nil || q.Status == chatapi.StatusClosed {
+			markAsked(false)
+		}
 		if q.Answer != nil {
 			if asJSON {
 				b, _ := json.Marshal(q)
@@ -203,7 +239,9 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 			return 0
 		}
 		if park {
-			if chatNeedsBackgroundWait() {
+			if os.Getenv("AGENTHIVE_TASK_ID") != "" {
+				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. End this run now. The answer starts the next run of this conversation.\n", id)
+			} else if chatNeedsBackgroundWait() {
 				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. %s\n", id, backgroundWaitHint(id))
 			} else if os.Getenv("AGENTHIVE_SESSION_ENV") == "" {
 				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. Your owner will tell you when the answer is there. Then run: ah answer %d\n", id, id)
@@ -282,7 +320,12 @@ func nextChatRetryDelay(delay time.Duration) time.Duration {
 	return min(delay*2, chatRetryMaxDelay)
 }
 
+func isHelp(arg string) bool { return arg == "-h" || arg == "--help" }
+
 func readChatText(arg string) (string, error) {
+	if strings.HasPrefix(arg, "--") && !strings.ContainsAny(arg, " \t\n") {
+		return "", fmt.Errorf("unknown option %s", arg)
+	}
 	if arg != "-" {
 		if len([]byte(arg)) > chatapi.MaxTextBytes {
 			return "", errors.New("text is longer than 16 KiB")

@@ -160,7 +160,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 		},
 	}
 	if active := activeTask(spec.TaskRecords); active != nil {
-		cr.Status.ActiveTask = &v1alpha1.AgentActiveTask{ID: active.ID, Status: active.Status, StartedAt: metaTimePtr(active.StartedAt), Preview: active.Preview, QueuedCount: active.QueuedCount}
+		cr.Status.ActiveTask = &v1alpha1.AgentActiveTask{ID: active.ID, Kind: active.Kind, Status: active.Status, StartedAt: metaTimePtr(active.StartedAt), Preview: active.Preview, QueuedCount: active.QueuedCount}
 	}
 	if spec.DeletionProtection {
 		cr.Annotations = map[string]string{deletionProtectionAnnotation: "true"}
@@ -369,7 +369,7 @@ func taskRecordsToCR(records []TaskRecord) []v1alpha1.AgentTaskRecord {
 	}
 	out := make([]v1alpha1.AgentTaskRecord, 0, len(records))
 	for _, r := range records {
-		out = append(out, v1alpha1.AgentTaskRecord{ID: r.ID, Status: r.Status, CreatedAt: metaTimePtr(r.CreatedAt), StartedAt: metaTimePtr(r.StartedAt), CompletedAt: metaTimePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, AutoContinue: autoContinueStatusToAPI(r.AutoContinue)})
+		out = append(out, v1alpha1.AgentTaskRecord{ID: r.ID, Kind: r.Kind, Status: r.Status, CreatedAt: metaTimePtr(r.CreatedAt), StartedAt: metaTimePtr(r.StartedAt), CompletedAt: metaTimePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, AutoContinue: autoContinueStatusToAPI(r.AutoContinue)})
 	}
 	return out
 }
@@ -380,7 +380,7 @@ func taskRecordsFromCR(records []v1alpha1.AgentTaskRecord) []TaskRecord {
 	}
 	out := make([]TaskRecord, 0, len(records))
 	for _, r := range records {
-		out = append(out, TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, AutoContinue: autoContinueStatusFromAPI(r.AutoContinue)})
+		out = append(out, TaskRecord{ID: r.ID, Kind: r.Kind, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, EndedBy: r.EndedBy, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, AutoContinue: autoContinueStatusFromAPI(r.AutoContinue)})
 	}
 	return out
 }

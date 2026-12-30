@@ -23,9 +23,9 @@ func (s *Store) Threads(ctx context.Context, f chatapi.ThreadFilter) (chatapi.Th
 	if f.Before == "" {
 		// Its time is that of the oldest open question.
 		waiting, err := queryThreads(ctx, s.db, `SELECT * FROM (
-SELECT 'conversation' AS kind,c.id,c.agent_id,c.agent_name,c.owner,c.title,'asking','',(SELECT min(created_at) FROM questions q WHERE q.conversation_id=c.id AND q.status='open') AS since FROM conversations c WHERE c.owner=? AND c.state='asking'
+SELECT 'conversation' AS kind,c.id,c.agent_id,c.agent_name,c.owner,c.title,'asking','',0,(SELECT min(created_at) FROM questions q WHERE q.conversation_id=c.id AND q.status='open') AS since FROM conversations c WHERE c.owner=? AND c.state='asking'
 UNION ALL
-SELECT 'question',id,agent_id,agent_name,owner,substr(text,1,2000),'asking',status,created_at FROM questions WHERE owner=? AND status='open' AND conversation_id IS NULL
+SELECT 'question',id,agent_id,agent_name,owner,substr(text,1,2000),'asking',status,COALESCE(json_extract(origin,'$.taskId'),'')<>'',created_at FROM questions WHERE owner=? AND status='open' AND conversation_id IS NULL
 ) WHERE ?='' OR agent_id=? ORDER BY since,id`, f.Owner, f.Owner, f.AgentID, f.AgentID)
 		if err != nil {
 			return page, err
@@ -41,10 +41,10 @@ SELECT 'question',id,agent_id,agent_name,owner,substr(text,1,2000),'asking',stat
 	}
 	// Each half stops after a page, so that only the indexes are read.
 	recent, err := queryThreads(ctx, s.db, `SELECT * FROM (
-SELECT 'conversation' AS kind,id,agent_id,agent_name,owner,title,state,'',updated_at FROM conversations
+SELECT 'conversation' AS kind,id,agent_id,agent_name,owner,title,state,'',0,updated_at FROM conversations
 WHERE owner=?1 AND state<>'asking' AND (?2='' OR agent_id=?2) AND (updated_at<?3 OR (updated_at=?3 AND (id<?4 OR (id=?4 AND 'conversation'<?5)))) ORDER BY updated_at DESC,id DESC LIMIT ?6)
 UNION ALL SELECT * FROM (
-SELECT kind,id,agent_id,agent_name,owner,substr(text,1,2000),CASE WHEN delivery='failed' THEN 'failed' WHEN status='answered' AND delivery='pending' THEN 'waiting' ELSE 'done' END,status,updated_at FROM questions
+SELECT kind,id,agent_id,agent_name,owner,substr(text,1,2000),CASE WHEN delivery='failed' THEN 'failed' WHEN status='answered' AND delivery='pending' THEN 'waiting' ELSE 'done' END,status,COALESCE(json_extract(origin,'$.taskId'),'')<>'',updated_at FROM questions
 WHERE owner=?1 AND conversation_id IS NULL AND status<>'open' AND (?2='' OR agent_id=?2) AND (updated_at<?3 OR (updated_at=?3 AND (id<?4 OR (id=?4 AND kind<?5)))) ORDER BY updated_at DESC,id DESC LIMIT ?6)
 ORDER BY updated_at DESC,id DESC,kind DESC LIMIT ?6`, f.Owner, f.AgentID, at, id, kind, limit+1)
 	if err != nil {
@@ -69,7 +69,7 @@ func queryThreads(ctx context.Context, q querier, query string, args ...any) ([]
 	for rows.Next() {
 		var t chatapi.Thread
 		var at int64
-		if err = rows.Scan(&t.Kind, &t.ID, &t.AgentID, &t.AgentName, &t.Owner, &t.Title, &t.State, &t.QuestionStatus, &at); err != nil {
+		if err = rows.Scan(&t.Kind, &t.ID, &t.AgentID, &t.AgentName, &t.Owner, &t.Title, &t.State, &t.QuestionStatus, &t.FromTask, &at); err != nil {
 			return nil, err
 		}
 		t.Title = firstLine(t.Title)
