@@ -1032,7 +1032,11 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				return chatapi.ErrInvalid
 			}
 			c := l.Conversation
-			_, err = tx.ExecContext(ctx, `INSERT INTO conversations(id,agent_id,agent_name,owner,title,state,session_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, c.ID, c.AgentID, c.AgentName, c.Owner, c.Title, c.State, c.SessionID, c.CreatedAt.UnixNano(), c.UpdatedAt.UnixNano())
+			state := c.State
+			if state == chatapi.ThreadWorking || state == chatapi.ThreadWaiting {
+				state = chatapi.ThreadFailed
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO conversations(id,agent_id,agent_name,owner,title,state,session_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, c.ID, c.AgentID, c.AgentName, c.Owner, c.Title, state, c.SessionID, c.CreatedAt.UnixNano(), c.UpdatedAt.UnixNano())
 		case "question":
 			if l.Question == nil {
 				return chatapi.ErrInvalid

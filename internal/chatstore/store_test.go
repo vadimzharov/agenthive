@@ -117,6 +117,7 @@ func TestMigrateVersion4PreservesQuestionsLinksAndOutbox(t *testing.T) {
 	statements = append(statements, channelTables()...)
 	statements = append(statements,
 		`INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,status,delivery) VALUES(17,'question','a','Agent','owner','{}','Need input',100,'open','pending')`,
+		`INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,status,delivery) VALUES(18,'note','a','Agent','owner','{}','Existing note',101,'note','none')`,
 		`INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at) VALUES('telegram','tg-1','owner','Owner',100)`,
 		`INSERT INTO channel_outbox(channel,owner,external_user_id,question_id,kind,payload,next_try,created_at) VALUES('telegram','owner','tg-1',17,'question','payload',200,100)`,
 		`PRAGMA user_version=4`)
@@ -140,6 +141,10 @@ func TestMigrateVersion4PreservesQuestionsLinksAndOutbox(t *testing.T) {
 	q, err := s.Get(context.Background(), 17)
 	if err != nil || q.Text != "Need input" {
 		t.Fatalf("question=%+v err=%v", q, err)
+	}
+	note, err := s.Get(context.Background(), 18)
+	if err != nil || note.Kind != chatapi.KindNote || note.Text != "Existing note" {
+		t.Fatalf("note=%+v err=%v", note, err)
 	}
 	link, err := s.Link(context.Background(), "telegram", "tg-1")
 	if err != nil || link.Owner != "owner" {
@@ -462,6 +467,44 @@ func TestConversationRunsSurviveStoreRestart(t *testing.T) {
 	var waiting int
 	if err = s.db.QueryRow(`SELECT count(*) FROM conversation_items WHERE text='still waiting' AND state='waiting'`).Scan(&waiting); err != nil || waiting != 1 {
 		t.Fatalf("waiting=%d err=%v", waiting, err)
+	}
+}
+
+func TestResendRejectedAndNewestFailedMessageUsesNewRunID(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutDirectory(ctx, []chatapi.DirectoryAgent{{ID: "a", Name: "A", Owner: "owner", State: chatapi.DirectoryRunning}}); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "a", Owner: "owner", By: "owner", Text: "retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	first := runs[0].ID
+	if err = s.UpdateRun(ctx, first, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "not started"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Resend(ctx, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	runs, err = s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 || runs[0].ID == first {
+		t.Fatalf("resent runs=%+v err=%v", runs, err)
+	}
+	second := runs[0].ID
+	if err = s.FinishRun(ctx, second, chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: "agent failed"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Resend(ctx, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	runs, err = s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 || runs[0].ID == second {
+		t.Fatalf("failed resend runs=%+v err=%v", runs, err)
 	}
 }
 

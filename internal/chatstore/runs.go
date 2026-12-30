@@ -169,13 +169,19 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 	}
 	switch u.State {
 	case chatapi.RunAccepted:
-		if _, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='accepted',accepted_at=COALESCE(accepted_at,?),lease_until=NULL WHERE id=? AND state IN ('leased','accepted')`, s.now().UnixNano(), id); err == nil && item.Valid {
+		var changed int64
+		var res sql.Result
+		res, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='accepted',accepted_at=COALESCE(accepted_at,?),lease_until=NULL WHERE id=? AND state IN ('leased','accepted')`, s.now().UnixNano(), id)
+		if err == nil {
+			changed, err = res.RowsAffected()
+		}
+		if err == nil && changed > 0 && item.Valid {
 			_, err = tx.ExecContext(ctx, `UPDATE conversation_items SET state='running' WHERE id=? AND state='waiting'`, item.Int64)
 			if err == nil {
 				_, err = tx.ExecContext(ctx, `UPDATE questions SET delivery='delivered',waiting_until=NULL WHERE id=(SELECT question_id FROM conversation_items WHERE id=?) AND status='answered'`, item.Int64)
 			}
 		}
-		if err == nil {
+		if err == nil && changed > 0 {
 			_, err = tx.ExecContext(ctx, `UPDATE conversations SET state='working',updated_at=? WHERE id=?`, s.now().UnixNano(), conversationID)
 		}
 	case chatapi.RunStarted:
@@ -190,6 +196,9 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 		_, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='rejected',ended_at=?,reason=? WHERE id=? AND state NOT IN ('finished','rejected')`, s.now().UnixNano(), u.Detail, id)
 		if err == nil && item.Valid {
 			_, err = tx.ExecContext(ctx, `UPDATE conversation_items SET state='rejected',detail=? WHERE id=?`, u.Detail, item.Int64)
+		}
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `UPDATE conversations SET state=CASE WHEN EXISTS(SELECT 1 FROM conversation_items WHERE conversation_id=? AND kind='message' AND state='waiting') THEN 'waiting' ELSE 'rejected' END,updated_at=? WHERE id=?`, conversationID, s.now().UnixNano(), conversationID)
 		}
 	default:
 		return chatapi.ErrInvalid
@@ -348,7 +357,7 @@ func (s *Store) Resend(ctx context.Context, id int64) (chatapi.Item, error) {
 			return chatapi.Item{}, chatapi.ErrNotWaiting
 		}
 		var newest, outcome string
-		if err = tx.QueryRowContext(ctx, `SELECT id,outcome FROM conversation_runs WHERE conversation_id=? ORDER BY first_tried_at DESC,id DESC LIMIT 1`, conv).Scan(&newest, &outcome); err != nil || newest != runID.String || outcome != string(chatapi.RunFailed) {
+		if err = tx.QueryRowContext(ctx, `SELECT id,outcome FROM conversation_runs WHERE conversation_id=? ORDER BY rowid DESC LIMIT 1`, conv).Scan(&newest, &outcome); err != nil || newest != runID.String || outcome != string(chatapi.RunFailed) {
 			return chatapi.Item{}, chatapi.ErrNotWaiting
 		}
 	}
