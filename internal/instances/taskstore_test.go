@@ -140,6 +140,29 @@ func TestTaskRequestValidation(t *testing.T) {
 	}
 }
 
+func TestCreateChatRunRequestUsesStableIDAndSafePreview(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	const runID = "0123456789abcdef"
+	first, err := store.CreateChatRunRequest(ctx, id, runID, "session-1", "sensitive owner message", 120, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.CreateChatRunRequest(ctx, id, runID, "session-1", "sensitive owner message", 120, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID != runID || second.ID != runID || first.Kind != "chat" || second.Preview != "Chat message" {
+		t.Fatalf("chat run records = %#v and %#v", first, second)
+	}
+	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, runID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cm.Labels[taskKindLabel] != "chat" {
+		t.Fatalf("task kind label = %q", cm.Labels[taskKindLabel])
+	}
+}
+
 func TestTaskHandoffReturnsStoredMarkdownWithoutReparsing(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	const taskID = "0123456789abcdef"

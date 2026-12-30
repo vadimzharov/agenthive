@@ -397,6 +397,9 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	}
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
+	if req.Kind == "chat" {
+		b.WriteString("export AGENTHIVE_TASK_ID=" + shellQuote(id) + "\n")
+	}
 	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport TASK_DIR AGENTHIVE_HANDOFF_FILE=" + shellQuote(taskHandoffPath(id)) + " AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
 	b.WriteString(taskRunEndSupport(id))
 	b.WriteString("finish() { rc=$1; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; report_run_ended; exit \"$rc\"; }\n")
@@ -681,6 +684,46 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 	return record, nil
 }
 
+// StartChatRun queues a chat run through the same serialized task runner.
+func (p *Provisioner) StartChatRun(ctx context.Context, instanceID, runID, sessionID, text string, timeoutSeconds int) (TaskRecord, error) {
+	cr, err := p.store.GetCR(ctx, instanceID)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	if cr.Spec.Mode == "task" {
+		return TaskRecord{}, fmt.Errorf("%w: chat runs require a persistent agent", ErrTaskConflict)
+	}
+	spec, err := p.store.GetByID(ctx, instanceID)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	if spec.Stopped {
+		return TaskRecord{}, fmt.Errorf("%w: the agent is stopped", ErrTaskConflict)
+	}
+	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
+		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
+	}
+	restart := p.computeRestartState(ctx, *spec)
+	if restart.RestartPending || restart.Restarting {
+		return TaskRecord{}, fmt.Errorf("%w: agent is restarting", ErrTaskConflict)
+	}
+	definition := agentSpecFor(AgentType(cr.Spec.AgentType))
+	if sessionID == "" && definition != nil && definition.Task != nil && definition.Task.Session != nil && definition.Task.Session.Generate == "uuid" {
+		sessionID, err = newTaskSessionID()
+		if err != nil {
+			return TaskRecord{}, err
+		}
+	}
+	record, err := p.store.CreateChatRunRequest(ctx, instanceID, runID, sessionID, text, timeoutSeconds, ActorFrom(ctx))
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	if err := p.nudgeTasks(ctx, instanceID); err != nil {
+		return TaskRecord{}, err
+	}
+	return record, nil
+}
+
 func continuationRequest(req TaskRequest, agent AgentType, parent TaskRecord) (TaskRequest, error) {
 	if parent.Status != "Succeeded" && parent.Status != "Failed" && parent.Status != "Cancelled" {
 		return TaskRequest{}, fmt.Errorf("%w: task to continue must be terminal", ErrTaskConflict)
@@ -704,6 +747,9 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 	out := make([]TaskRecord, 0, len(cr.Status.Tasks))
 	statusIDs := make(map[string]struct{}, len(cr.Status.Tasks))
 	for _, r := range cr.Status.Tasks {
+		if r.Kind == "chat" {
+			continue
+		}
 		out = append(out, taskRecordFromCR(r))
 		statusIDs[r.ID] = struct{}{}
 	}
@@ -727,11 +773,14 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 		if e != nil {
 			continue
 		}
+		if req.Request.Kind == "chat" {
+			continue
+		}
 		if startedRequest {
 			if _, ok := statusIDs[req.ID]; ok {
 				continue
 			}
-			rec := TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request), AutoContinue: initialAutoContinueStatus(req.Request)}
+			rec := TaskRecord{ID: req.ID, Kind: req.Request.Kind, Status: "Running", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: taskPreview(req.Request), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request), AutoContinue: initialAutoContinueStatus(req.Request)}
 			if started := cm.Annotations[taskStartedAnnotation]; started != "" {
 				if parsed, parseErr := time.Parse(time.RFC3339Nano, started); parseErr == nil {
 					rec.StartedAt = &parsed
@@ -936,7 +985,7 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 		return TaskRecord{}, err
 	}
 	now := time.Now().UTC()
-	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID, SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request), AutoContinue: initialAutoContinueStatus(req.Request)}, nil
+	return TaskRecord{ID: req.ID, Kind: req.Request.Kind, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: taskPreview(req.Request), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID, SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request), AutoContinue: initialAutoContinueStatus(req.Request)}, nil
 }
 
 func (p *Provisioner) writeTaskFile(ctx context.Context, target ShellTarget, dir, name string, contents []byte) error {
