@@ -49,7 +49,7 @@ func (s *Store) leaseRuns(ctx context.Context) ([]chatapi.Run, error) {
 	if err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='runMinutes'`).Scan(&timeout); err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.text,i.by,i.channel,i.question_id,c.agent_id,c.agent_name,c.owner,c.session_id FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.kind='message' AND i.state='waiting' AND (i.run_id IS NULL OR EXISTS(SELECT 1 FROM conversation_runs r WHERE r.id=i.run_id AND (r.state='retry' AND (r.retry_at IS NULL OR r.retry_at<=?) OR r.state='leased' AND r.lease_until<=?))) AND NOT EXISTS(SELECT 1 FROM conversation_runs r WHERE r.agent_id=c.agent_id AND (r.state IN ('accepted','started') OR r.state='leased' AND r.lease_until>?)) ORDER BY i.at,i.id`, now, now, now)
+	rows, err := tx.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.text,i.by,i.channel,i.question_id,c.agent_id,c.agent_name,c.owner,c.session_id FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.kind='message' AND i.state='waiting' AND (i.run_id IS NULL OR EXISTS(SELECT 1 FROM conversation_runs r WHERE r.id=i.run_id AND (r.state='retry' AND (r.retry_at IS NULL OR r.retry_at<=?) OR r.state='leased' AND r.lease_until<=?))) AND NOT EXISTS(SELECT 1 FROM conversation_runs r WHERE r.agent_id=c.agent_id AND (r.state IN ('accepted','started') OR r.state='leased' AND r.lease_until>?)) ORDER BY COALESCE((SELECT q.created_at FROM questions q WHERE q.id=i.question_id),i.at),COALESCE(i.question_id,i.id)`, now, now, now)
 	if err != nil {
 		return nil, err
 	}
