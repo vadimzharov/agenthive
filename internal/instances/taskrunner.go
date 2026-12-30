@@ -698,6 +698,9 @@ func (p *Provisioner) StartChatRun(ctx context.Context, instanceID, runID, sessi
 	if err != nil {
 		return TaskRecord{}, err
 	}
+	if !spec.hasChatCapability() {
+		return TaskRecord{}, fmt.Errorf("%w: the agent does not have the Chat capability", ErrTaskConflict)
+	}
 	if spec.Stopped {
 		return TaskRecord{}, fmt.Errorf("%w: the agent is stopped", ErrTaskConflict)
 	}
@@ -1377,7 +1380,10 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 	record.CompletedAt = &now
 	if record.Kind == "chat" {
 		outcome := chatapi.RunSucceeded
-		if status != "Succeeded" {
+		if status == "Cancelled" {
+			outcome = chatapi.RunCancelled
+			reason = chatRunFailureReason(status, reason, record.ExitCode)
+		} else if status != "Succeeded" {
 			outcome = chatapi.RunFailed
 			reason = chatRunFailureReason(status, reason, record.ExitCode)
 		}
@@ -1452,7 +1458,7 @@ func truncateTail(s string, limit int) string {
 }
 
 func (p *Provisioner) finishQueuedChatRun(ctx context.Context, id string, req storedTaskRequest, reason string) error {
-	result := chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: chatRunFailureReason("Cancelled", reason, nil), EndedAt: time.Now().UTC()}
+	result := chatapi.RunResult{Outcome: chatapi.RunCancelled, Reason: chatRunFailureReason("Cancelled", reason, nil), EndedAt: time.Now().UTC()}
 	if err := p.store.SaveChatRunResult(ctx, id, req.ID, result); err != nil {
 		return err
 	}
@@ -1468,6 +1474,25 @@ func (p *Provisioner) PendingChatRunResults(ctx context.Context) ([]StoredChatRu
 
 func (p *Provisioner) DeleteChatRunResult(ctx context.Context, agentID, runID string) error {
 	return p.store.DeleteChatRunResult(ctx, agentID, runID)
+}
+
+func (p *Provisioner) ChatRunState(ctx context.Context, agentID, runID string) (exists, started bool, err error) {
+	cm, err := p.store.client.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(agentID, runID), metav1.GetOptions{})
+	if err == nil {
+		req, decodeErr := decodeTaskRequest(cm)
+		if decodeErr != nil || req.ID != runID || req.Request.Kind != "chat" {
+			return false, false, nil
+		}
+		return true, cm.Labels[taskStateLabel] == "running", nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return false, false, err
+	}
+	_, err = p.store.client.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, chatRunResultName(agentID, runID), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, false, nil
+	}
+	return err == nil, false, err
 }
 
 // cancelActiveTask terminates active work before an intentional workload

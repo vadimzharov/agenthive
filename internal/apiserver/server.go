@@ -51,6 +51,8 @@ type Server struct {
 	provisioner              *instances.Provisioner
 	chat                     chatapi.Service
 	conversations            chatapi.ConversationService
+	chatDirectoryMu          sync.Mutex
+	chatDirectoryJSON        string
 	webhookTaskStarter       webhookTaskStarter
 	sessionCommandExecutor   sessionCommandExecutor
 	uploadFile               instanceFileUploader
@@ -241,36 +243,6 @@ func (s *Server) SetChat(service chatapi.Service) {
 // RunChatDeliveries runs the delivery worker for the elected API replica.
 func (s *Server) RunChatDeliveries(ctx context.Context) {
 	instances.RunChatDeliveries(ctx, s.chat, s)
-}
-
-// RunChatRuns reports durable run results to the conversation service.
-func (s *Server) RunChatRuns(ctx context.Context) {
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-	for {
-		s.reportChatRunResults(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func (s *Server) reportChatRunResults(ctx context.Context) {
-	if s.conversations == nil || chatSyncPaused(s.restoreAPI()) {
-		return
-	}
-	results, err := s.provisioner.PendingChatRunResults(ctx)
-	if err != nil {
-		return
-	}
-	for _, pending := range results {
-		if err := s.conversations.FinishRun(ctx, pending.RunID, pending.Result); err != nil {
-			continue
-		}
-		_ = s.provisioner.DeleteChatRunResult(ctx, pending.AgentID, pending.RunID)
-	}
 }
 
 func (s *Server) ImageBuildService() *imagebuilds.Service { return s.imageBuilds }
