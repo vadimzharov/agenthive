@@ -10,6 +10,8 @@ import { Button } from "./ui/button.jsx";
 import { Textarea } from "./ui/input.jsx";
 import { ConfirmDialog } from "./ui/confirm-dialog.jsx";
 import { PageHeader } from "./ui/PageHeader.jsx";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
+import { DOCS } from "../lib/docsLinks.js";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./ui/select.jsx";
 
 const TABS = [
@@ -31,7 +33,7 @@ function Notice({ title, children }) {
 
 // `agent` comes from the URL (/chat?agent=<id>). `status` is GET /api/chat,
 // polled once in App.jsx; onChanged refreshes it after an answer.
-export function ChatPage({ agent = "", instances, status, onChanged, onNavigate }) {
+export function ChatPage({ agent = "", instances, status, onChanged, onNavigate, isAdmin = false, onCreateHelper, user, authMode }) {
   const [state, dispatch] = useReducer(chatReducer, agent, createChatState);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -40,6 +42,7 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [dismissing, setDismissing] = useState(null); // the question to dismiss
   const [telegram, setTelegram] = useState(null); // the channel, null without a bot
+  const [telegramLoaded, setTelegramLoaded] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
   const available = !!(status?.enabled && status?.available);
 
@@ -47,7 +50,7 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
     if (!available) return undefined;
     let active = true;
     // No button if this fails: Chat works without Telegram.
-    api.getChatChannels().then((r) => active && setTelegram(telegramChannel(r))).catch(() => {});
+    api.getChatChannels().then((r) => { if (active) { setTelegram(telegramChannel(r)); setTelegramLoaded(true); } }).catch(() => { if (active) setTelegramLoaded(true); });
     return () => { active = false; };
   }, [available]);
 
@@ -141,6 +144,20 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
   };
 
   const questions = visibleQuestions(state);
+  const ownInstances = (instances || []).filter((i) => authMode === "none" || !user?.subject || i.spec.owner === user.subject);
+  const persistentInstances = ownInstances.filter((i) => i.spec.mode !== "task");
+  const chatInstances = persistentInstances.filter((i) => Object.hasOwn(i.spec.capabilities || {}, "chat"));
+  const telegramBot = !available || !telegramLoaded ? "unknown" : telegram ? "configured" : "not configured";
+  const telegramAccount = !telegram ? (telegramLoaded ? "not linked" : "unknown") : telegram.blocked ? "blocked" : telegram.linked ? "linked" : "not linked";
+  const helperValues = {
+    chatState: !status ? "unavailable" : !status.enabled ? "off" : status.available ? "on" : "unavailable",
+    telegramBot,
+    telegramAccount,
+    openQuestions: status?.openQuestions,
+    agentsWithChat: chatInstances.length,
+    agentCount: persistentInstances.length,
+    tab: state.tab,
+  };
   const agents = new Map();
   for (const i of instances || []) if (i.spec.mode !== "task") agents.set(i.spec.id, i.spec.name);
   for (const q of state.questions) agents.set(q.agentId, q.agentName);
@@ -205,8 +222,9 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
       <PageHeader
         title="Chat"
         subtitle="Questions from your agents. Your answer goes back to the session that asked."
-        actions={status?.enabled && (
-          <>
+        actions={<>
+          <AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="chat/page" conversationKey="chat-page" values={helperValues} />
+          {status?.enabled && <>
             <div className="flex rounded-md border border-border overflow-hidden" role="group" aria-label="Which questions to show">
               {TABS.map((t) => (
                 <button
@@ -236,8 +254,8 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate 
               </Select>
             </div>
             {telegram && <Button type="button" variant="secondary" className="min-h-[40px]" onClick={() => setTelegramOpen(true)}>{buttonLabel(telegram)}</Button>}
-          </>
-        )}
+          </>}
+        </>}
       />
       <p className="sr-only" aria-live="polite">{state.announcement}</p>
       {content}
