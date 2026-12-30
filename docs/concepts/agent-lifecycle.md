@@ -118,6 +118,24 @@ Task mode is a one-shot Job, not a persistent agent StatefulSet. It does not rep
 
 Task agents created by a webhook have a bounded Job deadline, measured from Job creation, and a completion-relative retention period. AgentHive removes finished webhook agents after that period unless deletion protection is enabled. Ordinary task agents have no Job deadline or webhook cleanup metadata. Webhook agents are marked with their webhook ID, which is also returned as `webhookId` by the instance API.
 
+## Chat runs on persistent agents
+
+Each message an owner sends to a persistent agent in Chat, and each answer to a
+question asked in such a conversation, starts one unattended run. It waits in
+the same per-agent queue as tasks, starts in the terminal's working directory
+and continues the conversation's own CLI session, which is separate from the
+open terminal. The run's [handoff](../api/guides/tasks.md#task-handoffs) is the
+reply. If the agent ends a run without one, and isn't waiting for an answer,
+AgentHive reminds it once in the same session. Chat runs clone no repositories, don't continue on their own, and aren't
+part of the task history.
+
+- **The agent is restarting or being edited:** the message waits up to 15
+  minutes. A run that was already active ends, and the owner can send its
+  message again.
+- **The agent is stopped:** the message is refused. Chat never starts an agent.
+- **AgentHive or the chat service restarts:** the run goes on. Its result is
+  kept until the chat service has stored it.
+
 ## 7. Troubleshooting
 
 - **`reconcileError` / API `applyError`:** inspect `GET /api/instances/{id}` (or the list) for `applyError`, `phase`, `steps`, `requestId` and `observedRequestId`. The controller records the failed step and retries with backoff; fix the cause with an edit or correct the dependency, then watch status until the request is observed (`internal/instances/reconcile.go`, `internal/instances/types.go`).

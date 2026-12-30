@@ -18,6 +18,18 @@ Kubernetes Secret there, so the credential must not grant push access.
 
 The optional chat service is disabled by default. When enabled, it runs as one non-root pod with a read-only root filesystem, no Kubernetes service account token, and no Kubernetes API rights. Its NetworkPolicy permits ingress only from AgentHive on port 8443 and egress only for DNS and HTTPS outside private IPv4 ranges. AgentHive creates a private CA, service certificate, and bearer secret in the `agenthive-chat` Kubernetes Secret, then reads it through the Kubernetes API. It stores the Telegram bot token separately in the `agenthive-chat-telegram` Kubernetes Secret; only the chat service mounts that token. The token is never returned by an API response or written to logs. A linked Telegram account can answer questions belonging to that AgentHive user; messages from unlinked accounts and groups are ignored. The generated connection Secret is recreated after a restore, while the SQLite question history and account links remain on the chat service's persistent volume.
 
+**What a message in Chat can do.** It starts a run with everything the agent
+has: its tools, credentials and network access, without permission prompts,
+like a task. Only the owner of the agent can write to it, also when somebody
+else is an admin. Owners see their own conversations; admins can read all of
+them, and AgentHive audits when they open another user's. API keys of agents
+can't use conversations, and read-only API keys can only list and read them.
+
+The audit log has who wrote, to which agent and in which conversation, but never
+the text. The chat service stores the messages, the replies and the last 64 KiB
+of each run's output. Until it has them, they're in a ConfigMap in AgentHive's
+namespace.
+
 ## Sign-in and sessions
 
 `auth.mode` is required, and the chart refuses to render without it. In

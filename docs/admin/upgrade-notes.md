@@ -15,6 +15,16 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 
 ## v0.10.9 {#v0109}
 
+- With **Chat** on, the chat service upgrades its database when it starts.
+  v0.10.8 can't use it afterward. If you might go back, make a
+  [backup](backup-and-restore.md) with the chat history before you upgrade.
+- Owners can now write to their own agents with **Chat**, on the Chat page and
+  in Telegram. Each message starts an unattended run with everything the agent
+  has access to. See [What a message in Chat can do](../reference/security.md#chat-service).
+  Admins can limit the runs in **Settings → Chat**.
+- `ah` 1.2.0: agents with `ah` show **Update available**. Use **Update**, then
+  **Restart**. Conversations work without it, but an agent that asks you
+  something in one might keep waiting instead of ending its run.
 - In v0.10.8, agents with **Chat** but without **AgentHive access** lost their
   connection to AgentHive whenever AgentHive restarted: `ah ask owner` failed
   with `unauthorized`. v0.10.9 reconnects them when it starts. Nothing to do.

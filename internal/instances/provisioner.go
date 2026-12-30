@@ -53,6 +53,8 @@ import (
 // (shell.go): remotecommand.NewSPDYExecutor takes the raw *rest.Config
 // directly, not the typed clientset k8s already is.
 type Provisioner struct {
+	chatRunOnce              sync.Once
+	chatRunCh                chan struct{}
 	k8s                      kubernetes.Interface
 	liveStateReader          LiveStateReader
 	dyn                      dynamic.Interface
@@ -4080,7 +4082,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		}
 	}
 	if active := activeTask(spec.TaskRecords); active != nil {
-		inst.ActiveTask = &TaskSummary{ID: active.ID, Status: active.Status, StartedAt: active.StartedAt, Preview: active.Preview, QueuedCount: active.QueuedCount}
+		inst.ActiveTask = &TaskSummary{ID: active.ID, Kind: active.Kind, Status: active.Status, StartedAt: active.StartedAt, Preview: active.Preview, QueuedCount: active.QueuedCount}
 	}
 	if spec.IngressHost != "" {
 		inst.URL = "https://" + spec.IngressHost

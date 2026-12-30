@@ -247,6 +247,30 @@ func TestTaskRunnersIncludeRunEndSupport(t *testing.T) {
 	}
 }
 
+func TestChatRunSessionContinuationUsesResumeCommand(t *testing.T) {
+	piSeed, ok := agentseeds.CanonicalSeed("pi")
+	if !ok {
+		t.Fatal("pi seed is not registered")
+	}
+	cases := []struct {
+		name string
+		spec *v1alpha1.AgentDefinitionSpec
+	}{{"opencode", agentSpecFor(AgentOpenCode)}, {"claude", agentSpecFor(AgentClaude)}, {"codex", agentSpecFor(AgentCodex)}, {"pi", &piSeed.Spec}}
+	for _, tc := range cases {
+		spec := tc.spec
+		args, err := taskCommand(spec, "session-123", true)
+		if err != nil {
+			t.Fatalf("%s continuation command: %v", tc.name, err)
+		}
+		if tc.name == "codex" && !strings.Contains(strings.Join(args, " "), "exec resume session-123") {
+			t.Errorf("%s did not resume the stored chat session: %v", tc.name, args)
+		}
+		if !continuingRequest(TaskRequest{Kind: "chat", ContinueSession: true}) {
+			t.Errorf("%s chat continuation not detected", tc.name)
+		}
+	}
+}
+
 func TestRunEndSupportShellModes(t *testing.T) {
 	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
 		for _, mode := range []string{"missing", "old", "fine", "failing", "hanging"} {
