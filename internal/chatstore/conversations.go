@@ -108,7 +108,8 @@ func (s *Store) GetItem(ctx context.Context, id int64) (chatapi.Item, chatapi.Co
 	var c chatapi.Conversation
 	var at, created, updated int64
 	var questionID sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,i.question_id,c.agent_id,c.agent_name,c.owner,c.title,c.state,c.created_at,c.updated_at FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.id=?`, id).Scan(&it.ID, &it.ConversationID, &it.Kind, &it.Text, &at, &it.By, &it.Channel, &it.State, &it.Detail, &questionID, &c.AgentID, &c.AgentName, &c.Owner, &c.Title, &c.State, &created, &updated)
+	var runID sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,i.question_id,i.run_id,c.agent_id,c.agent_name,c.owner,c.title,c.state,c.created_at,c.updated_at FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.id=?`, id).Scan(&it.ID, &it.ConversationID, &it.Kind, &it.Text, &at, &it.By, &it.Channel, &it.State, &it.Detail, &questionID, &runID, &c.AgentID, &c.AgentName, &c.Owner, &c.Title, &c.State, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return it, c, chatapi.ErrMessageNotFound
 	}
@@ -124,6 +125,14 @@ func (s *Store) GetItem(ctx context.Context, id int64) (chatapi.Item, chatapi.Co
 		if e == nil {
 			it.Question = &q
 		} else if !errors.Is(e, chatapi.ErrNotFound) {
+			return it, c, e
+		}
+	}
+	if runID.Valid {
+		info, _, _, e := s.GetRun(ctx, runID.String)
+		if e == nil {
+			it.Run = &info
+		} else if !errors.Is(e, chatapi.ErrRunNotFound) {
 			return it, c, e
 		}
 	}
@@ -310,8 +319,12 @@ func (s *Store) GetConversation(ctx context.Context, id, before int64, limit int
 	if err != nil {
 		return chatapi.ConversationDetail{}, err
 	}
-	defer rows.Close()
 	items := make([]chatapi.Item, 0, limit+1)
+	type itemRefs struct {
+		question sql.NullInt64
+		run      sql.NullString
+	}
+	refs := make([]itemRefs, 0, limit+1)
 	for rows.Next() {
 		var it chatapi.Item
 		var at int64
@@ -322,13 +335,36 @@ func (s *Store) GetConversation(ctx context.Context, id, before int64, limit int
 		}
 		it.At = unixTime(at)
 		items = append(items, it)
+		refs = append(refs, itemRefs{question: qid, run: runID})
 	}
 	if err = rows.Err(); err != nil {
+		rows.Close()
 		return chatapi.ConversationDetail{}, err
 	}
+	rows.Close()
 	more := len(items) > limit
 	if more {
 		items = items[:limit]
+		refs = refs[:limit]
+	}
+	for i, ref := range refs {
+		if ref.question.Valid {
+			question, e := s.Get(ctx, ref.question.Int64)
+			if e == nil {
+				items[i].Question = &question
+			} else if !errors.Is(e, chatapi.ErrNotFound) {
+				return chatapi.ConversationDetail{}, e
+			}
+		}
+		if ref.run.Valid {
+			info, _, _, e := s.GetRun(ctx, ref.run.String)
+			if e == nil {
+				items[i].Run = &info
+			} else if !errors.Is(e, chatapi.ErrRunNotFound) {
+				return chatapi.ConversationDetail{}, e
+			}
+		}
+		items[i].CanResend = items[i].State == chatapi.MessageRejected
 	}
 	for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
 		items[i], items[j] = items[j], items[i]

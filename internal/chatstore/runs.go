@@ -73,6 +73,7 @@ func (s *Store) leaseRuns(ctx context.Context) ([]chatapi.Run, error) {
 	}
 	rows.Close()
 	users := map[string]int{}
+	agentBusy := map[string]bool{}
 	var activeInstall int
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM conversation_runs WHERE state IN ('leased','accepted','started')`).Scan(&activeInstall); err != nil {
 		return nil, err
@@ -88,6 +89,9 @@ func (s *Store) leaseRuns(ctx context.Context) ([]chatapi.Run, error) {
 	}
 	var out []chatapi.Run
 	for _, c := range candidates {
+		if agentBusy[c.agent] {
+			continue
+		}
 		if users[c.owner] >= maxUser || (maxInstall > 0 && activeInstall >= maxInstall) {
 			continue
 		}
@@ -129,6 +133,7 @@ func (s *Store) leaseRuns(ctx context.Context) ([]chatapi.Run, error) {
 		}
 		out = append(out, run)
 		users[c.owner]++
+		agentBusy[c.agent] = true
 		activeInstall++
 	}
 	if err = tx.Commit(); err != nil {
@@ -149,9 +154,10 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 	}
 	defer tx.Rollback()
 	var item sql.NullInt64
+	var conversationID int64
 	var state string
 	var ended sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT item_id,state,ended_at FROM conversation_runs WHERE id=?`, id).Scan(&item, &state, &ended)
+	err = tx.QueryRowContext(ctx, `SELECT item_id,conversation_id,state,ended_at FROM conversation_runs WHERE id=?`, id).Scan(&item, &conversationID, &state, &ended)
 	if errors.Is(err, sql.ErrNoRows) {
 		return chatapi.ErrRunNotFound
 	}
@@ -168,6 +174,9 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 			if err == nil {
 				_, err = tx.ExecContext(ctx, `UPDATE questions SET delivery='delivered',waiting_until=NULL WHERE id=(SELECT question_id FROM conversation_items WHERE id=?) AND status='answered'`, item.Int64)
 			}
+		}
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `UPDATE conversations SET state='working',updated_at=? WHERE id=?`, s.now().UnixNano(), conversationID)
 		}
 	case chatapi.RunStarted:
 		_, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='started',started_at=COALESCE(started_at,?) WHERE id=? AND state IN ('leased','accepted','started')`, s.now().UnixNano(), id)
