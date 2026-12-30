@@ -529,10 +529,63 @@ func TestDeliveryRetryDueAndLateResult(t *testing.T) {
 	}
 }
 
+func TestConversationExportImportKeepsSessionAndRejectsWaitingMessage(t *testing.T) {
+	s, _ := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','local:owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "local:owner", By: "local:owner", Text: "waiting message"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`UPDATE conversations SET session_id='session-keep' WHERE id=?`, item.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutConversationSettings(context.Background(), chatapi.ConversationSettings{MaxRunsPerUser: 3, MaxRuns: 8, MessagesPerHour: 22, RunMinutes: 33}); err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err = s.Export(context.Background(), &data); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "import.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Shutdown()
+	if err = dst.Import(context.Background(), bytes.NewReader(data.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := dst.GetConversation(context.Background(), item.ConversationID, 0, 0)
+	if err != nil || len(detail.Items) != 1 || detail.Items[0].State != chatapi.MessageRejected || detail.Items[0].Detail != "AgentHive was restored from a backup." {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+	var session string
+	if err = dst.db.QueryRow(`SELECT session_id FROM conversations WHERE id=?`, item.ConversationID).Scan(&session); err != nil || session != "session-keep" {
+		t.Fatalf("session=%q err=%v", session, err)
+	}
+	settings, err := dst.GetConversationSettings(context.Background())
+	if err != nil || settings.MaxRunsPerUser != 3 || settings.MaxRuns != 8 || settings.RunMinutes != 33 {
+		t.Fatalf("settings=%+v err=%v", settings, err)
+	}
+}
+
 func TestImportRejectsTruncatedExport(t *testing.T) {
 	s, _ := testStore(t)
 	if err := s.Import(context.Background(), strings.NewReader("{\"version\":1,\"type\":\"header\"}\n")); err == nil {
 		t.Fatal("truncated export accepted")
+	}
+}
+
+func TestImportAcceptsVersion1Format(t *testing.T) {
+	s, _ := testStore(t)
+	legacy := strings.Join([]string{`{"version":1,"type":"header"}`, `{"version":1,"type":"agent","agent":{"id":"legacy","name":"Legacy","owner":"owner"}}`, `{"version":1,"type":"settings","settings":{"historyDays":44}}`, `{"version":1,"type":"complete"}`}, "\n")
+	if err := s.Import(context.Background(), strings.NewReader(legacy)); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := s.GetSettings(context.Background())
+	if err != nil || settings.HistoryDays != 44 {
+		t.Fatalf("settings=%+v err=%v", settings, err)
 	}
 }
 

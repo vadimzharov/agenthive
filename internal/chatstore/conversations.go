@@ -207,6 +207,19 @@ func nullableInt64(n sql.NullInt64) any {
 	return nil
 }
 
+func nullableConversation(id int64) any {
+	if id > 0 {
+		return id
+	}
+	return nil
+}
+func nullableQuestion(id int64) any {
+	if id > 0 {
+		return id
+	}
+	return nil
+}
+
 func (s *Store) PutDirectory(ctx context.Context, agents []chatapi.DirectoryAgent) error {
 	seen := map[string]bool{}
 	for _, a := range agents {
