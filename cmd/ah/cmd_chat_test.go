@@ -552,3 +552,35 @@ func TestQuestionInAConversationRun(t *testing.T) {
 		marked(false)
 	}
 }
+
+func TestHelpIsNotSentToTheOwner(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("request %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	c := chatTestClient(server)
+	for name, run := range map[string]func([]string) int{
+		"ask":    func(args []string) int { return cmdAsk(c, args, false) },
+		"tell":   func(args []string) int { return cmdTell(c, args, false) },
+		"answer": func(args []string) int { return cmdAnswer(c, args, false) },
+	} {
+		for _, help := range []string{"-h", "--help"} {
+			for _, args := range [][]string{{help}, {"owner", help}} {
+				code := -1
+				out := captureStdout(func() { code = run(args) })
+				if code != 0 || !strings.HasPrefix(out, "Usage: ah "+name) {
+					t.Errorf("%s %v: exit %d, %q", name, args, code, out)
+				}
+			}
+		}
+	}
+	for name, run := range map[string]func() int{
+		"ask":  func() int { return cmdAsk(c, []string{"owner", "--nowait"}, false) },
+		"tell": func() int { return cmdTell(c, []string{"owner", "--json-output"}, false) },
+	} {
+		if code := run(); code != 2 {
+			t.Errorf("%s with an unknown option: exit %d", name, code)
+		}
+	}
+}
