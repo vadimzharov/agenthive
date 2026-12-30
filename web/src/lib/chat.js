@@ -33,6 +33,15 @@ export function chatEmptyState({ agentsWithChat = 0, hasQuestions = false, agent
   return agentsWithChat > 0 ? "test" : "setup";
 }
 
+// What the page offers for Telegram: "account" (connect or show the user's
+// account), "setup" and "ask-admin" when the install has no bot, or "" while
+// that isn't known. Without the last two, the missing button looks like a bug.
+export function telegramOffer({ channel, loaded, isAdmin }) {
+  if (channel) return "account";
+  if (!loaded) return "";
+  return isAdmin ? "setup" : "ask-admin";
+}
+
 // Build a Map<agentId, count> from open questions, for the agents table.
 export function openQuestionsByAgent(questions) {
   const counts = new Map();

@@ -15,7 +15,8 @@ test("Chat setup release questions cover page, settings, capability routing, and
   assert.ok(questions.filter((q) => q.place === "settings/chat").length >= 3);
   const telegramSetup = questions.find((q) => /I want my agent to ask me on Telegram and wait for my answer/i.test(q.question));
   assert.equal(telegramSetup?.place, "new-agent/capabilities");
-  assert.match(telegramSetup?.values.enabledCapabilities || "", /chat/i);
+  // The answer must come from the helper, not from the question.
+  assert.doesNotMatch(`${telegramSetup.question} ${telegramSetup.values.enabledCapabilities}`, /chat/i);
   assert.ok(questions.some((q) => q.place === "chat/page" && /Can I start a conversation with an agent/i.test(q.question)));
 });
 

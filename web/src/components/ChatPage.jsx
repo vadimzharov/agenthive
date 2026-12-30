@@ -4,8 +4,8 @@ import { buttonLabel, telegramChannel } from "../lib/chatTelegram.js";
 import { TelegramConnectDialog } from "./TelegramConnectDialog.jsx";
 import { api } from "../lib/api.js";
 import { cn, formatRelativeTime } from "../lib/utils.js";
-import { PAGE_SIZE, channelLabel, chatEmptyState, chatReducer, createChatState, deliveryLabel, oldestLoaded, visibleQuestions } from "../lib/chat.js";
-import { ownerLabel } from "../lib/owner.js";
+import { PAGE_SIZE, channelLabel, chatEmptyState, chatReducer, createChatState, deliveryLabel, oldestLoaded, telegramOffer, visibleQuestions } from "../lib/chat.js";
+import { effectiveOwner, ownerLabel } from "../lib/owner.js";
 import { Button } from "./ui/button.jsx";
 import { Textarea } from "./ui/input.jsx";
 import { ConfirmDialog } from "./ui/confirm-dialog.jsx";
@@ -31,16 +31,16 @@ function Notice({ title, children }) {
   );
 }
 
-function ChatEmptyNotice({ state, onNavigate }) {
+function ChatEmptyNotice({ state, tab, onNavigate }) {
   if (state === "setup") return <Notice title="No agent can ask you questions yet.">
     <p>Chat shows questions your agents ask and lets you send an answer back.</p>
     <p>Add the <strong>Chat</strong> capability with <strong>Edit</strong> on a persistent agent.</p>
     <Button variant="secondary" onClick={() => onNavigate({ type: "agents" })}>Agents</Button>
   </Notice>;
-  if (state === "test") return <Notice title="No questions are waiting for you.">
-    <p>Test Chat by asking an agent: <code className="rounded bg-muted px-1 py-0.5">Ask me a question with ah ask owner, then tell me my answer.</code></p>
+  if (state === "test") return <Notice title="No questions yet.">
+    <p>To test Chat, open the terminal of an agent that has it and enter: <code className="select-all rounded bg-muted px-1 py-0.5">Ask me a question with ah ask owner, then tell me my answer.</code></p>
   </Notice>;
-  return <Notice title="No questions are waiting for you." />;
+  return <Notice title={tab === "all" ? "No questions yet." : "No questions are waiting for you."} />;
 }
 
 // `agent` comes from the URL (/chat?agent=<id>). `status` is GET /api/chat,
@@ -63,8 +63,8 @@ export function ChatPage({ agent = "", instances, instancesLoading = false, stat
   useEffect(() => {
     if (!available) return undefined;
     let active = true;
-    // No button if this fails: Chat works without Telegram.
-    api.getChatChannels().then((r) => { if (active) { setTelegram(telegramChannel(r)); setTelegramLoaded(true); } }).catch(() => { if (active) setTelegramLoaded(true); });
+    // Nothing about Telegram if this fails: Chat works without it.
+    api.getChatChannels().then((r) => { if (active) { setTelegram(telegramChannel(r)); setTelegramLoaded(true); } }).catch(() => {});
     return () => { active = false; };
   }, [available]);
 
@@ -74,7 +74,7 @@ export function ChatPage({ agent = "", instances, instancesLoading = false, stat
     setHistoryKnown(false);
     api.getChatQuestions({ limit: 1 }).then((page) => {
       if (active) { setHasQuestions((page.questions || []).length > 0); setHistoryKnown(true); }
-    }).catch(() => { if (active) setHistoryKnown(true); });
+    }).catch(() => { if (active) { setHasQuestions(true); setHistoryKnown(true); } });
     return () => { active = false; };
   }, [available]);
 
@@ -168,11 +168,13 @@ export function ChatPage({ agent = "", instances, instancesLoading = false, stat
   };
 
   const questions = visibleQuestions(state);
-  const ownInstances = (instances || []).filter((i) => authMode === "none" || !user?.subject || i.spec.owner === user.subject);
+  useEffect(() => { if (state.questions.length > 0) setHasQuestions(true); }, [state.questions.length]);
+  const ownInstances = (instances || []).filter((i) => authMode === "none" || effectiveOwner(i.spec.owner) === effectiveOwner(user?.subject));
   const persistentInstances = ownInstances.filter((i) => i.spec.mode !== "task");
   const chatInstances = persistentInstances.filter((i) => Object.hasOwn(i.spec.capabilities || {}, "chat"));
   const telegramBot = !available || !telegramLoaded ? "unknown" : telegram ? "configured" : "not configured";
   const telegramAccount = !telegram ? (telegramLoaded ? "not linked" : "unknown") : telegram.blocked ? "blocked" : telegram.linked ? "linked" : "not linked";
+  const offer = available ? telegramOffer({ channel: telegram, loaded: telegramLoaded, isAdmin }) : "";
   const helperValues = {
     chatState: !status ? "unavailable" : !status.enabled ? "off" : status.available ? "on" : "unavailable",
     telegramBot,
@@ -213,7 +215,7 @@ export function ChatPage({ agent = "", instances, instancesLoading = false, stat
       <>
         {error && <p role="alert" className="mb-4 rounded-md border border-destructive/50 p-3 text-sm text-destructive">{error}</p>}
         {questions.length === 0 && !state.more ? (
-          !error && <ChatEmptyNotice state={chatEmptyState({ agentsWithChat: chatInstances.length, hasQuestions: hasQuestions || questions.length > 0, agentFilter: agent })} onNavigate={onNavigate} />
+          !error && <ChatEmptyNotice state={chatEmptyState({ agentsWithChat: chatInstances.length, hasQuestions, agentFilter: agent })} tab={state.tab} onNavigate={onNavigate} />
         ) : (
           <div className="space-y-4">
             {state.tab === "open" && older}
@@ -277,11 +279,13 @@ export function ChatPage({ agent = "", instances, instancesLoading = false, stat
                 </SelectContent>
               </Select>
             </div>
-            {telegram && <Button type="button" variant="secondary" className="min-h-[40px]" onClick={() => setTelegramOpen(true)}>{buttonLabel(telegram)}</Button>}
+            {offer === "account" && <Button type="button" variant="secondary" className="min-h-[40px]" onClick={() => setTelegramOpen(true)}>{buttonLabel(telegram)}</Button>}
+            {offer === "setup" && <Button type="button" variant="secondary" className="min-h-[40px]" onClick={() => onNavigate({ type: "settings", group: "chat" })}>Set up Telegram</Button>}
           </>}
         </>}
       />
       <p className="sr-only" aria-live="polite">{state.announcement}</p>
+      {offer === "ask-admin" && <p className="mb-4 text-xs text-muted-foreground">To answer in Telegram, ask an administrator to add a bot under Settings, Chat.</p>}
       {content}
       {telegram && telegramOpen && <TelegramConnectDialog channel={telegram} onChannel={setTelegram} onClose={() => setTelegramOpen(false)} />}
       <ConfirmDialog

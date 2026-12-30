@@ -3101,6 +3101,8 @@ func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
+// applyCapabilityAvailability adds what only the server knows to the catalog's
+// own availability: whether this install runs the chat service.
 func (s *Server) applyCapabilityAvailability(info *instances.CapabilityInfo, gating instances.UserFieldGatingSettings) {
 	if info.ID != "chat" {
 		return
@@ -3112,8 +3114,6 @@ func (s *Server) applyCapabilityAvailability(info *instances.CapabilityInfo, gat
 	case gating.AuthMode == "none":
 		reason := "requires authentication (auth.mode local, proxy or oidc)"
 		info.Available, info.UnavailableReason = false, &reason
-	default:
-		info.Available, info.UnavailableReason = true, nil
 	}
 }
 

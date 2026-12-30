@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { channelLabel, chatEmptyState, chatReducer, createChatState, deliveryLabel, oldestLoaded, openQuestionsByAgent, validHistoryDays, visibleQuestions } from "./chat.js";
+import { channelLabel, chatEmptyState, chatReducer, createChatState, deliveryLabel, oldestLoaded, openQuestionsByAgent, telegramOffer, validHistoryDays, visibleQuestions } from "./chat.js";
 
 const q = (id, extra = {}) => ({ id, agentId: "a1", agentName: "worker", text: `question ${id}`, status: "open", ...extra });
 const answered = (id, text = "yes") => q(id, { status: "answered", answer: { text, by: "local:kim", channel: "telegram" } });
@@ -24,6 +24,14 @@ test("empty Chat guides users to add or test the capability, while history and f
   assert.equal(chatEmptyState({ agentsWithChat: 1 }), "test");
   assert.equal(chatEmptyState({ agentsWithChat: 1, hasQuestions: true }), "default");
   assert.equal(chatEmptyState({ agentsWithChat: 0, agentFilter: "agent-id" }), "default");
+});
+
+test("without a Telegram bot, admins can set it up and others are told whom to ask", () => {
+  const channel = { channel: "telegram", configured: true, linked: false };
+  assert.equal(telegramOffer({ channel, loaded: true, isAdmin: false }), "account");
+  assert.equal(telegramOffer({ channel: null, loaded: true, isAdmin: true }), "setup");
+  assert.equal(telegramOffer({ channel: null, loaded: true, isAdmin: false }), "ask-admin");
+  assert.equal(telegramOffer({ channel: null, loaded: false, isAdmin: true }), "");
 });
 
 test("open shows the oldest first, all the newest first", () => {
