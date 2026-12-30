@@ -207,6 +207,67 @@ func nullableInt64(n sql.NullInt64) any {
 	return nil
 }
 
+func (s *Store) PutDirectory(ctx context.Context, agents []chatapi.DirectoryAgent) error {
+	seen := map[string]bool{}
+	for _, a := range agents {
+		if a.ID == "" || a.Name == "" || a.Owner == "" || seen[a.ID] || (a.State != chatapi.DirectoryRunning && a.State != chatapi.DirectoryBusy && a.State != chatapi.DirectoryStarting && a.State != chatapi.DirectoryStopped) {
+			return chatapi.ErrInvalid
+		}
+		seen[a.ID] = true
+	}
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `DELETE FROM chat_directory`); err != nil {
+		return err
+	}
+	for _, a := range agents {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO chat_directory(agent_id,name,owner,state) VALUES(?,?,?,?)`, a.ID, a.Name, a.Owner, a.State); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) GetConversationSettings(ctx context.Context) (chatapi.ConversationSettings, error) {
+	var v chatapi.ConversationSettings
+	for key, dst := range map[string]*int{"maxRunsPerUser": &v.MaxRunsPerUser, "maxRuns": &v.MaxRuns, "messagesPerHour": &v.MessagesPerHour, "runMinutes": &v.RunMinutes} {
+		if err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(dst); err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+func (s *Store) PutConversationSettings(ctx context.Context, v chatapi.ConversationSettings) error {
+	if v.MaxRunsPerUser < 1 || v.MaxRuns < 0 || v.MessagesPerHour < 1 || v.RunMinutes < 1 || v.RunMinutes > 1440 {
+		return chatapi.ErrInvalid
+	}
+	s.write.Lock()
+	defer s.write.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	values := []struct {
+		key   string
+		value int
+	}{{"maxRunsPerUser", v.MaxRunsPerUser}, {"maxRuns", v.MaxRuns}, {"messagesPerHour", v.MessagesPerHour}, {"runMinutes", v.RunMinutes}}
+	for _, x := range values {
+		if _, err = tx.ExecContext(ctx, `UPDATE settings SET value=? WHERE key=?`, x.value, x.key); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+var _ chatapi.ConversationService = (*Store)(nil)
+
 func (s *Store) GetConversation(ctx context.Context, id, before int64, limit int) (chatapi.ConversationDetail, error) {
 	if id < 1 || before < 0 || limit < 0 || limit > 200 {
 		return chatapi.ConversationDetail{}, chatapi.ErrInvalid

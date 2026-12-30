@@ -351,6 +351,30 @@ func TestUpdateAgentTransfersConversationAndRejectsOldWaitingMessage(t *testing.
 	}
 }
 
+func TestDirectoryReplacementAndConversationSettings(t *testing.T) {
+	s, _ := testStore(t)
+	defaults, err := s.GetConversationSettings(context.Background())
+	if err != nil || defaults.MaxRunsPerUser != chatapi.DefaultMaxRunsPerUser || defaults.MaxRuns != 0 || defaults.MessagesPerHour != chatapi.DefaultMessagesPerHour || defaults.RunMinutes != chatapi.DefaultRunMinutes {
+		t.Fatalf("settings=%+v err=%v", defaults, err)
+	}
+	if err = s.PutConversationSettings(context.Background(), chatapi.ConversationSettings{MaxRunsPerUser: 2, MaxRuns: 7, MessagesPerHour: 12, RunMinutes: 90}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutConversationSettings(context.Background(), chatapi.ConversationSettings{MaxRunsPerUser: 0}); !errors.Is(err, chatapi.ErrInvalid) {
+		t.Fatalf("invalid settings=%v", err)
+	}
+	if err = s.PutDirectory(context.Background(), []chatapi.DirectoryAgent{{ID: "a", Name: "A", Owner: "one", State: chatapi.DirectoryRunning}, {ID: "b", Name: "B", Owner: "two", State: chatapi.DirectoryStopped}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutDirectory(context.Background(), []chatapi.DirectoryAgent{{ID: "a", Name: "A", Owner: "one", State: chatapi.DirectoryRunning}}); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = s.db.QueryRow(`SELECT count(*) FROM chat_directory`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("directory count=%d err=%v", count, err)
+	}
+}
+
 func TestExportImportRoundTrip(t *testing.T) {
 	s, _ := testStore(t)
 	q := ask(t, s)
