@@ -36,7 +36,7 @@ func TestMigrateSchemaThreeAddsChannelTables(t *testing.T) {
 	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
-	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers"} {
+	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers", "conversation_channel_messages"} {
 		var name string
 		if err = s.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
 			t.Fatalf("table %s: %v", table, err)

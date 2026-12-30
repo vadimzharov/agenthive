@@ -331,6 +331,34 @@ func TestRunReplyRoutesToNewestTelegramConversationMessage(t *testing.T) {
 	}
 }
 
+func TestRunFailureAndRejectedMessageRouteToTelegram(t *testing.T) {
+	c := newChat(t)
+	if err := c.PutLink(c.ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg-owner", Owner: "owner", DisplayName: "A", LinkedAt: *c.now}); err != nil {
+		c.t.Fatal(err)
+	}
+	if _, err := c.SendMessage(c.ctx, chatapi.NewMessage{AgentID: "agent", AgentName: "agent", Owner: "owner", By: "owner", Channel: chatapi.ChannelTelegram, Text: "first request"}); err != nil {
+		c.t.Fatal(err)
+	}
+	run := c.start()
+	c.finish(run.ID, chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: "the agent stopped"})
+	messages, err := c.DueChannelMessages(c.ctx, c.now.Add(time.Minute), 10)
+	if err != nil || len(messages) != 1 || messages[0].Kind != "conversation_failure" || !strings.Contains(messages[0].Payload, "the agent stopped") || !strings.Contains(messages[0].Payload, "Reply") {
+		c.t.Fatalf("failure messages=%+v err=%v", messages, err)
+	}
+	if err = c.FinishChannelMessage(c.ctx, messages[0].ID, messages[0].Payload, nil); err != nil {
+		c.t.Fatal(err)
+	}
+	if _, err = c.SendMessage(c.ctx, chatapi.NewMessage{AgentID: "agent", AgentName: "agent", Owner: "owner", By: "owner", Channel: chatapi.ChannelTelegram, Text: "second request"}); err != nil {
+		c.t.Fatal(err)
+	}
+	rejected := c.runs(1)[0]
+	c.report(rejected.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "agent is stopped"})
+	messages, err = c.DueChannelMessages(c.ctx, c.now.Add(time.Minute), 10)
+	if err != nil || len(messages) != 1 || messages[0].Kind != "conversation_failure" || !strings.Contains(messages[0].Payload, "agent is stopped") {
+		c.t.Fatalf("rejection messages=%+v err=%v", messages, err)
+	}
+}
+
 func TestDismissedQuestionStartsNothing(t *testing.T) {
 	c := newChat(t)
 	id := c.send("a", 0, "x").ConversationID
