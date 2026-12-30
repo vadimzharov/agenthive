@@ -314,6 +314,43 @@ func TestThreadsFilterAndCursorPagination(t *testing.T) {
 	}
 }
 
+func TestUpdateAgentTransfersConversationAndRejectsOldWaitingMessage(t *testing.T) {
+	s, _ := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running'); INSERT INTO agents(id,name,owner) VALUES('agent-a','A','owner')`); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "owner", By: "owner", Text: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.UpdateRun(context.Background(), runs[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "owner", By: "owner", Text: "waiting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.UpdateAgent(context.Background(), "agent-a", "Agent A", "new-owner"); err != nil {
+		t.Fatal(err)
+	}
+	_, conversation, err := s.GetItem(context.Background(), first.ID)
+	if err != nil || conversation.Owner != "new-owner" {
+		t.Fatalf("conversation=%+v err=%v", conversation, err)
+	}
+	waiting, _, err := s.GetItem(context.Background(), second.ID)
+	if err != nil || waiting.State != chatapi.MessageRejected || waiting.Detail != "The agent has another owner now." {
+		t.Fatalf("item=%+v err=%v", waiting, err)
+	}
+	active, err := s.ActiveRuns(context.Background())
+	if err != nil || len(active) != 1 || active[0].ID != runs[0].ID {
+		t.Fatalf("active=%+v err=%v", active, err)
+	}
+}
+
 func TestExportImportRoundTrip(t *testing.T) {
 	s, _ := testStore(t)
 	q := ask(t, s)

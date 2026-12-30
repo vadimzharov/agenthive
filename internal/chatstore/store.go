@@ -743,10 +743,26 @@ func (s *Store) UpdateAgent(ctx context.Context, id, name, owner string) error {
 		return err
 	}
 	defer tx.Rollback()
+	var previousOwner string
+	_ = tx.QueryRowContext(ctx, `SELECT owner FROM agents WHERE id=?`, id).Scan(&previousOwner)
 	if _, err = tx.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,owner=excluded.owner", id, name, owner); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE questions SET agent_name=?,owner=? WHERE agent_id=?", name, owner, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET agent_name=?,owner=?,updated_at=? WHERE agent_id=?`, name, owner, s.now().UnixNano(), id); err != nil {
+		return err
+	}
+	if previousOwner != "" && previousOwner != owner {
+		if _, err = tx.ExecContext(ctx, `UPDATE conversation_items SET state='rejected',detail='The agent has another owner now.' WHERE state='waiting' AND kind='message' AND by=? AND conversation_id IN (SELECT id FROM conversations WHERE agent_id=? AND owner=?)`, previousOwner, id, owner); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='rejected',ended_at=?,reason='The agent has another owner now.' WHERE agent_id=? AND owner<>? AND state IN ('leased','retry')`, s.now().UnixNano(), id, owner); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE chat_directory SET name=?,owner=? WHERE agent_id=?`, name, owner, id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -763,6 +779,12 @@ func (s *Store) DeleteAgent(ctx context.Context, id string) error {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM agents WHERE id=?", id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM conversations WHERE agent_id=?`, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM chat_directory WHERE agent_id=?`, id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -967,6 +989,10 @@ func (s *Store) CleanHistory(ctx context.Context) error {
 	}
 	cut := s.now().Add(-time.Duration(st.HistoryDays) * 24 * time.Hour).UnixNano()
 	_, err = s.db.ExecContext(ctx, "DELETE FROM questions WHERE created_at<? AND (kind='note' OR status IN ('answered','closed')) AND NOT (status='answered' AND delivery!='delivered')", cut)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `DELETE FROM conversations WHERE updated_at<? AND state NOT IN ('waiting','working','asking') AND NOT EXISTS(SELECT 1 FROM conversation_runs r WHERE r.conversation_id=conversations.id AND r.state IN ('leased','accepted','started')) AND NOT EXISTS(SELECT 1 FROM questions q WHERE q.conversation_id=conversations.id AND (q.status='open' OR (q.status='answered' AND q.delivery!='delivered')))`, cut)
 	return err
 }
 
