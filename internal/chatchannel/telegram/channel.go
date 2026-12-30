@@ -138,6 +138,14 @@ func (c *Channel) run(ctx context.Context, callbacks chatchannel.Callbacks, done
 		c.botID = strconv.FormatInt(info.ID, 10)
 		c.username = info.Username
 		c.mu.Unlock()
+		_ = c.api.Call(ctx, "setMyCommands", map[string]any{
+			"commands": []map[string]string{
+				{"command": "agents", "description": "List your agents"},
+				{"command": "to", "description": "Start a conversation with an agent"},
+				{"command": "stop", "description": "Unlink Telegram"},
+			},
+			"scope": map[string]string{"type": "all_private_chats"},
+		}, nil)
 		c.setError("")
 		_ = c.store.SetTelegramStatus(ctx, "connected", "", fingerprint)
 		pause = c.poll(ctx, callbacks, offset, info, fingerprint, pause)

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
@@ -90,6 +91,12 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 		}
 		return finish()
 	}
+	if u.CallbackQueryID == "" && strings.TrimSpace(u.Text) == "/agents" {
+		if err = s.queueTelegramAgents(ctx, tx, link.Owner, u.ExternalUserID, now); err != nil {
+			return err
+		}
+		return finish()
+	}
 	if err != nil {
 		return err
 	}
@@ -124,6 +131,66 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 		return err
 	}
 	return finish()
+}
+
+func (s *Store) queueTelegramAgents(ctx context.Context, tx *sql.Tx, owner, externalID string, now time.Time) error {
+	rows, err := tx.QueryContext(ctx, `SELECT d.agent_id,d.name,d.state,EXISTS(SELECT 1 FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE c.agent_id=d.agent_id AND i.kind='message' AND i.state='waiting') FROM chat_directory d WHERE d.owner=? ORDER BY d.name COLLATE NOCASE,d.agent_id`, owner)
+	if err != nil {
+		return err
+	}
+	var lines []string
+	for rows.Next() {
+		var id, name, state string
+		var waiting bool
+		if err = rows.Scan(&id, &name, &state, &waiting); err != nil {
+			rows.Close()
+			return err
+		}
+		label := state
+		if waiting && (state == "busy" || state == "starting") {
+			label += ", a message waits"
+		}
+		lines = append(lines, fmt.Sprintf("%s — %s", name, label))
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	text := "None of your agents has Chat. Add it in AgentHive with Edit on the agent."
+	if len(lines) > 0 {
+		text = strings.Join(lines, "\n") + "\n\nWrite to one with /to <name> <text>."
+	}
+	for _, part := range telegramLineChunks(text, 4096) {
+		if err = queueTelegramDirect(ctx, tx, externalID, "direct_notice", part, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func telegramLineChunks(text string, limit int) []string {
+	var chunks []string
+	var current strings.Builder
+	units := 0
+	for _, line := range strings.Split(text, "\n") {
+		lineUnits := len(utf16.Encode([]rune(line)))
+		if units > 0 && units+1+lineUnits > limit {
+			chunks = append(chunks, current.String())
+			current.Reset()
+			units = 0
+		}
+		if units > 0 {
+			current.WriteByte('\n')
+			units++
+		}
+		current.WriteString(line)
+		units += lineUnits
+	}
+	if current.Len() > 0 {
+		chunks = append(chunks, current.String())
+	}
+	return chunks
 }
 
 func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbound, now time.Time) (bool, error) {

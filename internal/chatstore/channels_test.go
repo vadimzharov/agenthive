@@ -115,6 +115,35 @@ func TestTelegramUpdateConsumesCodeAndReplacesAccount(t *testing.T) {
 	}
 }
 
+func TestTelegramAgentsListsOnlyLinkedOwnersAgentsInNameOrder(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutLink(ctx, ChannelLink{Channel: "telegram", ExternalUserID: "tg-list", Owner: "owner-a", DisplayName: "A", LinkedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutDirectory(ctx, []chatapi.DirectoryAgent{
+		{ID: "z", Name: "Zulu", Owner: "owner-a", State: chatapi.DirectoryBusy},
+		{ID: "a", Name: "Alpha", Owner: "owner-a", State: chatapi.DirectoryStarting},
+		{ID: "other", Name: "Hidden", Owner: "owner-b", State: chatapi.DirectoryRunning},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "z", AgentName: "Zulu", Owner: "owner-a", Text: "waiting", By: "owner-a", Channel: chatapi.ChannelTelegram}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ProcessTelegramUpdate(ctx, TelegramInbound{ExternalUserID: "tg-list", Text: "/agents", Offset: 1}); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := s.DueChannelMessages(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("messages=%+v err=%v", messages, err)
+	}
+	want := "Alpha — starting\nZulu — busy, a message waits\n\nWrite to one with /to <name> <text>."
+	if messages[0].Payload != want {
+		t.Fatalf("payload=%q want=%q", messages[0].Payload, want)
+	}
+}
+
 func TestTelegramRelinkDoesNotUnlinkSameAccountAndUsesPublicOwnerName(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
