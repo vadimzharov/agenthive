@@ -48,8 +48,11 @@ func (s *Server) handleAgentQuestion(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TaskID != "" {
 		if _, err := s.provisioner.TaskRecord(r.Context(), spec.ID, req.TaskID); err != nil {
-			writeError(w, http.StatusBadRequest, errors.New("taskId must be a run of this agent"))
-			return
+			exists, started, stateErr := s.provisioner.ChatRunState(r.Context(), spec.ID, req.TaskID)
+			if stateErr != nil || !exists || !started {
+				writeError(w, http.StatusBadRequest, errors.New("taskId must be an active run of this agent"))
+				return
+			}
 		}
 	}
 	question, err := s.chat.Ask(r.Context(), chatapi.NewQuestion{

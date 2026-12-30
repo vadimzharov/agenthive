@@ -187,6 +187,31 @@ func TestStoredChatRunResultSurvivesUntilDeleted(t *testing.T) {
 	}
 }
 
+func TestChatRunStateTracksQueuedAndRunningRequests(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	const runID = "0123456789abcdef"
+	if _, err := store.CreateChatRunRequest(ctx, id, runID, "", "message", 60, "local:alice"); err != nil {
+		t.Fatal(err)
+	}
+	prov := &Provisioner{store: store}
+	exists, started, err := prov.ChatRunState(ctx, id, runID)
+	if err != nil || !exists || started {
+		t.Fatalf("queued chat run state = %v, %v, %v", exists, started, err)
+	}
+	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, runID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm.Labels[taskStateLabel] = "running"
+	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	exists, started, err = prov.ChatRunState(ctx, id, runID)
+	if err != nil || !exists || !started {
+		t.Fatalf("running chat run state = %v, %v, %v", exists, started, err)
+	}
+}
+
 func TestTaskHandoffReturnsStoredMarkdownWithoutReparsing(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	const taskID = "0123456789abcdef"
