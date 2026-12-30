@@ -13,11 +13,17 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.10.9 {#v0109}
+
+- In v0.10.8, agents with **Chat** but without **AgentHive access** lost their
+  connection to AgentHive whenever AgentHive restarted: `ah ask owner` failed
+  with `unauthorized`. v0.10.9 reconnects them when it starts. Nothing to do.
+
 ## v0.10.8 {#v0108}
 
 - **Chat** is off by default. Turning it on (`chat.enabled`) creates a 1 GiB
   volume claim, which stays when you turn Chat off again. See
-  [Turn on chat](chat.md). Nothing to do when you leave it off.
+  [Set up Chat](chat.md). Nothing to do when you leave it off.
 - `ah` now has its own version, 1.1.0, separate from the AgentHive version.
   Agents with `ah` show **Update available**: use **Update**, then **Restart**.
 - Chat needs the built-in agent definitions of this release. A definition

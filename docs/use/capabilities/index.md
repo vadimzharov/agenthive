@@ -67,7 +67,8 @@ edit the agent or customize a template.
 | reads information about its Kubernetes environment | Kubernetes awareness | [Kubernetes awareness](k8s-awareness.md) |
 | creates and manages child agents | AgentHive access | [AgentHive access](agenthive-access.md) |
 | reads the documentation for this AgentHive install | AgentHive docs | [AgentHive docs](agenthive-docs.md) |
-| sends messages and files to a Telegram chat | Telegram | [Telegram](telegram.md) |
+| asks me a question and continues with my answer, also in Telegram | Chat | [Chat](chat.md) |
+| sends one-way messages and files to a Telegram chat | Telegram | [Telegram](telegram.md) |
 
 ## Custom capabilities
 
