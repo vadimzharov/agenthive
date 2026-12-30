@@ -97,6 +97,9 @@ type result struct {
 	Question *chatapi.Question `json:"question"`
 }
 
+// maxResponse fits a page of the longest entries: 200 of 16 KiB, as JSON.
+const maxResponse = 32 << 20
+
 func (c *Client) call(ctx context.Context, path string, in, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -181,7 +184,7 @@ func (c *Client) call(ctx context.Context, path string, in, out any) error {
 		}
 		defer resp.Body.Close()
 		var result result
-		if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); err != nil {
+		if err = json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(&result); err != nil {
 			return chatapi.ErrUnavailable
 		}
 		if out != nil {

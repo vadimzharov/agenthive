@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -20,85 +21,62 @@ func (s *Store) Threads(ctx context.Context, f chatapi.ThreadFilter) (chatapi.Th
 	}
 	page := chatapi.ThreadPage{Waiting: []chatapi.Thread{}, Recent: []chatapi.Thread{}}
 	if f.Before == "" {
-		q := `SELECT id,agent_id,agent_name,owner,text,created_at,status,delivery FROM questions WHERE owner=? AND kind='question' AND status='open' AND conversation_id IS NULL`
-		args := []any{f.Owner}
-		if f.AgentID != "" {
-			q += ` AND agent_id=?`
-			args = append(args, f.AgentID)
-		}
-		q += ` ORDER BY created_at,id`
-		rows, err := s.db.QueryContext(ctx, q, args...)
+		// Its time is that of the oldest open question.
+		waiting, err := queryThreads(ctx, s.db, `SELECT * FROM (
+SELECT 'conversation' AS kind,c.id,c.agent_id,c.agent_name,c.owner,c.title,'asking','',(SELECT min(created_at) FROM questions q WHERE q.conversation_id=c.id AND q.status='open') AS since FROM conversations c WHERE c.owner=? AND c.state='asking'
+UNION ALL
+SELECT 'question',id,agent_id,agent_name,owner,substr(text,1,2000),'asking',status,created_at FROM questions WHERE owner=? AND status='open' AND conversation_id IS NULL
+) WHERE ?='' OR agent_id=? ORDER BY since,id`, f.Owner, f.Owner, f.AgentID, f.AgentID)
 		if err != nil {
 			return page, err
 		}
-		for rows.Next() {
-			var t chatapi.Thread
-			var at int64
-			var status chatapi.Status
-			var delivery chatapi.Delivery
-			t.Kind = chatapi.ThreadQuestion
-			t.State = chatapi.ThreadAsking
-			if err = rows.Scan(&t.ID, &t.AgentID, &t.AgentName, &t.Owner, &t.Title, &at, &status, &delivery); err != nil {
-				rows.Close()
-				return page, err
-			}
-			t.UpdatedAt = unixTime(at)
-			t.QuestionStatus = status
-			page.Waiting = append(page.Waiting, t)
-		}
-		if err = rows.Err(); err != nil {
-			rows.Close()
-			return page, err
-		}
-		rows.Close()
+		page.Waiting = waiting
 	}
-	var cursorAt int64
-	var cursorID int64
-	var cursorKind string
+	at, id, kind := int64(math.MaxInt64), int64(0), ""
 	if f.Before != "" {
 		var err error
-		cursorAt, cursorID, cursorKind, err = decodeThreadCursor(f.Before)
-		if err != nil {
+		if at, id, kind, err = decodeThreadCursor(f.Before); err != nil {
 			return page, chatapi.ErrInvalid
 		}
 	}
-	query := `SELECT kind,id,agent_id,agent_name,owner,title,state,question_status,updated_at FROM (
-SELECT 'conversation' AS kind,c.id,c.agent_id,c.agent_name,c.owner,c.title,c.state,'' AS question_status,c.updated_at FROM conversations c WHERE c.owner=?
-UNION ALL
-SELECT q.kind AS kind,q.id,q.agent_id,q.agent_name,q.owner,q.text AS title,CASE WHEN q.delivery='failed' THEN 'failed' WHEN q.status='answered' AND q.delivery='pending' THEN 'waiting' ELSE 'done' END AS state,q.status AS question_status,q.created_at AS updated_at FROM questions q WHERE q.owner=? AND q.conversation_id IS NULL AND q.status!='open'
-) t WHERE (?='' OR t.agent_id=?) AND (?=0 OR t.updated_at<? OR (t.updated_at=? AND (t.id<? OR (t.id=? AND t.kind<?)))) ORDER BY t.updated_at DESC,t.id DESC,t.kind DESC LIMIT ?`
-	args := []any{f.Owner, f.Owner, f.AgentID, f.AgentID, cursorAt, cursorAt, cursorAt, cursorID, cursorID, cursorKind, limit + 1}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	// Each half stops after a page, so that only the indexes are read.
+	recent, err := queryThreads(ctx, s.db, `SELECT * FROM (
+SELECT 'conversation' AS kind,id,agent_id,agent_name,owner,title,state,'',updated_at FROM conversations
+WHERE owner=?1 AND state<>'asking' AND (?2='' OR agent_id=?2) AND (updated_at<?3 OR (updated_at=?3 AND (id<?4 OR (id=?4 AND 'conversation'<?5)))) ORDER BY updated_at DESC,id DESC LIMIT ?6)
+UNION ALL SELECT * FROM (
+SELECT kind,id,agent_id,agent_name,owner,substr(text,1,2000),CASE WHEN delivery='failed' THEN 'failed' WHEN status='answered' AND delivery='pending' THEN 'waiting' ELSE 'done' END,status,updated_at FROM questions
+WHERE owner=?1 AND conversation_id IS NULL AND status<>'open' AND (?2='' OR agent_id=?2) AND (updated_at<?3 OR (updated_at=?3 AND (id<?4 OR (id=?4 AND kind<?5)))) ORDER BY updated_at DESC,id DESC LIMIT ?6)
+ORDER BY updated_at DESC,id DESC,kind DESC LIMIT ?6`, f.Owner, f.AgentID, at, id, kind, limit+1)
 	if err != nil {
 		return page, err
 	}
-	for rows.Next() {
-		var t chatapi.Thread
-		var kind, status string
-		var at int64
-		if err = rows.Scan(&kind, &t.ID, &t.AgentID, &t.AgentName, &t.Owner, &t.Title, &status, &t.QuestionStatus, &at); err != nil {
-			rows.Close()
-			return page, err
-		}
-		t.Kind = chatapi.ThreadKind(kind)
-		t.State = chatapi.ThreadState(status)
-		t.UpdatedAt = unixTime(at)
-		page.Recent = append(page.Recent, t)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return page, err
-	}
-	rows.Close()
-	more := len(page.Recent) > limit
-	if more {
-		page.Recent = page.Recent[:limit]
-	}
-	if len(page.Recent) > 0 && more {
-		last := page.Recent[len(page.Recent)-1]
+	page.Recent = recent
+	if len(recent) > limit {
+		page.Recent = recent[:limit]
+		last := page.Recent[limit-1]
 		page.Next = encodeThreadCursor(last.UpdatedAt.UnixNano(), last.ID, string(last.Kind))
 	}
 	return page, nil
+}
+
+func queryThreads(ctx context.Context, q querier, query string, args ...any) ([]chatapi.Thread, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []chatapi.Thread{}
+	for rows.Next() {
+		var t chatapi.Thread
+		var at int64
+		if err = rows.Scan(&t.Kind, &t.ID, &t.AgentID, &t.AgentName, &t.Owner, &t.Title, &t.State, &t.QuestionStatus, &at); err != nil {
+			return nil, err
+		}
+		t.Title = firstLine(t.Title)
+		t.UpdatedAt = unixTime(at)
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 func encodeThreadCursor(at, id int64, kind string) string {

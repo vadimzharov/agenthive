@@ -3,11 +3,13 @@ package chatclient
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
@@ -156,5 +158,19 @@ func TestRefreshingClientReloadsSecretAfter401(t *testing.T) {
 	}
 	if !oldRejected || loads < 2 {
 		t.Fatalf("old rejected=%v credential loads=%d", oldRejected, loads)
+	}
+}
+
+func TestLongestConversationPageFitsTheResponse(t *testing.T) {
+	d := chatapi.ConversationDetail{}
+	for i := 0; i < 200; i++ {
+		d.Items = append(d.Items, chatapi.Item{ID: int64(i + 1), Text: strings.Repeat("\x01", chatapi.MaxReplyBytes)})
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) >= maxResponse {
+		t.Fatalf("%d bytes don't fit %d", len(b), maxResponse)
 	}
 }
