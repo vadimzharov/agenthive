@@ -228,6 +228,52 @@ func TestRunLeaseKeepsIDAcrossRetryAndFinishIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestConversationQuestionAnswerBecomesFollowupRun(t *testing.T) {
+	s, _ := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "owner", By: "owner", Text: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.UpdateRun(context.Background(), runs[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent-a", AgentName: "A", Owner: "owner", Text: "choose?", Origin: chatapi.Origin{TaskID: runs[0].ID}})
+	if err != nil || q.Origin.ConversationID != item.ConversationID {
+		t.Fatalf("question=%+v err=%v", q, err)
+	}
+	if _, err = s.AnswerQuestion(context.Background(), q.ID, chatapi.Answer{Text: "yes", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishRun(context.Background(), runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "stale reply"}); err != nil {
+		t.Fatal(err)
+	}
+	follow, err := s.Runs(context.Background(), 0)
+	if err != nil || len(follow) != 1 || follow[0].Question == nil || follow[0].Question.ID != q.ID {
+		t.Fatalf("follow=%+v err=%v", follow, err)
+	}
+	if err = s.UpdateRun(context.Background(), follow[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(context.Background(), q.ID)
+	if err != nil || got.Delivery != chatapi.DeliveryDelivered {
+		t.Fatalf("question=%+v err=%v", got, err)
+	}
+	if err = s.FinishRun(context.Background(), follow[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "final reply"}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := s.GetConversation(context.Background(), item.ConversationID, 0, 0)
+	if err != nil || detail.State != chatapi.ThreadDone {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+}
+
 func TestExportImportRoundTrip(t *testing.T) {
 	s, _ := testStore(t)
 	q := ask(t, s)

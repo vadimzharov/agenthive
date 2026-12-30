@@ -256,6 +256,18 @@ func (s *Store) Ask(ctx context.Context, q chatapi.NewQuestion) (chatapi.Questio
 		return chatapi.Question{}, err
 	}
 	defer tx.Rollback()
+	var conversationID sql.NullInt64
+	if q.Origin.TaskID != "" {
+		var runAgent, runOwner string
+		err = tx.QueryRowContext(ctx, `SELECT conversation_id,agent_id,owner FROM conversation_runs WHERE id=? AND state IN ('leased','accepted','started')`, q.Origin.TaskID).Scan(&conversationID, &runAgent, &runOwner)
+		if err == nil && runAgent == q.AgentID && runOwner == q.Owner {
+			q.Origin.ConversationID = conversationID.Int64
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return chatapi.Question{}, err
+		} else {
+			conversationID = sql.NullInt64{}
+		}
+	}
 	if q.Kind == chatapi.KindQuestion {
 		var id int64
 		err = tx.QueryRowContext(ctx, "SELECT id FROM questions WHERE kind=? AND agent_id=? AND origin=? AND text=? AND status=? LIMIT 1", q.Kind, q.AgentID, mustJSON(q.Origin), q.Text, chatapi.StatusOpen).Scan(&id)
@@ -286,11 +298,23 @@ func (s *Store) Ask(ctx context.Context, q chatapi.NewQuestion) (chatapi.Questio
 	if q.Kind == chatapi.KindQuestion {
 		st = chatapi.StatusOpen
 	}
-	res, err := tx.ExecContext(ctx, "INSERT INTO questions(kind,agent_id,agent_name,owner,origin,text,created_at,status,delivery) VALUES(?,?,?,?,?,?,?,?,?)", q.Kind, q.AgentID, q.AgentName, q.Owner, mustJSON(q.Origin), q.Text, now.UnixNano(), st, del)
+	res, err := tx.ExecContext(ctx, "INSERT INTO questions(kind,agent_id,agent_name,owner,origin,text,created_at,status,delivery,conversation_id,run_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)", q.Kind, q.AgentID, q.AgentName, q.Owner, mustJSON(q.Origin), q.Text, now.UnixNano(), st, del, nullableInt64(conversationID), q.Origin.TaskID)
 	if err != nil {
 		return chatapi.Question{}, err
 	}
 	id, _ := res.LastInsertId()
+	if conversationID.Valid {
+		itemKind := chatapi.ItemQuestion
+		if q.Kind == chatapi.KindNote {
+			itemKind = chatapi.ItemNote
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO conversation_items(conversation_id,kind,text,at,question_id,run_id) VALUES(?,?,?,?,?,?)`, conversationID.Int64, itemKind, q.Text, now.UnixNano(), id, q.Origin.TaskID); err != nil {
+			return chatapi.Question{}, err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE conversations SET state=CASE WHEN ?='question' THEN 'asking' ELSE state END,updated_at=? WHERE id=?`, q.Kind, now.UnixNano(), conversationID.Int64); err != nil {
+			return chatapi.Question{}, err
+		}
+	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,owner=excluded.owner", q.AgentID, q.AgentName, q.Owner); err != nil {
 		return chatapi.Question{}, err
 	}
@@ -552,6 +576,20 @@ func (s *Store) AnswerQuestion(ctx context.Context, id int64, a chatapi.Answer) 
 	q, err := answerQuestionTx(ctx, tx, id, a, s.now())
 	if err != nil {
 		return q, err
+	}
+	if q.Origin.ConversationID > 0 {
+		var waitingUntil sql.NullInt64
+		if err = tx.QueryRowContext(ctx, `SELECT waiting_until FROM questions WHERE id=?`, id).Scan(&waitingUntil); err != nil {
+			return q, err
+		}
+		if !waitingUntil.Valid || waitingUntil.Int64 <= s.now().UnixNano() {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO conversation_items(conversation_id,kind,text,at,by,channel,state,question_id) VALUES(?,'message',?,?,?,?, 'waiting',?)`, q.Origin.ConversationID, a.Text, s.now().UnixNano(), a.By, a.Channel, id); err != nil {
+				return q, err
+			}
+			if _, err = tx.ExecContext(ctx, `UPDATE conversations SET state='waiting',updated_at=? WHERE id=?`, s.now().UnixNano(), q.Origin.ConversationID); err != nil {
+				return q, err
+			}
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return q, err

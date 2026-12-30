@@ -200,6 +200,13 @@ func (s *Store) item(ctx context.Context, id int64) (chatapi.Item, error) {
 
 func unixTime(n int64) time.Time { return time.Unix(0, n).UTC() }
 
+func nullableInt64(n sql.NullInt64) any {
+	if n.Valid {
+		return n.Int64
+	}
+	return nil
+}
+
 func (s *Store) GetConversation(ctx context.Context, id, before int64, limit int) (chatapi.ConversationDetail, error) {
 	if id < 1 || before < 0 || limit < 0 || limit > 200 {
 		return chatapi.ConversationDetail{}, chatapi.ErrInvalid

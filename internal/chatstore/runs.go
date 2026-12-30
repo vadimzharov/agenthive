@@ -49,18 +49,19 @@ func (s *Store) leaseRuns(ctx context.Context) ([]chatapi.Run, error) {
 	if err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='runMinutes'`).Scan(&timeout); err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.text,i.by,i.channel,c.agent_id,c.agent_name,c.owner,c.session_id FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.kind='message' AND i.state='waiting' AND (i.run_id IS NULL OR EXISTS(SELECT 1 FROM conversation_runs r WHERE r.id=i.run_id AND (r.state='retry' AND (r.retry_at IS NULL OR r.retry_at<=?) OR r.state='leased' AND r.lease_until<=?))) AND NOT EXISTS(SELECT 1 FROM conversation_runs r WHERE r.agent_id=c.agent_id AND (r.state IN ('accepted','started') OR r.state='leased' AND r.lease_until>?)) ORDER BY i.at,i.id`, now, now, now)
+	rows, err := tx.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.text,i.by,i.channel,i.question_id,c.agent_id,c.agent_name,c.owner,c.session_id FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.kind='message' AND i.state='waiting' AND (i.run_id IS NULL OR EXISTS(SELECT 1 FROM conversation_runs r WHERE r.id=i.run_id AND (r.state='retry' AND (r.retry_at IS NULL OR r.retry_at<=?) OR r.state='leased' AND r.lease_until<=?))) AND NOT EXISTS(SELECT 1 FROM conversation_runs r WHERE r.agent_id=c.agent_id AND (r.state IN ('accepted','started') OR r.state='leased' AND r.lease_until>?)) ORDER BY i.at,i.id`, now, now, now)
 	if err != nil {
 		return nil, err
 	}
 	type candidate struct {
 		item, conv                                     int64
+		question                                       sql.NullInt64
 		text, by, channel, agent, name, owner, session string
 	}
 	var candidates []candidate
 	for rows.Next() {
 		var c candidate
-		if err = rows.Scan(&c.item, &c.conv, &c.text, &c.by, &c.channel, &c.agent, &c.name, &c.owner, &c.session); err != nil {
+		if err = rows.Scan(&c.item, &c.conv, &c.text, &c.by, &c.channel, &c.question, &c.agent, &c.name, &c.owner, &c.session); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -118,7 +119,15 @@ func (s *Store) leaseRuns(ctx context.Context) ([]chatapi.Run, error) {
 			return nil, err
 		}
 		item := chatapi.Item{ID: c.item, ConversationID: c.conv, Kind: chatapi.ItemMessage, Text: c.text, By: c.by, Channel: c.channel, State: chatapi.MessageWaiting, At: s.now()}
-		out = append(out, chatapi.Run{ID: runID, ConversationID: c.conv, AgentID: c.agent, AgentName: c.name, Owner: c.owner, SessionID: c.session, Message: &item, TimeoutSeconds: timeout * 60, FirstTriedAt: unixTime(first)})
+		run := chatapi.Run{ID: runID, ConversationID: c.conv, AgentID: c.agent, AgentName: c.name, Owner: c.owner, SessionID: c.session, Message: &item, TimeoutSeconds: timeout * 60, FirstTriedAt: unixTime(first)}
+		if c.question.Valid {
+			question, e := get(ctx, tx, c.question.Int64, s.now)
+			if e != nil {
+				return nil, e
+			}
+			run.Question = &question
+		}
+		out = append(out, run)
 		users[c.owner]++
 		activeInstall++
 	}
@@ -156,6 +165,9 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 	case chatapi.RunAccepted:
 		if _, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='accepted',accepted_at=COALESCE(accepted_at,?),lease_until=NULL WHERE id=? AND state IN ('leased','accepted')`, s.now().UnixNano(), id); err == nil && item.Valid {
 			_, err = tx.ExecContext(ctx, `UPDATE conversation_items SET state='running' WHERE id=? AND state='waiting'`, item.Int64)
+			if err == nil {
+				_, err = tx.ExecContext(ctx, `UPDATE questions SET delivery='delivered',waiting_until=NULL WHERE id=(SELECT question_id FROM conversation_items WHERE id=?) AND status='answered'`, item.Int64)
+			}
 		}
 	case chatapi.RunStarted:
 		_, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='started',started_at=COALESCE(started_at,?) WHERE id=? AND state IN ('leased','accepted','started')`, s.now().UnixNano(), id)
@@ -214,20 +226,25 @@ func (s *Store) FinishRun(ctx context.Context, id string, r chatapi.RunResult) e
 	if _, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='finished',outcome=?,reason=?,session_id=?,handoff=?,output=?,started_at=COALESCE(started_at,?),ended_at=? WHERE id=?`, r.Outcome, r.Reason, r.SessionID, r.Handoff, r.Output, nullableTime(r.StartedAt), now.UTC().UnixNano(), id); err != nil {
 		return err
 	}
-	var open int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions WHERE conversation_id=? AND (status='open' OR (status='answered' AND delivery!='delivered'))`, conv).Scan(&open); err != nil {
+	var open, pending int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions WHERE conversation_id=? AND status='open'`, conv).Scan(&open); err != nil {
+		return err
+	}
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions WHERE conversation_id=? AND status='answered' AND delivery!='delivered'`, conv).Scan(&pending); err != nil {
 		return err
 	}
 	stateNow := "done"
 	if open > 0 {
 		stateNow = "asking"
+	} else if pending > 0 {
+		stateNow = "waiting"
 	}
 	if item.Valid {
 		if _, err = tx.ExecContext(ctx, `UPDATE conversation_items SET state='done' WHERE id=?`, item.Int64); err != nil {
 			return err
 		}
 	}
-	if open == 0 {
+	if open == 0 && pending == 0 {
 		kind, text := chatapi.ItemReply, r.Handoff
 		if r.Outcome != chatapi.RunSucceeded {
 			kind, text = chatapi.ItemFailure, r.Reason
