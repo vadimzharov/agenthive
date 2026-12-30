@@ -121,6 +121,9 @@ func (s *Store) ProcessTelegramUpdate(ctx context.Context, u TelegramInbound) er
 				return err
 			}
 		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM channel_messages WHERE channel='telegram' AND external_user_id=?`, u.ExternalUserID); err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM channel_links WHERE channel='telegram' AND owner=?`, link.Owner); err != nil {
 			return err
 		}
@@ -349,6 +352,14 @@ func (s *Store) processLinkCode(ctx context.Context, tx *sql.Tx, u TelegramInbou
 			if _, err = tx.ExecContext(ctx, q, u.ExternalUserID, owner); err != nil {
 				return false, err
 			}
+		}
+		for _, x := range old {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM channel_messages WHERE channel='telegram' AND external_user_id=?`, x.id); err != nil {
+				return false, err
+			}
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM channel_messages WHERE channel='telegram' AND external_user_id=?`, u.ExternalUserID); err != nil {
+			return false, err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at,blocked) VALUES('telegram',?,?,?,?,0)`, u.ExternalUserID, owner, u.DisplayName, now.UnixNano()); err != nil {
 			return false, err

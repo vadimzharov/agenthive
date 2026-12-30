@@ -232,13 +232,20 @@ func TestTelegramUnlinkRemovesConversationOutboxAndReplyIDs(t *testing.T) {
 	if err = s.BindConversationChannelMessage(ctx, "telegram", "owner", "tg-unlink", "remembered", item.ConversationID, "conversation_reply", 0, *now); err != nil {
 		t.Fatal(err)
 	}
+	question, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent", AgentName: "Agent", Owner: "owner", Text: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.BindChannelMessage(ctx, "telegram", question.ID, "tg-unlink", "question-message"); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.QueueChannelMessage(ctx, OutboxMessage{Channel: "telegram", Owner: "owner", Kind: "conversation_reply", Payload: "reply", NextTry: *now}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.UnlinkOwner(ctx, "telegram", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"conversation_channel_messages", "channel_outbox"} {
+	for _, table := range []string{"conversation_channel_messages", "channel_messages", "channel_outbox"} {
 		var count int
 		if err = s.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("%s rows=%d err=%v", table, count, err)

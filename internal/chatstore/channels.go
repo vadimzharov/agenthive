@@ -89,7 +89,7 @@ func (s *Store) Links(ctx context.Context, owner string) ([]ChannelLink, error) 
 // Unlink removes an external account mapping.
 func (s *Store) Unlink(ctx context.Context, channel, externalID string) error {
 	return s.update(ctx, func(tx *sql.Tx) error {
-		for _, q := range []string{`DELETE FROM channel_outbox WHERE channel=? AND external_user_id=?`, `DELETE FROM conversation_channel_messages WHERE channel=? AND external_user_id=?`, `DELETE FROM channel_links WHERE channel=? AND external_user_id=?`} {
+		for _, q := range []string{`DELETE FROM channel_outbox WHERE channel=? AND external_user_id=?`, `DELETE FROM conversation_channel_messages WHERE channel=? AND external_user_id=?`, `DELETE FROM channel_messages WHERE channel=? AND external_user_id=?`, `DELETE FROM channel_links WHERE channel=? AND external_user_id=?`} {
 			if _, err := tx.ExecContext(ctx, q, channel, externalID); err != nil {
 				return err
 			}
@@ -110,8 +110,12 @@ func (s *Store) UnlinkOwner(ctx context.Context, channel, owner string) (Channel
 	if err != nil {
 		return l, err
 	}
-	for _, q := range []string{`DELETE FROM channel_outbox WHERE channel=? AND owner=?`, `DELETE FROM conversation_channel_messages WHERE channel=? AND owner=?`} {
-		if _, err = s.db.ExecContext(ctx, q, channel, owner); err != nil {
+	for _, q := range []string{`DELETE FROM channel_outbox WHERE channel=? AND owner=?`, `DELETE FROM conversation_channel_messages WHERE channel=? AND owner=?`, `DELETE FROM channel_messages WHERE channel=? AND external_user_id=?`} {
+		arg := owner
+		if q == `DELETE FROM channel_messages WHERE channel=? AND external_user_id=?` {
+			arg = l.ExternalUserID
+		}
+		if _, err = s.db.ExecContext(ctx, q, channel, arg); err != nil {
 			return l, err
 		}
 	}
