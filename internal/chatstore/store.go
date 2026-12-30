@@ -471,6 +471,9 @@ func (s *Store) Take(ctx context.Context, id int64, t chatapi.Take) (chatapi.Que
 		}
 		if x.Status == chatapi.StatusAnswered {
 			_, err = tx.ExecContext(ctx, "UPDATE questions SET delivery='delivered',waiting_until=NULL WHERE id=?", id)
+			if err == nil && x.Origin.ConversationID > 0 {
+				_, err = tx.ExecContext(ctx, `UPDATE conversations SET state='working',updated_at=? WHERE id=?`, s.now().UnixNano(), x.Origin.ConversationID)
+			}
 			if err == nil {
 				err = tx.Commit()
 			} else {
@@ -617,6 +620,24 @@ func (s *Store) Close(ctx context.Context, id int64) (chatapi.Question, error) {
 	}
 	if err = queueOwnerChannelMessage(ctx, tx, q.Owner, id, "question_state", string(chatapi.StatusClosed), s.now()); err != nil {
 		return q, err
+	}
+	if q.Origin.ConversationID > 0 {
+		var open, pending int
+		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions WHERE conversation_id=? AND status='open'`, q.Origin.ConversationID).Scan(&open); err != nil {
+			return q, err
+		}
+		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions WHERE conversation_id=? AND status='answered' AND delivery!='delivered'`, q.Origin.ConversationID).Scan(&pending); err != nil {
+			return q, err
+		}
+		state := "done"
+		if open > 0 {
+			state = "asking"
+		} else if pending > 0 {
+			state = "waiting"
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE conversations SET state=?,updated_at=? WHERE id=?`, state, s.now().UnixNano(), q.Origin.ConversationID); err != nil {
+			return q, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return q, err

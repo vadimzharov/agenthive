@@ -261,7 +261,7 @@ func TestConversationQuestionAnswerBecomesFollowupRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	follow, err := s.Runs(context.Background(), 0)
-	if err != nil || len(follow) != 1 || follow[0].Question == nil || follow[0].Question.ID != q.ID {
+	if err != nil || len(follow) != 1 || follow[0].Question == nil || follow[0].Question.ID != q.ID || follow[0].Message != nil {
 		t.Fatalf("follow=%+v err=%v", follow, err)
 	}
 	if err = s.UpdateRun(context.Background(), follow[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {

@@ -130,6 +130,7 @@ func (s *Store) leaseRuns(ctx context.Context) ([]chatapi.Run, error) {
 				return nil, e
 			}
 			run.Question = &question
+			run.Message = nil
 		}
 		out = append(out, run)
 		users[c.owner]++
