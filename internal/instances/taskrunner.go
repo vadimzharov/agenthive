@@ -1249,7 +1249,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			defer p.notifyChatRuns()
 		}
 		if err = p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
-			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Kind: started.Kind, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued, SessionID: started.SessionID, ContinuedFrom: started.ContinuedFrom, AutoContinue: autoContinueStatusToAPI(started.AutoContinue)}}, st.Tasks...)
+			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Kind: started.Kind, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued - 1, SessionID: started.SessionID, ContinuedFrom: started.ContinuedFrom, AutoContinue: autoContinueStatusToAPI(started.AutoContinue)}}, st.Tasks...)
 			setActiveTaskSummary(st)
 		}); err != nil {
 			return true, reconcile.Result{}, err

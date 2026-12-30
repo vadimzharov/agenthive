@@ -348,9 +348,9 @@ a warning. The JSON output uses `clientVersion` and `serverVersion`, and adds
 
 ```
 ah version
-ah 1.1.1
+ah 1.2.0
 server v0.10.8
-server ah 1.1.1
+server ah 1.2.0
 ```
 
 ### `ah install --to <dir>`

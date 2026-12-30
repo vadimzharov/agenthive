@@ -22,7 +22,7 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   in Telegram. Each message starts an unattended run with everything the agent
   has access to. See [What a message in Chat can do](../reference/security.md#chat-service).
   Admins can limit the runs in **Settings → Chat**.
-- `ah` 1.1.1: agents with `ah` show **Update available**. Use **Update**, then
+- `ah` 1.2.0: agents with `ah` show **Update available**. Use **Update**, then
   **Restart**. Conversations work without it, but an agent that asks you
   something in one might keep waiting instead of ending its run.
 
