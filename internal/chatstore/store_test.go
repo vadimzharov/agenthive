@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,6 +97,564 @@ func TestRestartOnDisk(t *testing.T) {
 	got, err := s.Get(context.Background(), q.ID)
 	if err != nil || got.Text != "persist" {
 		t.Fatalf("got=%+v err=%v", got, err)
+	}
+}
+
+func TestMigrateVersion4PreservesQuestionsLinksAndOutbox(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v4.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements := []string{
+		`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until INTEGER, parked INTEGER NOT NULL DEFAULT 0, lease_until INTEGER, due_at INTEGER)`,
+		`CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL)`,
+		`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+		`INSERT INTO settings VALUES('historyDays','90')`,
+		`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
+		`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
+	}
+	statements = append(statements, channelTables()...)
+	statements = append(statements,
+		`INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,status,delivery) VALUES(17,'question','a','Agent','owner','{}','Need input',100,'open','pending')`,
+		`INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,status,delivery) VALUES(18,'note','a','Agent','owner','{}','Existing note',101,'note','none')`,
+		`INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at) VALUES('telegram','tg-1','owner','Owner',100)`,
+		`INSERT INTO channel_outbox(channel,owner,external_user_id,question_id,kind,payload,next_try,created_at) VALUES('telegram','owner','tg-1',17,'question','payload',200,100)`,
+		`PRAGMA user_version=4`)
+	for _, statement := range statements {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+	var version int
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+		t.Fatalf("schema version=%d err=%v", version, err)
+	}
+	q, err := s.Get(context.Background(), 17)
+	if err != nil || q.Text != "Need input" {
+		t.Fatalf("question=%+v err=%v", q, err)
+	}
+	note, err := s.Get(context.Background(), 18)
+	if err != nil || note.Kind != chatapi.KindNote || note.Text != "Existing note" {
+		t.Fatalf("note=%+v err=%v", note, err)
+	}
+	link, err := s.Link(context.Background(), "telegram", "tg-1")
+	if err != nil || link.Owner != "owner" {
+		t.Fatalf("link=%+v err=%v", link, err)
+	}
+	msgs, err := s.DueChannelMessages(context.Background(), time.Unix(0, 200), 10)
+	if err != nil || len(msgs) != 1 || msgs[0].Payload != "payload" {
+		t.Fatalf("outbox=%+v err=%v", msgs, err)
+	}
+}
+
+func TestSendMessageOwnershipLimitsAndCancel(t *testing.T) {
+	s, now := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	msg := chatapi.NewMessage{AgentID: "agent-a", AgentName: "A", Owner: "owner", By: "owner", Channel: chatapi.ChannelWeb, Text: "first line\nsecond line"}
+	item, err := s.SendMessage(context.Background(), msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := s.GetConversation(context.Background(), item.ConversationID, 0, 0)
+	if err != nil || conversation.Title != "first line" || len(conversation.Items) != 1 {
+		t.Fatalf("conversation=%+v err=%v", conversation, err)
+	}
+	other := msg
+	other.Owner, other.ConversationID = "other", item.ConversationID
+	if _, err = s.SendMessage(context.Background(), other); !errors.Is(err, chatapi.ErrConversationNotFound) {
+		t.Fatalf("other owner error=%v", err)
+	}
+	cancelled, err := s.CancelMessage(context.Background(), item.ID)
+	if err != nil || cancelled.State != chatapi.MessageCancelled {
+		t.Fatalf("cancelled=%+v err=%v", cancelled, err)
+	}
+	if _, err = s.CancelMessage(context.Background(), item.ID); !errors.Is(err, chatapi.ErrNotWaiting) {
+		t.Fatalf("second cancel=%v", err)
+	}
+	*now = now.Add(time.Hour)
+	tooLong := msg
+	tooLong.Text = strings.Repeat("x", chatapi.MaxTextBytes+1)
+	if _, err = s.SendMessage(context.Background(), tooLong); !errors.Is(err, chatapi.ErrInvalid) {
+		t.Fatalf("long message error=%v", err)
+	}
+}
+
+func TestRunLeaseKeepsIDAcrossRetryAndFinishIsIdempotent(t *testing.T) {
+	s, now := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "owner", By: "owner", Text: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	runID := runs[0].ID
+	if len(runID) != 16 || strings.ToLower(runID) != runID {
+		t.Fatalf("run id=%q", runID)
+	}
+	if err = s.UpdateRun(context.Background(), runID, chatapi.RunUpdate{State: chatapi.RunRetry, RetryAfterSeconds: 1}); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(2 * time.Second)
+	runs, err = s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 || runs[0].ID != runID {
+		t.Fatalf("retried runs=%+v err=%v", runs, err)
+	}
+	if err = s.UpdateRun(context.Background(), runID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishRun(context.Background(), runID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "reply", Output: "log"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.UpdateRun(context.Background(), runID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := s.GetConversation(context.Background(), item.ConversationID, 0, 0)
+	if err != nil || len(detail.Items) != 2 || detail.Items[1].Kind != chatapi.ItemReply {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+	_, _, output, err := s.GetRun(context.Background(), runID)
+	if err != nil || output != "log" {
+		t.Fatalf("output=%q err=%v", output, err)
+	}
+}
+
+func TestConversationQuestionAnswerBecomesFollowupRun(t *testing.T) {
+	s, _ := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "owner", By: "owner", Text: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.UpdateRun(context.Background(), runs[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent-a", AgentName: "A", Owner: "owner", Text: "choose?", Origin: chatapi.Origin{TaskID: runs[0].ID}})
+	if err != nil || q.Origin.ConversationID != item.ConversationID {
+		t.Fatalf("question=%+v err=%v", q, err)
+	}
+	if _, err = s.AnswerQuestion(context.Background(), q.ID, chatapi.Answer{Text: "yes", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishRun(context.Background(), runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "stale reply"}); err != nil {
+		t.Fatal(err)
+	}
+	follow, err := s.Runs(context.Background(), 0)
+	if err != nil || len(follow) != 1 || follow[0].Question == nil || follow[0].Question.ID != q.ID || follow[0].Message != nil {
+		t.Fatalf("follow=%+v err=%v", follow, err)
+	}
+	if err = s.UpdateRun(context.Background(), follow[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(context.Background(), q.ID)
+	if err != nil || got.Delivery != chatapi.DeliveryDelivered {
+		t.Fatalf("question=%+v err=%v", got, err)
+	}
+	if err = s.FinishRun(context.Background(), follow[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "final reply"}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := s.GetConversation(context.Background(), item.ConversationID, 0, 0)
+	if err != nil || detail.State != chatapi.ThreadDone {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+}
+
+func TestThreadsFilterAndCursorPagination(t *testing.T) {
+	s, _ := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	for n := 0; n < 3; n++ {
+		if _, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", AgentName: "A", Owner: "owner", By: "owner", Text: fmt.Sprintf("conversation %d", n)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent-a", AgentName: "A", Owner: "owner", Text: "terminal question"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindNote, AgentID: "agent-a", AgentName: "A", Owner: "other", Text: "private note"}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Threads(context.Background(), chatapi.ThreadFilter{Owner: "owner", Limit: 1})
+	if err != nil || len(page.Waiting) != 1 || len(page.Recent) != 1 || page.Next == "" {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	seen := map[string]bool{fmt.Sprintf("%s:%d", page.Recent[0].Kind, page.Recent[0].ID): true}
+	for page.Next != "" {
+		page, err = s.Threads(context.Background(), chatapi.ThreadFilter{Owner: "owner", Limit: 1, Before: page.Next})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, th := range page.Recent {
+			key := fmt.Sprintf("%s:%d", th.Kind, th.ID)
+			if seen[key] {
+				t.Fatalf("duplicate thread %s", key)
+			}
+			seen[key] = true
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("threads=%v", seen)
+	}
+}
+
+func TestUpdateAgentTransfersConversationAndRejectsOldWaitingMessage(t *testing.T) {
+	s, _ := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','owner','running'); INSERT INTO agents(id,name,owner) VALUES('agent-a','A','owner')`); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "owner", By: "owner", Text: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.UpdateRun(context.Background(), runs[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "owner", By: "owner", Text: "waiting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.UpdateAgent(context.Background(), "agent-a", "Agent A", "new-owner"); err != nil {
+		t.Fatal(err)
+	}
+	_, conversation, err := s.GetItem(context.Background(), first.ID)
+	if err != nil || conversation.Owner != "new-owner" {
+		t.Fatalf("conversation=%+v err=%v", conversation, err)
+	}
+	waiting, _, err := s.GetItem(context.Background(), second.ID)
+	if err != nil || waiting.State != chatapi.MessageRejected || waiting.Detail != "The agent has another owner now." {
+		t.Fatalf("item=%+v err=%v", waiting, err)
+	}
+	active, err := s.ActiveRuns(context.Background())
+	if err != nil || len(active) != 1 || active[0].ID != runs[0].ID {
+		t.Fatalf("active=%+v err=%v", active, err)
+	}
+}
+
+func TestDirectoryReplacementAndConversationSettings(t *testing.T) {
+	s, _ := testStore(t)
+	defaults, err := s.GetConversationSettings(context.Background())
+	if err != nil || defaults.MaxRunsPerUser != chatapi.DefaultMaxRunsPerUser || defaults.MaxRuns != 0 || defaults.MessagesPerHour != chatapi.DefaultMessagesPerHour || defaults.RunMinutes != chatapi.DefaultRunMinutes {
+		t.Fatalf("settings=%+v err=%v", defaults, err)
+	}
+	if err = s.PutConversationSettings(context.Background(), chatapi.ConversationSettings{MaxRunsPerUser: 2, MaxRuns: 7, MessagesPerHour: 12, RunMinutes: 90}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutConversationSettings(context.Background(), chatapi.ConversationSettings{MaxRunsPerUser: 0}); !errors.Is(err, chatapi.ErrInvalid) {
+		t.Fatalf("invalid settings=%v", err)
+	}
+	if err = s.PutDirectory(context.Background(), []chatapi.DirectoryAgent{{ID: "a", Name: "A", Owner: "one", State: chatapi.DirectoryRunning}, {ID: "b", Name: "B", Owner: "two", State: chatapi.DirectoryStopped}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutDirectory(context.Background(), []chatapi.DirectoryAgent{{ID: "a", Name: "A", Owner: "one", State: chatapi.DirectoryRunning}}); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = s.db.QueryRow(`SELECT count(*) FROM chat_directory`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("directory count=%d err=%v", count, err)
+	}
+}
+
+func TestRunQueueLimitsAreFairAndOnePerAgent(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutDirectory(ctx, []chatapi.DirectoryAgent{{ID: "a1", Name: "A1", Owner: "one", State: chatapi.DirectoryRunning}, {ID: "a2", Name: "A2", Owner: "one", State: chatapi.DirectoryRunning}, {ID: "b1", Name: "B1", Owner: "two", State: chatapi.DirectoryRunning}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutConversationSettings(ctx, chatapi.ConversationSettings{MaxRunsPerUser: 1, MessagesPerHour: 60, RunMinutes: 60}); err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []string{"a1", "a1", "a2", "b1"} {
+		owner := "one"
+		if agent == "b1" {
+			owner = "two"
+		}
+		if _, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: agent, Owner: owner, By: owner, Text: agent}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	owners := map[string]bool{}
+	agents := map[string]bool{}
+	for _, run := range runs {
+		if owners[run.Owner] || agents[run.AgentID] {
+			t.Fatalf("unfair or duplicate runs=%+v", runs)
+		}
+		owners[run.Owner] = true
+		agents[run.AgentID] = true
+	}
+}
+
+func TestMessageWaitingAndHourlyLimitsAndConversationDelete(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutDirectory(ctx, []chatapi.DirectoryAgent{{ID: "a", Name: "A", Owner: "owner", State: chatapi.DirectoryRunning}}); err != nil {
+		t.Fatal(err)
+	}
+	var last chatapi.Item
+	for i := 0; i < chatapi.MaxWaitingMessages; i++ {
+		item, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "a", Owner: "owner", By: "owner", Text: fmt.Sprintf("message %d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = item
+	}
+	if _, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "a", Owner: "owner", By: "owner", Text: "too many"}); !errors.Is(err, chatapi.ErrTooManyWaiting) {
+		t.Fatalf("waiting limit=%v", err)
+	}
+	for _, it := range []int64{last.ID} {
+		if _, err := s.CancelMessage(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.PutConversationSettings(ctx, chatapi.ConversationSettings{MaxRunsPerUser: 5, MessagesPerHour: chatapi.MaxWaitingMessages, RunMinutes: 60}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "a", Owner: "owner", By: "owner", Text: "hourly limit"}); !errors.Is(err, chatapi.ErrTooManyMessages) {
+		t.Fatalf("hourly limit=%v", err)
+	}
+	if err := s.DeleteConversation(ctx, last.ConversationID); err != nil {
+		t.Fatalf("delete conversation: %v", err)
+	}
+}
+
+func TestInstallRunLimitReleasesNextOwnerAfterFinish(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutDirectory(ctx, []chatapi.DirectoryAgent{{ID: "a", Name: "A", Owner: "one", State: chatapi.DirectoryRunning}, {ID: "b", Name: "B", Owner: "two", State: chatapi.DirectoryRunning}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutConversationSettings(ctx, chatapi.ConversationSettings{MaxRunsPerUser: 2, MaxRuns: 1, MessagesPerHour: 60, RunMinutes: 60}); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []struct{ agent, owner string }{{"a", "one"}, {"b", "two"}} {
+		if _, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: entry.agent, Owner: entry.owner, By: entry.owner, Text: entry.agent}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := s.Runs(ctx, 0)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	if err = s.UpdateRun(ctx, first[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	if runs, e := s.Runs(ctx, 0); e != nil || len(runs) != 0 {
+		t.Fatalf("over-limit runs=%+v err=%v", runs, e)
+	}
+	if err = s.FinishRun(ctx, first[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := s.Runs(ctx, 0)
+	if err != nil || len(next) != 1 || next[0].Owner == first[0].Owner {
+		t.Fatalf("next=%+v err=%v", next, err)
+	}
+}
+
+func TestMultipleAnswersRunInQuestionOrder(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutDirectory(ctx, []chatapi.DirectoryAgent{{ID: "a", Name: "A", Owner: "owner", State: chatapi.DirectoryRunning}}); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "a", Owner: "owner", By: "owner", Text: "start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	firstRun := runs[0]
+	for _, text := range []string{"first?", "second?"} {
+		if _, err = s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "a", AgentName: "A", Owner: "owner", Text: text, Origin: chatapi.Origin{TaskID: firstRun.ID}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	questions, err := s.List(ctx, chatapi.Filter{Owner: "owner"})
+	if err != nil || len(questions.Questions) != 2 {
+		t.Fatalf("questions=%+v err=%v", questions, err)
+	}
+	for _, q := range questions.Questions {
+		if _, err = s.AnswerQuestion(ctx, q.ID, chatapi.Answer{Text: "answer", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = s.FinishRun(ctx, firstRun.ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "ignored"}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Runs(ctx, 0)
+	if err != nil || len(first) != 1 || first[0].Question == nil || first[0].Question.ID != questions.Questions[1].ID {
+		t.Fatalf("first followup=%+v err=%v", first, err)
+	}
+	if err = s.UpdateRun(ctx, first[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishRun(ctx, first[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.Runs(ctx, 0)
+	if err != nil || len(second) != 1 || second[0].Question == nil || second[0].Question.ID != questions.Questions[0].ID {
+		t.Fatalf("second followup=%+v err=%v", second, err)
+	}
+	if err = s.UpdateRun(ctx, second[0].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	if item.ConversationID != first[0].ConversationID {
+		t.Fatal("followup changed conversation")
+	}
+}
+
+func TestConversationRunsSurviveStoreRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "chat.db")
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var directory []chatapi.DirectoryAgent
+	for _, id := range []string{"a1", "a2", "a3", "a4"} {
+		directory = append(directory, chatapi.DirectoryAgent{ID: id, Name: id, Owner: "owner", State: chatapi.DirectoryRunning})
+	}
+	if err = s.PutDirectory(ctx, directory); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a1", "a2", "a3", "a4"} {
+		if _, err = s.SendMessage(ctx, chatapi.NewMessage{AgentID: id, Owner: "owner", By: "owner", Text: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.SendMessage(ctx, chatapi.NewMessage{AgentID: "a1", Owner: "owner", By: "owner", Text: "still waiting"}); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 4 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.UpdateRun(ctx, runs[1].ID, chatapi.RunUpdate{State: chatapi.RunAccepted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.UpdateRun(ctx, runs[2].ID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+	active, err := s.ActiveRuns(ctx)
+	if err != nil || len(active) != 2 { // the two others were only handed out
+		t.Fatalf("active=%+v err=%v", active, err)
+	}
+	var runStates int
+	if err = s.db.QueryRow(`SELECT count(*) FROM conversation_runs WHERE state IN ('leased','accepted','started')`).Scan(&runStates); err != nil || runStates != 4 {
+		t.Fatalf("run states=%d err=%v", runStates, err)
+	}
+	var waiting int
+	if err = s.db.QueryRow(`SELECT count(*) FROM conversation_items WHERE text='still waiting' AND state='waiting'`).Scan(&waiting); err != nil || waiting != 1 {
+		t.Fatalf("waiting=%d err=%v", waiting, err)
+	}
+}
+
+func TestResendRejectedAndNewestFailedMessageUsesNewRunID(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutDirectory(ctx, []chatapi.DirectoryAgent{{ID: "a", Name: "A", Owner: "owner", State: chatapi.DirectoryRunning}}); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "a", Owner: "owner", By: "owner", Text: "retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	first := runs[0].ID
+	if err = s.UpdateRun(ctx, first, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "not started"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Resend(ctx, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	runs, err = s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 || runs[0].ID == first {
+		t.Fatalf("resent runs=%+v err=%v", runs, err)
+	}
+	second := runs[0].ID
+	if err = s.FinishRun(ctx, second, chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: "agent failed"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Resend(ctx, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	runs, err = s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 || runs[0].ID == second {
+		t.Fatalf("failed resend runs=%+v err=%v", runs, err)
+	}
+}
+
+func TestConversationPerformanceAtScale(t *testing.T) {
+	s, _ := testStore(t)
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for conv := 1; conv <= 1000; conv++ {
+		if _, err = tx.Exec(`INSERT INTO conversations(id,agent_id,agent_name,owner,title,state,created_at,updated_at) VALUES(?, 'a','A','owner','title','done',100,100)`, conv); err != nil {
+			t.Fatal(err)
+		}
+		for item := 1; item <= 50; item++ {
+			if _, err = tx.Exec(`INSERT INTO conversation_items(conversation_id,kind,text,at) VALUES(?,'reply','reply',?)`, conv, item); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	page, err := s.Threads(context.Background(), chatapi.ThreadFilter{Owner: "owner", Limit: 50})
+	elapsed := time.Since(start)
+	if err != nil || len(page.Recent) != 50 || elapsed >= 50*time.Millisecond {
+		t.Fatalf("Threads returned %d in %s: %v", len(page.Recent), elapsed, err)
+	}
+	start = time.Now()
+	detail, err := s.GetConversation(context.Background(), 1000, 0, 0)
+	elapsed = time.Since(start)
+	if err != nil || len(detail.Items) != 50 || elapsed >= 50*time.Millisecond {
+		t.Fatalf("GetConversation returned %d in %s: %v", len(detail.Items), elapsed, err)
 	}
 }
 
@@ -253,10 +812,63 @@ func TestDeliveryRetryDueAndLateResult(t *testing.T) {
 	}
 }
 
+func TestConversationExportImportKeepsSessionAndRejectsWaitingMessage(t *testing.T) {
+	s, _ := testStore(t)
+	if _, err := s.db.Exec(`INSERT INTO chat_directory(agent_id,name,owner,state) VALUES('agent-a','A','local:owner','running')`); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "agent-a", Owner: "local:owner", By: "local:owner", Text: "waiting message"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`UPDATE conversations SET session_id='session-keep' WHERE id=?`, item.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutConversationSettings(context.Background(), chatapi.ConversationSettings{MaxRunsPerUser: 3, MaxRuns: 8, MessagesPerHour: 22, RunMinutes: 33}); err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err = s.Export(context.Background(), &data); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "import.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Shutdown()
+	if err = dst.Import(context.Background(), bytes.NewReader(data.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := dst.GetConversation(context.Background(), item.ConversationID, 0, 0)
+	if err != nil || len(detail.Items) != 1 || detail.Items[0].State != chatapi.MessageRejected || detail.Items[0].Detail != "AgentHive was restored from a backup." {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+	var session string
+	if err = dst.db.QueryRow(`SELECT session_id FROM conversations WHERE id=?`, item.ConversationID).Scan(&session); err != nil || session != "session-keep" {
+		t.Fatalf("session=%q err=%v", session, err)
+	}
+	settings, err := dst.GetConversationSettings(context.Background())
+	if err != nil || settings.MaxRunsPerUser != 3 || settings.MaxRuns != 8 || settings.RunMinutes != 33 {
+		t.Fatalf("settings=%+v err=%v", settings, err)
+	}
+}
+
 func TestImportRejectsTruncatedExport(t *testing.T) {
 	s, _ := testStore(t)
 	if err := s.Import(context.Background(), strings.NewReader("{\"version\":1,\"type\":\"header\"}\n")); err == nil {
 		t.Fatal("truncated export accepted")
+	}
+}
+
+func TestImportAcceptsVersion1Format(t *testing.T) {
+	s, _ := testStore(t)
+	legacy := strings.Join([]string{`{"version":1,"type":"header"}`, `{"version":1,"type":"agent","agent":{"id":"legacy","name":"Legacy","owner":"owner"}}`, `{"version":1,"type":"settings","settings":{"historyDays":44}}`, `{"version":1,"type":"complete"}`}, "\n")
+	if err := s.Import(context.Background(), strings.NewReader(legacy)); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := s.GetSettings(context.Background())
+	if err != nil || settings.HistoryDays != 44 {
+		t.Fatalf("settings=%+v err=%v", settings, err)
 	}
 }
 
