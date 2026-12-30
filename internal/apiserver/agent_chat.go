@@ -47,12 +47,9 @@ func (s *Server) handleAgentQuestion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.TaskID != "" {
-		if _, err := s.provisioner.TaskRecord(r.Context(), spec.ID, req.TaskID); err != nil {
-			exists, started, stateErr := s.provisioner.ChatRunState(r.Context(), spec.ID, req.TaskID)
-			if stateErr != nil || !exists || !started {
-				writeError(w, http.StatusBadRequest, errors.New("taskId must be an active run of this agent"))
-				return
-			}
+		if _, err := s.provisioner.TaskRecord(r.Context(), spec.ID, req.TaskID); err != nil && !s.isActiveChatRun(r, spec.ID, req.TaskID) {
+			writeError(w, http.StatusBadRequest, errors.New("taskId must be a run of this agent"))
+			return
 		}
 	}
 	question, err := s.chat.Ask(r.Context(), chatapi.NewQuestion{
@@ -66,6 +63,13 @@ func (s *Server) handleAgentQuestion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, question)
+}
+
+// isActiveChatRun reports whether runID is a conversation run that this agent
+// works on now.
+func (s *Server) isActiveChatRun(r *http.Request, agentID, runID string) bool {
+	state, err := s.provisioner.ChatRunState(r.Context(), agentID, runID)
+	return err == nil && state == instances.ChatRunRunning
 }
 
 func (s *Server) handleAgentTakeQuestion(w http.ResponseWriter, r *http.Request) {

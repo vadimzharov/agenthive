@@ -247,21 +247,6 @@ func TestTaskRunnersIncludeRunEndSupport(t *testing.T) {
 	}
 }
 
-func TestChatTaskRunnerHasChatIdentityAndTitle(t *testing.T) {
-	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
-		script, err := taskRunnerScript(agent, "0123456789abcdef", "/workspace", TaskRequest{Instructions: "owner message", TimeoutSeconds: 60, sessionID: "01234567-89ab-4cde-8fab-0123456789ab", OpenCodeTitle: "Chat message", Kind: "chat"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(script, "export AGENTHIVE_TASK_ID='0123456789abcdef'") || !strings.Contains(script, "CHAT_SESSION_ID='01234567-89ab-4cde-8fab-0123456789ab'") || !strings.Contains(script, `[ "$rc" -eq 0 ]`) || strings.Contains(script, "owner message") {
-			t.Errorf("%s chat runner identity or prompt boundary is wrong", agent)
-		}
-		if agent == AgentOpenCode && (!strings.Contains(script, "--title") || !strings.Contains(script, "Chat message")) {
-			t.Errorf("%s chat runner title missing", agent)
-		}
-	}
-}
-
 func TestChatRunSessionContinuationUsesResumeCommand(t *testing.T) {
 	piSeed, ok := agentseeds.CanonicalSeed("pi")
 	if !ok {

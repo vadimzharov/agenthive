@@ -120,13 +120,20 @@ Task agents created by a webhook have a bounded Job deadline, measured from Job 
 
 ## Chat runs on persistent agents
 
-An owner-started Chat message runs on a persistent agent through the same
-per-agent queue as tasks. It waits while the agent is busy, then uses the
-agent's terminal working directory and continues the conversation's own CLI
-session. That session is separate from the terminal session. Chat runs do not
-clone repositories, auto-continue, or count toward the 20 task-history entries.
-The run's handoff is the reply the owner sees; the owner does not see the
-terminal session or permission prompts.
+Each message an owner sends to a persistent agent in Chat, and each answer to a
+question asked in such a conversation, starts one unattended run. It waits in
+the same per-agent queue as tasks, starts in the terminal's working directory
+and continues the conversation's own CLI session, which is separate from the
+open terminal. The run's [handoff](../api/guides/tasks.md#task-handoffs) is the
+reply. Chat runs clone no repositories, don't continue on their own, and aren't
+part of the task history.
+
+- **The agent is restarting or being edited:** the message waits up to 15
+  minutes. A run that was already active ends, and the owner can send its
+  message again.
+- **The agent is stopped:** the message is refused. Chat never starts an agent.
+- **AgentHive or the chat service restarts:** the run goes on. Its result is
+  kept until the chat service has stored it.
 
 ## 7. Troubleshooting
 

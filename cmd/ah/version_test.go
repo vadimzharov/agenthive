@@ -20,7 +20,7 @@ func TestRunVersionReportsIndependentCLIVersion(t *testing.T) {
 		wantJSONCLI bool
 	}{
 		{name: "older server without CLI field", body: `{"version":"v0.10.7"}`},
-		{name: "server ships same CLI", body: `{"version":"v0.10.8","cliVersion":"1.1.0"}`, wantCLI: "1.1.0", wantJSONCLI: true},
+		{name: "server ships same CLI", body: `{"version":"v0.10.8","cliVersion":"1.1.1"}`, wantCLI: "1.1.1", wantJSONCLI: true},
 		{name: "server ships newer CLI", body: `{"version":"v0.10.8","cliVersion":"1.2.0"}`, wantCLI: "1.2.0", wantWarn: true, wantJSONCLI: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

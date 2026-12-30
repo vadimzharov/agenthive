@@ -107,6 +107,8 @@ If there is still no answer after ten minutes, the command prints an
 instruction to end the turn. In Claude Code it asks for a background wait
 instead, because AgentHive can't send an answer to its open session. A definition without a wake command instead tells
 the agent to run `ah answer <number>` when its owner says the answer is ready.
+In a conversation that the owner started, it tells the agent to end the run: the
+answer starts the next one.
 Connection refusals and HTTP 503 responses are retried for up to two minutes.
 If another request error occurs, the command warns that the question may have
 been sent; check Chat before asking again.
@@ -346,9 +348,9 @@ a warning. The JSON output uses `clientVersion` and `serverVersion`, and adds
 
 ```
 ah version
-ah 1.1.0
+ah 1.1.1
 server v0.10.8
-server ah 1.1.0
+server ah 1.1.1
 ```
 
 ### `ah install --to <dir>`

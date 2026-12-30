@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"sort"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/actor"
@@ -13,146 +14,258 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
-const chatRunRetrySeconds = 15
+const (
+	chatRunRetrySeconds = 15
+	// chatRunUpkeep is how often results are reported without an event, and
+	// how often the directory is compared.
+	chatRunUpkeep = 15 * time.Second
+	// chatRunAudit is how often accepted runs are compared with the cluster,
+	// and how often an unchanged directory is sent anyway: the chat service
+	// may have been restored.
+	chatRunAudit = time.Minute
+	// chatRunLostAfter is how long an accepted run may be missing.
+	chatRunLostAfter = 2 * time.Minute
+	chatRunLost      = "The run was lost, probably because AgentHive was restored or restarted."
+	chatAgentGone    = "The agent was deleted."
+	chatAgentStopped = "The agent is stopped."
+)
 
-// RunChatRuns runs the leader-only conversation delivery and recovery loop.
+// chatRuns is AgentHive's side of the runs of conversations. Only the leader
+// runs it.
+type chatRuns struct {
+	service     chatapi.ConversationService
+	provisioner *instances.Provisioner
+	paused      func() bool
+	// directory is what the chat service was sent last, and when.
+	directory   string
+	directoryAt time.Time
+}
+
+// RunChatRuns starts the runs of conversations and reports their results,
+// until ctx ends.
 func (s *Server) RunChatRuns(ctx context.Context) {
-	ticker := time.NewTicker(chatRunRetrySeconds * time.Second)
+	if s.conversations == nil {
+		return
+	}
+	c := &chatRuns{service: s.conversations, provisioner: s.provisioner, paused: func() bool { return chatSyncPaused(s.restoreAPI()) }}
+	ctx = actor.WithRole(actor.With(ctx, "chat"), "admin")
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		c.upkeep(ctx)
+	}()
+	c.deliver(ctx)
+	wg.Wait()
+}
+
+func chatSleep(ctx context.Context, d time.Duration) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}
+
+// deliver waits for runs and starts them.
+func (c *chatRuns) deliver(ctx context.Context) {
+	backoff := time.Second
+	logged := false
+	for ctx.Err() == nil {
+		if c.paused() {
+			chatSleep(ctx, time.Second)
+			continue
+		}
+		runs, err := c.service.Runs(ctx, chatapi.MaxWait)
+		if err != nil {
+			if ctx.Err() == nil && !logged {
+				log.Printf("chat runs: the chat service is unavailable; retrying with backoff")
+				logged = true
+			}
+			chatSleep(ctx, backoff)
+			backoff = min(2*backoff, 30*time.Second)
+			continue
+		}
+		backoff, logged = time.Second, false
+		for _, run := range runs {
+			// A run that isn't reported is handed out again.
+			if ctx.Err() != nil || c.paused() {
+				break
+			}
+			c.start(ctx, run)
+		}
+	}
+}
+
+func (c *chatRuns) start(ctx context.Context, run chatapi.Run) {
+	update := c.tryStart(ctx, run)
+	if err := c.service.UpdateRun(ctx, run.ID, update); err != nil && !errors.Is(err, chatapi.ErrRunNotFound) {
+		log.Printf("chat runs: state of run %s not reported: %v", run.ID, err)
+		return
+	}
+	if update.State != chatapi.RunAccepted {
+		return
+	}
+	// The owner may have stopped the run or deleted the conversation while
+	// it was being started.
+	info, _, _, err := c.service.GetRun(ctx, run.ID)
+	if errors.Is(err, chatapi.ErrRunNotFound) || (err == nil && info.EndedAt != nil) {
+		if err := c.provisioner.CancelChatRun(ctx, run.AgentID, run.ID); err != nil && !errors.Is(err, instances.ErrTaskNotFound) {
+			log.Printf("chat runs: run %s not cancelled: %v", run.ID, err)
+		}
+	}
+}
+
+// tryStart starts a run if the agent can take it now, and returns what to
+// report.
+func (c *chatRuns) tryStart(ctx context.Context, run chatapi.Run) chatapi.RunUpdate {
+	reject := func(detail string) chatapi.RunUpdate {
+		return chatapi.RunUpdate{State: chatapi.RunRejected, Detail: detail}
+	}
+	retry := func(detail string) chatapi.RunUpdate {
+		return chatapi.RunUpdate{State: chatapi.RunRetry, Detail: detail, RetryAfterSeconds: chatRunRetrySeconds}
+	}
+	spec, err := c.provisioner.GetStoredSpecByID(ctx, run.AgentID)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		return reject(chatAgentGone)
+	case err != nil:
+		return retry("AgentHive couldn't check the agent.")
+	case instances.EffectiveOwner(spec.Owner) != instances.EffectiveOwner(run.Owner):
+		return reject("The agent has another owner now.")
+	case spec.Mode == "task" || !instances.CapabilityMapEnables(spec.Capabilities, "chat"):
+		return reject("The agent doesn't have the Chat capability.")
+	}
+	err = c.provisioner.StartChatRun(ctx, run.AgentID, run.ID, run.SessionID, instances.ChatRunInstructions(run), run.TimeoutSeconds)
+	switch {
+	case err == nil:
+		return chatapi.RunUpdate{State: chatapi.RunAccepted}
+	case errors.Is(err, instances.ErrAgentStopped):
+		return reject(chatAgentStopped)
+	case errors.Is(err, instances.ErrNotFound):
+		return reject(chatAgentGone)
+	case errors.Is(err, instances.ErrTaskQueueFull):
+		return retry("Too many tasks wait for this agent.")
+	case errors.Is(err, instances.ErrAgentNotReady):
+		if time.Since(run.FirstTriedAt) > chatapi.MaxRestartWait {
+			return reject("The agent didn't become ready in time.")
+		}
+		return retry("The agent is starting or restarting.")
+	case errors.Is(err, instances.ErrTaskConflict), errors.Is(err, instances.ErrTaskInvalid):
+		log.Printf("chat runs: run %s can't start: %v", run.ID, err)
+		return reject("The run couldn't be started.")
+	}
+	log.Printf("chat runs: run %s not started: %v", run.ID, err)
+	return retry("AgentHive couldn't start the run.")
+}
+
+// upkeep reports starts and results, and keeps the directory current.
+func (c *chatRuns) upkeep(ctx context.Context) {
+	ticker := time.NewTicker(chatRunUpkeep)
 	defer ticker.Stop()
-	lastAudit := time.Time{}
-	for {
-		if s.conversations != nil && !chatSyncPaused(s.restoreAPI()) {
-			s.syncChatDirectory(ctx)
-			s.startChatRuns(ctx)
-			s.reportChatRunResults(ctx)
-			if lastAudit.IsZero() || time.Since(lastAudit) >= time.Minute {
-				s.reconcileChatRuns(ctx)
-				lastAudit = time.Now()
+	var listed time.Time
+	for ctx.Err() == nil {
+		if !c.paused() {
+			c.reportResults(ctx)
+			// An event or a tick: a run may have started.
+			c.checkActive(ctx)
+			if time.Since(listed) >= chatRunUpkeep-time.Second {
+				c.syncDirectory(ctx)
+				listed = time.Now()
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return
 		case <-ticker.C:
+		case <-c.provisioner.ChatRunEvents():
 		}
 	}
 }
 
-func (s *Server) reportChatRunResults(ctx context.Context) {
-	results, err := s.provisioner.PendingChatRunResults(ctx)
+func (c *chatRuns) reportResults(ctx context.Context) {
+	results, err := c.provisioner.PendingChatRunResults(ctx)
 	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("chat runs: results not listed: %v", err)
+		}
 		return
 	}
 	for _, pending := range results {
-		if err := s.conversations.FinishRun(ctx, pending.RunID, pending.Result); err != nil {
+		err := c.service.FinishRun(ctx, pending.RunID, pending.Result)
+		// The conversation was deleted, or the result can never be stored:
+		// trying again changes nothing.
+		if errors.Is(err, chatapi.ErrInvalid) {
+			log.Printf("chat runs: the chat service refused the result of run %s", pending.RunID)
+			err = c.service.FinishRun(ctx, pending.RunID, chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: "The reply couldn't be stored.", EndedAt: pending.Result.EndedAt})
+		}
+		if err != nil && !errors.Is(err, chatapi.ErrRunNotFound) {
 			continue
 		}
-		_ = s.provisioner.DeleteChatRunResult(ctx, pending.AgentID, pending.RunID)
+		if err := c.provisioner.DeleteChatRunResult(ctx, pending.AgentID, pending.RunID); err != nil {
+			log.Printf("chat runs: result of run %s not deleted: %v", pending.RunID, err)
+		}
 	}
 }
 
-func (s *Server) startChatRuns(ctx context.Context) {
-	runs, err := s.conversations.Runs(ctx, time.Second)
+// checkActive compares the runs the chat service waits for with the cluster.
+func (c *chatRuns) checkActive(ctx context.Context) {
+	active, err := c.service.ActiveRuns(ctx)
 	if err != nil {
 		return
 	}
-	adminCtx := actor.WithRole(actor.With(ctx, "chat-runs"), "admin")
-	for _, run := range runs {
-		instance, getErr := s.provisioner.GetByID(adminCtx, run.AgentID)
-		if errors.Is(getErr, instances.ErrNotFound) || (getErr == nil && (instances.EffectiveOwner(instance.Spec.Owner) != instances.EffectiveOwner(run.Owner) || instance.Spec.Mode == "task" || !instances.CapabilityMapEnables(instance.Spec.Capabilities, "chat"))) {
-			_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "The agent is no longer available for Chat."})
+	for _, run := range active {
+		state, err := c.provisioner.ChatRunState(ctx, run.AgentID, run.ID)
+		if err != nil {
 			continue
 		}
-		if getErr != nil {
-			_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunRetry, RetryAfterSeconds: chatRunRetrySeconds})
-			continue
-		}
-		if instance.Spec.Stopped {
-			_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "The agent is stopped."})
-			continue
-		}
-		if instance.Spec.Provisioning || instance.Phase != instances.PhaseRunning || instance.Spec.WorkloadPhase != string(instances.PhaseRunning) {
-			if time.Since(run.FirstTriedAt) > chatapi.MaxRestartWait {
-				_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "The agent did not become ready in time."})
-			} else {
-				_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunRetry, RetryAfterSeconds: chatRunRetrySeconds})
+		reason := ""
+		switch state {
+		case instances.ChatRunRunning:
+			_ = c.service.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunStarted})
+		case instances.ChatRunUnknown:
+			if _, err := c.provisioner.GetStoredSpecByID(ctx, run.AgentID); errors.Is(err, instances.ErrNotFound) {
+				reason = chatAgentGone
+			} else if time.Since(run.AcceptedAt) > chatRunLostAfter {
+				reason = chatRunLost
 			}
-			continue
 		}
-		text := instances.ChatRunInstructions(run)
-		_, startErr := s.provisioner.StartChatRun(adminCtx, run.AgentID, run.ID, run.SessionID, text, run.TimeoutSeconds)
-		if startErr != nil {
-			if strings.Contains(startErr.Error(), "stopped") {
-				_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "The agent is stopped."})
-			} else if strings.Contains(startErr.Error(), "queue is full") || strings.Contains(startErr.Error(), "not Running") || strings.Contains(startErr.Error(), "restarting") {
-				if time.Since(run.FirstTriedAt) > chatapi.MaxRestartWait && !strings.Contains(startErr.Error(), "queue is full") {
-					_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "The agent did not become ready in time."})
-				} else {
-					_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunRetry, RetryAfterSeconds: chatRunRetrySeconds})
-				}
-			} else {
-				_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "The run could not be started."})
-			}
-			continue
+		if reason != "" {
+			_ = c.service.FinishRun(ctx, run.ID, chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: reason, EndedAt: time.Now().UTC()})
 		}
-		_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunAccepted})
 	}
 }
 
-func (s *Server) syncChatDirectory(ctx context.Context) {
-	adminCtx := actor.WithRole(actor.With(ctx, "chat-runs"), "admin")
-	list, err := s.provisioner.List(adminCtx)
+func (c *chatRuns) syncDirectory(ctx context.Context) {
+	list, err := c.provisioner.List(ctx)
 	if err != nil {
 		return
 	}
-	directory := make([]chatapi.DirectoryAgent, 0, len(list))
+	agents := make([]chatapi.DirectoryAgent, 0, len(list))
 	for _, agent := range list {
-		if agent == nil || agent.Spec.ID == "" || instances.EffectiveOwner(agent.Spec.Owner) == "none:" || agent.Spec.Mode == "task" || !instances.CapabilityMapEnables(agent.Spec.Capabilities, "chat") {
+		if agent == nil || agent.Spec.ID == "" || agent.Spec.Mode == "task" || !instances.CapabilityMapEnables(agent.Spec.Capabilities, "chat") {
 			continue
 		}
 		state := chatapi.DirectoryRunning
 		switch {
 		case agent.Spec.Stopped:
 			state = chatapi.DirectoryStopped
-		case agent.Spec.Provisioning || agent.Phase != instances.PhaseRunning || agent.Spec.WorkloadPhase != string(instances.PhaseRunning):
+		case agent.Spec.Provisioning || agent.Phase != instances.PhaseRunning:
 			state = chatapi.DirectoryStarting
 		case agent.ActiveTask != nil:
 			state = chatapi.DirectoryBusy
 		}
-		directory = append(directory, chatapi.DirectoryAgent{ID: agent.Spec.ID, Name: agent.Spec.Name, Owner: agent.Spec.Owner, State: state})
+		agents = append(agents, chatapi.DirectoryAgent{ID: agent.Spec.ID, Name: agent.Spec.Name, Owner: instances.EffectiveOwner(agent.Spec.Owner), State: state})
 	}
-	sort.Slice(directory, func(i, j int) bool { return directory[i].ID < directory[j].ID })
-	encoded, err := json.Marshal(directory)
+	sort.Slice(agents, func(i, j int) bool { return agents[i].ID < agents[j].ID })
+	encoded, err := json.Marshal(agents)
 	if err != nil {
 		return
 	}
-	s.chatDirectoryMu.Lock()
-	defer s.chatDirectoryMu.Unlock()
-	if string(encoded) == s.chatDirectoryJSON {
+	if string(encoded) == c.directory && time.Since(c.directoryAt) < chatRunAudit {
 		return
 	}
-	if err := s.conversations.PutDirectory(ctx, directory); err == nil {
-		s.chatDirectoryJSON = string(encoded)
-	}
-}
-
-func (s *Server) reconcileChatRuns(ctx context.Context) {
-	active, err := s.conversations.ActiveRuns(ctx)
-	if err != nil {
-		return
-	}
-	for _, run := range active {
-		exists, started, stateErr := s.provisioner.ChatRunState(ctx, run.AgentID, run.ID)
-		if stateErr != nil || exists {
-			if stateErr == nil && started {
-				_ = s.conversations.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunStarted})
-			}
-			continue
-		}
-		if time.Since(run.AcceptedAt) <= 2*time.Minute {
-			continue
-		}
-		now := time.Now().UTC()
-		_ = s.conversations.FinishRun(ctx, run.ID, chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: "The run was lost, probably because AgentHive was restored or restarted.", EndedAt: now})
+	if err := c.service.PutDirectory(ctx, agents); err == nil {
+		c.directory, c.directoryAt = string(encoded), time.Now()
 	}
 }

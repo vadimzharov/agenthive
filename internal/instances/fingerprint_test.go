@@ -603,7 +603,7 @@ func TestAHCLIFingerprintUpdateReasons(t *testing.T) {
 		{name: "missing", old: map[string]string{}, new: map[string]string{"ahCLI": "1.0.0"}, want: "AgentHive CLI 1.0.0"},
 		{name: "equal", old: map[string]string{"ahCLI": "1.0.0"}, new: map[string]string{"ahCLI": "1.0.0"}},
 		{name: "older patch", old: map[string]string{"ahCLI": "1.0.0"}, new: map[string]string{"ahCLI": "1.0.1"}},
-		{name: "older minor", old: map[string]string{"ahCLI": "1.0.0"}, new: map[string]string{"ahCLI": "1.1.0"}, want: "AgentHive CLI 1.0.0 → 1.1.0"},
+		{name: "older minor", old: map[string]string{"ahCLI": "1.0.0"}, new: map[string]string{"ahCLI": "1.1.1"}, want: "AgentHive CLI 1.0.0 → 1.1.1"},
 		{name: "older major", old: map[string]string{"ahCLI": "1.0.0"}, new: map[string]string{"ahCLI": "2.0.0"}, want: "AgentHive CLI 1.0.0 → 2.0.0"},
 		{name: "newer after downgrade", old: map[string]string{"ahCLI": "2.0.0"}, new: map[string]string{"ahCLI": "1.0.0"}, want: "AgentHive CLI 2.0.0 → 1.0.0"},
 		{name: "invalid stored version", old: map[string]string{"ahCLI": "unknown"}, new: map[string]string{"ahCLI": "1.0.0"}, want: "AgentHive CLI 1.0.0"},
@@ -631,8 +631,8 @@ func TestAHCLIIsFingerprintedOnlyForAgentsThatGetIt(t *testing.T) {
 	if _, ok := renderHashes(without, inputs)["ahCLI"]; ok {
 		t.Fatal("agent without ah has an ahCLI fingerprint")
 	}
-	if got := renderHashes(with, inputs)["ahCLI"]; got != "1.1.0" {
-		t.Fatalf("agent with ah fingerprint = %q, want 1.1.0", got)
+	if got := renderHashes(with, inputs)["ahCLI"]; got != "1.1.1" {
+		t.Fatalf("agent with ah fingerprint = %q, want 1.1.1", got)
 	}
 	withoutRendered := computeRenderedWith(without, inputs)
 	without.RenderedWithCR = withoutRendered.toCR()
@@ -647,7 +647,7 @@ func TestAHCLIIsFingerprintedOnlyForAgentsThatGetIt(t *testing.T) {
 	}
 	oldCLI := &v1alpha1.RenderedWithStatus{ChartHash: ChartHash(), HarnessHashes: map[string]string{"ahCLI": "0.9.0"}}
 	with.RenderedWithCR = oldCLI
-	if got := computeUpdateAvailable(with, inputs, nil, ChartHash()); got == nil || !contains(got.Reasons, "AgentHive CLI 0.9.0 → 1.1.0") {
+	if got := computeUpdateAvailable(with, inputs, nil, ChartHash()); got == nil || !contains(got.Reasons, "AgentHive CLI 0.9.0 → 1.1.1") {
 		t.Fatalf("running agent with ah update = %#v, want CLI reason", got)
 	}
 	task := with

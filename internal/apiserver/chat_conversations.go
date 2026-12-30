@@ -11,6 +11,10 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
+// maxChatMessageBody leaves room for a message in which every character is
+// escaped. The chat service checks the length of the text itself.
+const maxChatMessageBody = chatapi.MaxTextBytes*6 + 2048
+
 type chatMessageBody struct {
 	Text string `json:"text"`
 }
@@ -18,334 +22,366 @@ type newConversationBody struct {
 	AgentID string `json:"agentId"`
 	Text    string `json:"text"`
 }
+type newConversationResponse struct {
+	Conversation chatapi.Conversation `json:"conversation"`
+	Message      chatapi.Item         `json:"message"`
+}
+type chatRunOutputResponse struct {
+	Output  string `json:"output"`
+	Running bool   `json:"running"`
+}
 
-func (s *Server) conversationAccess(w http.ResponseWriter, r *http.Request, write bool) bool {
+// chatCaller returns the caller's subject. Only the owner writes in a
+// conversation, whatever their role is; an admin can read others'.
+func (s *Server) chatCaller(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if s.conversations == nil {
-		writeError(w, http.StatusServiceUnavailable, chatapi.ErrUnavailable)
-		return false
+		writeConversationError(w, chatapi.ErrUnavailable)
+		return "", false
 	}
-	id := identityFromContext(r.Context())
-	if write && roleFromContext(r.Context()) == "admin" {
-		writeError(w, http.StatusForbidden, errors.New("administrators cannot write conversations"))
-		return false
-	}
-	if id.Via == "api-key" && (id.APIKeyScope == "instance" || (write && id.APIKeyScope == "read-only")) {
-		writeError(w, http.StatusForbidden, errors.New("API key cannot access Chat conversations"))
-		return false
-	}
-	return true
+	return instances.EffectiveOwner(identityFromContext(r.Context()).Subject), true
+}
+
+func ownsConversation(caller string, c chatapi.Conversation) bool {
+	return instances.EffectiveOwner(c.Owner) == caller
 }
 
 func (s *Server) handleChatThreads(w http.ResponseWriter, r *http.Request) {
-	if !s.conversationAccess(w, r, false) {
+	caller, ok := s.chatCaller(w, r)
+	if !ok {
 		return
 	}
-	id := identityFromContext(r.Context())
-	owner, crossUser := id.Subject, false
-	if roleFromContext(r.Context()) == "admin" && r.URL.Query().Get("owner") != "" {
-		owner = r.URL.Query().Get("owner")
-		crossUser = owner != id.Subject
+	owner := caller
+	if other := r.URL.Query().Get("owner"); other != "" && roleFromContext(r.Context()) == "admin" {
+		owner = other
 	}
 	limit, err := parseChatInt(r, "limit")
 	if err != nil {
-		chatError(w, chatapi.ErrInvalid)
+		writeConversationError(w, err)
 		return
 	}
 	page, err := s.conversations.Threads(r.Context(), chatapi.ThreadFilter{Owner: owner, AgentID: r.URL.Query().Get("agent"), Before: r.URL.Query().Get("before"), Limit: limit})
+	if owner != caller {
+		s.auditChatCrossUser(r, "threads", owner, chatResultStatus(err, http.StatusOK))
+	}
 	if err != nil {
 		writeConversationError(w, err)
-		if crossUser {
-			s.auditChatCrossUser(r, "threads", owner, statusForChatError(err))
-		}
 		return
-	}
-	if crossUser {
-		s.auditChatCrossUser(r, "threads", owner, http.StatusOK)
 	}
 	writeJSON(w, http.StatusOK, page)
 }
 
 func (s *Server) handleChatCreateConversation(w http.ResponseWriter, r *http.Request) {
-	if !s.conversationAccess(w, r, true) {
+	caller, ok := s.chatCaller(w, r)
+	if !ok {
 		return
 	}
 	var req newConversationBody
-	if err := decodeChatBody(w, r, 18*1024, &req); err != nil {
+	if err := decodeChatBody(w, r, maxChatMessageBody, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	id := identityFromContext(r.Context())
-	agent, status, reason := s.chatWritableAgent(r, req.AgentID, id.Subject)
-	if reason != "" {
-		writeError(w, status, errors.New(reason))
-		s.auditChatConversation(r, "conversation.start", req.AgentID, "", status)
-		return
+	item, err := s.sendChatMessage(r, req.AgentID, 0, caller, req.Text)
+	var conversation chatapi.Conversation
+	if err == nil {
+		_, conversation, err = s.conversations.GetItem(r.Context(), item.ID)
 	}
-	item, err := s.conversations.SendMessage(r.Context(), chatapi.NewMessage{AgentID: agent.Spec.ID, AgentName: agent.Spec.Name, Owner: agent.Spec.Owner, By: id.Subject, Channel: chatapi.ChannelWeb, Text: req.Text})
-	if err != nil {
-		writeConversationError(w, err)
-		s.auditChatConversation(r, "conversation.start", agent.Spec.ID, "", statusForConversationError(err))
-		return
-	}
-	detail, err := s.conversations.GetConversation(r.Context(), item.ConversationID, 0, 0)
+	s.auditChatWrite(r, "conversation.start", req.AgentID, item.ConversationID, chatResultStatus(err, http.StatusCreated))
 	if err != nil {
 		writeConversationError(w, err)
 		return
 	}
-	s.auditChatConversation(r, "conversation.start", agent.Spec.ID, strconv.FormatInt(item.ConversationID, 10), http.StatusCreated)
-	writeJSON(w, http.StatusCreated, map[string]any{"conversation": detail.Conversation, "message": item})
+	writeJSON(w, http.StatusCreated, newConversationResponse{Conversation: conversation, Message: item})
 }
 
 func (s *Server) handleChatGetConversation(w http.ResponseWriter, r *http.Request) {
-	if !s.conversationAccess(w, r, false) {
+	caller, ok := s.chatCaller(w, r)
+	if !ok {
 		return
 	}
-	conversationID, err := chatID(r)
-	if err != nil || conversationID < 1 {
+	id, err := chatID(r)
+	if err != nil || id < 1 {
 		writeConversationError(w, chatapi.ErrConversationNotFound)
 		return
 	}
 	before, err := parseChatInt64(r, "before")
 	if err != nil {
-		writeConversationError(w, chatapi.ErrConversationNotFound)
+		writeConversationError(w, err)
 		return
 	}
 	limit, err := parseChatInt(r, "limit")
 	if err != nil {
-		writeConversationError(w, chatapi.ErrConversationNotFound)
+		writeConversationError(w, err)
 		return
 	}
-	detail, err := s.conversations.GetConversation(r.Context(), conversationID, before, limit)
+	detail, err := s.conversations.GetConversation(r.Context(), id, before, limit)
 	if err != nil {
 		writeConversationError(w, err)
 		return
 	}
-	id := identityFromContext(r.Context())
-	if detail.Owner != id.Subject && roleFromContext(r.Context()) != "admin" {
+	if !s.canReadConversation(r, caller, "conversation.read", detail.Conversation) {
 		writeConversationError(w, chatapi.ErrConversationNotFound)
 		return
-	}
-	if detail.Owner != id.Subject {
-		s.auditChatCrossUser(r, "conversation.read", detail.Owner, http.StatusOK)
-	} else {
-		s.auditChatConversation(r, "conversation.read", detail.AgentID, strconv.FormatInt(detail.ID, 10), http.StatusOK)
 	}
 	writeJSON(w, http.StatusOK, detail)
 }
 
+// canReadConversation also audits an admin who reads another user's.
+func (s *Server) canReadConversation(r *http.Request, caller, action string, c chatapi.Conversation) bool {
+	if ownsConversation(caller, c) {
+		return true
+	}
+	if roleFromContext(r.Context()) != "admin" {
+		return false
+	}
+	s.auditChatCrossUser(r, action, c.Owner, http.StatusOK)
+	return true
+}
+
 func (s *Server) handleChatDeleteConversation(w http.ResponseWriter, r *http.Request) {
-	if !s.conversationAccess(w, r, true) {
+	conversation, ok := s.writableConversation(w, r)
+	if !ok {
 		return
 	}
-	conversationID, err := chatID(r)
-	if err != nil || conversationID < 1 {
-		writeConversationError(w, chatapi.ErrConversationNotFound)
-		return
-	}
-	detail, err := s.conversations.GetConversation(r.Context(), conversationID, 0, 1)
+	err := s.conversations.DeleteConversation(r.Context(), conversation.ID)
+	s.auditChatWrite(r, "conversation.delete", conversation.AgentID, conversation.ID, chatResultStatus(err, http.StatusNoContent))
 	if err != nil {
 		writeConversationError(w, err)
 		return
 	}
-	if detail.Owner != identityFromContext(r.Context()).Subject {
-		writeConversationError(w, chatapi.ErrConversationNotFound)
-		return
-	}
-	err = s.conversations.DeleteConversation(r.Context(), conversationID)
-	if err != nil {
-		writeConversationError(w, err)
-		s.auditChatConversation(r, "conversation.delete", detail.AgentID, strconv.FormatInt(conversationID, 10), statusForConversationError(err))
-		return
-	}
-	s.auditChatConversation(r, "conversation.delete", detail.AgentID, strconv.FormatInt(conversationID, 10), http.StatusNoContent)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleChatSendMessage(w http.ResponseWriter, r *http.Request) {
-	if !s.conversationAccess(w, r, true) {
-		return
-	}
-	conversationID, err := chatID(r)
-	if err != nil || conversationID < 1 {
-		writeConversationError(w, chatapi.ErrConversationNotFound)
+	conversation, ok := s.writableConversation(w, r)
+	if !ok {
 		return
 	}
 	var req chatMessageBody
-	if err := decodeChatBody(w, r, 18*1024, &req); err != nil {
+	if err := decodeChatBody(w, r, maxChatMessageBody, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	detail, err := s.conversations.GetConversation(r.Context(), conversationID, 0, 1)
-	if err != nil || detail.Owner != identityFromContext(r.Context()).Subject {
-		writeConversationError(w, chatapi.ErrConversationNotFound)
-		return
-	}
-	agent, status, reason := s.chatWritableAgent(r, detail.AgentID, detail.Owner)
-	if reason != "" {
-		writeError(w, status, errors.New(reason))
-		s.auditChatConversation(r, "message.send", detail.AgentID, strconv.FormatInt(conversationID, 10), status)
-		return
-	}
-	item, err := s.conversations.SendMessage(r.Context(), chatapi.NewMessage{ConversationID: conversationID, AgentID: agent.Spec.ID, AgentName: agent.Spec.Name, Owner: agent.Spec.Owner, By: identityFromContext(r.Context()).Subject, Channel: chatapi.ChannelWeb, Text: req.Text})
+	item, err := s.sendChatMessage(r, conversation.AgentID, conversation.ID, conversation.Owner, req.Text)
+	s.auditChatWrite(r, "message.send", conversation.AgentID, conversation.ID, chatResultStatus(err, http.StatusCreated))
 	if err != nil {
 		writeConversationError(w, err)
-		s.auditChatConversation(r, "message.send", agent.Spec.ID, strconv.FormatInt(conversationID, 10), statusForConversationError(err))
 		return
 	}
-	s.auditChatConversation(r, "message.send", agent.Spec.ID, strconv.FormatInt(conversationID, 10), http.StatusCreated)
 	writeJSON(w, http.StatusCreated, item)
 }
 
-func (s *Server) handleChatCancelMessage(w http.ResponseWriter, r *http.Request) {
-	if !s.conversationAccess(w, r, true) {
-		return
+// writableConversation returns the caller's own conversation with the ID in
+// the path. Without one it has answered the request.
+func (s *Server) writableConversation(w http.ResponseWriter, r *http.Request) (chatapi.Conversation, bool) {
+	caller, ok := s.chatCaller(w, r)
+	if !ok {
+		return chatapi.Conversation{}, false
 	}
-	messageID, err := chatID(r)
-	if err != nil || messageID < 1 {
-		writeConversationError(w, chatapi.ErrMessageNotFound)
-		return
+	id, err := chatID(r)
+	if err != nil || id < 1 {
+		writeConversationError(w, chatapi.ErrConversationNotFound)
+		return chatapi.Conversation{}, false
 	}
-	item, conv, err := s.conversations.GetItem(r.Context(), messageID)
-	if err != nil || conv.Owner != identityFromContext(r.Context()).Subject || item.Kind != chatapi.ItemMessage {
-		writeConversationError(w, chatapi.ErrMessageNotFound)
-		return
+	detail, err := s.conversations.GetConversation(r.Context(), id, 0, 1)
+	if err == nil && !ownsConversation(caller, detail.Conversation) {
+		err = chatapi.ErrConversationNotFound
 	}
-	item, err = s.conversations.CancelMessage(r.Context(), messageID)
 	if err != nil {
 		writeConversationError(w, err)
-		s.auditChatConversation(r, "message.cancel", conv.AgentID, strconv.FormatInt(conv.ID, 10), statusForConversationError(err))
+		return chatapi.Conversation{}, false
+	}
+	return detail.Conversation, true
+}
+
+func (s *Server) sendChatMessage(r *http.Request, agentID string, conversationID int64, owner, text string) (chatapi.Item, error) {
+	spec, err := s.chatWritableAgent(r, agentID, owner)
+	if err != nil {
+		return chatapi.Item{}, err
+	}
+	return s.conversations.SendMessage(r.Context(), chatapi.NewMessage{
+		ConversationID: conversationID, AgentID: spec.ID, AgentName: spec.Name, Owner: instances.EffectiveOwner(owner),
+		By: identityFromContext(r.Context()).Subject, Channel: chatapi.ChannelWeb, Text: text,
+	})
+}
+
+func (s *Server) handleChatCancelMessage(w http.ResponseWriter, r *http.Request) {
+	item, conversation, ok := s.writableItem(w, r)
+	if !ok {
 		return
 	}
-	s.auditChatConversation(r, "message.cancel", conv.AgentID, strconv.FormatInt(conv.ID, 10), http.StatusOK)
+	item, err := s.conversations.CancelMessage(r.Context(), item.ID)
+	s.auditChatWrite(r, "message.cancel", conversation.AgentID, conversation.ID, chatResultStatus(err, http.StatusOK))
+	if err != nil {
+		writeConversationError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, item)
 }
 
 func (s *Server) handleChatResendMessage(w http.ResponseWriter, r *http.Request) {
-	if !s.conversationAccess(w, r, true) {
+	item, conversation, ok := s.writableItem(w, r)
+	if !ok {
 		return
 	}
-	messageID, err := chatID(r)
-	if err != nil || messageID < 1 {
-		writeConversationError(w, chatapi.ErrMessageNotFound)
-		return
+	_, err := s.chatWritableAgent(r, conversation.AgentID, conversation.Owner)
+	if err == nil {
+		item, err = s.conversations.Resend(r.Context(), item.ID)
 	}
-	item, conv, err := s.conversations.GetItem(r.Context(), messageID)
-	if err != nil || conv.Owner != identityFromContext(r.Context()).Subject {
-		writeConversationError(w, chatapi.ErrMessageNotFound)
-		return
-	}
-	_, status, reason := s.chatWritableAgent(r, conv.AgentID, conv.Owner)
-	if reason != "" {
-		writeError(w, status, errors.New(reason))
-		return
-	}
-	item, err = s.conversations.Resend(r.Context(), messageID)
+	s.auditChatWrite(r, "message.resend", conversation.AgentID, conversation.ID, chatResultStatus(err, http.StatusAccepted))
 	if err != nil {
 		writeConversationError(w, err)
-		s.auditChatConversation(r, "message.resend", conv.AgentID, strconv.FormatInt(conv.ID, 10), statusForConversationError(err))
 		return
 	}
-	s.auditChatConversation(r, "message.resend", conv.AgentID, strconv.FormatInt(conv.ID, 10), http.StatusAccepted)
 	writeJSON(w, http.StatusAccepted, item)
 }
 
+// writableItem is writableConversation for the ID of an entry.
+func (s *Server) writableItem(w http.ResponseWriter, r *http.Request) (chatapi.Item, chatapi.Conversation, bool) {
+	caller, ok := s.chatCaller(w, r)
+	if !ok {
+		return chatapi.Item{}, chatapi.Conversation{}, false
+	}
+	id, err := chatID(r)
+	if err != nil || id < 1 {
+		writeConversationError(w, chatapi.ErrMessageNotFound)
+		return chatapi.Item{}, chatapi.Conversation{}, false
+	}
+	item, conversation, err := s.conversations.GetItem(r.Context(), id)
+	if err == nil && !ownsConversation(caller, conversation) {
+		err = chatapi.ErrMessageNotFound
+	}
+	if err != nil {
+		writeConversationError(w, err)
+		return chatapi.Item{}, chatapi.Conversation{}, false
+	}
+	return item, conversation, true
+}
+
 func (s *Server) handleChatRunOutput(w http.ResponseWriter, r *http.Request) {
-	if !s.conversationAccess(w, r, false) {
+	caller, ok := s.chatCaller(w, r)
+	if !ok {
 		return
 	}
-	runInfo, conv, output, err := s.conversations.GetRun(r.Context(), r.PathValue("id"))
+	run, conversation, output, err := s.conversations.GetRun(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeConversationError(w, err)
 		return
 	}
-	if conv.Owner != identityFromContext(r.Context()).Subject && roleFromContext(r.Context()) != "admin" {
+	if !s.canReadConversation(r, caller, "run.output", conversation) {
 		writeConversationError(w, chatapi.ErrRunNotFound)
 		return
 	}
-	if runInfo.EndedAt != nil {
-		s.auditChatConversation(r, "run.output", conv.AgentID, strconv.FormatInt(conv.ID, 10), http.StatusOK)
-		writeJSON(w, http.StatusOK, map[string]any{"output": output, "running": false})
+	if run.EndedAt != nil {
+		writeJSON(w, http.StatusOK, chatRunOutputResponse{Output: output})
 		return
 	}
-	if pending, err := s.provisioner.PendingChatRunResults(r.Context()); err == nil {
-		for _, result := range pending {
-			if result.RunID == runInfo.ID {
-				s.auditChatConversation(r, "run.output", conv.AgentID, strconv.FormatInt(conv.ID, 10), http.StatusOK)
-				writeJSON(w, http.StatusOK, map[string]any{"output": result.Result.Output, "running": false})
-				return
-			}
+	state, err := s.provisioner.ChatRunState(r.Context(), conversation.AgentID, run.ID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("AgentHive couldn't check the run"))
+		return
+	}
+	switch state {
+	case instances.ChatRunRunning:
+		live, err := s.liveChatRunOutput(r, conversation.AgentID, run.ID)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("the agent's output can't be read right now"))
+			return
 		}
+		writeJSON(w, http.StatusOK, chatRunOutputResponse{Output: live, Running: true})
+	case instances.ChatRunEnded:
+		// The chat service gets the result in a moment.
+		result, _, err := s.provisioner.ChatRunResult(r.Context(), conversation.AgentID, run.ID)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("the agent's output can't be read right now"))
+			return
+		}
+		writeJSON(w, http.StatusOK, chatRunOutputResponse{Output: result.Output})
+	default:
+		// Not started yet.
+		writeJSON(w, http.StatusOK, chatRunOutputResponse{})
 	}
-	exists, _, err := s.provisioner.ChatRunState(r.Context(), conv.AgentID, runInfo.ID)
-	if err != nil || !exists {
-		writeConversationError(w, chatapi.ErrRunNotFound)
-		return
-	}
-	target, err := s.provisioner.ResolveShellTargetByID(r.Context(), conv.AgentID)
+}
+
+func (s *Server) liveChatRunOutput(r *http.Request, agentID, runID string) (string, error) {
+	target, err := s.provisioner.ResolveShellTargetByID(r.Context(), agentID)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err)
-		return
+		return "", err
 	}
-	stream, err := s.provisioner.TaskLiveLog(r.Context(), target, runInfo.ID, false)
+	// Without follow, it's the end of the log, at most 64 KiB.
+	stream, err := s.provisioner.TaskLiveLog(r.Context(), target, runID, false)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err)
-		return
+		return "", err
 	}
 	defer stream.Close()
 	live, err := io.ReadAll(io.LimitReader(stream, chatapi.MaxRunOutputBytes))
-	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err)
-		return
-	}
-	s.auditChatConversation(r, "run.output", conv.AgentID, strconv.FormatInt(conv.ID, 10), http.StatusOK)
-	writeJSON(w, http.StatusOK, map[string]any{"output": string(live), "running": true})
+	return string(live), err
 }
 
 func (s *Server) handleChatStopRun(w http.ResponseWriter, r *http.Request) {
-	if !s.conversationAccess(w, r, true) {
+	caller, ok := s.chatCaller(w, r)
+	if !ok {
 		return
 	}
-	runInfo, conv, _, err := s.conversations.GetRun(r.Context(), r.PathValue("id"))
-	if err != nil || conv.Owner != identityFromContext(r.Context()).Subject {
-		writeConversationError(w, chatapi.ErrRunNotFound)
-		return
+	run, conversation, _, err := s.conversations.GetRun(r.Context(), r.PathValue("id"))
+	if err == nil && !ownsConversation(caller, conversation) {
+		err = chatapi.ErrRunNotFound
 	}
-	if runInfo.EndedAt != nil {
-		writeConversationError(w, chatapi.ErrNotWaiting)
-		return
-	}
-	err = s.provisioner.CancelChatRun(r.Context(), conv.AgentID, runInfo.ID)
 	if err != nil {
 		writeConversationError(w, err)
 		return
 	}
-	s.auditChatConversation(r, "run.stop", conv.AgentID, strconv.FormatInt(conv.ID, 10), http.StatusAccepted)
+	if run.EndedAt != nil {
+		err = chatapi.ErrNotWaiting
+	} else if err = s.provisioner.CancelChatRun(r.Context(), conversation.AgentID, run.ID); errors.Is(err, instances.ErrTaskNotFound) {
+		// It waits for a restarting agent, or its result is on the way. The
+		// chat service ignores this for a run that ended.
+		err = s.conversations.UpdateRun(r.Context(), run.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "You stopped it before the agent started."})
+	}
+	s.auditChatWrite(r, "run.stop", conversation.AgentID, conversation.ID, chatResultStatus(err, http.StatusAccepted))
+	if err != nil {
+		writeConversationError(w, err)
+		return
+	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
-func (s *Server) chatWritableAgent(r *http.Request, agentID, owner string) (*instances.Instance, int, string) {
-	instance, err := s.provisioner.GetByID(r.Context(), agentID)
-	if err != nil || instances.EffectiveOwner(instance.Spec.Owner) != instances.EffectiveOwner(owner) {
-		return nil, http.StatusBadRequest, "The agent is not available to this owner."
+// chatAgentError says why the caller can't write to an agent.
+type chatAgentError struct {
+	status int
+	text   string
+}
+
+func (e *chatAgentError) Error() string { return e.text }
+
+// chatWritableAgent returns the agent if its owner can write to it now.
+func (s *Server) chatWritableAgent(r *http.Request, agentID, owner string) (*instances.StoredSpec, error) {
+	notFound := &chatAgentError{http.StatusBadRequest, "You have no agent with this ID."}
+	if agentID == "" {
+		return nil, notFound
 	}
-	if instance.Spec.Mode == "task" {
-		return nil, http.StatusBadRequest, "Chat needs a persistent agent."
+	spec, err := s.provisioner.GetStoredSpecByID(r.Context(), agentID)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		return nil, notFound
+	case err != nil:
+		return nil, &chatAgentError{http.StatusServiceUnavailable, "AgentHive couldn't check the agent. Try again."}
+	case instances.EffectiveOwner(spec.Owner) != instances.EffectiveOwner(owner):
+		return nil, notFound
+	case spec.Mode == "task":
+		return nil, &chatAgentError{http.StatusBadRequest, "Conversations need a persistent agent."}
+	case !instances.CapabilityMapEnables(spec.Capabilities, "chat"):
+		return nil, &chatAgentError{http.StatusBadRequest, "The agent doesn't have the Chat capability."}
+	case spec.Stopped:
+		return nil, &chatAgentError{http.StatusConflict, "The agent is stopped. Start it, then send the message."}
 	}
-	if !instances.CapabilityMapEnables(instance.Spec.Capabilities, "chat") {
-		return nil, http.StatusBadRequest, "The agent does not have the Chat capability."
-	}
-	if instance.Spec.Stopped {
-		return nil, http.StatusConflict, "The agent is stopped."
-	}
-	return instance, http.StatusOK, ""
+	return spec, nil
 }
 
 func decodeChatBody(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-	dec := json.NewDecoder(r.Body)
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		return err
+		return errors.New("the request body isn't valid")
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
 		return errors.New("request body must contain one JSON object")
@@ -354,37 +390,41 @@ func decodeChatBody(w http.ResponseWriter, r *http.Request, maxBytes int64, dst 
 }
 
 func writeConversationError(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
+	status := statusForConversationError(err)
 	switch {
-	case errors.Is(err, chatapi.ErrConversationNotFound), errors.Is(err, chatapi.ErrMessageNotFound), errors.Is(err, chatapi.ErrRunNotFound):
-		status = http.StatusNotFound
-	case errors.Is(err, chatapi.ErrTooManyWaiting), errors.Is(err, chatapi.ErrTooManyMessages):
-		status = http.StatusTooManyRequests
-	case errors.Is(err, chatapi.ErrRunActive), errors.Is(err, chatapi.ErrNotWaiting), errors.Is(err, instances.ErrTaskConflict):
-		status = http.StatusConflict
-	case errors.Is(err, chatapi.ErrUnavailable):
-		status = http.StatusServiceUnavailable
-	case errors.Is(err, chatapi.ErrInvalid), errors.Is(err, instances.ErrTaskInvalid):
-		status = http.StatusBadRequest
+	case errors.Is(err, chatapi.ErrTooManyWaiting):
+		err = errors.New("too many messages wait for this agent; wait until it has worked on some of them")
+	case errors.Is(err, chatapi.ErrTooManyMessages):
+		err = errors.New("this agent got too many messages in the last hour; try again later")
 	}
 	writeError(w, status, err)
 }
 
 func statusForConversationError(err error) int {
+	var agentErr *chatAgentError
 	switch {
+	case errors.As(err, &agentErr):
+		return agentErr.status
 	case errors.Is(err, chatapi.ErrConversationNotFound), errors.Is(err, chatapi.ErrMessageNotFound), errors.Is(err, chatapi.ErrRunNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, chatapi.ErrTooManyWaiting), errors.Is(err, chatapi.ErrTooManyMessages):
 		return http.StatusTooManyRequests
-	case errors.Is(err, chatapi.ErrRunActive), errors.Is(err, chatapi.ErrNotWaiting), errors.Is(err, instances.ErrTaskConflict):
+	case errors.Is(err, chatapi.ErrRunActive), errors.Is(err, chatapi.ErrNotWaiting):
 		return http.StatusConflict
-	case errors.Is(err, chatapi.ErrUnavailable):
-		return http.StatusServiceUnavailable
-	default:
-		return http.StatusInternalServerError
 	}
+	return statusForChatError(err)
 }
-func (s *Server) auditChatConversation(r *http.Request, action, agentID, conversationID string, status int) {
+
+// chatResultStatus is the status a request is answered with, for the audit.
+func chatResultStatus(err error, success int) int {
+	if err == nil {
+		return success
+	}
+	return statusForConversationError(err)
+}
+
+// auditChatWrite records who did what in which conversation. Never the text.
+func (s *Server) auditChatWrite(r *http.Request, action, agentID string, conversationID int64, status int) {
 	if s.auditLogger == nil {
 		return
 	}
@@ -392,12 +432,13 @@ func (s *Server) auditChatConversation(r *http.Request, action, agentID, convers
 	rec.RequestID = requestIDFromContext(r.Context())
 	rec.Action = "chat." + action
 	rec.Status = status
-	rec.Actor.Subject = identityFromContext(r.Context()).Subject
-	rec.Actor.Role = roleFromContext(r.Context())
-	rec.Actor.Via = identityFromContext(r.Context()).Via
+	identity := identityFromContext(r.Context())
+	rec.Actor.Subject, rec.Actor.Role, rec.Actor.Via = identity.Subject, roleFromContext(r.Context()), identity.Via
 	rec.Target.Kind = "chat-conversation"
 	rec.Target.ID = agentID
-	rec.Target.Name = conversationID
-	rec.Target.Owner = identityFromContext(r.Context()).Subject
+	if conversationID != 0 {
+		rec.Target.Name = strconv.FormatInt(conversationID, 10)
+	}
+	rec.Target.Owner = identity.Subject
 	s.auditLogger.Log(rec)
 }

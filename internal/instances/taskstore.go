@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vadimzharov/agenthive/internal/chatapi"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -75,56 +74,6 @@ func taskRequestName(instanceID, taskID string) string {
 func taskOutputRecordName(instanceID, taskID string) string {
 	return taskOutputRecordPrefix + instanceID + "-" + taskID
 }
-func chatRunResultName(instanceID, runID string) string {
-	return chatRunResultPrefix + instanceID + "-" + runID
-}
-
-type StoredChatRunResult struct {
-	AgentID string            `json:"agentId"`
-	RunID   string            `json:"runId"`
-	Result  chatapi.RunResult `json:"result"`
-}
-
-func (s *Store) SaveChatRunResult(ctx context.Context, instanceID, runID string, result chatapi.RunResult) error {
-	cr, err := s.GetCR(ctx, instanceID)
-	if err != nil {
-		return err
-	}
-	payload, err := json.Marshal(StoredChatRunResult{AgentID: instanceID, RunID: runID, Result: result})
-	if err != nil {
-		return err
-	}
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: chatRunResultName(instanceID, runID), Namespace: s.namespace, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceID, taskIDLabel: runID, chatRunResultLabel: "true"}, OwnerReferences: []metav1.OwnerReference{ownerRefTo(cr)}}, Data: map[string]string{taskKey: string(payload)}}
-	if _, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{}); apierrors.IsAlreadyExists(err) {
-		return nil
-	}
-	return err
-}
-
-func (s *Store) PendingChatRunResults(ctx context.Context) ([]StoredChatRunResult, error) {
-	list, err := s.client.CoreV1().ConfigMaps(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: managedByLabel + "=" + managedByValue + "," + chatRunResultLabel + "=true"})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]StoredChatRunResult, 0, len(list.Items))
-	for i := range list.Items {
-		var result StoredChatRunResult
-		if err := json.Unmarshal([]byte(list.Items[i].Data[taskKey]), &result); err != nil {
-			return nil, fmt.Errorf("decode chat run result %s: %w", list.Items[i].Name, err)
-		}
-		out = append(out, result)
-	}
-	return out, nil
-}
-
-func (s *Store) DeleteChatRunResult(ctx context.Context, instanceID, runID string) error {
-	err := s.client.CoreV1().ConfigMaps(s.namespace).Delete(ctx, chatRunResultName(instanceID, runID), metav1.DeleteOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	return err
-}
-
 func newTaskID() (string, error) {
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
@@ -135,38 +84,6 @@ func newTaskID() (string, error) {
 
 func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req TaskRequest, requester string) (TaskRecord, error) {
 	return s.createTaskRequest(ctx, instanceID, "", req, requester)
-}
-
-func (s *Store) CreateChatRunRequest(ctx context.Context, instanceID, id, sessionID, text string, timeoutSeconds int, continueSession bool, requester string) (TaskRecord, error) {
-	if !validTaskID(id) {
-		return TaskRecord{}, fmt.Errorf("%w: invalid chat run ID", ErrTaskInvalid)
-	}
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, taskRequestName(instanceID, id), metav1.GetOptions{})
-	if err == nil {
-		stored, decodeErr := decodeTaskRequest(cm)
-		if decodeErr != nil || stored.ID != id || stored.Request.Kind != "chat" {
-			return TaskRecord{}, fmt.Errorf("%w: task ID already exists", ErrTaskConflict)
-		}
-		return taskRecordFromRequest(stored, cm.Labels[taskStateLabel], 0), nil
-	}
-	if !apierrors.IsNotFound(err) {
-		return TaskRecord{}, err
-	}
-	if resultCM, resultErr := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, chatRunResultName(instanceID, id), metav1.GetOptions{}); resultErr == nil {
-		var saved StoredChatRunResult
-		if decodeErr := json.Unmarshal([]byte(resultCM.Data[taskKey]), &saved); decodeErr != nil || saved.AgentID != instanceID || saved.RunID != id {
-			return TaskRecord{}, fmt.Errorf("%w: invalid stored chat run result", ErrTaskConflict)
-		}
-		status := "Succeeded"
-		if saved.Result.Outcome != chatapi.RunSucceeded {
-			status = "Failed"
-		}
-		return TaskRecord{ID: id, Kind: "chat", Status: status, Preview: "Chat message"}, nil
-	} else if !apierrors.IsNotFound(resultErr) {
-		return TaskRecord{}, resultErr
-	}
-	req := TaskRequest{Instructions: text, TimeoutSeconds: timeoutSeconds, Workdir: "/workspace", sessionID: sessionID, Kind: "chat", ContinueSession: continueSession, OpenCodeTitle: "Chat message", handoffMaxBytes: chatapi.MaxReplyBytes}
-	return s.createTaskRequest(ctx, instanceID, id, req, requester)
 }
 
 func (s *Store) createTaskRequest(ctx context.Context, instanceID, requestedID string, req TaskRequest, requester string) (TaskRecord, error) {
@@ -192,7 +109,7 @@ func (s *Store) createTaskRequest(ctx context.Context, instanceID, requestedID s
 	if req.TimeoutSeconds < 1 || req.TimeoutSeconds > 86400 {
 		return TaskRecord{}, fmt.Errorf("%w: timeoutSeconds must be between 1 and 86400", ErrTaskInvalid)
 	}
-	if req.Kind == "chat" && (len(req.Repos) != 0 || req.ContinueTask != "" || req.AutoContinue != nil) {
+	if req.Kind == taskKindChat && (len(req.Repos) != 0 || req.ContinueTask != "" || req.AutoContinue != nil) {
 		return TaskRecord{}, fmt.Errorf("%w: chat runs cannot clone repositories or auto-continue", ErrTaskInvalid)
 	}
 	for _, repo := range req.Repos {
@@ -208,7 +125,7 @@ func (s *Store) createTaskRequest(ctx context.Context, instanceID, requestedID s
 		return TaskRecord{}, err
 	}
 	if len(list.Items) >= maxQueuedTasks {
-		return TaskRecord{}, fmt.Errorf("%w: task queue is full", ErrTaskConflict)
+		return TaskRecord{}, ErrTaskQueueFull
 	}
 	id := requestedID
 	if id == "" {
@@ -233,26 +150,11 @@ func (s *Store) createTaskRequest(ctx context.Context, instanceID, requestedID s
 	return TaskRecord{ID: id, Kind: req.Kind, Status: "Queued", CreatedAt: &now, RequestedBy: requester, Preview: taskPreview(req), Workdir: taskWorkdir(req, id), TimeoutSeconds: req.TimeoutSeconds, ContinuedFrom: req.continuedFrom, QueuedCount: len(list.Items) + 1, Handoff: taskHandoffSummary(req), AutoContinue: initialAutoContinueStatus(req)}, nil
 }
 
-func taskRecordFromRequest(req storedTaskRequest, state string, queued int) TaskRecord {
-	return TaskRecord{ID: req.ID, Kind: req.Request.Kind, Status: taskStatusFromState(state), CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: taskPreview(req.Request), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, QueuedCount: queued, Handoff: taskHandoffSummary(req.Request), AutoContinue: initialAutoContinueStatus(req.Request)}
-}
-
 func taskPreview(req TaskRequest) string {
-	if req.Kind == "chat" {
-		return "Chat message"
+	if req.Kind == taskKindChat {
+		return chatRunTitle
 	}
 	return truncate(strings.TrimSpace(req.Instructions), 2048)
-}
-
-func taskStatusFromState(state string) string {
-	switch state {
-	case "running", "cancel-requested":
-		return "Running"
-	case "completed":
-		return "Succeeded"
-	default:
-		return "Queued"
-	}
 }
 
 func (s *Store) ListTaskRequests(ctx context.Context, instanceID string) ([]*corev1.ConfigMap, error) {
@@ -376,7 +278,7 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 		normalCount := 0
 		kept := st.Tasks[:0]
 		for _, entry := range st.Tasks {
-			if entry.Kind == "chat" {
+			if entry.Kind == taskKindChat {
 				kept = append(kept, entry)
 				continue
 			}

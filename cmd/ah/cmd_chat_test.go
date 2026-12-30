@@ -519,3 +519,20 @@ func TestReadChatTextFromStdinPreservesBytes(t *testing.T) {
 		t.Fatalf("stdin bytes=%d err=%v, want %d bytes unchanged", len(got), err, len(text))
 	}
 }
+
+func TestUnansweredQuestionEndsAConversationRun(t *testing.T) {
+	old := chatWaitLimit
+	chatWaitLimit = time.Millisecond
+	defer func() { chatWaitLimit = old }()
+	t.Setenv("AGENTHIVE_TASK_ID", "0123456789abcdef")
+	// Runs start without these, but must end also if they are set.
+	t.Setenv("AGENTHIVE_SESSION_WAIT", "background")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"id":42,"status":"open"}`))
+	}))
+	defer server.Close()
+	out := captureStdout(func() { cmdAnswer(chatTestClient(server), []string{"42"}, false) })
+	if !strings.Contains(out, "End this run now") || strings.Contains(out, "--background") {
+		t.Fatalf("stdout=%q", out)
+	}
+}

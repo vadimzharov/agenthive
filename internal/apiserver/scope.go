@@ -35,8 +35,6 @@ var instanceAllowedPatterns = func() map[string]bool {
 		"GET /api/capabilities", "GET /api/capabilities/{id}", "GET /api/agent-definitions", "GET /api/settings/llm-endpoints",
 		"GET /api/settings/litellm-endpoints", "GET /api/agent-defaults", "GET /api/runtime-classes",
 		"GET /api/settings/harness-tool-images", "GET /api/chat", "GET /api/chat/questions", "GET /api/chat/questions/{id}", "GET /api/settings/chat",
-		"GET /api/chat/threads", "POST /api/chat/conversations", "GET /api/chat/conversations/{id}", "DELETE /api/chat/conversations/{id}",
-		"POST /api/chat/conversations/{id}/messages", "DELETE /api/chat/messages/{id}", "POST /api/chat/messages/{id}/resend", "GET /api/chat/runs/{id}/output", "POST /api/chat/runs/{id}/stop",
 	} {
 		m[pattern] = true
 	}

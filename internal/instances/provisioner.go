@@ -53,6 +53,8 @@ import (
 // (shell.go): remotecommand.NewSPDYExecutor takes the raw *rest.Config
 // directly, not the typed clientset k8s already is.
 type Provisioner struct {
+	chatRunOnce              sync.Once
+	chatRunCh                chan struct{}
 	k8s                      kubernetes.Interface
 	liveStateReader          LiveStateReader
 	dyn                      dynamic.Interface

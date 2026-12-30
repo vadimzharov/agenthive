@@ -231,7 +231,6 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"historyDays": history.HistoryDays, "maxRunsPerUser": conversations.MaxRunsPerUser, "maxRuns": conversations.MaxRuns, "messagesPerHour": conversations.MessagesPerHour, "runMinutes": conversations.RunMinutes})
-		s.auditChatSettings(r, http.StatusOK)
 		return
 	}
 	var patch struct {

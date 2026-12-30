@@ -203,7 +203,9 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 			return 0
 		}
 		if park {
-			if chatNeedsBackgroundWait() {
+			if os.Getenv("AGENTHIVE_TASK_ID") != "" {
+				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. End this run now. The answer starts the next run of this conversation.\n", id)
+			} else if chatNeedsBackgroundWait() {
 				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. %s\n", id, backgroundWaitHint(id))
 			} else if os.Getenv("AGENTHIVE_SESSION_ENV") == "" {
 				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. Your owner will tell you when the answer is there. Then run: ah answer %d\n", id, id)

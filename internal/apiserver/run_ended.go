@@ -26,8 +26,7 @@ func (s *Server) handleRunEnded(w http.ResponseWriter, r *http.Request) {
 	}
 	record, err := s.provisioner.TaskRecord(r.Context(), id.Instance, r.PathValue("id"))
 	if err != nil {
-		exists, started, stateErr := s.provisioner.ChatRunState(r.Context(), id.Instance, r.PathValue("id"))
-		if stateErr != nil || !exists || !started {
+		if !s.isActiveChatRun(r, id.Instance, r.PathValue("id")) {
 			writeRunEndedTaskError(w, err)
 			return
 		}

@@ -51,8 +51,6 @@ type Server struct {
 	provisioner              *instances.Provisioner
 	chat                     chatapi.Service
 	conversations            chatapi.ConversationService
-	chatDirectoryMu          sync.Mutex
-	chatDirectoryJSON        string
 	webhookTaskStarter       webhookTaskStarter
 	sessionCommandExecutor   sessionCommandExecutor
 	uploadFile               instanceFileUploader

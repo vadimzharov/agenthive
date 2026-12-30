@@ -6,10 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
-	"github.com/vadimzharov/agenthive/internal/chatapi"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -139,80 +137,6 @@ func TestTaskRequestValidation(t *testing.T) {
 		if _, err := store.CreateTaskRequest(ctx, id, req, "local:alice"); err == nil {
 			t.Errorf("accepted invalid task request %#v", req)
 		}
-	}
-}
-
-func TestCreateChatRunRequestUsesStableIDAndSafePreview(t *testing.T) {
-	store, ctx, id := runningTaskStore(t)
-	const runID = "0123456789abcdef"
-	first, err := store.CreateChatRunRequest(ctx, id, runID, "session-1", "sensitive owner message", 120, true, "local:alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := store.CreateChatRunRequest(ctx, id, runID, "session-1", "sensitive owner message", 120, true, "local:alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.ID != runID || second.ID != runID || first.Kind != "chat" || second.Preview != "Chat message" {
-		t.Fatalf("chat run records = %#v and %#v", first, second)
-	}
-	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, runID), metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cm.Labels[taskKindLabel] != "chat" {
-		t.Fatalf("task kind label = %q", cm.Labels[taskKindLabel])
-	}
-	stored, err := decodeTaskRequest(cm)
-	if err != nil || !stored.Request.ContinueSession {
-		t.Fatalf("chat session continuation not persisted: request=%#v err=%v", stored.Request, err)
-	}
-}
-
-func TestStoredChatRunResultSurvivesUntilDeleted(t *testing.T) {
-	store, ctx, id := runningTaskStore(t)
-	result := chatapi.RunResult{Outcome: chatapi.RunSucceeded, SessionID: "session-2", Handoff: "reply", Output: strings.Repeat("x", chatapi.MaxRunOutputBytes), EndedAt: time.Now().UTC()}
-	if err := store.SaveChatRunResult(ctx, id, "0123456789abcdef", result); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SaveChatRunResult(ctx, id, "0123456789abcdef", result); err != nil {
-		t.Fatalf("idempotent save: %v", err)
-	}
-	got, err := store.PendingChatRunResults(ctx)
-	if err != nil || len(got) != 1 || got[0].Result.SessionID != result.SessionID || len(got[0].Result.Output) != chatapi.MaxRunOutputBytes {
-		t.Fatalf("pending results = %#v, err=%v", got, err)
-	}
-	if err := store.DeleteChatRunResult(ctx, id, "0123456789abcdef"); err != nil {
-		t.Fatal(err)
-	}
-	got, err = store.PendingChatRunResults(ctx)
-	if err != nil || len(got) != 0 {
-		t.Fatalf("pending after delete = %#v, err=%v", got, err)
-	}
-}
-
-func TestChatRunStateTracksQueuedAndRunningRequests(t *testing.T) {
-	store, ctx, id := runningTaskStore(t)
-	const runID = "0123456789abcdef"
-	if _, err := store.CreateChatRunRequest(ctx, id, runID, "", "message", 60, false, "local:alice"); err != nil {
-		t.Fatal(err)
-	}
-	prov := &Provisioner{store: store}
-	exists, started, err := prov.ChatRunState(ctx, id, runID)
-	if err != nil || !exists || started {
-		t.Fatalf("queued chat run state = %v, %v, %v", exists, started, err)
-	}
-	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, runID), metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cm.Labels[taskStateLabel] = "running"
-	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	exists, started, err = prov.ChatRunState(ctx, id, runID)
-	if err != nil || !exists || !started {
-		t.Fatalf("running chat run state = %v, %v, %v", exists, started, err)
 	}
 }
 
