@@ -159,6 +159,35 @@ func TestConversationStateFollowsItsRuns(t *testing.T) {
 	}
 }
 
+func TestConversationNamesItsActiveRun(t *testing.T) {
+	c := newChat(t)
+	id := c.send("a", 0, "x").ConversationID
+	want := func(run string, started bool) {
+		t.Helper()
+		got := c.detail(id).Run
+		if run == "" && got == nil {
+			return
+		}
+		if got == nil || got.ID != run || (got.StartedAt != nil) != started || got.EndedAt != nil {
+			t.Fatalf("active run %+v, want %q, started %v", got, run, started)
+		}
+	}
+	want("", false)
+	run := c.start()
+	want(run.ID, false)
+	c.report(run.ID, chatapi.RunUpdate{State: chatapi.RunStarted})
+	want(run.ID, true)
+	q := c.askIn(run, "which?")
+	c.finish(run.ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded})
+	want("", false)
+	// No entry has the run that an answer started until it ends.
+	c.answer(q.ID, "this")
+	run = c.start()
+	want(run.ID, false)
+	c.reply(run.ID, "ok")
+	want("", false)
+}
+
 func TestSucceededWithoutHandoffIsAFailure(t *testing.T) {
 	c := newChat(t)
 	id := c.send("a", 0, "x").ConversationID
@@ -392,6 +421,26 @@ func TestThreadsShowAskingConversationsOnTop(t *testing.T) {
 	}
 	if page, err = c.Threads(c.ctx, chatapi.ThreadFilter{Owner: "owner", AgentID: "a"}); err != nil || len(page.Recent) != 1 {
 		t.Fatalf("%+v %v", page, err)
+	}
+}
+
+func TestThreadsTellTasksFromTerminals(t *testing.T) {
+	c := newChat(t)
+	for text, origin := range map[string]chatapi.Origin{"task": {TaskID: "0123456789abcdef"}, "terminal": {SessionID: "s"}, "unknown": {}} {
+		for _, kind := range []chatapi.Kind{chatapi.KindQuestion, chatapi.KindNote} {
+			_, err := c.Ask(c.ctx, chatapi.NewQuestion{Kind: kind, AgentID: "a", AgentName: "a", Owner: "owner", Text: text, Origin: origin})
+			c.must(err)
+		}
+	}
+	page, err := c.Threads(c.ctx, chatapi.ThreadFilter{Owner: "owner"})
+	c.must(err)
+	if len(page.Waiting) != 3 || len(page.Recent) != 3 {
+		t.Fatalf("%+v", page)
+	}
+	for _, thread := range append(page.Waiting, page.Recent...) {
+		if thread.FromTask != (thread.Title == "task") {
+			t.Errorf("%s %q: from a task = %v", thread.Kind, thread.Title, thread.FromTask)
+		}
 	}
 }
 

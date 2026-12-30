@@ -73,8 +73,10 @@ type Thread struct {
 	Title     string      `json:"title"`
 	State     ThreadState `json:"state"`
 	// QuestionStatus is set for questions, to tell answered from dismissed.
-	QuestionStatus Status    `json:"questionStatus,omitempty"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	QuestionStatus Status `json:"questionStatus,omitempty"`
+	// FromTask tells a question or note of a task from one of a terminal.
+	FromTask  bool      `json:"fromTask,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // ThreadFilter selects entries. Owner is required.
@@ -172,6 +174,9 @@ type RunInfo struct {
 // ConversationDetail is a conversation with one page of its entries.
 type ConversationDetail struct {
 	Conversation
+	// Run is the run the agent has now, for its live output and to stop it.
+	// While a message is what it's about, that item has the same run.
+	Run *RunInfo `json:"run,omitempty"`
 	// Items are the newest entries that match, oldest first.
 	Items []Item `json:"items"`
 	More  bool   `json:"more"`
