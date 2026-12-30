@@ -99,6 +99,57 @@ func TestRestartOnDisk(t *testing.T) {
 	}
 }
 
+func TestMigrateVersion4PreservesQuestionsLinksAndOutbox(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v4.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements := []string{
+		`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until INTEGER, parked INTEGER NOT NULL DEFAULT 0, lease_until INTEGER, due_at INTEGER)`,
+		`CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL)`,
+		`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+		`INSERT INTO settings VALUES('historyDays','90')`,
+		`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
+		`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
+	}
+	statements = append(statements, channelTables()...)
+	statements = append(statements,
+		`INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,status,delivery) VALUES(17,'question','a','Agent','owner','{}','Need input',100,'open','pending')`,
+		`INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at) VALUES('telegram','tg-1','owner','Owner',100)`,
+		`INSERT INTO channel_outbox(channel,owner,external_user_id,question_id,kind,payload,next_try,created_at) VALUES('telegram','owner','tg-1',17,'question','payload',200,100)`,
+		`PRAGMA user_version=4`)
+	for _, statement := range statements {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+	var version int
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+		t.Fatalf("schema version=%d err=%v", version, err)
+	}
+	q, err := s.Get(context.Background(), 17)
+	if err != nil || q.Text != "Need input" {
+		t.Fatalf("question=%+v err=%v", q, err)
+	}
+	link, err := s.Link(context.Background(), "telegram", "tg-1")
+	if err != nil || link.Owner != "owner" {
+		t.Fatalf("link=%+v err=%v", link, err)
+	}
+	msgs, err := s.DueChannelMessages(context.Background(), time.Unix(0, 200), 10)
+	if err != nil || len(msgs) != 1 || msgs[0].Payload != "payload" {
+		t.Fatalf("outbox=%+v err=%v", msgs, err)
+	}
+}
+
 func TestExportImportRoundTrip(t *testing.T) {
 	s, _ := testStore(t)
 	q := ask(t, s)
