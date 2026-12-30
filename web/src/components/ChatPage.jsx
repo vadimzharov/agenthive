@@ -4,7 +4,7 @@ import { buttonLabel, telegramChannel } from "../lib/chatTelegram.js";
 import { TelegramConnectDialog } from "./TelegramConnectDialog.jsx";
 import { api } from "../lib/api.js";
 import { cn, formatRelativeTime } from "../lib/utils.js";
-import { PAGE_SIZE, channelLabel, chatReducer, createChatState, deliveryLabel, oldestLoaded, visibleQuestions } from "../lib/chat.js";
+import { PAGE_SIZE, channelLabel, chatEmptyState, chatReducer, createChatState, deliveryLabel, oldestLoaded, visibleQuestions } from "../lib/chat.js";
 import { ownerLabel } from "../lib/owner.js";
 import { Button } from "./ui/button.jsx";
 import { Textarea } from "./ui/input.jsx";
@@ -31,9 +31,21 @@ function Notice({ title, children }) {
   );
 }
 
+function ChatEmptyNotice({ state, onNavigate }) {
+  if (state === "setup") return <Notice title="No agent can ask you questions yet.">
+    <p>Chat shows questions your agents ask and lets you send an answer back.</p>
+    <p>Add the <strong>Chat</strong> capability with <strong>Edit</strong> on a persistent agent.</p>
+    <Button variant="secondary" onClick={() => onNavigate({ type: "agents" })}>Agents</Button>
+  </Notice>;
+  if (state === "test") return <Notice title="No questions are waiting for you.">
+    <p>Test Chat by asking an agent: <code className="rounded bg-muted px-1 py-0.5">Ask me a question with ah ask owner, then tell me my answer.</code></p>
+  </Notice>;
+  return <Notice title="No questions are waiting for you." />;
+}
+
 // `agent` comes from the URL (/chat?agent=<id>). `status` is GET /api/chat,
 // polled once in App.jsx; onChanged refreshes it after an answer.
-export function ChatPage({ agent = "", instances, status, onChanged, onNavigate, isAdmin = false, onCreateHelper, user, authMode }) {
+export function ChatPage({ agent = "", instances, instancesLoading = false, status, onChanged, onNavigate, isAdmin = false, onCreateHelper, user, authMode }) {
   const [state, dispatch] = useReducer(chatReducer, agent, createChatState);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -43,6 +55,8 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate,
   const [dismissing, setDismissing] = useState(null); // the question to dismiss
   const [telegram, setTelegram] = useState(null); // the channel, null without a bot
   const [telegramLoaded, setTelegramLoaded] = useState(false);
+  const [historyKnown, setHistoryKnown] = useState(false);
+  const [hasQuestions, setHasQuestions] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
   const available = !!(status?.enabled && status?.available);
 
@@ -51,6 +65,16 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate,
     let active = true;
     // No button if this fails: Chat works without Telegram.
     api.getChatChannels().then((r) => { if (active) { setTelegram(telegramChannel(r)); setTelegramLoaded(true); } }).catch(() => { if (active) setTelegramLoaded(true); });
+    return () => { active = false; };
+  }, [available]);
+
+  useEffect(() => {
+    if (!available) { setHistoryKnown(true); setHasQuestions(false); return undefined; }
+    let active = true;
+    setHistoryKnown(false);
+    api.getChatQuestions({ limit: 1 }).then((page) => {
+      if (active) { setHasQuestions((page.questions || []).length > 0); setHistoryKnown(true); }
+    }).catch(() => { if (active) setHistoryKnown(true); });
     return () => { active = false; };
   }, [available]);
 
@@ -174,7 +198,7 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate,
     );
   } else if (!available && !state.loaded) {
     content = <Notice title="Chat isn't available right now"><p>{status.reason}</p><p>This page tries again by itself.</p></Notice>;
-  } else if (!state.loaded) {
+  } else if (!state.loaded || instancesLoading || !historyKnown) {
     content = <p className="py-20 text-center text-sm text-muted-foreground">Loading…</p>;
   } else {
     const error = available ? state.error : `Chat isn't available right now: ${status.reason}`;
@@ -189,7 +213,7 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate,
       <>
         {error && <p role="alert" className="mb-4 rounded-md border border-destructive/50 p-3 text-sm text-destructive">{error}</p>}
         {questions.length === 0 && !state.more ? (
-          !error && <Notice title={state.tab === "open" ? "No questions are waiting for you." : "No questions yet."} />
+          !error && <ChatEmptyNotice state={chatEmptyState({ agentsWithChat: chatInstances.length, hasQuestions: hasQuestions || questions.length > 0, agentFilter: agent })} onNavigate={onNavigate} />
         ) : (
           <div className="space-y-4">
             {state.tab === "open" && older}
@@ -221,7 +245,7 @@ export function ChatPage({ agent = "", instances, status, onChanged, onNavigate,
     <div className="max-w-3xl">
       <PageHeader
         title="Chat"
-        subtitle="Questions from your agents. Your answer goes back to the session that asked."
+        subtitle={<>Questions from your agents. Your answer goes back to the session that asked. <a href={DOCS.chatPage} target="_blank" rel="noopener" className="text-xs text-accent hover:underline">Learn more</a></>}
         actions={<>
           <AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="chat/page" conversationKey="chat-page" values={helperValues} />
           {status?.enabled && <>

@@ -26,6 +26,13 @@ export function validHistoryDays(text) {
   return /^\d{1,4}$/.test(text) && Number(text) >= 1 && Number(text) <= 3650;
 }
 
+// What to show when the current Chat list has no rows. A filtered list keeps
+// the existing short empty message; otherwise guide the user to setup or test.
+export function chatEmptyState({ agentsWithChat = 0, hasQuestions = false, agentFilter = "" } = {}) {
+  if (agentFilter || hasQuestions) return "default";
+  return agentsWithChat > 0 ? "test" : "setup";
+}
+
 // Build a Map<agentId, count> from open questions, for the agents table.
 export function openQuestionsByAgent(questions) {
   const counts = new Map();

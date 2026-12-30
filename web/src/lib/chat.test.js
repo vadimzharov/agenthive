@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { channelLabel, chatReducer, createChatState, deliveryLabel, oldestLoaded, openQuestionsByAgent, validHistoryDays, visibleQuestions } from "./chat.js";
+import { channelLabel, chatEmptyState, chatReducer, createChatState, deliveryLabel, oldestLoaded, openQuestionsByAgent, validHistoryDays, visibleQuestions } from "./chat.js";
 
 const q = (id, extra = {}) => ({ id, agentId: "a1", agentName: "worker", text: `question ${id}`, status: "open", ...extra });
 const answered = (id, text = "yes") => q(id, { status: "answered", answer: { text, by: "local:kim", channel: "telegram" } });
@@ -17,6 +17,13 @@ test("labels", () => {
   assert.equal(channelLabel("web"), "Web");
   assert.equal(channelLabel("telegram"), "Telegram");
   assert.equal(channelLabel("slack"), "slack");
+});
+
+test("empty Chat guides users to add or test the capability, while history and filters keep the short message", () => {
+  assert.equal(chatEmptyState({ agentsWithChat: 0 }), "setup");
+  assert.equal(chatEmptyState({ agentsWithChat: 1 }), "test");
+  assert.equal(chatEmptyState({ agentsWithChat: 1, hasQuestions: true }), "default");
+  assert.equal(chatEmptyState({ agentsWithChat: 0, agentFilter: "agent-id" }), "default");
 });
 
 test("open shows the oldest first, all the newest first", () => {
