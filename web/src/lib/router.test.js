@@ -128,6 +128,16 @@ test("round-trip: chat with agent filter", () => {
   assert.deepEqual(parsed, view);
 });
 
+test("chat conversation and question routes round-trip", () => {
+  for (const view of [
+    { type: "chat", conversation: "42" },
+    { type: "chat", question: "9" },
+    { type: "chat", agent: "worker", conversation: "42" },
+  ]) {
+    assert.deepEqual(parseLocation(pathForView(view)), view);
+  }
+});
+
 test("parseLocation: /harness → harness view", () => {
   assert.deepEqual(parseLocation("/harness"), { type: "harness" });
 });

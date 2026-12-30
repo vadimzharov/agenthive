@@ -1,382 +1,328 @@
-import React, { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { MessageSquare, RefreshCw, Send, XCircle } from "lucide-react";
-import { buttonLabel, telegramChannel } from "../lib/chatTelegram.js";
-import { TelegramConnectDialog } from "./TelegramConnectDialog.jsx";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { MessageSquare } from "lucide-react";
 import { api } from "../lib/api.js";
-import { cn, formatRelativeTime } from "../lib/utils.js";
-import { PAGE_SIZE, channelLabel, chatEmptyState, chatReducer, createChatState, deliveryLabel, oldestLoaded, telegramOffer, visibleQuestions } from "../lib/chat.js";
-import { effectiveOwner, ownerLabel } from "../lib/owner.js";
-import { Button } from "./ui/button.jsx";
-import { Textarea } from "./ui/input.jsx";
-import { ConfirmDialog } from "./ui/confirm-dialog.jsx";
-import { PageHeader } from "./ui/PageHeader.jsx";
-import { AskHelperControl } from "./helper/AskHelperControl.jsx";
+import { chatEmptyState, telegramOffer } from "../lib/chat.js";
+import { effectiveOwner } from "../lib/owner.js";
+import { buttonLabel, telegramChannel } from "../lib/chatTelegram.js";
 import { DOCS } from "../lib/docsLinks.js";
+import { threadsReducer, createThreadsState, findThread } from "../lib/chatThreads.js";
+import { conversationReducer, createConversationState, conversationComposer, questionComposer, setDraft, oldestItemId, PAGE_SIZE as ITEM_PAGE_SIZE } from "../lib/chatConversation.js";
+import { PageHeader } from "./ui/PageHeader.jsx";
+import { Button } from "./ui/button.jsx";
+import { ConfirmDialog } from "./ui/confirm-dialog.jsx";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./ui/select.jsx";
+import { AskHelperControl } from "./helper/AskHelperControl.jsx";
+import { TelegramConnectDialog } from "./TelegramConnectDialog.jsx";
+import { ChatList } from "./chat/ChatList.jsx";
+import { ChatConversation } from "./chat/ChatConversation.jsx";
+import { NewConversationDialog } from "./chat/NewConversationDialog.jsx";
 
-const TABS = [
-  { id: "open", label: "Waiting for you" },
-  { id: "all", label: "All" },
-];
-const ALL_AGENTS = "all"; // Select items can't have an empty value
-const REFRESH_MS = 5000;
+const LIST_REFRESH_MS = 5000;
+const DETAIL_REFRESH_MS = 3000;
+const ALL_AGENTS = "all";
 
 function Notice({ title, children }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-20 text-center">
-      <MessageSquare className="h-12 w-12 text-muted-foreground mb-4" />
-      <h3 className="text-lg font-medium mb-2">{title}</h3>
-      <div className="space-y-2 text-sm text-muted-foreground">{children}</div>
-    </div>
-  );
+  return <div className="flex flex-col items-center justify-center py-20 text-center"><MessageSquare className="mb-4 h-12 w-12 text-muted-foreground" /><h3 className="mb-2 text-lg font-medium">{title}</h3><div className="space-y-2 text-sm text-muted-foreground">{children}</div></div>;
 }
 
-function ChatEmptyNotice({ state, tab, onNavigate }) {
-  if (state === "setup") return <Notice title="No agent can ask you questions yet.">
-    <p>Chat shows questions your agents ask and lets you send an answer back.</p>
-    <p>Add the <strong>Chat</strong> capability with <strong>Edit</strong> on a persistent agent.</p>
-    <Button variant="secondary" onClick={() => onNavigate({ type: "agents" })}>Agents</Button>
-  </Notice>;
-  if (state === "test") return <Notice title="No questions yet.">
-    <p>To test Chat, open the terminal of an agent that has it and enter: <code className="select-all rounded bg-muted px-1 py-0.5">Ask me a question with ah ask owner, then tell me my answer.</code></p>
-  </Notice>;
-  return <Notice title={tab === "all" ? "No questions yet." : "No questions are waiting for you."} />;
+function EmptyNotice({ state, onNavigate }) {
+  if (state === "setup") return <Notice title="No agent can ask you questions yet."><p>Chat shows questions your agents ask and lets you send an answer back.</p><p>Add the <strong>Chat</strong> capability with <strong>Edit</strong> on a persistent agent.</p><Button variant="secondary" className="min-h-10" onClick={() => onNavigate({ type: "agents" })}>Agents</Button></Notice>;
+  if (state === "test") return <Notice title="No questions yet."><p>To test Chat, open the terminal of an agent that has it and enter: <code className="select-all rounded bg-muted px-1 py-0.5">Ask me a question with ah ask owner, then tell me my answer.</code></p></Notice>;
+  return <Notice title="No conversations or questions yet." />;
 }
 
-// `agent` comes from the URL (/chat?agent=<id>). `status` is GET /api/chat,
-// polled once in App.jsx; onChanged refreshes it after an answer.
-export function ChatPage({ agent = "", instances, instancesLoading = false, status, onChanged, onNavigate, isAdmin = false, onCreateHelper, user, authMode }) {
-  const [state, dispatch] = useReducer(chatReducer, agent, createChatState);
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const [busy, setBusy] = useState({}); // id → true while a request runs
-  const [cardErrors, setCardErrors] = useState({}); // id → message
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  const [dismissing, setDismissing] = useState(null); // the question to dismiss
-  const [telegram, setTelegram] = useState(null); // the channel, null without a bot
+function buildAgents(instances, threads, user, authMode) {
+  const result = new Map();
+  for (const instance of instances || []) {
+    const spec = instance.spec;
+    if (!spec || spec.mode === "task" || (authMode !== "none" && effectiveOwner(spec.owner) !== effectiveOwner(user?.subject))) continue;
+    result.set(spec.id, {
+      id: spec.id, name: spec.name, persistent: spec.mode === "persistent",
+      hasChat: Object.hasOwn(spec.capabilities || {}, "chat"), stopped: !!spec.stopped,
+      busy: !!instance.status?.activeTask, deleted: false,
+    });
+  }
+  for (const thread of threads) if (!result.has(thread.agentId)) result.set(thread.agentId, {
+    id: thread.agentId, name: thread.agentName, persistent: true, hasChat: true,
+    stopped: false, busy: false, deleted: true,
+  });
+  return [...result.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function ChatPage({ agent = "", conversation: routeConversation = "", question: routeQuestion = "", instances, instancesLoading = false, status, onChanged, onNavigate, isAdmin = false, onCreateHelper, user, authMode }) {
+  const [threads, dispatchThreads] = useReducer(threadsReducer, agent, createThreadsState);
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
+  const [detailState, dispatchDetail] = useReducer(conversationReducer, null, createConversationState);
+  const detailRef = useRef(detailState);
+  detailRef.current = detailState;
+  const [question, setQuestion] = useState(null);
+  const [questionError, setQuestionError] = useState("");
+  const [drafts, setDrafts] = useState({});
+  const [telegram, setTelegram] = useState(null);
   const [telegramLoaded, setTelegramLoaded] = useState(false);
-  const [historyKnown, setHistoryKnown] = useState(false);
-  const [hasQuestions, setHasQuestions] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
+  const [dismissQuestion, setDismissQuestion] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [output, setOutput] = useState({});
+  const [outputLoading, setOutputLoading] = useState({});
+  const [refreshEnabled, setRefreshEnabled] = useState(false);
+  const visiblePane = useRef("list");
+  const messagePane = useRef(null);
+  const scrollAtEnd = useRef(true);
   const available = !!(status?.enabled && status?.available);
+  const selectedKey = routeConversation ? `conversation-${routeConversation}` : routeQuestion ? `question-${routeQuestion}` : "";
+
+  useEffect(() => {
+    if (threadsRef.current.agent !== agent) dispatchThreads({ type: "show", agent });
+  }, [agent]);
 
   useEffect(() => {
     if (!available) return undefined;
-    let active = true;
-    // Nothing about Telegram if this fails: Chat works without it.
-    api.getChatChannels().then((r) => { if (active) { setTelegram(telegramChannel(r)); setTelegramLoaded(true); } }).catch(() => {});
-    return () => { active = false; };
+    let live = true;
+    api.getChatChannels().then((response) => { if (live) { setTelegram(telegramChannel(response)); setTelegramLoaded(true); } }).catch(() => {});
+    return () => { live = false; };
   }, [available]);
 
-  useEffect(() => {
-    if (!available) { setHistoryKnown(true); setHasQuestions(false); return undefined; }
-    let active = true;
-    setHistoryKnown(false);
-    api.getChatQuestions({ limit: 1 }).then((page) => {
-      if (active) { setHasQuestions((page.questions || []).length > 0); setHistoryKnown(true); }
-    }).catch(() => { if (active) { setHasQuestions(true); setHistoryKnown(true); } });
-    return () => { active = false; };
-  }, [available]);
-
-  useEffect(() => {
-    if (stateRef.current.agent !== agent) dispatch({ type: "show", agent });
-  }, [agent]);
-
-  const query = useCallback((extra) => {
-    const { tab, agent: agentId } = stateRef.current;
-    return { status: tab === "open" ? "open" : "", agent: agentId, limit: PAGE_SIZE, ...extra };
+  const refreshThreads = useCallback(async () => {
+    const { gen, rev, agent: filter } = threadsRef.current;
+    try {
+      const page = await api.getChatThreads({ agent: filter, limit: 50 });
+      dispatchThreads({ type: "page", gen, rev, page });
+    } catch (error) {
+      dispatchThreads({ type: "failed", gen, error: `Couldn't load the list: ${error.message}` });
+    }
   }, []);
 
-  const refresh = useCallback(async () => {
-    const { gen, rev, pinned } = stateRef.current;
-    try {
-      const page = await api.getChatQuestions(query());
-      dispatch({ type: "page", gen, rev, questions: page.questions || [], more: !!page.more });
-      // Cards that stay in "Waiting for you" aren't in its page any more.
-      const listed = new Set((page.questions || []).map((q) => q.id));
-      await Promise.all(Object.keys(pinned).filter((id) => !listed.has(Number(id))).map(async (id) => {
-        const question = await api.getChatQuestion(id);
-        dispatch({ type: "question", gen, rev, question });
-      }));
-    } catch (err) {
-      dispatch({ type: "failed", gen, error: `Couldn't load the questions: ${err.message}` });
-    }
-  }, [query]);
-
-  // Load on every change of tab, agent or availability, then keep refreshing
-  // while the browser tab is visible. The next refresh waits for the last one.
   useEffect(() => {
     if (!available) return undefined;
     let stopped = false;
     let timer;
-    const loop = async () => {
-      if (document.visibilityState === "visible") await refresh();
-      if (!stopped) timer = setTimeout(loop, REFRESH_MS);
+    const tick = async () => {
+      if (document.visibilityState === "visible") await refreshThreads();
+      if (!stopped) timer = setTimeout(tick, LIST_REFRESH_MS);
     };
-    loop();
+    tick();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [available, state.gen, refresh]);
+  }, [available, threads.gen, refreshThreads]);
 
-  // Runs one request for a card, with its error shown on the card.
-  async function act(id, request) {
-    setBusy((b) => ({ ...b, [id]: true }));
-    setCardErrors((e) => ({ ...e, [id]: "" }));
-    try {
-      await request();
-    } catch (err) {
-      setCardErrors((e) => ({ ...e, [id]: err.message }));
-    } finally {
-      setBusy((b) => ({ ...b, [id]: false }));
+  const refreshDetail = useCallback(async () => {
+    if (routeConversation) {
+      const { gen, rev } = detailRef.current;
+      try {
+        const detail = await api.getChatConversation(routeConversation, { limit: ITEM_PAGE_SIZE });
+        dispatchDetail({ type: "page", gen, rev, detail });
+      } catch (error) {
+        dispatchDetail({ type: "failed", gen, error: `Couldn't load the conversation: ${error.message}` });
+      }
+    } else if (routeQuestion) {
+      try {
+        const result = await api.getChatQuestion(routeQuestion);
+        setQuestion(result.question || result);
+        setQuestionError("");
+      } catch (error) { setQuestionError(`Couldn't load the question: ${error.message}`); }
     }
+  }, [routeConversation, routeQuestion]);
+
+  useEffect(() => {
+    dispatchDetail({ type: "open" });
+    setQuestion(null);
+    setActionError("");
+    setRefreshEnabled(false);
+    visiblePane.current = selectedKey ? "conversation" : "list";
+    if (selectedKey) setRefreshEnabled(true);
+  }, [selectedKey]);
+
+  useEffect(() => {
+    if (!selectedKey || !available) return undefined;
+    let stopped = false;
+    let timer;
+    const tick = async () => {
+      if (document.visibilityState === "visible") await refreshDetail();
+      const state = detailRef.current.conversation?.state;
+      const active = !routeQuestion && ["working", "asking", "waiting"].includes(state);
+      if (!stopped && (active || !detailRef.current.loaded && !routeQuestion)) timer = setTimeout(tick, DETAIL_REFRESH_MS);
+    };
+    tick();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [selectedKey, available, refreshDetail, routeQuestion]);
+
+  // Preserve position on refresh; follow only while the reader was at the end.
+  useEffect(() => {
+    const pane = messagePane.current;
+    if (pane && scrollAtEnd.current) pane.scrollTop = pane.scrollHeight;
+  }, [detailState.items.length]);
+
+  const allThreads = useMemo(() => [...threads.waiting, ...threads.recent], [threads.waiting, threads.recent]);
+  const agents = useMemo(() => buildAgents(instances, allThreads, user, authMode), [instances, allThreads, user, authMode]);
+  const selected = selectedKey ? findThread(threads, selectedKey) : null;
+  const selectedAgent = selected ? agents.find((entry) => entry.id === selected.agentId) : null;
+  const agentStatus = selectedAgent ? { exists: !selectedAgent.deleted, hasChat: selectedAgent.hasChat, stopped: selectedAgent.stopped } : { exists: false, hasChat: false, stopped: false };
+  const composer = routeConversation
+    ? conversationComposer(detailState, agentStatus)
+    : question ? questionComposer(question) : { mode: "none", title: "", hint: "", placeholder: "" };
+  const draft = composer.draftKey ? drafts[composer.draftKey] || "" : "";
+  const liveRun = detailState.items.find((item) => item.run?.startedAt && !item.run?.endedAt)?.run?.id || "";
+
+  useEffect(() => {
+    if (!liveRun) return undefined;
+    let stopped = false;
+    let timer;
+    const poll = async () => {
+      try {
+        const result = await api.getChatRunOutput(liveRun);
+        setOutput((current) => ({ ...current, [liveRun]: result.output }));
+        if (result.running && !stopped) timer = setTimeout(poll, DETAIL_REFRESH_MS);
+      } catch { /* The item remains usable if live output is temporarily unavailable. */ }
+    };
+    poll();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [liveRun]);
+
+  function openThread(thread) {
+    visiblePane.current = "conversation";
+    onNavigate({ type: "chat", agent: agent || undefined, ...(thread.kind === "conversation" ? { conversation: String(thread.id) } : { question: String(thread.id) }) });
   }
 
-  const answer = (id) => {
-    const text = (stateRef.current.drafts[id] || "").trim();
-    if (!text || busy[id]) return;
-    act(id, async () => {
-      try {
-        dispatch({ type: "answered", question: await api.answerChatQuestion(id, text) });
-      } catch (err) {
-        if (err.status !== 409 || !err.body?.question) throw err;
-        dispatch({ type: "conflict", question: err.body.question });
+  function backToList() {
+    visiblePane.current = "list";
+    onNavigate(agent ? { type: "chat", agent } : { type: "chat" });
+  }
+
+  async function createConversation(selectedAgent, text) {
+    const result = await api.createChatConversation({ agentId: selectedAgent.id, text });
+    const conversation = result.conversation;
+    dispatchThreads({ type: "changed", thread: { kind: "conversation", id: conversation.id, agentId: conversation.agentId, agentName: conversation.agentName, title: conversation.title, state: conversation.state, updatedAt: conversation.updatedAt } });
+    setNewOpen(false);
+    onNavigate({ type: "chat", ...(agent ? { agent } : {}), conversation: String(conversation.id) });
+  }
+
+  async function send() {
+    if (!draft.trim() || busy) return;
+    setBusy(true); setActionError("");
+    try {
+      if (routeConversation && composer.mode === "answer") {
+        await api.answerChatQuestion(composer.question.id, draft.trim());
+        setDrafts((current) => setDraft(current, composer.draftKey, ""));
+      } else if (routeQuestion && composer.mode === "answer") {
+        try {
+          await api.answerChatQuestion(question.id, draft.trim());
+          setDrafts((current) => setDraft(current, composer.draftKey, ""));
+        } catch (error) {
+          if (error.status === 409 && error.body?.question) {
+            setQuestion({ ...question, ...error.body.question });
+            setActionError("Somebody else answered first. Your text is still here.");
+          } else throw error;
+        }
+      } else if (routeConversation) {
+        const item = await api.sendChatMessage(routeConversation, draft.trim());
+        dispatchDetail({ type: "item", item });
+        setDrafts((current) => setDraft(current, composer.draftKey, ""));
       }
       onChanged?.();
-    });
-  };
-
-  const redeliver = (id) => act(id, async () => {
-    dispatch({ type: "question", question: await api.redeliverChatQuestion(id) });
-  });
-
-  // ConfirmDialog shows a thrown error itself and stays open.
-  const dismiss = async () => {
-    dispatch({ type: "dismissed", question: await api.dismissChatQuestion(dismissing.id) });
-    onChanged?.();
-  };
-
-  const loadOlder = async () => {
-    const { gen } = stateRef.current;
-    setLoadingOlder(true);
-    try {
-      const page = await api.getChatQuestions(query({ before: oldestLoaded(stateRef.current) }));
-      dispatch({ type: "older", gen, questions: page.questions || [], more: !!page.more });
-    } catch (err) {
-      dispatch({ type: "failed", gen, error: `Couldn't load older questions: ${err.message}` });
-    } finally {
-      setLoadingOlder(false);
-    }
-  };
-
-  const questions = visibleQuestions(state);
-  useEffect(() => { if (state.questions.length > 0) setHasQuestions(true); }, [state.questions.length]);
-  const ownInstances = (instances || []).filter((i) => authMode === "none" || effectiveOwner(i.spec.owner) === effectiveOwner(user?.subject));
-  const persistentInstances = ownInstances.filter((i) => i.spec.mode !== "task");
-  const chatInstances = persistentInstances.filter((i) => Object.hasOwn(i.spec.capabilities || {}, "chat"));
-  const telegramBot = !available || !telegramLoaded ? "unknown" : telegram ? "configured" : "not configured";
-  const telegramAccount = !telegram ? (telegramLoaded ? "not linked" : "unknown") : telegram.blocked ? "blocked" : telegram.linked ? "linked" : "not linked";
-  const offer = available ? telegramOffer({ channel: telegram, loaded: telegramLoaded, isAdmin }) : "";
-  const helperValues = {
-    chatState: !status ? "unavailable" : !status.enabled ? "off" : status.available ? "on" : "unavailable",
-    telegramBot,
-    telegramAccount,
-    openQuestions: status?.openQuestions,
-    agentsWithChat: chatInstances.length,
-    agentCount: persistentInstances.length,
-    tab: state.tab,
-  };
-  const agents = new Map();
-  for (const i of instances || []) if (i.spec.mode !== "task") agents.set(i.spec.id, i.spec.name);
-  for (const q of state.questions) agents.set(q.agentId, q.agentName);
-  if (agent && !agents.has(agent)) agents.set(agent, agent);
-
-  let content;
-  if (!status) {
-    content = <p className="py-20 text-center text-sm text-muted-foreground">Loading…</p>;
-  } else if (!status.enabled) {
-    content = (
-      <Notice title="Chat is off">
-        <p>An administrator turns it on with <code className="text-xs bg-muted px-1 py-0.5 rounded">chat.enabled</code> in the Helm chart.</p>
-      </Notice>
-    );
-  } else if (!available && !state.loaded) {
-    content = <Notice title="Chat isn't available right now"><p>{status.reason}</p><p>This page tries again by itself.</p></Notice>;
-  } else if (!state.loaded || instancesLoading || !historyKnown) {
-    content = <p className="py-20 text-center text-sm text-muted-foreground">Loading…</p>;
-  } else {
-    const error = available ? state.error : `Chat isn't available right now: ${status.reason}`;
-    const older = state.more && (
-      <div className="flex justify-center">
-        <Button variant="secondary" onClick={loadOlder} disabled={loadingOlder} className="min-h-[40px]">
-          {loadingOlder ? "Loading…" : state.tab === "open" ? "Load older questions" : "Load more"}
-        </Button>
-      </div>
-    );
-    content = (
-      <>
-        {error && <p role="alert" className="mb-4 rounded-md border border-destructive/50 p-3 text-sm text-destructive">{error}</p>}
-        {questions.length === 0 && !state.more ? (
-          !error && <ChatEmptyNotice state={chatEmptyState({ agentsWithChat: chatInstances.length, hasQuestions, agentFilter: agent })} tab={state.tab} onNavigate={onNavigate} />
-        ) : (
-          <div className="space-y-4">
-            {state.tab === "open" && older}
-            {questions.map((q) => (
-              <QuestionCard
-                key={q.id}
-                question={q}
-                draft={state.drafts[q.id] || ""}
-                conflict={!!state.conflicts[q.id]}
-                pinned={state.tab === "open" && q.status !== "open"}
-                busy={!!busy[q.id]}
-                error={cardErrors[q.id]}
-                onDraft={(text) => dispatch({ type: "draft", id: q.id, text })}
-                onAnswer={() => answer(q.id)}
-                onDismiss={() => setDismissing(q)}
-                onRedeliver={() => redeliver(q.id)}
-                onHide={() => dispatch({ type: "hide", id: q.id })}
-                onOpenAgent={() => onNavigate({ type: "agent", id: q.agentId, tab: "terminal" })}
-              />
-            ))}
-            {state.tab === "all" && older}
-          </div>
-        )}
-      </>
-    );
+      refreshThreads();
+      refreshDetail();
+    } catch (error) { setActionError(error.message || "Couldn't send your message."); }
+    finally { setBusy(false); }
   }
 
-  return (
-    <div className="max-w-3xl">
-      <PageHeader
-        title="Chat"
-        subtitle={<>Questions from your agents. Your answer goes back to the session that asked. <a href={DOCS.chatPage} target="_blank" rel="noopener" className="text-xs text-accent hover:underline">Learn more</a></>}
-        actions={<>
-          <AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="chat/page" conversationKey="chat-page" values={helperValues} />
-          {status?.enabled && <>
-            <div className="flex rounded-md border border-border overflow-hidden" role="group" aria-label="Which questions to show">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={state.tab === t.id}
-                  onClick={() => state.tab !== t.id && dispatch({ type: "show", tab: t.id })}
-                  className={cn(
-                    "min-h-[40px] px-3 text-sm transition-colors",
-                    state.tab === t.id ? "bg-accent/10 text-accent font-medium" : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <div className="w-48">
-              <Select
-                value={agent || ALL_AGENTS}
-                onValueChange={(id) => onNavigate(id === ALL_AGENTS ? { type: "chat" } : { type: "chat", agent: id })}
-              >
-                <SelectTrigger className="min-h-[40px]" aria-label="Agent"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_AGENTS}>All agents</SelectItem>
-                  {[...agents].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            {offer === "account" && <Button type="button" variant="secondary" className="min-h-[40px]" onClick={() => setTelegramOpen(true)}>{buttonLabel(telegram)}</Button>}
-            {offer === "setup" && <Button type="button" variant="secondary" className="min-h-[40px]" onClick={() => onNavigate({ type: "settings", group: "chat" })}>Set up Telegram</Button>}
-          </>}
-        </>}
-      />
-      <p className="sr-only" aria-live="polite">{state.announcement}</p>
-      {offer === "ask-admin" && <p className="mb-4 text-xs text-muted-foreground">To answer in Telegram, ask an administrator to add a bot under Settings, Chat.</p>}
-      {content}
-      {telegram && telegramOpen && <TelegramConnectDialog channel={telegram} onChannel={setTelegram} onClose={() => setTelegramOpen(false)} />}
-      <ConfirmDialog
-        open={!!dismissing}
-        onOpenChange={(open) => !open && setDismissing(null)}
-        title={dismissing ? `Dismiss question ${dismissing.id}?` : ""}
-        description="The agent won't get an answer to it."
-        confirmLabel="Dismiss"
-        onConfirm={dismiss}
-      />
-    </div>
-  );
-}
+  async function dismiss() {
+    if (!dismissQuestion) return;
+    await api.dismissChatQuestion(dismissQuestion.id);
+    setDismissQuestion(null);
+    refreshThreads();
+    refreshDetail();
+  }
 
-function PlainText({ children, className }) {
-  return <div className={cn("text-sm whitespace-pre-wrap [overflow-wrap:anywhere] bg-muted/30 rounded-md p-3", className)}>{children}</div>;
-}
+  async function loadMore() {
+    if (!threads.next) return;
+    setLoadingMore(true);
+    const { gen, rev, next, agent: filter } = threadsRef.current;
+    try {
+      const page = await api.getChatThreads({ agent: filter, before: next, limit: 50 });
+      dispatchThreads({ type: "older", gen, rev, before: next, page });
+    } catch (error) { dispatchThreads({ type: "failed", gen, error: `Couldn't load more: ${error.message}` }); }
+    finally { setLoadingMore(false); }
+  }
 
-function QuestionCard({ question, draft, conflict, pinned, busy, error, onDraft, onAnswer, onDismiss, onRedeliver, onHide, onOpenAgent }) {
-  const { id, kind, agentName, text, status, answer, delivery, detail, createdAt, waiting } = question;
-  const isNote = kind === "note";
-  const isOpen = !isNote && status === "open";
-  return (
-    <article className="rounded-lg border border-border bg-card p-4 space-y-3" aria-label={`${isNote ? "Note" : "Question"} ${id} from ${agentName}`}>
-      <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-muted-foreground">
-        <span className="font-mono text-sm">#{id}</span>
-        <button type="button" onClick={onOpenAgent} className="min-h-[40px] sm:min-h-0 text-sm font-medium text-accent hover:underline [overflow-wrap:anywhere] text-left">{agentName}</button>
-        <span title={new Date(createdAt).toLocaleString()}>{formatRelativeTime(createdAt)}</span>
-        {isNote && <span>Note, no answer needed</span>}
-        {isOpen && waiting && <span className="text-amber-400" title="The agent gets your answer within seconds">Agent is waiting</span>}
+  async function loadOlder() {
+    if (!routeConversation) return;
+    const before = oldestItemId(detailRef.current);
+    setLoadingOlder(true);
+    try {
+      const detail = await api.getChatConversation(routeConversation, { before, limit: ITEM_PAGE_SIZE });
+      dispatchDetail({ type: "older", before, detail });
+    } catch (error) { setActionError(`Couldn't load older entries: ${error.message}`); }
+    finally { setLoadingOlder(false); }
+  }
+
+  async function showOutput(runId) {
+    setOutputLoading((current) => ({ ...current, [runId]: true }));
+    try { const result = await api.getChatRunOutput(runId); setOutput((current) => ({ ...current, [runId]: result.output })); }
+    catch (error) { setActionError(error.message); }
+    finally { setOutputLoading((current) => ({ ...current, [runId]: false })); }
+  }
+
+  async function resend(itemId) {
+    try { const item = await api.resendChatMessage(itemId); dispatchDetail({ type: "item", item }); refreshThreads(); }
+    catch (error) { setActionError(error.message); }
+  }
+
+  async function cancelMessage(itemId) {
+    try { const item = await api.deleteChatMessage(itemId); dispatchDetail({ type: "item", item }); }
+    catch (error) { setActionError(error.message); }
+  }
+
+  const offer = available ? telegramOffer({ channel: telegram, loaded: telegramLoaded, isAdmin }) : "";
+  const telegramAction = offer === "account" && telegram
+    ? <button type="button" className="min-h-10 text-sm text-accent underline underline-offset-2" onClick={() => setTelegramOpen(true)}>{buttonLabel(telegram)}</button>
+    : offer === "setup" ? <Button type="button" variant="secondary" className="min-h-10" onClick={() => onNavigate({ type: "settings", group: "chat" })}>Set up Telegram</Button>
+      : null;
+  const chatAgents = agents.filter((entry) => entry.persistent && entry.hasChat);
+  const helperValues = {
+    chatState: !status ? "unavailable" : !status.enabled ? "off" : status.available ? "on" : "unavailable",
+    telegramBot: !telegramLoaded ? "unknown" : telegram ? "configured" : "not configured",
+    telegramAccount: !telegram ? "not linked" : telegram.blocked ? "blocked" : telegram.linked ? "linked" : "not linked",
+    openQuestions: status?.openQuestions, agentsWithChat: chatAgents.length,
+    agentCount: agents.filter((entry) => entry.persistent).length, tab: "all",
+  };
+
+  if (!status) return <p className="py-20 text-center text-sm text-muted-foreground">Loading…</p>;
+  if (!status.enabled) return <Notice title="Chat is off"><p>An administrator turns it on with <code className="rounded bg-muted px-1 py-0.5 text-xs">chat.enabled</code> in the Helm chart.</p></Notice>;
+  if (!available && !threads.loaded) return <Notice title="Chat isn't available right now"><p>{status.reason}</p><p>This page tries again by itself.</p></Notice>;
+  if (!threads.loaded || instancesLoading) return <p className="py-20 text-center text-sm text-muted-foreground">Loading…</p>;
+
+  const listOnly = !selectedKey;
+  const questionDetail = question ? { ...question, kind: "question", agentName: question.agentName || selected?.agentName } : null;
+  const convDetail = routeConversation ? { ...detailState, conversation: detailState.conversation, items: detailState.items, kind: "conversation" } : questionDetail;
+  const hasAny = allThreads.length > 0;
+  const body = !hasAny && !threads.next
+    ? <EmptyNotice state={chatEmptyState({ agentsWithChat: chatAgents.length, hasQuestions: false, agentFilter: agent })} onNavigate={onNavigate} />
+    : <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className={`${listOnly || visiblePane.current === "list" ? "flex" : "hidden"} min-h-0 w-full md:flex md:w-auto`}>
+        <ChatList state={threads} agents={agents.map(({ id, name }) => ({ id, name }))} selectedKey={selectedKey} onSelect={openThread} onNew={() => setNewOpen(true)} onAgentChange={(id) => onNavigate(id ? { type: "chat", agent: id } : { type: "chat" })} onLoadMore={loadMore} loadingMore={loadingMore} telegramAction={telegramAction} />
       </div>
-      <PlainText>{text}</PlainText>
+      <div className={`${selectedKey && visiblePane.current === "conversation" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 md:flex`}>
+        <ChatConversation detail={convDetail} state={composer} agent={agentStatus} draft={draft} onDraft={(text) => composer.draftKey && setDrafts((current) => setDraft(current, composer.draftKey, text))} onSend={send} onAnswer={send} onDismiss={() => setDismissQuestion(question)} onBack={backToList} onNew={() => setNewOpen(true)} onLoadOlder={loadOlder} loadingOlder={loadingOlder} onShowOutput={showOutput} outputByRun={output} outputLoading={outputLoading} onResend={resend} onCancelMessage={cancelMessage} dismissible={!!question && question.status === "open" && question.kind !== "note"} errors={{ action: actionError || detailState.error || questionError }} />
+      </div>
+    </div>;
 
-      {isOpen && (
-        <div className="space-y-2">
-          <Textarea
-            value={draft}
-            onChange={(e) => onDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                e.preventDefault();
-                onAnswer();
-              }
-            }}
-            placeholder="Your answer (Ctrl+Enter sends it)"
-            aria-label={`Answer to question ${id}`}
-            className="min-h-[80px] resize-y"
-          />
-          <div className="flex items-center gap-2">
-            <Button size="sm" onClick={onAnswer} disabled={busy || !draft.trim()} className="gap-1.5 min-h-[40px]">
-              <Send className="h-3.5 w-3.5" />{busy ? "Sending…" : "Send answer"}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onDismiss} disabled={busy} className="gap-1.5 min-h-[40px] text-muted-foreground">
-              <XCircle className="h-3.5 w-3.5" />Dismiss
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {status === "answered" && answer && (
-        <div className="space-y-2">
-          {conflict && <p className="text-sm text-amber-400">Somebody else answered first. This is the answer that counted:</p>}
-          <PlainText className="border-l-2 border-accent/60">{answer.text}</PlainText>
-          <p className="text-xs text-muted-foreground" title={new Date(answer.at).toLocaleString()}>
-            Answered by {ownerLabel(answer.by)} via {channelLabel(answer.channel)}, {formatRelativeTime(answer.at)}
-          </p>
-          {delivery && delivery !== "none" && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className={delivery === "failed" ? "text-destructive" : delivery === "delivered" ? "text-emerald-400" : "text-amber-400"}>
-                {deliveryLabel(delivery, detail)}
-              </span>
-              {delivery === "failed" && (
-                <Button size="sm" variant="ghost" onClick={onRedeliver} disabled={busy} className="gap-1 min-h-[40px]">
-                  <RefreshCw className="h-3 w-3" />Try again
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-      {status === "closed" && <p className="text-xs text-muted-foreground">Dismissed. The agent didn't get an answer.</p>}
-      {!isOpen && draft && (
-        <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">Your text, not sent:</p>
-          <PlainText>{draft}</PlainText>
-        </div>
-      )}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {(pinned || (!isOpen && draft)) && (
-        <Button size="sm" variant="ghost" onClick={onHide} className="min-h-[40px] text-muted-foreground">{pinned ? "Hide" : "Discard text"}</Button>
-      )}
-    </article>
-  );
+  return <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <PageHeader title="Chat" subtitle={<>Your agents ask you here, and you can give them work. <a href={DOCS.chatPage} target="_blank" rel="noopener" className="text-xs text-accent hover:underline">Documentation</a></>} actions={<>
+      <AskHelperControl isAdmin={isAdmin} onCreateHelper={onCreateHelper} placeID="chat/page" conversationKey="chat-page" values={helperValues} />
+      <div className="w-48"><Select value={agent || ALL_AGENTS} onValueChange={(id) => onNavigate(id === ALL_AGENTS ? { type: "chat" } : { type: "chat", agent: id })}><SelectTrigger className="min-h-10" aria-label="Agent"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={ALL_AGENTS}>All agents</SelectItem>{agents.map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.name}</SelectItem>)}</SelectContent></Select></div>
+      {telegramAction}
+    </>} />
+    <p className="sr-only" aria-live="polite">{threads.announcement}</p>
+    {threads.error && <p role="alert" className="mb-2 rounded border border-destructive/50 p-2 text-sm text-destructive">{threads.error}</p>}
+    {offer === "ask-admin" && <p className="mb-2 text-xs text-muted-foreground">To answer in Telegram, ask an administrator to add a bot under Settings, Chat.</p>}
+    <div className="min-h-0 flex-1">{body}</div>
+    {telegram && telegramOpen && <TelegramConnectDialog channel={telegram} onChannel={setTelegram} onClose={() => setTelegramOpen(false)} />}
+    <NewConversationDialog open={newOpen} agents={agents} onClose={() => setNewOpen(false)} onCreate={createConversation} />
+    <ConfirmDialog open={!!dismissQuestion} onOpenChange={(open) => !open && setDismissQuestion(null)} title={dismissQuestion ? `Dismiss question ${dismissQuestion.id}?` : ""} description="The agent won't get an answer to it." confirmLabel="Dismiss" onConfirm={dismiss} />
+  </div>;
 }

@@ -60,11 +60,15 @@ export function parseLocation(location) {
     return { type: "credentials" };
   }
 
-  // /chat?agent=<id>
-  if (segments.length === 1 && segments[0] === "chat") {
+  // /chat, /chat/conversations/<id>, /chat/questions/<id>
+  if ((segments.length === 1 || segments.length === 3) && segments[0] === "chat") {
     const params = new URL(location, "http://localhost").searchParams;
-    const agent = params.get("agent");
-    return agent ? { type: "chat", agent } : { type: "chat" };
+    const agent = params.get("agent") || "";
+    const view = { type: "chat", ...(agent ? { agent } : {}) };
+    if (segments.length === 3 && segments[1] === "conversations") view.conversation = decodeURIComponent(segments[2]);
+    if (segments.length === 3 && segments[1] === "questions") view.question = decodeURIComponent(segments[2]);
+    if (segments.length === 3 && !view.conversation && !view.question) return null;
+    return view;
   }
 
   // /templates
@@ -139,8 +143,12 @@ export function pathForView(view) {
       return `/settings/${view.group || "defaults"}`;
     case "credentials":
       return "/credentials";
-    case "chat":
-      return view.agent ? `/chat?agent=${encodeURIComponent(view.agent)}` : "/chat";
+    case "chat": {
+      const base = view.agent ? `/chat?agent=${encodeURIComponent(view.agent)}` : "/chat";
+      if (view.conversation) return `/chat/conversations/${encodeURIComponent(view.conversation)}${view.agent ? `?agent=${encodeURIComponent(view.agent)}` : ""}`;
+      if (view.question) return `/chat/questions/${encodeURIComponent(view.question)}${view.agent ? `?agent=${encodeURIComponent(view.agent)}` : ""}`;
+      return base;
+    }
     case "templates":
       return "/templates";
     case "api-keys":
