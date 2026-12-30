@@ -397,7 +397,7 @@ func TestUnreadableChatRunResultDoesNotBlockOthers(t *testing.T) {
 func TestChatRunOutputFitsAndStaysText(t *testing.T) {
 	f := newChatRunFixture(t, AgentCodex)
 	now := time.Now()
-	record := TaskRecord{ID: chatRunA, Kind: "chat", Status: "Succeeded", HandoffBody: "x" + strings.Repeat("ü", chatapi.MaxReplyBytes), CompletedAt: &now}
+	record := TaskRecord{ID: chatRunA, Kind: "chat", Status: "Succeeded", HandoffBody: "\n x" + strings.Repeat("ü", chatapi.MaxReplyBytes), CompletedAt: &now}
 	if err := f.p.saveEndedTask(f.ctx, f.id, record, "\xff"+strings.Repeat("ü", chatapi.MaxRunOutputBytes)); err != nil {
 		t.Fatal(err)
 	}

@@ -183,7 +183,7 @@ func (p *Provisioner) saveEndedTask(ctx context.Context, instanceID string, reco
 	result := chatapi.RunResult{
 		Outcome:   chatapi.RunSucceeded,
 		SessionID: record.SessionID,
-		Handoff:   truncateHead(record.HandoffBody, chatapi.MaxReplyBytes),
+		Handoff:   truncateHead(strings.TrimSpace(record.HandoffBody), chatapi.MaxReplyBytes),
 		Output:    truncateTail(strings.ToValidUTF8(output, "\uFFFD"), chatapi.MaxRunOutputBytes),
 		StartedAt: record.StartedAt,
 		EndedAt:   time.Now().UTC(),
