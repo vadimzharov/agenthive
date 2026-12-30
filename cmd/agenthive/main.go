@@ -370,25 +370,11 @@ func run() error {
 		log.Printf("restore: AgentHive restarted; connecting the restored agents")
 		provisioner.FinishRestoreIfConnected(context.Background())
 	}
-	sweepInstanceKeys := func() error {
-		// Skipped until a restore has connected its agents (#994).
-		if restoreBlocks(context.Background(), clientset, storeNamespace, "the agent key sweep") {
-			return nil
+	// Skipped until a restore has connected its agents (#994).
+	if !restoreBlocks(context.Background(), clientset, storeNamespace, "the agent key check") {
+		if err := provisioner.SyncInstanceKeys(context.Background()); err != nil {
+			log.Printf("warning: checking the agents' API keys: %v", err)
 		}
-		return apiKeyStore.SweepInstanceKeys(context.Background(), func(ctx context.Context, id string) (bool, error) {
-			spec, err := provisioner.GetStoredSpecByID(ctx, id)
-			if errors.Is(err, instances.ErrNotFound) {
-				return false, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			_, enabled := spec.Capabilities["agenthive-access"]
-			return enabled, nil
-		})
-	}
-	if err := sweepInstanceKeys(); err != nil {
-		log.Printf("warning: sweeping stale instance API keys: %v", err)
 	}
 	if strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_ENABLED"), "true") {
 		provisioner.SetInternalTLSController(&agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: true, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), CAConfigMap: caConfigMap, CASecret: caSecret, CAKey: os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_KEY")})
