@@ -5809,9 +5809,9 @@ paths:
             schema: {$ref: '#/components/schemas/TeamRequest'}
       responses:
         "201": {description: Team created., content: {application/json: {schema: {$ref: '#/components/schemas/Team'}}}}
-        "400": {$ref: '#/components/responses/BadRequest'}
+        "400": {description: "Validation failed. The response includes error and may include code and agentId.", content: {application/json: {schema: {$ref: '#/components/schemas/TeamError'}}}}
         "403": {$ref: '#/components/responses/Forbidden'}
-        "409": {$ref: '#/components/responses/Conflict'}
+        "409": {description: "Name or membership conflict, including code and agentId when applicable.", content: {application/json: {schema: {$ref: '#/components/schemas/TeamError'}}}}
         "503": {description: Chat is disabled or unavailable for Teams.}
   /api/teams/candidates:
     get:
@@ -5862,10 +5862,10 @@ paths:
             schema: {$ref: '#/components/schemas/TeamRequest'}
       responses:
         "200": {description: Updated team, content: {application/json: {schema: {$ref: '#/components/schemas/Team'}}}}
-        "400": {$ref: '#/components/responses/BadRequest'}
+        "400": {description: "Validation failed. The response includes error and may include code and agentId.", content: {application/json: {schema: {$ref: '#/components/schemas/TeamError'}}}}
         "403": {$ref: '#/components/responses/Forbidden'}
         "404": {$ref: '#/components/responses/NotFound'}
-        "409": {$ref: '#/components/responses/Conflict'}
+        "409": {description: "Name or membership conflict, including code and agentId when applicable.", content: {application/json: {schema: {$ref: '#/components/schemas/TeamError'}}}}
         "503": {description: Chat is disabled or unavailable for Teams.}
     delete:
       operationId: deleteTeam
@@ -13192,6 +13192,13 @@ components:
           type: array
           maxItems: 5
           items: {$ref: '#/components/schemas/AgentTemplateParameter'}
+    TeamError:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+        code: {type: string, enum: [chat-required, in-other-team, role-invalid, role-used, name-used, not-found, not-persistent, child-agent, too-many]}
+        agentId: {type: string}
     TeamRequest:
       type: object
       additionalProperties: false

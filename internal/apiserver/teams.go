@@ -59,12 +59,17 @@ type teamCandidateResponse struct {
 var teamRolePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
 type teamAPIError struct {
-	status int
-	code   string
-	err    error
+	status  int
+	code    string
+	agentID string
+	err     error
 }
 
 func (e teamAPIError) Error() string { return e.err.Error() }
+
+func teamValidation(code, agentID string, err error) error {
+	return teamAPIError{status: http.StatusBadRequest, code: code, agentID: agentID, err: err}
+}
 
 func (s *Server) teamsAvailable(w http.ResponseWriter) bool {
 	if !s.chatEnabled || s.authMode == AuthModeNone {
@@ -106,14 +111,14 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 		owner = filter
 	}
 	out := make([]teamResponse, 0)
+	instancesList, err := s.provisioner.List(r.Context())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
 	for _, team := range teamsList {
 		if instances.EffectiveOwner(team.Spec.Owner) == instances.EffectiveOwner(owner) {
-			item, err := s.teamResponse(r, team)
-			if err != nil {
-				writeError(w, 500, err)
-				return
-			}
-			out = append(out, item)
+			out = append(out, s.teamResponse(team, instancesList))
 		}
 	}
 	if roleFromContext(r.Context()) == "admin" && filter != "" && instances.EffectiveOwner(filter) != instances.EffectiveOwner(identity.Subject) {
@@ -153,11 +158,12 @@ func (s *Server) handleGetTeam(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, errors.New("team not found"))
 		return
 	}
-	response, err := s.teamResponse(r, *team)
+	instancesList, err := s.provisioner.List(r.Context())
 	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
+	response := s.teamResponse(*team, instancesList)
 	if roleFromContext(r.Context()) == "admin" && instances.EffectiveOwner(team.Spec.Owner) != instances.EffectiveOwner(identityFromContext(r.Context()).Subject) {
 		s.auditTeamCrossUser(r, "read", team.Spec.Owner)
 	}
@@ -203,11 +209,12 @@ func (s *Server) handleCreateTeam(w http.ResponseWriter, r *http.Request) {
 		teamError(w, err)
 		return
 	}
-	response, err := s.teamResponse(r, *team)
+	instancesList, err := s.provisioner.List(r.Context())
 	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
+	response := s.teamResponse(*team, instancesList)
 	writeJSON(w, http.StatusCreated, response)
 }
 
@@ -257,11 +264,12 @@ func (s *Server) handleUpdateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.syncTeamsAfterTeamChange(r)
-	response, err := s.teamResponse(r, *team)
+	instancesList, err := s.provisioner.List(r.Context())
 	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
+	response := s.teamResponse(*team, instancesList)
 	writeJSON(w, 200, response)
 }
 
@@ -300,11 +308,11 @@ func (s *Server) canReadTeam(r *http.Request, team *v1alpha1.Team) bool {
 
 func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, req teamRequest, all []v1alpha1.Team) error {
 	if strings.TrimSpace(req.Name) == "" || len([]rune(req.Name)) > 63 {
-		return errors.New("team name must be between 1 and 63 characters")
+		return teamValidation("name-used", "", errors.New("team name must be between 1 and 63 characters"))
 	}
 	for _, team := range all {
 		if team.Name != teams.ObjectName(currentID) && instances.EffectiveOwner(team.Spec.Owner) == instances.EffectiveOwner(owner) && strings.EqualFold(team.Spec.Name, req.Name) {
-			return teamAPIError{status: http.StatusConflict, err: fmt.Errorf("team name %q is already used", req.Name)}
+			return teamAPIError{status: http.StatusConflict, code: "name-used", err: fmt.Errorf("team name %q is already used", req.Name)}
 		}
 	}
 	instancesList, err := s.provisioner.List(r.Context())
@@ -319,35 +327,35 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 	for _, agent := range req.Agents {
 		role := strings.TrimSpace(agent.Role)
 		if !teamRolePattern.MatchString(role) || len(role) > 40 {
-			return fmt.Errorf("role %q for agent %q must use lowercase letters, numbers and hyphens", role, agent.AgentID)
+			return teamValidation("role-invalid", agent.AgentID, fmt.Errorf("role %q for agent %q must use lowercase letters, numbers and hyphens", role, agent.AgentID))
 		}
 		if role == "owner" {
-			return fmt.Errorf("role owner is reserved for agent %q", agent.AgentID)
+			return teamValidation("role-invalid", agent.AgentID, fmt.Errorf("role owner is reserved for agent %q", agent.AgentID))
 		}
 		if seenRoles[role] {
-			return fmt.Errorf("role %q is used more than once", role)
+			return teamValidation("role-used", agent.AgentID, fmt.Errorf("role %q is used more than once", role))
 		}
 		seenRoles[role] = true
 		if seenAgents[agent.AgentID] {
-			return fmt.Errorf("agent %q appears more than once", agent.AgentID)
+			return teamValidation("role-used", agent.AgentID, fmt.Errorf("agent %q appears more than once", agent.AgentID))
 		}
 		seenAgents[agent.AgentID] = true
 		instance := byID[agent.AgentID]
 		if instance == nil || instances.EffectiveOwner(instance.Spec.Owner) != instances.EffectiveOwner(owner) {
-			return fmt.Errorf("agent %q was not found", agent.AgentID)
+			return teamValidation("not-found", agent.AgentID, fmt.Errorf("agent %q was not found", agent.AgentID))
 		}
 		mode := instance.Spec.Mode
 		if mode == "" {
 			mode = "persistent"
 		}
-		if mode != "persistent" {
-			return fmt.Errorf("agent %q must be persistent", instance.Spec.Name)
+		if !isPersistentTeamAgent(mode) {
+			return teamValidation("not-persistent", agent.AgentID, fmt.Errorf("agent %q must be persistent", instance.Spec.Name))
 		}
 		if instance.Spec.ParentID != "" {
-			return fmt.Errorf("child agent %q can't be added to a team", instance.Spec.Name)
+			return teamValidation("child-agent", agent.AgentID, fmt.Errorf("child agent %q can't be added to a team", instance.Spec.Name))
 		}
 		if !instanceHasChat(instance.Spec.Capabilities) {
-			return teamAPIError{status: http.StatusConflict, code: "chat-required", err: fmt.Errorf("agent %q needs the Chat capability", instance.Spec.Name)}
+			return teamAPIError{status: http.StatusConflict, code: "chat-required", agentID: agent.AgentID, err: fmt.Errorf("agent %q needs the Chat capability", instance.Spec.Name)}
 		}
 		for _, team := range all {
 			if team.Name == teams.ObjectName(currentID) {
@@ -355,7 +363,7 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 			}
 			for _, member := range team.Spec.Agents {
 				if member.AgentID == agent.AgentID {
-					return teamAPIError{status: http.StatusConflict, err: fmt.Errorf("%s is in team %s. Remove it there first.", instance.Spec.Name, team.Spec.Name)}
+					return teamAPIError{status: http.StatusConflict, code: "in-other-team", agentID: agent.AgentID, err: fmt.Errorf("%s is in team %s. Remove it there first.", instance.Spec.Name, team.Spec.Name)}
 				}
 			}
 		}
@@ -363,7 +371,7 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 	for _, agent := range req.Agents {
 		for _, other := range req.Agents {
 			if agent.AgentID != other.AgentID && strings.EqualFold(agent.Role, byID[other.AgentID].Spec.Name) {
-				return fmt.Errorf("role %q is already the name of another agent", agent.Role)
+				return teamValidation("role-used", agent.AgentID, fmt.Errorf("role %q is already the name of another agent", agent.Role))
 			}
 		}
 	}
@@ -374,11 +382,9 @@ func instanceHasChat(caps map[string]json.RawMessage) bool {
 	return instances.CapabilityMapEnables(caps, "chat")
 }
 
-func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) (teamResponse, error) {
-	instancesList, err := s.provisioner.List(r.Context())
-	if err != nil {
-		return teamResponse{}, err
-	}
+func isPersistentTeamAgent(mode string) bool { return mode == "" || mode == "persistent" }
+
+func (s *Server) teamResponse(team v1alpha1.Team, instancesList []*instances.Instance) teamResponse {
 	byID := map[string]*instances.Instance{}
 	for _, instance := range instancesList {
 		byID[instance.Spec.ID] = instance
@@ -389,16 +395,7 @@ func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) (teamResponse
 		if instance == nil {
 			continue
 		}
-		status := "stopped"
-		switch instance.Phase {
-		case instances.PhaseRunning:
-			status = "running"
-			if instance.ActiveTask != nil {
-				status = "busy"
-			}
-		case instances.PhaseStarting, instances.PhaseProvisioning, instances.PhaseUpdating, instances.PhaseRestoring:
-			status = "starting"
-		}
+		status := teamAgentStatus(instance.Phase, instance.ActiveTask != nil)
 		needsUpdate := false
 		if instance.UpdateAvailable != nil {
 			for _, reason := range instance.UpdateAvailable.Reasons {
@@ -410,7 +407,20 @@ func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) (teamResponse
 		}
 		out.Agents = append(out.Agents, teamAgentResponse{AgentID: member.AgentID, AgentName: instance.Spec.Name, AgentType: string(instance.Spec.AgentType), Role: member.Role, Description: member.Description, Status: status, HasChat: instanceHasChat(instance.Spec.Capabilities), NeedsUpdate: needsUpdate})
 	}
-	return out, nil
+	return out
+}
+
+func teamAgentStatus(phase instances.Phase, hasActiveTask bool) string {
+	if phase == instances.PhaseStopped {
+		return "stopped"
+	}
+	if phase == instances.PhaseProvisioning || phase != instances.PhaseRunning {
+		return "starting"
+	}
+	if hasActiveTask {
+		return "busy"
+	}
+	return "running"
 }
 
 func (s *Server) handleTeamCandidates(w http.ResponseWriter, r *http.Request) {
@@ -439,7 +449,7 @@ func (s *Server) handleTeamCandidates(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]teamCandidateResponse, 0)
 	for _, item := range items {
-		if instances.EffectiveOwner(item.Spec.Owner) != instances.EffectiveOwner(owner) || item.Spec.Mode != "persistent" {
+		if instances.EffectiveOwner(item.Spec.Owner) != instances.EffectiveOwner(owner) || !isPersistentTeamAgent(item.Spec.Mode) {
 			continue
 		}
 		candidate := teamCandidateResponse{AgentID: item.Spec.ID, AgentName: item.Spec.Name, AgentType: string(item.Spec.AgentType), HasChat: instanceHasChat(item.Spec.Capabilities)}
@@ -467,14 +477,18 @@ func decodeTeamRequest(w http.ResponseWriter, r *http.Request, req *teamRequest)
 		req.Agents = []v1alpha1.TeamAgent{}
 	}
 	if len(req.Agents) > 20 {
-		writeError(w, 400, errors.New("a team can have at most 20 agents"))
+		writeJSON(w, 400, map[string]string{"error": "a team can have at most 20 agents", "code": "too-many"})
 		return false
 	}
 	for i := range req.Agents {
 		req.Agents[i].Role = strings.TrimSpace(req.Agents[i].Role)
 		req.Agents[i].Description = strings.TrimSpace(req.Agents[i].Description)
 		if len([]rune(req.Agents[i].Description)) > 300 {
-			writeError(w, 400, fmt.Errorf("description for role %q must be 300 characters or fewer", req.Agents[i].Role))
+			body := map[string]string{"error": fmt.Sprintf("description for role %q must be 300 characters or fewer", req.Agents[i].Role), "code": "role-invalid"}
+			if req.Agents[i].AgentID != "" {
+				body["agentId"] = req.Agents[i].AgentID
+			}
+			writeJSON(w, 400, body)
 			return false
 		}
 	}
@@ -493,14 +507,22 @@ func teamWriteError(w http.ResponseWriter, err error) {
 	var apiErr teamAPIError
 	if errors.As(err, &apiErr) {
 		if apiErr.code != "" {
-			writeJSON(w, apiErr.status, map[string]string{"error": apiErr.Error(), "code": apiErr.code})
+			body := map[string]string{"error": apiErr.Error(), "code": apiErr.code}
+			if apiErr.agentID != "" {
+				body["agentId"] = apiErr.agentID
+			}
+			writeJSON(w, apiErr.status, body)
 		} else {
 			writeError(w, apiErr.status, apiErr)
 		}
 		return
 	}
 	if errors.Is(err, teams.ErrOwnerLocked) {
-		writeError(w, 409, err)
+		writeError(w, 409, errors.New("Someone else changed this team. Load it again."))
+		return
+	}
+	if apierrors.IsConflict(err) {
+		writeError(w, 409, errors.New("Someone else changed this team. Load it again."))
 		return
 	}
 	if apierrors.IsAlreadyExists(err) {
@@ -511,7 +533,7 @@ func teamWriteError(w http.ResponseWriter, err error) {
 		teamError(w, err)
 		return
 	}
-	writeError(w, http.StatusBadRequest, err)
+	writeError(w, http.StatusInternalServerError, err)
 }
 
 func newTeamID() (string, error) {
