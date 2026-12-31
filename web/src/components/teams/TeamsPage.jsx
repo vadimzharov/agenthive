@@ -25,7 +25,7 @@ function StatusTag({ status }) {
   );
 }
 
-function TeamCard({ team, instances, onNavigate, onOpenChat, onEdit, onDelete, user, authMode }) {
+function TeamCard({ team, instances, onNavigate, onOpenChat, onEdit, onDelete, user, authMode, onUpdate }) {
   const isAdmin = authMode === "none" || user?.role === "admin";
   const canManage = isAdmin || team.owner === user?.subject;
 
@@ -90,7 +90,7 @@ function TeamCard({ team, instances, onNavigate, onOpenChat, onEdit, onDelete, u
                         <path d="m16 12-4-4-4 4M12 16V8" />
                       </svg>
                       Update this agent, then it can talk to its team.{" "}
-                      <button type="button" onClick={() => onNavigate({ type: "agent", id: agent.agentId, tab: "status" })} className="underline">
+                      <button type="button" onClick={() => { const inst = instances.find(i => i.spec.id === agent.agentId); if (inst && onUpdate) onUpdate(inst); else onNavigate({ type: "agent", id: agent.agentId, tab: "status" }); }} className="underline">
                         Update
                       </button>
                     </div>
@@ -144,7 +144,7 @@ function Notice({ title, children }) {
   );
 }
 
-export function TeamsPage({ instances, user, authMode, onNavigate, chatStatus, onCreateHelper }) {
+export function TeamsPage({ instances, user, authMode, onNavigate, chatStatus, onCreateHelper, onUpdate }) {
   const isAdmin = authMode === "none" || user?.role === "admin";
   const [teams, setTeams] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -153,19 +153,35 @@ export function TeamsPage({ instances, user, authMode, onNavigate, chatStatus, o
   const [deleting, setDeleting] = useState(null);
   const enabled = !!chatStatus?.enabled;
 
+  const [lastTeams, setLastTeams] = useState([]);
+
   const refresh = useCallback(async () => {
-    setLoading(true); setError("");
     try {
       const data = await api.listTeams();
       setTeams(data);
+      setLastTeams(data);
+      setError("");
     } catch (err) {
       setError(err.message);
+      // Keep the last known list so the page isn't blank
+      setTeams(lastTeams);
     } finally {
+      // Only show loading the first time
       setLoading(false);
     }
-  }, []);
+  }, [lastTeams]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  // Poll for updates every 10s (like the instances poll), but don't refresh
+  // while the edit dialog is open
+  useEffect(() => {
+    if (editing) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [editing, refresh]);
 
   const notInTeam = instances
     .filter((inst) => {
@@ -184,7 +200,38 @@ export function TeamsPage({ instances, user, authMode, onNavigate, chatStatus, o
     }} />
   );
 
-  // Chat off: show notice
+  // Chat status unknown: show loading
+  if (chatStatus === null || chatStatus === undefined) {
+    return (
+      <div className="flex flex-col">
+        <PageHeader
+          title="Teams"
+          subtitle={<>Agents in a team can ask each other questions and hand over work. <Docs /></>}
+          actions={help}
+        />
+        <p className="flex-1 py-20 text-center text-sm text-muted-foreground">Loading…</p>
+      </div>
+    );
+  }
+
+  // Chat unavailable (enabled but service down)
+  if (enabled && !chatStatus?.available) {
+    return (
+      <div className="flex flex-col">
+        <PageHeader
+          title="Teams"
+          subtitle={<>Agents in a team can ask each other questions and hand over work. <Docs /></>}
+          actions={help}
+        />
+        <Notice title="Chat isn't available right now">
+          <p>{chatStatus?.reason || "The Chat service is temporarily unavailable."}</p>
+          <p>Teams will appear when Chat is back.</p>
+        </Notice>
+      </div>
+    );
+  }
+
+  // Chat off
   if (!enabled) {
     return (
       <div className="flex flex-col">
@@ -217,6 +264,13 @@ export function TeamsPage({ instances, user, authMode, onNavigate, chatStatus, o
 
       {loading ? (
         <p className="flex-1 py-20 text-center text-sm text-muted-foreground">Loading…</p>
+      ) : error ? (
+        <div className="flex flex-1 items-center justify-center px-4 py-12">
+          <div className="text-center max-w-md">
+            <p className="text-sm text-red-400 mb-3">{error}</p>
+            <Button variant="ghost" onClick={refresh}>Try again</Button>
+          </div>
+        </div>
       ) : teams.length === 0 ? (
         <EmptyState onCreateTeam={() => setEditing({ name: "", agents: [] })} />
       ) : (
@@ -232,6 +286,7 @@ export function TeamsPage({ instances, user, authMode, onNavigate, chatStatus, o
               onDelete={setDeleting}
               user={user}
               authMode={authMode}
+              onUpdate={onUpdate}
             />
           ))}
           {notInTeam.length > 0 && (
