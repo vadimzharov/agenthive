@@ -50,4 +50,9 @@ func TestChatRunTeamContextRechecksBothMembersAndAddsDescriptions(t *testing.T) 
 	if decision == nil || decision.State != chatapi.RunRetry {
 		t.Fatalf("lookup error decision = %+v", decision)
 	}
+	ownerConversation := chatapi.Run{AgentID: "bcdfghjklmnq", Owner: "local:alice"}
+	context, decision := c.teamContext(context.Background(), ownerConversation)
+	if context != nil || decision != nil {
+		t.Fatalf("owner conversation was held for team lookup: context=%+v decision=%+v", context, decision)
+	}
 }

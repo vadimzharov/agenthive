@@ -106,6 +106,22 @@ func TestAskPeerRetries503AndPrintsSeparateSessionForTask(t *testing.T) {
 	}
 }
 
+func TestAskPeerNoWaitPrintsSeparateSession(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"question":{"id":26,"status":"open","to":{"role":"architect"}},"separateSession":true}`)
+	}))
+	defer server.Close()
+	c := &apiClient{base: server.URL, http: server.Client()}
+	out := captureStdout(func() {
+		if code := cmdAskPeer(c, []string{"architect", "Review", "--no-wait"}, false); code != 0 {
+			t.Fatalf("cmdAskPeer returned %d", code)
+		}
+	})
+	if !strings.Contains(out, "Another session will answer") || !strings.Contains(out, "26") {
+		t.Fatalf("unexpected output: %q", out)
+	}
+}
+
 func TestTaskAnswerTakesOnceAndFailedAnswerIsClear(t *testing.T) {
 	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

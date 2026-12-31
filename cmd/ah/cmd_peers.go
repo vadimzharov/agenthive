@@ -126,6 +126,9 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 		}
 		return 0
 	}
+	if result.SeparateSession && !asJSON {
+		fmt.Fprintln(os.Stdout, "The teammate asked from its open terminal. Another session will answer, which doesn't know that work, so give it all it needs.")
+	}
 	if noWait {
 		if asJSON {
 			fmt.Fprintln(os.Stdout, string(b))
@@ -141,9 +144,6 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 			fmt.Fprintf(os.Stdout, "Your owner has to continue the conversation first. The question is waiting. Run: ah answer %d later.\n", result.Question.ID)
 		}
 		return 0
-	}
-	if result.SeparateSession && !asJSON {
-		fmt.Fprintln(os.Stdout, "The teammate asked from its open terminal. Another session will answer, which doesn't know that work, so give it all it needs.")
 	}
 	return cmdAnswer(c, []string{fmt.Sprint(result.Question.ID)}, asJSON)
 }
