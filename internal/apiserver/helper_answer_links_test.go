@@ -145,6 +145,105 @@ func TestValidateHelperAnswerLinksDoesNotDamageExternalURLs(t *testing.T) {
 	}
 }
 
+func TestValidateHelperAnswerLinksRewritesIndexPath(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "use", "capabilities"), 0755)
+	os.MkdirAll(filepath.Join(root, "use", "agents"), 0755)
+	os.MkdirAll(filepath.Join(root, "index-page"), 0755)
+	os.WriteFile(filepath.Join(root, "index.md"), []byte("# Docs\n"), 0644)
+	os.WriteFile(filepath.Join(root, "use", "capabilities", "index.md"), []byte("# Capabilities\n"), 0644)
+	os.WriteFile(filepath.Join(root, "use", "agents", "index.md"), []byte("# Agents\n"), 0644)
+	os.WriteFile(filepath.Join(root, "index-page", "index.md"), []byte("# Index page\n"), 0644)
+
+	s := &Server{docsDir: root}
+
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{
+			name:  "markdown link index with trailing slash rewritten to folder",
+			input: "See [Capabilities](/docs/use/capabilities/index/) for details.",
+			want:  "See [Capabilities](/docs/use/capabilities/) for details.",
+		},
+		{
+			name:  "markdown link index without trailing slash rewritten to folder",
+			input: "See [Capabilities](/docs/use/capabilities/index) for details.",
+			want:  "See [Capabilities](/docs/use/capabilities/) for details.",
+		},
+		{
+			name:  "markdown link index with anchor rewritten to folder",
+			input: "See [Capabilities](/docs/use/capabilities/index/#section) for details.",
+			want:  "See [Capabilities](/docs/use/capabilities/#section) for details.",
+		},
+		{
+			name:  "bare path index with trailing slash rewritten to folder",
+			input: "The page is /docs/use/capabilities/index/.",
+			want:  "The page is /docs/use/capabilities/.",
+		},
+		{
+			name:  "bare path index without trailing slash rewritten to folder",
+			input: "The page is /docs/use/capabilities/index.",
+			want:  "The page is /docs/use/capabilities/.",
+		},
+		{
+			name:  "bare path index with anchor rewritten to folder",
+			input: "Go to /docs/use/capabilities/index/#section now.",
+			want:  "Go to /docs/use/capabilities/#section now.",
+		},
+		{
+			name:  "index.md form kept unchanged",
+			input: "See [Capabilities](/docs/use/capabilities/index.md) for details.",
+			want:  "See [Capabilities](/docs/use/capabilities/index.md) for details.",
+		},
+		{
+			name:  "folder form kept unchanged",
+			input: "See [Capabilities](/docs/use/capabilities/) for details.",
+			want:  "See [Capabilities](/docs/use/capabilities/) for details.",
+		},
+		{
+			name:  "root docs index with trailing slash rewritten",
+			input: "See [Docs](/docs/index/) for details.",
+			want:  "See [Docs](/docs/) for details.",
+		},
+		{
+			name:  "root docs index without trailing slash rewritten",
+			input: "See [Docs](/docs/index) for details.",
+			want:  "See [Docs](/docs/) for details.",
+		},
+		{
+			name:  "index-page not rewritten (name contains index but is not exactly index)",
+			input: "See [Index page](/docs/index-page/) for details.",
+			want:  "See [Index page](/docs/index-page/) for details.",
+		},
+		{
+			name:  "code block index path left unchanged",
+			input: "```\n/docs/use/capabilities/index/\n```",
+			want:  "```\n/docs/use/capabilities/index/\n```",
+		},
+		{
+			name:  "external URL with index not touched",
+			input: "See https://example.com/docs/x/index/ now",
+			want:  "See https://example.com/docs/x/index/ now",
+		},
+		{
+			name:  "missing folder index path dropped",
+			input: "See [None](/docs/use/none/index/) for details.",
+			want:  "See None for details.",
+		},
+		{
+			name:  "bare path missing folder index becomes the documentation",
+			input: "The page is /docs/use/none/index/.",
+			want:  "The page is the documentation.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.validateHelperAnswerLinks(tc.input); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestValidateHelperAnswerLinksBarePathWithBackticks(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "use", "agents"), 0755)

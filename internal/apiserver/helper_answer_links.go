@@ -38,6 +38,26 @@ func helperDocsPathStandsAlone(line string, start, end int) bool {
 	return true
 }
 
+// helperDocsRewriteIndexPath rewrites /docs/.../index and /docs/.../index/
+// to /docs/.../ so the link points to the folder the docs site actually serves.
+// It returns the rewritten path and true when a rewrite applies; otherwise
+// it returns the input unchanged and false.
+// It does NOT rewrite /docs/.../index.md (that works at /docs/.../index).
+func helperDocsRewriteIndexPath(path string) (string, bool) {
+	// Must not end with .md (that's a real file path, not an index rewrite)
+	if strings.HasSuffix(path, ".md") {
+		return path, false
+	}
+	// Strip trailing slash for the check
+	stripped := strings.TrimSuffix(path, "/")
+	if !strings.HasSuffix(stripped, "/index") {
+		return path, false
+	}
+	// The last segment is exactly "index" — rewrite to the parent folder.
+	folder := stripped[:len(stripped)-len("/index")]
+	return folder + "/", true
+}
+
 func (s *Server) validateHelperAnswerLinks(answer string) string {
 	if s.docsDir == "" {
 		return answer
@@ -72,6 +92,16 @@ func (s *Server) validateHelperAnswerLinks(answer string) string {
 			parts := helperDocsMarkdownLinkInAnswer.FindStringSubmatch(match)
 			label := parts[1]
 			pagePath := parts[2]
+			// Try rewriting /docs/.../index or /docs/.../index/ to /docs/.../
+			// before checking pageExists, so the link points to the folder the
+			// docs site actually serves (index.md is served at the folder path,
+			// not at /index/).
+			if folder, ok := helperDocsRewriteIndexPath(pagePath); ok && s.pageExists(pages, folder) {
+				innerStart := strings.Index(match, "(") + 1
+				innerEnd := len(match) - 1 // strip closing )
+				suffix := match[innerStart+len(pagePath) : innerEnd]
+				return "[" + label + "](" + folder + suffix + ")"
+			}
 			if s.pageExists(pages, pagePath) {
 				return match
 			}
@@ -84,7 +114,21 @@ func (s *Server) validateHelperAnswerLinks(answer string) string {
 		var out strings.Builder
 		done := 0
 		for _, m := range helperDocsBarePath.FindAllStringSubmatchIndex(line, -1) {
-			if !helperDocsPathStandsAlone(line, m[0], m[1]) || s.pageExists(pages, line[m[2]:m[3]]) {
+			barePath := line[m[2]:m[3]]
+			if !helperDocsPathStandsAlone(line, m[0], m[1]) {
+				continue
+			}
+			// Try rewriting /docs/.../index or /docs/.../index/ to /docs/.../
+			// before checking pageExists, so the bare path points to the folder
+			// the docs site actually serves.
+			if folder, ok := helperDocsRewriteIndexPath(barePath); ok && s.pageExists(pages, folder) {
+				suffix := line[m[3]:m[1]]
+				out.WriteString(line[done:m[0]])
+				out.WriteString(folder + suffix)
+				done = m[1]
+				continue
+			}
+			if s.pageExists(pages, barePath) {
 				continue
 			}
 			out.WriteString(line[done:m[0]])
