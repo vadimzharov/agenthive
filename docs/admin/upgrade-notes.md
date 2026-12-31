@@ -13,6 +13,23 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.10.10 {#v01010}
+
+- The limit of the [temporary home folder](../reference/storage.md#home-folder)
+  is now 10Gi instead of 2Gi, and can be changed in **Settings → Storage** and
+  for each agent. Existing agents get it with **Update**, then **Restart**. The
+  limit uses disk on the agent's node only as files are written; choose a lower
+  value if your nodes have little free disk.
+- Go and npm now keep their caches on the agent's Data volume instead of in the
+  home folder, also after **Update** and **Restart**. If an agent's Data volume
+  is nearly full, make it larger first. An agent's own `GOPATH`, `GOMODCACHE`,
+  `GOCACHE` or `NPM_CONFIG_CACHE` environment variable still wins.
+- A Codex agent that crash-loops with `can't remove ... SKILL.md: Permission
+  denied` after a capability was removed starts again with **Update**, then
+  **Restart**.
+- If you raised the task handoff size above 8 KiB, longer handoffs are now
+  accepted. Before, they were reported as invalid.
+
 ## v0.10.9 {#v0109}
 
 - With **Chat** on, the chat service upgrades its database when it starts.
