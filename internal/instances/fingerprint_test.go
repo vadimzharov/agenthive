@@ -240,6 +240,26 @@ func TestAgentResourcesFingerprintLegacyCompatibility(t *testing.T) {
 	}
 }
 
+func TestHomeFolderSizeFingerprintTracksOnlyFleetDefaultUsers(t *testing.T) {
+	base := StoredSpec{AgentType: AgentClaude, Mode: "persistent"}
+	one := computeRenderedWith(base, renderInputs{storageHomeDefault: "10Gi"})
+	base.RenderedWithCR = &v1alpha1.RenderedWithStatus{AgentHiveVersion: one.AgentHiveVersion, ChartHash: one.ChartHash, HarnessHashes: one.HarnessHashes}
+	updated := computeUpdateAvailable(base, renderInputs{storageHomeDefault: "12Gi"}, nil, one.ChartHash)
+	if updated == nil || !contains(updated.Reasons, "home folder size") {
+		t.Fatalf("fleet default change update = %+v, want home folder size", updated)
+	}
+	base.StorageHomeSize = "8Gi"
+	one = computeRenderedWith(base, renderInputs{storageHomeDefault: "10Gi"})
+	base.RenderedWithCR = &v1alpha1.RenderedWithStatus{AgentHiveVersion: one.AgentHiveVersion, ChartHash: one.ChartHash, HarnessHashes: one.HarnessHashes}
+	if updated := computeUpdateAvailable(base, renderInputs{storageHomeDefault: "12Gi"}, nil, one.ChartHash); updated != nil {
+		t.Fatalf("explicit home size changed with fleet default: %+v", updated)
+	}
+	legacy := &RenderedWith{HarnessHashes: map[string]string{"runtimeImage": "runtime"}}
+	if reasons := ComputeUpdateReasons(legacy, "chart", map[string]string{"runtimeImage": "runtime", "homeFolderSize": "new"}); len(reasons) != 0 {
+		t.Fatalf("legacy fingerprint reasons = %v", reasons)
+	}
+}
+
 func TestUpdateAvailableSettingsUnavailableDoesNotReportDriftCategories(t *testing.T) {
 	stored := &v1alpha1.RenderedWithStatus{
 		ChartHash:     "old-chart",
