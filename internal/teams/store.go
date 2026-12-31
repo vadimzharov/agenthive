@@ -130,4 +130,38 @@ func (s *Store) Get(ctx context.Context, id string) (*v1alpha1.Team, error) {
 	return team, nil
 }
 
+func (s *Store) Put(ctx context.Context, team *v1alpha1.Team) error {
+	if team == nil || team.Name == "" || team.Spec.Owner == "" {
+		return errors.New("team name and owner are required")
+	}
+	if team.Namespace == "" {
+		team.Namespace = s.namespace
+	}
+	if err := s.writer.Create(ctx, team); err != nil {
+		return fmt.Errorf("creating team: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) Update(ctx context.Context, team *v1alpha1.Team) error {
+	if team == nil || team.Name == "" || team.Spec.Owner == "" {
+		return errors.New("team name and owner are required")
+	}
+	if err := s.writer.Update(ctx, team); err != nil {
+		return fmt.Errorf("updating team: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) Delete(ctx context.Context, id string) error {
+	team, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.writer.Delete(ctx, team); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting team %q: %w", id, err)
+	}
+	return nil
+}
+
 var ErrNotFound = errors.New("team not found")

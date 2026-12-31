@@ -521,6 +521,7 @@ func run() error {
 	srv.SetMetricsService(metricsService)
 	srv.SetDefinitionClient(mgr.GetClient(), storeNamespace)
 	srv.SetTemplateClient(mgr.GetClient(), storeNamespace)
+	srv.SetTeamsClient(mgr.GetClient(), mgr.GetAPIReader(), storeNamespace)
 	srv.SetWebhookStatusReader(mgr.GetAPIReader())
 	srv.SetAgentDefinitionsReady(false)
 	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
