@@ -53,9 +53,11 @@ export function otherPeer(between, agentId) {
 }
 
 // The message that a reply answered. An agent that asks back answers in a
-// later run, so the text decides, and the run only if the text was cut.
+// later run, so the text decides, and the run only if the text was cut. A
+// question that had already failed (stopped, left the team) doesn't count:
+// the agent that asked got the reason, not this reply.
 export function deliveryItemForReply(items, reply) {
-  const asked = items.filter((item) => item.kind === "message" && item.question?.to?.agentId === reply.agentId);
+  const asked = items.filter((item) => item.kind === "message" && item.question?.to?.agentId === reply.agentId && !item.question.answer?.failed);
   return asked.findLast((item) => item.question.answer?.text === reply.text)
     || asked.find((item) => item.run?.id && item.run.id === reply.run?.id)
     || null;
@@ -114,6 +116,11 @@ export function isClosed(conversation) {
 export function betweenControls(conversation) {
   if (!conversation?.between || isClosed(conversation)) return [];
   return conversation.between.paused ? ["continue", "stop"] : ["pause", "stop"];
+}
+
+// Why a conversation is closed. The stored reason is written for the agents.
+export function closedText(between) {
+  return `Closed. ${(between.closedReason || "").replace(/^Your owner stopped/, "You stopped")}`.trim();
 }
 
 // The bar of a paused conversation, null for all others.

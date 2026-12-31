@@ -4,7 +4,7 @@ import {
   threadTitle, threadTeam, isBetweenAgents, workingAgent, ownerCanWrite,
   betweenDeliveryText, deliveryTone, messagesWithoutYouText, isClosed,
   betweenHeaderTitle, betweenHeaderSubtitle,
-  chatEntryAuthor, otherPeer, deliveryItemForReply, betweenControls, pausedBar,
+  chatEntryAuthor, otherPeer, deliveryItemForReply, betweenControls, closedText, pausedBar,
 } from "./chatBetween.js";
 
 const peer = (id, name, role) => ({ agentId: id, agentName: name, role });
@@ -71,6 +71,15 @@ test("deliveryItemForReply finds the question a reply answered", () => {
   assert.equal(deliveryItemForReply([first, back], { agentId: "a1", text: "Production", run: { id: "run-2" } }), back);
   assert.equal(deliveryItemForReply([first], { agentId: "a2", text: "Use INFO, and", run: { id: "run-1" } }), first);
   assert.equal(deliveryItemForReply([], { agentId: "a2" }), null);
+  // The agent left the team while it worked: its late reply went nowhere.
+  const failed = { ...first, question: { ...first.question, answer: { text: "claude-1 left the team payments.", failed: true } } };
+  assert.equal(deliveryItemForReply([failed], { agentId: "a2", text: "Use INFO", run: { id: "run-1" } }), null);
+});
+
+test("closedText is written for the owner", () => {
+  assert.equal(closedText({ closedReason: "Your owner stopped this conversation." }), "Closed. You stopped this conversation.");
+  assert.equal(closedText({ closedReason: "claude-1 left the team payments." }), "Closed. claude-1 left the team payments.");
+  assert.equal(closedText({}), "Closed.");
 });
 
 test("betweenDeliveryText", () => {
