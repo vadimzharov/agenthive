@@ -89,9 +89,11 @@ func validateStorageSizeUpdate(req UpdateRequest, existing *StoredSpec) error {
 
 func ValidateStorageDefaults(value StorageDefaults) error {
 	return validateQuantities(map[string]string{
-		"storageConfigSize":    value.StorageConfigSize,
-		"storageDataSize":      value.StorageDataSize,
-		"storageWorkspaceSize": value.StorageWorkspaceSize,
+		"storageConfigSize":      value.StorageConfigSize,
+		"storageDataSize":        value.StorageDataSize,
+		"storageWorkspaceSize":   value.StorageWorkspaceSize,
+		"temporaryWorkspaceSize": value.TemporaryWorkspaceSize,
+		"storageHomeSize":        value.StorageHomeSize,
 	}, "storageConfigSize", "storageDataSize", "storageWorkspaceSize")
 }
 

@@ -172,14 +172,19 @@ func TestStorageDefaultsHandlersAndValidation(t *testing.T) {
 	get := doCatalogRequest(server, http.MethodGet, "/api/storage-defaults", nil)
 	var defaults instances.StorageDefaults
 	decodeCatalogResponse(t, get, &defaults)
-	want := instances.StorageDefaults{StorageConfigSize: "10Gi", StorageDataSize: "40Gi", StorageWorkspaceSize: "40Gi", TemporaryWorkspaceSize: "10Gi"}
+	want := instances.StorageDefaults{StorageConfigSize: "10Gi", StorageDataSize: "40Gi", StorageWorkspaceSize: "40Gi", TemporaryWorkspaceSize: "10Gi", StorageHomeSize: "10Gi"}
 	if defaults != want {
 		t.Fatalf("defaults = %#v, want %#v", defaults, want)
 	}
-	put := doCatalogRequest(server, http.MethodPut, "/api/storage-defaults", json.RawMessage(`{"storageConfigSize":"12Gi","storageDataSize":"80Gi","storageWorkspaceSize":"120Gi"}`))
+	put := doCatalogRequest(server, http.MethodPut, "/api/storage-defaults", json.RawMessage(`{"storageConfigSize":"12Gi","storageDataSize":"80Gi","storageWorkspaceSize":"120Gi","storageHomeSize":"6Gi"}`))
 	decodeCatalogResponse(t, put, &defaults)
-	if defaults.StorageConfigSize != "12Gi" || defaults.StorageDataSize != "80Gi" || defaults.StorageWorkspaceSize != "120Gi" {
+	if defaults.StorageConfigSize != "12Gi" || defaults.StorageDataSize != "80Gi" || defaults.StorageWorkspaceSize != "120Gi" || defaults.StorageHomeSize != "6Gi" {
 		t.Fatalf("saved defaults = %#v", defaults)
+	}
+	put = doCatalogRequest(server, http.MethodPut, "/api/storage-defaults", json.RawMessage(`{"storageConfigSize":"12Gi","storageDataSize":"80Gi","storageWorkspaceSize":"120Gi","temporaryWorkspaceSize":"10Gi"}`))
+	decodeCatalogResponse(t, put, &defaults)
+	if defaults.StorageHomeSize != "6Gi" {
+		t.Fatalf("omitted home size changed saved value: %#v", defaults)
 	}
 	bad := doCatalogRequest(server, http.MethodPut, "/api/storage-defaults", json.RawMessage(`{"storageConfigSize":"0Gi","storageDataSize":"40Gi","storageWorkspaceSize":"40Gi"}`))
 	if bad.Code != http.StatusBadRequest {
@@ -187,6 +192,10 @@ func TestStorageDefaultsHandlersAndValidation(t *testing.T) {
 	}
 	if !strings.Contains(bad.Body.String(), "storageConfigSize") {
 		t.Fatalf("validation error does not name field: %s", bad.Body.String())
+	}
+	bad = doCatalogRequest(server, http.MethodPut, "/api/storage-defaults", json.RawMessage(`{"storageConfigSize":"12Gi","storageDataSize":"80Gi","storageWorkspaceSize":"120Gi","temporaryWorkspaceSize":"bad"}`))
+	if bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), "temporaryWorkspaceSize") {
+		t.Fatalf("invalid temporary workspace default = %d, %s", bad.Code, bad.Body.String())
 	}
 }
 

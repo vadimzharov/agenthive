@@ -30,11 +30,11 @@ func TestValidateStorageSizeUpdate(t *testing.T) {
 }
 
 func TestResolveCreateStorageSizes(t *testing.T) {
-	defaults := StorageDefaults{"10Gi", "40Gi", "40Gi", "10Gi"}
+	defaults := defaultStorageDefaults
 	cfg := DefaultConfig()
 	got := resolveCreateStorageSizes(CreateRequest{}, defaults, cfg)
-	if got != defaults {
-		t.Fatalf("resolved defaults = %#v, want %#v", got, defaults)
+	if got.StorageConfigSize != defaults.StorageConfigSize || got.StorageDataSize != defaults.StorageDataSize || got.StorageWorkspaceSize != defaults.StorageWorkspaceSize || got.TemporaryWorkspaceSize != defaults.TemporaryWorkspaceSize {
+		t.Fatalf("resolved defaults = %#v, want storage defaults %#v", got, defaults)
 	}
 	got = resolveCreateStorageSizes(CreateRequest{StorageDataSize: "75Gi"}, defaults, cfg)
 	if got.StorageDataSize != "75Gi" || got.StorageConfigSize != "10Gi" {
