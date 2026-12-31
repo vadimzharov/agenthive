@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Container, LayoutTemplate, Network, Webhook, MessageSquare } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Container, LayoutTemplate, Network, Webhook, MessageSquare, Users } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
 import { DOCS } from "../lib/docsLinks";
 import { navItemVisible } from "../lib/authModes";
@@ -198,6 +198,22 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
                   {chatStatus.openQuestions}
                 </span>
               )}
+            </button>
+          )}
+          {/* Teams — shown only when the chat service is enabled (same condition as Chat) */}
+          {chatStatus?.enabled && (
+            <button
+              type="button"
+              onClick={() => handleNavigate({ type: "teams" })}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                active.type === "teams"
+                  ? "bg-accent/10 text-accent"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              <Users className="h-4 w-4" />
+              Teams
             </button>
           )}
           {NAV_ITEMS.filter((item) => navItemVisible(item, authMode, isAdmin)).map(({ id, label, icon: Icon }) => (

@@ -16,6 +16,7 @@ import { HarnessPage } from "./components/HarnessPage";
 import { ImagesPage } from "./components/images/ImagesPage";
 import { TemplatesPage } from "./components/templates/TemplatesPage";
 import { ChatPage } from "./components/ChatPage";
+import { TeamsPage } from "./components/teams/TeamsPage";
 import { WebhooksPage } from "./components/WebhooksPage";
 import { WebhookForm } from "./components/WebhookForm";
 import { LoginPage } from "./components/LoginPage";
@@ -447,6 +448,8 @@ export default function App() {
     page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "chat") {
     page = <ChatPage agent={activeView.agent} conversation={activeView.conversation || ""} question={activeView.question || ""} instances={instances} instancesLoading={instancesLoading} status={chatStatus} onChanged={refreshChatStatus} onNavigate={navigate} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={openHelperTemplate} user={user} authMode={authMode} />;
+  } else if (activeView.type === "teams") {
+    page = <TeamsPage instances={instances} user={user} authMode={authMode} onNavigate={navigate} chatStatus={chatStatus} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} authMode={authMode} onCreate={handleCreate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "webhooks") {
