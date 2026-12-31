@@ -23,7 +23,7 @@ func (s *Store) Threads(ctx context.Context, f chatapi.ThreadFilter) (chatapi.Th
 	if f.Before == "" {
 		// Its time is that of the oldest open question.
 		waiting, err := queryThreads(ctx, s.db, `SELECT * FROM (
-SELECT 'conversation' AS kind,c.id,c.agent_id,c.agent_name,c.owner,c.title,c.state,'',0,COALESCE((SELECT min(created_at) FROM questions q WHERE q.conversation_id=c.id AND q.status='open'),c.updated_at) AS since FROM conversations c WHERE c.owner=? AND c.state='asking'
+SELECT 'conversation' AS kind,c.id,c.agent_id,c.agent_name,c.owner,c.title,c.state,'',0,COALESCE((SELECT min(created_at) FROM questions q WHERE q.conversation_id=c.id AND q.status='open'),c.updated_at) AS since FROM conversations c WHERE c.owner=? AND c.state IN ('asking','paused')
 UNION ALL
 SELECT 'question',id,agent_id,agent_name,owner,substr(text,1,2000),'asking',status,COALESCE(json_extract(origin,'$.taskId'),'')<>'',created_at FROM questions WHERE owner=? AND status='open' AND conversation_id IS NULL AND to_agent_id=''
 ) AS waiting_threads WHERE ?='' OR agent_id=? OR (kind='conversation' AND EXISTS(SELECT 1 FROM conversations c WHERE c.id=waiting_threads.id AND c.from_agent_id=?)) ORDER BY since,id`, f.Owner, f.Owner, f.AgentID, f.AgentID, f.AgentID)

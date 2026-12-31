@@ -71,8 +71,8 @@ func refreshConversation(ctx context.Context, tx *sql.Tx, id int64) error {
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE conversations SET state=CASE
 WHEN closed_at IS NOT NULL THEN 'closed'
-WHEN from_agent_id<>'' AND EXISTS(SELECT 1 FROM agent_pairs p WHERE p.agent_a_id=min(conversations.from_agent_id,conversations.agent_id) AND p.agent_b_id=max(conversations.from_agent_id,conversations.agent_id) AND p.owner=conversations.owner AND p.paused<>0) THEN 'paused'
 WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='open' AND to_agent_id='') THEN 'asking'
+WHEN EXISTS(SELECT 1 FROM conversation_items i WHERE i.conversation_id=conversations.id AND i.kind='message' AND i.state='waiting' AND EXISTS(SELECT 1 FROM agent_pairs p WHERE p.agent_a_id=min(conversations.from_agent_id,conversations.agent_id) AND p.agent_b_id=max(conversations.from_agent_id,conversations.agent_id) AND p.owner=conversations.owner AND p.paused<>0)) THEN 'paused'
 WHEN EXISTS(SELECT 1 FROM conversation_runs WHERE conversation_id=conversations.id AND state IN ('accepted','started')) THEN 'working'
 WHEN EXISTS(SELECT 1 FROM conversation_items WHERE conversation_id=conversations.id AND kind='message' AND state='waiting') THEN 'waiting'
 WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='answered' AND delivery='pending') THEN 'waiting'

@@ -417,6 +417,9 @@ func (s *Store) List(ctx context.Context, f chatapi.Filter) (chatapi.Page, error
 	if f.Status != "" {
 		query += " AND status=?"
 		args = append(args, f.Status)
+		if f.Status == chatapi.StatusOpen {
+			query += " AND to_agent_id=''"
+		}
 	}
 	if f.Before > 0 {
 		query += " AND id<?"
@@ -449,7 +452,7 @@ func (s *Store) List(ctx context.Context, f chatapi.Filter) (chatapi.Page, error
 }
 func (s *Store) CountOpen(ctx context.Context, owner string) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM questions WHERE owner=? AND status='open' AND to_agent_id='')+(SELECT count(*) FROM conversations WHERE owner=? AND state='paused')`, owner, owner).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM questions WHERE owner=? AND status='open' AND conversation_id IS NULL AND to_agent_id='')+(SELECT count(*) FROM conversations WHERE owner=? AND state IN ('asking','paused'))`, owner, owner).Scan(&n)
 	return n, err
 }
 
@@ -1118,6 +1121,13 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 		return err
 	}
 	defer tx.Rollback()
+	itemConversation := make(map[int64]int64)
+	closedDuringImport := make(map[int64]bool)
+	for _, l := range lines {
+		if l.Type == "item" && l.Item != nil {
+			itemConversation[l.Item.ID] = l.Item.ConversationID
+		}
+	}
 	for _, l := range lines {
 		switch l.Type {
 		case "header", "complete":
@@ -1143,6 +1153,11 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				return chatapi.ErrInvalid
 			}
 			q := l.Question
+			if q.Answer != nil && q.Answer.Failed && l.ToAgentID != "" {
+				if conversationID := itemConversation[l.ToItemID]; conversationID != 0 {
+					closedDuringImport[conversationID] = true
+				}
+			}
 			var a any
 			if q.Answer != nil {
 				b, _ := json.Marshal(q.Answer)
@@ -1188,6 +1203,9 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				return chatapi.ErrInvalid
 			}
 			it := l.Item
+			if it.State == chatapi.MessageRejected {
+				closedDuringImport[it.ConversationID] = true
+			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO conversation_items(id,conversation_id,kind,text,at,by,channel,state,detail,question_id,agent_id,to_agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, it.ID, it.ConversationID, it.Kind, it.Text, it.At.UnixNano(), it.By, it.Channel, it.State, it.Detail, nullableID(l.QuestionID), it.AgentID, l.ToAgentID)
 		case "pair":
 			if l.Pair == nil {
@@ -1216,12 +1234,8 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 			}
 		}
 	}
-	closedIDs, err := queryIDs(ctx, tx, `SELECT DISTINCT c.id FROM conversations c WHERE c.from_agent_id<>'' AND c.closed_at IS NULL AND (EXISTS(SELECT 1 FROM conversation_items i WHERE i.conversation_id=c.id AND i.state='rejected') OR EXISTS(SELECT 1 FROM questions q JOIN conversation_items i ON i.id=q.to_item_id WHERE i.conversation_id=c.id AND q.to_agent_id<>'' AND q.status='answered' AND json_extract(q.answer,'$.failed')=1))`)
-	if err != nil {
-		return err
-	}
-	for _, id := range closedIDs {
-		if _, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=COALESCE(closed_at,?),closed_reason=?,state='closed' WHERE id=?`, s.now().UnixNano(), restoredReason, id); err != nil {
+	for id := range closedDuringImport {
+		if _, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=COALESCE(closed_at,?),closed_reason=?,state='closed' WHERE id=? AND from_agent_id<>''`, s.now().UnixNano(), restoredReason, id); err != nil {
 			return err
 		}
 	}
