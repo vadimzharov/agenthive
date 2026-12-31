@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"sort"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/teams"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -153,6 +155,7 @@ func (s *Server) handleCreateTeam(w http.ResponseWriter, r *http.Request) {
 		teamWriteError(w, err)
 		return
 	}
+	s.syncTeamsAfterTeamChange(r)
 	team, err := s.teamStore.Get(r.Context(), createdID)
 	if err != nil {
 		teamError(w, err)
@@ -198,6 +201,7 @@ func (s *Server) handleUpdateTeam(w http.ResponseWriter, r *http.Request) {
 		teamWriteError(w, err)
 		return
 	}
+	s.syncTeamsAfterTeamChange(r)
 	writeJSON(w, 200, s.teamResponse(r, *team))
 }
 
@@ -219,7 +223,15 @@ func (s *Server) handleDeleteTeam(w http.ResponseWriter, r *http.Request) {
 		teamWriteError(w, err)
 		return
 	}
+	s.syncTeamsAfterTeamChange(r)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) syncTeamsAfterTeamChange(r *http.Request) {
+	adminCtx := actor.WithRole(actor.With(r.Context(), "team-api"), "admin")
+	if err := s.syncTeams(r.Context(), adminCtx); err != nil {
+		log.Printf("syncing Teams after an API change failed: %v", err)
+	}
 }
 
 func (s *Server) canReadTeam(r *http.Request, team *v1alpha1.Team) bool {

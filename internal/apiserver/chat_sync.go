@@ -3,8 +3,11 @@ package apiserver
 import (
 	"context"
 	"errors"
+	"log"
+	"strings"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -52,6 +55,52 @@ func (r ChatSyncRunnable) sync(ctx context.Context) {
 		}
 	}
 	reconcileChatAgents(ctx, s.chat, known, current, nil, func(id string) error { _, e := s.provisioner.Get(adminCtx, id); return e })
+	if err := s.syncTeams(ctx, adminCtx); err != nil {
+		log.Printf("syncing Teams to Chat failed: %v", err)
+	}
+}
+
+func (s *Server) syncTeams(ctx, adminCtx context.Context) error {
+	service, ok := s.chat.(chatapi.TeamService)
+	if !ok || s.teamStore == nil || chatSyncPaused(s.restoreAPI()) {
+		return nil
+	}
+	asOf := time.Now().UTC()
+	teamsList, err := s.teamStore.List(ctx)
+	if err != nil {
+		return err
+	}
+	chatTeams := make([]chatapi.TeamAgents, 0, len(teamsList))
+	for i := range teamsList {
+		team := &teamsList[i]
+		peers := make([]chatapi.Peer, 0, len(team.Spec.Agents))
+		kept := make([]v1alpha1.TeamAgent, 0, len(team.Spec.Agents))
+		for _, member := range team.Spec.Agents {
+			instance, getErr := s.provisioner.Get(adminCtx, member.AgentID)
+			if errors.Is(getErr, instances.ErrNotFound) {
+				continue
+			}
+			if getErr != nil {
+				return getErr
+			}
+			if instances.EffectiveOwner(instance.Spec.Owner) != instances.EffectiveOwner(team.Spec.Owner) {
+				continue
+			}
+			kept = append(kept, member)
+			peers = append(peers, chatapi.Peer{AgentID: member.AgentID, AgentName: instance.Spec.Name, Role: member.Role})
+		}
+		if len(kept) != len(team.Spec.Agents) {
+			owner := team.Spec.Owner
+			if err := s.teamStore.WithOwnerLock(ctx, owner, func() error {
+				team.Spec.Agents = kept
+				return s.teamStore.Update(ctx, team)
+			}); err != nil {
+				return err
+			}
+		}
+		chatTeams = append(chatTeams, chatapi.TeamAgents{ID: strings.TrimPrefix(team.Name, "team-"), Name: team.Spec.Name, Owner: team.Spec.Owner, Agents: peers})
+	}
+	return service.PutTeams(ctx, chatTeams, asOf)
 }
 
 func reconcileChatAgents(ctx context.Context, service chatapi.Service, known, current []chatapi.Agent, listErr error, get func(string) error) {
