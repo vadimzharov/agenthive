@@ -29,7 +29,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 		"GET /api/instances/{id}/tasks/{taskId}", "GET /api/instances/{id}/tasks/{taskId}/output", "GET /api/instances/{id}/tasks/{taskId}/handoff",
 		"GET /api/instances/{id}/tasks/{taskId}/logs", "DELETE /api/instances/{id}/tasks/{taskId}",
 		"POST /api/agent/runs/{id}/ended",
-		"POST /api/agent/questions", "POST /api/agent/questions/{id}/take",
+		"POST /api/agent/questions", "POST /api/agent/questions/{id}/take", "GET /api/agent/peers", "POST /api/agent/peers/ask",
 		"GET /api/instances/{id}/logs",
 		"GET /api/credentials", "GET /api/repositories", "GET /api/templates", "GET /api/templates/{id}", "GET /api/custom-skills", "GET /api/saved-configs",
 		"GET /api/capabilities", "GET /api/capabilities/{id}", "GET /api/agent-definitions", "GET /api/settings/llm-endpoints",
@@ -48,6 +48,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"POST /api/agent/runs/{id}/ended":         false,
 	"POST /api/agent/questions":               false,
 	"POST /api/agent/questions/{id}/take":     false,
+	"GET /api/agent/peers":                    false,
+	"POST /api/agent/peers/ask":               false,
 	"GET /api/helper":                         false,
 	"POST /api/helper/questions":              false,
 	"GET /api/helper/questions/{id}":          false,
@@ -316,6 +318,8 @@ var chatKeyAllowedPatterns = map[string]bool{
 	"POST /api/agent/runs/{id}/ended":     true,
 	"POST /api/agent/questions":           true,
 	"POST /api/agent/questions/{id}/take": true,
+	"GET /api/agent/peers":                true,
+	"POST /api/agent/peers/ask":           true,
 }
 
 func instanceKeyRouteAllowed(pattern string, resolved InstanceKeyResolution) bool {
@@ -324,7 +328,7 @@ func instanceKeyRouteAllowed(pattern string, resolved InstanceKeyResolution) boo
 	}
 	// Chat endpoints are a separate capability boundary. An access key keeps
 	// its normal routes, but only agents with Chat may submit or take questions.
-	if pattern == "POST /api/agent/questions" || pattern == "POST /api/agent/questions/{id}/take" {
+	if pattern == "POST /api/agent/questions" || pattern == "POST /api/agent/questions/{id}/take" || pattern == "GET /api/agent/peers" || pattern == "POST /api/agent/peers/ask" {
 		return resolved.HasChat
 	}
 	if resolved.HasChat && !resolved.HasAccess {

@@ -323,6 +323,8 @@ var goldenRoutes = []struct {
 	{"POST /api/agent/runs/{id}/ended", user, false},
 	{"POST /api/agent/questions", user, false},
 	{"POST /api/agent/questions/{id}/take", user, false},
+	{"GET /api/agent/peers", user, false},
+	{"POST /api/agent/peers/ask", user, false},
 	{"GET /api/instances/{id}/sessions", owner, false},
 	{"POST /api/instances/{id}/sessions", owner, false},
 	{"DELETE /api/instances/{id}/sessions/{name}", owner, false},
@@ -556,6 +558,8 @@ func TestChatOnlyInstanceKeyRouteBoundary(t *testing.T) {
 		"POST /api/agent/runs/{id}/ended":     true,
 		"POST /api/agent/questions":           true,
 		"POST /api/agent/questions/{id}/take": true,
+		"GET /api/agent/peers":                true,
+		"POST /api/agent/peers/ask":           true,
 	}
 	for _, entry := range s.routeEntries {
 		want := chatAllowed[entry.pattern]
@@ -572,7 +576,7 @@ func TestChatOnlyInstanceKeyRouteBoundary(t *testing.T) {
 		t.Fatal("agenthive-access key lost its existing route scope")
 	}
 	accessOnly := InstanceKeyResolution{Exists: true, Enabled: true, HasAccess: true}
-	for _, pattern := range []string{"POST /api/agent/questions", "POST /api/agent/questions/{id}/take"} {
+	for _, pattern := range []string{"POST /api/agent/questions", "POST /api/agent/questions/{id}/take", "GET /api/agent/peers", "POST /api/agent/peers/ask"} {
 		if instanceKeyRouteAllowed(pattern, accessOnly) {
 			t.Errorf("access-only key unexpectedly has Chat route %q", pattern)
 		}
