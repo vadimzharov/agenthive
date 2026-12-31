@@ -221,7 +221,7 @@ func (s *Store) sendMessageTx(ctx context.Context, tx *sql.Tx, m chatapi.NewMess
 	}
 	conversationID := m.ConversationID
 	if conversationID != 0 {
-		err = tx.QueryRowContext(ctx, `SELECT id FROM conversations WHERE id=? AND agent_id=? AND owner=?`, conversationID, m.AgentID, m.Owner).Scan(&conversationID)
+		err = tx.QueryRowContext(ctx, `SELECT id FROM conversations WHERE id=? AND agent_id=? AND owner=? AND from_agent_id=''`, conversationID, m.AgentID, m.Owner).Scan(&conversationID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return chatapi.Item{}, chatapi.ErrConversationNotFound
 		}

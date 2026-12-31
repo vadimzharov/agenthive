@@ -327,6 +327,35 @@ func TestThreadStateAndFilterIncludePeerAndPausedConversations(t *testing.T) {
 	}
 }
 
+func TestPeerQuestionAndOutcomeNeverQueueTelegram(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if _, err := s.db.Exec(`INSERT INTO channel_links(channel,external_user_id,owner,display_name,linked_at) VALUES('telegram','tg-user','owner','Owner',1)`); err != nil {
+		t.Fatal(err)
+	}
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.FinishRun(ctx, runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "Done"}); err != nil {
+		t.Fatal(err)
+	}
+	var outbox, messages int
+	if err = s.db.QueryRow(`SELECT count(*) FROM channel_outbox`).Scan(&outbox); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.db.QueryRow(`SELECT count(*) FROM channel_messages WHERE question_id=?`, asked.Question.ID).Scan(&messages); err != nil {
+		t.Fatal(err)
+	}
+	if outbox != 0 || messages != 0 {
+		t.Fatalf("outbox=%d question messages=%d", outbox, messages)
+	}
+}
+
 func questionItem(t *testing.T, s *Store, conversationID int64) int64 {
 	t.Helper()
 	var id int64
