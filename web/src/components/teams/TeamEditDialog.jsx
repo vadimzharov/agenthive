@@ -1,9 +1,10 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { AlertTriangle, ArrowDownCircle, Plus, X } from "lucide-react";
+import { AlertTriangle, X } from "lucide-react";
+import { api } from "../../lib/api";
 import { Button } from "../ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogBody, DialogFooter } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Label } from "../ui/label";
+import { Field, Hint } from "../ui/label";
 import { teamRiskWarnings, isValidRole, candidateStatus } from "../../lib/teams";
 
 const ROLE_HINT = "Lowercase letters, digits and dashes. The others use the role to ask: <code>ah ask architect \"...\"</code>";
@@ -51,7 +52,6 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
   const [agents, setAgents] = useState(team?.agents || []);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
-  const [savedSteps, setSavedSteps] = useState([]);
   const [savingError, setSavingError] = useState("");
   const [hasUnsaved, setHasUnsaved] = useState(false);
 
@@ -104,6 +104,7 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
   const handleAdd = useCallback((candidate, needsChat) => {
     setAgents((prev) => [...prev, {
       agentId: candidate.agentId,
+      agentName: candidate.agentName,
       role: "",
       description: "",
       addChat: needsChat,
@@ -147,7 +148,6 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
     }
 
     const roles = new Set();
-    const agentNames = new Set();
     for (const agent of agents) {
       const key = agent.agentId;
       if (!agent.role.trim()) {
@@ -161,13 +161,6 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
       } else {
         roles.add(agent.role);
       }
-
-      // Role must not match another agent's name in the team
-      for (const other of agents) {
-        if (other.agentId !== agent.agentId && other.role === agent.role) {
-          errs[key] = errs[key] || { role: `Role "${agent.role}" matches another agent's role.` };
-        }
-      }
     }
 
     setErrors(errs);
@@ -175,7 +168,6 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
   }, [name, agents, teams, team]);
 
   const warnings = useMemo(() => {
-    // Get full instance data for agents in this team
     const teamInstances = agents.map((a) => {
       const inst = instances.find((i) => i.spec.id === a.agentId);
       return inst ? { agentId: a.agentId, ...inst.spec } : null;
@@ -187,22 +179,16 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
     if (!validate()) return;
     setSaving(true);
     setSavingError("");
-    setSavedSteps([]);
     try {
-      const steps = [];
-
       // Add Chat capability to agents that need it
       for (const agent of agents) {
         if (!agent.addChat) continue;
         const inst = instances.find((i) => i.spec.id === agent.agentId);
         if (!inst) continue;
-        // Check if agent already has chat
         if (inst.spec.capabilities?.some((c) => c.name === "chat")) continue;
-        // Add chat capability - this triggers a restart
         await api.updateInstance(inst.spec.id, {
           capabilities: [...(inst.spec.capabilities || []), { name: "chat" }],
         });
-        steps.push(`Added Chat to ${inst.spec.name}`);
       }
 
       // Save the team
@@ -214,155 +200,129 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
           description: a.description.trim(),
         })),
       };
-      const saved = await onSave(payload);
-      steps.push(isNew ? `Team "${saved.name}" created` : `Team "${saved.name}" updated`);
-      setSavedSteps(steps);
-
-      if (steps.length > 1) {
-        // Show what was done, then close
-        setTimeout(onClose, 1500);
-      } else {
-        onClose();
-      }
+      await onSave(payload);
+      onClose();
     } catch (err) {
       setSavingError(err.message);
-      if (savedSteps.length > 0) {
-        setSavedSteps(savedSteps);
-      }
     } finally {
       setSaving(false);
     }
-  }, [validate, name, agents, instances, onSave, isNew, onClose, savedSteps]);
+  }, [validate, name, agents, instances, onSave, onClose]);
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && hasUnsaved) { /* handled by leave guard */ } if (!open) onClose(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-[860px] max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{isNew ? "New team" : `Edit team ${name || team?.name}`}</DialogTitle>
-          <p className="text-sm text-muted-foreground">
-            Agents in this team can ask each other. A question starts a run that doesn't ask for permissions, like a task.
-          </p>
-        </DialogHeader>
+        <DialogHeader
+          title={isNew ? "New team" : `Edit team ${name || team?.name}`}
+          description="Agents in this team can ask each other. A question starts a run that doesn't ask for permissions, like a task."
+        />
 
-        {/* Name */}
-        <div className="mb-4">
-          <Label htmlFor="team-name">Name</Label>
-          <Input
-            id="team-name"
-            value={name}
-            onChange={(e) => handleNameChange(e.target.value)}
-            placeholder="e.g. payments, website"
-            className="mt-1"
-            aria-invalid={!!errors.name}
-            aria-describedby={errors.name ? "team-name-error" : undefined}
-          />
-          {errors.name && <p id="team-name-error" className="text-xs text-red-400 mt-1">{errors.name}</p>}
-        </div>
+        <DialogBody>
+          {/* Name */}
+          <Field label="Name">
+            <Input
+              value={name}
+              onChange={(e) => handleNameChange(e.target.value)}
+              placeholder="e.g. payments, website"
+              aria-invalid={!!errors.name}
+            />
+            {errors.name && <p className="text-xs text-red-400 mt-0.5">{errors.name}</p>}
+          </Field>
 
-        {/* Agents table */}
-        <div className="mb-4">
-          <Label>Agents</Label>
-          <div className="border border-border rounded-lg overflow-hidden mt-1">
-            {agents.length === 0 ? (
-              <p className="px-4 py-3 text-sm text-muted-foreground">No agents added yet.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b border-border">
-                      <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">Agent</th>
-                      <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground w-[150px]">Role</th>
-                      <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">What the others should know about it</th>
-                      <th className="w-[80px]" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {agents.map((agent) => (
-                      <tr key={agent.agentId} className="border-b border-border last:border-b-0">
-                        <td className="px-4 py-2 font-mono text-sm">{agent.agentName || agent.agentId}</td>
-                        <td className="px-4 py-2">
-                          <Input
-                            value={agent.role}
-                            onChange={(e) => handleRoleChange(agent.agentId, e.target.value)}
-                            placeholder="e.g. architect"
-                            aria-label={`Role of ${agent.agentId}`}
-                            className="h-8"
-                            aria-invalid={!!errors[agent.agentId]?.role}
-                          />
-                          {errors[agent.agentId]?.role && (
-                            <p className="text-xs text-red-400 mt-0.5">{errors[agent.agentId].role}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-2">
-                          <Input
-                            value={agent.description}
-                            onChange={(e) => handleDescriptionChange(agent.agentId, e.target.value)}
-                            placeholder="What they can do"
-                            aria-label={`Description of ${agent.agentId}`}
-                            className="h-8"
-                          />
-                        </td>
-                        <td className="px-4 py-2 text-right">
-                          <Button variant="ghost" size="sm" onClick={() => handleRemove(agent.agentId)} aria-label={`Remove ${agent.agentId}`}>
-                            <X className="h-4 w-4" />
-                          </Button>
-                        </td>
+          {/* Agents table */}
+          <Field label="Agents">
+            <div className="border border-border rounded-lg overflow-hidden">
+              {agents.length === 0 ? (
+                <p className="px-4 py-3 text-sm text-muted-foreground">No agents added yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="border-b border-border">
+                        <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">Agent</th>
+                        <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground w-[150px]">Role</th>
+                        <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">What the others should know about it</th>
+                        <th className="w-[80px]" />
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground mt-1" dangerouslySetInnerHTML={{ __html: ROLE_HINT }} />
-        </div>
-
-        {/* Add agent picker */}
-        <div className="mb-4">
-          <Label>Add an agent</Label>
-          <div className="border border-border rounded-lg overflow-hidden mt-1">
-            {candidates.map((c) => (
-              <CandidateRow key={c.agentId} candidate={c} onAdd={handleAdd} agents={agents} />
-            ))}
-            {candidates.length === 0 && (
-              <p className="px-4 py-3 text-sm text-muted-foreground">No agents available to add.</p>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Removing an agent closes its conversations with the others. You can still read them. Only persistent agents can be in a team, and no agents that were created by another agent.
-          </p>
-        </div>
-
-        {/* Combined rights warning */}
-        {warnings.length > 0 && (
-          <div className="flex items-start gap-3 rounded-lg border border-amber-400/50 bg-amber-400/5 px-4 py-3 mb-4">
-            <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-medium text-amber-400">A team combines the rights of its agents</p>
-              <p className="text-xs text-muted-foreground mt-1">
-                {warnings.map((w) => `${w.agentName} has ${w.capabilities.join(", ")}`).join("; ")}. The others can ask it to use them. Put agents together only if that's fine.
-              </p>
+                    </thead>
+                    <tbody>
+                      {agents.map((agent) => (
+                        <tr key={agent.agentId} className="border-b border-border last:border-b-0">
+                          <td className="px-4 py-2 font-mono text-sm">{agent.agentName || agent.agentId}</td>
+                          <td className="px-4 py-2">
+                            <Input
+                              value={agent.role}
+                              onChange={(e) => handleRoleChange(agent.agentId, e.target.value)}
+                              placeholder="e.g. architect"
+                              aria-label={`Role of ${agent.agentName || agent.agentId}`}
+                              className="h-8"
+                              aria-invalid={!!errors[agent.agentId]?.role}
+                            />
+                            {errors[agent.agentId]?.role && (
+                              <p className="text-xs text-red-400 mt-0.5">{errors[agent.agentId].role}</p>
+                            )}
+                          </td>
+                          <td className="px-4 py-2">
+                            <Input
+                              value={agent.description}
+                              onChange={(e) => handleDescriptionChange(agent.agentId, e.target.value)}
+                              placeholder="What they can do"
+                              aria-label={`Description of ${agent.agentName || agent.agentId}`}
+                              className="h-8"
+                            />
+                          </td>
+                          <td className="px-4 py-2 text-right">
+                            <Button variant="ghost" size="sm" onClick={() => handleRemove(agent.agentId)} aria-label={`Remove ${agent.agentName || agent.agentId}`}>
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
-          </div>
-        )}
+            <Hint dangerouslySetInnerHTML={{ __html: ROLE_HINT }} />
+          </Field>
 
-        {/* Saved steps info */}
-        {savedSteps.length > 0 && (
-          <div className="text-xs text-muted-foreground mb-2">
-            {savedSteps.map((step, i) => (
-              <div key={i}>{step}.</div>
-            ))}
-          </div>
-        )}
+          {/* Add agent picker */}
+          <Field label="Add an agent">
+            <div className="border border-border rounded-lg overflow-hidden">
+              {candidates.map((c) => (
+                <CandidateRow key={c.agentId} candidate={c} onAdd={handleAdd} agents={agents} />
+              ))}
+              {candidates.length === 0 && (
+                <p className="px-4 py-3 text-sm text-muted-foreground">No agents available to add.</p>
+              )}
+            </div>
+            <Hint>
+              Removing an agent closes its conversations with the others. You can still read them. Only persistent agents can be in a team, and no agents that were created by another agent.
+            </Hint>
+          </Field>
 
-        {savingError && <p className="text-sm text-red-400 mb-4">{savingError}</p>}
+          {/* Combined rights warning */}
+          {warnings.length > 0 && (
+            <div className="flex items-start gap-3 rounded-lg border border-amber-400/50 bg-amber-400/5 px-4 py-3 mb-4">
+              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-medium text-amber-400">A team combines the rights of its agents</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {warnings.map((w) => `${w.agentName} has ${w.capabilities.join(", ")}`).join("; ")}. The others can ask it to use them. Put agents together only if that's fine.
+                </p>
+              </div>
+            </div>
+          )}
 
-        <div className="flex justify-end gap-3 mt-6">
+          {savingError && <p className="text-sm text-red-400 mt-2">{savingError}</p>}
+        </DialogBody>
+
+        <DialogFooter>
           <Button variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
           <Button onClick={handleSave} disabled={saving || agents.length === 0}>
             {saving ? "Saving…" : "Save"}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
