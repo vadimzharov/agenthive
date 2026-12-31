@@ -1023,6 +1023,43 @@ func TestPeerConversationWithoutPendingWorkStaysOpenAfterImport(t *testing.T) {
 	}
 }
 
+func TestPeerImportDoesNotCloseConversationForOldFailure(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	one := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s"}, "first")
+	r := rvStart(t, s, "b")
+	if err := s.UpdateRun(ctx, r.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "old failure"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Take(ctx, one.Question.ID, chatapi.Take{AgentID: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	two := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s"}, "second")
+	r = rvStart(t, s, "b")
+	if err := s.FinishRun(ctx, r.ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "good answer"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Take(ctx, two.Question.ID, chatapi.Take{AgentID: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err := s.Export(ctx, &data); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "old-failure-import.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Shutdown()
+	if err = dst.Import(ctx, bytes.NewReader(data.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	c, err := dst.GetConversation(ctx, one.Question.BetweenID, 0, 20)
+	if err != nil || c.Between == nil || c.Between.ClosedAt != nil {
+		t.Fatalf("conversation=%+v err=%v", c, err)
+	}
+}
+
 func TestCleanHistoryKeepsOldConversationWithOpenQuestion(t *testing.T) {
 	s, now := testStore(t)
 	id, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "a", AgentName: "A", Owner: "owner", By: "owner", Text: "start"})
