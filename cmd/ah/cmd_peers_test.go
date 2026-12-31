@@ -207,10 +207,14 @@ func TestAskPeerInTaskEndsWithoutWaiting(t *testing.T) {
 }
 
 func TestAnswerParkNamesTeammate(t *testing.T) {
+	t.Setenv("AGENTHIVE_TASK_ID", "")
+	t.Setenv("AGENTHIVE_SESSION_ENV", "")
 	oldLimit := chatWaitLimit
 	chatWaitLimit = 0
 	t.Cleanup(func() { chatWaitLimit = oldLimit })
+	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
 		if r.URL.Path != "/api/agent/questions/19/take" {
 			t.Fatalf("request path = %s", r.URL.Path)
 		}
@@ -223,7 +227,7 @@ func TestAnswerParkNamesTeammate(t *testing.T) {
 			t.Fatalf("cmdAnswer returned %d", code)
 		}
 	})
-	if !strings.Contains(out, "Your teammate architect (claude-1) hasn't answered") {
-		t.Fatalf("answer text doesn't name teammate: %q", out)
+	if requests != 1 || !strings.Contains(out, "Your teammate architect (claude-1) hasn't answered question 19 yet. Run `ah answer 19` later.") {
+		t.Fatalf("requests=%d answer text doesn't tell how to retrieve the reply: %q", requests, out)
 	}
 }
