@@ -25,6 +25,10 @@ spec:
     enabled: true
     excludes: [./lost+found, ./app-server-control, ./app-server-daemon]
   env:
+    - {name: GOPATH, value: /home/codex/.cache/go}
+    - {name: GOMODCACHE, value: /home/codex/.cache/go/pkg/mod}
+    - {name: GOCACHE, value: /home/codex/.cache/go/build-cache}
+    - {name: NPM_CONFIG_CACHE, value: /home/codex/.cache/npm-cache}
     - {name: GIT_CONFIG_GLOBAL, value: /home/codex/.codex/.gitconfig}
   files:
     - path: /etc/codex/config.toml
@@ -66,17 +70,27 @@ spec:
     # Ensure XDG/config directories exist under the home emptyDir.
     mkdir -p /home/codex/.codex /home/codex/.cache/codex/packages /home/codex/.cache/codex/tmp /home/codex/.codex/app-server-daemon
 
+    # --- AGENTHIVE_CODEX_SKILL_STUBS_START ---
     # Remove stale empty SKILL.md stubs left by the kubelet when a skill's
     # subPath mount is removed (issue #733). AgentHive skill files come from
     # ConfigMaps and are never empty; user-written skills are not empty either.
     # The only empty SKILL.md files are leftover mount-point stubs on the PVC.
-    for _skill_dir in /home/codex/.agents/skills/*/; do
-        [ -d "$_skill_dir" ] || continue
-        _skill_md="$_skill_dir/SKILL.md"
-        if [ -f "$_skill_md" ] && [ ! -s "$_skill_md" ]; then
-            rm -f "$_skill_md"
-        fi
-    done
+    # The rm is ignored on failure: the folder may be root-owned (created by
+    # the container runtime), and Codex skips an empty SKILL.md without error.
+    # Test harness: the Go test in internal/instances/codex_skill_stubs_test.go
+    # extracts this function between the markers and runs it against a temp dir.
+    _remove_stale_skill_stubs() {
+        _skills_dir="${1:-/home/codex/.agents/skills}"
+        for _skill_dir in "$_skills_dir"/*/; do
+            [ -d "$_skill_dir" ] || continue
+            _skill_md="$_skill_dir/SKILL.md"
+            if [ -f "$_skill_md" ] && [ ! -s "$_skill_md" ]; then
+                rm -f "$_skill_md" 2>/dev/null || true
+            fi
+        done
+    }
+    _remove_stale_skill_stubs
+    # --- AGENTHIVE_CODEX_SKILL_STUBS_END ---
 
     # --- AGENTHIVE_CODEX_DAEMON_RESET_START ---
     # Clear stale Codex daemon state from a restored saved config. The daemon

@@ -141,6 +141,19 @@ caller. `GET /api/instances?parent=<id>` filters to the visible direct
 children of that parent. An instance key can use this to list its children;
 the key cannot query other owners' agents.
 
+### Last unplanned restart
+
+Persistent agent responses include `lastRestart` after AgentHive observes an
+unplanned pod eviction or the agent container ending. It has a `reason`
+(`evicted`, `oomKilled` or `exited`), a short `message`, an `at` timestamp,
+and an `exitCode` for container exits. It is omitted until a restart is
+observed. Task responses do not use this field; their failure details are in
+`workloadMessage`.
+
+The message explains known causes such as an `emptyDir` size limit or an
+out-of-memory kill. AgentHive records the pod watch event so a replaced pod
+does not erase the cause before it can be reported.
+
 ### Tags
 
 Create and update requests accept `tags`, an array of user-assigned tags;
@@ -483,6 +496,13 @@ Invalid quantities or attempted shrinking return `400`. Use
 growth and StorageClass expansion support. Some storage systems finish
 expansion only after a restart; inspect each `volumes` entry's
 `resizePending` state and the instance's pending reasons.
+
+`storageHomeSize` sets the temporary home folder's limit for persistent agents
+and tasks. Empty follows the current fleet default; a supplied size must be a
+positive Kubernetes quantity. Changing it on a persistent agent takes effect
+after **Restart**. This is a limit on node disk, not reserved storage. For a
+task with a temporary workspace, the ephemeral storage limit is the sum of
+the workspace and home sizes; its request stays at the workspace size.
 
 `keepHomeFolders` replaces the whole list when supplied, including when it is
 an empty array. Adding or removing a folder changes the pod template and can

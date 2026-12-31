@@ -27,6 +27,10 @@ spec:
     excludes: [./lost+found]
   env:
     - {name: PI_CODING_AGENT_DIR, value: /home/pi/.pi/agent}
+    - {name: GOPATH, value: /home/pi/.cache/go}
+    - {name: GOMODCACHE, value: /home/pi/.cache/go/pkg/mod}
+    - {name: GOCACHE, value: /home/pi/.cache/go/build-cache}
+    - {name: NPM_CONFIG_CACHE, value: /home/pi/.cache/npm-cache}
     - {name: GIT_CONFIG_GLOBAL, value: /home/pi/.pi/agent/.gitconfig}
   llm:
     keyEnv: LLM_API_KEY

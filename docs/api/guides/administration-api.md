@@ -347,15 +347,22 @@ affect newly rendered resources when an instance is created or updated. The
 storage class setting selects the default class for new claims; existing volume
 claims retain their class.
 
-`GET /api/storage-defaults` returns the effective config, data, and workspace
-PVC sizes and is available to users. Administrators can set all three values
-with `PUT /api/storage-defaults`; each value must be a positive Kubernetes
-quantity. When unset, the defaults are 10Gi for config, 40Gi for data, and
-40Gi for workspace. An explicit size supplied when creating an agent takes
-precedence over its corresponding default. A size cannot be changed through
+`GET /api/storage-defaults` returns the effective config, data, workspace and
+temporary workspace sizes, plus the temporary home folder size, and is
+available to users. Administrators can set these values with
+`PUT /api/storage-defaults`; any supplied size must be a positive Kubernetes
+quantity. The built-in defaults are 10Gi for config, 40Gi for data, 40Gi for
+workspace, 10Gi for temporary workspace and 10Gi for the home folder. An
+omitted `storageHomeSize` on PUT keeps its saved value; `""` resets it to
+10Gi. An explicit size supplied when creating an agent takes precedence over
+its corresponding default. A size cannot be changed through
 `PUT /api/instances/{id}`: a changed config, data, or workspace size returns
-HTTP 400. See [Persistent volumes and deletion](../../reference/storage.md#persistent-volumes-and-deletion)
-for how the namespace storage quota is calculated.
+HTTP 400. `storageHomeSize` can be changed in an instance update and takes
+effect on restart; an empty string follows the fleet default. See
+[Persistent volumes and deletion](../../reference/storage.md#persistent-volumes-and-deletion)
+for how the namespace storage quota is calculated, and
+[Temporary home folder](../../reference/storage.md#temporary-home-folder) for
+the home limit's lifecycle.
 
 ## Capabilities and harness
 

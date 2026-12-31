@@ -181,6 +181,22 @@ and AgentHive's `uploads.maxFileSize` setting. Increase the applicable limit
 if the file should be accepted. See [Install AgentHive](../admin/install.md)
 for chart configuration.
 
+## An agent restarted unexpectedly
+
+**What you see:** A persistent agent has restarted without an Update, Restart
+or Stop action.
+
+**Why:** AgentHive reports the last observed unplanned pod eviction or agent
+container exit in `lastRestart` on the instance response. Its message can name
+an `emptyDir` size limit or an out-of-memory kill. The timestamp is when the
+pod or container ended.
+
+**What to do:** Check the **Status** tab or the API response for `lastRestart`.
+For a home folder limit, keep worktrees and large files in `/workspace`, or
+raise **Home folder size** in Settings, then use **Update** and **Restart**.
+If the field is absent, ask an administrator to inspect Kubernetes pod events
+and logs; AgentHive may not have observed a reportable event.
+
 ## An agent shows Restart pending
 
 **What you see:** The agent list shows **Restart pending** after you save a

@@ -112,6 +112,13 @@ For releases, the instance chart's `version` and `appVersion` equal the AgentHiv
 
 Restart's targets are determined from workload revisions and the Secret/ConfigMap objects each container consumes (`internal/instances/restart.go`).
 
+After an unplanned persistent-agent restart, AgentHive keeps the last observed
+cause and time in `lastRestart` on the API response. It reports Kubernetes
+pod eviction, including an `emptyDir` size limit, and agent-container exits
+such as an out-of-memory kill. Deliberate stops, updates, restarts and drains
+are not reported as unplanned restarts. Task failures continue to report
+through their task workload message.
+
 ## 6. Task-mode agents
 
 Task mode is a one-shot Job, not a persistent agent StatefulSet. It does not report `updateAvailable` or Restart pending, and the Update operation rejects task-mode instances. Each new task create renders with the then-current chart and settings; an existing completed or running Job is not retroactively updated (`internal/instances/provisioner.go`, `internal/instances/fingerprint.go`, `charts/agenthive-instance/templates/task-job.yaml`).

@@ -333,7 +333,7 @@ func TestStorageDefaultsRoundTripAndValidation(t *testing.T) {
 	if err != nil || got != defaultStorageDefaults {
 		t.Fatalf("defaults = %#v, %v", got, err)
 	}
-	want := StorageDefaults{"12Gi", "80Gi", "120Gi", "20Gi"}
+	want := StorageDefaults{StorageConfigSize: "12Gi", StorageDataSize: "80Gi", StorageWorkspaceSize: "120Gi", TemporaryWorkspaceSize: "20Gi", StorageHomeSize: "6Gi"}
 	if err := ValidateStorageDefaults(want); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,12 @@ func TestStorageDefaultsRoundTripAndValidation(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("round trip = %#v, %v", got, err)
 	}
-	for _, bad := range []StorageDefaults{{"0Gi", "1Gi", "1Gi", "1Gi"}, {"bogus", "1Gi", "1Gi", "1Gi"}} {
+	for _, bad := range []StorageDefaults{
+		{StorageConfigSize: "0Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "1Gi", TemporaryWorkspaceSize: "1Gi"},
+		{StorageConfigSize: "bogus", StorageDataSize: "1Gi", StorageWorkspaceSize: "1Gi", TemporaryWorkspaceSize: "1Gi"},
+		{StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "1Gi", TemporaryWorkspaceSize: "bad"},
+		{StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "1Gi", StorageHomeSize: "0Gi"},
+	} {
 		if err := ValidateStorageDefaults(bad); err == nil {
 			t.Errorf("ValidateStorageDefaults(%#v) succeeded", bad)
 		}

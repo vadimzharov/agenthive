@@ -14317,6 +14317,17 @@ components:
           type: string
           description: Default workspace PVC size, as a positive Kubernetes quantity.
           example: 40Gi
+        temporaryWorkspaceSize:
+          type: string
+          description: Default temporary task workspace size, as a positive Kubernetes quantity.
+          example: 10Gi
+        storageHomeSize:
+          type: string
+          description: >-
+            Default temporary home folder limit, as a positive Kubernetes
+            quantity. Omitted on PUT to keep the saved value; an empty string
+            resets it to the built-in default of 10Gi.
+          example: 10Gi
 
     StorageClassSettings:
       type: object

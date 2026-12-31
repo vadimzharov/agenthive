@@ -498,7 +498,7 @@ spec:
         # group-writable.
         - name: home
           emptyDir:
-            sizeLimit: 2Gi
+            sizeLimit: {{ .Values.persistence.home.size }}
         {{- if .Values.keepHomeFolders }}
         # Hide home-keep inside the data volume mounted at ~/.cache. This
         # keeps `rm -rf ~/.cache` from reaching the retained folders.
