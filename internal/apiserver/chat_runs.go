@@ -184,10 +184,13 @@ func (c *chatRuns) teamContext(ctx context.Context, run chatapi.Run) (*chatapi.T
 	}
 	team, err := c.teamLookup.ForAgent(ctx, run.AgentID)
 	if err != nil {
-		if err.Error() == "agent is not in a team" {
+		if isAgentNotInTeam(err) {
 			if run.Between != nil {
 				return nil, reject("The agents aren't in the same team anymore.")
 			}
+			return nil, nil
+		}
+		if run.Between == nil {
 			return nil, nil
 		}
 		return nil, retry()
@@ -229,6 +232,12 @@ func (c *chatRuns) teamContext(ctx context.Context, run chatapi.Run) (*chatapi.T
 		}
 		other, err := c.provisioner.GetStoredSpecByID(ctx, member.AgentID)
 		if err != nil {
+			if errors.Is(err, instances.ErrNotFound) {
+				continue
+			}
+			if run.Between == nil {
+				return nil, nil
+			}
 			return nil, retry()
 		}
 		status := "running"

@@ -12564,7 +12564,7 @@ components:
         agentId: {type: string}
         agentName: {type: string}
         owner: {type: string}
-        to: {$ref: "#/components/schemas/AgentPeer"}
+        to: {$ref: "#/components/schemas/ChatPeer"}
         betweenId: {type: integer, format: int64}
         origin:
           type: object

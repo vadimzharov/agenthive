@@ -1,13 +1,150 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestOwnerAskInTaskKeepsSingleWaitRequest(t *testing.T) {
+	var asks, takes int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/agent/questions":
+			asks++
+			_, _ = io.WriteString(w, `{"id":23,"status":"open"}`)
+		case "/api/agent/questions/23/take":
+			takes++
+			var req struct {
+				Wait int `json:"waitSeconds"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Wait == 0 {
+				t.Errorf("owner answer unexpectedly used a no-wait request")
+			}
+			_, _ = io.WriteString(w, `{"id":23,"status":"answered","answer":{"text":"Proceed","by":"owner","channel":"web"}}`)
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	c := &apiClient{base: server.URL, http: server.Client()}
+	t.Setenv("AGENTHIVE_TASK_ID", "task-123")
+	out := captureStdout(func() {
+		if code := cmdAsk(c, []string{"owner", "Confirm?"}, false); code != 0 {
+			t.Fatalf("cmdAsk returned %d", code)
+		}
+	})
+	if asks != 1 || takes != 1 || !strings.Contains(out, "Proceed") {
+		t.Fatalf("asks=%d takes=%d output=%q", asks, takes, out)
+	}
+}
+
+func TestAskPeerNewAnd404Message(t *testing.T) {
+	t.Setenv("AGENTHIVE_TASK_ID", "")
+	var newConversation bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/agent/peers/ask" {
+			t.Fatalf("path=%s", r.URL.Path)
+		}
+		var req struct {
+			New bool `json:"new"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		newConversation = req.New
+		_, _ = io.WriteString(w, `{"question":{"id":21,"status":"open"}}`)
+	}))
+	c := &apiClient{base: server.URL, http: server.Client()}
+	_ = captureStdout(func() {
+		if code := cmdAsk(c, []string{"--new", "--no-wait", "architect", "Review"}, true); code != 0 {
+			t.Fatalf("cmdAsk returned %d", code)
+		}
+	})
+	server.Close()
+	if !newConversation {
+		t.Fatal("--new was not sent")
+	}
+
+	missing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"error":"There's no \"x\" in your team. Run: ah peers"}`, http.StatusNotFound)
+	}))
+	defer missing.Close()
+	errText := captureStderr(func() { _ = cmdPeers(&apiClient{base: missing.URL, http: missing.Client()}, nil, false) })
+	if !strings.Contains(errText, `There's no "x" in your team`) {
+		t.Fatalf("lost server 404 message: %q", errText)
+	}
+}
+
+func TestAskPeerRetries503AndPrintsSeparateSessionForTask(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if requests == 1 {
+			http.Error(w, `{"error":"unavailable"}`, http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, `{"question":{"id":24,"status":"open","to":{"role":"architect","agentName":"claude-1"}},"separateSession":true}`)
+	}))
+	defer server.Close()
+	c := &apiClient{base: server.URL, http: server.Client()}
+	t.Setenv("AGENTHIVE_TASK_ID", "task-9")
+	oldDelay, oldMax, oldWait := chatRetryDelay, chatRetryMaxDelay, chatAskWaitLimit
+	chatRetryDelay, chatRetryMaxDelay, chatAskWaitLimit = time.Millisecond, time.Millisecond, time.Second
+	t.Cleanup(func() { chatRetryDelay, chatRetryMaxDelay, chatAskWaitLimit = oldDelay, oldMax, oldWait })
+	out := captureStdout(func() {
+		if code := cmdAskPeer(c, []string{"architect", "--no-wait", "Review"}, false); code != 0 {
+			t.Fatalf("cmdAskPeer returned %d", code)
+		}
+	})
+	if requests != 2 || !strings.Contains(out, "You asked a teammate from your open terminal or a task") {
+		t.Fatalf("requests=%d output=%q", requests, out)
+	}
+}
+
+func TestTaskAnswerTakesOnceAndFailedAnswerIsClear(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		var req struct {
+			Wait int `json:"waitSeconds"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Wait != 0 {
+			t.Errorf("task answer waited %d seconds", req.Wait)
+		}
+		_, _ = io.WriteString(w, `{"id":25,"status":"answered","to":{"role":"architect","agentName":"claude-1"},"answer":{"text":"The conversation was stopped.","failed":true}}`)
+	}))
+	defer server.Close()
+	t.Setenv("AGENTHIVE_TASK_ID", "task-25")
+	c := &apiClient{base: server.URL, http: server.Client()}
+	out := captureStdout(func() {
+		if code := cmdAnswer(c, []string{"25"}, false); code != 0 {
+			t.Fatalf("cmdAnswer returned %d", code)
+		}
+	})
+	if requests != 1 || !strings.Contains(out, "No answer from architect (claude-1): The conversation was stopped.") || !strings.Contains(out, "continue without it") {
+		t.Fatalf("requests=%d output=%q", requests, out)
+	}
+}
+
+func TestPausedPeerAskInTaskSaysRunEnds(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"question":{"id":26,"status":"open","to":{"role":"architect","agentName":"claude-1"}},"paused":true}`)
+	}))
+	defer server.Close()
+	t.Setenv("AGENTHIVE_TASK_ID", "task-26")
+	out := captureStdout(func() {
+		_ = cmdAskPeer(&apiClient{base: server.URL, http: server.Client()}, []string{"architect", "question"}, false)
+	})
+	if !strings.Contains(out, "owner has to continue") || !strings.Contains(out, "This run ends all the same") {
+		t.Fatalf("paused task output=%q", out)
+	}
+}
 
 func TestPeersPrintsTeamAndTeammates(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

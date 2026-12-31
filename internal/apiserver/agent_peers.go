@@ -57,8 +57,7 @@ func (s *Server) handleAgentPeers(w http.ResponseWriter, r *http.Request) {
 		}
 		other := byID[member.AgentID]
 		if other == nil || instances.EffectiveOwner(other.Spec.Owner) != instances.EffectiveOwner(spec.Owner) || other.Spec.ParentID != "" {
-			writeError(w, http.StatusNotFound, instances.ErrNotFound)
-			return
+			continue
 		}
 		peers = append(peers, agentPeer{Role: member.Role, Name: other.Spec.Name, Type: string(other.Spec.AgentType), Status: string(chatDirectoryState(other)), Description: member.Description})
 	}
@@ -204,7 +203,7 @@ func (s *Server) agentTeamContext(w http.ResponseWriter, r *http.Request) (*inst
 	}
 	team, err := s.teamLookup.ForAgent(r.Context(), spec.ID)
 	if err != nil {
-		if err.Error() == "agent is not in a team" {
+		if isAgentNotInTeam(err) {
 			writeError(w, http.StatusNotFound, errors.New("You aren't in a team. Your owner adds you on the Teams page."))
 		} else {
 			writeError(w, http.StatusServiceUnavailable, errors.New("AgentHive couldn't read your team. Try again."))
@@ -228,4 +227,8 @@ func peerNotFound(to string) error {
 
 func agentTeamID(team *v1alpha1.Team) string {
 	return strings.TrimPrefix(team.Name, "team-")
+}
+
+func isAgentNotInTeam(err error) bool {
+	return err != nil && err.Error() == "agent is not in a team"
 }

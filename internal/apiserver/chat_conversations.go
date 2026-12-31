@@ -1,11 +1,13 @@
 package apiserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -185,19 +187,29 @@ func (s *Server) handleTeamConversationControl(w http.ResponseWriter, r *http.Re
 	case "continue":
 		result, err = s.teams.ContinueConversation(r.Context(), conversation.ID)
 	case "stop":
-		runs, err = s.teams.StopConversation(r.Context(), conversation.ID)
-		result = conversation
-	}
-	status := chatResultStatus(err, http.StatusOK)
-	if err == nil && action == "stop" {
-		for _, run := range runs {
-			if cancelErr := s.provisioner.CancelChatRun(r.Context(), run.AgentID, run.ID); cancelErr != nil && !errors.Is(cancelErr, instances.ErrTaskNotFound) {
+		controlCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+		defer cancel()
+		runs, err = s.teams.StopConversation(controlCtx, conversation.ID)
+		if err == nil {
+			var cancelErr error
+			for _, run := range runs {
+				if runErr := s.provisioner.CancelChatRun(controlCtx, run.AgentID, run.ID); runErr != nil && !errors.Is(runErr, instances.ErrTaskNotFound) && cancelErr == nil {
+					cancelErr = runErr
+				}
+			}
+			if cancelErr != nil {
 				err = cancelErr
-				status = http.StatusInternalServerError
-				break
+			}
+		}
+		if err == nil {
+			if detail, getErr := s.conversations.GetConversation(controlCtx, conversation.ID, 0, 1); getErr == nil {
+				result = detail.Conversation
+			} else {
+				err = getErr
 			}
 		}
 	}
+	status := chatResultStatus(err, http.StatusOK)
 	s.auditChatWrite(r, "conversation."+action, conversation.AgentID, conversation.ID, status)
 	if err != nil {
 		writeConversationError(w, err)
