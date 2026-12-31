@@ -66,7 +66,7 @@ describe("teamRiskWarnings", () => {
 
   it("includes agents with credentials", () => {
     const instances = [
-      { spec: { id: "1", name: "coder", capabilities: {}, credentials: { ssh: {} } } },
+      { spec: { id: "1", name: "coder", capabilities: {} }, credentialRefs: [{ id: "ssh-1", name: "deploy-key", kind: "ssh" }] },
       { spec: { id: "2", name: "reviewer", capabilities: {} } },
     ];
     const teamAgents = [{ agentId: "1" }, { agentId: "2" }];

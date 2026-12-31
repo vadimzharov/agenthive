@@ -31,7 +31,7 @@ export function teamRiskWarnings(teamAgents, instances) {
       if (caps[capId] != null) risky.push(label);
     }
     // Agents with credentials are also risky: others can use them
-    if (inst.spec.credentials && Object.keys(inst.spec.credentials).length > 0) {
+    if (inst.credentialRefs && inst.credentialRefs.length > 0) {
       risky.push("credentials attached");
     }
     if (risky.length > 0) {
