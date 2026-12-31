@@ -3,7 +3,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog.jsx";
 import { api } from "../lib/api.js";
 
 // Shared confirmation for Delete from the Agents table and an agent page.
-export function DeleteInstanceDialog({ instance, open, onOpenChange, onDeleted }) {
+export function DeleteInstanceDialog({ instance, open, onOpenChange, onDeleted, chatStatus }) {
   const [children, setChildren] = useState([]);
   const [teamName, setTeamName] = useState(null);
 
@@ -21,9 +21,9 @@ export function DeleteInstanceDialog({ instance, open, onOpenChange, onDeleted }
     return () => { active = false; };
   }, [instance?.spec?.id, instance?.childCount, instance?.spec?.capabilities?.["agenthive-access"], open]);
 
-  // Check if this agent is in a team
+  // Check if this agent is in a team (only when Chat is enabled)
   useEffect(() => {
-    if (!open || !instance) return;
+    if (!open || !instance || !chatStatus?.enabled) return;
     let active = true;
     api.listTeams().then((teams) => {
       if (!active) return;

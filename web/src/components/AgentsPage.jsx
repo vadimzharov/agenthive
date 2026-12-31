@@ -57,6 +57,7 @@ export function AgentsPage({
   initialTemplate,
   onHelperTemplateOpened,
   openChatQuestions,
+  chatStatus,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [dialogTemplate, setDialogTemplate] = useState(null);
@@ -465,7 +466,7 @@ export function AgentsPage({
         instances={instances}
       />
 
-      <DeleteInstanceDialog instance={deleteTarget} open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)} onDeleted={onRefresh} />
+      <DeleteInstanceDialog instance={deleteTarget} open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)} onDeleted={onRefresh} chatStatus={chatStatus} />
 
       <RestartDialog
         instance={restartTarget}

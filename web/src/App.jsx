@@ -508,6 +508,7 @@ export default function App() {
         initialTemplate={helperTemplateToOpen}
         onHelperTemplateOpened={() => setHelperTemplateToOpen(null)}
         openChatQuestions={openChatQuestions}
+        chatStatus={chatStatus}
       />
     );
   }
