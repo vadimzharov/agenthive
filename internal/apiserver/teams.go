@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -35,6 +36,8 @@ type teamAgentResponse struct {
 	Status      string `json:"status"`
 	HasChat     bool   `json:"hasChat"`
 	NeedsUpdate bool   `json:"needsUpdate"`
+	// A pending restart keeps the agent from asking (old ah) and from answering.
+	NeedsRestart bool `json:"needsRestart"`
 }
 
 type teamResponse struct {
@@ -402,18 +405,19 @@ func (s *Server) teamResponse(team v1alpha1.Team, instancesList []*instances.Ins
 			continue
 		}
 		status := teamAgentStatus(instance.Spec.Stopped, instance.Spec.Provisioning, instance.Phase, instance.ActiveTask != nil)
-		needsUpdate := false
-		if instance.UpdateAvailable != nil {
-			for _, reason := range instance.UpdateAvailable.Reasons {
-				if strings.HasPrefix(reason, "AgentHive CLI") {
-					needsUpdate = true
-					break
-				}
-			}
-		}
-		out.Agents = append(out.Agents, teamAgentResponse{AgentID: member.AgentID, AgentName: instance.Spec.Name, AgentType: string(instance.Spec.AgentType), Role: member.Role, Description: member.Description, Status: status, HasChat: instanceHasChat(instance.Spec.Capabilities), NeedsUpdate: needsUpdate})
+		out.Agents = append(out.Agents, teamAgentResponse{AgentID: member.AgentID, AgentName: instance.Spec.Name, AgentType: string(instance.Spec.AgentType), Role: member.Role, Description: member.Description, Status: status, HasChat: instanceHasChat(instance.Spec.Capabilities), NeedsUpdate: teamAgentNeedsUpdate(instance), NeedsRestart: instance.RestartPending})
 	}
 	return out
+}
+
+// teamAgentNeedsUpdate: the agent's ah command is from an older AgentHive.
+func teamAgentNeedsUpdate(instance *instances.Instance) bool {
+	if instance.UpdateAvailable == nil {
+		return false
+	}
+	return slices.ContainsFunc(instance.UpdateAvailable.Reasons, func(reason string) bool {
+		return strings.HasPrefix(reason, "AgentHive CLI")
+	})
 }
 
 func teamAgentStatus(stopped, provisioning bool, phase instances.Phase, hasActiveTask bool) string {

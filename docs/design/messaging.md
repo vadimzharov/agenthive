@@ -353,7 +353,8 @@ spec:
   turn it on, which restarts the agent.
 - **Stopped agents stay members**; messages to them are rejected.
 - **Child agents can't be members** (decision 29).
-- **Agents from before v0.11.0** need an **Update** for the new `ah` command. The
+- **Agents from before v0.11.0** need an **Update** and a restart for the new
+  `ah` command. The
   **Teams** page says so.
 
 When an agent **leaves a team**, its conversations with the others are closed:

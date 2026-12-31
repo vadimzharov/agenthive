@@ -13345,7 +13345,7 @@ components:
           items: {$ref: '#/components/schemas/TeamAgent'}
     TeamAgent:
       type: object
-      required: [agentId, agentName, agentType, role, description, status, hasChat, needsUpdate]
+      required: [agentId, agentName, agentType, role, description, status, hasChat, needsUpdate, needsRestart]
       properties:
         agentId: {type: string}
         agentName: {type: string}
@@ -13354,7 +13354,12 @@ components:
         description: {type: string}
         status: {type: string, enum: [running, busy, starting, stopped]}
         hasChat: {type: boolean}
-        needsUpdate: {type: boolean}
+        needsUpdate:
+          type: boolean
+          description: The agent's `ah` command is from an older AgentHive version. It can't ask its team until it's updated and restarted.
+        needsRestart:
+          type: boolean
+          description: A change waits for a restart. The agent can't answer its team until it's restarted.
     TeamCandidate:
       type: object
       required: [agentId, agentName, agentType, hasChat]

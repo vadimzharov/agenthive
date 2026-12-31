@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { agentStatusLabel, candidateOffer, isValidRole, namesText, risksText, teamProblems, teamRiskWarnings } from "./teams.js";
+import { agentHint, agentStatusLabel, candidateOffer, isValidRole, namesText, risksText, teamProblems, teamRiskWarnings } from "./teams.js";
 
 describe("isValidRole", () => {
   it("accepts valid roles", () => {
@@ -78,6 +78,20 @@ describe("teamRiskWarnings", () => {
   it("handles missing instances", () => {
     const warnings = teamRiskWarnings([{ agentId: "missing" }], []);
     assert.deepEqual(warnings, []);
+  });
+});
+
+describe("agentHint", () => {
+  const agent = { hasChat: true, status: "running", needsUpdate: false, needsRestart: false };
+  it("names what is left to do", () => {
+    assert.equal(agentHint(agent), "");
+    assert.match(agentHint({ ...agent, needsUpdate: true }), /^Update and restart/);
+    assert.match(agentHint({ ...agent, needsUpdate: true, needsRestart: true }), /^Update and restart/);
+    assert.match(agentHint({ ...agent, needsRestart: true }), /^Restart/);
+  });
+  it("is empty while the agent starts and without Chat", () => {
+    assert.equal(agentHint({ ...agent, needsRestart: true, status: "starting" }), "");
+    assert.equal(agentHint({ ...agent, needsUpdate: true, hasChat: false }), "");
   });
 });
 
