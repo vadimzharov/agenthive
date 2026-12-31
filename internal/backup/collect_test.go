@@ -276,6 +276,7 @@ func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClie
 		{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentcapabilities"}: "AgentCapabilityList",
 		{Group: "agenthive.io", Version: "v1alpha1", Resource: "agenttemplates"}:    "AgentTemplateList",
 		{Group: "agenthive.io", Version: "v1alpha1", Resource: "egresspresets"}:     "EgressPresetList",
+		{Group: "agenthive.io", Version: "v1alpha1", Resource: "teams"}:             "TeamList",
 	}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), resource, agent, definition, webhook)
 	return kube, dyn, metadata

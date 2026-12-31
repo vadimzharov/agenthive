@@ -38,7 +38,7 @@ func (noSecretMetadata) ListSecretMetadata(context.Context, string) (*metav1.Par
 
 func restoreListKinds() map[schema.GroupVersionResource]string {
 	kinds := map[schema.GroupVersionResource]string{}
-	for _, r := range []string{"AgentInstance", "AgentDefinition", "AgentWebhook", "AgentCapability", "AgentTemplate", "EgressPreset"} {
+	for _, r := range []string{"AgentInstance", "AgentDefinition", "AgentWebhook", "AgentCapability", "AgentTemplate", "EgressPreset", "Team"} {
 		res := strings.ToLower(r) + "s"
 		if r == "AgentCapability" {
 			res = "agentcapabilities"

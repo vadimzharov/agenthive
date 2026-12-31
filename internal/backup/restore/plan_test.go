@@ -30,6 +30,7 @@ var listKinds = map[schema.GroupVersionResource]string{
 	{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentcapabilities"}: "AgentCapabilityList",
 	{Group: "agenthive.io", Version: "v1alpha1", Resource: "agenttemplates"}:    "AgentTemplateList",
 	{Group: "agenthive.io", Version: "v1alpha1", Resource: "egresspresets"}:     "EgressPresetList",
+	{Group: "agenthive.io", Version: "v1alpha1", Resource: "teams"}:             "TeamList",
 }
 
 func custom(kind, name string, spec map[string]interface{}, annotations map[string]string) *unstructured.Unstructured {
