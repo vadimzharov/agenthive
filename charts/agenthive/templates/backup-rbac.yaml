@@ -19,6 +19,7 @@ rules:
       - agenttemplates
       - agentwebhooks
       - egresspresets
+      - teams
     verbs: ["get", "list"]
   - apiGroups: [""]
     resources: ["configmaps", "secrets"]

@@ -1,0 +1,95 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: teams.agenthive.io
+spec:
+  group: agenthive.io
+  names:
+    categories:
+    - agenthive
+    kind: Team
+    listKind: TeamList
+    plural: teams
+    singular: team
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Team is a group of agents of one owner that can ask each other
+          through Chat.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            properties:
+              agents:
+                items:
+                  description: TeamAgent is an agent in a team. Its role is how the
+                    others address it.
+                  properties:
+                    agentId:
+                      maxLength: 63
+                      minLength: 1
+                      type: string
+                    description:
+                      description: Description is what the others read to decide whom
+                        to ask.
+                      maxLength: 300
+                      type: string
+                    role:
+                      maxLength: 40
+                      pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                      type: string
+                      x-kubernetes-validations:
+                      - message: owner is reserved
+                        rule: self != 'owner'
+                  required:
+                  - agentId
+                  - role
+                  type: object
+                maxItems: 20
+                type: array
+                x-kubernetes-list-map-keys:
+                - agentId
+                x-kubernetes-list-type: map
+              name:
+                maxLength: 63
+                minLength: 1
+                type: string
+              owner:
+                minLength: 1
+                type: string
+              updatedAt:
+                format: date-time
+                type: string
+              updatedBy:
+                type: string
+            required:
+            - name
+            - owner
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true

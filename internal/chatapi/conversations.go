@@ -75,7 +75,9 @@ type Thread struct {
 	// QuestionStatus is set for questions, to tell answered from dismissed.
 	QuestionStatus Status `json:"questionStatus,omitempty"`
 	// FromTask tells a question or note of a task from one of a terminal.
-	FromTask  bool      `json:"fromTask,omitempty"`
+	FromTask bool `json:"fromTask,omitempty"`
+	// Between is set for a conversation between two agents.
+	Between   *Between  `json:"between,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
@@ -91,8 +93,8 @@ type ThreadFilter struct {
 
 // ThreadPage is one page of the list.
 type ThreadPage struct {
-	// Waiting has every entry in ThreadAsking, oldest question first. Only
-	// the first page has it.
+	// Waiting has every entry in ThreadAsking and ThreadPaused, the one that
+	// waits longest first. Only the first page has it.
 	Waiting []Thread `json:"waiting"`
 	// Recent has all others, last changed first.
 	Recent []Thread `json:"recent"`
@@ -100,7 +102,8 @@ type ThreadPage struct {
 	Next string `json:"next,omitempty"`
 }
 
-// Conversation is one conversation between an owner and an agent.
+// Conversation is one conversation between an owner and an agent, or between
+// two agents of a team.
 type Conversation struct {
 	ID        int64  `json:"id"`
 	AgentID   string `json:"agentId"`
@@ -111,13 +114,15 @@ type Conversation struct {
 	State     ThreadState `json:"state"`
 	CreatedAt time.Time   `json:"createdAt"`
 	UpdatedAt time.Time   `json:"updatedAt"`
+	// Between is set for a conversation between two agents.
+	Between *Between `json:"between,omitempty"`
 }
 
 // ItemKind says what an entry in a conversation is.
 type ItemKind string
 
 const (
-	// ItemMessage: the owner wrote it.
+	// ItemMessage: the owner wrote it, or one agent to the other.
 	ItemMessage ItemKind = "message"
 	// ItemReply: the handoff of a run that left no question open.
 	ItemReply ItemKind = "reply"
@@ -158,7 +163,11 @@ type Item struct {
 	Ahead int `json:"ahead,omitempty"`
 	// CanResend is true for a rejected message and for the newest failure.
 	CanResend bool `json:"canResend,omitempty"`
-	// Question is set for questions and notes, with the answer.
+	// AgentID is the agent that wrote this entry, or that failed. Empty for
+	// what the owner wrote.
+	AgentID string `json:"agentId,omitempty"`
+	// Question is set for questions and notes, with the answer, and for a
+	// message from one agent to the other.
 	Question *Question `json:"question,omitempty"`
 	// Run is the run a message started, or the one that wrote this entry.
 	Run *RunInfo `json:"run,omitempty"`
@@ -207,6 +216,12 @@ type Run struct {
 	SessionID string `json:"sessionId,omitempty"`
 	// Exactly one of Message and Question is set: what the run is about.
 	Message *Item `json:"message,omitempty"`
+	// Between is set when the run belongs to a conversation of two agents.
+	// The run's agent is From or To. AgentHive checks the team again.
+	Between *Between `json:"between,omitempty"`
+	// SeparateSession: the agent asked from its open terminal or a task, and
+	// this session doesn't know that work.
+	SeparateSession bool `json:"separateSession,omitempty"`
 	// Question is an answered question of this conversation.
 	Question       *Question `json:"question,omitempty"`
 	TimeoutSeconds int       `json:"timeoutSeconds"`
@@ -298,6 +313,9 @@ type ConversationSettings struct {
 	MessagesPerHour int `json:"messagesPerHour"`
 	// RunMinutes is the longest run, 1 to 1440.
 	RunMinutes int `json:"runMinutes"`
+	// MessagesBetweenAgents is per pair of agents, 2 to 1000. 0 in a request
+	// keeps the value: an older AgentHive doesn't send it.
+	MessagesBetweenAgents int `json:"messagesBetweenAgents"`
 }
 
 // Errors of conversations, next to those of questions.

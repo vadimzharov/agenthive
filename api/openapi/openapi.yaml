@@ -12136,11 +12136,36 @@ components:
         agentName: {type: string}
         owner: {type: string}
         title: {type: string}
-        state: {type: string, enum: [asking, working, waiting, rejected, failed, done]}
+        state: {type: string, enum: [asking, asking-agent, paused, working, waiting, rejected, failed, done], description: "`asking`: a question waits for the owner. `asking-agent`: waits for the reply of another agent. `paused`: a message between two agents waits until the owner continues them."}
         questionStatus: {type: string, enum: [open, answered, closed, note]}
         fromTask: {type: boolean, description: "True for a question or note of a task, not of a terminal."}
+        between: {$ref: "#/components/schemas/ChatBetween"}
         updatedAt: {type: string, format: date-time}
       required: [kind, id, agentId, agentName, owner, title, state, updatedAt]
+    ChatPeer:
+      type: object
+      description: An agent as its team knows it.
+      properties:
+        agentId: {type: string}
+        agentName: {type: string}
+        role: {type: string}
+      required: [agentId, agentName, role]
+    ChatBetween:
+      type: object
+      description: Set for a conversation between two agents of a team. Missing for a conversation with the owner.
+      properties:
+        teamId: {type: string}
+        teamName: {type: string}
+        from: {$ref: "#/components/schemas/ChatPeer"}
+        to: {$ref: "#/components/schemas/ChatPeer"}
+        fromConversationId: {type: integer, format: int64, description: The conversation in which `from` asked. Missing when it asked from its open terminal or a task.}
+        messages: {type: integer, description: "Questions and replies the two agents sent each other, in all their conversations, since the owner last continued them."}
+        limit: {type: integer, description: The number of messages at which they are paused.}
+        paused: {type: boolean}
+        pausedByOwner: {type: boolean}
+        closedAt: {type: string, format: date-time, description: Set once nobody can go on with this conversation.}
+        closedReason: {type: string}
+      required: [teamId, teamName, from, to, messages, limit, paused]
     ChatConversationDetail:
       type: object
       properties:
@@ -12149,9 +12174,10 @@ components:
         agentName: {type: string}
         owner: {type: string}
         title: {type: string}
-        state: {type: string, enum: [asking, working, waiting, rejected, failed, done]}
+        state: {type: string, enum: [asking, asking-agent, paused, working, waiting, rejected, failed, done], description: "`asking`: a question waits for the owner. `asking-agent`: waits for the reply of another agent. `paused`: a message between two agents waits until the owner continues them."}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+        between: {$ref: "#/components/schemas/ChatBetween"}
         run:
           type: object
           description: The run the agent has now, for its live output and to stop it. Missing when there is none.
@@ -12170,6 +12196,7 @@ components:
         kind: {type: string, enum: [message, reply, question, note, failure]}
         text: {type: string}
         at: {type: string, format: date-time}
+        agentId: {type: string, description: The agent that wrote this entry. Missing for what the owner wrote.}
         by: {type: string}
         channel: {type: string}
         state: {type: string, enum: [waiting, running, done, rejected, cancelled]}
@@ -12200,9 +12227,10 @@ components:
         agentName: {type: string}
         owner: {type: string}
         title: {type: string}
-        state: {type: string, enum: [asking, working, waiting, rejected, failed, done]}
+        state: {type: string, enum: [asking, asking-agent, paused, working, waiting, rejected, failed, done], description: "`asking`: a question waits for the owner. `asking-agent`: waits for the reply of another agent. `paused`: a message between two agents waits until the owner continues them."}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+        between: {$ref: "#/components/schemas/ChatBetween"}
       required: [id, agentId, agentName, owner, title, state, createdAt, updatedAt]
     NewChatConversation:
       type: object

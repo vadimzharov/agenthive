@@ -85,12 +85,16 @@ type Origin struct {
 
 // Question is one question or note, with its answer.
 type Question struct {
-	ID        int64     `json:"id"`
-	Kind      Kind      `json:"kind"`
-	AgentID   string    `json:"agentId"`
-	AgentName string    `json:"agentName"`
-	Owner     string    `json:"owner"`
-	Origin    Origin    `json:"origin"`
+	ID        int64  `json:"id"`
+	Kind      Kind   `json:"kind"`
+	AgentID   string `json:"agentId"`
+	AgentName string `json:"agentName"`
+	Owner     string `json:"owner"`
+	Origin    Origin `json:"origin"`
+	// To is the agent that is asked. Nil for a question to the owner.
+	// BetweenID is the conversation of the two agents that has the question.
+	To        *Peer     `json:"to,omitempty"`
+	BetweenID int64     `json:"betweenId,omitempty"`
 	Text      string    `json:"text"`
 	CreatedAt time.Time `json:"createdAt"`
 	Status    Status    `json:"status"`
@@ -111,6 +115,8 @@ type Answer struct {
 	By      string    `json:"by"`
 	Channel string    `json:"channel"`
 	At      time.Time `json:"at"`
+	// Failed: another agent was asked and there is no reply. Text says why.
+	Failed bool `json:"failed,omitempty"`
 }
 
 // NewQuestion is what AgentHive sends for `ah ask owner` and `ah tell owner`.

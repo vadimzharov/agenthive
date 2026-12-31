@@ -97,6 +97,7 @@ var userKinds = []struct {
 }{
 	{"AgentInstance", false},
 	{"AgentWebhook", false},
+	{"Team", false},
 	{"AgentTemplate", true},
 	{"AgentDefinition", true},
 	{"AgentCapability", true},
