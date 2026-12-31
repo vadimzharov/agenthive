@@ -13,6 +13,8 @@ export function threadTag(thread) {
   if (thread.kind === "note") return null;
   switch (thread.state) {
     case "asking": return { text: "Waiting for you", tone: "accent" };
+    case "asking-agent": return { text: "Waiting for you", tone: "accent" };
+    case "paused": return { text: "Waiting for you", tone: "accent" };
     case "working": return { text: "Working", tone: "info" };
     case "waiting": return { text: "Waiting for the agent", tone: "" };
     case "rejected": return { text: "Not delivered", tone: "danger" };
@@ -25,6 +27,11 @@ export function threadTag(thread) {
       return null;
     default: return null;
   }
+}
+
+// Whether an entry should go in the waiting (left panel top section) list.
+export function isInWaiting(thread) {
+  return thread.state === "asking" || thread.state === "asking-agent" || thread.state === "paused";
 }
 
 // --- List state ---
@@ -103,11 +110,11 @@ export function threadsReducer(state, action) {
       const key = threadKey(thread);
       const waiting = without(state.waiting, key);
       const recent = without(state.recent, key);
-      const asking = thread.state === "asking";
+      const waitingState = isInWaiting(thread);
       return {
         ...state, rev: state.rev + 1,
-        waiting: asking ? [...waiting, thread].sort((a, b) => newestFirst(b, a)) : waiting,
-        recent: asking ? recent : [...recent, thread].sort(newestFirst),
+        waiting: waitingState ? [...waiting, thread].sort((a, b) => newestFirst(b, a)) : waiting,
+        recent: waitingState ? recent : [...recent, thread].sort(newestFirst),
       };
     }
     case "deleted":

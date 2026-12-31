@@ -825,6 +825,11 @@ export const api = {
   getChatRunOutput: (runId) => request(`/api/chat/runs/${encodeURIComponent(runId)}/output`),
   stopChatRun: (runId) => request(`/api/chat/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" }),
 
+  // Pause, continue, stop a conversation between two agents (#1336 part E)
+  pauseChatConversation: (id) => request(`/api/chat/conversations/${encodeURIComponent(id)}/pause`, { method: "POST" }),
+  continueChatConversation: (id) => request(`/api/chat/conversations/${encodeURIComponent(id)}/continue`, { method: "POST" }),
+  stopChatConversation: (id) => request(`/api/chat/conversations/${encodeURIComponent(id)}/stop`, { method: "POST" }),
+
   getChatSettings: () => request("/api/settings/chat"),
   setChatSettings: (payload) => request("/api/settings/chat", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { cn } from "../../lib/utils.js";
+import { betweenDeliveryText, deliveryTone } from "../../lib/chatBetween.js";
 import { channelLabel, deliveryLabel } from "../../lib/chat.js";
 import { duration, entryTime, initials, messageStateText } from "../../lib/chatConversation.js";
 import { ownerLabel } from "../../lib/owner.js";
@@ -131,16 +132,26 @@ export function TerminalEntry({ question, me, busy, onRedeliver }) {
 }
 
 // One entry of a conversation.
-export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, actions }) {
+export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, actions, isBetween = false, between }) {
   const { kind, run } = item;
-  if (kind === "working") return <WorkingRow agentName={agentName} run={run} asking={item.asking} output={output} busy={busy} onStop={actions.stop} />;
+  if (kind === "working") return <WorkingRow agentName={agentName} run={run} asking={item.asking} output={output} busy={busy} onStop={actions.stopRun || actions.stop} />;
+
+  // In a conversation between agents, messages and replies are written by one
+  // of the two peers. The API includes agentId and toAgentId; use the peer
+  // names from ChatBetween rather than the conversation's single agentName.
+  const peerFor = (id) => [between?.from, between?.to].find((peer) => peer?.agentId === id);
+  const writer = isBetween ? peerFor(item.agentId) : null;
+  const recipient = isBetween ? peerFor(item.toAgentId) : null;
+  const who = writer?.agentName || person(item.by, me);
+  const role = writer?.role;
+  const toText = recipient ? `To ${recipient.agentName}` : "";
 
   if (kind === "message") {
-    const who = person(item.by, me);
     const state = messageStateText(item);
     const telegram = item.channel && item.channel !== "web";
     return (
-      <Row name={who} me={who === "You"} at={item.at} foot={(state || telegram || item.canResend) && <>
+      <Row name={who} at={item.at} aside={role && <span className="text-xs text-muted-foreground">{role}</span>} foot={(state || telegram || item.canResend || toText) && <>
+        {toText && <span>{toText}</span>}
         {telegram && <span>From {channelLabel(item.channel)}</span>}
         {state && <span className={item.state === "rejected" ? "text-destructive" : undefined}>{state}</span>}
         {item.state === "waiting" && <LinkButton onClick={() => actions.cancel(item.id)} disabled={busy}>Cancel message</LinkButton>}
@@ -153,15 +164,22 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
 
   const foot = <>
     {kind === "note" && <span>Note, no answer needed</span>}
+    {toText && <span>{toText}</span>}
     {isLastOfRun && <>
       {run.startedAt && <span>Took {duration(run.startedAt, run.endedAt)}</span>}
       <LinkButton onClick={() => actions.output(run.id)} aria-expanded={!!output?.open}>{output?.loading ? "Loading…" : output?.open ? "Hide output" : "Show output"}</LinkButton>
     </>}
+    {isBetween && kind === "reply" && betweenDeliveryText(item) && (
+      <span className={deliveryTone(item) === "success" ? "text-emerald-400" : deliveryTone(item) === "danger" ? "text-destructive" : "text-amber-400"}>{betweenDeliveryText(item)}</span>
+    )}
+    {isBetween && kind === "reply" && item.question?.delivery === "failed" && item.canResend && (
+      <LinkButton onClick={() => actions.redeliver(item.question.id)} disabled={busy}>Try again</LinkButton>
+    )}
   </>;
   const question = kind === "question" ? item.question : null;
   return (
     <>
-      <Row name={agentName} at={item.at} foot={foot}>
+      <Row name={who} at={item.at} aside={role && <span className="text-xs text-muted-foreground">{role}</span>} foot={foot}>
         {kind === "failure" ? (
           <div className="mt-1.5">
             <Bar

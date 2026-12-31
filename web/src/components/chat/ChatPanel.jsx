@@ -46,6 +46,7 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
   const [newOpen, setNewOpen] = useState(false);
   const [dismissing, setDismissing] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(""); // "more" or "older"
   const [error, setError] = useState("");
@@ -201,6 +202,10 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
         setLoading("");
       }
     },
+    // Pause, continue, stop a conversation between two agents (#1336 part E)
+    pause: () => act(() => api.pauseChatConversation(conversation)),
+    continue: () => act(() => api.continueChatConversation(conversation)),
+    stopConversation: () => setStopping(true),
   };
 
   async function loadMore() {
@@ -264,6 +269,12 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
         open={deleting} onOpenChange={setDeleting} title="Delete this conversation?"
         description="It's removed for good, with the output of its runs. The agent and its files stay as they are."
         onConfirm={async () => { await api.deleteChatConversation(conversation); dispatchThreads({ type: "deleted", key: entryKey }); onOpen({}); onChanged?.(); }}
+      />
+      <ConfirmDialog
+        open={stopping} onOpenChange={setStopping} title="Stop this conversation?"
+        description="The agent that waits is told and gets no answer. The other agent's run is cancelled." destructive
+        confirmLabel="Stop"
+        onConfirm={async () => { await api.stopChatConversation(conversation); refreshAll(); }}
       />
     </div>
   );

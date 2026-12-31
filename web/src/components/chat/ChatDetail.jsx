@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef } from "react";
-import { ArrowLeft, ListTodo, MoreVertical, Plus, Send, Terminal } from "lucide-react";
+import { ArrowLeft, ListTodo, MoreVertical, Pause, Play, Plus, Send, Square, Terminal } from "lucide-react";
 import { lastEntryOfRun, withActiveRun } from "../../lib/chatConversation.js";
+import { betweenDeliveryText, betweenHeaderSubtitle, betweenHeaderTitle, deliveryTone, isBetweenAgents, isClosed, messagesWithoutYouText, ownerCanWrite } from "../../lib/chatBetween.js";
 import { Button } from "../ui/button.jsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.jsx";
 import { Textarea } from "../ui/input.jsx";
@@ -46,7 +47,10 @@ export function ChatDetail({
   const pane = useRef(null);
   const place = useRef({ key: "", atEnd: true, height: 0, first: 0 });
   const conversation = state?.conversation;
-  const items = conversation ? withActiveRun(state.items, conversation.run, conversation.state === "asking") : [];
+  const between = conversation?.between;
+  const isBetween = isBetweenAgents(conversation);
+  const closed = isClosed(conversation);
+  const items = conversation ? withActiveRun(state.items, conversation.run, conversation.state === "asking" || conversation.state === "asking-agent") : [];
   const first = state?.items[0]?.id || 0;
   const run = conversation?.run;
 
@@ -75,16 +79,37 @@ export function ChatDetail({
   const stopped = conversation && agent?.exists && agent.stopped;
   const rejected = conversation?.state === "rejected";
 
+  // --- Between-agent conversation ---
+  const betweenTitle = between ? betweenHeaderTitle(between) : "";
+  const betweenSubtitle = between ? betweenHeaderSubtitle(between) : "";
+  const canWrite = isBetween ? ownerCanWrite(conversation) : false;
+  const paused = conversation?.state === "paused";
+
+  const headerTitle = between ? betweenTitle : name || "Chat";
+  const headerSubtitle = between ? betweenSubtitle : subtitle;
+
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={subtitle || "Conversation"}>
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={headerSubtitle || "Conversation"}>
       <header className="flex items-center gap-2 border-b border-border px-3 py-3 md:px-5">
         <Button type="button" variant="ghost" className="h-10 w-10 shrink-0 p-0 md:hidden" aria-label="Back to the list" onClick={actions.back}><ArrowLeft className="h-4 w-4" /></Button>
         <div className="mr-auto min-w-0">
-          <h2 className="truncate text-[15px] font-semibold">{name || "Chat"}</h2>
-          <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
+          <h2 className="truncate text-[15px] font-semibold">{headerTitle}</h2>
+          <p className="truncate text-xs text-muted-foreground">{headerSubtitle}</p>
         </div>
         {question && agent?.exists && <OriginButton question={question} onOpen={actions.openAgent} />}
         {conversation && <>
+          {isBetween && paused && !closed && (
+            <div className="hidden gap-1.5 sm:flex">
+              <Button type="button" variant="secondary" className="min-h-10 gap-1.5" onClick={actions.pause} disabled={busy}><Pause className="h-4 w-4" />Pause</Button>
+              <Button type="button" variant="secondary" className="min-h-10 gap-1.5" onClick={actions.continue} disabled={busy}><Play className="h-4 w-4" />Continue</Button>
+              <Button type="button" variant="secondary" className="min-h-10 gap-1.5" onClick={actions.stop} disabled={busy}><Square className="h-4 w-4" />Stop</Button>
+            </div>
+          )}
+          {isBetween && !paused && !closed && (
+            <div className="hidden gap-1.5 sm:flex">
+              <Button type="button" variant="secondary" className="min-h-10 gap-1.5" onClick={actions.stop} disabled={busy}><Square className="h-4 w-4" />Stop</Button>
+            </div>
+          )}
           {startNew}
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button type="button" variant="ghost" className="h-10 w-10 shrink-0 p-0" aria-label="More"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
@@ -99,11 +124,11 @@ export function ChatDetail({
       <div ref={pane} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6" onScroll={(e) => { const p = e.currentTarget; place.current.atEnd = p.scrollHeight - p.scrollTop - p.clientHeight < 40; }}>
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
           {state?.more && <LinkButton className="self-center text-xs text-muted-foreground" onClick={actions.loadOlder} disabled={loadingOlder}>{loadingOlder ? "Loading…" : "Load older entries"}</LinkButton>}
-          {conversation && !state.more && <p className="flex items-center gap-3 text-center text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">A separate session. The agent doesn&apos;t know what happens in its open terminal.</p>}
+          {conversation && !state.more && !isBetween && <p className="flex items-center gap-3 text-center text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">A separate session. The agent doesn&apos;t know what happens in its open terminal.</p>}
           {!conversation && !question && !error && <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p>}
           {question && <TerminalEntry question={question} me={me} busy={busy} onRedeliver={actions.redeliver} />}
           {items.map((item) => (
-            <ChatEntry key={item.id} item={item} agentName={name} me={me} busy={busy} isLastOfRun={lastOfRun.has(item.id)} output={item.run && outputs[item.run.id]} actions={actions} />
+            <ChatEntry key={item.id} item={item} agentName={name} me={me} busy={busy} isLastOfRun={lastOfRun.has(item.id)} output={item.run && outputs[item.run.id]} actions={actions} isBetween={isBetween} between={between} />
           ))}
           {stopped && (
             <Bar danger={rejected} title="This agent is stopped" actions={<Button type="button" variant="secondary" className="min-h-10" onClick={actions.startAgent} disabled={busy}>Start agent</Button>}>

@@ -133,6 +133,24 @@ export function conversationComposer({ conversation, items }, agent) {
   if (!conversation) return none("");
   if (!agent.exists) return disabled("This agent was deleted.");
 
+  // Between-agent conversations: no text field, except to answer a question
+  // to the owner (state "asking-agent" with an open question).
+  if (conversation.between) {
+    // Find the question this owner should answer, in state asking-agent: an agent needs an owner input before
+    if (conversation.state === "asking-agent") {
+      // Find the open question to the owner in the items.
+      const open = items.find((i) => i.kind === "question" && i.question?.status === "open");
+      if (open) {
+        return {
+          mode: "answer", question: open.question, draftKey: answerDraft(open.question.id),
+          placeholder: "Your answer. The agent continues with it.", hint: "Runs without asking for permissions, like a task",
+        };
+      }
+    }
+    if (conversation.between.closedAt) return none("This conversation is closed");
+    return none("You can read this conversation, but not write in it");
+  }
+
   // An answer comes before a new message, and the oldest question first.
   const open = items.find((i) => i.kind === "question" && i.question?.status === "open");
   if (open) {
