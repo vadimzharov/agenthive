@@ -2122,13 +2122,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         onChange={(e) => setForm((f) => ({ ...f, storageWorkspaceSize: e.target.value }))}
                       />
                     </Field>
-                    <Field label="Home folder size" hint="Limit of the agent's temporary home folder (node disk, used only when needed). Empty means the fleet default. Can be changed both ways; takes effect on restart.">
-                      <Input
-                        placeholder={storageDefaults.storageHomeSize || "…"}
-                        value={form.storageHomeSize}
-                        onChange={(e) => setForm((f) => ({ ...f, storageHomeSize: e.target.value }))}
-                      />
-                    </Field>
                     {form.mode === "task" && (
                       <div className="mb-3">
                         <FieldLabel tip="workspaceVolume" locked={!!editingName}>Workspace</FieldLabel>
@@ -2153,8 +2146,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         )}
                       </div>
                     )}
-                    {form.mode !== "task" && <KeepHomeFolders value={form.keepHomeFolders} onChange={(folders) => setForm((f) => ({ ...f, keepHomeFolders: folders }))} editing={!!editingName} baseline={instance?.spec?.keepHomeFolders || []} agentDefinition={activeDefinition} />}
                     {editingName && <p className="text-xs text-muted-foreground">Volumes can grow, not shrink. Growing needs a StorageClass that allows volume expansion.</p>}
+                    {form.mode !== "task" && (
+                      <>
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Home folder</p>
+                        <Field label="Home folder size" hint="Limit of the agent's temporary home folder (node disk, used only when needed). Empty means the fleet default. Can be changed both ways; takes effect on restart.">
+                          <Input
+                            placeholder={storageDefaults.storageHomeSize || "…"}
+                            value={form.storageHomeSize}
+                            onChange={(e) => setForm((f) => ({ ...f, storageHomeSize: e.target.value }))}
+                          />
+                        </Field>
+                        <KeepHomeFolders value={form.keepHomeFolders} onChange={(folders) => setForm((f) => ({ ...f, keepHomeFolders: folders }))} editing={!!editingName} baseline={instance?.spec?.keepHomeFolders || []} agentDefinition={activeDefinition} />
+                      </>
+                    )}
                     {storageErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Resources</p>
                     <p className="text-xs text-muted-foreground mb-2">Leave a field empty to follow the fleet default, then the definition default. Placeholders show the effective value and its source. Resource changes mark the agent Restart pending; restart the agent to apply them.</p>
