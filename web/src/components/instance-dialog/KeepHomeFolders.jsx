@@ -62,7 +62,7 @@ export function KeepHomeFolders({ value, onChange, editing, baseline = [], home 
         <p className="text-xs text-muted-foreground">These folders survive a restart. <strong>Logins saved in them are kept too</strong>, and are part of agent backups. Folders only, not single files.</p>
       </div>
       {READY_MADE_ITEMS.map((rm) => (
-        <label key={rm.folder} className="flex items-start gap-2.5 text-sm">
+        <label key={rm.folder} className="flex items-center gap-2.5 text-sm">
           <Checkbox
             checked={readyMadeChecked.includes(rm.folder)}
             onCheckedChange={(checked) => toggleReadyMade(rm.folder, checked === true)}

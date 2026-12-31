@@ -30,13 +30,13 @@ export function normalizeKeepHomeFolder(input, home) {
   } else if (normalized.startsWith("~/")) {
     normalized = normalized.slice(2);
   } else if (normalized.startsWith("/")) {
-    return { error: `Path must be under the agent's home folder` };
+    return { error: `The folder must be inside the agent's home folder` };
   }
 
   // Reject .. and . segments
   const segments = normalized.split("/");
   if (segments.includes("..")) {
-    return { error: `"${input}" contains .. segments` };
+    return { error: `"${input}" can't contain ".."` };
   }
   if (segments.includes(".")) {
     return { error: `"${input}" contains invalid segments` };

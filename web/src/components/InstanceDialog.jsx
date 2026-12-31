@@ -1694,6 +1694,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           value: [
                             `${form.storageConfigSize || storageDefaults.storageConfigSize || "…"} / ${form.storageDataSize || storageDefaults.storageDataSize || "…"} / ${form.storageWorkspaceSize || storageDefaults[form.workspaceVolume === "ephemeral" ? "temporaryWorkspaceSize" : "storageWorkspaceSize"] || "…"} / home ${form.storageHomeSize || storageDefaults.storageHomeSize || "…"}`,
                             form.mode === "task" ? (form.workspaceVolume === "ephemeral" ? "temporary workspace" : "keep workspace") : "",
+                            form.mode !== "task" && form.keepHomeFolders.length > 0 ? `keeps ${form.keepHomeFolders.map((folder) => `~/${folder}`).join(", ")}` : "",
                             (form.volumeRetentionPolicy || "delete") === "retain" ? "keep volumes on remove" : "delete on remove",
                             form.runtimeClassName !== NONE ? `runtime ${form.runtimeClassName}` : "cluster runtime",
                           ].filter(Boolean).join(", "),

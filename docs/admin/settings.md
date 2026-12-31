@@ -53,10 +53,10 @@ because Kubernetes doesn't change them on a running volume.
   **Home folder** sizes new agents get when the create form leaves them
   empty (10Gi, 40Gi, 40Gi and 10Gi out of the box), and the **Temporary
   workspace** size for task agents that use an emptyDir workspace (10Gi).
-  Values are Kubernetes quantities, such as `10Gi`. The home folder is the
-  agent's temporary home directory (node disk, used only when needed);
-  agents without their own home folder size get the new default on their
-  next **Update** and **Restart**.
+  Values are Kubernetes quantities, such as `10Gi`. **Home folder** is the
+  limit of the agent's [temporary home folder](../reference/storage.md#home-folder).
+  Unlike the volume sizes, a new value also reaches existing agents without
+  their own home folder size, at their next **Update** and **Restart**.
 
 ## Hostnames and routing
 

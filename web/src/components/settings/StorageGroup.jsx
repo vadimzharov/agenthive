@@ -40,7 +40,7 @@ const SIZES = [
   ["storageConfigSize", "Config", "Agent configuration and login state."],
   ["storageDataSize", "Data", "The agent's data directory."],
   ["storageWorkspaceSize", "Workspace", "Repositories and work files."],
-  ["storageHomeSize", "Home folder", "Limit of an agent's temporary home folder. It uses the node disk, only when needed. Agents without their own size get the new default with Update and Restart."],
+  ["storageHomeSize", "Home folder", "Limit of an agent's temporary home folder. It uses node disk only when needed. Agents without their own size get the new default with Update and Restart."],
   ["temporaryWorkspaceSize", "Temporary workspace", "Size of the emptyDir workspace of a task agent that doesn't keep its workspace."],
 ];
 
@@ -48,7 +48,7 @@ function VolumeSizesCard() {
   const form = useSettingForm({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "", storageHomeSize: "", temporaryWorkspaceSize: "" });
   useEffect(() => { form.load(api.getStorageDefaults()); }, []);
   const save = () => form.save((settings) => api.setStorageDefaults(settings));
-  return <SettingCard id="volume-sizes" title="Default volume sizes" help="Kubernetes quantities, for example 10Gi. Existing agents keep their sizes. Agents without their own home folder size get the new default with Update and Restart." form={form} onSave={save}>
+  return <SettingCard id="volume-sizes" title="Default volume sizes" help="Kubernetes quantities, for example 10Gi. Existing agents keep the sizes of their volumes." form={form} onSave={save}>
     {SIZES.map(([key, label, help]) => <SettingRow key={key} label={label} help={help} htmlFor={`size-${key}`}>
       <Input id={`size-${key}`} className="max-w-[12rem]" value={form.value[key] ?? ""} onChange={(e) => { const v = e.target.value; form.update((s) => ({ ...s, [key]: v })); }} />
     </SettingRow>)}
