@@ -493,7 +493,7 @@ func (s *Store) GetRun(ctx context.Context, id string) (chatapi.RunInfo, chatapi
 	err := s.view(ctx, func(tx *sql.Tx) error {
 		var started, ended sql.NullInt64
 		var conversationID int64
-		err := tx.QueryRowContext(ctx, `SELECT conversation_id,output,started_at,ended_at FROM conversation_runs WHERE id=?`, id).Scan(&conversationID, &output, &started, &ended)
+		err := tx.QueryRowContext(ctx, `SELECT conversation_id,output,started_at,ended_at,agent_id FROM conversation_runs WHERE id=?`, id).Scan(&conversationID, &output, &started, &ended, &info.AgentID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return chatapi.ErrRunNotFound
 		}

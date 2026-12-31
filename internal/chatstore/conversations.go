@@ -291,7 +291,7 @@ func loadConversation(ctx context.Context, q querier, id int64) (chatapi.Convers
 // loadItems returns entries of one conversation, with their question, run and
 // place in the queue. The query selects item IDs.
 func (s *Store) loadItems(ctx context.Context, q querier, query string, args ...any) ([]chatapi.Item, error) {
-	rows, err := q.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,COALESCE(i.question_id,0),COALESCE(r.id,''),r.started_at,r.ended_at,COALESCE(c.agent_id,''),COALESCE(NULLIF(i.agent_id,''),r.agent_id,''),c.from_agent_id
+	rows, err := q.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,COALESCE(i.question_id,0),COALESCE(r.id,''),r.started_at,r.ended_at,COALESCE(c.agent_id,''),COALESCE(NULLIF(i.agent_id,''),r.agent_id,''),c.from_agent_id,COALESCE(r.agent_id,'')
 FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id LEFT JOIN conversation_runs r ON r.id=i.run_id WHERE i.id IN (`+query+`) ORDER BY i.id`, args...)
 	if err != nil {
 		return nil, err
@@ -305,15 +305,15 @@ FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id LEFT JO
 	for rows.Next() {
 		var it chatapi.Item
 		var at, questionID int64
-		var runID, itemAgentID, betweenAgentID string
+		var runID, itemAgentID, betweenAgentID, runAgentID string
 		var started, ended sql.NullInt64
-		if err = rows.Scan(&it.ID, &it.ConversationID, &it.Kind, &it.Text, &at, &it.By, &it.Channel, &it.State, &it.Detail, &questionID, &runID, &started, &ended, &agentID, &itemAgentID, &betweenAgentID); err != nil {
+		if err = rows.Scan(&it.ID, &it.ConversationID, &it.Kind, &it.Text, &at, &it.By, &it.Channel, &it.State, &it.Detail, &questionID, &runID, &started, &ended, &agentID, &itemAgentID, &betweenAgentID, &runAgentID); err != nil {
 			return nil, err
 		}
 		it.At = unixTime(at)
 		it.AgentID = itemAgentID
 		if runID != "" {
-			it.Run = &chatapi.RunInfo{ID: runID, StartedAt: timePointer(started), EndedAt: timePointer(ended)}
+			it.Run = &chatapi.RunInfo{ID: runID, AgentID: runAgentID, StartedAt: timePointer(started), EndedAt: timePointer(ended)}
 		}
 		if questionID != 0 {
 			questions[len(items)] = questionID
@@ -401,7 +401,7 @@ func (s *Store) GetConversation(ctx context.Context, id, before int64, limit int
 		}
 		var run chatapi.RunInfo
 		var started sql.NullInt64
-		switch err = tx.QueryRowContext(ctx, `SELECT id,started_at FROM conversation_runs WHERE conversation_id=? AND state IN ('accepted','started') LIMIT 1`, id).Scan(&run.ID, &started); {
+		switch err = tx.QueryRowContext(ctx, `SELECT id,started_at,agent_id FROM conversation_runs WHERE conversation_id=? AND state IN ('accepted','started') LIMIT 1`, id).Scan(&run.ID, &started, &run.AgentID); {
 		case err == nil:
 			run.StartedAt = timePointer(started)
 			d.Run = &run
