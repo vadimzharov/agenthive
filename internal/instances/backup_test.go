@@ -23,6 +23,15 @@ import (
 
 const testBackupPassphrase = "a sufficiently long passphrase"
 
+func TestAgentBackupIncludesDataVolumeForRetainedHomeFolders(t *testing.T) {
+	for _, role := range BackupVolumeRoles {
+		if role == "data" {
+			return
+		}
+	}
+	t.Fatal("agent backup omits the data volume that stores retained home folders")
+}
+
 // fakeBackupOps serves du and tar from in-memory volumes.
 type fakeBackupOps struct {
 	mu       sync.Mutex

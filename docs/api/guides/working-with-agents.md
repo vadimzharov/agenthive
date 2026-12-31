@@ -82,6 +82,22 @@ The saved-endpoint default in the web dialog is a UI convenience. The API's
 send `"llmSetDefault": true`. It is create-only. The optional
 `readOnlyRootFilesystem` field defaults to `false`.
 
+Persistent agents can keep selected folders under their home directory across
+pod restarts with `keepHomeFolders`, for example:
+
+```json
+{"name":"<your-instance-name>","agentType":"claude","keepHomeFolders":[".config",".local",".aws"]}
+```
+
+The list is empty by default. `.config` and `.local` are supported entries;
+the API accepts up to four additional home-relative folders. Each entry is at
+most 200 characters and uses letters, digits, `.`, `_`, `-`, `+`, `@` and `/`.
+Absolute paths, empty or dot segments, overlapping entries, and paths that
+overlap agent-managed home paths are rejected. Task agents cannot use this
+field. The folders live on the agent's existing data volume, are included in
+agent backups, and can contain logins. See the [storage reference](../../reference/storage.md#agent-home-folders)
+for the persistence boundary and backup details.
+
 To select a toolbox catalog entry, set `capabilities.toolbox.image` to its
 name, for example `"capabilities":{"toolbox":{"image":"Minimal"}}`.
 The name must match an entry in the Harness toolbox catalog. An unknown name
@@ -124,6 +140,19 @@ there is a parent and `childCount` for direct children visible to the
 caller. `GET /api/instances?parent=<id>` filters to the visible direct
 children of that parent. An instance key can use this to list its children;
 the key cannot query other owners' agents.
+
+### Last unplanned restart
+
+Persistent agent responses include `lastRestart` after AgentHive observes an
+unplanned pod eviction or the agent container ending. It has a `reason`
+(`evicted`, `oomKilled` or `exited`), a short `message`, an `at` timestamp,
+and an `exitCode` for container exits. It is omitted until a restart is
+observed. Task responses do not use this field; their failure details are in
+`workloadMessage`.
+
+The message explains known causes such as an `emptyDir` size limit or an
+out-of-memory kill. AgentHive records the pod watch event so a replaced pod
+does not erase the cause before it can be reported.
 
 ### Tags
 
@@ -467,6 +496,18 @@ Invalid quantities or attempted shrinking return `400`. Use
 growth and StorageClass expansion support. Some storage systems finish
 expansion only after a restart; inspect each `volumes` entry's
 `resizePending` state and the instance's pending reasons.
+
+`storageHomeSize` sets the temporary home folder's limit for persistent agents
+and tasks. Empty follows the current fleet default; a supplied size must be a
+positive Kubernetes quantity. Changing it on a persistent agent takes effect
+after **Restart**. This is a limit on node disk, not reserved storage. For a
+task with a temporary workspace, the ephemeral storage limit is the sum of
+the workspace and home sizes; its request stays at the workspace size.
+
+`keepHomeFolders` replaces the whole list when supplied, including when it is
+an empty array. Adding or removing a folder changes the pod template and can
+set `restartPending`; removing a folder unmounts it but leaves its files on the
+data volume, so adding it back restores access to them.
 
 Instance responses may include `credentialRefs`, with each attached
 credential's `id`, `name`, `kind` and caller-specific `state` (`available`,

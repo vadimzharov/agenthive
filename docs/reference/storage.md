@@ -108,6 +108,20 @@ config, its config PVC is counted. Persistent agents count their config, data,
 and workspace PVCs. AgentHive recomputes the quota when it creates or updates
 the agent.
 
+### Temporary home folder {#home-folder}
+
+Each agent pod has a temporary home folder with a size limit. The built-in
+default is **10Gi**; administrators can change it under **Settings → Storage →
+Default volume sizes**, and an agent can have its own size. The limit uses node
+disk only as the folder grows; it does not reserve that space in advance.
+
+Files stored in the home folder count toward the limit. Mounted config, data
+and workspace volumes do not: they keep their data across a pod restart. If
+the home limit is exceeded, Kubernetes replaces the pod. Everything else in
+home, `/tmp` and running background processes are lost. Existing agents
+without their own size use a changed fleet default after **Update** and
+**Restart**.
+
 ### Temporary workspace for tasks {#temporary-workspace-for-tasks}
 
 Task agents can use a **temporary workspace** instead of a persistent volume.
@@ -121,12 +135,13 @@ under **Advanced** in the create dialog. When left empty, a temporary workspace 
 sizes**), not the 40Gi persistent workspace default. The per-agent
 `storageWorkspaceSize` field sets the size regardless of workspace type.
 
-**Limits and eviction.** The temporary workspace has a hard limit. If the task
-writes more data than the limit, the pod is evicted and the task fails with a
-clear message: "temporary workspace exceeded its 10Gi limit: the task pod was
-evicted". The limit counts the workspace itself plus the agent's `/tmp`,
-the toolbox copy, and any other ephemeral storage the pod uses, so the
-usable workspace space is a bit less than the configured size.
+**Limits and eviction.** The temporary workspace has a hard size limit. For a
+task with a temporary workspace, the container's ephemeral storage limit is
+the workspace size plus the home folder size. Its storage request remains the
+workspace size; the home limit does not reserve extra node disk. Other
+ephemeral use, such as `/tmp`, the toolbox copy and the writable container
+layer, also counts toward the container limit. Exceeding a limit can evict the
+pod and fail the task.
 
 **What you lose.** With a temporary workspace:
 - The **Workspace** tab after the task finishes shows a note that the workspace
@@ -134,7 +149,7 @@ usable workspace space is a bit less than the configured size.
 - **Volume retention** can't be used (the API rejects the combination).
 - A **re-run** clones fresh rather than reusing the previous workspace.
 - The workspace uses the node's own disk: the pod requests its full size
-  when it's scheduled, so a node without that much free disk can't run it.
+  when it's scheduled, so a node without enough free disk can't run it.
 
 **Webhook-triggered tasks** use a temporary workspace by default. A webhook
 target's template can override this by choosing **Keep workspace** (persistent).
@@ -168,6 +183,30 @@ Go build cache, run `go clean -cache`; this removes reusable build artifacts
 and later builds may take longer. Remove unneeded uploads with the path shown
 by `$AGENTHIVE_UPLOADS_DIR`. When Data is full, uploads return 507; free space
 in the agent terminal and retry.
+
+### Folders to keep in home {#agent-home-folders}
+
+The writable home directory is temporary. AgentHive mounts each agent's
+configured config, data, uploads and skills paths from persistent volumes;
+other files under home are deleted when the pod is recreated. Persistent agents
+can opt into keeping additional home folders with `keepHomeFolders`. The list
+starts empty. The UI offers `.config` and `.local` as ready-made choices, and
+the API also accepts up to four other folders under home. A selected folder is
+stored as `home-keep/<folder>` on the existing Data volume, so it uses that
+volume's capacity and is not affected by the temporary home size setting.
+
+The Data volume is mounted at `~/.cache` for most agent types. AgentHive places
+an empty cover mount over its internal `home-keep` directory there, so clearing
+`~/.cache` does not remove kept folders. Removing a folder from the list
+unmounts it but leaves its data on the Data volume; selecting it again restores
+access. Adding a folder to an existing agent starts that folder empty. Copy
+anything that must be kept to `/workspace` before adding it.
+
+Kept folders can contain logins and other sensitive data. They are included in
+agent backups because those backups include the Data volume. Saved configs
+archive only the agent's configured config directory and do not include kept
+home folders. See [Agent backups](security.md#agent-backups) for the access
+boundary.
 
 The v0.7.0 standalone config, data and workspace claims carry
 `helm.sh/resource-policy: keep`, so a Helm uninstall leaves those PVC

@@ -414,6 +414,12 @@ func stripAgentFileMounts(object map[string]interface{}) {
 
 func goldenBeforeValues(t *testing.T, agent AgentType, mode string, browser, readOnly bool) map[string]interface{} {
 	t.Helper()
+	return goldenValues(t, agent, mode, browser, readOnly, nil)
+}
+
+// goldenValues builds the chart values from a spec, which change may adjust.
+func goldenValues(t *testing.T, agent AgentType, mode string, browser, readOnly bool, change func(*StoredSpec)) map[string]interface{} {
+	t.Helper()
 	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
 	spec := fullSpec()
 	// This fixture represents an ordinary task agent, which has no webhook
@@ -427,6 +433,7 @@ func goldenBeforeValues(t *testing.T, agent AgentType, mode string, browser, rea
 	// ephemeral for round-trip coverage, which is only valid on tasks and
 	// would drop the clone Job and the workspace PVC from every render.
 	spec.WorkspaceVolume = ""
+	spec.KeepHomeFolders = nil
 	spec.ReadOnlyRootFilesystem = readOnly
 	spec.RuntimeClassName = ""
 	spec.ImageRepository, spec.ImageTag = "", ""
@@ -444,6 +451,9 @@ func goldenBeforeValues(t *testing.T, agent AgentType, mode string, browser, rea
 		spec.TaskRecords = nil
 	}
 	spec.Capabilities = buildCapabilitiesMap(&spec)
+	if change != nil {
+		change(&spec)
+	}
 	inputs := renderInputs{
 		harness:      HarnessCapabilityImages{},
 		runtimeImage: RuntimeImage{Repository: "example.com/agent-runtime", Tag: "v1"},

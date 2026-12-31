@@ -30,11 +30,11 @@ func TestValidateStorageSizeUpdate(t *testing.T) {
 }
 
 func TestResolveCreateStorageSizes(t *testing.T) {
-	defaults := StorageDefaults{"10Gi", "40Gi", "40Gi", "10Gi"}
+	defaults := defaultStorageDefaults
 	cfg := DefaultConfig()
 	got := resolveCreateStorageSizes(CreateRequest{}, defaults, cfg)
-	if got != defaults {
-		t.Fatalf("resolved defaults = %#v, want %#v", got, defaults)
+	if got.StorageConfigSize != defaults.StorageConfigSize || got.StorageDataSize != defaults.StorageDataSize || got.StorageWorkspaceSize != defaults.StorageWorkspaceSize || got.TemporaryWorkspaceSize != defaults.TemporaryWorkspaceSize {
+		t.Fatalf("resolved defaults = %#v, want storage defaults %#v", got, defaults)
 	}
 	got = resolveCreateStorageSizes(CreateRequest{StorageDataSize: "75Gi"}, defaults, cfg)
 	if got.StorageDataSize != "75Gi" || got.StorageConfigSize != "10Gi" {
@@ -410,5 +410,39 @@ func TestValidateQuantitiesDeterministicError(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), "resourceLimitsMemory ") {
 			t.Fatalf("run %d: want the error for resourceLimitsMemory (first by name), got %v", i, err)
 		}
+	}
+}
+
+func TestHomeSizeQuantityValidation(t *testing.T) {
+	if err := validateQuantities(createQuantityFields(CreateRequest{StorageHomeSize: "invalid"})); err == nil || !strings.Contains(err.Error(), "storageHomeSize") {
+		t.Fatalf("create validation error = %v, want storageHomeSize", err)
+	}
+	existing := &StoredSpec{StorageHomeSize: "5Gi"}
+	invalid := "0Gi"
+	if err := validateQuantities(updateQuantityFields(UpdateRequest{StorageHomeSize: &invalid}, existing)); err == nil || !strings.Contains(err.Error(), "storageHomeSize") {
+		t.Fatalf("update validation error = %v, want storageHomeSize", err)
+	}
+	cleared := ""
+	if err := validateQuantities(updateQuantityFields(UpdateRequest{StorageHomeSize: &cleared}, existing)); err != nil {
+		t.Fatalf("clearing home size should select the fleet default: %v", err)
+	}
+}
+
+func TestEffectiveHomeSizeDoesNotPinFleetDefault(t *testing.T) {
+	if got := effectiveHomeSize("", "10Gi"); got != "10Gi" {
+		t.Fatalf("unset home size = %q, want fleet default", got)
+	}
+	if got := effectiveHomeSize("7Gi", "10Gi"); got != "7Gi" {
+		t.Fatalf("explicit home size = %q, want agent value", got)
+	}
+}
+
+func TestAddStorageQuantities(t *testing.T) {
+	got, err := addStorageQuantities("40Gi", "10Gi")
+	if err != nil || got != "50Gi" {
+		t.Fatalf("sum = %q, %v; want 50Gi", got, err)
+	}
+	if _, err := addStorageQuantities("bad", "10Gi"); err == nil {
+		t.Fatal("invalid workspace quantity was accepted")
 	}
 }

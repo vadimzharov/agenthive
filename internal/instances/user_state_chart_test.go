@@ -38,7 +38,10 @@ not a plain VM, and not (by itself) access to the Kubernetes API.
 - **Restarts**: if this container crashes or its node is replaced,
   Kubernetes restarts it from the same image -- anything not
   written to a mounted PersistentVolumeClaim (config/data/workspace)
-  is lost.
+  is lost. The temporary home folder also has a size limit; if it is
+  exceeded, Kubernetes replaces the pod. Everything else in home,
+  /tmp, and background processes are lost. Keep worktrees,
+  node_modules, and large files in /workspace.
 - **Networking**: this pod reaches any other bundled service (e.g.
   buildkitd, the registry) by Kubernetes Service DNS name, read
   from an env var -- never by guessing an IP.

@@ -43,6 +43,9 @@ agentInstance:
 # mode: task at Create time -- none of those mean anything for a one-shot
 # Job with no human in the loop), not something to hand-edit here.
 mode: persistent
+# Relative home folders persisted on the existing data PVC. Set by AgentHive
+# for persistent agents; task jobs do not render these mounts.
+keepHomeFolders: []
 
 # Only meaningful when mode: task -- the prompt handed to the agent's
 # one-shot invocation (see files/agent-entrypoint.sh's
@@ -191,6 +194,10 @@ supplementalGroupsPolicy: ""
 # mount points Compose uses (see README's "Persistence" section), as PVCs
 # instead of named volumes/bind mounts.
 persistence:
+  # Temporary home folder limit. Unlike the PVC sizes below, this emptyDir
+  # sizeLimit does not reserve node disk.
+  home:
+    size: 10Gi
   # Settings, opencode.json, custom agents/commands/plugins.
   config:
     claimName: ""
@@ -203,6 +210,7 @@ persistence:
   workspace:
     claimName: ""
     size: 20Gi
+    ephemeralStorageLimit: ""
   # Persistent code-server home and extensions.
   code-server-data:
     claimName: ""

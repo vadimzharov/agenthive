@@ -253,7 +253,7 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 	}
 	var dropped []string
 	if err := s.UpdateStatus(ctx, instanceID, func(st *v1alpha1.AgentInstanceStatus) {
-		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Kind: record.Kind, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, EndedBy: record.EndedBy, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(record.Handoff.State), Outcome: string(record.Handoff.Outcome)}, AutoContinue: autoContinueStatusToAPI(record.AutoContinue)}
+		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Kind: record.Kind, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, EndedBy: record.EndedBy, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom, Handoff: handoffSummaryToAPI(record.Handoff), AutoContinue: autoContinueStatusToAPI(record.AutoContinue)}
 		found := false
 		for i := range st.Tasks {
 			if st.Tasks[i].ID == record.ID {
@@ -309,6 +309,13 @@ func taskHandoffSummary(req TaskRequest) *TaskHandoffSummary {
 	}
 	return &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}
 }
+func handoffSummaryToAPI(v *TaskHandoffSummary) *v1alpha1.AgentTaskHandoffSummary {
+	if v == nil {
+		return nil
+	}
+	return &v1alpha1.AgentTaskHandoffSummary{State: string(v.State), Outcome: string(v.Outcome)}
+}
+
 func handoffSummaryValue(v *v1alpha1.AgentTaskHandoffSummary) *TaskHandoffSummary {
 	if v == nil {
 		return nil

@@ -703,6 +703,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if mode != "persistent" && mode != "task" {
 		return nil, fmt.Errorf(`mode must be "persistent" or "task" (or omitted), got %q`, mode)
 	}
+	if err := p.validateKeepHomeFoldersForAgent(ctx, req.KeepHomeFolders, mode, agentType); err != nil {
+		return nil, err
+	}
 	if err := p.validateAgentDefinitionMode(ctx, agentType, mode); err != nil {
 		return nil, err
 	}
@@ -1609,6 +1612,9 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateAgentDefinitionMode(ctx, checkAgentType, firstNonEmpty(req.Mode, "persistent")); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateKeepHomeFoldersForAgent(ctx, req.KeepHomeFolders, firstNonEmpty(req.Mode, "persistent"), checkAgentType); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	defaultResources, err := p.agentSettings.GetEffectiveDefinitionResources(ctx, string(checkAgentType))
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", checkAgentType, err)
@@ -1815,6 +1821,11 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	}
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
+	}
+	if req.KeepHomeFolders != nil {
+		if err := p.validateKeepHomeFoldersForAgent(ctx, req.KeepHomeFolders, existing.Mode, existing.AgentType); err != nil {
+			return checkCreateWarnings{}, err
+		}
 	}
 	if req.TaskHandoff != nil {
 		if existing.Mode != "task" {
@@ -2126,6 +2137,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
+	}
+	if req.KeepHomeFolders != nil {
+		if err := p.validateKeepHomeFoldersForAgent(ctx, req.KeepHomeFolders, existing.Mode, existing.AgentType); err != nil {
+			return nil, err
+		}
 	}
 	var selectedToolboxImageID string
 	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, selectedToolboxImageID, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
@@ -4644,6 +4660,24 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	var nodeSelector map[string]string
 	var tolerations []Toleration
 	var customPodLabels map[string]interface{}
+	homeSize := effectiveHomeSize(spec.StorageHomeSize, defaultStorageDefaults.StorageHomeSize)
+	if spec.StorageHomeSize == "" && p.agentSettings != nil {
+		defaults := defaultStorageDefaults
+		var err error
+		defaults, err = p.agentSettings.GetStorageDefaults(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("resolving default home size: %w", err)
+		}
+		homeSize = effectiveHomeSize(spec.StorageHomeSize, defaults.StorageHomeSize)
+	}
+	ephemeralStorageLimit := ""
+	if spec.Mode == "task" && spec.WorkspaceVolume == "ephemeral" {
+		var err error
+		ephemeralStorageLimit, err = addStorageQuantities(spec.StorageWorkspaceSize, homeSize)
+		if err != nil {
+			return nil, fmt.Errorf("resolving temporary task storage limit: %w", err)
+		}
+	}
 	if inputs.allowNodeScheduling {
 		nodeSelector, tolerations = spec.NodeSelector, spec.Tolerations
 	}
@@ -4739,9 +4773,11 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},
-			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace")},
+			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace"), "ephemeralStorageLimit": ephemeralStorageLimit},
+			"home":      map[string]interface{}{"size": homeSize},
 		},
 		"workspaceVolume": spec.WorkspaceVolume,
+		"keepHomeFolders": stringsToInterfaces(spec.KeepHomeFolders),
 		"resources":       agentValues["resources"],
 		// Agent-type-agnostic, unlike buildOpencodeConfigJSON which only
 		// opencode's branch consumes: the Claude branch reads this block
@@ -4851,9 +4887,16 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)
 		if _, ok := cap.(SkillProvider); ok {
+			content := skillContent[cap.Name()].Content
+			if cap.Name() == "k8s-awareness" {
+				definition, err := p.AgentDefinitionSpec(ctx, spec.AgentType)
+				if err == nil {
+					content += keepHomeFoldersSkillNote(spec, definition.User.Home)
+				}
+			}
 			skills[cap.Name()] = map[string]interface{}{
 				"enabled": cap.Enabled(spec),
-				"content": skillContent[cap.Name()].Content,
+				"content": content,
 			}
 		}
 	}
@@ -4886,6 +4929,26 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	values["skills"] = skills
 
 	return values, nil
+}
+
+func addStorageQuantities(a, b string) (string, error) {
+	left, err := resource.ParseQuantity(a)
+	if err != nil {
+		return "", fmt.Errorf("invalid workspace size %q: %w", a, err)
+	}
+	right, err := resource.ParseQuantity(b)
+	if err != nil {
+		return "", fmt.Errorf("invalid home size %q: %w", b, err)
+	}
+	left.Add(right)
+	return left.String(), nil
+}
+
+func effectiveHomeSize(agentSize, fleetDefault string) string {
+	if agentSize != "" {
+		return agentSize
+	}
+	return fleetDefault
 }
 
 func pullSecretNameValues(spec StoredSpec, ids []string) []map[string]string {

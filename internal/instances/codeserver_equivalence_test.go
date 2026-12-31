@@ -287,7 +287,7 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 		Mode:         "persistent",
 		WorkloadName: "claude-01",
 		Capabilities: map[string]json.RawMessage{
-			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
+			"code-server": json.RawMessage(`{"inheritAgentConfig":true,"ide":{"host":"code.example.com","external":true}}`),
 		},
 	}
 
@@ -322,12 +322,13 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 		t.Fatal(err)
 	}
 	baseValues := map[string]interface{}{
-		"agentType":    "opencode",
-		"mode":         "persistent",
-		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
-		"toolsImage":   map[string]interface{}{"repository": "example/tools", "tag": "test"},
-		"toolbox":      map[string]interface{}{"enabled": false},
-		"buildkit":     map[string]interface{}{"enabled": false, "namespace": "hive-build"},
+		"agentType":       "opencode",
+		"mode":            "persistent",
+		"keepHomeFolders": []interface{}{".local"},
+		"runtimeImage":    map[string]interface{}{"repository": "example/runtime", "tag": "test"},
+		"toolsImage":      map[string]interface{}{"repository": "example/tools", "tag": "test"},
+		"toolbox":         map[string]interface{}{"enabled": false},
+		"buildkit":        map[string]interface{}{"enabled": false, "namespace": "hive-build"},
 	}
 	renderedValues, err := chartutil.ToRenderValues(chart, withAgentValues(baseValues), chartutil.ReleaseOptions{Name: ns, Namespace: ns} /* an agent's release name is its namespace */, nil)
 	if err != nil {
@@ -401,12 +402,22 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 				t.Errorf("code-server args = %v", c.Args)
 			}
 			var hasWS, hasData bool
+			var inheritsKeptLocal, inheritsCover, keptCodeServerPath bool
 			for _, vm := range c.VolumeMounts {
 				if vm.Name == "workspace" && vm.MountPath == "/workspace" {
 					hasWS = true
 				}
-				if vm.Name == "code-server-data" && vm.MountPath == "/home/coder" {
+				if vm.Name == "code-server-data" && vm.MountPath == "/home/opencode/.local/share/code-server" {
 					hasData = true
+				}
+				if vm.Name == "data" && vm.MountPath == "/home/opencode/.local" && vm.SubPath == "home-keep/.local" {
+					inheritsKeptLocal = true
+				}
+				if vm.Name == "home-keep-cover" && vm.ReadOnly {
+					inheritsCover = true
+				}
+				if vm.Name == "code-server-data" && vm.MountPath == "/home/opencode/.local/share/code-server" {
+					keptCodeServerPath = true
 				}
 			}
 			if !hasWS {
@@ -414,6 +425,9 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 			}
 			if !hasData {
 				t.Error("code-server missing code-server-data mount")
+			}
+			if !inheritsKeptLocal || !inheritsCover || !keptCodeServerPath {
+				t.Errorf("code-server retained mounts local=%t cover=%t codeServerPath=%t", inheritsKeptLocal, inheritsCover, keptCodeServerPath)
 			}
 
 			// PASSWORD must come from secretKeyRef to the managed extension secret.

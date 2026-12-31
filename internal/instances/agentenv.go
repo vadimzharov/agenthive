@@ -41,8 +41,55 @@ func cachedInstanceChart() (*chart.Chart, error) {
 	return instanceChart, instanceChartErr
 }
 
+// cacheEnvNames are defaults of the agent definitions, not settings AgentHive
+// depends on: they only keep the Go and npm caches on the data volume. A user's
+// own value replaces them instead of being rejected as managed by AgentHive.
+var cacheEnvNames = map[string]struct{}{
+	"GOPATH": {}, "GOMODCACHE": {}, "GOCACHE": {}, "NPM_CONFIG_CACHE": {},
+}
+
+// userCacheEnvNames returns the cacheEnvNames that the agent's own variables or
+// credentials set. The definition's value must be left out for them: it would
+// win over a credential, and a name may appear only once in a container's env.
+func (p *Provisioner) userCacheEnvNames(ctx context.Context, spec StoredSpec) (map[string]struct{}, error) {
+	names := map[string]struct{}{}
+	add := func(name string) {
+		if _, ok := cacheEnvNames[name]; ok {
+			names[name] = struct{}{}
+		}
+	}
+	for _, v := range spec.Env {
+		add(v.Name)
+	}
+	reader, ok := p.creds.(CredentialMetadataReader)
+	if !ok {
+		return names, nil
+	}
+	refs := append(credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames), credentialRefs(spec.FileCredentialIDs, spec.FileCredentialNames)...)
+	for _, id := range refs {
+		meta, found, err := reader.CredentialByID(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("reading the variable names of credential %q: %w", id, err)
+		}
+		if !found { // records from before credential IDs hold the name
+			if meta, found, err = reader.CredentialByName(ctx, id); err != nil {
+				return nil, fmt.Errorf("reading the variable names of credential %q: %w", id, err)
+			}
+		}
+		if !found {
+			continue
+		}
+		add(meta.EnvVar)
+		for _, key := range meta.EnvKeys {
+			add(key)
+		}
+	}
+	return names, nil
+}
+
 // AgentEnvNames returns environment names set by the rendered AgentHive
-// workload, including names contributed by capability post-rendering.
+// workload, including names contributed by capability post-rendering, without
+// those a user may set as well (cacheEnvNames).
 func (p *Provisioner) AgentEnvNames(ctx context.Context, spec StoredSpec) (map[string]struct{}, error) {
 	// Render the AgentHive-managed environment without the user's custom
 	// values. Those values are validated against the rendered names below;
@@ -75,7 +122,14 @@ func (p *Provisioner) AgentEnvNames(ctx context.Context, spec StoredSpec) (map[s
 			}
 		}
 		psa, _ := podSecurityFor(spec)
-		return renderAgentEnvNames(ctx, chart, values, podadditions.NewPostRenderer(spec.Namespace, psa, ext, p.k8s), p.k8s, spec.Namespace, values["envSecretName"])
+		names, err := renderAgentEnvNames(ctx, chart, values, podadditions.NewPostRenderer(spec.Namespace, psa, ext, p.k8s), p.k8s, spec.Namespace, values["envSecretName"])
+		if err != nil {
+			return nil, err
+		}
+		for name := range cacheEnvNames {
+			delete(names, name)
+		}
+		return names, nil
 	}
 }
 
