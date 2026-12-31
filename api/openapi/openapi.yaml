@@ -5844,6 +5844,7 @@ paths:
       responses:
         "200": {description: Team, content: {application/json: {schema: {$ref: '#/components/schemas/Team'}}}}
         "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
         "404": {$ref: '#/components/responses/NotFound'}
         "503": {description: Chat is disabled or unavailable for Teams.}
     put:
