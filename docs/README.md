@@ -27,7 +27,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Uninstall AgentHive](admin/uninstall.md) | Remove AgentHive cleanly. |
 | [Back up and restore](admin/backup-and-restore.md) | Make an encrypted control-plane backup and recover AgentHive after losing a control plane or cluster. |
 | [Use AgentHive](use/index.md) | What to set up before the first agent, and a map of the UI. |
-| [Teams](use/teams.md) | Put agents in a team so they can ask each other questions and hand over work. |
+| [Teams](use/teams.md) | Put agents in a team, so that they ask each other. |
 | [Use Chat in Telegram](use/chat-telegram.md) | Link a Telegram account, answer your agents' questions there and write to them. |
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |

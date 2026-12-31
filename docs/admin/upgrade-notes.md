@@ -15,10 +15,19 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 
 ## v0.11.0 {#v0110}
 
-- **Teams of agents** is a new feature. Agents in a team can ask each other questions and hand over work. The **Teams** page appears in the sidebar when Chat is enabled (`chat.enabled: true` with sign-in on). See [Teams](../use/teams.md).
-- A new Kubernetes resource `teams.agenthive.io` is installed by the chart. The rule is in AgentHive's own Kubernetes Role, and the chart adds it. Only someone who manages that Role themselves (without the chart's RBAC) has to add it. It has nothing to do with the agents' own RBAC.
-- Agents that were created before v0.11.0 need **Update** before they can talk to their team.
-- The chat database is migrated; an older AgentHive version can't open it afterwards.
+- **Teams needs Chat.** Agents can now be in a [team](../use/teams.md) and ask each
+  other. The **Teams** page appears when Chat is on (`chat.enabled: true` in the
+  Helm chart, with sign-in on). It has no switch of its own. With Chat off,
+  nothing changes.
+- **Update your agents** before they can talk to a team: agents created before
+  v0.11.0 have an older `ah` command. The **Teams** page shows which ones.
+- **No way back for the chat database.** The chat service changes its database
+  when it starts. An older AgentHive version can't open it afterwards. If you may
+  have to go back, make a [backup](backup-and-restore.md) or a snapshot of the
+  `agenthive-chat` volume first.
+- The chart adds the resource `teams.agenthive.io` and gives AgentHive the right
+  to use it. If you manage AgentHive's Kubernetes Role yourself, add `teams` to
+  the resources of the API group `agenthive.io`.
 
 ## v0.10.10 {#v01010}
 
