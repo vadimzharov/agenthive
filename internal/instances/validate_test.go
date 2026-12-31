@@ -427,3 +427,12 @@ func TestHomeSizeQuantityValidation(t *testing.T) {
 		t.Fatalf("clearing home size should select the fleet default: %v", err)
 	}
 }
+
+func TestEffectiveHomeSizeDoesNotPinFleetDefault(t *testing.T) {
+	if got := effectiveHomeSize("", "10Gi"); got != "10Gi" {
+		t.Fatalf("unset home size = %q, want fleet default", got)
+	}
+	if got := effectiveHomeSize("7Gi", "10Gi"); got != "7Gi" {
+		t.Fatalf("explicit home size = %q, want agent value", got)
+	}
+}

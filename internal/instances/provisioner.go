@@ -4644,6 +4644,16 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	var nodeSelector map[string]string
 	var tolerations []Toleration
 	var customPodLabels map[string]interface{}
+	homeSize := effectiveHomeSize(spec.StorageHomeSize, defaultStorageDefaults.StorageHomeSize)
+	if spec.StorageHomeSize == "" && p.agentSettings != nil {
+		defaults := defaultStorageDefaults
+		var err error
+		defaults, err = p.agentSettings.GetStorageDefaults(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("resolving default home size: %w", err)
+		}
+		homeSize = effectiveHomeSize(spec.StorageHomeSize, defaults.StorageHomeSize)
+	}
 	if inputs.allowNodeScheduling {
 		nodeSelector, tolerations = spec.NodeSelector, spec.Tolerations
 	}
@@ -4740,6 +4750,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},
 			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace")},
+			"home":      map[string]interface{}{"size": homeSize},
 		},
 		"workspaceVolume": spec.WorkspaceVolume,
 		"resources":       agentValues["resources"],
@@ -4886,6 +4897,13 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	values["skills"] = skills
 
 	return values, nil
+}
+
+func effectiveHomeSize(agentSize, fleetDefault string) string {
+	if agentSize != "" {
+		return agentSize
+	}
+	return fleetDefault
 }
 
 func pullSecretNameValues(spec StoredSpec, ids []string) []map[string]string {

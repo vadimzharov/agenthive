@@ -488,7 +488,7 @@ spec:
         # group-writable.
         - name: home
           emptyDir:
-            sizeLimit: 2Gi
+            sizeLimit: {{ .Values.persistence.home.size }}
         # passwd-init writes passwd and group files here; the agent
         # container mounts them via subPath at /etc/passwd and /etc/group.
         - name: passwd-overlay

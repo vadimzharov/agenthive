@@ -499,7 +499,7 @@ spec:
         # Writable home directory for the agent user (UID 1000).
         - name: home
           emptyDir:
-            sizeLimit: 2Gi
+            sizeLimit: {{ .Values.persistence.home.size }}
         # passwd-init writes passwd and group files here.
         - name: passwd-overlay
           emptyDir: {}
