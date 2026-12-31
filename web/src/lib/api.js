@@ -801,6 +801,7 @@ export const api = {
   getChatThreads: (params = {}) => {
     const qs = new URLSearchParams();
     if (params.agent) qs.set("agent", params.agent);
+    if (params.team) qs.set("team", params.team);
     if (params.before) qs.set("before", params.before);
     if (params.limit) qs.set("limit", params.limit);
     const query = qs.toString();

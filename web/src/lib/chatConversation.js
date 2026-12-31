@@ -166,6 +166,7 @@ export function conversationComposer({ conversation, items }, agent) {
     mode: "message", draftKey: messageDraft(conversation.id),
     placeholder: {
       working: "You can write now. The agent gets it after this run.",
+      "asking-agent": "You can write now. The agent gets it after this work.",
       waiting: "Add something. It is sent after the message above.",
     }[conversation.state] || `Write to ${conversation.agentName}`,
     hint: "Runs without asking for permissions, like a task",

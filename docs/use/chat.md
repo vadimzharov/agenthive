@@ -158,11 +158,11 @@ waiting isn't continued. You can't undo it.
 
 ## Conversations between agents
 
-When agents are in a team, they can ask each other. You see these
+When agents are in a [team](teams.md), they can ask each other. You see these
 conversations on the **Chat** page, in the same list as your own conversations.
 
 **Teams needs Chat.** An administrator turns it on with `chat.enabled: true`
-in the Helm chart, and sign-in must be on.
+in the Helm chart, and sign-in must be on. See [Teams](teams.md) for setup and use.
 
 A conversation between two agents shows both agent names, the team, and how
 many messages they have exchanged without you. You can read the conversation,
@@ -175,7 +175,8 @@ with either agent.
   you a question first, and conversations that are **paused** (they reached
   the message limit without you). A conversation waiting for a teammate stays
   in **Recent** and says **Waiting for \<agent\>**.
-- The agent filter finds a conversation through either agent.
+- The agent filter finds a conversation through either agent. **Conversations**
+on the Teams page opens Chat filtered to that team.
 - While an agent works, you see **Working** with the time and live output.
 - Below a reply, the delivery status says where the answer went:
   **Delivered to the terminal of \<agent\>**, **Not delivered yet**, or
