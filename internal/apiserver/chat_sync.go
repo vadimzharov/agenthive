@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"log"
-	"strings"
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/teams"
 )
 
 // ChatSyncRunnable reconciles known agent identities while this process holds
@@ -98,7 +98,7 @@ func (s *Server) syncTeams(ctx, adminCtx context.Context) error {
 				return err
 			}
 		}
-		chatTeams = append(chatTeams, chatapi.TeamAgents{ID: strings.TrimPrefix(team.Name, "team-"), Name: team.Spec.Name, Owner: team.Spec.Owner, Agents: peers})
+		chatTeams = append(chatTeams, chatapi.TeamAgents{ID: teams.IDFromObjectName(team.Name), Name: team.Spec.Name, Owner: team.Spec.Owner, Agents: peers})
 	}
 	return service.PutTeams(ctx, chatTeams, asOf)
 }

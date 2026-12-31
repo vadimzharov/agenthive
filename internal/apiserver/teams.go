@@ -117,19 +117,19 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if roleFromContext(r.Context()) == "admin" && filter != "" && instances.EffectiveOwner(filter) != instances.EffectiveOwner(identity.Subject) {
-		s.auditTeamCrossUser(r, filter)
+		s.auditTeamCrossUser(r, "list", filter)
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	writeJSON(w, 200, out)
 }
 
-func (s *Server) auditTeamCrossUser(r *http.Request, owner string) {
+func (s *Server) auditTeamCrossUser(r *http.Request, action, owner string) {
 	if s.auditLogger == nil {
 		return
 	}
 	var rec AuditRecord
 	rec.RequestID = requestIDFromContext(r.Context())
-	rec.Action = "teams.list"
+	rec.Action = "teams." + action
 	rec.Status = http.StatusOK
 	rec.Actor.Subject = identityFromContext(r.Context()).Subject
 	rec.Actor.Role = roleFromContext(r.Context())
@@ -157,6 +157,9 @@ func (s *Server) handleGetTeam(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, 500, err)
 		return
+	}
+	if roleFromContext(r.Context()) == "admin" && instances.EffectiveOwner(team.Spec.Owner) != instances.EffectiveOwner(identityFromContext(r.Context()).Subject) {
+		s.auditTeamCrossUser(r, "read", team.Spec.Owner)
 	}
 	writeJSON(w, 200, response)
 }
@@ -367,7 +370,9 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 	return nil
 }
 
-func instanceHasChat(caps map[string]json.RawMessage) bool { _, ok := caps["chat"]; return ok }
+func instanceHasChat(caps map[string]json.RawMessage) bool {
+	return instances.CapabilityMapEnables(caps, "chat")
+}
 
 func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) (teamResponse, error) {
 	instancesList, err := s.provisioner.List(r.Context())
@@ -378,7 +383,7 @@ func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) (teamResponse
 	for _, instance := range instancesList {
 		byID[instance.Spec.ID] = instance
 	}
-	out := teamResponse{ID: strings.TrimPrefix(team.Name, "team-"), Name: team.Spec.Name, Owner: team.Spec.Owner, UpdatedBy: team.Spec.UpdatedBy, UpdatedAt: team.Spec.UpdatedAt, Agents: []teamAgentResponse{}}
+	out := teamResponse{ID: teams.IDFromObjectName(team.Name), Name: team.Spec.Name, Owner: team.Spec.Owner, UpdatedBy: team.Spec.UpdatedBy, UpdatedAt: team.Spec.UpdatedAt, Agents: []teamAgentResponse{}}
 	for _, member := range team.Spec.Agents {
 		instance := byID[member.AgentID]
 		if instance == nil {
@@ -388,7 +393,10 @@ func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) (teamResponse
 		switch instance.Phase {
 		case instances.PhaseRunning:
 			status = "running"
-		case instances.PhaseStarting, instances.PhaseProvisioning:
+			if instance.ActiveTask != nil {
+				status = "busy"
+			}
+		case instances.PhaseStarting, instances.PhaseProvisioning, instances.PhaseUpdating, instances.PhaseRestoring:
 			status = "starting"
 		}
 		needsUpdate := false
@@ -439,7 +447,7 @@ func (s *Server) handleTeamCandidates(w http.ResponseWriter, r *http.Request) {
 			candidate.Reason = "Child agents can't be added to a team"
 		}
 		if team, ok := memberOf[item.Spec.ID]; ok {
-			candidate.TeamID, candidate.TeamName = strings.TrimPrefix(team.Name, "team-"), team.Spec.Name
+			candidate.TeamID, candidate.TeamName = teams.IDFromObjectName(team.Name), team.Spec.Name
 		}
 		out = append(out, candidate)
 	}
@@ -454,6 +462,7 @@ func decodeTeamRequest(w http.ResponseWriter, r *http.Request, req *teamRequest)
 		writeError(w, 400, err)
 		return false
 	}
+	req.Name = strings.TrimSpace(req.Name)
 	if req.Agents == nil {
 		req.Agents = []v1alpha1.TeamAgent{}
 	}

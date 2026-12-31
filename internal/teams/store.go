@@ -41,7 +41,12 @@ func NewStoreWithReader(writer client.Client, reader client.Reader, namespace st
 	return &Store{reader: reader, writer: writer, namespace: namespace}
 }
 
-func ObjectName(id string) string { return "team-" + id }
+const objectPrefix = "team-"
+
+func ObjectName(id string) string { return objectPrefix + id }
+
+// IDFromObjectName returns the API ID from a persisted Team object name.
+func IDFromObjectName(name string) string { return strings.TrimPrefix(name, objectPrefix) }
 
 func ownerLockName(owner string) string {
 	sum := sha256.Sum256([]byte(owner))

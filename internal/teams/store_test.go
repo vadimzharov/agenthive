@@ -45,6 +45,9 @@ func TestObjectName(t *testing.T) {
 	if got := ObjectName("abc123"); got != "team-abc123" {
 		t.Fatalf("ObjectName() = %q", got)
 	}
+	if got := IDFromObjectName("team-abc123"); got != "abc123" {
+		t.Fatalf("IDFromObjectName() = %q", got)
+	}
 }
 
 func TestWithOwnerLockSerializes(t *testing.T) {
