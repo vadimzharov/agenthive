@@ -150,6 +150,7 @@ func TestValidateHelperAnswerLinksRewritesIndexPath(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, "use", "capabilities"), 0755)
 	os.MkdirAll(filepath.Join(root, "use", "agents"), 0755)
 	os.MkdirAll(filepath.Join(root, "index-page"), 0755)
+	os.WriteFile(filepath.Join(root, "index.md"), []byte("# Docs\n"), 0644)
 	os.WriteFile(filepath.Join(root, "use", "capabilities", "index.md"), []byte("# Capabilities\n"), 0644)
 	os.WriteFile(filepath.Join(root, "use", "agents", "index.md"), []byte("# Agents\n"), 0644)
 	os.WriteFile(filepath.Join(root, "index-page", "index.md"), []byte("# Index page\n"), 0644)
