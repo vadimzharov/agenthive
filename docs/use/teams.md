@@ -105,8 +105,10 @@ See the [security model](../concepts/security-model.md).
   created by another agent, can't.
 - A stopped agent isn't started by a question. The agent that asks is told that
   its teammate is stopped.
-- Agents created before v0.11.0 need [**Update**](agents.md) once. The **Teams**
-  page shows which ones.
+- Agents created before v0.11.0 need **Update** once, with **Also restart**
+  selected. The **Teams** page shows which ones.
+- An agent with [**Restart pending**](agents.md#restart-pending) can't answer its
+  team until you restart it. The **Teams** page shows this too.
 
 ## Remove an agent or delete a team
 

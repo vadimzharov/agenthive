@@ -332,3 +332,26 @@ func TestTeamsHTTPKubernetesAgentListErrorIs500(t *testing.T) {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 }
+
+// After Update the agent keeps its old ah until it restarts.
+func TestTeamAgentShowsWhatIsLeftToDo(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		instance        instances.Instance
+		update, restart bool
+	}{
+		{name: "current"},
+		{name: "older ah", instance: instances.Instance{UpdateAvailable: &instances.UpdateAvailable{Reasons: []string{"AgentHive CLI 1.2.0 → 1.3.0"}}}, update: true},
+		{name: "other update", instance: instances.Instance{UpdateAvailable: &instances.UpdateAvailable{Reasons: []string{"Agent image changed"}}}},
+		{name: "updated, not restarted", instance: instances.Instance{RestartState: instances.RestartState{RestartPending: true}}, restart: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.instance.Spec.ID = "a1"
+			team := v1alpha1.Team{Spec: v1alpha1.TeamSpec{Agents: []v1alpha1.TeamAgent{{AgentID: "a1", Role: "developer"}}}}
+			got := (&Server{}).teamResponse(team, []*instances.Instance{&test.instance})
+			if len(got.Agents) != 1 || got.Agents[0].NeedsUpdate != test.update || got.Agents[0].NeedsRestart != test.restart {
+				t.Fatalf("agents = %+v", got.Agents)
+			}
+		})
+	}
+}

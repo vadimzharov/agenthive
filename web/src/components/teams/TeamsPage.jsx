@@ -3,7 +3,7 @@ import { ArrowUpCircle, MessageSquare, Plus, Trash2, Users } from "lucide-react"
 import { api } from "../../lib/api";
 import { cn } from "../../lib/utils";
 import { DOCS } from "../../lib/docsLinks";
-import { agentStatusLabel, namesText } from "../../lib/teams";
+import { agentHint, agentStatusLabel, namesText } from "../../lib/teams";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ConfirmDialog } from "../ui/confirm-dialog.jsx";
@@ -38,13 +38,14 @@ function AgentLink({ agent, onNavigate }) {
 
 // What the others know about an agent, and why it can't talk to them yet.
 function About({ agent, onNavigate }) {
+  const hint = agentHint(agent);
   return (
     <div className="space-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
       {agent.description && <p>{agent.description}</p>}
-      {agent.hasChat && agent.needsUpdate && agent.status !== "starting" && (
+      {hint && (
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-amber-400">
           <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Update this agent, then it can talk to its team.
+          {hint}
           <button type="button" onClick={() => onNavigate({ type: "agent", id: agent.agentId, tab: "status" })} className="underline">Open agent</button>
         </p>
       )}

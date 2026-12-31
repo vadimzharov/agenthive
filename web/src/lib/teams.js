@@ -48,6 +48,14 @@ export function teamRiskWarnings(teamAgents, instances) {
 }
 
 // Format a team agent status for display.
+// What the owner must do before an agent can talk to its team, "" for nothing.
+export function agentHint({ hasChat, status, needsUpdate, needsRestart }) {
+  if (!hasChat || status === "starting") return "";
+  if (needsUpdate) return "Update and restart this agent, then it can talk to its team.";
+  if (needsRestart) return "Restart this agent, then it can talk to its team.";
+  return "";
+}
+
 export function agentStatusLabel(status) {
   switch (status) {
     case "running": return "Running";

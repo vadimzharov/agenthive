@@ -19,8 +19,9 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   other. The **Teams** page appears when Chat is on (`chat.enabled: true` in the
   Helm chart, with sign-in on). It has no switch of its own. With Chat off,
   nothing changes.
-- **Update your agents** before they can talk to a team: agents created before
-  v0.11.0 have an older `ah` command. The **Teams** page shows which ones.
+- **Update and restart your agents** before they can talk to a team: agents
+  created before v0.11.0 have an older `ah` command. Use **Update** with **Also
+  restart** selected. The **Teams** page shows which ones.
 - **No way back for the chat database.** The chat service changes its database
   when it starts. An older AgentHive version can't open it afterwards. If you may
   have to go back, make a [backup](backup-and-restore.md) or a snapshot of the
