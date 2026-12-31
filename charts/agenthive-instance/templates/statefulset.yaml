@@ -97,7 +97,7 @@ spec:
       # write anywhere under ~/.local (pip, npm, uv, etc.) and other tool
       # directories without permission errors.
       initContainers:
-        {{- include "agenthive-instance.passwdInitContainer" (dict "ctx" . "withHome" true) | nindent 8 }}
+        {{- include "agenthive-instance.passwdInitContainer" (dict "ctx" . "withHome" true "withData" (gt (len .Values.keepHomeFolders) 0)) | nindent 8 }}
         # Toolchain delivery (agent-runtime always, agent-tools when the
         # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
         # staging init container is merged into the same list when
@@ -269,6 +269,16 @@ spec:
               mountPath: {{ $agent.paths.config }}
             - name: data
               mountPath: {{ $agent.paths.data }}
+            {{- range $folder := .Values.keepHomeFolders }}
+            - name: data
+              mountPath: {{ printf "%s/%s" $home $folder | quote }}
+              subPath: {{ printf "home-keep/%s" $folder | quote }}
+            {{- end }}
+            {{- if .Values.keepHomeFolders }}
+            - name: home-keep-cover
+              mountPath: {{ printf "%s/home-keep" $agent.paths.data | quote }}
+              readOnly: true
+            {{- end }}
             - name: workspace
               mountPath: /workspace
             - name: file-credentials
@@ -489,6 +499,12 @@ spec:
         - name: home
           emptyDir:
             sizeLimit: {{ .Values.persistence.home.size }}
+        {{- if .Values.keepHomeFolders }}
+        # Hide home-keep inside the data volume mounted at ~/.cache. This
+        # keeps `rm -rf ~/.cache` from reaching the retained folders.
+        - name: home-keep-cover
+          emptyDir: {}
+        {{- end }}
         # passwd-init writes passwd and group files here; the agent
         # container mounts them via subPath at /etc/passwd and /etc/group.
         - name: passwd-overlay

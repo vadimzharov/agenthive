@@ -281,6 +281,7 @@ func TestClaudeConfigSaveCommandExcludesBackups(t *testing.T) {
 func TestBuildConfigSaveCommand(t *testing.T) {
 	testCases := []struct {
 		agentType AgentType
+		profile   AgentProfile
 		excludes  []string
 		want      []string
 	}{
@@ -299,11 +300,21 @@ func TestBuildConfigSaveCommand(t *testing.T) {
 			excludes:  []string{"./lost+found", "./app-server-control", "./app-server-daemon"},
 			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "--exclude=./app-server-control", "--exclude=./app-server-daemon", "-C", "/home/codex/.codex", "."},
 		},
+		{
+			agentType: AgentType("pi"),
+			profile:   AgentProfile{ConfigHomePath: "/home/pi/.pi/agent"},
+			excludes:  []string{"./lost+found"},
+			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "-C", "/home/pi/.pi/agent", "."},
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(string(tc.agentType), func(t *testing.T) {
-			got := buildConfigSaveCommand(agentProfiles[tc.agentType], tc.excludes)
+			profile := tc.profile
+			if profile.ConfigHomePath == "" {
+				profile = agentProfiles[tc.agentType]
+			}
+			got := buildConfigSaveCommand(profile, tc.excludes)
 			if len(got) != len(tc.want) {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}

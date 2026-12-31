@@ -48,7 +48,12 @@ available.
 ## Agent backups {#agent-backups}
 
 An agent backup contains the agent's settings and volume files, including the
-code-server data volume when that capability is enabled. That volume stores
+code-server data volume when that capability is enabled. The agent's Data
+volume also holds any folders selected in **Folders to keep**, including
+`~/.config` and `~/.local` when selected. Those folders can contain CLI logins
+and other sensitive state, and are included in the encrypted backup. They are
+not included in saved configs, which archive only the agent's configured
+config directory. The code-server volume stores
 the IDE user's home: git logins, tokens, SSH keys, sessions, extensions and
 other files saved in the IDE can therefore be included in the backup. Those
 files can hold logins, sessions, and tokens the agent saved. The backup file is

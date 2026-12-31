@@ -287,6 +287,7 @@ key), ready to be merged into a list with nindent.
 */}}
 {{- define "agenthive-instance.passwdInitContainer" -}}
 {{- $ := .ctx -}}
+{{- $homeDir := printf "/home/%s" $.Values.agentType -}}
 - name: passwd-init
   image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
   securityContext:
@@ -323,6 +324,25 @@ key), ready to be merged into a list with nindent.
       mkdir -p "${HOME_DIR}/.local/share" "${HOME_DIR}/.local/state" "${HOME_DIR}/.local/bin"
       mkdir -p "${HOME_DIR}/.config" "${HOME_DIR}/.claude" "${HOME_DIR}/.codex"
       mkdir -p "${HOME_DIR}/.agents/skills" "${HOME_DIR}/.cache" "${HOME_DIR}/.ssh"
+{{- if .withData }}
+      # Prepare retained data directories as UID 1000 before subPath mounts
+      # are applied. mkdir -p is idempotent and leaves existing contents
+      # and ownership untouched.
+      DATA_ROOT=/tmp/home-keep-data
+{{- range $folder := $.Values.keepHomeFolders }}
+      mkdir -p "$DATA_ROOT/home-keep/{{ $folder }}"
+      mkdir -p "$(dirname "${HOME_DIR}/{{ $folder }}")"
+{{- if eq $folder ".local" }}
+      mkdir -p "$DATA_ROOT/home-keep/.local/share" "$DATA_ROOT/home-keep/.local/state" "$DATA_ROOT/home-keep/.local/bin"
+{{- end }}
+{{- range $managedPath := (list $.Values.agent.paths.config $.Values.agent.paths.data $.Values.agent.paths.skills (printf "%s/.local/share/code-server" $homeDir)) }}
+{{- if hasPrefix (printf "%s/" (printf "%s/%s" $homeDir $folder)) $managedPath }}
+{{- $nestedPath := trimPrefix (printf "%s/" (printf "%s/%s" $homeDir $folder)) $managedPath }}
+      mkdir -p "$DATA_ROOT/home-keep/{{ $folder }}/"{{ include "agenthive-instance.shellQuote" $nestedPath }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}
   volumeMounts:
     {{- if $.Values.readOnlyRootFilesystem }}
@@ -337,8 +357,13 @@ key), ready to be merged into a list with nindent.
 {{- end }}
 {{- if .withData }}
     - name: data
-      mountPath: {{ .dataMountPath }}
+      mountPath: /tmp/home-keep-data
 {{- end }}
+{{- end -}}
+
+{{/* shellQuote returns one POSIX shell word, including paths with quotes. */}}
+{{- define "agenthive-instance.shellQuote" -}}
+'{{ replace "'" "'\"'\"'" . }}'
 {{- end -}}
 
 {{/*

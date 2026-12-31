@@ -82,6 +82,22 @@ The saved-endpoint default in the web dialog is a UI convenience. The API's
 send `"llmSetDefault": true`. It is create-only. The optional
 `readOnlyRootFilesystem` field defaults to `false`.
 
+Persistent agents can keep selected folders under their home directory across
+pod restarts with `keepHomeFolders`, for example:
+
+```json
+{"name":"<your-instance-name>","agentType":"claude","keepHomeFolders":[".config",".local",".aws"]}
+```
+
+The list is empty by default. `.config` and `.local` are supported entries;
+the API accepts up to four additional home-relative folders. Each entry is at
+most 200 characters and uses letters, digits, `.`, `_`, `-`, `+`, `@` and `/`.
+Absolute paths, empty or dot segments, overlapping entries, and paths that
+overlap agent-managed home paths are rejected. Task agents cannot use this
+field. The folders live on the agent's existing data volume, are included in
+agent backups, and can contain logins. See the [storage reference](../../reference/storage.md#agent-home-folders)
+for the persistence boundary and backup details.
+
 To select a toolbox catalog entry, set `capabilities.toolbox.image` to its
 name, for example `"capabilities":{"toolbox":{"image":"Minimal"}}`.
 The name must match an entry in the Harness toolbox catalog. An unknown name
@@ -487,6 +503,11 @@ positive Kubernetes quantity. Changing it on a persistent agent takes effect
 after **Restart**. This is a limit on node disk, not reserved storage. For a
 task with a temporary workspace, the ephemeral storage limit is the sum of
 the workspace and home sizes; its request stays at the workspace size.
+
+`keepHomeFolders` replaces the whole list when supplied, including when it is
+an empty array. Adding or removing a folder changes the pod template and can
+set `restartPending`; removing a folder unmounts it but leaves its files on the
+data volume, so adding it back restores access to them.
 
 Instance responses may include `credentialRefs`, with each attached
 credential's `id`, `name`, `kind` and caller-specific `state` (`available`,

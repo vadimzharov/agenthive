@@ -703,6 +703,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if mode != "persistent" && mode != "task" {
 		return nil, fmt.Errorf(`mode must be "persistent" or "task" (or omitted), got %q`, mode)
 	}
+	if err := p.validateKeepHomeFoldersForAgent(ctx, req.KeepHomeFolders, mode, agentType); err != nil {
+		return nil, err
+	}
 	if err := p.validateAgentDefinitionMode(ctx, agentType, mode); err != nil {
 		return nil, err
 	}
@@ -1609,6 +1612,9 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateAgentDefinitionMode(ctx, checkAgentType, firstNonEmpty(req.Mode, "persistent")); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateKeepHomeFoldersForAgent(ctx, req.KeepHomeFolders, firstNonEmpty(req.Mode, "persistent"), checkAgentType); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	defaultResources, err := p.agentSettings.GetEffectiveDefinitionResources(ctx, string(checkAgentType))
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", checkAgentType, err)
@@ -1815,6 +1821,11 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	}
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
+	}
+	if req.KeepHomeFolders != nil {
+		if err := p.validateKeepHomeFoldersForAgent(ctx, req.KeepHomeFolders, existing.Mode, existing.AgentType); err != nil {
+			return checkCreateWarnings{}, err
+		}
 	}
 	if req.TaskHandoff != nil {
 		if existing.Mode != "task" {
@@ -2126,6 +2137,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
+	}
+	if req.KeepHomeFolders != nil {
+		if err := p.validateKeepHomeFoldersForAgent(ctx, req.KeepHomeFolders, existing.Mode, existing.AgentType); err != nil {
+			return nil, err
+		}
 	}
 	var selectedToolboxImageID string
 	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, selectedToolboxImageID, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
@@ -4761,6 +4777,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"home":      map[string]interface{}{"size": homeSize},
 		},
 		"workspaceVolume": spec.WorkspaceVolume,
+		"keepHomeFolders": stringsToInterfaces(spec.KeepHomeFolders),
 		"resources":       agentValues["resources"],
 		// Agent-type-agnostic, unlike buildOpencodeConfigJSON which only
 		// opencode's branch consumes: the Claude branch reads this block
@@ -4870,9 +4887,16 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)
 		if _, ok := cap.(SkillProvider); ok {
+			content := skillContent[cap.Name()].Content
+			if cap.Name() == "k8s-awareness" {
+				definition, err := p.AgentDefinitionSpec(ctx, spec.AgentType)
+				if err == nil {
+					content += keepHomeFoldersSkillNote(spec, definition.User.Home)
+				}
+			}
 			skills[cap.Name()] = map[string]interface{}{
 				"enabled": cap.Enabled(spec),
-				"content": skillContent[cap.Name()].Content,
+				"content": content,
 			}
 		}
 	}
