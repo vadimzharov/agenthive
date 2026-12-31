@@ -8748,6 +8748,7 @@ paths:
       parameters:
         - {name: owner, in: query, schema: {type: string}, description: Admin only; selects another owner's threads.}
         - {name: agent, in: query, schema: {type: string}}
+        - {name: team, in: query, schema: {type: string}, description: Filter to conversations between agents of this team.}
         - {name: before, in: query, schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
       responses:

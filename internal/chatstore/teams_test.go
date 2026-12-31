@@ -674,6 +674,17 @@ func TestThreadStateAndFilterIncludePeerAndPausedConversations(t *testing.T) {
 	if err != nil || len(page.Recent) != 1 || page.Recent[0].ID != asked.Question.BetweenID {
 		t.Fatalf("from threads=%+v err=%v", page, err)
 	}
+	if page.Recent[0].Between == nil || page.Recent[0].Between.TeamName != "website" {
+		t.Fatalf("thread between metadata=%+v", page.Recent[0].Between)
+	}
+	teamPage, err := s.Threads(ctx, chatapi.ThreadFilter{Owner: "owner", TeamID: "team"})
+	if err != nil || len(teamPage.Recent) != 1 || teamPage.Recent[0].ID != asked.Question.BetweenID {
+		t.Fatalf("team threads=%+v err=%v", teamPage, err)
+	}
+	noTeam, err := s.Threads(ctx, chatapi.ThreadFilter{Owner: "owner", TeamID: "other"})
+	if err != nil || len(noTeam.Waiting) != 0 || len(noTeam.Recent) != 0 {
+		t.Fatalf("other-team threads=%+v err=%v", noTeam, err)
+	}
 	if _, err = s.db.Exec(`UPDATE settings SET value='1' WHERE key='messagesBetweenAgents'`); err != nil {
 		t.Fatal(err)
 	}

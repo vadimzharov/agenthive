@@ -368,6 +368,17 @@ func TestOldOpenQuestionDoesNotHideAReply(t *testing.T) {
 	c.wantState(id, chatapi.ThreadAsking)
 }
 
+// A message has the run it started, but the owner wrote it, not the run's agent.
+func TestOwnerMessageHasNoAgent(t *testing.T) {
+	c := newChat(t)
+	id := c.send("a", 0, "do this").ConversationID
+	c.reply(c.start().ID, "did it")
+	items := c.detail(id).Items
+	if len(items) != 2 || items[0].Run == nil || items[0].AgentID != "" || items[1].AgentID != "a" {
+		t.Fatalf("%+v", items)
+	}
+}
+
 func TestRejectedAnswerCanBeSentAgain(t *testing.T) {
 	c := newChat(t)
 	id := c.send("a", 0, "x").ConversationID

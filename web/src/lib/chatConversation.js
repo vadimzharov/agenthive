@@ -131,16 +131,20 @@ export function questionComposer(question) {
 // { exists, hasChat, stopped }.
 export function conversationComposer({ conversation, items }, agent) {
   if (!conversation) return none("");
-  if (!agent.exists) return disabled("This agent was deleted.");
+  const { between } = conversation;
+  // The bar at the top says why a closed conversation can't go on.
+  if (between?.closedAt) return none("");
+  if (!between && !agent.exists) return disabled("This agent was deleted.");
 
   // An answer comes before a new message, and the oldest question first.
-  const open = items.find((i) => i.kind === "question" && i.question?.status === "open");
+  const open = items.find((i) => i.kind === "question" && !i.question?.to && i.question?.status === "open");
   if (open) {
     return {
       mode: "answer", question: open.question, draftKey: answerDraft(open.question.id),
       placeholder: "Your answer. The agent continues with it.", hint: "Runs without asking for permissions, like a task",
     };
   }
+  if (between && conversation.state !== "asking") return none("You can read this conversation, but not write in it");
   if (conversation.state === "asking") return disabled("Load the older entries to answer the open question.");
   if (!agent.hasChat) return disabled("Add Chat to the agent to write to it.");
   if (agent.stopped) return disabled("Start the agent to write to it.");
@@ -148,6 +152,7 @@ export function conversationComposer({ conversation, items }, agent) {
     mode: "message", draftKey: messageDraft(conversation.id),
     placeholder: {
       working: "You can write now. The agent gets it after this run.",
+      "asking-agent": "You can write now. The agent gets it after this work.",
       waiting: "Add something. It is sent after the message above.",
     }[conversation.state] || `Write to ${conversation.agentName}`,
     hint: "Runs without asking for permissions, like a task",

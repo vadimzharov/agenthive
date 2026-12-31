@@ -85,6 +85,7 @@ type Thread struct {
 type ThreadFilter struct {
 	Owner   string
 	AgentID string
+	TeamID  string
 	// Before is the Next of the previous page.
 	Before string
 	// Limit is 50 when 0, and at most 200. It counts Recent only.

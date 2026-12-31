@@ -37,15 +37,17 @@ function usePoll(fn, enabled) {
 // conversation  ID of the open entry, one of both or none
 // question
 // onOpen({conversation | question}), onOpen({}) goes back to the list
-export function ChatPanel({ agent = "", single = false, conversation = "", question = "", onOpen, onAgentChange, instances, user, authMode, available, reason, onChanged, onNavigate, help, footer, empty }) {
+export function ChatPanel({ agent = "", team = "", single = false, conversation = "", question = "", onOpen, onAgentChange, onTeamClear, instances, user, authMode, available, reason, onChanged, onNavigate, help, footer, empty }) {
   const [threads, dispatchThreads] = useReducer(threadsReducer, agent, createThreadsState);
   const [detail, dispatchDetail] = useReducer(conversationReducer, undefined, createConversationState);
   const [askedState, setAsked] = useState(null); // the open question or note
   const [drafts, setDrafts] = useState({});
   const [newText, setNewText] = useState("");
   const [newOpen, setNewOpen] = useState(false);
+  const [newAgentId, setNewAgentId] = useState("");
   const [dismissing, setDismissing] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(""); // "more" or "older"
   const [error, setError] = useState("");
@@ -61,8 +63,8 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
   keyRef.current = entryKey;
 
   useEffect(() => {
-    if (threadsRef.current.agent !== agent) dispatchThreads({ type: "show", agent });
-  }, [agent]);
+    if (threadsRef.current.agent !== agent || threadsRef.current.team !== team) dispatchThreads({ type: "show", agent, team });
+  }, [agent, team]);
 
   useEffect(() => {
     dispatchDetail({ type: "open", key: entryKey });
@@ -72,9 +74,10 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
   }, [entryKey]);
 
   const refreshList = useCallback(async () => {
-    const { gen, rev, agent: filter } = threadsRef.current;
+    const { gen, rev, agent: filter, team: teamFilter } = threadsRef.current;
     try {
-      dispatchThreads({ type: "page", gen, rev, page: await api.getChatThreads({ agent: filter, limit: PAGE_SIZE }) });
+      const page = await api.getChatThreads({ agent: filter, team: teamFilter, limit: PAGE_SIZE });
+      dispatchThreads({ type: "page", gen, rev, page });
     } catch (err) {
       dispatchThreads({ type: "failed", gen, error: `Couldn't load the list: ${err.message}` });
     }
@@ -148,7 +151,7 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
 
   const actions = {
     back: () => onOpen({}),
-    startNew: () => setNewOpen(true),
+    startNew: (id = agentId) => { setNewAgentId(id || ""); setNewOpen(true); },
     openAgent: (tab) => onNavigate({ type: "agent", id: agentId, tab }),
     startAgent: () => act(() => api.startInstance(agentId)),
     draft: (text) => writeDraft(composer.draftKey, text),
@@ -201,13 +204,18 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
         setLoading("");
       }
     },
+    // Pause, continue, stop a conversation between two agents (#1336 part E)
+    pause: () => act(() => api.pauseChatConversation(conversation)),
+    continue: () => act(() => api.continueChatConversation(conversation)),
+    stopConversation: () => setStopping(true),
+    openBetween: (id) => onOpen({ conversation: String(id) }),
   };
 
   async function loadMore() {
-    const { gen, next: before, agent: filter } = threadsRef.current;
+    const { gen, next: before, agent: filter, team: teamFilter } = threadsRef.current;
     setLoading("more");
     try {
-      dispatchThreads({ type: "older", gen, before, page: await api.getChatThreads({ agent: filter, before, limit: PAGE_SIZE }) });
+      dispatchThreads({ type: "older", gen, before, page: await api.getChatThreads({ agent: filter, team: teamFilter, before, limit: PAGE_SIZE }) });
     } catch (err) {
       dispatchThreads({ type: "failed", gen, error: `Couldn't load more: ${err.message}` });
     } finally {
@@ -233,9 +241,9 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
       <div className="flex min-h-0 flex-1">
         <div className={cn("min-h-0 w-full md:flex md:w-auto", entryKey ? "hidden" : "flex")}>
           <ChatList
-            state={threads} selectedKey={entryKey} agents={single ? [] : agents.filter((a) => a.hasChat || !a.exists || a.id === agent || threads.recent.some((t) => t.agentId === a.id))}
+            state={threads} selectedKey={entryKey} agents={single ? [] : agents.filter((a) => a.hasChat || !a.exists || a.id === agent || [...threads.waiting, ...threads.recent].some((t) => t.agentId === a.id || t.between?.from?.agentId === a.id || t.between?.to?.agentId === a.id))}
             onSelect={(t) => onOpen(t.kind === "conversation" ? { conversation: String(t.id) } : { question: String(t.id) })}
-            onNew={() => setNewOpen(true)} canStart={canStart} onAgentChange={onAgentChange}
+            onNew={() => { setNewAgentId(""); setNewOpen(true); }} canStart={canStart} onAgentChange={onAgentChange} team={team} onTeamClear={onTeamClear}
             onLoadMore={loadMore} loadingMore={loading === "more"} help={help} footer={footer} empty={empty}
           />
         </div>
@@ -254,7 +262,7 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
           )}
         </div>
       </div>
-      <NewConversationDialog open={newOpen} agents={single ? agents.filter((a) => a.id === agent) : agents} agentId={agentId} text={newText} onText={setNewText} onClose={() => setNewOpen(false)} onCreate={create} />
+      <NewConversationDialog open={newOpen} agents={single ? agents.filter((a) => a.id === agent) : agents} agentId={newAgentId || agentId} text={newText} onText={setNewText} onClose={() => setNewOpen(false)} onCreate={create} />
       <ConfirmDialog
         open={!!dismissing} onOpenChange={(open) => !open && setDismissing(null)} title={dismissing ? `Dismiss question ${dismissing.id}?` : ""}
         description="The agent won't get an answer to it." confirmLabel="Dismiss"
@@ -264,6 +272,12 @@ export function ChatPanel({ agent = "", single = false, conversation = "", quest
         open={deleting} onOpenChange={setDeleting} title="Delete this conversation?"
         description="It's removed for good, with the output of its runs. The agent and its files stay as they are."
         onConfirm={async () => { await api.deleteChatConversation(conversation); dispatchThreads({ type: "deleted", key: entryKey }); onOpen({}); onChanged?.(); }}
+      />
+      <ConfirmDialog
+        open={stopping} onOpenChange={setStopping} title="Stop this conversation?"
+        description="The agent that waits is told and gets no answer. The other agent's run is cancelled." destructive
+        confirmLabel="Stop"
+        onConfirm={async () => { await api.stopChatConversation(conversation); refreshAll(); }}
       />
     </div>
   );

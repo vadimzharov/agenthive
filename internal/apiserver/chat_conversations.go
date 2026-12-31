@@ -61,7 +61,7 @@ func (s *Server) handleChatThreads(w http.ResponseWriter, r *http.Request) {
 		writeConversationError(w, err)
 		return
 	}
-	page, err := s.conversations.Threads(r.Context(), chatapi.ThreadFilter{Owner: owner, AgentID: r.URL.Query().Get("agent"), Before: r.URL.Query().Get("before"), Limit: limit})
+	page, err := s.conversations.Threads(r.Context(), chatapi.ThreadFilter{Owner: owner, AgentID: r.URL.Query().Get("agent"), TeamID: r.URL.Query().Get("team"), Before: r.URL.Query().Get("before"), Limit: limit})
 	if owner != caller {
 		s.auditChatCrossUser(r, "threads", owner, chatResultStatus(err, http.StatusOK))
 	}

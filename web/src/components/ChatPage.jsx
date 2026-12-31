@@ -32,7 +32,7 @@ function Notice({ title, help, children, actions }) {
 
 // `agent`, `conversation` and `question` come from the URL. `status` is
 // GET /api/chat, polled once in App.jsx; onChanged refreshes it.
-export function ChatPage({ agent = "", conversation = "", question = "", instances, instancesLoading, status, onChanged, onNavigate, isAdmin, onCreateHelper, user, authMode }) {
+export function ChatPage({ agent = "", team = "", conversation = "", question = "", instances, instancesLoading, status, onChanged, onNavigate, isAdmin, onCreateHelper, user, authMode }) {
   const [telegram, setTelegram] = useState(null); // the channel, null without a bot
   const [telegramLoaded, setTelegramLoaded] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
@@ -84,10 +84,11 @@ export function ChatPage({ agent = "", conversation = "", question = "", instanc
   } else {
     content = (
       <ChatPanel
-        agent={agent} conversation={conversation} question={question} instances={instances} user={user} authMode={authMode}
+        agent={agent} team={team} conversation={conversation} question={question} instances={instances} user={user} authMode={authMode}
         available={available} reason={status.reason} onChanged={onChanged} onNavigate={onNavigate} help={help}
-        onOpen={(entry) => onNavigate({ type: "chat", ...(agent ? { agent } : {}), ...entry })}
-        onAgentChange={(id) => onNavigate({ type: "chat", ...(id ? { agent: id } : {}) })}
+        onOpen={(entry) => onNavigate({ type: "chat", ...(agent ? { agent } : {}), ...(team ? { team } : {}), ...entry })}
+        onAgentChange={(id) => onNavigate({ type: "chat", ...(id ? { agent: id } : {}), ...(team ? { team } : {}) })}
+        onTeamClear={() => onNavigate({ type: "chat", ...(agent ? { agent } : {}) })}
         empty={<>
           <p>Nothing here yet.</p>
           <p>Use <strong>New</strong> to give an agent something to do. To try a question, open the terminal of an agent with Chat and enter:</p>

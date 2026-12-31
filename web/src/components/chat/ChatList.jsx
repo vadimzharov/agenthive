@@ -1,8 +1,9 @@
 import React from "react";
-import { MessageSquare, Plus, Terminal } from "lucide-react";
+import { MessageSquare, Plus, Terminal, Users } from "lucide-react";
 import { Button } from "../ui/button.jsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select.jsx";
 import { threadKey, threadTag } from "../../lib/chatThreads.js";
+import { threadTitle, threadTeam } from "../../lib/chatBetween.js";
 import { cn, formatRelativeTime } from "../../lib/utils.js";
 
 const ALL_AGENTS = "all"; // Select items can't have an empty value
@@ -21,7 +22,10 @@ export function Tag({ tone, className, children }) {
 function Entry({ thread, selected, onSelect }) {
   const tag = threadTag(thread);
   const conversation = thread.kind === "conversation";
-  const Icon = conversation ? MessageSquare : Terminal;
+  const between = thread.between;
+  const Icon = between ? Users : conversation ? MessageSquare : Terminal;
+  const title = between ? threadTitle(thread) : thread.agentName;
+  const team = between ? threadTeam(thread) : "";
   return (
     <button
       type="button"
@@ -31,14 +35,15 @@ function Entry({ thread, selected, onSelect }) {
     >
       <span className="flex min-w-0 items-center gap-2 text-sm">
         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="truncate font-medium">{thread.agentName}</span>
+        <span className="truncate font-medium">{title}</span>
         <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatRelativeTime(thread.updatedAt)}</span>
       </span>
       <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{thread.kind === "note" && "Note: "}{thread.title}</span>
-      {(tag || !conversation) && (
+      {(tag || !conversation || team) && (
         <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
           {tag && <Tag tone={tag.tone}>{tag.text}</Tag>}
           {!conversation && <span>{thread.fromTask ? "from a task" : "from its terminal"}</span>}
+          {team && <span>team {team}</span>}
         </span>
       )}
     </button>
@@ -47,7 +52,7 @@ function Entry({ thread, selected, onSelect }) {
 
 // The left side: every conversation, question and note. `agents` is empty on
 // the agent page, where the list has one agent.
-export function ChatList({ state, agents = [], selectedKey, onSelect, onNew, canStart, onAgentChange, onLoadMore, loadingMore, help, footer, empty }) {
+export function ChatList({ state, agents = [], selectedKey, onSelect, onNew, canStart, onAgentChange, team, onTeamClear, onLoadMore, loadingMore, help, footer, empty }) {
   const none = !state.waiting.length && !state.recent.length && !state.next;
   return (
     <section className="flex min-h-0 w-full flex-col border-border md:w-[348px] md:shrink-0 md:border-r" aria-label="Conversations and questions">
@@ -67,6 +72,7 @@ export function ChatList({ state, agents = [], selectedKey, onSelect, onNew, can
           </Select>
         </div>
       )}
+      {team && <div className="mx-4 mb-2 flex min-h-10 items-center gap-2 rounded-md border border-border px-3 text-xs"><span className="mr-auto">Team: {state.waiting.find((t) => t.between?.teamId === team)?.between.teamName || state.recent.find((t) => t.between?.teamId === team)?.between.teamName || team}</span><button type="button" className="min-h-10 underline" onClick={onTeamClear}>Show all</button></div>}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {SECTIONS.map(([key, label]) => state[key].length > 0 && (
           <section key={key} aria-label={label}>

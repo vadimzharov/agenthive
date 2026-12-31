@@ -264,8 +264,8 @@ func TestChatThreadsOwnerFilterIsForAdmins(t *testing.T) {
 		fake := &conversationFake{}
 		s.SetChat(fake)
 		w := httptest.NewRecorder()
-		s.handleChatThreads(w, chatRequest("local:eve", role, httptest.NewRequest("GET", "/api/chat/threads?owner=local:bob&agent=agent-a&before=cursor-a&limit=4", nil)))
-		if w.Code != 200 || fake.filter != (chatapi.ThreadFilter{Owner: want, AgentID: "agent-a", Before: "cursor-a", Limit: 4}) {
+		s.handleChatThreads(w, chatRequest("local:eve", role, httptest.NewRequest("GET", "/api/chat/threads?owner=local:bob&agent=agent-a&team=team-a&before=cursor-a&limit=4", nil)))
+		if w.Code != 200 || fake.filter != (chatapi.ThreadFilter{Owner: want, AgentID: "agent-a", TeamID: "team-a", Before: "cursor-a", Limit: 4}) {
 			t.Fatalf("%s: status=%d filter=%+v", role, w.Code, fake.filter)
 		}
 		if strings.Contains(audit.String(), `"crossUser":true`) != (role == "admin") {
