@@ -74,26 +74,38 @@ func (s *Server) syncTeams(ctx, adminCtx context.Context) error {
 	for i := range teamsList {
 		team := &teamsList[i]
 		peers := make([]chatapi.Peer, 0, len(team.Spec.Agents))
-		kept := make([]v1alpha1.TeamAgent, 0, len(team.Spec.Agents))
+		missing := map[string]bool{}
 		for _, member := range team.Spec.Agents {
 			instance, getErr := s.provisioner.Get(adminCtx, member.AgentID)
 			if errors.Is(getErr, instances.ErrNotFound) {
+				missing[member.AgentID] = true
 				continue
 			}
 			if getErr != nil {
-				return getErr
-			}
-			if instances.EffectiveOwner(instance.Spec.Owner) != instances.EffectiveOwner(team.Spec.Owner) {
+				peers = append(peers, chatapi.Peer{AgentID: member.AgentID, AgentName: member.AgentID, Role: member.Role})
 				continue
 			}
-			kept = append(kept, member)
+			if instances.EffectiveOwner(instance.Spec.Owner) != instances.EffectiveOwner(team.Spec.Owner) {
+				missing[member.AgentID] = true
+				continue
+			}
 			peers = append(peers, chatapi.Peer{AgentID: member.AgentID, AgentName: instance.Spec.Name, Role: member.Role})
 		}
-		if len(kept) != len(team.Spec.Agents) {
+		if len(missing) > 0 {
 			owner := team.Spec.Owner
 			if err := s.teamStore.WithOwnerLock(ctx, owner, func() error {
-				team.Spec.Agents = kept
-				return s.teamStore.Update(ctx, team)
+				current, err := s.teamStore.Get(ctx, teams.IDFromObjectName(team.Name))
+				if err != nil {
+					return err
+				}
+				kept := make([]v1alpha1.TeamAgent, 0, len(current.Spec.Agents))
+				for _, member := range current.Spec.Agents {
+					if !missing[member.AgentID] {
+						kept = append(kept, member)
+					}
+				}
+				current.Spec.Agents = kept
+				return s.teamStore.Update(ctx, current)
 			}); err != nil {
 				return err
 			}

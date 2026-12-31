@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	k8stesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -74,6 +76,49 @@ func TestSyncTeamsDropsOnlyConfirmedMissingAgents(t *testing.T) {
 	stored, err := s.teamStore.Get(context.Background(), "t1")
 	if err != nil || len(stored.Spec.Agents) != 0 {
 		t.Fatalf("stored team=%+v err=%v", stored, err)
+	}
+}
+
+func TestSyncTeamsKeepsUnreadableAgentAndRemovesConfirmedMissing(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	team := &v1alpha1.Team{ObjectMeta: metav1.ObjectMeta{Name: "team-t2", Namespace: testNS}, Spec: v1alpha1.TeamSpec{
+		Name: "team two", Owner: "local:alice", Agents: []v1alpha1.TeamAgent{{AgentID: "unreadable", Role: "reviewer"}, {AgentID: "missing-id", Role: "developer"}},
+	}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(team).Build()
+	ts := newTestServer(t)
+	s := ts.Server
+	s.teamStore = teams.NewStore(c, testNS)
+	svc := &teamSyncStub{chatSyncStub: &chatSyncStub{}}
+	s.chat = svc
+	ts.dyn.PrependReactor("get", "agentinstances", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.(k8stesting.GetAction).GetName() == "unreadable" {
+			return true, nil, fmt.Errorf("temporary API failure")
+		}
+		return false, nil, nil
+	})
+	if err := s.syncTeams(context.Background(), context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.teamStore.Get(context.Background(), "t2")
+	if err != nil || len(stored.Spec.Agents) != 1 || stored.Spec.Agents[0].AgentID != "unreadable" {
+		t.Fatalf("stored=%+v err=%v", stored, err)
+	}
+	if svc.calls != 1 || len(svc.teams) != 1 || len(svc.teams[0].Agents) != 1 || svc.teams[0].Agents[0].AgentID != "unreadable" {
+		t.Fatalf("PutTeams calls=%d teams=%+v", svc.calls, svc.teams)
+	}
+}
+
+func TestSyncTeamsSkipsDuringRestore(t *testing.T) {
+	s := newTestServer(t).Server
+	s.chat = &teamSyncStub{chatSyncStub: &chatSyncStub{}}
+	s.restores = &restoreAPIState{uploading: true}
+	if err := s.syncTeams(context.Background(), context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.chat.(*teamSyncStub).calls != 0 {
+		t.Fatal("PutTeams ran during restore")
 	}
 }
 
