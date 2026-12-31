@@ -246,14 +246,16 @@ func (c *chatRuns) syncDirectory(ctx context.Context) {
 		if agent == nil || agent.Spec.ID == "" || agent.Spec.Mode == "task" || !instances.CapabilityMapEnables(agent.Spec.Capabilities, "chat") {
 			continue
 		}
-		state := chatapi.DirectoryRunning
-		switch {
-		case agent.Spec.Stopped:
+		var state chatapi.DirectoryState
+		switch teamAgentStatus(agent.Spec.Stopped, agent.Spec.Provisioning, agent.Phase, agent.ActiveTask != nil) {
+		case "stopped":
 			state = chatapi.DirectoryStopped
-		case agent.Spec.Provisioning || agent.Phase != instances.PhaseRunning:
+		case "starting":
 			state = chatapi.DirectoryStarting
-		case agent.ActiveTask != nil:
+		case "busy":
 			state = chatapi.DirectoryBusy
+		default:
+			state = chatapi.DirectoryRunning
 		}
 		agents = append(agents, chatapi.DirectoryAgent{ID: agent.Spec.ID, Name: agent.Spec.Name, Owner: instances.EffectiveOwner(agent.Spec.Owner), State: state})
 	}

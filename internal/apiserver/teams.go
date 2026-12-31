@@ -395,7 +395,7 @@ func (s *Server) teamResponse(team v1alpha1.Team, instancesList []*instances.Ins
 		if instance == nil {
 			continue
 		}
-		status := teamAgentStatus(instance.Phase, instance.ActiveTask != nil)
+		status := teamAgentStatus(instance.Spec.Stopped, instance.Spec.Provisioning, instance.Phase, instance.ActiveTask != nil)
 		needsUpdate := false
 		if instance.UpdateAvailable != nil {
 			for _, reason := range instance.UpdateAvailable.Reasons {
@@ -410,11 +410,11 @@ func (s *Server) teamResponse(team v1alpha1.Team, instancesList []*instances.Ins
 	return out
 }
 
-func teamAgentStatus(phase instances.Phase, hasActiveTask bool) string {
-	if phase == instances.PhaseStopped {
+func teamAgentStatus(stopped, provisioning bool, phase instances.Phase, hasActiveTask bool) string {
+	if stopped {
 		return "stopped"
 	}
-	if phase == instances.PhaseProvisioning || phase != instances.PhaseRunning {
+	if provisioning || phase != instances.PhaseRunning {
 		return "starting"
 	}
 	if hasActiveTask {
