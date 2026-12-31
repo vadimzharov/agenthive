@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { Button } from "../ui/button";
@@ -6,8 +6,6 @@ import { Dialog, DialogContent, DialogHeader, DialogBody, DialogFooter } from ".
 import { Input } from "../ui/input";
 import { Hint } from "../ui/label";
 import { teamRiskWarnings, isValidRole, candidateStatus } from "../../lib/teams";
-
-const ROLE_HINT_TEXT = "Lowercase letters, digits and dashes. The others use the role to ask: ah ask architect \"...\"";
 
 function CandidateRow({ candidate, onAdd, agents }) {
   const status = candidateStatus(candidate);
@@ -72,34 +70,29 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
     return ids;
   }, [teams, team]);
 
-  // Filter to persistent agents with same owner, excluding child agents
-  const owner = user?.subject;
-  const candidates = useMemo(() => {
-    return instances
-      .filter((inst) => {
-        if (inst.spec.mode === "task") return false;
-        if (inst.spec.owner !== owner && !(isAdmin && inst.spec.owner)) return false;
-        // Exclude child agents
-        if (inst.spec.parentId) return false;
-        return true;
-      })
-      .map((inst) => {
-        const inOtherTeam = [...teamAgentIds].includes(inst.spec.id);
-        const teamInfo = inOtherTeam
-          ? teams.find((t) => t.agents.some((a) => a.agentId === inst.spec.id))
-          : null;
-        return {
-          agentId: inst.spec.id,
-          agentName: inst.spec.name,
-          agentType: inst.spec.agentType,
-          hasChat: inst.spec.capabilities?.chat != null,
-          teamId: teamInfo?.id || null,
-          teamName: teamInfo?.name || null,
-          reason: inst.spec.parentId ? "Child agent" : null,
-        };
-      })
+  // Fetch candidates from the API (only user's own persistent agents)
+  const [candidates, setCandidates] = useState([]);
+  const [candidatesLoading, setCandidatesLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    setCandidatesLoading(true);
+    api.getTeamCandidates().then((list) => {
+      if (active) setCandidates(list || []);
+    }).catch(() => {
+      if (active) setCandidates([]);
+    }).finally(() => {
+      if (active) setCandidatesLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  // Filter out candidates with a reason (not available) and those already in the agents list
+  const availableCandidates = useMemo(() => {
+    return candidates
+      .filter((c) => !c.reason && !agents.some((a) => a.agentId === c.agentId))
       .sort((a, b) => a.agentName.localeCompare(b.agentName));
-  }, [instances, owner, isAdmin, teamAgentIds, teams]);
+  }, [candidates, agents]);
 
   const handleAdd = useCallback((candidate, needsChat) => {
     setAgents((prev) => [...prev, {
@@ -109,6 +102,7 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
       description: "",
       addChat: needsChat,
     }]);
+    setHasUnsaved(true);
   }, []);
 
   const handleRemove = useCallback((agentId) => {
@@ -137,29 +131,48 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
 
   const validate = useCallback(() => {
     const errs = {};
-    if (!name.trim()) {
+    const trimmed = name.trim();
+    if (!trimmed) {
       errs.name = "Name is required.";
+    } else if (trimmed.length > 63) {
+      errs.name = "Name must be at most 63 characters.";
     }
     // Check name uniqueness across teams
-    const nameLower = name.trim().toLowerCase();
+    const nameLower = trimmed.toLowerCase();
     const dupTeam = teams.find((t) => t.id !== team?.id && t.name.toLowerCase() === nameLower);
     if (dupTeam) {
-      errs.name = `Team "${name.trim()}" already exists.`;
+      errs.name = `Team "${trimmed}" already exists.`;
+    }
+
+    // Max 20 agents
+    if (agents.length > 20) {
+      errs.maxAgents = "A team can have at most 20 agents.";
     }
 
     const roles = new Set();
     for (const agent of agents) {
       const key = agent.agentId;
-      if (!agent.role.trim()) {
-        errs[key] = errs[key] || { role: "Role is required." };
-      } else if (!isValidRole(agent.role)) {
-        errs[key] = errs[key] || { role: "Role must be lowercase letters, digits and dashes (2+ chars)." };
-      } else if (agent.role === "owner") {
-        errs[key] = errs[key] || { role: "\"owner\" is a reserved role." };
-      } else if (roles.has(agent.role)) {
-        errs[key] = errs[key] || { role: `Role "${agent.role}" is already used.` };
+      const agentErrs = {};
+      const role = agent.role.trim();
+      if (!role) {
+        agentErrs.role = "Role is required.";
+      } else if (!isValidRole(role)) {
+        agentErrs.role = "Role must be lowercase letters, digits and dashes (1–40 chars).";
+      } else if (roles.has(role)) {
+        agentErrs.role = `Role "${role}" is already used.`;
       } else {
-        roles.add(agent.role);
+        roles.add(role);
+      }
+      // Role must not match another agent's name in the team
+      if (role && agents.some((a) => a.agentId !== agent.agentId && a.agentName === role)) {
+        agentErrs.role = `Role "${role}" matches another agent's name.`;
+      }
+      // Description length
+      if (agent.description.length > 300) {
+        agentErrs.description = "Description must be at most 300 characters.";
+      }
+      if (Object.keys(agentErrs).length > 0) {
+        errs[key] = agentErrs;
       }
     }
 
@@ -280,7 +293,11 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
                               placeholder="What they can do"
                               aria-label={`Description of ${agent.agentName || agent.agentId}`}
                               className="h-8"
+                              aria-invalid={!!errors[agent.agentId]?.description}
                             />
+                            {errors[agent.agentId]?.description && (
+                              <p className="text-xs text-red-400 mt-0.5">{errors[agent.agentId].description}</p>
+                            )}
                           </td>
                           <td className="px-4 py-2 text-right">
                             <Button variant="ghost" size="sm" onClick={() => handleRemove(agent.agentId)} aria-label={`Remove ${agent.agentName || agent.agentId}`} className="min-h-10 min-w-10">
@@ -301,11 +318,14 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
           <div role="group" aria-labelledby="teams-add-label" className="block my-3 text-sm">
             <span id="teams-add-label" className="font-medium text-foreground">Add an agent</span>
             <div className="border border-border rounded-lg overflow-hidden mt-1">
-              {candidates.map((c) => (
-                <CandidateRow key={c.agentId} candidate={c} onAdd={handleAdd} agents={agents} />
-              ))}
-              {candidates.length === 0 && (
+              {candidatesLoading ? (
+                <p className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>
+              ) : availableCandidates.length === 0 ? (
                 <p className="px-4 py-3 text-sm text-muted-foreground">No agents available to add.</p>
+              ) : (
+                availableCandidates.map((c) => (
+                  <CandidateRow key={c.agentId} candidate={c} onAdd={handleAdd} agents={agents} />
+                ))
               )}
             </div>
             <Hint>
@@ -326,6 +346,7 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
             </div>
           )}
 
+          {errors.maxAgents && <p className="text-sm text-red-400 mt-2">{errors.maxAgents}</p>}
           {savingError && <p className="text-sm text-red-400 mt-2">{savingError}</p>}
         </DialogBody>
 

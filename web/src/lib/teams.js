@@ -1,11 +1,12 @@
 // Teams page helpers -- data shaping, validation, warning checks.
 
-const ROLE_PATTERN = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/;
+const ROLE_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 // Check that a role string is valid.
 export function isValidRole(role) {
   if (!role) return false;
   if (role === "owner") return false;
+  if (role.length > 40) return false;
   return ROLE_PATTERN.test(role);
 }
 
@@ -51,7 +52,7 @@ export function agentStatusLabel(status) {
 // Returns { ok: boolean, reason?: string }
 export function candidateStatus(candidate) {
   if (candidate.reason) return { ok: false, reason: candidate.reason };
-  if (!candidate.hasChat) return { ok: true, reason: "no-chat" };
   if (candidate.teamId) return { ok: false, reason: `In team ${candidate.teamName}. An agent can be in one team, so remove it there first.` };
+  if (!candidate.hasChat) return { ok: true, reason: "no-chat" };
   return { ok: true };
 }

@@ -9,6 +9,12 @@ describe("isValidRole", () => {
     assert.equal(isValidRole("a1"), true);
   });
 
+  it("accepts single-character roles", () => {
+    assert.equal(isValidRole("a"), true);
+    assert.equal(isValidRole("z"), true);
+    assert.equal(isValidRole("1"), true);
+  });
+
   it("rejects invalid roles", () => {
     assert.equal(isValidRole(""), false);
     assert.equal(isValidRole("owner"), false);
@@ -16,7 +22,11 @@ describe("isValidRole", () => {
     assert.equal(isValidRole("code_reviewer"), false);
     assert.equal(isValidRole("-start"), false);
     assert.equal(isValidRole("end-"), false);
-    assert.equal(isValidRole("a"), false); // single char doesn't match pattern
+  });
+
+  it("rejects roles over 40 characters", () => {
+    assert.equal(isValidRole("a".repeat(41)), false);
+    assert.equal(isValidRole("a".repeat(40)), true);
   });
 });
 
@@ -84,6 +94,13 @@ describe("candidateStatus", () => {
 
   it("blocks agents in another team", () => {
     const c = { hasChat: true, teamId: "t1", teamName: "website" };
+    const s = candidateStatus(c);
+    assert.equal(s.ok, false);
+    assert.ok(s.reason?.includes("In team website"));
+  });
+
+  it("blocks agents in another team even without chat (teamId before hasChat)", () => {
+    const c = { hasChat: false, teamId: "t1", teamName: "website" };
     const s = candidateStatus(c);
     assert.equal(s.ok, false);
     assert.ok(s.reason?.includes("In team website"));
