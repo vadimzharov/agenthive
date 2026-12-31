@@ -873,6 +873,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		StorageConfigSize:           storageSizes.StorageConfigSize,
 		StorageDataSize:             storageSizes.StorageDataSize,
 		StorageWorkspaceSize:        storageSizes.StorageWorkspaceSize,
+		StorageHomeSize:             req.StorageHomeSize,
+		KeepHomeFolders:             append([]string(nil), req.KeepHomeFolders...),
 		WorkspaceVolume:             req.WorkspaceVolume,
 		StorageClassName:            storageClassName,
 		VolumeRetentionPolicy:       normalizeRetention(req.VolumeRetentionPolicy),
@@ -2334,6 +2336,12 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
 	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
 	spec.StorageWorkspaceSize = firstNonEmpty(req.StorageWorkspaceSize, spec.StorageWorkspaceSize)
+	if req.StorageHomeSize != nil {
+		spec.StorageHomeSize = *req.StorageHomeSize
+	}
+	if req.KeepHomeFolders != nil {
+		spec.KeepHomeFolders = append([]string(nil), req.KeepHomeFolders...)
+	}
 	// WorkspaceVolume is create-only: reject any attempt to change it.
 	if req.WorkspaceVolume != "" && req.WorkspaceVolume != spec.WorkspaceVolume {
 		return nil, fmt.Errorf("workspaceVolume cannot be changed on an existing instance")
@@ -4106,6 +4114,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.TaskStartedAt = spec.TaskStartedAt
 	inst.TaskCompletedAt = spec.TaskCompletedAt
 	inst.TaskEndedBy = spec.TaskEndedBy
+	inst.LastRestart = spec.LastRestart
 	inst.TaskHandoff = spec.TaskHandoffSummary
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
 		inst.RestartState = p.computeRestartStateWithPVCsUsing(ctx, spec, instancePVCs, readClient)

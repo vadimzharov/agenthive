@@ -179,6 +179,14 @@ type StoredSpec struct {
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+	// StorageHomeSize limits the temporary home folder (an emptyDir, #1396).
+	// Empty means the fleet default, resolved at every render, so a changed
+	// default reaches existing agents with their next Update.
+	StorageHomeSize string `json:"storageHomeSize,omitempty"`
+	// KeepHomeFolders are folders under home that survive a restart, relative
+	// to home (".config"). They live on the data volume (#1092). Persistent
+	// agents only; empty by default.
+	KeepHomeFolders []string `json:"keepHomeFolders,omitempty"`
 	// WorkspaceVolume is "persistent" (the default, a PVC-backed workspace)
 	// or "ephemeral" (an emptyDir with a sizeLimit). Only valid with
 	// mode == "task". Create-only: snapshotted at Create and cannot change
@@ -497,6 +505,7 @@ type StoredSpec struct {
 	TaskOutput      string         `json:"taskOutput,omitempty"`
 	TaskStartedAt   *time.Time     `json:"taskStartedAt,omitempty"`
 	TaskPod         *TaskPodStatus `json:"-"` // surfaced at Instance.taskPod, never part of spec
+	LastRestart     *LastRestart   `json:"-"` // surfaced at Instance.lastRestart, never part of spec
 	TaskCompletedAt *time.Time     `json:"taskCompletedAt,omitempty"`
 	// TaskEndedBy is "handoff" when the handoff watcher ended a task-mode
 	// agent (valid handoff + idle/near-deadline), or empty for normal exit.
@@ -721,6 +730,14 @@ type CreateRequest struct {
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+	// StorageHomeSize limits the temporary home folder (an emptyDir, #1396).
+	// Empty means the fleet default, resolved at every render, so a changed
+	// default reaches existing agents with their next Update.
+	StorageHomeSize string `json:"storageHomeSize,omitempty"`
+	// KeepHomeFolders are folders under home that survive a restart, relative
+	// to home (".config"). They live on the data volume (#1092). Persistent
+	// agents only; empty by default.
+	KeepHomeFolders []string `json:"keepHomeFolders,omitempty"`
 
 	// WorkspaceVolume: "persistent" (default, PVC-backed) or "ephemeral"
 	// (emptyDir with sizeLimit). Only valid with mode == "task".
@@ -921,6 +938,13 @@ type UpdateRequest struct {
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
 
+	// StorageHomeSize: nil means "leave as-is"; "" goes back to the fleet
+	// default (#1396).
+	StorageHomeSize *string `json:"storageHomeSize,omitempty"`
+	// KeepHomeFolders: nil means "leave as-is"; a non-nil slice, including an
+	// empty one, replaces the list (#1092).
+	KeepHomeFolders []string `json:"keepHomeFolders"`
+
 	// WorkspaceVolume: non-empty attempts to change it (always rejected
 	// with 400 since it's create-only).
 	WorkspaceVolume string `json:"workspaceVolume,omitempty"`
@@ -1102,6 +1126,11 @@ type Instance struct {
 	TaskCompletedAt *time.Time     `json:"taskCompletedAt,omitempty"`
 	TaskEndedBy     string         `json:"taskEndedBy,omitempty"`
 
+	// LastRestart is why the agent's container or pod last ended without
+	// anyone asking for it (#1396). Persistent agents only; absent when that
+	// never happened.
+	LastRestart *LastRestart `json:"lastRestart,omitempty"`
+
 	// SkillsOutdated lists custom skill names whose current library content hash
 	// differs from the hash recorded in AppliedCustomSkills. Empty means all
 	// attached skills are up to date. Only meaningful for persistent instances
@@ -1243,4 +1272,23 @@ func WithActor(ctx context.Context, a string) context.Context {
 // ActorFrom returns the actor string from ctx, or "" if not set.
 func ActorFrom(ctx context.Context) string {
 	return actor.From(ctx)
+}
+
+// Reasons for LastRestart.
+const (
+	RestartReasonEvicted   = "evicted"
+	RestartReasonOOMKilled = "oomKilled"
+	RestartReasonExited    = "exited"
+)
+
+// LastRestart describes the last unplanned end of a persistent agent's
+// container or pod (#1396).
+type LastRestart struct {
+	Reason string `json:"reason"`
+	// Message is a sentence for people, for example "the home folder exceeded
+	// its 10Gi limit".
+	Message string `json:"message"`
+	// ExitCode is the agent container's exit code; absent for an eviction.
+	ExitCode *int      `json:"exitCode,omitempty"`
+	At       time.Time `json:"at"`
 }

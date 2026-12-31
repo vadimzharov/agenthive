@@ -200,6 +200,15 @@ type AgentInstanceSpec struct {
 	StorageDataSize string `json:"storageDataSize,omitempty"`
 	// +optional
 	StorageWorkspaceSize string `json:"storageWorkspaceSize,omitempty"`
+	// StorageHomeSize limits the temporary home folder. Empty means the
+	// fleet default, resolved at every render (#1396).
+	// +optional
+	StorageHomeSize string `json:"storageHomeSize,omitempty"`
+	// KeepHomeFolders are folders, relative to home, that survive a restart
+	// (#1092). Persistent agents only.
+	// +optional
+	// +listType=atomic
+	KeepHomeFolders []string `json:"keepHomeFolders,omitempty"`
 	// WorkspaceVolume is "persistent" (PVC, default) or "ephemeral"
 	// (emptyDir with sizeLimit). Only valid with mode: task.
 	// +optional
@@ -418,6 +427,10 @@ type AgentInstanceStatus struct {
 	// awaiting a new start. Empty for older records until observed.
 	// +optional
 	LastRunAgentImage string `json:"lastRunAgentImage,omitempty"`
+	// LastRestart is why the agent's container or pod last ended without
+	// anyone asking for it (#1396).
+	// +optional
+	LastRestart *LastRestart `json:"lastRestart,omitempty"`
 
 	// Steps are the progress of the latest apply, in order (#141, #42).
 	// +optional
@@ -512,6 +525,18 @@ type AgentInstanceStatus struct {
 	// +optional
 	// +listType=atomic
 	HostConflicts []HostConflictEntry `json:"hostConflicts,omitempty"`
+}
+
+// LastRestart describes the last unplanned end of a persistent agent's
+// container or pod.
+type LastRestart struct {
+	// Reason is evicted, oomKilled or exited.
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+	// ExitCode is the agent container's exit code; absent for an eviction.
+	// +optional
+	ExitCode *int32      `json:"exitCode,omitempty"`
+	At       metav1.Time `json:"at"`
 }
 
 // TaskPodStatus is the current task pod's init progress.

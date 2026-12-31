@@ -10443,6 +10443,17 @@ components:
         storageWorkspaceSize:
           type: string
           description: PVC size for workspace volume (e.g. `20Gi`). For ephemeral workspaces, the emptyDir sizeLimit.
+        storageHomeSize:
+          type: string
+          description: >
+            Size limit of the temporary home folder (e.g. `10Gi`). Omit it to use the default from Settings.
+        keepHomeFolders:
+          type: array
+          items:
+            type: string
+          description: >
+            Folders under the agent's home that survive a restart, relative to
+            home (e.g. `.config`). Persistent agents only. Empty by default.
         workspaceVolume:
           type: string
           enum: [persistent, ephemeral]
@@ -10728,6 +10739,17 @@ components:
         storageWorkspaceSize:
           type: string
           description: PVC size for workspace volume.
+        storageHomeSize:
+          type: [string, 'null']
+          description: >
+            Size limit of the temporary home folder (e.g. `10Gi`). Omitted or null leaves it unchanged; an empty string goes back to the default from Settings.
+        keepHomeFolders:
+          type: array
+          items:
+            type: string
+          description: >
+            Folders under the agent's home that survive a restart, relative to
+            home (e.g. `.config`). Omitted leaves the list unchanged; an array, also an empty one, replaces it.
         workspaceVolume:
           type: string
           enum: [persistent, ephemeral]
@@ -11649,6 +11671,8 @@ components:
           type: [string, 'null']
           format: date-time
           description: Task-mode only. Agent container startedAt.
+        lastRestart:
+          $ref: "#/components/schemas/LastRestart"
         taskPod:
           type: [object, 'null']
           description: >-
@@ -11889,6 +11913,17 @@ components:
           type: string
         storageWorkspaceSize:
           type: string
+        storageHomeSize:
+          type: string
+          description: >
+            Size limit of the temporary home folder (e.g. `10Gi`). Absent when the agent uses the default from Settings.
+        keepHomeFolders:
+          type: array
+          items:
+            type: string
+          description: >
+            Folders under the agent's home that survive a restart, relative to
+            home (e.g. `.config`). Absent when no folder is kept.
         workspaceVolume:
           type: string
           enum: [persistent, ephemeral]
@@ -14230,6 +14265,27 @@ components:
       required:
         - name
         - isDefault
+
+    LastRestart:
+      type: [object, 'null']
+      description: >
+        Why a persistent agent's container or pod last ended without anyone
+        asking for it. Absent when that never happened.
+      required: [reason, message, at]
+      properties:
+        reason:
+          type: string
+          enum: [evicted, oomKilled, exited]
+        message:
+          type: string
+          description: A sentence for people.
+          example: the home folder exceeded its 10Gi limit
+        exitCode:
+          type: integer
+          description: Exit code of the agent container. Absent for an eviction.
+        at:
+          type: string
+          format: date-time
 
     StorageDefaults:
       type: object
