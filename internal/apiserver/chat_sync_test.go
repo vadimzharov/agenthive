@@ -169,3 +169,31 @@ func TestChatSyncPausesDuringRestore(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncTeamsRemovesAgentAfterOwnerChanges(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	team := &v1alpha1.Team{ObjectMeta: metav1.ObjectMeta{Name: "team-owner", Namespace: testNS}, Spec: v1alpha1.TeamSpec{
+		Name: "team", Owner: "local:alice", Agents: []v1alpha1.TeamAgent{{AgentID: "transferred", Role: "developer"}},
+	}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(team).Build()
+	ts := newTestServer(t)
+	if err := ts.store.Reserve(context.Background(), instances.StoredSpec{Name: "Moved", ID: "transferred", Namespace: "hive-transferred", Owner: "local:bob"}, "teams-test"); err != nil {
+		t.Fatal(err)
+	}
+	s := ts.Server
+	s.teamStore = teams.NewStore(c, testNS)
+	svc := &teamSyncStub{chatSyncStub: &chatSyncStub{}}
+	s.chat = svc
+	if err := s.syncTeams(context.Background(), context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.teamStore.Get(context.Background(), "owner")
+	if err != nil || len(stored.Spec.Agents) != 0 {
+		t.Fatalf("stored=%+v err=%v", stored, err)
+	}
+	if svc.calls != 1 || len(svc.teams) != 1 || len(svc.teams[0].Agents) != 0 {
+		t.Fatalf("PutTeams calls=%d teams=%+v", svc.calls, svc.teams)
+	}
+}

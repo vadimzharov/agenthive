@@ -312,7 +312,7 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 	}
 	for _, team := range all {
 		if team.Name != teams.ObjectName(currentID) && instances.EffectiveOwner(team.Spec.Owner) == instances.EffectiveOwner(owner) && strings.EqualFold(team.Spec.Name, req.Name) {
-			return teamAPIError{status: http.StatusConflict, code: "name-used", err: fmt.Errorf("team name %q is already used", req.Name)}
+			return teamValidation("name-used", "", fmt.Errorf("team name %q is already used", req.Name))
 		}
 	}
 	instancesList, err := s.provisioner.List(r.Context())
@@ -355,7 +355,7 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 			return teamValidation("child-agent", agent.AgentID, fmt.Errorf("child agent %q can't be added to a team", instance.Spec.Name))
 		}
 		if !instanceHasChat(instance.Spec.Capabilities) {
-			return teamAPIError{status: http.StatusConflict, code: "chat-required", agentID: agent.AgentID, err: fmt.Errorf("agent %q needs the Chat capability", instance.Spec.Name)}
+			return teamValidation("chat-required", agent.AgentID, fmt.Errorf("agent %q needs the Chat capability", instance.Spec.Name))
 		}
 		for _, team := range all {
 			if team.Name == teams.ObjectName(currentID) {
@@ -363,7 +363,7 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 			}
 			for _, member := range team.Spec.Agents {
 				if member.AgentID == agent.AgentID {
-					return teamAPIError{status: http.StatusConflict, code: "in-other-team", agentID: agent.AgentID, err: fmt.Errorf("%s is in team %s. Remove it there first.", instance.Spec.Name, team.Spec.Name)}
+					return teamValidation("in-other-team", agent.AgentID, fmt.Errorf("%s is in team %s. Remove it there first.", instance.Spec.Name, team.Spec.Name))
 				}
 			}
 		}
