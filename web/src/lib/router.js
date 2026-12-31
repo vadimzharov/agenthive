@@ -96,6 +96,11 @@ export function parseLocation(location) {
     return { type: "saved-config-files", name: decodeURIComponent(segments[1]) };
   }
 
+  // /teams
+  if (segments.length === 1 && segments[0] === "teams") {
+    return { type: "teams" };
+  }
+
   // /harness
   if (segments.length === 1 && segments[0] === "harness") {
     return { type: "harness" };
@@ -159,6 +164,8 @@ export function pathForView(view) {
       return "/saved-configs";
     case "saved-config-files":
       return `/saved-configs/${encodeURIComponent(view.name)}/files`;
+    case "teams":
+      return "/teams";
     case "harness":
       return "/harness";
     case "webhooks":
