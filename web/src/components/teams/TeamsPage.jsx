@@ -122,7 +122,7 @@ function EmptyState({ onCreateTeam }) {
         <p className="text-sm text-muted-foreground mb-5">
           You can read along in Chat.
         </p>
-        <Button onClick={onCreateTeam}>
+        <Button onClick={onCreateTeam} className="min-h-10">
           <Plus className="h-4 w-4" />
           New team
         </Button>
@@ -208,7 +208,7 @@ export function TeamsPage({ instances, user, authMode, onNavigate, chatStatus, o
         subtitle={<>Agents in a team can ask each other questions and hand over work. <Docs /></>}
         actions={<>
           {help}
-          <Button onClick={() => setEditing({ name: "", agents: [] })}>
+          <Button onClick={() => setEditing({ name: "", agents: [] })} className="min-h-10">
             <Plus className="h-4 w-4" />
             New team
           </Button>
