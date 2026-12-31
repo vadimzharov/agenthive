@@ -847,4 +847,16 @@ export const api = {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
   deleteTelegramSettings: () => request("/api/settings/chat/telegram", { method: "DELETE" }),
+
+  // Teams (issue #1336)
+  listTeams: () => request("/api/teams"),
+  getTeam: (id) => request(`/api/teams/${encodeURIComponent(id)}`),
+  createTeam: (payload) => request("/api/teams", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  updateTeam: (id, payload) => request(`/api/teams/${encodeURIComponent(id)}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  deleteTeam: (id) => request(`/api/teams/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  getTeamCandidates: () => request("/api/teams/candidates"),
 };

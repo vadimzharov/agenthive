@@ -32,19 +32,22 @@ func refreshPeerPairState(ctx context.Context, tx *sql.Tx, a, b, owner string) e
 }
 
 func failedPeerAnswer(ctx context.Context, tx *sql.Tx, questionID int64, reason string, nowTime interface{ UnixNano() int64 }) error {
-	var role, name, status, toID string
+	var status, toID string
 	var sourceConversation sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT to_role,to_agent_name,status,to_agent_id,conversation_id FROM questions WHERE id=?`, questionID).Scan(&role, &name, &status, &toID, &sourceConversation); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT status,to_agent_id,conversation_id FROM questions WHERE id=?`, questionID).Scan(&status, &toID, &sourceConversation); err != nil {
 		return err
 	}
 	if toID == "" || status != string(chatapi.StatusOpen) {
 		return nil
 	}
 	if reason == "" {
-		reason = "the run ended without an answer"
+		reason = "The run ended without an answer."
 	}
-	label := strings.TrimSpace(strings.TrimSpace(role) + " (" + strings.TrimSpace(name) + ")")
-	answer := chatapi.Answer{Text: label + " didn't answer: " + reason, By: toID, Channel: chatapi.ChannelAgent, At: unixTime(nowTime.UnixNano()), Failed: true}
+	// Reasons of runs are written for the owner. This one is for the agent.
+	if rest, ok := strings.CutPrefix(reason, "You stopped it"); ok {
+		reason = "Your owner stopped it" + rest
+	}
+	answer := chatapi.Answer{Text: reason, By: toID, Channel: chatapi.ChannelAgent, At: unixTime(nowTime.UnixNano()), Failed: true}
 	b, err := json.Marshal(answer)
 	if err != nil {
 		return err

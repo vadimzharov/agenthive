@@ -53,9 +53,11 @@ export function otherPeer(between, agentId) {
 }
 
 // The message that a reply answered. An agent that asks back answers in a
-// later run, so the text decides, and the run only if the text was cut.
+// later run, so the text decides, and the run only if the text was cut. A
+// question that had already failed (stopped, left the team) doesn't count:
+// the agent that asked got the reason, not this reply.
 export function deliveryItemForReply(items, reply) {
-  const asked = items.filter((item) => item.kind === "message" && item.question?.to?.agentId === reply.agentId);
+  const asked = items.filter((item) => item.kind === "message" && item.question?.to?.agentId === reply.agentId && !item.question.answer?.failed);
   return asked.findLast((item) => item.question.answer?.text === reply.text)
     || asked.find((item) => item.run?.id && item.run.id === reply.run?.id)
     || null;
@@ -83,9 +85,12 @@ export function deliveryTone(item) {
 }
 
 // Message counter text: "6 of 20 messages without you"
+// The question that waits behind the limit is counted, but it isn't sent yet.
+const messagesSent = (between) => Math.min(between.messages, between.limit);
+
 export function messagesWithoutYouText(between) {
   if (!between) return "";
-  return `${between.messages} of ${between.limit} messages without you`;
+  return `${messagesSent(between)} of ${between.limit} messages without you`;
 }
 
 // Title for the between-agent conversation detail header.
@@ -113,6 +118,11 @@ export function betweenControls(conversation) {
   return conversation.between.paused ? ["continue", "stop"] : ["pause", "stop"];
 }
 
+// Why a conversation is closed. The stored reason is written for the agents.
+export function closedText(between) {
+  return `Closed. ${(between.closedReason || "").replace(/^Your owner stopped/, "You stopped")}`.trim();
+}
+
 // The bar of a paused conversation, null for all others.
 export function pausedBar(between) {
   if (!between?.paused || between.closedAt) return null;
@@ -120,5 +130,5 @@ export function pausedBar(between) {
   const stop = "If you stop, the agent that waits is told and gets no answer.";
   return between.pausedByOwner
     ? { title: `You paused ${both}`, text: `New messages wait in all their conversations until you continue. ${stop}` }
-    : { title: `Paused: ${both} sent ${between.messages} messages without you`, text: `All their conversations count together. Continue allows ${between.limit} more. ${stop}` };
+    : { title: `Paused: ${both} sent ${messagesSent(between)} messages without you`, text: `All their conversations count together. Continue allows ${between.limit} more. ${stop}` };
 }

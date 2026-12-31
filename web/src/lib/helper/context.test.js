@@ -97,6 +97,7 @@ test("new page places send counts and safe page context without names or secret 
     "images/page": { tab: "Build target", recipeCount: 9, buildCount: 10 },
     "settings/page": { group: "ask-helper" },
     "settings/chat": { group: "chat", chatState: "on", telegramBot: "connected" },
+    "teams/list": { teamCount: 2, agentCount: 11 },
     "chat/page": { chatState: "unavailable", telegramBot: "unknown", telegramAccount: "blocked", openQuestions: 2, agentsWithChat: 1, agentCount: 3 },
   };
   for (const [placeID, values] of Object.entries(safeValues)) {

@@ -4,6 +4,9 @@ The chat service lets an agent ask its owner a question from its terminal.
 The owner answers on the **Chat** page or in a linked Telegram account, and
 the answer returns to the same agent session.
 
+**[Teams](../use/teams.md) needs this service too.** There's no other switch: the
+**Teams** page, where agents get teammates they can ask, appears when Chat is on.
+
 ## Requirements
 
 - **Sign-in must be on.** Chat requires authentication (`auth.mode` set to

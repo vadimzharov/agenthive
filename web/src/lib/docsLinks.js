@@ -29,6 +29,7 @@ export const DOCS = {
   settingsPage: "/docs/admin/settings/",
   chatPage: "/docs/use/chat/",
   chatSettings: "/docs/admin/chat/",
+  teamsPage: "/docs/use/teams/",
   installPage: "/docs/admin/install/",
 
   imagesPage: "/docs/admin/images/",
@@ -101,6 +102,7 @@ export const HELPER_PLACES = {
   "settings/page": place("Settings", "/docs/admin/settings/", ["What does this settings group control?", "Which settings can I change here?", "What should I check before saving?"], [field("group", "Settings group"), field("message", "Message on screen")]),
   "chat/page": place("Chat", DOCS.chatPage, ["How do I get my agent to ask me questions?", "How do I answer in Telegram?", "Can I start a conversation with an agent?"], [field("chatState", "Chat state"), field("telegramBot", "Telegram bot"), field("telegramAccount", "Telegram account"), field("openQuestions", "Open question count"), field("agentsWithChat", "Agents with Chat"), field("agentCount", "Agent count"), field("tab", "Open or all questions")]),
   "settings/chat": place("Settings, Chat", DOCS.chatSettings, ["How do I turn Chat on?", "How do I connect the Telegram bot?", "What does each person need to do after the bot is connected?"], [field("group", "Settings group"), field("chatState", "Chat state"), field("telegramBot", "Telegram bot")]),
+  "teams/list": place("Teams", DOCS.teamsPage, ["How do I create a team?", "What roles should I use?", "How do agents ask each other?"], [field("teamCount", "Team count"), field("agentCount", "Agent count"), field("message", "Message on screen")]),
 };
 
 function field(key, label, limit = 500, canSwitchOff = false, defaultOn = true) { return { key, label, limit, trim: "end", ...(canSwitchOff ? { canSwitchOff: true, defaultOn, ...(key === "logs" ? { warning: "Logs can contain secrets." } : {}) } : {}) }; }

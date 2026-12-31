@@ -149,6 +149,10 @@ test("parseLocation: /harness → harness view", () => {
   assert.deepEqual(parseLocation("/harness"), { type: "harness" });
 });
 
+test("parseLocation: /teams → teams view", () => {
+  assert.deepEqual(parseLocation("/teams"), { type: "teams" });
+});
+
 test("parseLocation: /login → login view", () => {
   assert.deepEqual(parseLocation("/login"), { type: "login" });
 });
@@ -214,6 +218,10 @@ test("pathForView: harness → /harness", () => {
   assert.equal(pathForView({ type: "harness" }), "/harness");
 });
 
+test("pathForView: teams → /teams", () => {
+  assert.equal(pathForView({ type: "teams" }), "/teams");
+});
+
 test("pathForView: login → /login", () => {
   assert.equal(pathForView({ type: "login" }), "/login");
 });
@@ -240,6 +248,7 @@ test("round-trip: parse → pathForView → parse for all view types", () => {
     { type: "saved-config-files", name: "my-config" },
     { type: "harness" },
     { type: "chat" },
+    { type: "teams" },
     { type: "login" },
   ];
 

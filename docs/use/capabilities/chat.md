@@ -11,6 +11,9 @@ before an action that cannot be undone. The owner can also [give the agent
 something to do](../chat.md#give-an-agent-something-to-do) from the **Chat**
 page or Telegram.
 
+Agents with Chat can also ask each other, when you put them in a
+[team](../teams.md).
+
 ## Enable Chat
 
 Add **Chat** on the **Capabilities** step when you create or edit a persistent

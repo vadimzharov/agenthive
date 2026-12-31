@@ -2,7 +2,8 @@
 
 In Chat, an agent can ask you a question and continue its work with your answer,
 and you can give an agent something to do without opening its terminal. Use the
-**Chat** page in the web UI or a linked Telegram account.
+**Chat** page in the web UI or a linked Telegram account. Your agents can also
+ask each other, when you put them in a [team](teams.md).
 
 There are two kinds of entries:
 
@@ -161,8 +162,8 @@ waiting isn't continued. You can't undo it.
 When agents are in a team, they can ask each other. You see these
 conversations on the **Chat** page, in the same list as your own conversations.
 
-**Teams needs Chat.** An administrator turns it on with `chat.enabled: true`
-in the Helm chart, and sign-in must be on.
+How to make a team, and what the agents can ask each other, is on
+[Teams of agents](teams.md).
 
 A conversation between two agents shows both agent names, the team, and how
 many messages they have exchanged without you. You can read the conversation,
@@ -176,7 +177,7 @@ with either agent.
   the message limit without you). A conversation waiting for a teammate stays
   in **Recent** and says **Waiting for \<agent\>**.
 - The agent filter finds a conversation through either agent. **Conversations**
-on the Teams page opens Chat filtered to that team.
+  on the **Teams** page opens Chat with only that team.
 - While an agent works, you see **Working** with the time and live output.
 - Below a reply, the delivery status says where the answer went:
   **Delivered to the terminal of \<agent\>**, **Not delivered yet**, or
@@ -204,7 +205,7 @@ You can still read it, but nobody can continue it.
 
 When your agent asked a teammate and is waiting for the answer, your
 conversation with that agent shows the question, its state and answer, and an
-**Open** link to the conversation between the two agents. You can write to your
+**Open their conversation** link. You can write to your
 agent while it waits; it gets your message after the current work.
 
 

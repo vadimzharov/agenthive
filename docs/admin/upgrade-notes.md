@@ -13,6 +13,22 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.11.0 {#v0110}
+
+- **Teams needs Chat.** Agents can now be in a [team](../use/teams.md) and ask each
+  other. The **Teams** page appears when Chat is on (`chat.enabled: true` in the
+  Helm chart, with sign-in on). It has no switch of its own. With Chat off,
+  nothing changes.
+- **Update your agents** before they can talk to a team: agents created before
+  v0.11.0 have an older `ah` command. The **Teams** page shows which ones.
+- **No way back for the chat database.** The chat service changes its database
+  when it starts. An older AgentHive version can't open it afterwards. If you may
+  have to go back, make a [backup](backup-and-restore.md) or a snapshot of the
+  `agenthive-chat` volume first.
+- The chart adds the resource `teams.agenthive.io` and gives AgentHive the right
+  to use it. If you manage AgentHive's Kubernetes Role yourself, add `teams` to
+  the resources of the API group `agenthive.io`.
+
 ## v0.10.10 {#v01010}
 
 - The limit of the [temporary home folder](../reference/storage.md#home-folder)

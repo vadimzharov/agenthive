@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef } from "react";
 import { ArrowLeft, ListTodo, MoreVertical, Pause, Plus, Send, Square, Terminal } from "lucide-react";
 import { lastEntryOfRun, withActiveRun } from "../../lib/chatConversation.js";
-import { betweenControls, betweenHeaderSubtitle, betweenHeaderTitle, deliveryItemForReply, isBetweenAgents, isClosed, pausedBar, workingAgent } from "../../lib/chatBetween.js";
+import { betweenControls, betweenHeaderSubtitle, betweenHeaderTitle, closedText, deliveryItemForReply, isBetweenAgents, isClosed, pausedBar, workingAgent } from "../../lib/chatBetween.js";
 import { Button } from "../ui/button.jsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.jsx";
 import { Textarea } from "../ui/input.jsx";
@@ -139,7 +139,7 @@ export function ChatDetail({
             </>}>{paused.text}</Bar>
           )}
           {closed && (
-            <Bar title={`Closed. ${between.closedReason || ""}`} actions={startNew}>You can still read this conversation, but nobody can continue it.</Bar>
+            <Bar title={closedText(between)} actions={startNew}>You can still read this conversation, but nobody can continue it.</Bar>
           )}
           {stopped && !closed && (
             <Bar danger={rejected} title={`${activePeer?.agentName || name} is stopped`} actions={<Button type="button" variant="secondary" className="min-h-10" onClick={actions.startAgent} disabled={busy}>Start agent</Button>}>

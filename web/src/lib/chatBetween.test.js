@@ -4,7 +4,7 @@ import {
   threadTitle, threadTeam, isBetweenAgents, workingAgent, ownerCanWrite,
   betweenDeliveryText, deliveryTone, messagesWithoutYouText, isClosed,
   betweenHeaderTitle, betweenHeaderSubtitle,
-  chatEntryAuthor, otherPeer, deliveryItemForReply, betweenControls, pausedBar,
+  chatEntryAuthor, otherPeer, deliveryItemForReply, betweenControls, closedText, pausedBar,
 } from "./chatBetween.js";
 
 const peer = (id, name, role) => ({ agentId: id, agentName: name, role });
@@ -71,6 +71,15 @@ test("deliveryItemForReply finds the question a reply answered", () => {
   assert.equal(deliveryItemForReply([first, back], { agentId: "a1", text: "Production", run: { id: "run-2" } }), back);
   assert.equal(deliveryItemForReply([first], { agentId: "a2", text: "Use INFO, and", run: { id: "run-1" } }), first);
   assert.equal(deliveryItemForReply([], { agentId: "a2" }), null);
+  // The agent left the team while it worked: its late reply went nowhere.
+  const failed = { ...first, question: { ...first.question, answer: { text: "claude-1 left the team payments.", failed: true } } };
+  assert.equal(deliveryItemForReply([failed], { agentId: "a2", text: "Use INFO", run: { id: "run-1" } }), null);
+});
+
+test("closedText is written for the owner", () => {
+  assert.equal(closedText({ closedReason: "Your owner stopped this conversation." }), "Closed. You stopped this conversation.");
+  assert.equal(closedText({ closedReason: "claude-1 left the team payments." }), "Closed. claude-1 left the team payments.");
+  assert.equal(closedText({}), "Closed.");
 });
 
 test("betweenDeliveryText", () => {
@@ -94,6 +103,7 @@ test("deliveryTone", () => {
 test("messagesWithoutYouText", () => {
   assert.equal(messagesWithoutYouText(between()), "6 of 20 messages without you");
   assert.equal(messagesWithoutYouText(between({ paused: true })), "6 of 20 messages without you");
+  assert.equal(messagesWithoutYouText(between({ messages: 21, paused: true })), "20 of 20 messages without you");
   assert.equal(messagesWithoutYouText(undefined), "");
 });
 
@@ -119,7 +129,7 @@ test("buttons and pause bar follow the two agents, not the conversation's state"
   const cases = [
     [{ state: "working", between: between() }, ["pause", "stop"], undefined],
     [{ state: "done", between: between({ paused: true, pausedByOwner: true }) }, ["continue", "stop"], "You paused codex-2 and claude-1"],
-    [{ state: "paused", between: between({ paused: true, messages: 20 }) }, ["continue", "stop"], "Paused: codex-2 and claude-1 sent 20 messages without you"],
+    [{ state: "paused", between: between({ paused: true, messages: 21 }) }, ["continue", "stop"], "Paused: codex-2 and claude-1 sent 20 messages without you"],
     [{ state: "closed", between: between({ paused: true, closedAt: "now" }) }, [], undefined],
   ];
   for (const [conversation, controls, title] of cases) {
