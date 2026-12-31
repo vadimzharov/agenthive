@@ -174,6 +174,40 @@ func TestWriteLeavesOutAPIKeys(t *testing.T) {
 	}
 }
 
+func TestWriteRestoresTeamOwnerAndAgentReferences(t *testing.T) {
+	ctx := context.Background()
+	objects := append(writeFixture(), custom("Team", "team-team1", map[string]interface{}{
+		"name": "engineering", "owner": "local:alice",
+		"agents": []interface{}{
+			map[string]interface{}{"agentId": "achild", "role": "developer", "description": "Builds features"},
+			map[string]interface{}{"agentId": "not-restored", "role": "reviewer"},
+		},
+	}, nil))
+	b, err := Load(bytes.NewReader(sourceBackupWith(t, true, objects...)), restorePass, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := freshInstall()
+	if _, err := b.Write(ctx, c, writeOpts()); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	teamsGVR := schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "teams"}
+	got, err := c.Dynamic.Resource(teamsGVR).Namespace("agenthive").Get(ctx, "team-team1", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, _, _ := unstructured.NestedString(got.Object, "spec", "owner")
+	agents, _, _ := unstructured.NestedSlice(got.Object, "spec", "agents")
+	if owner != "local:alice" || len(agents) != 2 {
+		t.Fatalf("restored owner=%q agents=%#v", owner, agents)
+	}
+	first, _ := agents[0].(map[string]interface{})
+	second, _ := agents[1].(map[string]interface{})
+	if first["agentId"] != "achild" || second["agentId"] != "not-restored" {
+		t.Fatalf("restored agent references=%#v", agents)
+	}
+}
+
 func TestWriteRefusals(t *testing.T) {
 	ctx := context.Background()
 	b := loadWith(t, true)
@@ -183,6 +217,19 @@ func TestWriteRefusals(t *testing.T) {
 	}
 	if s, _ := ReadState(ctx, nonEmpty.Kubernetes, "agenthive"); s != nil {
 		t.Errorf("a refused restore left a state: %+v", s)
+	}
+	nonEmptyTeams := freshInstall()
+	teamsGVR := schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "teams"}
+	team := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "agenthive.io/v1alpha1", "kind": "Team",
+		"metadata": map[string]interface{}{"name": "team-existing", "namespace": "agenthive"},
+		"spec":     map[string]interface{}{"name": "existing", "owner": "local:alice", "agents": []interface{}{}},
+	}}
+	if _, err := nonEmptyTeams.Dynamic.Resource(teamsGVR).Namespace("agenthive").Create(ctx, team, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Write(ctx, nonEmptyTeams, writeOpts()); !errors.Is(err, ErrNotEmpty) || !strings.Contains(err.Error(), "Team/team-existing") {
+		t.Errorf("install with a team: %v", err)
 	}
 	if _, err := b.Write(ctx, freshInstall(), WriteOptions{Checksum: "sum-1"}); !errors.Is(err, ErrStorageClass) {
 		t.Errorf("missing storage classes: %v", err)
