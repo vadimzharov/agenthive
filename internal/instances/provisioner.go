@@ -4758,6 +4758,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace")},
 		},
 		"workspaceVolume": spec.WorkspaceVolume,
+		"keepHomeFolders": stringsToInterfaces(spec.KeepHomeFolders),
 		"resources":       agentValues["resources"],
 		// Agent-type-agnostic, unlike buildOpencodeConfigJSON which only
 		// opencode's branch consumes: the Claude branch reads this block
