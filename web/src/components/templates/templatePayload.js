@@ -33,8 +33,9 @@ export function buildTemplatePayload({ name, description = "", shared = false, i
   if (!payloadInstance.workspaceVolume || payloadInstance.mode !== "task") {
     delete payloadInstance.workspaceVolume;
   }
-  // keepHomeFolders only for persistent agents.
-  if (payloadInstance.mode !== "persistent") {
+  // keepHomeFolders only for task templates: persistent agents keep it,
+  // task agents don't use it (the field is not sent for task agents).
+  if (payloadInstance.mode === "task") {
     delete payloadInstance.keepHomeFolders;
   }
   return {
