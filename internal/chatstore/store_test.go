@@ -135,7 +135,7 @@ func TestMigrateVersion4PreservesQuestionsLinksAndOutbox(t *testing.T) {
 	}
 	defer s.Shutdown()
 	var version int
-	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
 		t.Fatalf("schema version=%d err=%v", version, err)
 	}
 	q, err := s.Get(context.Background(), 17)
@@ -154,6 +154,99 @@ func TestMigrateVersion4PreservesQuestionsLinksAndOutbox(t *testing.T) {
 	if err != nil || len(msgs) != 1 || msgs[0].Payload != "payload" {
 		t.Fatalf("outbox=%+v err=%v", msgs, err)
 	}
+}
+
+func TestMigrateVersion5TeamsMatchesFreshSchemaAndPreservesData(t *testing.T) {
+	legacyPath := filepath.Join(t.TempDir(), "v5.db")
+	db, err := sql.Open("sqlite", legacyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range append([]string{
+		`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until INTEGER, parked INTEGER NOT NULL DEFAULT 0, lease_until INTEGER, due_at INTEGER)`,
+		`CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL)`,
+		`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+		`INSERT INTO settings(key,value) VALUES('historyDays','90')`,
+		`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
+		`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
+	}, channelTables()...) {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range conversationTables() {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range []string{
+		`INSERT INTO conversations(id,agent_id,agent_name,owner,title,state,session_id,created_at,updated_at) VALUES(1,'agent-a','A','owner','existing','idle','session-a',1,2)`,
+		`INSERT INTO conversation_items(id,conversation_id,kind,text,at) VALUES(1,1,'message','keep me',3)`,
+		`INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,updated_at,status,delivery,conversation_id) VALUES(1,'question','agent-a','A','owner','{}','keep question',4,4,'open','pending',1)`,
+		`PRAGMA user_version=5`,
+	} {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	migrated, err := Open(legacyPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrated.Shutdown()
+	fresh, err := Open(":memory:", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Shutdown()
+	for _, table := range []string{"conversations", "conversation_items", "questions", "agent_pairs", "settings"} {
+		got, gotErr := schemaColumns(migrated.db, table)
+		want, wantErr := schemaColumns(fresh.db, table)
+		if gotErr != nil || wantErr != nil || strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s columns migrated=%v (%v), fresh=%v (%v)", table, got, gotErr, want, wantErr)
+		}
+	}
+	var version int
+	if err = migrated.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
+		t.Fatalf("schema version=%d err=%v", version, err)
+	}
+	var title, item, question string
+	if err = migrated.db.QueryRow(`SELECT title FROM conversations WHERE id=1`).Scan(&title); err != nil || title != "existing" {
+		t.Fatalf("conversation=%q err=%v", title, err)
+	}
+	if err = migrated.db.QueryRow(`SELECT text FROM conversation_items WHERE id=1`).Scan(&item); err != nil || item != "keep me" {
+		t.Fatalf("item=%q err=%v", item, err)
+	}
+	if err = migrated.db.QueryRow(`SELECT text FROM questions WHERE id=1`).Scan(&question); err != nil || question != "keep question" {
+		t.Fatalf("question=%q err=%v", question, err)
+	}
+	var messages string
+	if err = migrated.db.QueryRow(`SELECT value FROM settings WHERE key='messagesBetweenAgents'`).Scan(&messages); err != nil || messages != "20" {
+		t.Fatalf("messagesBetweenAgents=%q err=%v", messages, err)
+	}
+}
+
+func schemaColumns(db *sql.DB, table string) ([]string, error) {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var columns []string
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var defaultValue sql.NullString
+		if err = rows.Scan(&cid, &name, &typ, &notnull, &defaultValue, &pk); err != nil {
+			return nil, err
+		}
+		columns = append(columns, name)
+	}
+	return columns, rows.Err()
 }
 
 func TestSendMessageOwnershipLimitsAndCancel(t *testing.T) {

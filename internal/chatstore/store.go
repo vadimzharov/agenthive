@@ -17,7 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 // Store serializes writes and uses an injected clock for expiry behavior.
 type Store struct {
@@ -82,6 +82,10 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 			db.Close()
 			return nil, err
 		}
+		if err := migrateTeams(db); err != nil {
+			db.Close()
+			return nil, err
+		}
 	} else {
 		if version == 1 {
 			mtx, e := db.Begin()
@@ -119,6 +123,13 @@ func Open(path string, clock func() time.Time) (*Store, error) {
 		}
 		if version == 4 {
 			if err := migrateConversations(db); err != nil {
+				db.Close()
+				return nil, err
+			}
+			version = 5
+		}
+		if version == 5 {
+			if err := migrateTeams(db); err != nil {
 				db.Close()
 				return nil, err
 			}
