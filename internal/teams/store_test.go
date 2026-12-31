@@ -3,7 +3,9 @@ package teams
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -38,5 +40,42 @@ func TestStoreForAgentAndList(t *testing.T) {
 func TestObjectName(t *testing.T) {
 	if got := ObjectName("abc123"); got != "team-abc123" {
 		t.Fatalf("ObjectName() = %q", got)
+	}
+}
+
+func TestWithOwnerLockSerializes(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	s := NewStore(c, "hive")
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_ = s.WithOwnerLock(context.Background(), "owner-a", func() error {
+			close(entered)
+			<-release
+			return nil
+		})
+	}()
+	<-entered
+	second := make(chan error, 1)
+	go func() {
+		second <- s.WithOwnerLock(context.Background(), "owner-a", func() error { return nil })
+	}()
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	select {
+	case err := <-second:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("second owner update did not acquire the released lock")
 	}
 }
