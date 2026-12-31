@@ -129,6 +129,21 @@ test("workspaceVolume: absent field stays absent in template", () => {
   assert.equal(Object.hasOwn(payload.instance, "workspaceVolume"), false);
 });
 
+test("keepHomeFolders: kept for persistent-agent template", () => {
+  const payload = buildTemplatePayload({ name: "T", instance: { mode: "persistent", keepHomeFolders: [".config"] } });
+  assert.deepEqual(payload.instance.keepHomeFolders, [".config"]);
+});
+
+test("keepHomeFolders: kept for template with no mode (persistent default)", () => {
+  const payload = buildTemplatePayload({ name: "T", instance: { keepHomeFolders: [".config"] } });
+  assert.deepEqual(payload.instance.keepHomeFolders, [".config"]);
+});
+
+test("keepHomeFolders: removed for task-agent template", () => {
+  const payload = buildTemplatePayload({ name: "T", instance: { mode: "task", keepHomeFolders: [".config"] } });
+  assert.equal(Object.hasOwn(payload.instance, "keepHomeFolders"), false);
+});
+
 test("template payload keeps Terminal and Browser protection modes", () => {
   const payload = buildTemplatePayload({
     name: "Protected URLs",

@@ -49,11 +49,14 @@ because Kubernetes doesn't change them on a running volume.
 - **StorageClass**: used for every persistent volume of a new agent:
   config, data, workspace and capability volumes. **— cluster default —**
   leaves the choice to the cluster.
-- **Default volume sizes**: the **Config**, **Data** and **Workspace**
-  sizes new agents get when the create form leaves them empty (10Gi, 40Gi
-  and 40Gi out of the box), and the **Temporary workspace** size for task
-  agents that use an emptyDir workspace (10Gi). Values are Kubernetes
-  quantities, such as `10Gi`.
+- **Default volume sizes**: the **Config**, **Data**, **Workspace** and
+  **Home folder** sizes new agents get when the create form leaves them
+  empty (10Gi, 40Gi, 40Gi and 10Gi out of the box), and the **Temporary
+  workspace** size for task agents that use an emptyDir workspace (10Gi).
+  Values are Kubernetes quantities, such as `10Gi`. **Home folder** is the
+  limit of the agent's [temporary home folder](../reference/storage.md#home-folder).
+  Unlike the volume sizes, a new value also reaches existing agents without
+  their own home folder size, at their next **Update** and **Restart**.
 
 ## Hostnames and routing
 

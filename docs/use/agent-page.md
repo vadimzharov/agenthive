@@ -281,6 +281,15 @@ seconds:
   **Applied** (the agent's settings are applied), **Ready** (its pod, or
   task, is up), and **HostConflict** (a hostname collides with another
   Ingress or HTTPRoute on the cluster);
+- **Last unplanned restart** (persistent agents only): why and when the agent
+  last restarted without anyone asking for it, for example because it ran out
+  of memory or filled its home folder. The line is amber for the first hour.
+  If the home folder's limit was the cause, a hint says where to
+  [raise it](../reference/agent-options.md#storage-home-folder-size);
+- **What a restart keeps** (persistent agents only): the folders that survive a
+  restart, including your
+  [Folders to keep](../reference/agent-options.md#folders-to-keep), and what is
+  deleted;
 - when there are hostname conflicts, a section that lists each conflict
   with the hostname, which field it's on, and the conflicting resource
   (kind, namespace, name, and AgentHive agent name if known);

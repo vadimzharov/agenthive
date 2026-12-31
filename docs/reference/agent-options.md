@@ -323,7 +323,46 @@ agent restarts; in that case the agent shows **Restart pending** with the
 reason **Volume resize finishes on restart**. Task agent sizes can't be
 changed after creation.
 
-![Edit → Agent → Advanced → Storage, with all three volume sizes editable](../images/edit-storage.png)
+![Edit → Agent → Advanced → Storage, with the volume sizes, the home folder size and the folders to keep](../images/edit-storage.png)
+
+### Home folder size {#storage-home-folder-size}
+
+The limit of the agent's home folder, under **Advanced → Storage → Home
+folder**. The home folder is temporary: it's on the disk of the machine the
+agent runs on, takes space only as files are written, and is emptied when the
+agent restarts. An agent that writes more than the limit is restarted, so
+raise it if the [Status tab](../use/agent-page.md#status) reports that.
+
+Leave it empty to follow the default in **Settings → Storage** (10Gi unless an
+administrator changed it). It can be made larger or smaller, and applies after
+the next restart. Tasks have the same setting. For a task with a temporary
+workspace, the task's disk limit is the workspace size plus the home folder
+size.
+
+See [Temporary home folder](storage.md#home-folder) for what counts toward the
+limit.
+
+### Folders to keep {#folders-to-keep}
+
+Folders in the home folder that survive a restart, for persistent agents only.
+None is kept by default. Tick a ready-made choice or add up to four of your
+own:
+
+- **~/.config**: settings and logins of command-line tools
+- **~/.local**: data and programs that tools install for the user
+- **Add folder**: any other folder in the home folder, such as `~/.aws`. Type
+  it as `~/.aws` or with its full path. Single files, folders inside each
+  other, and folders AgentHive already manages (such as `~/.ssh`) aren't
+  accepted.
+
+**Logins saved in these folders are kept too**, and are part of
+[agent backups](security.md#agent-backups). Saved configs don't include them.
+
+Kept folders are stored on the agent's Data volume and use its space, not the
+home folder's limit. When you add a folder to an existing agent, it starts
+empty after the restart: copy what you need to `/workspace` first. When you
+remove one, its data stays on the volume and comes back if you add the folder
+again.
 
 ### Resources {#resources}
 

@@ -39,6 +39,8 @@ between **AgentHive sign-in** and **Password**. Scripts need Password mode.
 | Runtime class, agent image, resources, read-only root filesystem | Yes | After a restart |
 | Toolbox image | Yes | Following the catalog makes later image changes available through **Update**; **Pin this exact version** keeps the current version |
 | Storage | You can make volumes larger, not smaller | Some storage systems need a restart to finish |
+| Home folder size | Yes, both ways | After a restart |
+| Folders to keep | Yes | After a restart; adding a folder starts it empty (copy what you need to `/workspace` first) |
 | LLM gateway | Yes for Claude Code, Codex and pi. For opencode, edit `opencode.json` in its terminal instead. | After a restart |
 
 An admin can [limit some of these](../admin/users-and-access.md#field-gating-for-non-admin-users)

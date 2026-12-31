@@ -10,6 +10,8 @@ import { cn, formatRelativeTime } from "../lib/utils";
 import { taskPodCompactLine } from "../lib/taskTimes.js";
 import { createFailureBanner, createFailureDetail, hintFor, retryFailureText } from "./statusErrors";
 import { BackupProgressCard } from "./BackupProgressCard";
+import { loadAgentDefinitions, definitionFor } from "../lib/agentDefinitions.js";
+import { keptPaths, isHomeEviction, isRecent } from "./keptPaths.js";
 
 // Negative-polarity conditions: True means something is wrong.
 const NEGATIVE_CONDITIONS = new Set(["HostConflict"]);
@@ -243,11 +245,19 @@ function SectionTitle({ children, right }) {
 export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart, onResetBuildCache, showBackupProgress, children }) {
   const [protectionBusy, setProtectionBusy] = useState(false);
   const [protectionError, setProtectionError] = useState("");
+  const [agentDefs, setAgentDefs] = useState(null);
   const conditions = instance.conditions || [];
   const { details, error: detailsError, refresh } = useInstanceDetails(instance.spec.id);
   const progress = stepProgress(instance);
   const running = progress?.step.state === "Running" && ["Provisioning", "Updating"].includes(instance.phase);
   useTicker(running);
+
+  // Load agent definitions catalog for kept paths display
+  useEffect(() => {
+    loadAgentDefinitions().then((defs) => setAgentDefs(defs)).catch(() => {});
+  }, []);
+
+  const agentDefinition = agentDefs ? definitionFor(agentDefs, instance.spec.agentType) : null;
 
   const workloadPod = details?.pods?.find((p) => p.workload);
   // A create that failed: either its failed attempt (steps say where), or
@@ -320,6 +330,14 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
               <span>buildkitd is in CrashLoopBackOff. Resetting its disposable cache may help it start.</span>
               <Button size="sm" variant="secondary" onClick={onResetBuildCache}>Reset build cache…</Button>
             </div>
+          )}
+          {instance.spec.mode !== "task" && instance.lastRestart && (
+            <p className={cn("mt-2 text-sm", isRecent(instance.lastRestart.at) ? "text-amber-300" : "text-muted-foreground")}>
+              Last unplanned restart: {instance.lastRestart.message} · <span title={new Date(instance.lastRestart.at).toLocaleString()}>{formatRelativeTime(instance.lastRestart.at)}</span>
+              {isHomeEviction(instance.lastRestart) && (
+                <span className="block text-xs text-muted-foreground">Raise the <strong>Home folder size</strong> in Edit → Advanced → Storage, or keep large files in <code>/workspace</code>.</span>
+              )}
+            </p>
           )}
           {instance.applyError && instance.phase !== "Failed" && (
             <p className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive break-words">
@@ -404,6 +422,31 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
                 ))}
               </tbody>
             </table>
+          </section>
+        )}
+
+        {instance.spec.mode !== "task" && (
+          <section>
+            <SectionTitle>What a restart keeps</SectionTitle>
+            <div className="rounded-md border border-border p-3 text-sm">
+              <div className="flex flex-col gap-2">
+                <div className="flex gap-3">
+                  <span className="w-16 shrink-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kept</span>
+                  <span className="text-muted-foreground">
+                    {keptPaths(agentDefinition, instance.spec).kept.map((p, i) => (
+                      <React.Fragment key={p}>
+                        {i > 0 && ", "}
+                        <code className="rounded bg-muted px-1 text-[12px]">{p}</code>
+                      </React.Fragment>
+                    ))}
+                  </span>
+                </div>
+                <div className="flex gap-3">
+                  <span className="w-16 shrink-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deleted</span>
+                  <span className="text-muted-foreground">Everything else in the home folder, <code className="rounded bg-muted px-1 text-[12px]">/tmp</code>, and running processes</span>
+                </div>
+              </div>
+            </div>
           </section>
         )}
 
