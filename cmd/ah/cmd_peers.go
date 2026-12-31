@@ -44,6 +44,9 @@ func cmdPeers(c *apiClient, args []string, asJSON bool) int {
 		return fail(err, 1)
 	}
 	if status == http.StatusNotFound {
+		if message := serverMessage(b); message != "" {
+			return fail(errors.New(message), 1)
+		}
 		return fail(errors.New("AgentHive doesn't have the teammate API; update AgentHive"), 1)
 	}
 	if status < 200 || status >= 300 {
@@ -92,11 +95,14 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 		return fail(errors.New("question text cannot be empty"), 2)
 	}
 	body, _ := json.Marshal(map[string]any{"to": words[0], "text": text, "sessionId": chatSessionID(), "taskId": os.Getenv("AGENTHIVE_TASK_ID"), "new": newConversation})
-	b, status, err := c.do(http.MethodPost, "/api/agent/peers/ask", body)
-	if err != nil {
-		return fail(err, 1)
+	b, status, code := postChatQuestion(c, "/api/agent/peers/ask", body)
+	if code != 0 {
+		return code
 	}
 	if status == http.StatusNotFound {
+		if message := serverMessage(b); message != "" {
+			return fail(errors.New(message), 1)
+		}
 		return fail(errors.New("AgentHive doesn't have the teammate API; update AgentHive"), 1)
 	}
 	if status < 200 || status >= 300 {
@@ -110,7 +116,12 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 		markAsked(true)
 		if asJSON {
 			fmt.Fprintln(os.Stdout, string(b))
+		} else if result.Paused {
+			fmt.Fprintf(os.Stdout, "Your owner has to continue the conversation first. This run ends all the same. Run: ah answer %d after they continue.\n", result.Question.ID)
 		} else {
+			if result.SeparateSession {
+				fmt.Fprintln(os.Stdout, "You asked a teammate from your open terminal or a task. This is another session of yours, which doesn't know that work. Look into the workspace, and say so if you can't answer.")
+			}
 			fmt.Fprintf(os.Stdout, "Sent to %s. Finish this run now, without a reply. You will be continued with the answer.\n", peerLabel(words[0], result.Question.To))
 		}
 		return 0
@@ -127,7 +138,7 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 		if asJSON {
 			fmt.Fprintln(os.Stdout, string(b))
 		} else {
-			fmt.Fprintf(os.Stdout, "Your owner has to continue the conversation first. The question is waiting. Then run: ah answer %d\n", result.Question.ID)
+			fmt.Fprintf(os.Stdout, "Your owner has to continue the conversation first. The question is waiting. Run: ah answer %d later.\n", result.Question.ID)
 		}
 		return 0
 	}
