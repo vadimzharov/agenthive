@@ -4,10 +4,10 @@ import { api } from "../../lib/api";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogBody, DialogFooter } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Field, Hint } from "../ui/label";
+import { Hint } from "../ui/label";
 import { teamRiskWarnings, isValidRole, candidateStatus } from "../../lib/teams";
 
-const ROLE_HINT = "Lowercase letters, digits and dashes. The others use the role to ask: <code>ah ask architect \"...\"</code>";
+const ROLE_HINT_TEXT = "Lowercase letters, digits and dashes. The others use the role to ask: ah ask architect \"...\"";
 
 function CandidateRow({ candidate, onAdd, agents }) {
   const status = candidateStatus(candidate);
@@ -92,7 +92,7 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
           agentId: inst.spec.id,
           agentName: inst.spec.name,
           agentType: inst.spec.agentType,
-          hasChat: inst.spec.capabilities?.some((c) => c.name === "chat"),
+          hasChat: inst.spec.capabilities?.chat != null,
           teamId: teamInfo?.id || null,
           teamName: teamInfo?.name || null,
           reason: inst.spec.parentId ? "Child agent" : null,
@@ -180,15 +180,21 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
     setSaving(true);
     setSavingError("");
     try {
-      // Add Chat capability to agents that need it
+      // Add Chat capability to agents that need it, reading each fresh
+      const chatAdded = [];
       for (const agent of agents) {
         if (!agent.addChat) continue;
-        const inst = instances.find((i) => i.spec.id === agent.agentId);
-        if (!inst) continue;
-        if (inst.spec.capabilities?.some((c) => c.name === "chat")) continue;
-        await api.updateInstance(inst.spec.id, {
-          capabilities: [...(inst.spec.capabilities || []), { name: "chat" }],
-        });
+        try {
+          const fresh = await api.getInstance(agent.agentId);
+          if (fresh?.spec?.capabilities?.chat != null) continue;
+          await api.updateInstance(agent.agentId, {
+            capabilities: { ...(fresh?.spec?.capabilities || {}), chat: {} },
+          });
+          chatAdded.push(agent.agentName || agent.agentId);
+        } catch (err) {
+          setSavingError(`Failed to add Chat to ${agent.agentName || agent.agentId}: ${err.message}`);
+          return;
+        }
       }
 
       // Save the team
@@ -203,11 +209,15 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
       await onSave(payload);
       onClose();
     } catch (err) {
-      setSavingError(err.message);
+      if (chatAdded.length > 0) {
+        setSavingError(`Chat was added to ${chatAdded.join(", ")}, but the team could not be saved: ${err.message}`);
+      } else {
+        setSavingError(err.message);
+      }
     } finally {
       setSaving(false);
     }
-  }, [validate, name, agents, instances, onSave, onClose]);
+  }, [validate, name, agents, onSave, onClose]);
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -230,8 +240,9 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
           </Field>
 
           {/* Agents table */}
-          <Field label="Agents">
-            <div className="border border-border rounded-lg overflow-hidden">
+          <div role="group" aria-labelledby="teams-agents-label" className="block my-3 text-sm">
+            <span id="teams-agents-label" className="font-medium text-foreground">Agents</span>
+            <div className="border border-border rounded-lg overflow-hidden mt-1">
               {agents.length === 0 ? (
                 <p className="px-4 py-3 text-sm text-muted-foreground">No agents added yet.</p>
               ) : (
@@ -272,7 +283,7 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
                             />
                           </td>
                           <td className="px-4 py-2 text-right">
-                            <Button variant="ghost" size="sm" onClick={() => handleRemove(agent.agentId)} aria-label={`Remove ${agent.agentName || agent.agentId}`}>
+                            <Button variant="ghost" size="sm" onClick={() => handleRemove(agent.agentId)} aria-label={`Remove ${agent.agentName || agent.agentId}`} className="min-h-10 min-w-10">
                               <X className="h-4 w-4" />
                             </Button>
                           </td>
@@ -283,12 +294,13 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
                 </div>
               )}
             </div>
-            <Hint dangerouslySetInnerHTML={{ __html: ROLE_HINT }} />
-          </Field>
+            <Hint>Lowercase letters, digits and dashes. The others use the role to ask: <code className="rounded bg-muted px-1 py-0.5 text-xs">ah ask architect "..."</code></Hint>
+          </div>
 
           {/* Add agent picker */}
-          <Field label="Add an agent">
-            <div className="border border-border rounded-lg overflow-hidden">
+          <div role="group" aria-labelledby="teams-add-label" className="block my-3 text-sm">
+            <span id="teams-add-label" className="font-medium text-foreground">Add an agent</span>
+            <div className="border border-border rounded-lg overflow-hidden mt-1">
               {candidates.map((c) => (
                 <CandidateRow key={c.agentId} candidate={c} onAdd={handleAdd} agents={agents} />
               ))}
@@ -299,7 +311,7 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
             <Hint>
               Removing an agent closes its conversations with the others. You can still read them. Only persistent agents can be in a team, and no agents that were created by another agent.
             </Hint>
-          </Field>
+          </div>
 
           {/* Combined rights warning */}
           {warnings.length > 0 && (
