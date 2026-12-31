@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  threadTitle, threadTeam, isBetweenAgents, workingAgent, ownerCanWrite,
+  betweenDeliveryText, deliveryTone, messagesWithoutYouText, isClosed,
+  betweenHeaderTitle, betweenHeaderSubtitle, fromTerminal,
+} from "./chatBetween.js";
+
+const peer = (id, name, role) => ({ agentId: id, agentName: name, role });
+const between = (overrides = {}) => ({
+  teamId: "t1", teamName: "payments",
+  from: peer("a1", "codex-2", "developer"),
+  to: peer("a2", "claude-1", "architect"),
+  messages: 6, limit: 20, paused: false, ...overrides,
+});
+
+test("threadTitle returns both names for between-agent", () => {
+  const b = between();
+  assert.equal(threadTitle({ between: b }), "codex-2 and claude-1");
+});
+
+test("threadTitle returns agentName for regular conversation", () => {
+  assert.equal(threadTitle({ agentName: "worker", between: undefined }), "worker");
+});
+
+test("threadTeam returns team name", () => {
+  assert.equal(threadTeam({ between: between() }), "payments");
+  assert.equal(threadTeam({ between: undefined }), "");
+});
+
+test("isBetweenAgents", () => {
+  assert.equal(isBetweenAgents({ between: between() }), true);
+  assert.equal(isBetweenAgents({ between: undefined }), false);
+  assert.equal(isBetweenAgents(null), false);
+});
+
+test("workingAgent returns to peer", () => {
+  const b = between();
+  const w = workingAgent({ between: b, agentId: b.to.agentId });
+  assert.equal(w.agentName, "claude-1");
+  assert.equal(w.role, "architect");
+});
+
+test("ownerCanWrite", () => {
+  assert.equal(ownerCanWrite({ between: between(), state: "asking-agent" }), true);
+  assert.equal(ownerCanWrite({ between: between(), state: "working" }), false);
+  assert.equal(ownerCanWrite({ between: between(), state: "paused" }), false);
+  assert.equal(ownerCanWrite({ state: "asking" }), false);
+});
+
+test("betweenDeliveryText", () => {
+  assert.equal(betweenDeliveryText({ question: { delivery: "delivered", detail: "terminal of codex-2" } }), "Delivered to the terminal of codex-2");
+  assert.equal(betweenDeliveryText({ question: { delivery: "pending" } }), "Not delivered yet");
+  assert.equal(betweenDeliveryText({ question: { delivery: "failed", detail: "agent stopped" } }), "Couldn't be delivered: agent stopped");
+  assert.equal(betweenDeliveryText({ question: { delivery: "none" } }), "");
+  assert.equal(betweenDeliveryText({}), "");
+});
+
+test("deliveryTone", () => {
+  assert.equal(deliveryTone({ question: { delivery: "delivered" } }), "success");
+  assert.equal(deliveryTone({ question: { delivery: "failed" } }), "danger");
+  assert.equal(deliveryTone({ question: { delivery: "pending" } }), "accent");
+  assert.equal(deliveryTone({ question: { delivery: "none" } }), "");
+  assert.equal(deliveryTone({}), "");
+});
+
+test("messagesWithoutYouText", () => {
+  assert.equal(messagesWithoutYouText(between()), "6 of 20 messages without you");
+  assert.equal(messagesWithoutYouText(between({ paused: true })), "paused");
+  assert.equal(messagesWithoutYouText(undefined), "");
+});
+
+test("isClosed", () => {
+  assert.equal(isClosed({ between: between({ closedAt: "2026-01-01T00:00:00Z" }) }), true);
+  assert.equal(isClosed({ between: between() }), false);
+  assert.equal(isClosed({}), false);
+});
+
+test("betweenHeaderTitle", () => {
+  assert.equal(betweenHeaderTitle(between()), "codex-2 and claude-1");
+  assert.equal(betweenHeaderTitle(undefined), "");
+});
+
+test("betweenHeaderSubtitle", () => {
+  assert.equal(betweenHeaderSubtitle(between()), "payments · 6 of 20 messages without you");
+  assert.equal(betweenHeaderSubtitle(between({ paused: true })), "payments · paused");
+  assert.equal(betweenHeaderSubtitle(undefined), "");
+});
+
+test("fromTerminal", () => {
+  assert.equal(fromTerminal(between()), true);
+  assert.equal(fromTerminal(between({ fromConversationId: 5 })), false);
+});

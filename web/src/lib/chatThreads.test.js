@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createThreadsState, findThread, threadKey, threadTag, threadsReducer } from "./chatThreads.js";
+import { createThreadsState, findThread, isInWaiting, threadKey, threadTag, threadsReducer } from "./chatThreads.js";
 
 // Thread n was changed at minute n: a larger number is newer.
 const at = (n) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
@@ -94,4 +94,29 @@ test("new questions are announced, but not on the first load", () => {
   assert.equal(s.announcement, "New question from worker");
   s = run(s, page([], "", [ask(1), ask(2), ask(3), ask(4)]));
   assert.equal(s.announcement, "2 new questions");
+});
+
+// Between-agent conversation states (#1336 part E)
+test("threadTag: asking-agent and paused go to Waiting for you", () => {
+  assert.equal(threadTag(conv(1, { state: "asking-agent" })).text, "Waiting for you");
+  assert.equal(threadTag(conv(1, { state: "paused" })).text, "Waiting for you");
+});
+
+test("isInWaiting: asking, asking-agent and paused are in waiting", () => {
+  assert.equal(isInWaiting(conv(1, { state: "asking" })), true);
+  assert.equal(isInWaiting(conv(1, { state: "asking-agent" })), true);
+  assert.equal(isInWaiting(conv(1, { state: "paused" })), true);
+  assert.equal(isInWaiting(conv(1, { state: "working" })), false);
+  assert.equal(isInWaiting(conv(1, { state: "waiting" })), false);
+  assert.equal(isInWaiting(conv(1, { state: "done" })), false);
+});
+
+test("paused conversation goes to waiting section on change", () => {
+  const s = run(loaded([conv(1)]), { type: "changed", thread: conv(2, { state: "paused" }) });
+  assert.deepEqual([ids(s.waiting), ids(s.recent)], [[2], [1]]);
+});
+
+test("asking-agent conversation goes to waiting section on change", () => {
+  const s = run(loaded([conv(1)]), { type: "changed", thread: conv(2, { state: "asking-agent" }) });
+  assert.deepEqual([ids(s.waiting), ids(s.recent)], [[2], [1]]);
 });

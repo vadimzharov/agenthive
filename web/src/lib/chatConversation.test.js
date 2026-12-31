@@ -134,3 +134,33 @@ test("only the user's own persistent agents, and those of old entries", () => {
   assert.equal(agents[0].stopped, true);
   assert.equal(agents[2].exists, false);
 });
+
+// Between-agent conversations (#1336 part E)
+const between = { from: { agentId: "a1", agentName: "dev", role: "developer" }, to: { agentId: "a2", agentName: "arch", role: "architect" }, teamId: "t1", teamName: "payments", messages: 5, limit: 20, paused: false };
+
+test("conversationComposer: between-agent with no open question to owner", () => {
+  const s = loaded([msg(1)], false, { state: "working", between });
+  const c = conversationComposer(s, ready);
+  assert.equal(c.mode, "none");
+  assert.match(c.title, /read this conversation/);
+});
+
+test("conversationComposer: between-agent with asking-agent state and open question", () => {
+  const s = loaded([msg(1), ask(2, 42)], false, { state: "asking-agent", between });
+  const c = conversationComposer(s, ready);
+  assert.equal(c.mode, "answer");
+  assert.equal(c.question.id, 42);
+});
+
+test("conversationComposer: between-agent paused has no text field", () => {
+  const s = loaded([msg(1)], false, { state: "paused", between });
+  const c = conversationComposer(s, ready);
+  assert.equal(c.mode, "none");
+});
+
+test("conversationComposer: between-agent closed has no text field", () => {
+  const s = loaded([msg(1)], false, { state: "done", between: { ...between, closedAt: "2026-01-01" } });
+  const c = conversationComposer(s, ready);
+  assert.equal(c.mode, "none");
+  assert.match(c.title, /closed/i);
+});
