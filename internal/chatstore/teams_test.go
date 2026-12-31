@@ -586,6 +586,38 @@ func TestOpenQuestionListOmitsPeerQuestions(t *testing.T) {
 	}
 }
 
+func TestPeerThreadSectionsDistinguishPausedDoneAndAsking(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	first := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "wait"}, "waiting")
+	second := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "done"}, "finished")
+	third := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "asking"}, "ask owner")
+	if _, err := s.db.Exec(`UPDATE conversations SET state='paused' WHERE id=?`, first.Question.BetweenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE conversations SET state='done' WHERE id=?`, second.Question.BetweenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE conversations SET state='asking' WHERE id=?`, third.Question.BetweenID); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Threads(ctx, chatapi.ThreadFilter{Owner: "owner"})
+	if err != nil || len(page.Waiting) != 2 || len(page.Recent) != 1 || page.Recent[0].ID != second.Question.BetweenID {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	states := map[int64]chatapi.ThreadState{}
+	for _, th := range page.Waiting {
+		states[th.ID] = th.State
+	}
+	if states[first.Question.BetweenID] != chatapi.ThreadPaused || states[third.Question.BetweenID] != chatapi.ThreadAsking {
+		t.Fatalf("waiting states=%v", states)
+	}
+	count, err := s.CountOpen(ctx, "owner")
+	if err != nil || count != len(page.Waiting) {
+		t.Fatalf("count=%d waiting=%d err=%v", count, len(page.Waiting), err)
+	}
+}
+
 func TestAgentOwnerChangeClosesPeerConversationWithoutMovingOwner(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
