@@ -492,7 +492,7 @@ func (s *Store) PutDirectory(ctx context.Context, agents []chatapi.DirectoryAgen
 }
 
 func validConversationSettings(v chatapi.ConversationSettings) bool {
-	return v.MaxRunsPerUser >= 1 && v.MaxRuns >= 0 && v.MessagesPerHour >= 1 && v.RunMinutes >= 1 && v.RunMinutes <= 1440
+	return v.MaxRunsPerUser >= 1 && v.MaxRuns >= 0 && v.MessagesPerHour >= 1 && v.RunMinutes >= 1 && v.RunMinutes <= 1440 && (v.MessagesBetweenAgents == 0 || v.MessagesBetweenAgents >= 2 && v.MessagesBetweenAgents <= 1000)
 }
 
 func (s *Store) GetConversationSettings(ctx context.Context) (chatapi.ConversationSettings, error) {
@@ -502,6 +502,9 @@ func (s *Store) GetConversationSettings(ctx context.Context) (chatapi.Conversati
 		if *dst, err = setting(ctx, s.db, key); err != nil {
 			return v, err
 		}
+	}
+	if v.MessagesBetweenAgents, err = setting(ctx, s.db, "messagesBetweenAgents"); err != nil {
+		return v, err
 	}
 	return v, nil
 }
@@ -516,6 +519,11 @@ func (s *Store) PutConversationSettings(ctx context.Context, v chatapi.Conversat
 func writeConversationSettings(ctx context.Context, tx *sql.Tx, v chatapi.ConversationSettings) error {
 	for key, value := range map[string]int{"maxRunsPerUser": v.MaxRunsPerUser, "maxRuns": v.MaxRuns, "messagesPerHour": v.MessagesPerHour, "runMinutes": v.RunMinutes} {
 		if _, err := tx.ExecContext(ctx, `UPDATE settings SET value=? WHERE key=?`, value, key); err != nil {
+			return err
+		}
+	}
+	if v.MessagesBetweenAgents > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE settings SET value=? WHERE key='messagesBetweenAgents'`, v.MessagesBetweenAgents); err != nil {
 			return err
 		}
 	}
