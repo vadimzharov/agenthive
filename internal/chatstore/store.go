@@ -357,7 +357,7 @@ func mustJSON(v any) string           { b, _ := json.Marshal(v); return string(b
 func get(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, id int64, now func() time.Time) (chatapi.Question, error) {
-	return scanQuestion(q.QueryRowContext(ctx, "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until FROM questions WHERE id=?", id), now)
+	return scanQuestion(q.QueryRowContext(ctx, "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),coalesce(conversation_id,0) FROM questions WHERE id=?", id), now)
 }
 
 type rowScanner interface{ Scan(...any) error }
@@ -368,7 +368,8 @@ func scanQuestion(row rowScanner, now func() time.Time) (chatapi.Question, error
 	var created int64
 	var waiting sql.NullInt64
 	var parked int
-	err := row.Scan(&x.ID, &x.Kind, &x.AgentID, &x.AgentName, &x.Owner, &origin, &x.Text, &created, &x.Status, &answer, &x.Delivery, &x.Detail, &parked, &waiting)
+	var toID, toName, toRole string
+	err := row.Scan(&x.ID, &x.Kind, &x.AgentID, &x.AgentName, &x.Owner, &origin, &x.Text, &created, &x.Status, &answer, &x.Delivery, &x.Detail, &parked, &waiting, &toID, &toName, &toRole, &x.BetweenID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, chatapi.ErrNotFound
 	}
@@ -378,6 +379,9 @@ func scanQuestion(row rowScanner, now func() time.Time) (chatapi.Question, error
 	_ = json.Unmarshal([]byte(origin), &x.Origin)
 	x.CreatedAt = time.Unix(0, created).UTC()
 	x.Parked = parked != 0
+	if toID != "" {
+		x.To = &chatapi.Peer{AgentID: toID, AgentName: toName, Role: toRole}
+	}
 	if waiting.Valid {
 		until := time.Unix(0, waiting.Int64).UTC()
 		x.Waiting = until.After(now())
@@ -400,7 +404,7 @@ func (s *Store) List(ctx context.Context, f chatapi.Filter) (chatapi.Page, error
 	if f.Limit > 200 {
 		f.Limit = 200
 	}
-	query := "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until FROM questions WHERE 1=1"
+	query := "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),coalesce(conversation_id,0) FROM questions WHERE 1=1"
 	args := []any{}
 	if f.Owner != "" {
 		query += " AND owner=?"

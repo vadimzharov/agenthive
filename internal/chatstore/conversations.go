@@ -255,6 +255,9 @@ func loadConversation(ctx context.Context, q querier, id int64) (chatapi.Convers
 		return c, chatapi.ErrConversationNotFound
 	}
 	c.CreatedAt, c.UpdatedAt = unixTime(created), unixTime(updated)
+	if err == nil {
+		err = loadBetween(ctx, q, id, &c.Between)
+	}
 	return c, err
 }
 
