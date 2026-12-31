@@ -454,11 +454,11 @@ func TestThreadStateAndFilterIncludePeerAndPausedConversations(t *testing.T) {
 		t.Fatalf("paused detail=%+v err=%v", detail, err)
 	}
 	page, err = s.Threads(ctx, chatapi.ThreadFilter{Owner: "owner", AgentID: "a"})
-	if err != nil || len(page.Waiting) != 1 || page.Waiting[0].State != chatapi.ThreadPaused {
+	if err != nil || len(page.Waiting) != 0 {
 		t.Fatalf("waiting threads=%+v err=%v", page, err)
 	}
 	n, err := s.CountOpen(ctx, "owner")
-	if err != nil || n != 1 {
+	if err != nil || n != 0 {
 		t.Fatalf("count open=%d err=%v", n, err)
 	}
 }

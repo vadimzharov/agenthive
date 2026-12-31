@@ -87,6 +87,9 @@ func successfulPeerAnswer(ctx context.Context, tx *sql.Tx, questionID int64, age
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE agent_pairs SET messages=messages+1,paused=CASE WHEN paused_by_owner<>0 OR messages+1>=? THEN 1 ELSE 0 END WHERE agent_a_id=? AND agent_b_id=? AND owner=?`, limit, a, bID, owner)
+	if err == nil {
+		err = refreshPeerPairState(ctx, tx, a, bID, owner)
+	}
 	if err == nil && sourceConversation.Valid {
 		err = touchConversation(ctx, tx, sourceConversation.Int64, unixTime(nowTime.UnixNano()))
 	}
@@ -536,6 +539,9 @@ func (s *Store) AskAgent(ctx context.Context, q chatapi.NewAgentQuestion) (chata
 		pairMessages++
 		pairPaused = boolInt(pairByOwner != 0 || pairMessages >= limit)
 		if _, err = tx.ExecContext(ctx, `INSERT INTO agent_pairs(agent_a_id,agent_b_id,owner,messages,paused,paused_by_owner) VALUES(?,?,?,?,?,?) ON CONFLICT(agent_a_id,agent_b_id) DO UPDATE SET owner=excluded.owner,messages=excluded.messages,paused=excluded.paused,paused_by_owner=excluded.paused_by_owner`, pairA, pairB, q.Owner, pairMessages, pairPaused, pairByOwner); err != nil {
+			return err
+		}
+		if err = refreshPeerPairState(ctx, tx, pairA, pairB, q.Owner); err != nil {
 			return err
 		}
 		question, err := get(ctx, tx, questionID, s.now)
