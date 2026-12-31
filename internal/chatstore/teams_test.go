@@ -549,6 +549,22 @@ func TestLimitPausedPairStaysPausedAfterLimitIncrease(t *testing.T) {
 	}
 }
 
+func TestDeletedAskerHasNoPeerDelivery(t *testing.T) {
+	s, _ := testStore(t)
+	q := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s1"}, "question")
+	if err := s.DeleteAgent(context.Background(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	deliveries, err := s.Deliveries(context.Background(), 0)
+	if err != nil || len(deliveries) != 0 {
+		t.Fatalf("deliveries=%+v err=%v", deliveries, err)
+	}
+	got, err := s.Get(context.Background(), q.Question.ID)
+	if err != nil || got.Delivery != chatapi.DeliveryFailed {
+		t.Fatalf("question=%+v err=%v", got, err)
+	}
+}
+
 func TestAgentOwnerChangeClosesPeerConversationWithoutMovingOwner(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
