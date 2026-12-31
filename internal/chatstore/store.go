@@ -806,6 +806,9 @@ func (s *Store) DeleteAgent(ctx context.Context, id string) error {
 			return err
 		}
 	}
+	if _, err = tx.ExecContext(ctx, `UPDATE questions SET delivery='failed',detail='The asking agent was deleted.',lease_until=NULL WHERE agent_id=? AND to_agent_id<>'' AND delivery='pending'`, id); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM questions WHERE agent_id=? AND to_agent_id=''`, id); err != nil {
 		return err
 	}
