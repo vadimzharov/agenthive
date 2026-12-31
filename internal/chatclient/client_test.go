@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/chatserver"
@@ -99,6 +101,49 @@ func TestClientServerConversationContract(t *testing.T) {
 	info, conversation, output, err := client.GetRun(ctx, runs[0].ID)
 	if err != nil || info.ID != runs[0].ID || conversation.ID != item.ConversationID || output != "output" {
 		t.Fatalf("run=%+v conversation=%+v output=%q err=%v", info, conversation, output, err)
+	}
+}
+
+func TestClientTeamServiceContract(t *testing.T) {
+	var paths []string
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/chat/stop" {
+			_, _ = w.Write([]byte(`{"result":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"result":{}}`))
+	}))
+	defer ts.Close()
+	cert, err := x509.ParseCertificate(ts.Certificate().Raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
+	c, err := New(ts.URL, "test-secret", ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := c.AskAgent(ctx, chatapi.NewAgentQuestion{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.PauseConversation(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ContinueConversation(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.StopConversation(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.PutTeams(ctx, []chatapi.TeamAgents{{ID: "team"}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/v1/chat/ask-agent", "/v1/chat/pause", "/v1/chat/continue", "/v1/chat/stop", "/v1/chat/teams"}
+	if !reflect.DeepEqual(paths, want) {
+		t.Fatalf("paths=%v want=%v", paths, want)
 	}
 }
 

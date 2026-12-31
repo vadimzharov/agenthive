@@ -49,6 +49,7 @@ and `ah help` and `ah <command> -h` list them all. It prints columns: add
 `--json` for the full API reply and keep only the fields you need with `jq`.
 An error is one line on stderr; the exit code is 0 on success, 1 for an API
 or network error, 2 for a wrong command line.
+
 <!-- /shared:helper -->
 
 <!-- shared:find -->

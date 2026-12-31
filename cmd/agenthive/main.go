@@ -490,6 +490,7 @@ func run() error {
 	}
 	srv.SetChatEnabled(chatEnabled)
 	srv.SetTelegramSecretClient(clientset, storeNamespace)
+	teamStore := srv.SetTeamsClient(mgr.GetClient(), mgr.GetAPIReader(), storeNamespace)
 	if chatEnabled {
 		base := fmt.Sprintf("https://agenthive-chat.%s.svc.%s:8443", storeNamespace, envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"))
 		chat := chatclient.NewRefreshing(base, func() (string, []byte, error) {
@@ -500,6 +501,9 @@ func run() error {
 			return string(sec.Data["secret"]), sec.Data["ca.crt"], nil
 		})
 		srv.SetChat(chat)
+		if authMode != apiserver.AuthModeNone {
+			srv.SetAgentTeams(teamStore, chat)
+		}
 		if err := mgr.Add(apiserver.ChatSyncRunnable{Server: srv}); err != nil {
 			return fmt.Errorf("register chat sync: %w", err)
 		}
@@ -521,7 +525,6 @@ func run() error {
 	srv.SetMetricsService(metricsService)
 	srv.SetDefinitionClient(mgr.GetClient(), storeNamespace)
 	srv.SetTemplateClient(mgr.GetClient(), storeNamespace)
-	srv.SetTeamsClient(mgr.GetClient(), mgr.GetAPIReader(), storeNamespace)
 	srv.SetWebhookStatusReader(mgr.GetAPIReader())
 	srv.SetAgentDefinitionsReady(false)
 	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
