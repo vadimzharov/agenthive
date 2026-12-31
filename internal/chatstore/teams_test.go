@@ -138,6 +138,71 @@ func TestDismissedPeerQuestionBecomesFailedAnswer(t *testing.T) {
 	}
 }
 
+func TestPairLimitPausesQueuedMessagesAndContinueReleasesThem(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if _, err := s.db.Exec(`UPDATE settings SET value='2' WHERE key='messagesBetweenAgents'`); err != nil {
+		t.Fatal(err)
+	}
+	input := func(text string) chatapi.NewAgentQuestion {
+		return chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: text}
+	}
+	if _, err := s.AskAgent(ctx, input("one")); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.AskAgent(ctx, input("two"))
+	if err != nil || !second.Paused {
+		t.Fatalf("second=%+v err=%v", second, err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 0 {
+		t.Fatalf("paused runs=%+v err=%v", runs, err)
+	}
+	continued, err := s.ContinueConversation(ctx, second.Question.BetweenID)
+	if err != nil || continued.Between == nil || continued.Between.Paused || continued.Between.Messages != 0 {
+		t.Fatalf("continued=%+v err=%v", continued, err)
+	}
+	runs, err = s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("released runs=%+v err=%v", runs, err)
+	}
+}
+
+func TestPauseAndStopConversation(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paused, err := s.PauseConversation(ctx, asked.Question.BetweenID)
+	if err != nil || paused.Between == nil || !paused.Between.PausedByOwner {
+		t.Fatalf("paused=%+v err=%v", paused, err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 0 {
+		t.Fatalf("paused runs=%+v err=%v", runs, err)
+	}
+	if _, err = s.ContinueConversation(ctx, asked.Question.BetweenID); err != nil {
+		t.Fatal(err)
+	}
+	runs, err = s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.UpdateRun(ctx, runs[0].ID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	active, err := s.StopConversation(ctx, asked.Question.BetweenID)
+	if err != nil || len(active) != 1 || active[0].AgentID != "b" {
+		t.Fatalf("active=%+v err=%v", active, err)
+	}
+	q, err := s.Get(ctx, asked.Question.ID)
+	if err != nil || q.Answer == nil || q.Answer.Text != "Your owner stopped this conversation." {
+		t.Fatalf("question=%+v err=%v", q, err)
+	}
+}
+
 func questionItem(t *testing.T, s *Store, conversationID int64) int64 {
 	t.Helper()
 	var id int64

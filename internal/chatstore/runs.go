@@ -48,9 +48,9 @@ type queued struct {
 // stay together, in the order of their questions.
 func queue(ctx context.Context, q querier, agentID string) ([]queued, error) {
 	rows, err := q.QueryContext(ctx, `SELECT conversation_id,item_id,question_id,agent_id,owner FROM (
-SELECT i.conversation_id,i.id AS item_id,0 AS question_id,CASE WHEN i.to_agent_id<>'' THEN i.to_agent_id ELSE c.agent_id END AS agent_id,c.owner,i.at AS since,i.id AS place FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.kind='message' AND i.state='waiting'
+SELECT i.conversation_id,i.id AS item_id,0 AS question_id,CASE WHEN i.to_agent_id<>'' THEN i.to_agent_id ELSE c.agent_id END AS agent_id,c.owner,i.at AS since,i.id AS place FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.kind='message' AND i.state='waiting' AND c.closed_at IS NULL AND (c.from_agent_id='' OR NOT EXISTS(SELECT 1 FROM agent_pairs p WHERE p.agent_a_id=min(c.from_agent_id,c.agent_id) AND p.agent_b_id=max(c.from_agent_id,c.agent_id) AND p.owner=c.owner AND p.paused<>0))
 UNION ALL
-SELECT q.conversation_id,0,q.id,q.agent_id,c.owner,(SELECT min(p.updated_at) FROM questions p WHERE p.conversation_id=q.conversation_id AND p.status='answered' AND p.delivery='pending'),q.id FROM questions q JOIN conversations c ON c.id=q.conversation_id WHERE q.status='answered' AND q.delivery='pending'
+SELECT q.conversation_id,0,q.id,q.agent_id,c.owner,(SELECT min(p.updated_at) FROM questions p WHERE p.conversation_id=q.conversation_id AND p.status='answered' AND p.delivery='pending'),q.id FROM questions q JOIN conversations c ON c.id=q.conversation_id WHERE q.status='answered' AND q.delivery='pending' AND c.closed_at IS NULL
 ) WHERE ?='' OR agent_id=? ORDER BY since,place`, agentID, agentID)
 	if err != nil {
 		return nil, err
@@ -255,9 +255,10 @@ func agentSession(ctx context.Context, q querier, conversationID int64, agentID 
 func loadBetween(ctx context.Context, q querier, id int64, between **chatapi.Between) error {
 	var b chatapi.Between
 	var fromID, fromName, fromRole, toID, toName, toRole string
-	var fromConversation sql.NullInt64
+	var fromConversation, closedAt sql.NullInt64
+	var closedReason string
 	var messages, paused, pausedByOwner int
-	err := q.QueryRowContext(ctx, `SELECT c.team_id,c.team_name,c.from_agent_id,c.from_agent_name,c.from_role,c.agent_id,c.agent_name,c.agent_role,COALESCE(c.from_conversation_id,0),COALESCE(p.messages,0),COALESCE(p.paused,0),COALESCE(p.paused_by_owner,0) FROM conversations c LEFT JOIN agent_pairs p ON p.agent_a_id=min(c.from_agent_id,c.agent_id) AND p.agent_b_id=max(c.from_agent_id,c.agent_id) WHERE c.id=? AND c.from_agent_id<>''`, id).Scan(&b.TeamID, &b.TeamName, &fromID, &fromName, &fromRole, &toID, &toName, &toRole, &fromConversation, &messages, &paused, &pausedByOwner)
+	err := q.QueryRowContext(ctx, `SELECT c.team_id,c.team_name,c.from_agent_id,c.from_agent_name,c.from_role,c.agent_id,c.agent_name,c.agent_role,COALESCE(c.from_conversation_id,0),COALESCE(p.messages,0),COALESCE(p.paused,0),COALESCE(p.paused_by_owner,0),c.closed_at,c.closed_reason FROM conversations c LEFT JOIN agent_pairs p ON p.agent_a_id=min(c.from_agent_id,c.agent_id) AND p.agent_b_id=max(c.from_agent_id,c.agent_id) WHERE c.id=? AND c.from_agent_id<>''`, id).Scan(&b.TeamID, &b.TeamName, &fromID, &fromName, &fromRole, &toID, &toName, &toRole, &fromConversation, &messages, &paused, &pausedByOwner, &closedAt, &closedReason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -268,6 +269,7 @@ func loadBetween(ctx context.Context, q querier, id int64, between **chatapi.Bet
 	b.To = chatapi.Peer{AgentID: toID, AgentName: toName, Role: toRole}
 	b.FromConversationID = fromConversation.Int64
 	b.Messages, b.Paused, b.PausedByOwner = messages, paused != 0, pausedByOwner != 0
+	b.ClosedAt, b.ClosedReason = timePointer(closedAt), closedReason
 	b.Limit, err = setting(ctx, q, "messagesBetweenAgents")
 	if err != nil {
 		return err

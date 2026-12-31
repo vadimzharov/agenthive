@@ -43,7 +43,27 @@ func successfulPeerAnswer(ctx context.Context, tx *sql.Tx, questionID int64, age
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',detail='',updated_at=? WHERE id=? AND to_agent_id<>'' AND status='open'`, string(b), nowTime.UnixNano(), questionID)
+	res, err := tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',detail='',updated_at=? WHERE id=? AND to_agent_id<>'' AND status='open'`, string(b), nowTime.UnixNano(), questionID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return err
+	}
+	var fromID, toID, owner string
+	if err = tx.QueryRowContext(ctx, `SELECT c.from_agent_id,c.agent_id,c.owner FROM questions q JOIN conversations c ON c.id=q.conversation_id WHERE q.id=?`, questionID).Scan(&fromID, &toID, &owner); err != nil {
+		return err
+	}
+	a, bID := fromID, toID
+	if a > bID {
+		a, bID = bID, a
+	}
+	limit, err := setting(ctx, tx, "messagesBetweenAgents")
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE agent_pairs SET messages=messages+1,paused=CASE WHEN paused_by_owner<>0 OR messages+1>=? THEN 1 ELSE 0 END WHERE agent_a_id=? AND agent_b_id=? AND owner=?`, limit, a, bID, owner)
 	return err
 }
 
@@ -92,6 +112,120 @@ func resolveIncomingPeerQuestions(ctx context.Context, tx *sql.Tx, conversationI
 		}
 	}
 	return nil
+}
+
+func (s *Store) PauseConversation(ctx context.Context, id int64) (chatapi.Conversation, error) {
+	var c chatapi.Conversation
+	err := s.update(ctx, func(tx *sql.Tx) error {
+		var err error
+		c, err = loadConversation(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if c.Between == nil {
+			return chatapi.ErrNotBetweenAgents
+		}
+		if c.Between.ClosedAt != nil {
+			return chatapi.ErrConversationClosed
+		}
+		a, b := c.Between.From.AgentID, c.Between.To.AgentID
+		if a > b {
+			a, b = b, a
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO agent_pairs(agent_a_id,agent_b_id,owner,messages,paused,paused_by_owner) VALUES(?,?,?,0,1,1) ON CONFLICT(agent_a_id,agent_b_id) DO UPDATE SET messages=0,paused=1,paused_by_owner=1`, a, b, c.Owner); err != nil {
+			return err
+		}
+		return loadBetween(ctx, tx, id, &c.Between)
+	})
+	return c, err
+}
+
+func (s *Store) ContinueConversation(ctx context.Context, id int64) (chatapi.Conversation, error) {
+	var c chatapi.Conversation
+	err := s.update(ctx, func(tx *sql.Tx) error {
+		var err error
+		c, err = loadConversation(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if c.Between == nil {
+			return chatapi.ErrNotBetweenAgents
+		}
+		if c.Between.ClosedAt != nil {
+			return chatapi.ErrConversationClosed
+		}
+		a, b := c.Between.From.AgentID, c.Between.To.AgentID
+		if a > b {
+			a, b = b, a
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO agent_pairs(agent_a_id,agent_b_id,owner,messages,paused,paused_by_owner) VALUES(?,?,?,0,0,0) ON CONFLICT(agent_a_id,agent_b_id) DO UPDATE SET messages=0,paused=0,paused_by_owner=0`, a, b, c.Owner); err != nil {
+			return err
+		}
+		return loadBetween(ctx, tx, id, &c.Between)
+	})
+	return c, err
+}
+
+func (s *Store) StopConversation(ctx context.Context, id int64) ([]chatapi.ActiveRun, error) {
+	var active []chatapi.ActiveRun
+	err := s.update(ctx, func(tx *sql.Tx) error {
+		c, err := loadConversation(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if c.Between == nil {
+			return chatapi.ErrNotBetweenAgents
+		}
+		if c.Between.ClosedAt != nil {
+			return chatapi.ErrConversationClosed
+		}
+		now := s.now()
+		reason := "Your owner stopped this conversation."
+		rows, err := tx.QueryContext(ctx, `SELECT id,agent_id,COALESCE(accepted_at,first_tried_at) FROM conversation_runs WHERE conversation_id=? AND state IN ('accepted','started') ORDER BY accepted_at,rowid`, id)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var run chatapi.ActiveRun
+			var at int64
+			if err = rows.Scan(&run.ID, &run.AgentID, &at); err != nil {
+				rows.Close()
+				return err
+			}
+			run.AcceptedAt = unixTime(at)
+			active = append(active, run)
+		}
+		if err = rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		if _, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='ended',outcome='cancelled',reason=?,ended_at=? WHERE conversation_id=? AND state IN ('leased','retry')`, reason, now.UnixNano(), id); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE conversation_items SET state='rejected',detail=? WHERE conversation_id=? AND kind='message' AND state='waiting'`, reason, id); err != nil {
+			return err
+		}
+		ids, err := queryIDs(ctx, tx, `SELECT id FROM questions WHERE conversation_id=? AND to_agent_id<>'' AND status='open'`, id)
+		if err != nil {
+			return err
+		}
+		for _, qid := range ids {
+			answer := chatapi.Answer{Text: reason, By: c.Owner, Channel: chatapi.ChannelWeb, At: now}
+			data, marshalErr := json.Marshal(answer)
+			if marshalErr != nil {
+				return marshalErr
+			}
+			if _, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',updated_at=? WHERE id=? AND status='open'`, string(data), now.UnixNano(), qid); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=?,closed_reason=?,state='closed',updated_at=? WHERE id=?`, now.UnixNano(), reason, now.UnixNano(), id); err != nil {
+			return err
+		}
+		return nil
+	})
+	return active, err
 }
 
 // AskAgent creates a peer question and the message that starts its run in one
@@ -145,12 +279,12 @@ func (s *Store) AskAgent(ctx context.Context, q chatapi.NewAgentQuestion) (chata
 				_ = tx.QueryRowContext(ctx, `SELECT id FROM conversations WHERE owner=? AND from_agent_id=? AND agent_id=? AND team_id=? AND origin_key=? AND closed_at IS NULL ORDER BY updated_at DESC LIMIT 1`, q.Owner, q.To.AgentID, q.From.AgentID, q.TeamID, originKey).Scan(&conversationID)
 			}
 		}
-		var pairMessages, pairPaused int
+		var pairMessages, pairPaused, pairByOwner int
 		pairA, pairB := q.From.AgentID, q.To.AgentID
 		if pairA > pairB {
 			pairA, pairB = pairB, pairA
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT messages,paused FROM agent_pairs WHERE agent_a_id=? AND agent_b_id=? AND owner=?`, pairA, pairB, q.Owner).Scan(&pairMessages, &pairPaused); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRowContext(ctx, `SELECT messages,paused,paused_by_owner FROM agent_pairs WHERE agent_a_id=? AND agent_b_id=? AND owner=?`, pairA, pairB, q.Owner).Scan(&pairMessages, &pairPaused, &pairByOwner); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		waiting, recent := 0, 0
@@ -224,7 +358,13 @@ func (s *Store) AskAgent(ctx context.Context, q chatapi.NewAgentQuestion) (chata
 		if _, err = tx.ExecContext(ctx, `UPDATE conversation_items SET question_id=? WHERE id=?`, questionID, itemID); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO agent_pairs(agent_a_id,agent_b_id,owner,messages,paused) VALUES(?,?,?,0,0) ON CONFLICT(agent_a_id,agent_b_id) DO UPDATE SET owner=excluded.owner`, pairA, pairB, q.Owner); err != nil {
+		limit, err := setting(ctx, tx, "messagesBetweenAgents")
+		if err != nil {
+			return err
+		}
+		pairMessages++
+		pairPaused = boolInt(pairByOwner != 0 || pairMessages >= limit)
+		if _, err = tx.ExecContext(ctx, `INSERT INTO agent_pairs(agent_a_id,agent_b_id,owner,messages,paused,paused_by_owner) VALUES(?,?,?,?,?,?) ON CONFLICT(agent_a_id,agent_b_id) DO UPDATE SET owner=excluded.owner,messages=excluded.messages,paused=excluded.paused,paused_by_owner=excluded.paused_by_owner`, pairA, pairB, q.Owner, pairMessages, pairPaused, pairByOwner); err != nil {
 			return err
 		}
 		question, err := get(ctx, tx, questionID, s.now)
