@@ -33,9 +33,20 @@ type askPeerRequest struct {
 }
 
 func (s *Server) handleAgentPeers(w http.ResponseWriter, r *http.Request) {
-	id, spec, team, ok := s.agentTeamContext(w, r)
+	spec, team, ok := s.agentTeamContext(w, r)
 	if !ok {
 		return
+	}
+	agents, err := s.provisioner.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("AgentHive couldn't read the team agents. Try again."))
+		return
+	}
+	byID := make(map[string]*instances.Instance, len(agents))
+	for _, agent := range agents {
+		if agent != nil {
+			byID[agent.Spec.ID] = agent
+		}
 	}
 	var ownRole string
 	peers := make([]agentPeer, 0, len(team.Spec.Agents)-1)
@@ -44,18 +55,18 @@ func (s *Server) handleAgentPeers(w http.ResponseWriter, r *http.Request) {
 			ownRole = member.Role
 			continue
 		}
-		other, err := s.provisioner.GetStoredSpecByID(r.Context(), member.AgentID)
-		if err != nil || other.Owner != spec.Owner {
-			continue
+		other := byID[member.AgentID]
+		if other == nil || instances.EffectiveOwner(other.Spec.Owner) != instances.EffectiveOwner(spec.Owner) || other.Spec.ParentID != "" {
+			writeError(w, http.StatusNotFound, instances.ErrNotFound)
+			return
 		}
-		status := "running"
-		if other.Stopped {
-			status = "stopped"
-		}
-		peers = append(peers, agentPeer{Role: member.Role, Name: other.Name, Type: string(other.AgentType), Status: status, Description: member.Description})
+		peers = append(peers, agentPeer{Role: member.Role, Name: other.Spec.Name, Type: string(other.Spec.AgentType), Status: string(chatDirectoryState(other)), Description: member.Description})
+	}
+	if ownRole == "" {
+		writeError(w, http.StatusNotFound, errors.New("You aren't in a team. Your owner adds you on the Teams page."))
+		return
 	}
 	writeJSON(w, http.StatusOK, agentPeersResponse{TeamName: team.Spec.Name, Role: ownRole, Peers: peers})
-	_ = id
 }
 
 func (s *Server) handleAgentAskPeer(w http.ResponseWriter, r *http.Request) {
@@ -63,11 +74,11 @@ func (s *Server) handleAgentAskPeer(w http.ResponseWriter, r *http.Request) {
 		chatError(w, chatapi.ErrUnavailable)
 		return
 	}
-	_, spec, team, ok := s.agentTeamContext(w, r)
+	spec, team, ok := s.agentTeamContext(w, r)
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, chatapi.MaxTextBytes+2048)
+	r.Body = http.MaxBytesReader(w, r.Body, chatapi.MaxTextBytes*6+2048)
 	var req askPeerRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -89,33 +100,51 @@ func (s *Server) handleAgentAskPeer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, peerNotFound(req.To))
 		return
 	}
+	agents, err := s.provisioner.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("AgentHive couldn't read the team agents. Try again."))
+		return
+	}
+	byID := make(map[string]*instances.Instance, len(agents))
+	for _, agent := range agents {
+		if agent != nil {
+			byID[agent.Spec.ID] = agent
+		}
+	}
 	for i := range team.Spec.Agents {
-		member := &team.Spec.Agents[i]
-		other, err := s.provisioner.GetStoredSpecByID(r.Context(), member.AgentID)
-		if err == nil && (member.Role == req.To || other.Name == req.To) {
-			to = member
-			if member.AgentID == spec.ID {
-				writeError(w, http.StatusBadRequest, errors.New("an agent can't ask itself"))
-				return
-			}
-			if other.Stopped {
-				writeError(w, http.StatusConflict, errors.New(other.Name+" is stopped"))
-				return
-			}
-			if !instances.CapabilityMapEnables(other.Capabilities, "chat") {
-				writeError(w, http.StatusConflict, errors.New(other.Name+" doesn't have Chat"))
-				return
-			}
+		if team.Spec.Agents[i].Role == req.To {
+			to = &team.Spec.Agents[i]
 			break
+		}
+	}
+	if to == nil {
+		for i := range team.Spec.Agents {
+			if agent := byID[team.Spec.Agents[i].AgentID]; agent != nil && agent.Spec.Name == req.To {
+				to = &team.Spec.Agents[i]
+				break
+			}
 		}
 	}
 	if to == nil {
 		writeError(w, http.StatusNotFound, peerNotFound(req.To))
 		return
 	}
-	other, err := s.provisioner.GetStoredSpecByID(r.Context(), to.AgentID)
-	if err != nil {
+	if to.AgentID == spec.ID {
+		writeError(w, http.StatusBadRequest, errors.New("an agent can't ask itself"))
+		return
+	}
+	other := byID[to.AgentID]
+	if other == nil || instances.EffectiveOwner(other.Spec.Owner) != instances.EffectiveOwner(spec.Owner) || other.Spec.ParentID != "" {
 		writeError(w, http.StatusNotFound, peerNotFound(req.To))
+		return
+	}
+	status := chatDirectoryState(other)
+	if status == chatapi.DirectoryStopped {
+		writeError(w, http.StatusConflict, errors.New(to.Role+" is stopped"))
+		return
+	}
+	if !instances.CapabilityMapEnables(other.Spec.Capabilities, "chat") {
+		writeError(w, http.StatusConflict, errors.New(to.Role+" doesn't have Chat"))
 		return
 	}
 	if req.TaskID != "" {
@@ -126,11 +155,22 @@ func (s *Server) handleAgentAskPeer(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.teams.AskAgent(r.Context(), chatapi.NewAgentQuestion{
 		From:  chatapi.Peer{AgentID: spec.ID, AgentName: spec.Name, Role: from.Role},
-		To:    chatapi.Peer{AgentID: other.ID, AgentName: other.Name, Role: to.Role},
-		Owner: spec.Owner, TeamID: string(team.UID), TeamName: team.Spec.Name,
+		To:    chatapi.Peer{AgentID: other.Spec.ID, AgentName: other.Spec.Name, Role: to.Role},
+		Owner: spec.Owner, TeamID: agentTeamID(team), TeamName: team.Spec.Name,
 		Origin: chatapi.Origin{SessionID: req.SessionID, TaskID: req.TaskID}, Text: req.Text, New: req.New,
 	})
 	if err != nil {
+		switch {
+		case errors.Is(err, chatapi.ErrTooManyWaiting):
+			writeError(w, http.StatusTooManyRequests, errors.New("too many messages wait for this agent; wait until it has worked on some of them"))
+			return
+		case errors.Is(err, chatapi.ErrTooManyMessages):
+			writeError(w, http.StatusTooManyRequests, errors.New("this agent got too many messages in the last hour; try again later"))
+			return
+		case errors.Is(err, chatapi.ErrConversationClosed):
+			writeError(w, http.StatusConflict, errors.New("The conversation is closed."))
+			return
+		}
 		if !writeAgentChatLimitError(w, err) {
 			chatError(w, err)
 		}
@@ -139,33 +179,53 @@ func (s *Server) handleAgentAskPeer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, result)
 }
 
-func (s *Server) agentTeamContext(w http.ResponseWriter, r *http.Request) (Identity, *instances.StoredSpec, *v1alpha1.Team, bool) {
+func (s *Server) agentTeamContext(w http.ResponseWriter, r *http.Request) (*instances.StoredSpec, *v1alpha1.Team, bool) {
 	if s.chat == nil || !s.chatEnabled {
 		chatError(w, chatapi.ErrUnavailable)
-		return Identity{}, nil, nil, false
+		return nil, nil, false
 	}
 	id := identityFromContext(r.Context())
 	if id.Via != "api-key" || id.APIKeyScope != "instance" || id.Instance == "" {
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
-		return Identity{}, nil, nil, false
+		return nil, nil, false
 	}
 	if s.teamLookup == nil {
 		chatError(w, chatapi.ErrUnavailable)
-		return Identity{}, nil, nil, false
+		return nil, nil, false
 	}
 	spec, err := s.provisioner.GetStoredSpecByID(r.Context(), id.Instance)
-	if err != nil || spec.Owner != id.Subject || spec.ParentID != "" {
+	if errors.Is(err, instances.ErrNotFound) || (err == nil && (instances.EffectiveOwner(spec.Owner) != instances.EffectiveOwner(id.Subject) || spec.ParentID != "")) {
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
-		return Identity{}, nil, nil, false
+		return nil, nil, false
+	}
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("AgentHive couldn't read this agent. Try again."))
+		return nil, nil, false
 	}
 	team, err := s.teamLookup.ForAgent(r.Context(), spec.ID)
-	if err != nil || team == nil || team.Spec.Owner != spec.Owner {
-		writeError(w, http.StatusNotFound, peerNotFound(""))
-		return Identity{}, nil, nil, false
+	if err != nil {
+		if err.Error() == "agent is not in a team" {
+			writeError(w, http.StatusNotFound, errors.New("You aren't in a team. Your owner adds you on the Teams page."))
+		} else {
+			writeError(w, http.StatusServiceUnavailable, errors.New("AgentHive couldn't read your team. Try again."))
+		}
+		return nil, nil, false
 	}
-	return id, spec, team, true
+	if team == nil {
+		writeError(w, http.StatusNotFound, errors.New("You aren't in a team. Your owner adds you on the Teams page."))
+		return nil, nil, false
+	}
+	if instances.EffectiveOwner(team.Spec.Owner) != instances.EffectiveOwner(spec.Owner) {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return nil, nil, false
+	}
+	return spec, team, true
 }
 
 func peerNotFound(to string) error {
 	return errors.New("There's no \"" + to + "\" in your team. Run: ah peers")
+}
+
+func agentTeamID(team *v1alpha1.Team) string {
+	return strings.TrimPrefix(team.Name, "team-")
 }

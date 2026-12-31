@@ -12522,7 +12522,7 @@ components:
         role: {type: string}
         name: {type: string}
         type: {type: string}
-        status: {type: string, enum: [running, stopped]}
+        status: {type: string, enum: [running, busy, starting, stopped]}
         description: {type: string}
       required: [role, name, type, status]
     AgentPeers:

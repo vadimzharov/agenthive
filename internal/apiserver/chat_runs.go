@@ -184,6 +184,12 @@ func (c *chatRuns) teamContext(ctx context.Context, run chatapi.Run) (*chatapi.T
 	}
 	team, err := c.teamLookup.ForAgent(ctx, run.AgentID)
 	if err != nil {
+		if err.Error() == "agent is not in a team" {
+			if run.Between != nil {
+				return nil, reject("The agents aren't in the same team anymore.")
+			}
+			return nil, nil
+		}
 		return nil, retry()
 	}
 	if team == nil {
@@ -212,7 +218,7 @@ func (c *chatRuns) teamContext(ctx context.Context, run chatapi.Run) (*chatapi.T
 	if run.Between != nil {
 		from, fromOK := members[run.Between.From.AgentID]
 		to, toOK := members[run.Between.To.AgentID]
-		if !fromOK || !toOK || run.Between.TeamID != string(team.UID) || from.AgentID == to.AgentID {
+		if !fromOK || !toOK || run.Between.TeamID != agentTeamID(team) || from.AgentID == to.AgentID {
 			return nil, reject("The agents aren't in the same team anymore.")
 		}
 	}
@@ -320,15 +326,7 @@ func (c *chatRuns) syncDirectory(ctx context.Context) {
 		if agent == nil || agent.Spec.ID == "" || agent.Spec.Mode == "task" || !instances.CapabilityMapEnables(agent.Spec.Capabilities, "chat") {
 			continue
 		}
-		state := chatapi.DirectoryRunning
-		switch {
-		case agent.Spec.Stopped:
-			state = chatapi.DirectoryStopped
-		case agent.Spec.Provisioning || agent.Phase != instances.PhaseRunning:
-			state = chatapi.DirectoryStarting
-		case agent.ActiveTask != nil:
-			state = chatapi.DirectoryBusy
-		}
+		state := chatDirectoryState(agent)
 		agents = append(agents, chatapi.DirectoryAgent{ID: agent.Spec.ID, Name: agent.Spec.Name, Owner: instances.EffectiveOwner(agent.Spec.Owner), State: state})
 	}
 	sort.Slice(agents, func(i, j int) bool { return agents[i].ID < agents[j].ID })
@@ -342,4 +340,17 @@ func (c *chatRuns) syncDirectory(ctx context.Context) {
 	if err := c.service.PutDirectory(ctx, agents); err == nil {
 		c.directory, c.directoryAt = string(encoded), time.Now()
 	}
+}
+
+func chatDirectoryState(agent *instances.Instance) chatapi.DirectoryState {
+	if agent.Spec.Stopped {
+		return chatapi.DirectoryStopped
+	}
+	if agent.Spec.Provisioning || agent.Phase != instances.PhaseRunning {
+		return chatapi.DirectoryStarting
+	}
+	if agent.ActiveTask != nil {
+		return chatapi.DirectoryBusy
+	}
+	return chatapi.DirectoryRunning
 }

@@ -33,7 +33,7 @@ func TestChatRunTeamContextRechecksBothMembersAndAddsDescriptions(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	team := &v1alpha1.Team{ObjectMeta: metav1.ObjectMeta{UID: "team-id"}, Spec: v1alpha1.TeamSpec{Name: "platform", Owner: "local:alice", Agents: []v1alpha1.TeamAgent{{AgentID: "bcdfghjklmnp", Role: "developer", Description: "writes code"}, {AgentID: "bcdfghjklmnq", Role: "architect", Description: "reviews design"}}}}
+	team := &v1alpha1.Team{ObjectMeta: metav1.ObjectMeta{Name: "team-team-id", UID: "changing-uid"}, Spec: v1alpha1.TeamSpec{Name: "platform", Owner: "local:alice", Agents: []v1alpha1.TeamAgent{{AgentID: "bcdfghjklmnp", Role: "developer", Description: "writes code"}, {AgentID: "bcdfghjklmnq", Role: "architect", Description: "reviews design"}}}}
 	conversation := chatapi.Run{AgentID: "bcdfghjklmnq", Owner: "local:alice", Between: &chatapi.Between{TeamID: "team-id", TeamName: "platform", From: chatapi.Peer{AgentID: "bcdfghjklmnp"}, To: chatapi.Peer{AgentID: "bcdfghjklmnq"}}}
 	c := &chatRuns{provisioner: p, teamLookup: testTeamLookup{team: team}}
 	ctx, decision := c.teamContext(context.Background(), conversation)
