@@ -207,6 +207,7 @@ persistence:
   workspace:
     claimName: ""
     size: 20Gi
+    ephemeralStorageLimit: ""
   # Persistent code-server home and extensions.
   code-server-data:
     claimName: ""

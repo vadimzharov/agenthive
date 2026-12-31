@@ -436,3 +436,13 @@ func TestEffectiveHomeSizeDoesNotPinFleetDefault(t *testing.T) {
 		t.Fatalf("explicit home size = %q, want agent value", got)
 	}
 }
+
+func TestAddStorageQuantities(t *testing.T) {
+	got, err := addStorageQuantities("40Gi", "10Gi")
+	if err != nil || got != "50Gi" {
+		t.Fatalf("sum = %q, %v; want 50Gi", got, err)
+	}
+	if _, err := addStorageQuantities("bad", "10Gi"); err == nil {
+		t.Fatal("invalid workspace quantity was accepted")
+	}
+}

@@ -4654,6 +4654,14 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		}
 		homeSize = effectiveHomeSize(spec.StorageHomeSize, defaults.StorageHomeSize)
 	}
+	ephemeralStorageLimit := ""
+	if spec.Mode == "task" && spec.WorkspaceVolume == "ephemeral" {
+		var err error
+		ephemeralStorageLimit, err = addStorageQuantities(spec.StorageWorkspaceSize, homeSize)
+		if err != nil {
+			return nil, fmt.Errorf("resolving temporary task storage limit: %w", err)
+		}
+	}
 	if inputs.allowNodeScheduling {
 		nodeSelector, tolerations = spec.NodeSelector, spec.Tolerations
 	}
@@ -4749,7 +4757,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},
-			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace")},
+			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace"), "ephemeralStorageLimit": ephemeralStorageLimit},
 			"home":      map[string]interface{}{"size": homeSize},
 		},
 		"workspaceVolume": spec.WorkspaceVolume,
@@ -4897,6 +4905,19 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	values["skills"] = skills
 
 	return values, nil
+}
+
+func addStorageQuantities(a, b string) (string, error) {
+	left, err := resource.ParseQuantity(a)
+	if err != nil {
+		return "", fmt.Errorf("invalid workspace size %q: %w", a, err)
+	}
+	right, err := resource.ParseQuantity(b)
+	if err != nil {
+		return "", fmt.Errorf("invalid home size %q: %w", b, err)
+	}
+	left.Add(right)
+	return left.String(), nil
 }
 
 func effectiveHomeSize(agentSize, fleetDefault string) string {

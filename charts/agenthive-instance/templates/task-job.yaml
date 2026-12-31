@@ -453,16 +453,11 @@ spec:
           resources:
             {{- if eq .Values.workspaceVolume "ephemeral" }}
             {{- $ws := .Values.persistence.workspace.size }}
+            {{- $ephemeralLimit := default $ws .Values.persistence.workspace.ephemeralStorageLimit }}
             requests:
-              ephemeral-storage: {{ $ws }}
-              {{- if .Values.resources.requests }}
-              {{- toYaml .Values.resources.requests | nindent 14 }}
-              {{- end }}
+              {{- toYaml (mergeOverwrite (dict "ephemeral-storage" $ws) .Values.resources.requests) | nindent 14 }}
             limits:
-              ephemeral-storage: {{ $ws }}
-              {{- if .Values.resources.limits }}
-              {{- toYaml .Values.resources.limits | nindent 14 }}
-              {{- end }}
+              {{- toYaml (mergeOverwrite (dict "ephemeral-storage" $ephemeralLimit) .Values.resources.limits) | nindent 14 }}
             {{- else }}
             {{- toYaml .Values.resources | nindent 12 }}
             {{- end }}
