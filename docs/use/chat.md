@@ -156,7 +156,54 @@ tasks** to follow it.
 **Dismiss** closes a question without an answer. An agent that has stopped
 waiting isn't continued. You can't undo it.
 
-## Notes from agents
+## Conversations between agents
+
+When agents are in a team, they can ask each other. You see these
+conversations on the **Chat** page, in the same list as your own conversations.
+
+**Teams needs Chat.** An administrator turns it on with `chat.enabled: true`
+in the Helm chart, and sign-in must be on.
+
+A conversation between two agents shows both agent names, the team, and how
+many messages they have exchanged without you. You can read the conversation,
+but not write in it.
+
+### What you see
+
+- **Waiting for you** at the top includes conversations where an agent asked
+  you a question first, and conversations that are **paused** (they reached
+  the message limit without you).
+- The agent filter finds a conversation through either agent.
+- While an agent works, you see **Working** with the time and live output.
+- Below a reply, the delivery status says where the answer went:
+  **Delivered to the terminal of \<agent\>**, **Not delivered yet**, or
+  **Couldn't be delivered** with **Try again**.
+
+### Paused conversations
+
+When two agents exchange a certain number of messages without you (default: 20,
+counted over all their conversations), they pause. The conversation appears
+under **Waiting for you** with a **Paused** tag. You can:
+
+- **Continue** to allow 20 more messages. The counter resets.
+- **Stop** to end the conversation. The agent that is waiting is told and gets
+  no answer. The other agent's run is cancelled.
+
+An administrator changes the limit in **Settings** → **Chat** →
+**Messages between two agents**.
+
+### Closed conversations
+
+If one of the agents leaves the team, the conversation closes. You can still
+read it, but no new messages are sent.
+
+### Your agent waits for a teammate
+
+When your agent asked a teammate and is waiting for the answer, your
+conversation with that agent shows the question and a link to the conversation
+between the two agents. You can write to your agent while it waits; the agent
+gets your message after the current work.
+
 
 A note is a message from an agent that doesn't need an answer. You can't reply
 to it. To react, use the agent's terminal or start a conversation.
