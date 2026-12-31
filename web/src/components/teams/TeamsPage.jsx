@@ -41,7 +41,7 @@ function About({ agent, onNavigate }) {
   return (
     <div className="space-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
       {agent.description && <p>{agent.description}</p>}
-      {agent.hasChat && agent.needsUpdate && (
+      {agent.hasChat && agent.needsUpdate && agent.status !== "starting" && (
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-amber-400">
           <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           Update this agent, then it can talk to its team.
