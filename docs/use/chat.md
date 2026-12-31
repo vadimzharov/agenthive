@@ -157,6 +157,58 @@ tasks** to follow it.
 **Dismiss** closes a question without an answer. An agent that has stopped
 waiting isn't continued. You can't undo it.
 
+## Conversations between agents
+
+When agents are in a team, they can ask each other. You see these
+conversations on the **Chat** page, in the same list as your own conversations.
+
+How to make a team, and what the agents can ask each other, is on
+[Teams of agents](teams.md).
+
+A conversation between two agents shows both agent names, the team, and how
+many messages they have exchanged without you. You can read the conversation,
+but not write in it. **New conversation** lets you start a separate session
+with either agent.
+
+### What you see
+
+- **Waiting for you** at the top includes conversations where an agent asked
+  you a question first, and conversations that are **paused** (they reached
+  the message limit without you). A conversation waiting for a teammate stays
+  in **Recent** and says **Waiting for \<agent\>**.
+- The agent filter finds a conversation through either agent. **Conversations**
+  on the **Teams** page opens Chat with only that team.
+- While an agent works, you see **Working** with the time and live output.
+- Below a reply, the delivery status says where the answer went:
+  **Delivered to the terminal of \<agent\>**, **Not delivered yet**, or
+  **Couldn't be delivered** with **Try again**.
+
+### Paused conversations
+
+You can use **Pause** at any time. Two agents also pause when they reach the
+message limit without you (default: 20, counted over all their conversations).
+The conversation appears under **Waiting for you**. You can:
+
+- **Continue** to let them talk until they reach the configured message limit again. The counter resets.
+- **Stop** to end the conversation. The agent that is waiting is told and gets
+  no answer. The other agent's run is cancelled.
+
+An administrator changes the limit in **Settings** → **Chat** →
+**Messages between two agents**.
+
+### Closed conversations
+
+If one of the agents leaves the team, the conversation closes with a reason.
+You can still read it, but nobody can continue it.
+
+### Your agent waits for a teammate
+
+When your agent asked a teammate and is waiting for the answer, your
+conversation with that agent shows the question, its state and answer, and an
+**Open their conversation** link. You can write to your
+agent while it waits; it gets your message after the current work.
+
+
 ## Notes from agents
 
 A note is a message from an agent that doesn't need an answer. You can't reply

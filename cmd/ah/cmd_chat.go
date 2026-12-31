@@ -31,32 +31,51 @@ type cliQuestion struct {
 	ID     int64           `json:"id"`
 	Status chatapi.Status  `json:"status"`
 	Answer *chatapi.Answer `json:"answer,omitempty"`
+	To     *chatapi.Peer   `json:"to,omitempty"`
 }
 
 const (
-	askUsage    = "ah ask owner [--no-wait] <text>"
+	askUsage    = "ah ask owner [--no-wait] <text> | ah ask <role> [--new] [--no-wait] <text>"
 	answerUsage = "ah answer <number> [--background]"
 	tellUsage   = "ah tell owner <text>"
 )
 
 func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 	noWait := false
+	firstCommand := ""
 	words := make([]string, 0, len(args))
 	for _, arg := range args {
 		if isHelp(arg) {
 			fmt.Fprintln(os.Stdout, "Usage: "+askUsage)
 			return 0
 		}
-		if arg == "--no-wait" {
-			noWait = true
+		if arg == "--no-wait" || arg == "--new" {
+			if arg == "--new" {
+				words = append(words, arg)
+			}
 		} else {
+			if firstCommand == "" {
+				firstCommand = arg
+			}
 			words = append(words, arg)
 		}
+		if arg == "--no-wait" {
+			noWait = true
+		}
 	}
-	if len(words) != 2 || words[0] != "owner" {
+	if firstCommand != "owner" {
+		return cmdAskPeer(c, args, asJSON)
+	}
+	ownerWords := make([]string, 0, len(words))
+	for _, word := range words {
+		if word != "--new" {
+			ownerWords = append(ownerWords, word)
+		}
+	}
+	if len(ownerWords) != 2 || ownerWords[0] != "owner" {
 		return fail(errors.New("usage: "+askUsage), 2)
 	}
-	text, err := readChatText(words[1])
+	text, err := readChatText(ownerWords[1])
 	if err != nil {
 		return fail(err, 2)
 	}
@@ -75,7 +94,7 @@ func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 		}
 		return 0
 	}
-	return cmdAnswer(c, []string{strconv.FormatInt(question.ID, 10)}, asJSON)
+	return cmdAnswerWithMode(c, []string{strconv.FormatInt(question.ID, 10)}, asJSON, false)
 }
 
 // markAsked tells the runner of a conversation's run that the run may end
@@ -124,26 +143,37 @@ func askOwner(c *apiClient, kind chatapi.Kind, text string) (cliQuestion, int) {
 		return cliQuestion{}, fail(errors.New("text cannot be empty"), 2)
 	}
 	body, _ := json.Marshal(map[string]string{"kind": string(kind), "text": text, "sessionId": chatSessionID(), "taskId": os.Getenv("AGENTHIVE_TASK_ID")})
+	b, status, code := postChatQuestion(c, "/api/agent/questions", body)
+	if code != 0 {
+		return cliQuestion{}, code
+	}
+	if status < 200 || status >= 300 {
+		return cliQuestion{}, fail(errors.New(serverMessage(b)), 1)
+	}
+	var q cliQuestion
+	if err := json.Unmarshal(b, &q); err != nil || q.ID < 1 {
+		return cliQuestion{}, fail(errors.New("AgentHive returned an invalid question"), 1)
+	}
+	return q, 0
+}
+
+func postChatQuestion(c *apiClient, path string, body []byte) ([]byte, int, int) {
 	deadline := time.Now().Add(chatAskWaitLimit)
 	delay := chatRetryDelay
 	lastReason := "service did not become available"
 	for {
-		b, status, err := c.do(http.MethodPost, "/api/agent/questions", body)
+		b, status, err := c.do(http.MethodPost, path, body)
 		if err == nil && status >= 200 && status < 300 {
-			var q cliQuestion
-			if err := json.Unmarshal(b, &q); err != nil || q.ID < 1 {
-				return cliQuestion{}, fail(errors.New("AgentHive returned an invalid question"), 1)
-			}
-			return q, 0
+			return b, status, 0
 		}
 		if err == nil && status < 500 {
-			return cliQuestion{}, fail(fmt.Errorf("%s", serverMessage(b)), 1)
+			return b, status, 0
 		}
 		if err != nil && !errors.Is(err, syscall.ECONNREFUSED) && status != http.StatusServiceUnavailable {
-			return cliQuestion{}, fail(fmt.Errorf("the question may have been sent; check Chat before asking again: %w", err), 1)
+			return nil, 0, fail(fmt.Errorf("the question may have been sent; check Chat before asking again: %w", err), 1)
 		}
 		if err == nil && status != http.StatusServiceUnavailable {
-			return cliQuestion{}, fail(fmt.Errorf("the question may have been sent; check Chat before asking again: %s", serverMessage(b)), 1)
+			return nil, 0, fail(fmt.Errorf("the question may have been sent; check Chat before asking again: %s", serverMessage(b)), 1)
 		}
 		if err != nil {
 			lastReason = err.Error()
@@ -152,7 +182,7 @@ func askOwner(c *apiClient, kind chatapi.Kind, text string) (cliQuestion, int) {
 		}
 		left := time.Until(deadline)
 		if left <= 0 {
-			return cliQuestion{}, fail(fmt.Errorf("Chat isn't available: %s", lastReason), 1)
+			return nil, 0, fail(fmt.Errorf("Chat isn't available: %s", lastReason), 1)
 		}
 		if delay > left {
 			delay = left
@@ -163,6 +193,13 @@ func askOwner(c *apiClient, kind chatapi.Kind, text string) (cliQuestion, int) {
 }
 
 func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
+	return cmdAnswerWithMode(c, args, asJSON, os.Getenv("AGENTHIVE_TASK_ID") != "")
+}
+
+// cmdAnswerWithMode waits for an answer. With lookFirst, the first request
+// returns at once: only the reply tells whether the question went to a
+// teammate, and a task never waits for one.
+func cmdAnswerWithMode(c *apiClient, args []string, asJSON, lookFirst bool) int {
 	background := false
 	words := make([]string, 0, len(args))
 	for _, arg := range args {
@@ -193,7 +230,9 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 		}
 		wait := chatPollInterval
 		park := false
-		if !background {
+		if lookFirst {
+			wait = 0
+		} else if !background {
 			left := time.Until(deadline)
 			if left <= wait {
 				if left < 0 {
@@ -221,6 +260,7 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 			return fail(err, 1)
 		}
 		lastFailure = ""
+		lookFirst = false
 		delay = chatRetryDelay
 		if q.Answer != nil || q.Status == chatapi.StatusClosed {
 			markAsked(false)
@@ -229,9 +269,19 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 			if asJSON {
 				b, _ := json.Marshal(q)
 				fmt.Fprintln(os.Stdout, string(b))
+			} else if q.Answer.Failed {
+				peer := "teammate"
+				if q.To != nil {
+					peer = peerLabel(q.To.Role, q.To)
+				}
+				fmt.Fprintf(os.Stdout, "No answer from %s: %s You can continue without it.\n", peer, q.Answer.Text)
 			} else {
 				fmt.Fprintln(os.Stdout, q.Answer.Text)
 			}
+			return 0
+		}
+		if q.To != nil && os.Getenv("AGENTHIVE_TASK_ID") != "" {
+			fmt.Fprintf(os.Stdout, "Sent to %s. Finish this run now, without a reply. You will be continued with the answer.\n", q.To.Role)
 			return 0
 		}
 		if q.Status == chatapi.StatusClosed {
@@ -239,14 +289,18 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 			return 0
 		}
 		if park {
+			answerer := "Your owner"
+			if q.To != nil {
+				answerer = "Your teammate " + peerLabel(q.To.Role, q.To)
+			}
 			if os.Getenv("AGENTHIVE_TASK_ID") != "" {
-				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. End this run now. The answer starts the next run of this conversation.\n", id)
+				fmt.Fprintf(os.Stdout, "%s hasn't answered question %d yet. End this run now. The answer starts the next run of this conversation.\n", answerer, id)
 			} else if chatNeedsBackgroundWait() {
-				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. %s\n", id, backgroundWaitHint(id))
+				fmt.Fprintf(os.Stdout, "%s hasn't answered question %d yet. %s\n", answerer, id, backgroundWaitHint(id))
 			} else if os.Getenv("AGENTHIVE_SESSION_ENV") == "" {
-				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. Your owner will tell you when the answer is there. Then run: ah answer %d\n", id, id)
+				fmt.Fprintf(os.Stdout, "%s hasn't answered question %d yet. Run `ah answer %d` later.\n", answerer, id, id)
 			} else {
-				fmt.Fprintf(os.Stdout, "Your owner hasn't answered question %d yet. End your turn now. You will be continued in this session with the answer.\n", id)
+				fmt.Fprintf(os.Stdout, "%s hasn't answered question %d yet. End your turn now. You will be continued in this session with the answer.\n", answerer, id)
 			}
 			return 0
 		}

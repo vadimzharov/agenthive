@@ -303,6 +303,13 @@ age.
 
 A changed limit applies to runs that start afterward.
 
+**Messages between two agents** is the number of messages two agents of a
+team can exchange before they pause. The default is 20, the range is 2 to 1000.
+Messages are counted over all conversations of the two agents, in both
+directions. When they reach the limit, the owner can continue them (which
+resets the counter) or stop the conversation. This setting only applies when
+Chat is on.
+
 **Telegram** connects one bot for the install. Paste the token from @BotFather;
 the bot connects within 2 minutes, and the card shows its name and state or the
 error. The token is never shown again. **Replace token** with one of another bot,

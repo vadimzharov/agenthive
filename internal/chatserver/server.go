@@ -47,6 +47,9 @@ type request struct {
 	ItemID               int64                        `json:"itemId"`
 	Directory            []chatapi.DirectoryAgent     `json:"directory"`
 	ConversationSettings chatapi.ConversationSettings `json:"conversationSettings"`
+	AgentQuestion        chatapi.NewAgentQuestion     `json:"agentQuestion"`
+	Teams                []chatapi.TeamAgents         `json:"teams"`
+	AsOf                 time.Time                    `json:"asOf"`
 }
 type response struct {
 	Result   any               `json:"result,omitempty"`
@@ -105,6 +108,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var out any
 	var err error
 	cs, hasConversations := s.Service.(chatapi.ConversationService)
+	ts, hasTeams := s.Service.(chatapi.TeamService)
 	switch r.URL.Path {
 	case "/v1/ask":
 		out, err = s.Service.Ask(ctx, in.Question)
@@ -269,6 +273,36 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			out, err = cs.GetConversationSettings(ctx)
 		}
+	case "/v1/chat/ask-agent":
+		if !hasTeams {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = ts.AskAgent(ctx, in.AgentQuestion)
+		}
+	case "/v1/chat/pause":
+		if !hasTeams {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = ts.PauseConversation(ctx, in.ConversationID)
+		}
+	case "/v1/chat/continue":
+		if !hasTeams {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = ts.ContinueConversation(ctx, in.ConversationID)
+		}
+	case "/v1/chat/stop":
+		if !hasTeams {
+			err = chatapi.ErrUnavailable
+		} else {
+			out, err = ts.StopConversation(ctx, in.ConversationID)
+		}
+	case "/v1/chat/teams":
+		if !hasTeams {
+			err = chatapi.ErrUnavailable
+		} else {
+			err = ts.PutTeams(ctx, in.Teams, in.AsOf)
+		}
 	default:
 		http.NotFound(w, r)
 		return
@@ -291,6 +325,10 @@ func writeError(w http.ResponseWriter, err error) {
 		code = http.StatusConflict
 	case errors.Is(err, chatapi.ErrRunActive) || errors.Is(err, chatapi.ErrNotWaiting):
 		code = http.StatusConflict
+	case errors.Is(err, chatapi.ErrNotBetweenAgents):
+		code = http.StatusConflict
+	case errors.Is(err, chatapi.ErrConversationClosed):
+		code = http.StatusGone
 	case errors.Is(err, chatapi.ErrClosed):
 		code = http.StatusGone
 	case errors.Is(err, chatapi.ErrTooManyOpen) || errors.Is(err, chatapi.ErrTooManyPerHour):

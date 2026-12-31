@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { api } from "../../lib/api";
-import { chatLimits, chatLimitsForm, chatLimitsPayload, validHistoryDays } from "../../lib/chat.js";
+import { chatLimits, chatLimitsForm, chatLimitsPayload, validHistoryDays, validMessagesBetweenAgents } from "../../lib/chat.js";
 import { DOCS } from "../../lib/docsLinks";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
@@ -11,8 +11,10 @@ import { useSettingForm } from "./useSettingForm";
 export function ChatSettingsGroup({ chatStatus, onTelegramBotState }) {
   const form = useSettingForm({ historyDays: "" });
   const limits = useSettingForm({ maxRunsPerUser: "", maxRuns: "", messagesPerHour: "", runMinutes: "" });
+  const betweenForm = useSettingForm({ messagesBetweenAgents: "" });
   const { load } = form;
   const { load: loadLimits } = limits;
+  const { load: loadBetween } = betweenForm;
   const enabled = !!chatStatus?.enabled;
   const available = enabled && !!chatStatus?.available;
   useEffect(() => {
@@ -20,7 +22,8 @@ export function ChatSettingsGroup({ chatStatus, onTelegramBotState }) {
     const settings = api.getChatSettings();
     load(settings.then((s) => ({ historyDays: String(s.historyDays) })));
     loadLimits(settings.then(chatLimitsForm));
-  }, [available, load, loadLimits]);
+    loadBetween(settings.then((s) => ({ messagesBetweenAgents: String(s.messagesBetweenAgents) })));
+  }, [available, load, loadLimits, loadBetween]);
 
   if (!chatStatus) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (!enabled) {
@@ -61,6 +64,17 @@ export function ChatSettingsGroup({ chatStatus, onTelegramBotState }) {
         ))}
       </SettingCard>
       <TelegramSettingsCard onBotState={onTelegramBotState} />
+      {/* Messages between two agents before a pause (#1336 part E) */}
+      <SettingCard id="chat-between" title="Messages between two agents" help="When two agents of a team reach this limit, they pause until you continue them." form={betweenForm} onSave={() => betweenForm.save(async (value) => {
+        const s = await api.setChatSettings({ messagesBetweenAgents: Number(value.messagesBetweenAgents) });
+        return { messagesBetweenAgents: String(s.messagesBetweenAgents) };
+      })} saveDisabled={!validMessagesBetweenAgents(betweenForm.value.messagesBetweenAgents)}>
+        <SettingRow label="Pause after" htmlFor="chat-messages-between" help="Messages, 2 to 1000. Counted over all their conversations, in both directions.">
+          <Input id="chat-messages-between" type="number" min="2" max="1000" className="max-w-[10rem]" value={betweenForm.value.messagesBetweenAgents}
+            onChange={(e) => betweenForm.update({ messagesBetweenAgents: e.target.value })} />
+          {!validMessagesBetweenAgents(betweenForm.value.messagesBetweenAgents) && <p role="alert" className="mt-2 text-sm text-destructive">Enter a whole number from 2 to 1000.</p>}
+        </SettingRow>
+      </SettingCard>
     </>
   );
 }

@@ -397,7 +397,7 @@ type channelQueueExec interface {
 }
 
 func queueOwnerChannelMessage(ctx context.Context, tx channelQueueExec, owner string, id int64, kind, payload string, now time.Time) error {
-	rows, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,next_try,created_at) SELECT channel,owner,?, ?, ?, ?, ? FROM channel_links WHERE owner=? ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET attempts=CASE WHEN channel_outbox.payload<>excluded.payload THEN 0 ELSE channel_outbox.attempts END,payload=excluded.payload,next_try=excluded.next_try,created_at=CASE WHEN channel_outbox.payload<>excluded.payload THEN excluded.created_at ELSE channel_outbox.created_at END`, id, kind, payload, now.UTC().UnixNano(), now.UTC().UnixNano(), owner)
+	rows, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,question_id,kind,payload,next_try,created_at) SELECT channel,owner,?, ?, ?, ?, ? FROM channel_links WHERE owner=? AND NOT EXISTS(SELECT 1 FROM questions WHERE id=? AND to_agent_id<>'') ON CONFLICT(channel,question_id,kind,owner) DO UPDATE SET attempts=CASE WHEN channel_outbox.payload<>excluded.payload THEN 0 ELSE channel_outbox.attempts END,payload=excluded.payload,next_try=excluded.next_try,created_at=CASE WHEN channel_outbox.payload<>excluded.payload THEN excluded.created_at ELSE channel_outbox.created_at END`, id, kind, payload, now.UTC().UnixNano(), now.UTC().UnixNano(), owner, id)
 	_ = rows
 	return err
 }

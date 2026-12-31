@@ -37,6 +37,9 @@ export const chatLimits = {
   runMinutes: { label: "Longest run", help: "Minutes, 1 to 1440. A longer run is stopped.", error: wholeNumber(1440) },
 };
 
+// Messages between two agents before a pause (#1336 part E).
+export const validMessagesBetweenAgents = (text) => (/^\d{1,4}$/.test(text) && Number(text) >= 2 && Number(text) <= 1000);
+
 export function chatLimitsForm(settings) {
   return Object.fromEntries(Object.keys(chatLimits).map((k) => [k, k === "maxRuns" && !settings[k] ? "" : String(settings[k])]));
 }
@@ -58,7 +61,7 @@ export function telegramOffer({ channel, loaded, isAdmin }) {
 export function openQuestionsByAgent(questions) {
   const counts = new Map();
   for (const q of questions || []) {
-    if (q.status === "open") {
+    if (q.status === "open" && !q.to) {
       counts.set(q.agentId, (counts.get(q.agentId) || 0) + 1);
     }
   }

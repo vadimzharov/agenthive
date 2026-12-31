@@ -230,15 +230,16 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 			writeConversationError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"historyDays": history.HistoryDays, "maxRunsPerUser": conversations.MaxRunsPerUser, "maxRuns": conversations.MaxRuns, "messagesPerHour": conversations.MessagesPerHour, "runMinutes": conversations.RunMinutes})
+		writeJSON(w, http.StatusOK, chatSettingsResponse(history, conversations))
 		return
 	}
 	var patch struct {
-		HistoryDays     *int `json:"historyDays"`
-		MaxRunsPerUser  *int `json:"maxRunsPerUser"`
-		MaxRuns         *int `json:"maxRuns"`
-		MessagesPerHour *int `json:"messagesPerHour"`
-		RunMinutes      *int `json:"runMinutes"`
+		HistoryDays           *int `json:"historyDays"`
+		MaxRunsPerUser        *int `json:"maxRunsPerUser"`
+		MaxRuns               *int `json:"maxRuns"`
+		MessagesPerHour       *int `json:"messagesPerHour"`
+		RunMinutes            *int `json:"runMinutes"`
+		MessagesBetweenAgents *int `json:"messagesBetweenAgents"`
 	}
 	if err := decodeChatBody(w, r, 4096, &patch); err != nil {
 		writeError(w, http.StatusBadRequest, chatapi.ErrInvalid)
@@ -269,7 +270,10 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 	if patch.RunMinutes != nil {
 		conversations.RunMinutes = *patch.RunMinutes
 	}
-	if conversations.MaxRunsPerUser < 1 || conversations.MaxRuns < 0 || conversations.MessagesPerHour < 1 || conversations.RunMinutes < 1 || conversations.RunMinutes > 1440 {
+	if patch.MessagesBetweenAgents != nil {
+		conversations.MessagesBetweenAgents = *patch.MessagesBetweenAgents
+	}
+	if conversations.MaxRunsPerUser < 1 || conversations.MaxRuns < 0 || conversations.MessagesPerHour < 1 || conversations.RunMinutes < 1 || conversations.RunMinutes > 1440 || (patch.MessagesBetweenAgents != nil && (conversations.MessagesBetweenAgents < 2 || conversations.MessagesBetweenAgents > 1000)) {
 		writeError(w, http.StatusBadRequest, chatapi.ErrInvalid)
 		return
 	}
@@ -281,8 +285,16 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 		writeConversationError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"historyDays": history.HistoryDays, "maxRunsPerUser": conversations.MaxRunsPerUser, "maxRuns": conversations.MaxRuns, "messagesPerHour": conversations.MessagesPerHour, "runMinutes": conversations.RunMinutes})
+	writeJSON(w, http.StatusOK, chatSettingsResponse(history, conversations))
 	s.auditChatSettings(r, http.StatusOK)
+}
+
+func chatSettingsResponse(history chatapi.Settings, conversations chatapi.ConversationSettings) map[string]any {
+	betweenLimit := conversations.MessagesBetweenAgents
+	if betweenLimit == 0 {
+		betweenLimit = chatapi.DefaultMessagesBetweenAgents
+	}
+	return map[string]any{"historyDays": history.HistoryDays, "maxRunsPerUser": conversations.MaxRunsPerUser, "maxRuns": conversations.MaxRuns, "messagesPerHour": conversations.MessagesPerHour, "runMinutes": conversations.RunMinutes, "messagesBetweenAgents": betweenLimit}
 }
 
 func (s *Server) auditChatSettings(r *http.Request, status int) {

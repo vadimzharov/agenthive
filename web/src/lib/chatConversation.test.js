@@ -134,3 +134,47 @@ test("only the user's own persistent agents, and those of old entries", () => {
   assert.equal(agents[0].stopped, true);
   assert.equal(agents[2].exists, false);
 });
+
+// Between-agent conversations (#1336 part E)
+const between = { from: { agentId: "a1", agentName: "dev", role: "developer" }, to: { agentId: "a2", agentName: "arch", role: "architect" }, teamId: "t1", teamName: "payments", messages: 5, limit: 20, paused: false };
+
+test("conversationComposer: between-agent with no open question to owner", () => {
+  const s = loaded([msg(1)], false, { state: "working", between });
+  const c = conversationComposer(s, ready);
+  assert.equal(c.mode, "none");
+  assert.match(c.title, /read this conversation/);
+});
+
+test("conversationComposer: between-agent with asking state and open question to owner", () => {
+  const s = loaded([msg(1), ask(2, 42)], false, { state: "asking", between });
+  const c = conversationComposer(s, ready);
+  assert.equal(c.mode, "answer");
+  assert.equal(c.question.id, 42);
+});
+
+test("conversationComposer ignores open questions addressed to a teammate", () => {
+  const s = loaded([msg(1), { ...ask(2, 42), question: { ...ask(2, 42).question, to: { agentId: "a2" } } }], false, { state: "asking-agent", between });
+  assert.equal(conversationComposer(s, ready).mode, "none");
+  // The open question to the owner is further up.
+  const more = loaded([msg(1)], true, { state: "asking", between });
+  assert.match(conversationComposer(more, ready).placeholder, /Load the older entries/);
+});
+
+test("conversationComposer: owner conversation ignores open teammate questions and stays writable", () => {
+  const s = loaded([{ ...ask(1, 42), question: { ...ask(1, 42).question, to: { agentId: "a2" } } }], false, { state: "asking-agent" });
+  const c = conversationComposer(s, ready);
+  assert.equal(c.mode, "message");
+  assert.equal(c.placeholder, "You can write now. The agent gets it after this work.");
+});
+
+test("conversationComposer: between-agent paused has no text field", () => {
+  const s = loaded([msg(1)], false, { state: "paused", between });
+  const c = conversationComposer(s, ready);
+  assert.equal(c.mode, "none");
+});
+
+test("conversationComposer: between-agent closed has no text field", () => {
+  const s = loaded([msg(1)], false, { state: "done", between: { ...between, closedAt: "2026-01-01" } });
+  const c = conversationComposer(s, ready);
+  assert.deepEqual([c.mode, c.title], ["none", ""]); // the bar says why
+});

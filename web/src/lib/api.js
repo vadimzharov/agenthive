@@ -801,6 +801,7 @@ export const api = {
   getChatThreads: (params = {}) => {
     const qs = new URLSearchParams();
     if (params.agent) qs.set("agent", params.agent);
+    if (params.team) qs.set("team", params.team);
     if (params.before) qs.set("before", params.before);
     if (params.limit) qs.set("limit", params.limit);
     const query = qs.toString();
@@ -824,6 +825,11 @@ export const api = {
   resendChatMessage: (id) => request(`/api/chat/messages/${encodeURIComponent(id)}/resend`, { method: "POST" }),
   getChatRunOutput: (runId) => request(`/api/chat/runs/${encodeURIComponent(runId)}/output`),
   stopChatRun: (runId) => request(`/api/chat/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" }),
+
+  // Pause, continue, stop a conversation between two agents (#1336 part E)
+  pauseChatConversation: (id) => request(`/api/chat/conversations/${encodeURIComponent(id)}/pause`, { method: "POST" }),
+  continueChatConversation: (id) => request(`/api/chat/conversations/${encodeURIComponent(id)}/continue`, { method: "POST" }),
+  stopChatConversation: (id) => request(`/api/chat/conversations/${encodeURIComponent(id)}/stop`, { method: "POST" }),
 
   getChatSettings: () => request("/api/settings/chat"),
   setChatSettings: (payload) => request("/api/settings/chat", {

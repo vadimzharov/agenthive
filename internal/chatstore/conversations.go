@@ -70,10 +70,13 @@ func refreshConversation(ctx context.Context, tx *sql.Tx, id int64) error {
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE conversations SET state=CASE
-WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='open') THEN 'asking'
+WHEN closed_at IS NOT NULL THEN 'closed'
+WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='open' AND to_agent_id='') THEN 'asking'
+WHEN EXISTS(SELECT 1 FROM conversation_items i WHERE i.conversation_id=conversations.id AND i.kind='message' AND i.state='waiting' AND EXISTS(SELECT 1 FROM agent_pairs p WHERE p.agent_a_id=min(conversations.from_agent_id,conversations.agent_id) AND p.agent_b_id=max(conversations.from_agent_id,conversations.agent_id) AND p.owner=conversations.owner AND p.paused<>0)) THEN 'paused'
 WHEN EXISTS(SELECT 1 FROM conversation_runs WHERE conversation_id=conversations.id AND state IN ('accepted','started')) THEN 'working'
 WHEN EXISTS(SELECT 1 FROM conversation_items WHERE conversation_id=conversations.id AND kind='message' AND state='waiting') THEN 'waiting'
 WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='answered' AND delivery='pending') THEN 'waiting'
+WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='open' AND to_agent_id<>'') THEN 'asking-agent'
 ELSE COALESCE((SELECT CASE
 	WHEN i.kind='message' AND i.state='rejected' THEN 'rejected'
 	WHEN i.kind='question' AND q.delivery='failed' THEN 'failed'
@@ -129,11 +132,15 @@ func refreshAllConversations(ctx context.Context, tx *sql.Tx) error {
 // moveConversations follows a new name or owner of an agent. What the old
 // owner wrote and no run has started for is rejected.
 func moveConversations(ctx context.Context, tx *sql.Tx, agentID, name, owner string, now time.Time) error {
-	moved, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE agent_id=? AND owner<>?`, agentID, owner)
+	moved, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE from_agent_id='' AND agent_id=? AND owner<>?`, agentID, owner)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET agent_name=?,owner=? WHERE agent_id=? AND (agent_name<>? OR owner<>?)`, name, owner, agentID, name, owner); err != nil {
+	peerMoved, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE from_agent_id<>'' AND (agent_id=? OR from_agent_id=?) AND owner<>?`, agentID, agentID, owner)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET agent_name=?,owner=? WHERE from_agent_id='' AND agent_id=? AND (agent_name<>? OR owner<>?)`, name, owner, agentID, name, owner); err != nil {
 		return err
 	}
 	for _, id := range moved {
@@ -147,6 +154,26 @@ func moveConversations(ctx context.Context, tx *sql.Tx, agentID, name, owner str
 			return err
 		}
 		if err = refreshConversation(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	for _, id := range peerMoved {
+		if err = closePeerConversation(ctx, tx, id, newOwnerReason, now); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET agent_name=? WHERE from_agent_id<>'' AND agent_id=?`, name, agentID); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET from_agent_name=? WHERE from_agent_id<>'' AND from_agent_id=?`, name, agentID); err != nil {
+		return err
+	}
+	peerChanged, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE from_agent_id<>'' AND (agent_id=? OR from_agent_id=?)`, agentID, agentID)
+	if err != nil {
+		return err
+	}
+	for _, id := range peerChanged {
+		if err = refreshPeerQuestionNames(ctx, tx, id); err != nil {
 			return err
 		}
 	}
@@ -203,7 +230,7 @@ func (s *Store) sendMessageTx(ctx context.Context, tx *sql.Tx, m chatapi.NewMess
 	}
 	conversationID := m.ConversationID
 	if conversationID != 0 {
-		err = tx.QueryRowContext(ctx, `SELECT id FROM conversations WHERE id=? AND agent_id=? AND owner=?`, conversationID, m.AgentID, m.Owner).Scan(&conversationID)
+		err = tx.QueryRowContext(ctx, `SELECT id FROM conversations WHERE id=? AND agent_id=? AND owner=? AND from_agent_id=''`, conversationID, m.AgentID, m.Owner).Scan(&conversationID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return chatapi.Item{}, chatapi.ErrConversationNotFound
 		}
@@ -255,13 +282,16 @@ func loadConversation(ctx context.Context, q querier, id int64) (chatapi.Convers
 		return c, chatapi.ErrConversationNotFound
 	}
 	c.CreatedAt, c.UpdatedAt = unixTime(created), unixTime(updated)
+	if err == nil {
+		err = loadBetween(ctx, q, id, &c.Between)
+	}
 	return c, err
 }
 
 // loadItems returns entries of one conversation, with their question, run and
 // place in the queue. The query selects item IDs.
 func (s *Store) loadItems(ctx context.Context, q querier, query string, args ...any) ([]chatapi.Item, error) {
-	rows, err := q.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,COALESCE(i.question_id,0),COALESCE(r.id,''),r.started_at,r.ended_at,COALESCE(c.agent_id,'')
+	rows, err := q.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,COALESCE(i.question_id,0),COALESCE(r.id,''),r.started_at,r.ended_at,COALESCE(c.agent_id,''),COALESCE(NULLIF(i.agent_id,''),CASE WHEN i.kind<>'message' THEN r.agent_id END,''),c.from_agent_id,COALESCE(r.agent_id,'')
 FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id LEFT JOIN conversation_runs r ON r.id=i.run_id WHERE i.id IN (`+query+`) ORDER BY i.id`, args...)
 	if err != nil {
 		return nil, err
@@ -269,23 +299,26 @@ FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id LEFT JO
 	defer rows.Close()
 	items := []chatapi.Item{}
 	questions := map[int]int64{}
+	peerConversation := map[int]bool{}
 	agentID := ""
 	waiting := false
 	for rows.Next() {
 		var it chatapi.Item
 		var at, questionID int64
-		var runID string
+		var runID, itemAgentID, betweenAgentID, runAgentID string
 		var started, ended sql.NullInt64
-		if err = rows.Scan(&it.ID, &it.ConversationID, &it.Kind, &it.Text, &at, &it.By, &it.Channel, &it.State, &it.Detail, &questionID, &runID, &started, &ended, &agentID); err != nil {
+		if err = rows.Scan(&it.ID, &it.ConversationID, &it.Kind, &it.Text, &at, &it.By, &it.Channel, &it.State, &it.Detail, &questionID, &runID, &started, &ended, &agentID, &itemAgentID, &betweenAgentID, &runAgentID); err != nil {
 			return nil, err
 		}
 		it.At = unixTime(at)
+		it.AgentID = itemAgentID
 		if runID != "" {
-			it.Run = &chatapi.RunInfo{ID: runID, StartedAt: timePointer(started), EndedAt: timePointer(ended)}
+			it.Run = &chatapi.RunInfo{ID: runID, AgentID: runAgentID, StartedAt: timePointer(started), EndedAt: timePointer(ended)}
 		}
 		if questionID != 0 {
 			questions[len(items)] = questionID
 		}
+		peerConversation[len(items)] = betweenAgentID != ""
 		waiting = waiting || it.State == chatapi.MessageWaiting
 		items = append(items, it)
 	}
@@ -310,6 +343,7 @@ FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id LEFT JO
 		it := &items[i]
 		it.Ahead = ahead[it.ID]
 		mayResend := it.Kind == chatapi.ItemFailure || it.State == chatapi.MessageRejected || (it.Kind == chatapi.ItemQuestion && it.Question != nil && it.Question.Delivery == chatapi.DeliveryFailed)
+		mayResend = mayResend && !peerConversation[i]
 		if mayResend {
 			_, _, err = resendTarget(ctx, q, *it)
 			if err != nil && !errors.Is(err, chatapi.ErrNotWaiting) {
@@ -367,7 +401,7 @@ func (s *Store) GetConversation(ctx context.Context, id, before int64, limit int
 		}
 		var run chatapi.RunInfo
 		var started sql.NullInt64
-		switch err = tx.QueryRowContext(ctx, `SELECT id,started_at FROM conversation_runs WHERE conversation_id=? AND state IN ('accepted','started') LIMIT 1`, id).Scan(&run.ID, &started); {
+		switch err = tx.QueryRowContext(ctx, `SELECT id,started_at,agent_id FROM conversation_runs WHERE conversation_id=? AND state IN ('accepted','started') LIMIT 1`, id).Scan(&run.ID, &started, &run.AgentID); {
 		case err == nil:
 			run.StartedAt = timePointer(started)
 			d.Run = &run
@@ -401,6 +435,15 @@ func (s *Store) CancelMessage(ctx context.Context, id int64) (chatapi.Item, erro
 			return chatapi.ErrNotWaiting
 		}
 		now := s.now()
+		var questionID int64
+		if err = tx.QueryRowContext(ctx, `SELECT COALESCE(question_id,0) FROM conversation_items WHERE id=?`, id).Scan(&questionID); err != nil {
+			return err
+		}
+		if questionID != 0 {
+			if err = failedPeerAnswer(ctx, tx, questionID, "The message was cancelled.", now); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='ended',outcome='cancelled',ended_at=? WHERE item_id=? AND state='retry'`, now.UnixNano(), id); err != nil {
 			return err
 		}
@@ -421,7 +464,8 @@ func (s *Store) CancelMessage(ctx context.Context, id int64) (chatapi.Item, erro
 
 func (s *Store) DeleteConversation(ctx context.Context, id int64) error {
 	return s.update(ctx, func(tx *sql.Tx) error {
-		if _, err := loadConversation(ctx, tx, id); err != nil {
+		c, err := loadConversation(ctx, tx, id)
+		if err != nil {
 			return err
 		}
 		var active int
@@ -431,7 +475,15 @@ func (s *Store) DeleteConversation(ctx context.Context, id int64) error {
 		if active > 0 {
 			return chatapi.ErrRunActive
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id=?`, id)
+		if c.Between != nil {
+			if err := closePeerConversation(ctx, tx, id, "Your owner deleted this conversation.", s.now()); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE questions SET conversation_id=NULL WHERE conversation_id=? AND to_agent_id<>'' AND to_item_id IN(SELECT id FROM conversation_items WHERE conversation_id=?)`, id, id); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM conversations WHERE id=?`, id)
 		return err
 	})
 }
@@ -458,7 +510,7 @@ func (s *Store) PutDirectory(ctx context.Context, agents []chatapi.DirectoryAgen
 }
 
 func validConversationSettings(v chatapi.ConversationSettings) bool {
-	return v.MaxRunsPerUser >= 1 && v.MaxRuns >= 0 && v.MessagesPerHour >= 1 && v.RunMinutes >= 1 && v.RunMinutes <= 1440
+	return v.MaxRunsPerUser >= 1 && v.MaxRuns >= 0 && v.MessagesPerHour >= 1 && v.RunMinutes >= 1 && v.RunMinutes <= 1440 && (v.MessagesBetweenAgents == 0 || v.MessagesBetweenAgents >= 2 && v.MessagesBetweenAgents <= 1000)
 }
 
 func (s *Store) GetConversationSettings(ctx context.Context) (chatapi.ConversationSettings, error) {
@@ -468,6 +520,9 @@ func (s *Store) GetConversationSettings(ctx context.Context) (chatapi.Conversati
 		if *dst, err = setting(ctx, s.db, key); err != nil {
 			return v, err
 		}
+	}
+	if v.MessagesBetweenAgents, err = setting(ctx, s.db, "messagesBetweenAgents"); err != nil {
+		return v, err
 	}
 	return v, nil
 }
@@ -482,6 +537,11 @@ func (s *Store) PutConversationSettings(ctx context.Context, v chatapi.Conversat
 func writeConversationSettings(ctx context.Context, tx *sql.Tx, v chatapi.ConversationSettings) error {
 	for key, value := range map[string]int{"maxRunsPerUser": v.MaxRunsPerUser, "maxRuns": v.MaxRuns, "messagesPerHour": v.MessagesPerHour, "runMinutes": v.RunMinutes} {
 		if _, err := tx.ExecContext(ctx, `UPDATE settings SET value=? WHERE key=?`, value, key); err != nil {
+			return err
+		}
+	}
+	if v.MessagesBetweenAgents > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE settings SET value=? WHERE key='messagesBetweenAgents'`, v.MessagesBetweenAgents); err != nil {
 			return err
 		}
 	}

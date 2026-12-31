@@ -64,7 +64,8 @@ export function parseLocation(location) {
   if ((segments.length === 1 || segments.length === 3) && segments[0] === "chat") {
     const params = new URL(location, "http://localhost").searchParams;
     const agent = params.get("agent") || "";
-    const view = { type: "chat", ...(agent ? { agent } : {}) };
+    const team = params.get("team") || "";
+    const view = { type: "chat", ...(agent ? { agent } : {}), ...(team ? { team } : {}) };
     if (segments.length === 3 && segments[1] === "conversations") view.conversation = decodeURIComponent(segments[2]);
     if (segments.length === 3 && segments[1] === "questions") view.question = decodeURIComponent(segments[2]);
     if (segments.length === 3 && !view.conversation && !view.question) return null;
@@ -149,9 +150,13 @@ export function pathForView(view) {
     case "credentials":
       return "/credentials";
     case "chat": {
-      const base = view.agent ? `/chat?agent=${encodeURIComponent(view.agent)}` : "/chat";
-      if (view.conversation) return `/chat/conversations/${encodeURIComponent(view.conversation)}${view.agent ? `?agent=${encodeURIComponent(view.agent)}` : ""}`;
-      if (view.question) return `/chat/questions/${encodeURIComponent(view.question)}${view.agent ? `?agent=${encodeURIComponent(view.agent)}` : ""}`;
+      const params = new URLSearchParams();
+      if (view.agent) params.set("agent", view.agent);
+      if (view.team) params.set("team", view.team);
+      const query = params.toString();
+      const base = query ? `/chat?${query}` : "/chat";
+      if (view.conversation) return `/chat/conversations/${encodeURIComponent(view.conversation)}${query ? `?${query}` : ""}`;
+      if (view.question) return `/chat/questions/${encodeURIComponent(view.question)}${query ? `?${query}` : ""}`;
       return base;
     }
     case "templates":

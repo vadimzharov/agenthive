@@ -13,6 +13,8 @@ export function threadTag(thread) {
   if (thread.kind === "note") return null;
   switch (thread.state) {
     case "asking": return { text: "Waiting for you", tone: "accent" };
+    case "asking-agent": return { text: thread.between?.to?.agentName ? `Waiting for ${thread.between.to.agentName}` : "Waiting for a teammate", tone: "" };
+    case "paused": return { text: "Waiting for you", tone: "accent" };
     case "working": return { text: "Working", tone: "info" };
     case "waiting": return { text: "Waiting for the agent", tone: "" };
     case "rejected": return { text: "Not delivered", tone: "danger" };
@@ -25,6 +27,11 @@ export function threadTag(thread) {
       return null;
     default: return null;
   }
+}
+
+// Whether an entry should go in the waiting (left panel top section) list.
+export function isInWaiting(thread) {
+  return thread.state === "asking" || thread.state === "paused";
 }
 
 // --- List state ---
@@ -42,8 +49,8 @@ export function threadTag(thread) {
 
 export const PAGE_SIZE = 50;
 
-export function createThreadsState(agent = "") {
-  return { agent, gen: 0, rev: 0, waiting: [], recent: [], next: "", loaded: false, error: "", announcement: "" };
+export function createThreadsState(agent = "", team = "") {
+  return { agent, team, gen: 0, rev: 0, waiting: [], recent: [], next: "", loaded: false, error: "", announcement: "" };
 }
 
 // Times have a varying number of decimals, so their text doesn't sort.
@@ -73,7 +80,10 @@ function announce(state, page) {
   const known = keys(state.waiting);
   const fresh = (page.waiting || []).filter((t) => !known.has(threadKey(t)));
   if (!fresh.length) return state.announcement;
-  return fresh.length > 1 ? `${fresh.length} new questions` : `New question from ${fresh[0].agentName}`;
+  if (fresh.some((t) => t.state === "paused" && t.between)) return "A conversation between agents is paused and waiting for you";
+  const ownerQuestions = fresh.filter((t) => t.state === "asking");
+  if (!ownerQuestions.length) return state.announcement;
+  return ownerQuestions.length > 1 ? `${ownerQuestions.length} new questions` : `New question from ${ownerQuestions[0].agentName}`;
 }
 
 const without = (threads, key) => threads.filter((t) => threadKey(t) !== key);
@@ -84,7 +94,7 @@ export function threadsReducer(state, action) {
 
   switch (action.type) {
     case "show": // another agent
-      return { ...createThreadsState(action.agent || ""), gen: state.gen + 1, rev: state.rev + 1 };
+      return { ...createThreadsState(action.agent || "", action.team || ""), gen: state.gen + 1, rev: state.rev + 1 };
     case "page": // the newest page, on the first load and on every refresh
       return {
         ...state, ...mergeNewestPage(state, action.page),
@@ -100,14 +110,15 @@ export function threadsReducer(state, action) {
       return { ...state, loaded: true, error: action.error };
     case "changed": { // the user did something to this entry, or started it
       const { thread } = action;
+      if (state.agent && thread.agentId !== state.agent && thread.between?.from?.agentId !== state.agent && thread.between?.to?.agentId !== state.agent) return state;
       const key = threadKey(thread);
       const waiting = without(state.waiting, key);
       const recent = without(state.recent, key);
-      const asking = thread.state === "asking";
+      const waitingState = isInWaiting(thread);
       return {
         ...state, rev: state.rev + 1,
-        waiting: asking ? [...waiting, thread].sort((a, b) => newestFirst(b, a)) : waiting,
-        recent: asking ? recent : [...recent, thread].sort(newestFirst),
+        waiting: waitingState ? [...waiting, thread].sort((a, b) => newestFirst(b, a)) : waiting,
+        recent: waitingState ? recent : [...recent, thread].sort(newestFirst),
       };
     }
     case "deleted":

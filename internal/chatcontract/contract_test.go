@@ -193,3 +193,64 @@ func TestContractTextAndSettingsLimits(t *testing.T) {
 		}
 	})
 }
+
+func TestContractTeamServiceAndMessageLimitSetting(t *testing.T) {
+	serviceCases(t, func(t *testing.T, s chatapi.Service) {
+		ctx := context.Background()
+		teams, ok := s.(chatapi.TeamService)
+		if !ok {
+			t.Fatal("service does not implement TeamService")
+		}
+		conversations := s.(chatapi.ConversationService)
+		settings, err := conversations.GetConversationSettings(ctx)
+		if err != nil || settings.MessagesBetweenAgents != chatapi.DefaultMessagesBetweenAgents {
+			t.Fatalf("settings=%+v err=%v", settings, err)
+		}
+		if err = conversations.PutConversationSettings(ctx, chatapi.ConversationSettings{MaxRunsPerUser: 5, MessagesPerHour: 60, RunMinutes: 60, MessagesBetweenAgents: 42}); err != nil {
+			t.Fatal(err)
+		}
+		if err = conversations.PutConversationSettings(ctx, chatapi.ConversationSettings{MaxRunsPerUser: 5, MessagesPerHour: 60, RunMinutes: 60}); err != nil {
+			t.Fatal(err)
+		}
+		settings, err = conversations.GetConversationSettings(ctx)
+		if err != nil || settings.MessagesBetweenAgents != 42 {
+			t.Fatalf("settings after legacy update=%+v err=%v", settings, err)
+		}
+		asked, err := teams.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review"})
+		if err != nil || asked.Question.To == nil || asked.Question.BetweenID == 0 {
+			t.Fatalf("asked=%+v err=%v", asked, err)
+		}
+		if err = teams.PutTeams(ctx, []chatapi.TeamAgents{{ID: "team", Name: "website", Owner: "owner", Agents: []chatapi.Peer{{AgentID: "a", AgentName: "A", Role: "reviewer"}, {AgentID: "b", AgentName: "B", Role: "developer"}}}}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		paused, err := teams.PauseConversation(ctx, asked.Question.BetweenID)
+		if err != nil || paused.Between == nil || !paused.Between.PausedByOwner {
+			t.Fatalf("paused=%+v err=%v", paused, err)
+		}
+		continued, err := teams.ContinueConversation(ctx, asked.Question.BetweenID)
+		if err != nil || continued.Between == nil || continued.Between.Paused {
+			t.Fatalf("continued=%+v err=%v", continued, err)
+		}
+		runs, err := conversations.Runs(ctx, 0)
+		if err != nil || len(runs) != 1 {
+			t.Fatalf("runs=%+v err=%v", runs, err)
+		}
+		if err = conversations.UpdateRun(ctx, runs[0].ID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+			t.Fatal(err)
+		}
+		active, err := teams.StopConversation(ctx, asked.Question.BetweenID)
+		if err != nil || len(active) != 1 || active[0].AgentID != "b" {
+			t.Fatalf("active=%+v err=%v", active, err)
+		}
+		if _, err = teams.StopConversation(ctx, asked.Question.BetweenID); !errors.Is(err, chatapi.ErrConversationClosed) {
+			t.Fatalf("stop closed conversation error=%v", err)
+		}
+		ownerMessage, err := conversations.SendMessage(ctx, chatapi.NewMessage{AgentID: "c", AgentName: "C", Owner: "owner", By: "owner", Text: "owner chat"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = teams.PauseConversation(ctx, ownerMessage.ConversationID); !errors.Is(err, chatapi.ErrNotBetweenAgents) {
+			t.Fatalf("pause owner conversation error=%v", err)
+		}
+	})
+}

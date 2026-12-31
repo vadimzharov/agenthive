@@ -1,11 +1,13 @@
 package apiserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -59,7 +61,7 @@ func (s *Server) handleChatThreads(w http.ResponseWriter, r *http.Request) {
 		writeConversationError(w, err)
 		return
 	}
-	page, err := s.conversations.Threads(r.Context(), chatapi.ThreadFilter{Owner: owner, AgentID: r.URL.Query().Get("agent"), Before: r.URL.Query().Get("before"), Limit: limit})
+	page, err := s.conversations.Threads(r.Context(), chatapi.ThreadFilter{Owner: owner, AgentID: r.URL.Query().Get("agent"), TeamID: r.URL.Query().Get("team"), Before: r.URL.Query().Get("before"), Limit: limit})
 	if owner != caller {
 		s.auditChatCrossUser(r, "threads", owner, chatResultStatus(err, http.StatusOK))
 	}
@@ -151,9 +153,78 @@ func (s *Server) handleChatDeleteConversation(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) handleChatPauseConversation(w http.ResponseWriter, r *http.Request) {
+	s.handleTeamConversationControl(w, r, "pause")
+}
+
+func (s *Server) handleChatContinueConversation(w http.ResponseWriter, r *http.Request) {
+	s.handleTeamConversationControl(w, r, "continue")
+}
+
+func (s *Server) handleChatStopConversation(w http.ResponseWriter, r *http.Request) {
+	s.handleTeamConversationControl(w, r, "stop")
+}
+
+func (s *Server) handleTeamConversationControl(w http.ResponseWriter, r *http.Request, action string) {
+	conversation, ok := s.writableConversation(w, r)
+	if !ok {
+		return
+	}
+	if s.teams == nil {
+		writeConversationError(w, chatapi.ErrUnavailable)
+		return
+	}
+	if conversation.Between == nil {
+		writeError(w, http.StatusConflict, chatapi.ErrNotBetweenAgents)
+		return
+	}
+	var result chatapi.Conversation
+	var runs []chatapi.ActiveRun
+	var err error
+	switch action {
+	case "pause":
+		result, err = s.teams.PauseConversation(r.Context(), conversation.ID)
+	case "continue":
+		result, err = s.teams.ContinueConversation(r.Context(), conversation.ID)
+	case "stop":
+		controlCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+		defer cancel()
+		runs, err = s.teams.StopConversation(controlCtx, conversation.ID)
+		if err == nil {
+			var cancelErr error
+			for _, run := range runs {
+				if runErr := s.provisioner.CancelChatRun(controlCtx, run.AgentID, run.ID); runErr != nil && !errors.Is(runErr, instances.ErrTaskNotFound) && cancelErr == nil {
+					cancelErr = runErr
+				}
+			}
+			if cancelErr != nil {
+				err = cancelErr
+			}
+		}
+		if err == nil {
+			if detail, getErr := s.conversations.GetConversation(controlCtx, conversation.ID, 0, 1); getErr == nil {
+				result = detail.Conversation
+			} else {
+				err = getErr
+			}
+		}
+	}
+	status := chatResultStatus(err, http.StatusOK)
+	s.auditChatWrite(r, "conversation."+action, conversation.AgentID, conversation.ID, status)
+	if err != nil {
+		writeConversationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) handleChatSendMessage(w http.ResponseWriter, r *http.Request) {
 	conversation, ok := s.writableConversation(w, r)
 	if !ok {
+		return
+	}
+	if conversation.Between != nil {
+		writeError(w, http.StatusConflict, errors.New("You can't write in a conversation between agents. Start a new conversation with one of them."))
 		return
 	}
 	var req chatMessageBody

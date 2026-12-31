@@ -20,8 +20,8 @@ func TestRunVersionReportsIndependentCLIVersion(t *testing.T) {
 		wantJSONCLI bool
 	}{
 		{name: "older server without CLI field", body: `{"version":"v0.10.7"}`},
-		{name: "server ships same CLI", body: `{"version":"v0.10.8","cliVersion":"1.2.0"}`, wantCLI: "1.2.0", wantJSONCLI: true},
-		{name: "server ships newer CLI", body: `{"version":"v0.10.8","cliVersion":"1.3.0"}`, wantCLI: "1.3.0", wantWarn: true, wantJSONCLI: true},
+		{name: "server ships same CLI", body: `{"version":"v0.10.8","cliVersion":"1.3.0"}`, wantCLI: "1.3.0", wantJSONCLI: true},
+		{name: "server ships newer CLI", body: `{"version":"v0.10.8","cliVersion":"1.4.0"}`, wantCLI: "1.4.0", wantWarn: true, wantJSONCLI: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

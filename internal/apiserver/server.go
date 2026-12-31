@@ -51,6 +51,8 @@ type Server struct {
 	runEnded                 map[string]*runEndedNudgeState
 	provisioner              *instances.Provisioner
 	chat                     chatapi.Service
+	teams                    chatapi.TeamService
+	teamLookup               AgentTeamLookup
 	conversations            chatapi.ConversationService
 	webhookTaskStarter       webhookTaskStarter
 	sessionCommandExecutor   sessionCommandExecutor
@@ -240,6 +242,18 @@ func (s *Server) SetChat(service chatapi.Service) {
 	}
 }
 
+// AgentTeamLookup reads the team that currently contains an agent. It is
+// deliberately small so the Kubernetes-backed team store can be wired here.
+type AgentTeamLookup interface {
+	ForAgent(context.Context, string) (*v1alpha1.Team, error)
+}
+
+// SetAgentTeams configures teammate lookup and the chat service operations
+// used by the agent-only team API.
+func (s *Server) SetAgentTeams(lookup AgentTeamLookup, service chatapi.TeamService) {
+	s.teamLookup, s.teams = lookup, service
+}
+
 // RunChatDeliveries runs the delivery worker for the elected API replica.
 func (s *Server) RunChatDeliveries(ctx context.Context) {
 	instances.RunChatDeliveries(ctx, s.chat, s)
@@ -288,9 +302,10 @@ func (s *Server) SetTemplateClient(c client.Client, namespace string) {
 }
 
 // SetTeamsClient configures team persistence with an uncached membership reader.
-func (s *Server) SetTeamsClient(writer client.Client, reader client.Reader, namespace string) {
+func (s *Server) SetTeamsClient(writer client.Client, reader client.Reader, namespace string) *teams.Store {
 	s.teamStore = teams.NewStoreWithReader(writer, reader, namespace)
 	s.definitionNS = namespace
+	return s.teamStore
 }
 
 // SetWebhookStatusReader configures an uncached reader for webhook status.
@@ -545,6 +560,9 @@ func (s *Server) routes() {
 	s.route("GET /api/chat/conversations/{id}", userFiltered, s.handleChatGetConversation)
 	s.route("DELETE /api/chat/conversations/{id}", userFiltered, s.handleChatDeleteConversation)
 	s.route("POST /api/chat/conversations/{id}/messages", userFiltered, s.handleChatSendMessage)
+	s.route("POST /api/chat/conversations/{id}/pause", userFiltered, s.handleChatPauseConversation)
+	s.route("POST /api/chat/conversations/{id}/continue", userFiltered, s.handleChatContinueConversation)
+	s.route("POST /api/chat/conversations/{id}/stop", userFiltered, s.handleChatStopConversation)
 	s.route("DELETE /api/chat/messages/{id}", userFiltered, s.handleChatCancelMessage)
 	s.route("POST /api/chat/messages/{id}/resend", userFiltered, s.handleChatResendMessage)
 	s.routeSensitive("GET /api/chat/runs/{id}/output", userFiltered, s.handleChatRunOutput)
@@ -600,6 +618,8 @@ func (s *Server) routes() {
 	s.route("POST /api/agent/runs/{id}/ended", user, s.handleRunEnded)
 	s.route("POST /api/agent/questions", user, s.handleAgentQuestion)
 	s.route("POST /api/agent/questions/{id}/take", user, s.handleAgentTakeQuestion)
+	s.route("GET /api/agent/peers", user, s.handleAgentPeers)
+	s.route("POST /api/agent/peers/ask", user, s.handleAgentAskPeer)
 	s.route("GET /api/instances/{id}/sessions", owner, s.handleListSessions)
 	s.route("POST /api/instances/{id}/sessions", owner, s.handleCreateSession)
 	s.route("DELETE /api/instances/{id}/sessions/{name}", owner, s.handleDeleteSession)

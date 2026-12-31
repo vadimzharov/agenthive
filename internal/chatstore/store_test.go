@@ -135,7 +135,7 @@ func TestMigrateVersion4PreservesQuestionsLinksAndOutbox(t *testing.T) {
 	}
 	defer s.Shutdown()
 	var version int
-	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
 		t.Fatalf("schema version=%d err=%v", version, err)
 	}
 	q, err := s.Get(context.Background(), 17)
@@ -154,6 +154,99 @@ func TestMigrateVersion4PreservesQuestionsLinksAndOutbox(t *testing.T) {
 	if err != nil || len(msgs) != 1 || msgs[0].Payload != "payload" {
 		t.Fatalf("outbox=%+v err=%v", msgs, err)
 	}
+}
+
+func TestMigrateVersion5TeamsMatchesFreshSchemaAndPreservesData(t *testing.T) {
+	legacyPath := filepath.Join(t.TempDir(), "v5.db")
+	db, err := sql.Open("sqlite", legacyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range append([]string{
+		`CREATE TABLE questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, owner TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, answer TEXT, delivery TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', waiting_until INTEGER, parked INTEGER NOT NULL DEFAULT 0, lease_until INTEGER, due_at INTEGER)`,
+		`CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL)`,
+		`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+		`INSERT INTO settings(key,value) VALUES('historyDays','90')`,
+		`CREATE INDEX questions_owner_status_id ON questions(owner,status,id DESC)`,
+		`CREATE INDEX questions_agent_created ON questions(agent_id,created_at)`,
+	}, channelTables()...) {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range conversationTables() {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range []string{
+		`INSERT INTO conversations(id,agent_id,agent_name,owner,title,state,session_id,created_at,updated_at) VALUES(1,'agent-a','A','owner','existing','idle','session-a',1,2)`,
+		`INSERT INTO conversation_items(id,conversation_id,kind,text,at) VALUES(1,1,'message','keep me',3)`,
+		`INSERT INTO questions(id,kind,agent_id,agent_name,owner,origin,text,created_at,updated_at,status,delivery,conversation_id) VALUES(1,'question','agent-a','A','owner','{}','keep question',4,4,'open','pending',1)`,
+		`PRAGMA user_version=5`,
+	} {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	migrated, err := Open(legacyPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrated.Shutdown()
+	fresh, err := Open(":memory:", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Shutdown()
+	for _, table := range []string{"conversations", "conversation_items", "questions", "agent_pairs", "settings"} {
+		got, gotErr := schemaColumns(migrated.db, table)
+		want, wantErr := schemaColumns(fresh.db, table)
+		if gotErr != nil || wantErr != nil || strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s columns migrated=%v (%v), fresh=%v (%v)", table, got, gotErr, want, wantErr)
+		}
+	}
+	var version int
+	if err = migrated.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
+		t.Fatalf("schema version=%d err=%v", version, err)
+	}
+	var title, item, question string
+	if err = migrated.db.QueryRow(`SELECT title FROM conversations WHERE id=1`).Scan(&title); err != nil || title != "existing" {
+		t.Fatalf("conversation=%q err=%v", title, err)
+	}
+	if err = migrated.db.QueryRow(`SELECT text FROM conversation_items WHERE id=1`).Scan(&item); err != nil || item != "keep me" {
+		t.Fatalf("item=%q err=%v", item, err)
+	}
+	if err = migrated.db.QueryRow(`SELECT text FROM questions WHERE id=1`).Scan(&question); err != nil || question != "keep question" {
+		t.Fatalf("question=%q err=%v", question, err)
+	}
+	var messages string
+	if err = migrated.db.QueryRow(`SELECT value FROM settings WHERE key='messagesBetweenAgents'`).Scan(&messages); err != nil || messages != "20" {
+		t.Fatalf("messagesBetweenAgents=%q err=%v", messages, err)
+	}
+}
+
+func schemaColumns(db *sql.DB, table string) ([]string, error) {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var columns []string
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var defaultValue sql.NullString
+		if err = rows.Scan(&cid, &name, &typ, &notnull, &defaultValue, &pk); err != nil {
+			return nil, err
+		}
+		columns = append(columns, name)
+	}
+	return columns, rows.Err()
 }
 
 func TestSendMessageOwnershipLimitsAndCancel(t *testing.T) {
@@ -251,7 +344,7 @@ func TestConversationQuestionAnswerBecomesFollowupRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, err := s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent-a", AgentName: "A", Owner: "owner", Text: "choose?", Origin: chatapi.Origin{TaskID: runs[0].ID}})
-	if err != nil || q.Origin.ConversationID != item.ConversationID {
+	if err != nil || q.Origin.ConversationID != item.ConversationID || q.BetweenID != 0 || q.To != nil {
 		t.Fatalf("question=%+v err=%v", q, err)
 	}
 	if _, err = s.AnswerQuestion(context.Background(), q.ID, chatapi.Answer{Text: "yes", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {
@@ -850,6 +943,148 @@ func TestConversationExportImportKeepsSessionAndRejectsWaitingMessage(t *testing
 	settings, err := dst.GetConversationSettings(context.Background())
 	if err != nil || settings.MaxRunsPerUser != 3 || settings.MaxRuns != 8 || settings.RunMinutes != 33 {
 		t.Fatalf("settings=%+v err=%v", settings, err)
+	}
+}
+
+func TestPeerConversationExportImportPreservesPairAndClosesPendingWork(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if err := s.PutConversationSettings(ctx, chatapi.ConversationSettings{MaxRunsPerUser: 5, MessagesPerHour: 60, RunMinutes: 60, MessagesBetweenAgents: 2}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{SessionID: "from-session"}, Text: "First"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{SessionID: "from-session"}, Text: "Second"})
+	if err != nil || !second.Paused {
+		t.Fatalf("second=%+v err=%v", second, err)
+	}
+	var data bytes.Buffer
+	if err = s.Export(ctx, &data); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "peer-import.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Shutdown()
+	if err = dst.Import(ctx, bytes.NewReader(data.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := dst.GetConversation(ctx, first.Question.BetweenID, 0, 20)
+	if err != nil || detail.Between == nil || detail.Between.From.Role != "reviewer" || detail.Between.To.Role != "developer" || !detail.Between.Paused || detail.Between.Messages != 2 || detail.Between.ClosedAt == nil || detail.Between.ClosedReason != restoredReason {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+	for _, id := range []int64{first.Question.ID, second.Question.ID} {
+		q, e := dst.Get(ctx, id)
+		if e != nil || q.Answer == nil || !q.Answer.Failed {
+			t.Fatalf("question=%+v err=%v", q, e)
+		}
+	}
+	settings, err := dst.GetConversationSettings(ctx)
+	if err != nil || settings.MessagesBetweenAgents != 2 {
+		t.Fatalf("settings=%+v err=%v", settings, err)
+	}
+}
+
+func TestPeerConversationWithoutPendingWorkStaysOpenAfterImport(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A"}, To: chatapi.Peer{AgentID: "b", AgentName: "B"}, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{SessionID: "s"}, Text: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.FinishRun(ctx, runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Take(ctx, asked.Question.ID, chatapi.Take{AgentID: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err = s.Export(ctx, &data); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "open-peer-import.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Shutdown()
+	if err = dst.Import(ctx, bytes.NewReader(data.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	c, err := dst.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || c.Between == nil || c.Between.ClosedAt != nil {
+		t.Fatalf("restored conversation=%+v err=%v", c, err)
+	}
+}
+
+func TestPeerImportDoesNotCloseConversationForOldFailure(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	one := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s"}, "first")
+	r := rvStart(t, s, "b")
+	if err := s.UpdateRun(ctx, r.ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "old failure"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Take(ctx, one.Question.ID, chatapi.Take{AgentID: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	two := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s"}, "second")
+	r = rvStart(t, s, "b")
+	if err := s.FinishRun(ctx, r.ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "good answer"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Take(ctx, two.Question.ID, chatapi.Take{AgentID: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err := s.Export(ctx, &data); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "old-failure-import.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Shutdown()
+	if err = dst.Import(ctx, bytes.NewReader(data.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	c, err := dst.GetConversation(ctx, one.Question.BetweenID, 0, 20)
+	if err != nil || c.Between == nil || c.Between.ClosedAt != nil {
+		t.Fatalf("conversation=%+v err=%v", c, err)
+	}
+}
+
+func TestCleanHistoryKeepsOldConversationWithOpenQuestion(t *testing.T) {
+	s, now := testStore(t)
+	id, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "a", AgentName: "A", Owner: "owner", By: "owner", Text: "start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if _, err = s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "a", AgentName: "A", Owner: "owner", Text: "need answer", Origin: chatapi.Origin{TaskID: runs[0].ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishRun(context.Background(), runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`UPDATE conversations SET updated_at=1 WHERE id=?`, id.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(100 * 24 * time.Hour)
+	if err = s.CleanHistory(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.GetConversation(context.Background(), id.ConversationID, 0, 10); err != nil {
+		t.Fatalf("conversation with open question deleted: %v", err)
 	}
 }
 

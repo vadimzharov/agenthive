@@ -90,6 +90,9 @@ type payload struct {
 	ItemID               int64                        `json:"itemId"`
 	Directory            []chatapi.DirectoryAgent     `json:"directory"`
 	ConversationSettings chatapi.ConversationSettings `json:"conversationSettings"`
+	AgentQuestion        chatapi.NewAgentQuestion     `json:"agentQuestion"`
+	Teams                []chatapi.TeamAgents         `json:"teams"`
+	AsOf                 time.Time                    `json:"asOf"`
 }
 type result struct {
 	Result   json.RawMessage   `json:"result"`
@@ -153,6 +156,9 @@ func (c *Client) call(ctx context.Context, path string, in, out any) error {
 					return chatapi.ErrNotFound
 				}
 			case 409:
+				if e.Error == chatapi.ErrNotBetweenAgents.Error() {
+					return chatapi.ErrNotBetweenAgents
+				}
 				if e.Error == chatapi.ErrRunActive.Error() {
 					return chatapi.ErrRunActive
 				}
@@ -164,6 +170,9 @@ func (c *Client) call(ctx context.Context, path string, in, out any) error {
 				}
 				return chatapi.ErrAlreadyAnswered
 			case 410:
+				if e.Error == chatapi.ErrConversationClosed.Error() {
+					return chatapi.ErrConversationClosed
+				}
 				return chatapi.ErrClosed
 			case 429:
 				if e.Error == chatapi.ErrTooManyWaiting.Error() {
