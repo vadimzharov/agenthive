@@ -15,6 +15,22 @@ import (
 
 var _ chatapi.TeamService = (*Store)(nil)
 
+func refreshPeerPairState(ctx context.Context, tx *sql.Tx, a, b, owner string) error {
+	if a > b {
+		a, b = b, a
+	}
+	ids, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE from_agent_id<>'' AND closed_at IS NULL AND owner=? AND min(from_agent_id,agent_id)=? AND max(from_agent_id,agent_id)=?`, owner, a, b)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err = refreshConversation(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func failedPeerAnswer(ctx context.Context, tx *sql.Tx, questionID int64, reason string, nowTime interface{ UnixNano() int64 }) error {
 	var role, name, status, toID string
 	var sourceConversation sql.NullInt64
@@ -251,6 +267,13 @@ func (s *Store) PauseConversation(ctx context.Context, id int64) (chatapi.Conver
 		if _, err = tx.ExecContext(ctx, `INSERT INTO agent_pairs(agent_a_id,agent_b_id,owner,messages,paused,paused_by_owner) VALUES(?,?,?,0,1,1) ON CONFLICT(agent_a_id,agent_b_id) DO UPDATE SET paused=1,paused_by_owner=1`, a, b, c.Owner); err != nil {
 			return err
 		}
+		if err = refreshPeerPairState(ctx, tx, a, b, c.Owner); err != nil {
+			return err
+		}
+		c, err = loadConversation(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		return loadBetween(ctx, tx, id, &c.Between)
 	})
 	return c, err
@@ -275,6 +298,13 @@ func (s *Store) ContinueConversation(ctx context.Context, id int64) (chatapi.Con
 			a, b = b, a
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO agent_pairs(agent_a_id,agent_b_id,owner,messages,paused,paused_by_owner) VALUES(?,?,?,0,0,0) ON CONFLICT(agent_a_id,agent_b_id) DO UPDATE SET messages=0,paused=0,paused_by_owner=0`, a, b, c.Owner); err != nil {
+			return err
+		}
+		if err = refreshPeerPairState(ctx, tx, a, b, c.Owner); err != nil {
+			return err
+		}
+		c, err = loadConversation(ctx, tx, id)
+		if err != nil {
 			return err
 		}
 		return loadBetween(ctx, tx, id, &c.Between)
