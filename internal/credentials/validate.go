@@ -40,6 +40,7 @@ func ValidateFileCredential(fileName, envVar, contentBase64 string) ([]byte, err
 
 var reservedEnvNames = map[string]struct{}{
 	"HOME": {}, "PATH": {}, "TZ": {}, "AGENT_WORKDIR": {}, "GIT_CONFIG_GLOBAL": {}, "TERMINFO_DIRS": {},
+	"GOPATH": {}, "GOMODCACHE": {}, "GOCACHE": {}, "NPM_CONFIG_CACHE": {},
 }
 
 func ReservedEnvNames() map[string]struct{} {
