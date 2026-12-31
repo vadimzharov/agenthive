@@ -1194,7 +1194,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if started.IsZero() {
 			started = req.CreatedAt
 		}
-		rec := v1alpha1.AgentTaskRecord{ID: req.ID, Kind: req.Request.Kind, Status: "Running", CreatedAt: metaTime(req.CreatedAt), StartedAt: metaTime(started), RequestedBy: req.RequestedBy, Preview: taskPreview(req.Request), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(taskHandoffSummary(req.Request).State), Outcome: string(taskHandoffSummary(req.Request).Outcome)}, AutoContinue: autoContinueStatusToAPI(initialAutoContinueStatus(req.Request))}
+		rec := v1alpha1.AgentTaskRecord{ID: req.ID, Kind: req.Request.Kind, Status: "Running", CreatedAt: metaTime(req.CreatedAt), StartedAt: metaTime(started), RequestedBy: req.RequestedBy, Preview: taskPreview(req.Request), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: handoffSummaryToAPI(taskHandoffSummary(req.Request)), AutoContinue: autoContinueStatusToAPI(initialAutoContinueStatus(req.Request))}
 		if err := p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
 			st.Tasks = append([]v1alpha1.AgentTaskRecord{rec}, st.Tasks...)
 			setActiveTaskSummary(st)
@@ -1249,7 +1249,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			defer p.notifyChatRuns()
 		}
 		if err = p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
-			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Kind: started.Kind, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued - 1, SessionID: started.SessionID, ContinuedFrom: started.ContinuedFrom, AutoContinue: autoContinueStatusToAPI(started.AutoContinue)}}, st.Tasks...)
+			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Kind: started.Kind, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued - 1, SessionID: started.SessionID, ContinuedFrom: started.ContinuedFrom, Handoff: handoffSummaryToAPI(taskHandoffSummary(req.Request)), AutoContinue: autoContinueStatusToAPI(started.AutoContinue)}}, st.Tasks...)
 			setActiveTaskSummary(st)
 		}); err != nil {
 			return true, reconcile.Result{}, err
@@ -1276,8 +1276,16 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 		}
 	}
 	limit := DefaultTaskHandoffMaxBytes
-	if record.Handoff != nil && record.Handoff.State == TaskHandoffPending {
+	if record.Handoff == nil || record.Handoff.State == TaskHandoffPending {
 		if request, getErr := p.store.client.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(instanceID, record.ID), metav1.GetOptions{}); getErr == nil {
+			// A task that an AgentHive version before v0.10.10 started has no
+			// handoff entry in its record (#1395). Its request says whether
+			// handoffs are on.
+			if record.Handoff == nil {
+				if req, decodeErr := decodeTaskRequest(request); decodeErr == nil {
+					record.Handoff = taskHandoffSummary(req.Request)
+				}
+			}
 			if configured, parseErr := strconv.Atoi(request.Annotations[taskHandoffLimitAnnotation]); parseErr == nil && (configured == 8192 || configured == 16384) {
 				limit = configured
 			}
