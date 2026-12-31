@@ -169,6 +169,30 @@ and later builds may take longer. Remove unneeded uploads with the path shown
 by `$AGENTHIVE_UPLOADS_DIR`. When Data is full, uploads return 507; free space
 in the agent terminal and retry.
 
+### Agent home folders {#agent-home-folders}
+
+The writable home directory is temporary. AgentHive mounts each agent's
+configured config, data, uploads and skills paths from persistent volumes;
+other files under home are deleted when the pod is recreated. Persistent agents
+can opt into keeping additional home folders with `keepHomeFolders`. The list
+starts empty. The UI offers `.config` and `.local` as ready-made choices, and
+the API also accepts up to four other folders under home. A selected folder is
+stored as `home-keep/<folder>` on the existing Data volume, so it uses that
+volume's capacity and is not affected by the temporary home size setting.
+
+The Data volume is mounted at `~/.cache` for most agent types. AgentHive places
+an empty cover mount over its internal `home-keep` directory there, so clearing
+`~/.cache` does not remove kept folders. Removing a folder from the list
+unmounts it but leaves its data on the Data volume; selecting it again restores
+access. Adding a folder to an existing agent starts that folder empty. Copy
+anything that must be kept to `/workspace` before adding it.
+
+Kept folders can contain logins and other sensitive data. They are included in
+agent backups because those backups include the Data volume. Saved configs
+archive only the agent's configured config directory and do not include kept
+home folders. See [Agent backups](security.md#agent-backups) for the access
+boundary.
+
 The v0.7.0 standalone config, data and workspace claims carry
 `helm.sh/resource-policy: keep`, so a Helm uninstall leaves those PVC
 objects behind. On normal AgentHive-managed instance deletion, the instance

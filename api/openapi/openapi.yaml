@@ -10452,8 +10452,14 @@ components:
           items:
             type: string
           description: >
-            Folders under the agent's home that survive a restart, relative to
-            home (e.g. `.config`). Persistent agents only. Empty by default.
+            Home-relative folders to keep across restarts on the existing data
+            volume. Persistent agents only; task agents reject this field.
+            `.config` and `.local` are supported ready-made entries. Up to four
+            additional entries are allowed. Entries must be at most 200
+            characters, contain only letters, digits, `.`, `_`, `-`, `+`, `@`
+            and `/`, and must not be absolute, contain empty, `.` or `..`
+            segments, overlap one another, or overlap an AgentHive-managed
+            home path. The list is empty by default.
         workspaceVolume:
           type: string
           enum: [persistent, ephemeral]
@@ -10748,8 +10754,15 @@ components:
           items:
             type: string
           description: >
-            Folders under the agent's home that survive a restart, relative to
-            home (e.g. `.config`). Omitted leaves the list unchanged; an array, also an empty one, replaces it.
+            Home-relative folders to keep across restarts on the existing data
+            volume. Persistent agents only; task agents reject this field.
+            `.config` and `.local` are supported ready-made entries. Up to four
+            additional entries are allowed. Entries must be at most 200
+            characters, contain only letters, digits, `.`, `_`, `-`, `+`, `@`
+            and `/`, and must not be absolute, contain empty, `.` or `..`
+            segments, overlap one another, or overlap an AgentHive-managed
+            home path. Omitted leaves the list unchanged; an array, including
+            an empty one, replaces it.
         workspaceVolume:
           type: string
           enum: [persistent, ephemeral]
@@ -11922,8 +11935,9 @@ components:
           items:
             type: string
           description: >
-            Folders under the agent's home that survive a restart, relative to
-            home (e.g. `.config`). Absent when no folder is kept.
+            Home-relative folders to keep across restarts on the existing data
+            volume. Absent when no folder is kept. See Create and Update for
+            validation rules.
         workspaceVolume:
           type: string
           enum: [persistent, ephemeral]
