@@ -116,3 +116,17 @@ export function betweenHeaderSubtitle(between) {
 export function isClosed(conversation) {
   return conversation?.between?.closedAt != null;
 }
+
+export function betweenControls(conversation) {
+  if (!conversation?.between || isClosed(conversation)) return [];
+  return conversation.state === "paused" ? ["continue", "stop"] : ["pause", "stop"];
+}
+
+export function betweenStatusText(conversation) {
+  if (!conversation?.between) return "";
+  if (isClosed(conversation)) return `Closed${closedReason(conversation.between) ? `. ${closedReason(conversation.between)}` : ""}`;
+  if (conversation.state !== "paused") return "";
+  return conversation.between.pausedByOwner
+    ? "You paused this conversation. Continue lets the agents talk again; Stop tells the waiting agent and ends the conversation without an answer."
+    : "The agents paused after reaching the message limit across all their conversations. Continue lets them talk again; Stop tells the waiting agent and ends the conversation without an answer.";
+}

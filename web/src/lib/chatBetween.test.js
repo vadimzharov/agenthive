@@ -4,7 +4,7 @@ import {
   threadTitle, threadTeam, isBetweenAgents, workingAgent, ownerCanWrite,
   betweenDeliveryText, deliveryTone, messagesWithoutYouText, isClosed,
   betweenHeaderTitle, betweenHeaderSubtitle,
-  chatEntryAuthor, otherPeer, deliveryItemForReply,
+  chatEntryAuthor, otherPeer, deliveryItemForReply, betweenControls, betweenStatusText,
 } from "./chatBetween.js";
 
 const peer = (id, name, role) => ({ agentId: id, agentName: name, role });
@@ -105,4 +105,19 @@ test("betweenHeaderSubtitle", () => {
   assert.equal(betweenHeaderSubtitle(between({ paused: true })), "payments · 6 of 20 messages without you · paused");
   assert.equal(betweenHeaderSubtitle(between({ closedAt: "now" })), "payments · 6 of 20 messages without you · closed");
   assert.equal(betweenHeaderSubtitle(undefined), "");
+});
+
+test("between state table: active, paused by owner, paused by limit, closed", () => {
+  const cases = [
+    [{ state: "working", between: between() }, ["pause", "stop"], ""],
+    [{ state: "paused", between: between({ paused: true, pausedByOwner: true }) }, ["continue", "stop"], "You paused this conversation."],
+    [{ state: "paused", between: between({ paused: true }) }, ["continue", "stop"], "message limit"],
+    [{ state: "done", between: between({ closedAt: "now", closedReason: "left team" }) }, [], "Closed. left team"],
+  ];
+  for (const [conversation, controls, bar] of cases) {
+    assert.deepEqual(betweenControls(conversation), controls);
+    assert.equal(betweenStatusText(conversation).includes(bar), true);
+  }
+  assert.deepEqual(betweenControls({ state: "asking" }), []);
+  assert.equal(betweenStatusText({ state: "asking" }), "");
 });
