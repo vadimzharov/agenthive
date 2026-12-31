@@ -23,15 +23,30 @@ export function isBetweenAgents(conversation) {
 // Falls back to `to` when there's no run.
 export function workingAgent(conversation) {
   if (!conversation?.between) return null;
-  // The `agentId` on the conversation is the `To` agent.
-  return conversation.between.to;
+  const agentId = conversation.run?.agentId ?? conversation.agentId;
+  return [conversation.between.from, conversation.between.to].find((peer) => peer?.agentId === agentId) ?? conversation.between.to;
 }
 
 // Whether the owner can write in this conversation.
-// Only when there's an open question to the owner (state "asking-agent" means
-// an agent asked the owner, not between two agents).
+// An agent-to-agent conversation may still pause for an answer from its owner.
 export function ownerCanWrite(conversation) {
-  return conversation?.state === "asking-agent";
+  return !!conversation?.between && conversation.state === "asking";
+}
+
+// Return the displayed author and owner styling for a Chat entry. Without a
+// between-agent payload this preserves regular conversation behavior.
+export function chatEntryAuthor(item, me, between) {
+  if (between) {
+    const peer = [between.from, between.to].find((candidate) => candidate?.agentId === item.agentId);
+    return { name: peer?.agentName ?? between.to.agentName, me: false, role: peer?.role ?? "" };
+  }
+  const name = !item.by || item.by === me ? "You" : ownerLabel(item.by);
+  return { name, me: name === "You", role: "" };
+}
+
+export function otherPeer(between, agentId) {
+  if (!between) return null;
+  return [between.from, between.to].find((peer) => peer?.agentId !== agentId) ?? null;
 }
 
 // The delivery status text for an answer in a between-agent conversation.
@@ -103,3 +118,4 @@ export function fromConversationText(between) {
 export function fromTerminal(between) {
   return !between?.fromConversationId;
 }
+import { ownerLabel } from "./owner.js";

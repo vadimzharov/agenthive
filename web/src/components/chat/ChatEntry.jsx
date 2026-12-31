@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { cn } from "../../lib/utils.js";
-import { betweenDeliveryText, deliveryTone } from "../../lib/chatBetween.js";
+import { betweenDeliveryText, chatEntryAuthor, deliveryTone, otherPeer } from "../../lib/chatBetween.js";
 import { channelLabel, deliveryLabel } from "../../lib/chat.js";
 import { duration, entryTime, initials, messageStateText } from "../../lib/chatConversation.js";
 import { ownerLabel } from "../../lib/owner.js";
@@ -136,21 +136,16 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
   const { kind, run } = item;
   if (kind === "working") return <WorkingRow agentName={agentName} run={run} asking={item.asking} output={output} busy={busy} onStop={actions.stopRun || actions.stop} />;
 
-  // In a conversation between agents, messages and replies are written by one
-  // of the two peers. The API includes agentId and toAgentId; use the peer
-  // names from ChatBetween rather than the conversation's single agentName.
-  const peerFor = (id) => [between?.from, between?.to].find((peer) => peer?.agentId === id);
-  const writer = isBetween ? peerFor(item.agentId) : null;
-  const recipient = isBetween ? peerFor(item.toAgentId) : null;
-  const who = writer?.agentName || person(item.by, me);
-  const role = writer?.role;
+  const author = isBetween ? chatEntryAuthor(item, me, between) : { name: person(item.by, me), me: person(item.by, me) === "You", role: "" };
+  const { name: who, role } = author;
+  const recipient = isBetween ? otherPeer(between, item.agentId) : null;
   const toText = recipient ? `To ${recipient.agentName}` : "";
 
   if (kind === "message") {
     const state = messageStateText(item);
     const telegram = item.channel && item.channel !== "web";
     return (
-      <Row name={who} at={item.at} aside={role && <span className="text-xs text-muted-foreground">{role}</span>} foot={(state || telegram || item.canResend || toText) && <>
+      <Row name={who} me={author.me} at={item.at} aside={role && <span className="text-xs text-muted-foreground">{role}</span>} foot={(state || telegram || item.canResend || toText) && <>
         {toText && <span>{toText}</span>}
         {telegram && <span>From {channelLabel(item.channel)}</span>}
         {state && <span className={item.state === "rejected" ? "text-destructive" : undefined}>{state}</span>}
@@ -179,7 +174,7 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
   const question = kind === "question" ? item.question : null;
   return (
     <>
-      <Row name={who} at={item.at} aside={role && <span className="text-xs text-muted-foreground">{role}</span>} foot={foot}>
+      <Row name={who} me={author.me} at={item.at} aside={role && <span className="text-xs text-muted-foreground">{role}</span>} foot={foot}>
         {kind === "failure" ? (
           <div className="mt-1.5">
             <Bar

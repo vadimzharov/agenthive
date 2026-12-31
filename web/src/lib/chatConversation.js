@@ -134,12 +134,12 @@ export function conversationComposer({ conversation, items }, agent) {
   if (!agent.exists) return disabled("This agent was deleted.");
 
   // Between-agent conversations: no text field, except to answer a question
-  // to the owner (state "asking-agent" with an open question).
+  // to the owner (state "asking" with an open question).
   if (conversation.between) {
-    // Find the question this owner should answer, in state asking-agent: an agent needs an owner input before
-    if (conversation.state === "asking-agent") {
+    // Find the question this owner should answer: an agent needs owner input.
+    if (conversation.state === "asking") {
       // Find the open question to the owner in the items.
-      const open = items.find((i) => i.kind === "question" && i.question?.status === "open");
+      const open = items.find((i) => i.kind === "question" && !i.question?.to && i.question?.status === "open");
       if (open) {
         return {
           mode: "answer", question: open.question, draftKey: answerDraft(open.question.id),

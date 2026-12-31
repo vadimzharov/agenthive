@@ -4,6 +4,7 @@ import {
   threadTitle, threadTeam, isBetweenAgents, workingAgent, ownerCanWrite,
   betweenDeliveryText, deliveryTone, messagesWithoutYouText, isClosed,
   betweenHeaderTitle, betweenHeaderSubtitle, fromTerminal,
+  chatEntryAuthor, otherPeer,
 } from "./chatBetween.js";
 
 const peer = (id, name, role) => ({ agentId: id, agentName: name, role });
@@ -42,10 +43,20 @@ test("workingAgent returns to peer", () => {
 });
 
 test("ownerCanWrite", () => {
-  assert.equal(ownerCanWrite({ between: between(), state: "asking-agent" }), true);
+  assert.equal(ownerCanWrite({ between: between(), state: "asking" }), true);
+  assert.equal(ownerCanWrite({ between: between(), state: "asking-agent" }), false);
   assert.equal(ownerCanWrite({ between: between(), state: "working" }), false);
   assert.equal(ownerCanWrite({ between: between(), state: "paused" }), false);
   assert.equal(ownerCanWrite({ state: "asking" }), false);
+});
+
+test("chatEntryAuthor preserves owner names and styling, and identifies between-agent authors", () => {
+  assert.deepEqual(chatEntryAuthor({ by: "local:kim" }, "local:kim"), { name: "You", me: true, role: "" });
+  assert.deepEqual(chatEntryAuthor({ by: "local:sam" }, "local:kim"), { name: "sam", me: false, role: "" });
+  const b = between();
+  assert.deepEqual(chatEntryAuthor({ agentId: "a1", by: "ignored" }, "local:kim", b), { name: "codex-2", me: false, role: "developer" });
+  assert.equal(otherPeer(b, "a1").agentName, "claude-1");
+  assert.equal(otherPeer(b, "missing"), b.from);
 });
 
 test("betweenDeliveryText", () => {

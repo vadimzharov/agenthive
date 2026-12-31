@@ -13,7 +13,9 @@ export function threadTag(thread) {
   if (thread.kind === "note") return null;
   switch (thread.state) {
     case "asking": return { text: "Waiting for you", tone: "accent" };
-    case "asking-agent": return { text: "Waiting for you", tone: "accent" };
+    case "asking-agent": return thread.between
+      ? { text: thread.between.to?.agentName ? `Waiting for ${thread.between.to.agentName}` : "Waiting for a teammate", tone: "" }
+      : { text: "Waiting for you", tone: "accent" };
     case "paused": return { text: "Waiting for you", tone: "accent" };
     case "working": return { text: "Working", tone: "info" };
     case "waiting": return { text: "Waiting for the agent", tone: "" };
@@ -31,7 +33,7 @@ export function threadTag(thread) {
 
 // Whether an entry should go in the waiting (left panel top section) list.
 export function isInWaiting(thread) {
-  return thread.state === "asking" || thread.state === "asking-agent" || thread.state === "paused";
+  return thread.state === "asking" || (thread.state === "asking-agent" && !thread.between) || thread.state === "paused";
 }
 
 // --- List state ---
