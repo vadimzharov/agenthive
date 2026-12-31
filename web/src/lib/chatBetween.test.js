@@ -111,8 +111,9 @@ test("betweenHeaderSubtitle", () => {
 test("between state table: active, paused by owner, paused by limit, closed", () => {
   const cases = [
     [{ state: "working", between: between() }, ["pause", "stop"], ""],
+    [{ state: "paused", between: between() }, ["pause", "stop"], ""],
     [{ state: "paused", between: between({ paused: true, pausedByOwner: true }) }, ["continue", "stop"], "You paused this conversation."],
-    [{ state: "paused", between: between({ paused: true }) }, ["continue", "stop"], "message limit"],
+    [{ state: "waiting", between: between({ paused: true }) }, ["continue", "stop"], "message limit"],
     [{ state: "done", between: between({ closedAt: "now", closedReason: "left team" }) }, [], "Closed. left team"],
   ];
   for (const [conversation, controls, bar] of cases) {
