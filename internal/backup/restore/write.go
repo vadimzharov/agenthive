@@ -59,7 +59,7 @@ type Result struct {
 
 // The order objects are written in: everything agents refer to first,
 // agents last.
-var kindOrder = []string{"AgentCapability", "AgentDefinition", "EgressPreset", "AgentTemplate", "AgentWebhook", "ConfigMap", "Secret", "AgentInstance"}
+var kindOrder = []string{"AgentCapability", "AgentDefinition", "EgressPreset", "AgentTemplate", "AgentWebhook", "Team", "ConfigMap", "Secret", "AgentInstance"}
 
 // Write writes the backup's objects into an empty install: agents last,
 // parents before their children, and every agent on hold, without the
