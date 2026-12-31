@@ -1,0 +1,90 @@
+package instances
+
+import (
+	"strings"
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	"sigs.k8s.io/yaml"
+)
+
+func TestKeepHomeFoldersChartMounts(t *testing.T) {
+	values := baseValues()
+	values["keepHomeFolders"] = []interface{}{".config", ".local"}
+	var stateful appsv1.StatefulSet
+	for _, manifest := range renderInstanceChart(t, values) {
+		if strings.Contains(manifest, "kind: StatefulSet") {
+			if err := yaml.Unmarshal([]byte(manifest), &stateful); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if stateful.Name == "" {
+		t.Fatal("StatefulSet was not rendered")
+	}
+	var configMount, localMount, coverMount bool
+	for _, mount := range stateful.Spec.Template.Spec.Containers[0].VolumeMounts {
+		switch mount.MountPath {
+		case "/home/opencode/.config":
+			configMount = mount.Name == "data" && mount.SubPath == "home-keep/.config"
+		case "/home/opencode/.local":
+			localMount = mount.Name == "data" && mount.SubPath == "home-keep/.local"
+		default:
+			if mount.Name == "home-keep-cover" && mount.ReadOnly && strings.HasSuffix(mount.MountPath, "/home-keep") {
+				coverMount = true
+			}
+		}
+	}
+	if !configMount || !localMount || !coverMount {
+		t.Fatalf("retained mounts config=%t local=%t cover=%t", configMount, localMount, coverMount)
+	}
+	var coverVolume bool
+	for _, volume := range stateful.Spec.Template.Spec.Volumes {
+		if volume.Name == "home-keep-cover" && volume.EmptyDir != nil {
+			coverVolume = true
+		}
+	}
+	if !coverVolume {
+		t.Fatal("home-keep-cover emptyDir was not rendered")
+	}
+}
+
+func TestKeepHomeFoldersChartAbsentWithoutListAndInTaskMode(t *testing.T) {
+	for _, mode := range []string{"persistent", "task"} {
+		t.Run(mode, func(t *testing.T) {
+			values := baseValues()
+			values["mode"] = mode
+			var stateful *appsv1.StatefulSet
+			var task *batchv1.Job
+			for _, manifest := range renderInstanceChart(t, values) {
+				if strings.Contains(manifest, "kind: StatefulSet") {
+					stateful = &appsv1.StatefulSet{}
+					if err := yaml.Unmarshal([]byte(manifest), stateful); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if strings.Contains(manifest, "kind: Job") {
+					task = &batchv1.Job{}
+					if err := yaml.Unmarshal([]byte(manifest), task); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if mode == "persistent" && stateful != nil {
+				for _, volume := range stateful.Spec.Template.Spec.Volumes {
+					if volume.Name == "home-keep-cover" {
+						t.Fatal("cover rendered without retained folders")
+					}
+				}
+			}
+			if mode == "task" && task != nil {
+				for _, mount := range task.Spec.Template.Spec.Containers[0].VolumeMounts {
+					if mount.Name == "home-keep-cover" || strings.HasPrefix(mount.SubPath, "home-keep/") {
+						t.Fatalf("task job has retained mount: %#v", mount)
+					}
+				}
+			}
+		})
+	}
+}

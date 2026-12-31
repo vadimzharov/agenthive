@@ -269,6 +269,16 @@ spec:
               mountPath: {{ $agent.paths.config }}
             - name: data
               mountPath: {{ $agent.paths.data }}
+            {{- range $folder := .Values.keepHomeFolders }}
+            - name: data
+              mountPath: {{ printf "%s/%s" $home $folder | quote }}
+              subPath: {{ printf "home-keep/%s" $folder | quote }}
+            {{- end }}
+            {{- if .Values.keepHomeFolders }}
+            - name: home-keep-cover
+              mountPath: {{ printf "%s/home-keep" $agent.paths.data | quote }}
+              readOnly: true
+            {{- end }}
             - name: workspace
               mountPath: /workspace
             - name: file-credentials
@@ -489,6 +499,12 @@ spec:
         - name: home
           emptyDir:
             sizeLimit: 2Gi
+        {{- if .Values.keepHomeFolders }}
+        # Hide home-keep inside the data volume mounted at ~/.cache. This
+        # keeps `rm -rf ~/.cache` from reaching the retained folders.
+        - name: home-keep-cover
+          emptyDir: {}
+        {{- end }}
         # passwd-init writes passwd and group files here; the agent
         # container mounts them via subPath at /etc/passwd and /etc/group.
         - name: passwd-overlay

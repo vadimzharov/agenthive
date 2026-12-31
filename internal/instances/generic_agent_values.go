@@ -322,10 +322,11 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		}
 	}
 	values := map[string]interface{}{
-		"image": map[string]interface{}{"repository": repo, "tag": tag, "digest": valuesDigest},
-		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
-		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
-		"env":   env, "llm": llm, "files": files, "interactive": interactive,
+		"image":           map[string]interface{}{"repository": repo, "tag": tag, "digest": valuesDigest},
+		"user":            map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
+		"paths":           map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
+		"keepHomeFolders": stringsToInterfaces(spec.KeepHomeFolders),
+		"env":             env, "llm": llm, "files": files, "interactive": interactive,
 		"task": taskValues, "setupScript": s.Setup,
 		"cli":       cli,
 		"cliBin":    cliBin,
