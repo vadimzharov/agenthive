@@ -23,5 +23,11 @@ func ChatWakeMessage(q chatapi.Question) string {
 	if q.Answer != nil {
 		answer = q.Answer.Text
 	}
+	if q.To != nil {
+		if q.Answer != nil && q.Answer.Failed {
+			return fmt.Sprintf("There is no answer from your teammate %s (%s) to question %d: %s\nQuestion: %s", q.To.Role, q.To.AgentName, q.ID, answer, string(question))
+		}
+		return fmt.Sprintf("Answer from your teammate %s (%s) to question %d: %s\nQuestion: %s\nGo on with the work that was waiting for it. If you already have this answer, ignore this message.", q.To.Role, q.To.AgentName, q.ID, answer, string(question))
+	}
 	return fmt.Sprintf("Answer from your owner to question %d: %s\nQuestion: %s\nGo on with the work that was waiting for it. If you already have this answer, ignore this message.", q.ID, answer, string(question))
 }

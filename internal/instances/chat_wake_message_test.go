@@ -22,6 +22,18 @@ func TestChatWakeMessageUsesSafePrefixAndQuestionPreview(t *testing.T) {
 	}
 }
 
+func TestChatWakeMessageNamesTeammateAndFailure(t *testing.T) {
+	peer := &chatapi.Peer{Role: "architect", AgentName: "claude-1"}
+	got := ChatWakeMessage(chatapi.Question{ID: 9, Text: "Review", To: peer, Answer: &chatapi.Answer{Text: "Looks good"}})
+	if !strings.Contains(got, "Answer from your teammate architect (claude-1)") {
+		t.Fatalf("teammate answer not identified: %q", got)
+	}
+	got = ChatWakeMessage(chatapi.Question{ID: 9, Text: "Review", To: peer, Answer: &chatapi.Answer{Text: "architect is stopped", Failed: true}})
+	if !strings.Contains(got, "There is no answer from your teammate") || !strings.Contains(got, "architect is stopped") {
+		t.Fatalf("failed teammate answer not identified: %q", got)
+	}
+}
+
 func TestValidWakeSessionID(t *testing.T) {
 	for _, id := range []string{"a", "abc-123_X", strings.Repeat("x", 128)} {
 		if !ValidWakeSessionID(id) {

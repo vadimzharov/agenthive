@@ -219,6 +219,8 @@ type Run struct {
 	// Between is set when the run belongs to a conversation of two agents.
 	// The run's agent is From or To. AgentHive checks the team again.
 	Between *Between `json:"between,omitempty"`
+	// Team is what the owner has told the agent about its team.
+	Team *TeamContext `json:"team,omitempty"`
 	// SeparateSession: the agent asked from its open terminal or a task, and
 	// this session doesn't know that work.
 	SeparateSession bool `json:"separateSession,omitempty"`
