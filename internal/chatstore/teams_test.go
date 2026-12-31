@@ -335,7 +335,7 @@ func TestPauseAndStopConversation(t *testing.T) {
 		t.Fatalf("active=%+v err=%v", active, err)
 	}
 	q, err := s.Get(ctx, asked.Question.ID)
-	if err != nil || q.Answer == nil || q.Answer.Text != "Your owner stopped this conversation." {
+	if err != nil || q.Answer == nil || q.Answer.Text != "developer (B) didn't answer: Your owner stopped this conversation." || !q.Answer.Failed {
 		t.Fatalf("question=%+v err=%v", q, err)
 	}
 }
