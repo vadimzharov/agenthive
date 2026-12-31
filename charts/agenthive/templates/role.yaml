@@ -41,7 +41,7 @@ rules:
     verbs: ["get", "update", "patch"]
   - apiGroups: ["agenthive.io"]
     resources: ["teams"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+    verbs: ["get", "list", "create", "update", "delete"]
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "create", "delete"]

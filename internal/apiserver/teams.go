@@ -108,7 +108,12 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 	out := make([]teamResponse, 0)
 	for _, team := range teamsList {
 		if instances.EffectiveOwner(team.Spec.Owner) == instances.EffectiveOwner(owner) {
-			out = append(out, s.teamResponse(r, team))
+			item, err := s.teamResponse(r, team)
+			if err != nil {
+				writeError(w, 500, err)
+				return
+			}
+			out = append(out, item)
 		}
 	}
 	if roleFromContext(r.Context()) == "admin" && filter != "" && instances.EffectiveOwner(filter) != instances.EffectiveOwner(identity.Subject) {
@@ -148,7 +153,12 @@ func (s *Server) handleGetTeam(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, errors.New("team not found"))
 		return
 	}
-	writeJSON(w, 200, s.teamResponse(r, *team))
+	response, err := s.teamResponse(r, *team)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, response)
 }
 
 func (s *Server) handleCreateTeam(w http.ResponseWriter, r *http.Request) {
@@ -190,7 +200,12 @@ func (s *Server) handleCreateTeam(w http.ResponseWriter, r *http.Request) {
 		teamError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, s.teamResponse(r, *team))
+	response, err := s.teamResponse(r, *team)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, response)
 }
 
 func (s *Server) handleUpdateTeam(w http.ResponseWriter, r *http.Request) {
@@ -213,6 +228,13 @@ func (s *Server) handleUpdateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = s.teamStore.WithOwnerLock(r.Context(), owner, func() error {
+		current, err := s.teamStore.Get(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		if instances.EffectiveOwner(current.Spec.Owner) != instances.EffectiveOwner(owner) {
+			return teams.ErrNotFound
+		}
 		all, err := s.teamStore.List(r.Context())
 		if err != nil {
 			return err
@@ -220,18 +242,24 @@ func (s *Server) handleUpdateTeam(w http.ResponseWriter, r *http.Request) {
 		if err := s.validateTeamRequest(r, owner, id, req, all); err != nil {
 			return err
 		}
-		team.Spec.Name, team.Spec.Agents = req.Name, req.Agents
-		team.Spec.UpdatedBy = owner
+		current.Spec.Name, current.Spec.Agents = req.Name, req.Agents
+		current.Spec.UpdatedBy = owner
 		now := metav1.NewTime(time.Now().UTC())
-		team.Spec.UpdatedAt = &now
-		return s.teamStore.Update(r.Context(), team)
+		current.Spec.UpdatedAt = &now
+		team = current
+		return s.teamStore.Update(r.Context(), current)
 	})
 	if err != nil {
 		teamWriteError(w, err)
 		return
 	}
 	s.syncTeamsAfterTeamChange(r)
-	writeJSON(w, 200, s.teamResponse(r, *team))
+	response, err := s.teamResponse(r, *team)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, response)
 }
 
 func (s *Server) handleDeleteTeam(w http.ResponseWriter, r *http.Request) {
@@ -341,8 +369,11 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 
 func instanceHasChat(caps map[string]json.RawMessage) bool { _, ok := caps["chat"]; return ok }
 
-func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) teamResponse {
-	instancesList, _ := s.provisioner.List(r.Context())
+func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) (teamResponse, error) {
+	instancesList, err := s.provisioner.List(r.Context())
+	if err != nil {
+		return teamResponse{}, err
+	}
 	byID := map[string]*instances.Instance{}
 	for _, instance := range instancesList {
 		byID[instance.Spec.ID] = instance
@@ -371,7 +402,7 @@ func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) teamResponse 
 		}
 		out.Agents = append(out.Agents, teamAgentResponse{AgentID: member.AgentID, AgentName: instance.Spec.Name, AgentType: string(instance.Spec.AgentType), Role: member.Role, Description: member.Description, Status: status, HasChat: instanceHasChat(instance.Spec.Capabilities), NeedsUpdate: needsUpdate})
 	}
-	return out
+	return out, nil
 }
 
 func (s *Server) handleTeamCandidates(w http.ResponseWriter, r *http.Request) {

@@ -90,3 +90,42 @@ func TestWithOwnerLockSerializes(t *testing.T) {
 		t.Fatal("second owner update did not acquire the released lock")
 	}
 }
+
+func TestWithOwnerLockMakesConcurrentMembershipUnique(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(fake.NewClientBuilder().WithScheme(scheme).Build(), "hive")
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, id := range []string{"first", "second"} {
+		go func(id string) {
+			<-start
+			ctx := context.Background()
+			results <- s.WithOwnerLock(ctx, "owner-a", func() error {
+				if _, err := s.ForAgent(ctx, "agent-a"); err == nil {
+					return errors.New("agent is already a team member")
+				} else if !errors.Is(err, ErrNotInTeam) {
+					return err
+				}
+				return s.Put(ctx, &v1alpha1.Team{ObjectMeta: metav1.ObjectMeta{Name: ObjectName(id), Namespace: "hive"}, Spec: v1alpha1.TeamSpec{
+					Name: id, Owner: "owner-a", Agents: []v1alpha1.TeamAgent{{AgentID: "agent-a", Role: "developer"}},
+				}})
+			})
+		}(id)
+	}
+	close(start)
+	successes := 0
+	for range 2 {
+		if err := <-results; err == nil {
+			successes++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("successful concurrent membership requests = %d, want 1", successes)
+	}
+}

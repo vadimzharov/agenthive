@@ -4,9 +4,16 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/teams"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 type chatSyncStub struct {
@@ -15,6 +22,59 @@ type chatSyncStub struct {
 	updates []chatapi.Agent
 	deleted []string
 	listErr error
+}
+
+type teamSyncStub struct {
+	*chatSyncStub
+	teams []chatapi.TeamAgents
+	asOf  time.Time
+	calls int
+}
+
+func (s *teamSyncStub) AskAgent(context.Context, chatapi.NewAgentQuestion) (chatapi.AgentQuestion, error) {
+	return chatapi.AgentQuestion{}, nil
+}
+func (s *teamSyncStub) PauseConversation(context.Context, int64) (chatapi.Conversation, error) {
+	return chatapi.Conversation{}, nil
+}
+func (s *teamSyncStub) ContinueConversation(context.Context, int64) (chatapi.Conversation, error) {
+	return chatapi.Conversation{}, nil
+}
+func (s *teamSyncStub) StopConversation(context.Context, int64) ([]chatapi.ActiveRun, error) {
+	return nil, nil
+}
+func (s *teamSyncStub) PutTeams(_ context.Context, got []chatapi.TeamAgents, asOf time.Time) error {
+	s.calls++
+	s.teams, s.asOf = got, asOf
+	return nil
+}
+
+func TestSyncTeamsDropsOnlyConfirmedMissingAgents(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	team := &v1alpha1.Team{ObjectMeta: metav1.ObjectMeta{Name: "team-t1", Namespace: testNS}, Spec: v1alpha1.TeamSpec{
+		Name: "team one", Owner: "local:alice", Agents: []v1alpha1.TeamAgent{{AgentID: "missing-id", Role: "developer"}},
+	}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(team).Build()
+	s := newTestServer(t).Server
+	s.teamStore = teams.NewStore(c, testNS)
+	s.chat = &teamSyncStub{chatSyncStub: &chatSyncStub{}}
+	if err := s.syncTeams(context.Background(), context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	service := s.chat.(*teamSyncStub)
+	if service.calls != 1 || len(service.teams) != 1 || len(service.teams[0].Agents) != 0 || service.asOf.IsZero() {
+		t.Fatalf("PutTeams calls=%d teams=%+v asOf=%v", service.calls, service.teams, service.asOf)
+	}
+	stored, err := s.teamStore.Get(context.Background(), "t1")
+	if err != nil || len(stored.Spec.Agents) != 0 {
+		t.Fatalf("stored team=%+v err=%v", stored, err)
+	}
 }
 
 func (s *chatSyncStub) Agents(context.Context) ([]chatapi.Agent, error) { return s.known, s.listErr }
