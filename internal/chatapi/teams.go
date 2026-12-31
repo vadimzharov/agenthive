@@ -102,6 +102,23 @@ type TeamAgents struct {
 	Agents []Peer `json:"agents"`
 }
 
+// TeamContext is the owner's current description of the agent that runs and
+// the agents it may ask. AgentHive adds it to a run after checking membership.
+type TeamContext struct {
+	TeamName       string            `json:"teamName"`
+	OwnRole        string            `json:"ownRole"`
+	OwnDescription string            `json:"ownDescription,omitempty"`
+	Peers          []TeamContextPeer `json:"peers,omitempty"`
+}
+
+type TeamContextPeer struct {
+	Role        string `json:"role"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Status      string `json:"status"`
+	Description string `json:"description,omitempty"`
+}
+
 // ErrNotBetweenAgents: the operation is only for conversations of two agents.
 var ErrNotBetweenAgents = errors.New("this isn't a conversation between two agents")
 

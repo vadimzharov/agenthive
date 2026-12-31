@@ -31,16 +31,16 @@ func (s *conversationSettingsStub) PutConversationSettings(_ context.Context, se
 
 func TestPutChatSettingsKeepsOmittedConversationLimits(t *testing.T) {
 	s := newTestServer(t)
-	stub := &conversationSettingsStub{conversationSettings: chatapi.ConversationSettings{MaxRunsPerUser: 7, MaxRuns: 0, MessagesPerHour: 40, RunMinutes: 30}}
+	stub := &conversationSettingsStub{conversationSettings: chatapi.ConversationSettings{MaxRunsPerUser: 7, MaxRuns: 0, MessagesPerHour: 40, RunMinutes: 30, MessagesBetweenAgents: 20}}
 	s.SetChat(stub)
-	r := httptest.NewRequest("PUT", "/api/settings/chat", strings.NewReader(`{"maxRuns":12}`))
+	r := httptest.NewRequest("PUT", "/api/settings/chat", strings.NewReader(`{"maxRuns":12,"messagesBetweenAgents":32}`))
 	r = chatRequest("local:admin", "admin", r)
 	w := httptest.NewRecorder()
 	s.handleChatSettings(w, r)
 	if w.Code != 200 {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
-	if stub.putSettings.MaxRunsPerUser != 7 || stub.putSettings.MaxRuns != 12 || stub.putSettings.MessagesPerHour != 40 || stub.putSettings.RunMinutes != 30 {
+	if stub.putSettings.MaxRunsPerUser != 7 || stub.putSettings.MaxRuns != 12 || stub.putSettings.MessagesPerHour != 40 || stub.putSettings.RunMinutes != 30 || stub.putSettings.MessagesBetweenAgents != 32 {
 		t.Fatalf("merged settings = %#v", stub.putSettings)
 	}
 }

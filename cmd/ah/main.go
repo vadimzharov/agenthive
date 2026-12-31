@@ -171,6 +171,8 @@ func run(args []string) int {
 		return cmdRun(c, subArgs, gf.asJSON)
 	case "ask":
 		return cmdAsk(c, subArgs, gf.asJSON)
+	case "peers":
+		return cmdPeers(c, subArgs, gf.asJSON)
 	case "answer":
 		return cmdAnswer(c, subArgs, gf.asJSON)
 	case "tell":
@@ -206,6 +208,8 @@ func printUsage() {
 	fmt.Println("  run ended <id>            Report that a task run ended")
 	fmt.Println("  tasks <id>                List tasks for a persistent agent")
 	fmt.Println("  ask owner <text>          Ask your owner and wait for an answer")
+	fmt.Println("  peers                     List your teammates")
+	fmt.Println("  ask <role> <text>         Ask a teammate")
 	fmt.Println("  answer <number>           Wait for your owner's answer")
 	fmt.Println("  tell owner <text>         Send a note to your owner")
 	fmt.Println("  delete <id>               Delete an instance")

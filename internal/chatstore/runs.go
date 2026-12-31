@@ -48,9 +48,9 @@ type queued struct {
 // stay together, in the order of their questions.
 func queue(ctx context.Context, q querier, agentID string) ([]queued, error) {
 	rows, err := q.QueryContext(ctx, `SELECT conversation_id,item_id,question_id,agent_id,owner FROM (
-SELECT i.conversation_id,i.id AS item_id,0 AS question_id,c.agent_id,c.owner,i.at AS since,i.id AS place FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.kind='message' AND i.state='waiting'
+SELECT i.conversation_id,i.id AS item_id,0 AS question_id,CASE WHEN i.to_agent_id<>'' THEN i.to_agent_id ELSE c.agent_id END AS agent_id,c.owner,i.at AS since,i.id AS place FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.kind='message' AND i.state='waiting' AND c.closed_at IS NULL AND (c.from_agent_id='' OR NOT EXISTS(SELECT 1 FROM agent_pairs p WHERE p.agent_a_id=min(c.from_agent_id,c.agent_id) AND p.agent_b_id=max(c.from_agent_id,c.agent_id) AND p.owner=c.owner AND p.paused<>0))
 UNION ALL
-SELECT q.conversation_id,0,q.id,c.agent_id,c.owner,(SELECT min(p.updated_at) FROM questions p WHERE p.conversation_id=q.conversation_id AND p.status='answered' AND p.delivery='pending'),q.id FROM questions q JOIN conversations c ON c.id=q.conversation_id WHERE q.status='answered' AND q.delivery='pending'
+SELECT q.conversation_id,0,q.id,q.agent_id,q.owner,(SELECT min(p.updated_at) FROM questions p WHERE p.conversation_id=q.conversation_id AND p.agent_id=q.agent_id AND p.status='answered' AND p.delivery='pending'),q.id FROM questions q JOIN conversations c ON c.id=q.conversation_id WHERE q.status='answered' AND q.delivery='pending' AND c.closed_at IS NULL
 ) WHERE ?='' OR agent_id=? ORDER BY since,place`, agentID, agentID)
 	if err != nil {
 		return nil, err
@@ -208,12 +208,22 @@ func (s *Store) loadRun(ctx context.Context, tx *sql.Tx, id string) (chatapi.Run
 	run := chatapi.Run{ID: id}
 	var itemID, questionID sql.NullInt64
 	var first int64
-	err := tx.QueryRowContext(ctx, `SELECT r.conversation_id,r.item_id,r.question_id,r.timeout_seconds,r.first_tried_at,c.agent_id,c.agent_name,c.owner,c.session_id FROM conversation_runs r JOIN conversations c ON c.id=r.conversation_id WHERE r.id=?`, id).
+	err := tx.QueryRowContext(ctx, `SELECT r.conversation_id,r.item_id,r.question_id,r.timeout_seconds,r.first_tried_at,r.agent_id,CASE WHEN r.agent_id=c.agent_id THEN c.agent_name ELSE c.from_agent_name END,c.owner,CASE WHEN r.agent_id=c.agent_id THEN c.session_id ELSE c.from_session_id END FROM conversation_runs r JOIN conversations c ON c.id=r.conversation_id WHERE r.id=?`, id).
 		Scan(&run.ConversationID, &itemID, &questionID, &run.TimeoutSeconds, &first, &run.AgentID, &run.AgentName, &run.Owner, &run.SessionID)
 	if err != nil {
 		return run, err
 	}
 	run.FirstTriedAt = unixTime(first)
+	if err = loadBetween(ctx, tx, run.ConversationID, &run.Between); err != nil {
+		return run, err
+	}
+	if run.Between != nil && run.AgentID == run.Between.From.AgentID {
+		run.SessionID, err = agentSession(ctx, tx, run.ConversationID, run.AgentID)
+		if err != nil {
+			return run, err
+		}
+		run.SeparateSession = run.Between.FromConversationID == 0
+	}
 	if questionID.Valid {
 		q, err := get(ctx, tx, questionID.Int64, s.now)
 		run.Question = &q
@@ -224,16 +234,61 @@ func (s *Store) loadRun(ctx context.Context, tx *sql.Tx, id string) (chatapi.Run
 	return run, err
 }
 
+func agentSession(ctx context.Context, q querier, conversationID int64, agentID string) (string, error) {
+	for conversationID != 0 {
+		var toID, toSession, fromSession string
+		var parent sql.NullInt64
+		if err := q.QueryRowContext(ctx, `SELECT agent_id,session_id,from_session_id,from_conversation_id FROM conversations WHERE id=?`, conversationID).Scan(&toID, &toSession, &fromSession, &parent); err != nil {
+			return "", err
+		}
+		if toID == agentID {
+			return toSession, nil
+		}
+		if !parent.Valid {
+			return fromSession, nil
+		}
+		conversationID = parent.Int64
+	}
+	return "", nil
+}
+
+func loadBetween(ctx context.Context, q querier, id int64, between **chatapi.Between) error {
+	var b chatapi.Between
+	var fromID, fromName, fromRole, toID, toName, toRole string
+	var fromConversation, closedAt sql.NullInt64
+	var closedReason string
+	var messages, paused, pausedByOwner int
+	err := q.QueryRowContext(ctx, `SELECT c.team_id,c.team_name,c.from_agent_id,c.from_agent_name,c.from_role,c.agent_id,c.agent_name,c.agent_role,COALESCE(c.from_conversation_id,0),COALESCE(p.messages,0),COALESCE(p.paused,0),COALESCE(p.paused_by_owner,0),c.closed_at,c.closed_reason FROM conversations c LEFT JOIN agent_pairs p ON p.agent_a_id=min(c.from_agent_id,c.agent_id) AND p.agent_b_id=max(c.from_agent_id,c.agent_id) AND p.owner=c.owner WHERE c.id=? AND c.from_agent_id<>''`, id).Scan(&b.TeamID, &b.TeamName, &fromID, &fromName, &fromRole, &toID, &toName, &toRole, &fromConversation, &messages, &paused, &pausedByOwner, &closedAt, &closedReason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	b.From = chatapi.Peer{AgentID: fromID, AgentName: fromName, Role: fromRole}
+	b.To = chatapi.Peer{AgentID: toID, AgentName: toName, Role: toRole}
+	b.FromConversationID = fromConversation.Int64
+	b.Messages, b.Paused, b.PausedByOwner = messages, paused != 0, pausedByOwner != 0
+	b.ClosedAt, b.ClosedReason = timePointer(closedAt), closedReason
+	b.Limit, err = setting(ctx, q, "messagesBetweenAgents")
+	if err != nil {
+		return err
+	}
+	*between = &b
+	return nil
+}
+
 // runRow is what reports about a run need.
 type runRow struct {
 	conversationID     int64
 	itemID, questionID sql.NullInt64
+	agentID            string
 	state              string
 }
 
 func getRunRow(ctx context.Context, tx *sql.Tx, id string) (runRow, error) {
 	var r runRow
-	err := tx.QueryRowContext(ctx, `SELECT conversation_id,item_id,question_id,state FROM conversation_runs WHERE id=?`, id).Scan(&r.conversationID, &r.itemID, &r.questionID, &r.state)
+	err := tx.QueryRowContext(ctx, `SELECT conversation_id,item_id,question_id,agent_id,state FROM conversation_runs WHERE id=?`, id).Scan(&r.conversationID, &r.itemID, &r.questionID, &r.agentID, &r.state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, chatapi.ErrRunNotFound
 	}
@@ -295,6 +350,11 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 			if err = r.setSubject(ctx, tx, chatapi.MessageRejected, chatapi.DeliveryFailed, u.Detail); err != nil {
 				return err
 			}
+			if r.itemID.Valid {
+				if err = resolveMessageQuestion(ctx, tx, r.itemID.Int64, r.agentID, chatapi.RunFailed, "", u.Detail, now); err != nil {
+					return err
+				}
+			}
 			if r.questionID.Valid {
 				q, err := get(ctx, tx, r.questionID.Int64, s.now)
 				if err != nil {
@@ -336,7 +396,7 @@ func (s *Store) FinishRun(ctx context.Context, id string, res chatapi.RunResult)
 		// done: another run follows, and its handoff is the reply. A run about
 		// an answer also waits for the other questions of the conversation.
 		var unfinished int
-		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions WHERE conversation_id=? AND (?<>0 OR run_id=?) AND (status='open' OR (status='answered' AND delivery='pending'))`, r.conversationID, r.questionID.Int64, id).Scan(&unfinished); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions WHERE conversation_id=? AND (?<>0 OR run_id=?) AND agent_id=? AND id<>COALESCE((SELECT question_id FROM conversation_items WHERE id=?),0) AND (status='open' OR (status='answered' AND delivery='pending'))`, r.conversationID, r.questionID.Int64, id, r.agentID, r.itemID).Scan(&unfinished); err != nil {
 			return err
 		}
 		kind, text := chatapi.ItemReply, res.Handoff
@@ -360,6 +420,16 @@ func (s *Store) FinishRun(ctx context.Context, id string, res chatapi.RunResult)
 		if _, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='ended',outcome=?,reason=?,session_id=?,handoff=?,output=?,started_at=COALESCE(?,started_at),ended_at=? WHERE id=?`, res.Outcome, res.Reason, res.SessionID, res.Handoff, res.Output, started, res.EndedAt.UnixNano(), id); err != nil {
 			return err
 		}
+		if r.itemID.Valid && (res.Outcome != chatapi.RunSucceeded || unfinished == 0) {
+			if err = resolveMessageQuestion(ctx, tx, r.itemID.Int64, r.agentID, res.Outcome, res.Handoff, res.Reason, now); err != nil {
+				return err
+			}
+		}
+		if r.questionID.Valid && (res.Outcome != chatapi.RunSucceeded || unfinished == 0) {
+			if err = resolveIncomingPeerQuestions(ctx, tx, r.conversationID, r.agentID, res.Outcome, res.Handoff, res.Reason, now); err != nil {
+				return err
+			}
+		}
 		if kind != "" {
 			if _, err = tx.ExecContext(ctx, `INSERT INTO conversation_items(conversation_id,kind,text,detail,at,run_id) VALUES(?,?,?,?,?,?)`, r.conversationID, kind, text, res.Reason, now.UnixNano(), id); err != nil {
 				return err
@@ -372,12 +442,29 @@ func (s *Store) FinishRun(ctx context.Context, id string, res chatapi.RunResult)
 			}
 		}
 		if res.SessionID != "" {
-			if _, err = tx.ExecContext(ctx, `UPDATE conversations SET session_id=? WHERE id=?`, res.SessionID, r.conversationID); err != nil {
+			if err = setAgentSession(ctx, tx, r.conversationID, r.agentID, res.SessionID); err != nil {
 				return err
 			}
 		}
 		return touchConversation(ctx, tx, r.conversationID, now)
 	})
+}
+
+func setAgentSession(ctx context.Context, tx *sql.Tx, conversationID int64, agentID, sessionID string) error {
+	var toID string
+	var parent sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT agent_id,from_conversation_id FROM conversations WHERE id=?`, conversationID).Scan(&toID, &parent); err != nil {
+		return err
+	}
+	if toID == agentID {
+		_, err := tx.ExecContext(ctx, `UPDATE conversations SET session_id=? WHERE id=?`, sessionID, conversationID)
+		return err
+	}
+	if parent.Valid {
+		return setAgentSession(ctx, tx, parent.Int64, agentID, sessionID)
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE conversations SET from_session_id=? WHERE id=?`, sessionID, conversationID)
+	return err
 }
 
 func (s *Store) ActiveRuns(ctx context.Context) ([]chatapi.ActiveRun, error) {
@@ -406,7 +493,7 @@ func (s *Store) GetRun(ctx context.Context, id string) (chatapi.RunInfo, chatapi
 	err := s.view(ctx, func(tx *sql.Tx) error {
 		var started, ended sql.NullInt64
 		var conversationID int64
-		err := tx.QueryRowContext(ctx, `SELECT conversation_id,output,started_at,ended_at FROM conversation_runs WHERE id=?`, id).Scan(&conversationID, &output, &started, &ended)
+		err := tx.QueryRowContext(ctx, `SELECT conversation_id,output,started_at,ended_at,agent_id FROM conversation_runs WHERE id=?`, id).Scan(&conversationID, &output, &started, &ended, &info.AgentID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return chatapi.ErrRunNotFound
 		}

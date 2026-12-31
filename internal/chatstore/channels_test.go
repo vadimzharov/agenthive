@@ -33,7 +33,7 @@ func TestMigrateSchemaThreeAddsChannelTables(t *testing.T) {
 	}
 	defer s.Shutdown()
 	var version int
-	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+	if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 	for _, table := range []string{"channel_links", "link_codes", "channel_messages", "channel_outbox", "channel_state", "pending_answers", "conversation_channel_messages"} {

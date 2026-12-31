@@ -176,6 +176,7 @@ type Item struct {
 // RunInfo is what the owner sees of a run.
 type RunInfo struct {
 	ID        string     `json:"id"`
+	AgentID   string     `json:"agentId,omitempty"`
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 	EndedAt   *time.Time `json:"endedAt,omitempty"`
 }
@@ -219,6 +220,8 @@ type Run struct {
 	// Between is set when the run belongs to a conversation of two agents.
 	// The run's agent is From or To. AgentHive checks the team again.
 	Between *Between `json:"between,omitempty"`
+	// Team is what the owner has told the agent about its team.
+	Team *TeamContext `json:"team,omitempty"`
 	// SeparateSession: the agent asked from its open terminal or a task, and
 	// this session doesn't know that work.
 	SeparateSession bool `json:"separateSession,omitempty"`

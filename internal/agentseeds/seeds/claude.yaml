@@ -39,7 +39,7 @@ spec:
       mode: overlay
       content: |
         {{- if .chat.enabled }}
-        {"permissions":{"allow":["Bash(ah ask:*)","Bash(ah answer:*)","Bash(ah tell:*)"]}}
+        {"permissions":{"allow":["Bash(ah ask:*)","Bash(ah answer:*)","Bash(ah tell:*)","Bash(ah peers:*)"]}}
         {{- end }}
   llm:
     keyEnv: ANTHROPIC_API_KEY
