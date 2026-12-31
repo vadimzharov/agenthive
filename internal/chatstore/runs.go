@@ -348,6 +348,14 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 			if err = r.setSubject(ctx, tx, chatapi.MessageRejected, chatapi.DeliveryFailed, u.Detail); err != nil {
 				return err
 			}
+			if r.itemID.Valid {
+				if err = resolveMessageQuestion(ctx, tx, r.itemID.Int64, r.agentID, chatapi.RunFailed, "", u.Detail, now); err != nil {
+					return err
+				}
+			}
+			if err = resolveIncomingPeerQuestions(ctx, tx, r.conversationID, r.agentID, chatapi.RunFailed, "", u.Detail, now); err != nil {
+				return err
+			}
 			if r.questionID.Valid {
 				q, err := get(ctx, tx, r.questionID.Int64, s.now)
 				if err != nil {
@@ -389,7 +397,7 @@ func (s *Store) FinishRun(ctx context.Context, id string, res chatapi.RunResult)
 		// done: another run follows, and its handoff is the reply. A run about
 		// an answer also waits for the other questions of the conversation.
 		var unfinished int
-		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions WHERE conversation_id=? AND (?<>0 OR run_id=?) AND (status='open' OR (status='answered' AND delivery='pending'))`, r.conversationID, r.questionID.Int64, id).Scan(&unfinished); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions WHERE conversation_id=? AND (?<>0 OR run_id=?) AND agent_id=? AND id<>COALESCE((SELECT question_id FROM conversation_items WHERE id=?),0) AND (status='open' OR (status='answered' AND delivery='pending'))`, r.conversationID, r.questionID.Int64, id, r.agentID, r.itemID).Scan(&unfinished); err != nil {
 			return err
 		}
 		kind, text := chatapi.ItemReply, res.Handoff
@@ -412,6 +420,16 @@ func (s *Store) FinishRun(ctx context.Context, id string, res chatapi.RunResult)
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='ended',outcome=?,reason=?,session_id=?,handoff=?,output=?,started_at=COALESCE(?,started_at),ended_at=? WHERE id=?`, res.Outcome, res.Reason, res.SessionID, res.Handoff, res.Output, started, res.EndedAt.UnixNano(), id); err != nil {
 			return err
+		}
+		if r.itemID.Valid && (res.Outcome != chatapi.RunSucceeded || unfinished == 0) {
+			if err = resolveMessageQuestion(ctx, tx, r.itemID.Int64, r.agentID, res.Outcome, res.Handoff, res.Reason, now); err != nil {
+				return err
+			}
+		}
+		if r.questionID.Valid && (res.Outcome != chatapi.RunSucceeded || unfinished == 0) {
+			if err = resolveIncomingPeerQuestions(ctx, tx, r.conversationID, r.agentID, res.Outcome, res.Handoff, res.Reason, now); err != nil {
+				return err
+			}
 		}
 		if kind != "" {
 			if _, err = tx.ExecContext(ctx, `INSERT INTO conversation_items(conversation_id,kind,text,detail,at,run_id) VALUES(?,?,?,?,?,?)`, r.conversationID, kind, text, res.Reason, now.UnixNano(), id); err != nil {

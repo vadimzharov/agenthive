@@ -404,6 +404,15 @@ func (s *Store) CancelMessage(ctx context.Context, id int64) (chatapi.Item, erro
 			return chatapi.ErrNotWaiting
 		}
 		now := s.now()
+		var questionID int64
+		if err = tx.QueryRowContext(ctx, `SELECT COALESCE(question_id,0) FROM conversation_items WHERE id=?`, id).Scan(&questionID); err != nil {
+			return err
+		}
+		if questionID != 0 {
+			if err = failedPeerAnswer(ctx, tx, questionID, "The message was cancelled.", now); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, `UPDATE conversation_runs SET state='ended',outcome='cancelled',ended_at=? WHERE item_id=? AND state='retry'`, now.UnixNano(), id); err != nil {
 			return err
 		}

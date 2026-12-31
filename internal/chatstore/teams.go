@@ -3,6 +3,7 @@ package chatstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,6 +12,87 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
+
+func failedPeerAnswer(ctx context.Context, tx *sql.Tx, questionID int64, reason string, nowTime interface{ UnixNano() int64 }) error {
+	var role, name, status, toID string
+	if err := tx.QueryRowContext(ctx, `SELECT to_role,to_agent_name,status,to_agent_id FROM questions WHERE id=?`, questionID).Scan(&role, &name, &status, &toID); err != nil {
+		return err
+	}
+	if toID == "" || status != string(chatapi.StatusOpen) {
+		return nil
+	}
+	if reason == "" {
+		reason = "the run ended without an answer"
+	}
+	label := strings.TrimSpace(strings.TrimSpace(role) + " (" + strings.TrimSpace(name) + ")")
+	answer := chatapi.Answer{Text: label + " didn't answer: " + reason, By: toID, Channel: chatapi.ChannelAgent, At: unixTime(nowTime.UnixNano()), Failed: true}
+	b, err := json.Marshal(answer)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',detail='',updated_at=? WHERE id=? AND status='open'`, string(b), nowTime.UnixNano(), questionID)
+	return err
+}
+
+func successfulPeerAnswer(ctx context.Context, tx *sql.Tx, questionID int64, agentID, text string, nowTime interface{ UnixNano() int64 }) error {
+	if text == "" {
+		return nil
+	}
+	answer := chatapi.Answer{Text: text, By: agentID, Channel: chatapi.ChannelAgent, At: unixTime(nowTime.UnixNano())}
+	b, err := json.Marshal(answer)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',detail='',updated_at=? WHERE id=? AND to_agent_id<>'' AND status='open'`, string(b), nowTime.UnixNano(), questionID)
+	return err
+}
+
+func resolveMessageQuestion(ctx context.Context, tx *sql.Tx, itemID int64, agentID string, outcome chatapi.RunOutcome, handoff, reason string, nowTime interface{ UnixNano() int64 }) error {
+	var questionID int64
+	err := tx.QueryRowContext(ctx, `SELECT question_id FROM conversation_items WHERE id=? AND question_id IS NOT NULL`, itemID).Scan(&questionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if outcome == chatapi.RunSucceeded {
+		return successfulPeerAnswer(ctx, tx, questionID, agentID, handoff, nowTime)
+	}
+	return failedPeerAnswer(ctx, tx, questionID, reason, nowTime)
+}
+
+func resolveIncomingPeerQuestions(ctx context.Context, tx *sql.Tx, conversationID int64, agentID string, outcome chatapi.RunOutcome, handoff, reason string, nowTime interface{ UnixNano() int64 }) error {
+	rows, err := tx.QueryContext(ctx, `SELECT q.id FROM questions q JOIN conversation_items i ON i.id=q.to_item_id JOIN conversation_runs r ON r.item_id=i.id WHERE q.conversation_id=? AND q.to_agent_id=? AND q.status='open' AND r.state='ended' ORDER BY q.id`, conversationID, agentID)
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, id := range ids {
+		if outcome == chatapi.RunSucceeded {
+			err = successfulPeerAnswer(ctx, tx, id, agentID, handoff, nowTime)
+		} else {
+			err = failedPeerAnswer(ctx, tx, id, reason, nowTime)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // AskAgent creates a peer question and the message that starts its run in one
 // transaction. Caller supplied team membership is recorded as conversation

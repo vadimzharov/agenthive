@@ -612,6 +612,19 @@ func (s *Store) Close(ctx context.Context, id int64) (chatapi.Question, error) {
 		return q, err
 	}
 	defer tx.Rollback()
+	if q.To != nil {
+		if err = failedPeerAnswer(ctx, tx, id, "Your owner dismissed the question.", s.now()); err != nil {
+			return q, err
+		}
+		if err = touchConversation(ctx, tx, q.BetweenID, s.now()); err != nil {
+			return q, err
+		}
+		if err = tx.Commit(); err != nil {
+			return q, err
+		}
+		s.signal(id)
+		return s.Get(ctx, id)
+	}
 	if _, err = tx.ExecContext(ctx, "UPDATE questions SET status='closed',updated_at=? WHERE id=?", s.now().UnixNano(), id); err != nil {
 		return q, err
 	}
