@@ -287,7 +287,7 @@ func (s *Store) Ask(ctx context.Context, q chatapi.NewQuestion) (chatapi.Questio
 	}
 	var n int
 	if q.Kind == chatapi.KindQuestion {
-		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM questions WHERE kind='question' AND agent_id=? AND status='open'", q.AgentID).Scan(&n); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM questions WHERE kind='question' AND agent_id=? AND to_agent_id='' AND status='open'", q.AgentID).Scan(&n); err != nil {
 			return chatapi.Question{}, err
 		}
 		if n >= chatapi.MaxOpenQuestions {
@@ -357,7 +357,7 @@ func mustJSON(v any) string           { b, _ := json.Marshal(v); return string(b
 func get(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, id int64, now func() time.Time) (chatapi.Question, error) {
-	return scanQuestion(q.QueryRowContext(ctx, "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),CASE WHEN to_agent_id<>'' THEN coalesce(conversation_id,0) ELSE 0 END FROM questions WHERE id=?", id), now)
+	return scanQuestion(q.QueryRowContext(ctx, "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),CASE WHEN to_agent_id<>'' THEN COALESCE((SELECT conversation_id FROM conversation_items WHERE id=questions.to_item_id),0) ELSE 0 END FROM questions WHERE id=?", id), now)
 }
 
 type rowScanner interface{ Scan(...any) error }
@@ -404,7 +404,7 @@ func (s *Store) List(ctx context.Context, f chatapi.Filter) (chatapi.Page, error
 	if f.Limit > 200 {
 		f.Limit = 200
 	}
-	query := "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),CASE WHEN to_agent_id<>'' THEN coalesce(conversation_id,0) ELSE 0 END FROM questions WHERE 1=1"
+	query := "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),CASE WHEN to_agent_id<>'' THEN COALESCE((SELECT conversation_id FROM conversation_items WHERE id=questions.to_item_id),0) ELSE 0 END FROM questions WHERE 1=1"
 	args := []any{}
 	if f.Owner != "" {
 		query += " AND owner=?"
@@ -1210,7 +1210,7 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=COALESCE(closed_at,?),closed_reason=?,state='closed' WHERE from_agent_id<>'' AND closed_at IS NULL AND (EXISTS(SELECT 1 FROM conversation_items i WHERE i.conversation_id=conversations.id AND i.state='rejected' AND i.detail=?) OR EXISTS(SELECT 1 FROM questions q WHERE q.conversation_id=conversations.id AND q.to_agent_id<>'' AND q.status='answered' AND json_extract(q.answer,'$.failed')=1 AND json_extract(q.answer,'$.text') LIKE '%'||?||'%'))`, s.now().UnixNano(), restoredReason, restoredReason, restoredReason); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=COALESCE(closed_at,?),closed_reason=?,state='closed' WHERE from_agent_id<>'' AND closed_at IS NULL AND (EXISTS(SELECT 1 FROM conversation_items i WHERE i.conversation_id=conversations.id AND i.state='rejected' AND i.detail=?) OR EXISTS(SELECT 1 FROM questions q WHERE q.to_agent_id<>'' AND q.status='answered' AND q.delivery='failed' AND q.detail=? AND q.to_item_id IN(SELECT i.id FROM conversation_items i WHERE i.conversation_id=conversations.id)) OR EXISTS(SELECT 1 FROM questions q WHERE q.conversation_id=conversations.id AND q.to_agent_id<>'' AND q.status='answered' AND json_extract(q.answer,'$.failed')=1 AND json_extract(q.answer,'$.text') LIKE '%'||?||'%'))`, s.now().UnixNano(), restoredReason, restoredReason, restoredReason, restoredReason); err != nil {
 		return err
 	}
 	if err = refreshAllConversations(ctx, tx); err != nil {
@@ -1230,7 +1230,7 @@ func (s *Store) CleanHistory(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `DELETE FROM conversations WHERE updated_at<? AND state NOT IN ('waiting','working','asking','asking-agent','paused') AND NOT EXISTS(SELECT 1 FROM questions q WHERE q.conversation_id=conversations.id AND q.status='open') AND NOT EXISTS(SELECT 1 FROM conversation_runs r WHERE r.conversation_id=conversations.id AND r.state<>'ended')`, cut)
+	_, err = s.db.ExecContext(ctx, `DELETE FROM conversations WHERE updated_at<? AND state NOT IN ('waiting','working','asking','asking-agent','paused') AND NOT EXISTS(SELECT 1 FROM questions q WHERE q.status='open' AND (q.conversation_id=conversations.id OR q.to_item_id IN(SELECT i.id FROM conversation_items i WHERE i.conversation_id=conversations.id))) AND NOT EXISTS(SELECT 1 FROM conversation_runs r WHERE r.conversation_id=conversations.id AND r.state<>'ended')`, cut)
 	return err
 }
 

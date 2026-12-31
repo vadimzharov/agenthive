@@ -168,6 +168,15 @@ func moveConversations(ctx context.Context, tx *sql.Tx, agentID, name, owner str
 	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET from_agent_name=? WHERE from_agent_id<>'' AND from_agent_id=?`, name, agentID); err != nil {
 		return err
 	}
+	peerChanged, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE from_agent_id<>'' AND (agent_id=? OR from_agent_id=?)`, agentID, agentID)
+	if err != nil {
+		return err
+	}
+	for _, id := range peerChanged {
+		if err = refreshPeerQuestionNames(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -455,7 +464,8 @@ func (s *Store) CancelMessage(ctx context.Context, id int64) (chatapi.Item, erro
 
 func (s *Store) DeleteConversation(ctx context.Context, id int64) error {
 	return s.update(ctx, func(tx *sql.Tx) error {
-		if _, err := loadConversation(ctx, tx, id); err != nil {
+		c, err := loadConversation(ctx, tx, id)
+		if err != nil {
 			return err
 		}
 		var active int
@@ -465,7 +475,15 @@ func (s *Store) DeleteConversation(ctx context.Context, id int64) error {
 		if active > 0 {
 			return chatapi.ErrRunActive
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id=?`, id)
+		if c.Between != nil {
+			if err := closePeerConversation(ctx, tx, id, "Your owner deleted this conversation.", s.now()); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE questions SET conversation_id=NULL WHERE conversation_id=? AND to_agent_id<>'' AND to_item_id IN(SELECT id FROM conversation_items WHERE conversation_id=?)`, id, id); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM conversations WHERE id=?`, id)
 		return err
 	})
 }

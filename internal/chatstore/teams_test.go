@@ -2,6 +2,7 @@ package chatstore
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -23,6 +24,13 @@ func TestAskAgentCreatesPeerQuestionAndRoutesRunToTarget(t *testing.T) {
 	if asked.Question.AgentID != "architect" || asked.Question.To == nil || asked.Question.To.AgentID != "developer" || asked.Question.BetweenID == 0 || asked.Paused {
 		t.Fatalf("asked=%+v", asked)
 	}
+	if asked.Question.Delivery != chatapi.DeliveryNone {
+		t.Fatalf("open peer delivery=%s", asked.Question.Delivery)
+	}
+	detail, err := s.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || len(detail.Items) != 1 || detail.Items[0].By != "architect" || detail.Items[0].AgentID != "architect" {
+		t.Fatalf("peer item=%+v err=%v", detail, err)
+	}
 	if _, err = s.db.Exec(`UPDATE conversations SET session_id='developer-session' WHERE id=?`, asked.Question.BetweenID); err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +45,9 @@ func TestAskAgentCreatesPeerQuestionAndRoutesRunToTarget(t *testing.T) {
 	if run.AgentID != "developer" || run.AgentName != "Developer" || run.SessionID != "developer-session" || run.Between == nil || run.Between.From.AgentID != "architect" || run.Between.To.AgentID != "developer" {
 		t.Fatalf("run=%+v", run)
 	}
+	if err = s.UpdateRun(ctx, run.ID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.FinishRun(ctx, run.ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "Looks good"}); err != nil {
 		t.Fatal(err)
 	}
@@ -44,13 +55,116 @@ func TestAskAgentCreatesPeerQuestionAndRoutesRunToTarget(t *testing.T) {
 	if err != nil || answered.Answer == nil || answered.Answer.Text != "Looks good" || answered.Answer.By != "developer" {
 		t.Fatalf("answered=%+v err=%v", answered, err)
 	}
-	runs, err = s.Runs(ctx, 0)
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("answer runs=%+v err=%v", runs, err)
+	deliveries, err := s.Deliveries(ctx, 0)
+	if err != nil || len(deliveries) != 1 || deliveries[0].ID != asked.Question.ID {
+		t.Fatalf("deliveries=%+v err=%v", deliveries, err)
 	}
-	answerRun := runs[0]
-	if answerRun.AgentID != "architect" || answerRun.SessionID != "architect-session" || !answerRun.SeparateSession {
-		t.Fatalf("answer run=%+v", answerRun)
+	answer, err := s.Take(ctx, asked.Question.ID, chatapi.Take{AgentID: "architect"})
+	if err != nil || answer.Answer == nil || answer.Answer.Text != "Looks good" {
+		t.Fatalf("answer=%+v err=%v", answer, err)
+	}
+	runs, err = s.Runs(ctx, 0)
+	if err != nil || len(runs) != 0 {
+		t.Fatalf("unexpected asker run=%+v err=%v", runs, err)
+	}
+}
+
+func TestAskFromOwnerRunContinuesOwnerConversationWithItsSession(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	message, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "a", AgentName: "A", Owner: "owner", By: "owner", Text: "Start work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerRuns, err := s.Runs(ctx, 0)
+	if err != nil || len(ownerRuns) != 1 {
+		t.Fatalf("owner runs=%+v err=%v", ownerRuns, err)
+	}
+	if err = s.UpdateRun(ctx, ownerRuns[0].ID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "architect"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{TaskID: ownerRuns[0].ID}, Text: "Review this"})
+	if err != nil || asked.Question.Origin.ConversationID != message.ConversationID || asked.SeparateSession {
+		t.Fatalf("asked=%+v err=%v", asked, err)
+	}
+	if err = s.FinishRun(ctx, ownerRuns[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "Asked teammate", SessionID: "owner-session"}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := s.GetConversation(ctx, message.ConversationID, 0, 10)
+	if err != nil || len(detail.Items) != 2 || detail.Items[1].Kind != chatapi.ItemQuestion {
+		t.Fatalf("owner detail=%+v err=%v", detail, err)
+	}
+	if detail.Items[1].Run == nil || detail.Items[1].AgentID != "a" {
+		t.Fatalf("owner question item=%+v", detail.Items[1])
+	}
+	peerRuns, err := s.Runs(ctx, 0)
+	if err != nil || len(peerRuns) != 1 || peerRuns[0].AgentID != "b" {
+		t.Fatalf("peer runs=%+v err=%v", peerRuns, err)
+	}
+	if err = s.UpdateRun(ctx, peerRuns[0].ID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishRun(ctx, peerRuns[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "Reviewed", SessionID: "b-session"}); err != nil {
+		t.Fatal(err)
+	}
+	answerRuns, err := s.Runs(ctx, 0)
+	if err != nil || len(answerRuns) != 1 || answerRuns[0].AgentID != "a" || answerRuns[0].ConversationID != message.ConversationID || answerRuns[0].SessionID != "owner-session" || answerRuns[0].SeparateSession {
+		t.Fatalf("answer runs=%+v err=%v", answerRuns, err)
+	}
+}
+
+func TestPeerAskBackAndSessionOriginReuse(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	from := chatapi.Peer{AgentID: "a", AgentName: "A", Role: "architect"}
+	to := chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}
+	first, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: from, To: to, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{SessionID: "a-terminal"}, Text: "First"})
+	if err != nil || first.SeparateSession {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	repeated, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: from, To: to, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{SessionID: "a-terminal"}, Text: "First"})
+	if err != nil || repeated.Question.ID != first.Question.ID {
+		t.Fatalf("repeated=%+v err=%v", repeated, err)
+	}
+	second, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: from, To: to, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{SessionID: "a-terminal"}, Text: "Second"})
+	if err != nil || second.Question.BetweenID != first.Question.BetweenID {
+		t.Fatalf("second=%+v err=%v", second, err)
+	}
+	newConversation, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: from, To: to, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{SessionID: "a-terminal"}, Text: "New thread", New: true})
+	if err != nil || newConversation.Question.BetweenID == first.Question.BetweenID {
+		t.Fatalf("new=%+v err=%v", newConversation, err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("target runs=%+v err=%v", runs, err)
+	}
+	var bRun chatapi.Run
+	for _, run := range runs {
+		if run.AgentID == "b" && run.ConversationID == first.Question.BetweenID {
+			bRun = run
+		}
+	}
+	if bRun.ID == "" {
+		t.Fatalf("target run missing: %+v", runs)
+	}
+	if err = s.UpdateRun(ctx, bRun.ID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	back, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: to, To: from, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{TaskID: bRun.ID}, Text: "Need one detail"})
+	if err != nil || back.Question.BetweenID != first.Question.BetweenID || !back.SeparateSession {
+		t.Fatalf("back=%+v err=%v", back, err)
+	}
+	if err = s.FinishRun(ctx, bRun.ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "Asked back", SessionID: "b-session"}); err != nil {
+		t.Fatal(err)
+	}
+	runs, err = s.Runs(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range runs {
+		if run.AgentID == "a" && run.ConversationID == first.Question.BetweenID && !run.SeparateSession {
+			t.Fatalf("ask-back run lost SeparateSession: %+v", run)
+		}
 	}
 }
 
@@ -139,6 +253,22 @@ func TestDismissedPeerQuestionBecomesFailedAnswer(t *testing.T) {
 	}
 }
 
+func TestDeletingPeerConversationFailsAndPreservesTerminalQuestion(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{SessionID: "terminal"}, Text: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DeleteConversation(ctx, asked.Question.BetweenID); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Get(ctx, asked.Question.ID)
+	if err != nil || q.Answer == nil || !q.Answer.Failed {
+		t.Fatalf("question=%+v err=%v", q, err)
+	}
+}
+
 func TestPairLimitPausesQueuedMessagesAndContinueReleasesThem(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
@@ -194,7 +324,13 @@ func TestPauseAndStopConversation(t *testing.T) {
 	if err = s.UpdateRun(ctx, runs[0].ID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
 		t.Fatal(err)
 	}
-	active, err := s.StopConversation(ctx, asked.Question.BetweenID)
+	if _, err = s.StopConversation(ctx, asked.Question.BetweenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, To: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{TaskID: runs[0].ID}, Text: "Too late"}); !errors.Is(err, chatapi.ErrConversationClosed) {
+		t.Fatalf("closed source run error=%v", err)
+	}
+	active, err := s.ActiveRuns(ctx)
 	if err != nil || len(active) != 1 || active[0].AgentID != "b" {
 		t.Fatalf("active=%+v err=%v", active, err)
 	}

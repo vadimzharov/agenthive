@@ -50,7 +50,7 @@ func queue(ctx context.Context, q querier, agentID string) ([]queued, error) {
 	rows, err := q.QueryContext(ctx, `SELECT conversation_id,item_id,question_id,agent_id,owner FROM (
 SELECT i.conversation_id,i.id AS item_id,0 AS question_id,CASE WHEN i.to_agent_id<>'' THEN i.to_agent_id ELSE c.agent_id END AS agent_id,c.owner,i.at AS since,i.id AS place FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE i.kind='message' AND i.state='waiting' AND c.closed_at IS NULL AND (c.from_agent_id='' OR NOT EXISTS(SELECT 1 FROM agent_pairs p WHERE p.agent_a_id=min(c.from_agent_id,c.agent_id) AND p.agent_b_id=max(c.from_agent_id,c.agent_id) AND p.owner=c.owner AND p.paused<>0))
 UNION ALL
-SELECT q.conversation_id,0,q.id,q.agent_id,c.owner,(SELECT min(p.updated_at) FROM questions p WHERE p.conversation_id=q.conversation_id AND p.status='answered' AND p.delivery='pending'),q.id FROM questions q JOIN conversations c ON c.id=q.conversation_id WHERE q.status='answered' AND q.delivery='pending' AND c.closed_at IS NULL
+SELECT q.conversation_id,0,q.id,q.agent_id,q.owner,(SELECT min(p.updated_at) FROM questions p WHERE p.conversation_id=q.conversation_id AND p.agent_id=q.agent_id AND p.status='answered' AND p.delivery='pending'),q.id FROM questions q JOIN conversations c ON c.id=q.conversation_id WHERE q.status='answered' AND q.delivery='pending' AND c.closed_at IS NULL
 ) WHERE ?='' OR agent_id=? ORDER BY since,place`, agentID, agentID)
 	if err != nil {
 		return nil, err

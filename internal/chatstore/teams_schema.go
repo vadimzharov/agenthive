@@ -24,6 +24,7 @@ func teamTables() []string {
 		`ALTER TABLE questions ADD COLUMN to_role TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE questions ADD COLUMN to_item_id INTEGER REFERENCES conversation_items(id) ON DELETE SET NULL`,
 		`CREATE INDEX questions_to_agent_status ON questions(to_agent_id,status,id)`,
+		`CREATE INDEX conversation_items_waiting_to_agent ON conversation_items(to_agent_id,at,id) WHERE kind='message' AND state='waiting'`,
 		`CREATE TABLE agent_pairs (agent_a_id TEXT NOT NULL, agent_b_id TEXT NOT NULL, owner TEXT NOT NULL, messages INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, paused_by_owner INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(agent_a_id,agent_b_id))`,
 		`INSERT OR IGNORE INTO settings(key,value) VALUES('messagesBetweenAgents','20')`,
 	}
