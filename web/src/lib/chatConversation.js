@@ -131,25 +131,10 @@ export function questionComposer(question) {
 // { exists, hasChat, stopped }.
 export function conversationComposer({ conversation, items }, agent) {
   if (!conversation) return none("");
-  if (!agent.exists) return disabled("This agent was deleted.");
-
-  // Between-agent conversations: no text field, except to answer a question
-  // to the owner (state "asking" with an open question).
-  if (conversation.between) {
-    // Find the question this owner should answer: an agent needs owner input.
-    if (conversation.state === "asking") {
-      // Find the open question to the owner in the items.
-      const open = items.find((i) => i.kind === "question" && !i.question?.to && i.question?.status === "open");
-      if (open) {
-        return {
-          mode: "answer", question: open.question, draftKey: answerDraft(open.question.id),
-          placeholder: "Your answer. The agent continues with it.", hint: "Runs without asking for permissions, like a task",
-        };
-      }
-    }
-    if (conversation.between.closedAt) return none("This conversation is closed");
-    return none("You can read this conversation, but not write in it");
-  }
+  const { between } = conversation;
+  // The bar at the top says why a closed conversation can't go on.
+  if (between?.closedAt) return none("");
+  if (!between && !agent.exists) return disabled("This agent was deleted.");
 
   // An answer comes before a new message, and the oldest question first.
   const open = items.find((i) => i.kind === "question" && !i.question?.to && i.question?.status === "open");
@@ -159,6 +144,7 @@ export function conversationComposer({ conversation, items }, agent) {
       placeholder: "Your answer. The agent continues with it.", hint: "Runs without asking for permissions, like a task",
     };
   }
+  if (between && conversation.state !== "asking") return none("You can read this conversation, but not write in it");
   if (conversation.state === "asking") return disabled("Load the older entries to answer the open question.");
   if (!agent.hasChat) return disabled("Add Chat to the agent to write to it.");
   if (agent.stopped) return disabled("Start the agent to write to it.");

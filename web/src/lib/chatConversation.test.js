@@ -153,8 +153,11 @@ test("conversationComposer: between-agent with asking state and open question to
 });
 
 test("conversationComposer ignores open questions addressed to a teammate", () => {
-  const s = loaded([msg(1), { ...ask(2, 42), question: { ...ask(2, 42).question, to: "a2" } }], false, { state: "asking", between });
+  const s = loaded([msg(1), { ...ask(2, 42), question: { ...ask(2, 42).question, to: { agentId: "a2" } } }], false, { state: "asking-agent", between });
   assert.equal(conversationComposer(s, ready).mode, "none");
+  // The open question to the owner is further up.
+  const more = loaded([msg(1)], true, { state: "asking", between });
+  assert.match(conversationComposer(more, ready).placeholder, /Load the older entries/);
 });
 
 test("conversationComposer: owner conversation ignores open teammate questions and stays writable", () => {
@@ -173,6 +176,5 @@ test("conversationComposer: between-agent paused has no text field", () => {
 test("conversationComposer: between-agent closed has no text field", () => {
   const s = loaded([msg(1)], false, { state: "done", between: { ...between, closedAt: "2026-01-01" } });
   const c = conversationComposer(s, ready);
-  assert.equal(c.mode, "none");
-  assert.match(c.title, /closed/i);
+  assert.deepEqual([c.mode, c.title], ["none", ""]); // the bar says why
 });

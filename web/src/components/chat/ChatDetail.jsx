@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef } from "react";
-import { ArrowLeft, ListTodo, MoreVertical, Pause, Play, Plus, Send, Square, Terminal } from "lucide-react";
+import { ArrowLeft, ListTodo, MoreVertical, Pause, Plus, Send, Square, Terminal } from "lucide-react";
 import { lastEntryOfRun, withActiveRun } from "../../lib/chatConversation.js";
-import { betweenControls, betweenDeliveryText, betweenHeaderSubtitle, betweenHeaderTitle, betweenStatusText, deliveryItemForReply, deliveryTone, isBetweenAgents, isClosed, workingAgent } from "../../lib/chatBetween.js";
+import { betweenControls, betweenHeaderSubtitle, betweenHeaderTitle, deliveryItemForReply, isBetweenAgents, isClosed, pausedBar, workingAgent } from "../../lib/chatBetween.js";
 import { Button } from "../ui/button.jsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.jsx";
 import { Textarea } from "../ui/input.jsx";
@@ -84,6 +84,7 @@ export function ChatDetail({
   const betweenTitle = between ? betweenHeaderTitle(between) : "";
   const betweenSubtitle = between ? betweenHeaderSubtitle(between) : "";
   const controls = betweenControls(conversation);
+  const paused = pausedBar(between);
 
   const headerTitle = between ? betweenTitle : name || "Chat";
   const headerSubtitle = between ? betweenSubtitle : subtitle;
@@ -98,12 +99,6 @@ export function ChatDetail({
         </div>
         {question && agent?.exists && <OriginButton question={question} onOpen={actions.openAgent} />}
         {conversation && <>
-          {isBetween && controls.includes("continue") && (
-            <div className="hidden gap-1.5 sm:flex">
-              <Button type="button" variant="secondary" className="min-h-10 gap-1.5" onClick={actions.continue} disabled={busy}><Play className="h-4 w-4" />Continue</Button>
-              <Button type="button" variant="secondary" className="min-h-10 gap-1.5" onClick={actions.stopConversation} disabled={busy}><Square className="h-4 w-4" />Stop</Button>
-            </div>
-          )}
           {isBetween && controls.includes("pause") && (
             <div className="hidden gap-1.5 sm:flex">
               <Button type="button" variant="secondary" className="min-h-10 gap-1.5" onClick={actions.pause} disabled={busy}><Pause className="h-4 w-4" />Pause</Button>
@@ -127,11 +122,8 @@ export function ChatDetail({
 
       <div ref={pane} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6" onScroll={(e) => { const p = e.currentTarget; place.current.atEnd = p.scrollHeight - p.scrollTop - p.clientHeight < 40; }}>
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
-          {isBetween && betweenStatusText(conversation) && <Bar title={closed ? betweenStatusText(conversation) : betweenSubtitle}>
-            {closed ? "You can still read this conversation, but nobody can continue it." : betweenStatusText(conversation)}
-          </Bar>}
-          {isBetween && !closed && <p className="text-center text-xs text-muted-foreground">
-            {between.from.agentName} asked {between.to.agentName}, the {between.to.role}{between.fromConversationId ? <> from a conversation with you. <LinkButton className="min-h-6" onClick={() => actions.openBetween(between.fromConversationId)}>Open</LinkButton></> : " from its open terminal."}
+          {isBetween && !state.more && <p className="text-center text-xs text-muted-foreground">
+            {between.from.agentName} asked {between.to.agentName}, the {between.to.role},{between.fromConversationId ? <> from a conversation with you. <LinkButton className="min-h-6" onClick={() => actions.openBetween(between.fromConversationId)}>Open</LinkButton></> : " from its open terminal."}
           </p>}
           {state?.more && <LinkButton className="self-center text-xs text-muted-foreground" onClick={actions.loadOlder} disabled={loadingOlder}>{loadingOlder ? "Loading…" : "Load older entries"}</LinkButton>}
           {conversation && !state.more && !isBetween && <p className="flex items-center gap-3 text-center text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">A separate session. The agent doesn&apos;t know what happens in its open terminal.</p>}
@@ -140,8 +132,17 @@ export function ChatDetail({
           {items.map((item) => (
             <ChatEntry key={item.id} item={item.kind === "reply" && isBetween ? { ...item, deliveryItem: deliveryItemForReply(state.items, item) } : item} agentName={item.kind === "working" && activePeer ? activePeer.agentName : name} me={me} busy={busy} isLastOfRun={lastOfRun.has(item.id)} output={item.run && outputs[item.run.id]} actions={actions} isBetween={isBetween} between={between} />
           ))}
-          {stopped && (
-          <Bar danger={rejected} title={`${activePeer?.agentName || name} is stopped`} actions={<Button type="button" variant="secondary" className="min-h-10" onClick={actions.startAgent} disabled={busy}>Start agent</Button>}>
+          {paused && (
+            <Bar title={paused.title} actions={<>
+              <Button type="button" variant="secondary" className="min-h-10" onClick={actions.stopConversation} disabled={busy}>Stop</Button>
+              <Button type="button" className="min-h-10" onClick={actions.continue} disabled={busy}>Continue</Button>
+            </>}>{paused.text}</Bar>
+          )}
+          {closed && (
+            <Bar title={`Closed. ${between.closedReason || ""}`} actions={startNew}>You can still read this conversation, but nobody can continue it.</Bar>
+          )}
+          {stopped && !closed && (
+            <Bar danger={rejected} title={`${activePeer?.agentName || name} is stopped`} actions={<Button type="button" variant="secondary" className="min-h-10" onClick={actions.startAgent} disabled={busy}>Start agent</Button>}>
               Chat never starts an agent by itself. {rejected ? <>Start it, then use <strong>Send again</strong>.</> : "Start it to go on with this conversation."}
             </Bar>
           )}
@@ -151,9 +152,11 @@ export function ChatDetail({
               <PlainText className="mt-1 text-foreground">{text}</PlainText>
             </Bar>
           ))}
-          {composer.mode === "none" && composer.title && (
-            <Bar title={composer.title} actions={<>{agent?.exists && <OriginButton question={question} onOpen={actions.openAgent} />}{startNew}</>}>
-              Here you can only answer its questions. To give the agent something new, use its terminal or start a conversation.
+          {composer.mode === "none" && composer.title && !paused && (
+            <Bar title={composer.title} actions={<>{question && agent?.exists && <OriginButton question={question} onOpen={actions.openAgent} />}{startNew}</>}>
+              {isBetween
+                ? "You can read what your agents tell each other. To give one of them something to do, start a conversation with it."
+                : "Here you can only answer its questions. To give the agent something new, use its terminal or start a conversation."}
             </Bar>
           )}
         </div>

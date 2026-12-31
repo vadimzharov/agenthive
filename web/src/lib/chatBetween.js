@@ -52,20 +52,22 @@ export function otherPeer(between, agentId) {
   return [between.from, between.to].find((peer) => peer?.agentId !== agentId) ?? null;
 }
 
+// The message that a reply answered. An agent that asks back answers in a
+// later run, so the text decides, and the run only if the text was cut.
 export function deliveryItemForReply(items, reply) {
-  if (!reply) return null;
-  return items.find((item) => item.question?.delivery && item.question.delivery !== "none" && item.run?.id && item.run.id === reply.run?.id)
-    || items.find((item) => item.question?.id && item.question.id === reply.question?.id)
+  const asked = items.filter((item) => item.kind === "message" && item.question?.to?.agentId === reply.agentId);
+  return asked.findLast((item) => item.question.answer?.text === reply.text)
+    || asked.find((item) => item.run?.id && item.run.id === reply.run?.id)
     || null;
 }
 
-// The delivery status text for an answer in a between-agent conversation.
-export function betweenDeliveryText(item) {
-  const { delivery, detail } = item.question || {};
-  if (!delivery || delivery === "none") return "";
+// What became of an answer. `asker` is the name of the agent that asked.
+export function betweenDeliveryText(item, asker = "the agent") {
+  const { delivery, detail, origin } = item?.question || {};
+  const place = origin?.sessionId ? `the terminal of ${asker}` : asker;
   switch (delivery) {
     case "pending": return detail ? `Not delivered yet: ${detail}` : "Not delivered yet";
-    case "delivered": return detail ? `Delivered to the ${detail}` : "Delivered";
+    case "delivered": return `Delivered to ${place}`;
     case "failed": return detail ? `Couldn't be delivered: ${detail}` : "Couldn't be delivered";
     default: return "";
   }
@@ -73,7 +75,7 @@ export function betweenDeliveryText(item) {
 
 // Whether the delivery text should be shown in green (delivered).
 export function deliveryTone(item) {
-  const delivery = item.question?.delivery;
+  const delivery = item?.question?.delivery;
   if (delivery === "delivered") return "success";
   if (delivery === "failed") return "danger";
   if (delivery === "pending") return "accent";
@@ -86,14 +88,6 @@ export function messagesWithoutYouText(between) {
   return `${between.messages} of ${between.limit} messages without you`;
 }
 
-// Whether a thread with between is considered paused (waiting section).
-// Already handled by thread.state === "paused" in isInWaiting.
-
-// The reason text for a closed between-agent conversation.
-export function closedReason(between) {
-  return between?.closedReason ?? "";
-}
-
 // Title for the between-agent conversation detail header.
 // "codex-2 and claude-1"
 export function betweenHeaderTitle(between) {
@@ -102,13 +96,11 @@ export function betweenHeaderTitle(between) {
 }
 
 // Subtitle for the between-agent conversation detail header.
-// "Team payments · 6 of 20 messages without you"
+// "Team payments · 6 of 20 messages without you", "· paused" or "· closed"
 export function betweenHeaderSubtitle(between) {
   if (!between) return "";
-  const parts = [between.teamName, messagesWithoutYouText(between)];
-  if (between.closedAt) parts.push("closed");
-  else if (between.paused) parts.push("paused");
-  return parts.join(" \u00b7 ");
+  const state = between.closedAt ? "closed" : between.paused ? "paused" : messagesWithoutYouText(between);
+  return `Team ${between.teamName} \u00b7 ${state}`;
 }
 
 // Whether the conversation is closed.
@@ -121,11 +113,12 @@ export function betweenControls(conversation) {
   return conversation.between.paused ? ["continue", "stop"] : ["pause", "stop"];
 }
 
-export function betweenStatusText(conversation) {
-  if (!conversation?.between) return "";
-  if (isClosed(conversation)) return `Closed${closedReason(conversation.between) ? `. ${closedReason(conversation.between)}` : ""}`;
-  if (!conversation.between.paused) return "";
-  return conversation.between.pausedByOwner
-    ? "You paused this conversation. Continue lets the agents talk again; Stop tells the waiting agent and ends the conversation without an answer."
-    : "The agents paused after reaching the message limit across all their conversations. Continue lets them talk again; Stop tells the waiting agent and ends the conversation without an answer.";
+// The bar of a paused conversation, null for all others.
+export function pausedBar(between) {
+  if (!between?.paused || between.closedAt) return null;
+  const both = betweenHeaderTitle(between);
+  const stop = "If you stop, the agent that waits is told and gets no answer.";
+  return between.pausedByOwner
+    ? { title: `You paused ${both}`, text: `New messages wait in all their conversations until you continue. ${stop}` }
+    : { title: `Paused: ${both} sent ${between.messages} messages without you`, text: `All their conversations count together. Continue allows ${between.limit} more. ${stop}` };
 }

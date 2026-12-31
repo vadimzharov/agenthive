@@ -81,10 +81,10 @@ function LiveLog({ text }) {
   return <pre ref={ref} onScroll={(e) => { const p = e.currentTarget; atEnd.current = p.scrollHeight - p.scrollTop - p.clientHeight < 24; }} className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-card p-3 font-mono text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{text}</pre>;
 }
 
-export function QuestionBox({ children }) {
+export function QuestionBox({ label = "Question for you", children }) {
   return (
     <div className="mt-1.5 rounded-lg border border-amber-500/50 bg-amber-500/5 px-3.5 py-2.5">
-      <p className="mb-0.5 text-xs font-semibold text-accent">Question for you</p>
+      <p className="mb-0.5 text-xs font-semibold text-accent">{label}</p>
       <PlainText>{children}</PlainText>
     </div>
   );
@@ -97,15 +97,16 @@ export function AnswerRow({ question, me, retry, busy }) {
   if (status === "closed") return <p className="pl-[42px] text-xs text-muted-foreground">Dismissed. The agent didn&apos;t get an answer.</p>;
   if (status !== "answered" || !answer) return null;
   if (answer.failed) return <Bar danger title="The teammate couldn't answer">{answer.text || "The teammate's run failed without a reply."}</Bar>;
-  const who = person(answer.by, me);
+  const who = question.to ? question.to.agentName : person(answer.by, me);
   const label = delivery && delivery !== "none" ? deliveryLabel(delivery, detail) : "";
   return (
     <Row
       name={who}
-      me={who === "You"}
+      me={!question.to && who === "You"}
       at={answer.at}
+      aside={question.to && <span className="text-xs text-muted-foreground">{question.to.role}</span>}
       foot={(answer.channel !== "web" || label) && <>
-        {answer.channel !== "web" && <span>From {channelLabel(answer.channel)}</span>}
+        {answer.channel !== "web" && !question.to && <span>From {channelLabel(answer.channel)}</span>}
         {label && <span className={delivery === "failed" ? "text-destructive" : delivery === "delivered" ? "text-emerald-400" : "text-amber-400"}>{label}</span>}
         {delivery === "failed" && retry && <LinkButton onClick={retry} disabled={busy}>Try again</LinkButton>}
       </>}
@@ -132,6 +133,8 @@ export function TerminalEntry({ question, me, busy, onRedeliver }) {
   );
 }
 
+const DELIVERY_TONES = { success: "text-emerald-400", danger: "text-destructive", accent: "text-amber-400" };
+
 // One entry of a conversation.
 export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, actions, isBetween = false, between }) {
   const { kind, run } = item;
@@ -139,12 +142,14 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
 
   const author = chatEntryAuthor(item, me, isBetween ? between : null, agentName);
   const { name: who, role } = author;
-  const recipient = isBetween ? otherPeer(between, item.agentId) : null;
+  const recipient = isBetween && (kind === "message" || kind === "reply") ? otherPeer(between, item.agentId) : null;
   const toText = recipient ? `To ${recipient.agentName}` : "";
+  const asked = isBetween && kind === "reply" ? item.deliveryItem : null;
+  const deliveryText = betweenDeliveryText(asked, recipient?.agentName);
 
   if (kind === "message") {
     const state = messageStateText(item);
-    const telegram = item.channel && item.channel !== "web";
+    const telegram = item.channel && item.channel !== "web" && item.channel !== "agent";
     return (
       <Row name={who} me={author.me} at={item.at} aside={role && <span className="text-xs text-muted-foreground">{role}</span>} foot={(state || telegram || item.canResend || toText) && <>
         {toText && <span>{toText}</span>}
@@ -166,12 +171,8 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
       {run.startedAt && <span>Took {duration(run.startedAt, run.endedAt)}</span>}
       <LinkButton onClick={() => actions.output(run.id)} aria-expanded={!!output?.open}>{output?.loading ? "Loading…" : output?.open ? "Hide output" : "Show output"}</LinkButton>
     </>}
-    {isBetween && kind === "reply" && betweenDeliveryText(item.deliveryItem || item) && (
-      <span className={deliveryTone(item.deliveryItem || item) === "success" ? "text-emerald-400" : deliveryTone(item.deliveryItem || item) === "danger" ? "text-destructive" : "text-amber-400"}>{betweenDeliveryText(item.deliveryItem || item)}</span>
-    )}
-    {isBetween && kind === "reply" && (item.deliveryItem || item).question?.delivery === "failed" && (item.deliveryItem || item).canResend && (
-      <LinkButton onClick={() => actions.redeliver((item.deliveryItem || item).question.id)} disabled={busy}>Try again</LinkButton>
-    )}
+    {deliveryText && <span className={DELIVERY_TONES[deliveryTone(asked)]}>{deliveryText}</span>}
+    {asked?.question.delivery === "failed" && <LinkButton onClick={() => actions.redeliver(asked.question.id)} disabled={busy}>Try again</LinkButton>}
   </>;
   const question = kind === "question" ? item.question : null;
   return (
@@ -190,8 +191,8 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
           </div>
         ) : question ? <>
           {question.to && <p className="mb-1 text-xs text-muted-foreground">{agentName} asked {question.to.agentName}, the {question.to.role}</p>}
-          <QuestionBox>{question.text}</QuestionBox>
-          {question.to && question.betweenId && <div className="mt-2"><LinkButton onClick={() => actions.openBetween(question.betweenId)}>Open</LinkButton></div>}
+          <QuestionBox label={question.to ? `Question to ${question.to.role}` : undefined}>{question.text}</QuestionBox>
+          {question.to && question.betweenId && <div className="mt-1.5 text-xs text-muted-foreground"><LinkButton onClick={() => actions.openBetween(question.betweenId)}>Open their conversation</LinkButton></div>}
         </>
           : <PlainText>{kind === "note" ? item.question?.text ?? item.text : item.text}</PlainText>}
         {isLastOfRun && output?.open && <Log>{output.error || output.text || "The run wrote no output."}</Log>}

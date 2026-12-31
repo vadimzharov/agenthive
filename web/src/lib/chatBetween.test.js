@@ -4,7 +4,7 @@ import {
   threadTitle, threadTeam, isBetweenAgents, workingAgent, ownerCanWrite,
   betweenDeliveryText, deliveryTone, messagesWithoutYouText, isClosed,
   betweenHeaderTitle, betweenHeaderSubtitle,
-  chatEntryAuthor, otherPeer, deliveryItemForReply, betweenControls, betweenStatusText,
+  chatEntryAuthor, otherPeer, deliveryItemForReply, betweenControls, pausedBar,
 } from "./chatBetween.js";
 
 const peer = (id, name, role) => ({ agentId: id, agentName: name, role });
@@ -62,18 +62,25 @@ test("chatEntryAuthor preserves owner names and styling, and identifies between-
   assert.equal(otherPeer(b, "missing"), b.from);
 });
 
-test("deliveryItemForReply reads delivery from the message that started the run", () => {
-  const message = { kind: "message", run: { id: "run-1" }, question: { id: 7, delivery: "failed" } };
-  assert.equal(deliveryItemForReply([message], { kind: "reply", run: { id: "run-1" } }), message);
-  assert.equal(deliveryItemForReply([], { kind: "reply" }), null);
+test("deliveryItemForReply finds the question a reply answered", () => {
+  const to = { agentId: "a2" };
+  const first = { kind: "message", run: { id: "run-1" }, question: { id: 7, to, answer: { text: "Use INFO" } } };
+  const back = { kind: "message", run: { id: "run-2" }, question: { id: 8, to: { agentId: "a1" }, answer: { text: "Production" } } };
+  // a2 asked back, so it answers the first question in a third run
+  assert.equal(deliveryItemForReply([first, back], { agentId: "a2", text: "Use INFO", run: { id: "run-3" } }), first);
+  assert.equal(deliveryItemForReply([first, back], { agentId: "a1", text: "Production", run: { id: "run-2" } }), back);
+  assert.equal(deliveryItemForReply([first], { agentId: "a2", text: "Use INFO, and", run: { id: "run-1" } }), first);
+  assert.equal(deliveryItemForReply([], { agentId: "a2" }), null);
 });
 
 test("betweenDeliveryText", () => {
-  assert.equal(betweenDeliveryText({ question: { delivery: "delivered", detail: "terminal of codex-2" } }), "Delivered to the terminal of codex-2");
-  assert.equal(betweenDeliveryText({ question: { delivery: "pending" } }), "Not delivered yet");
-  assert.equal(betweenDeliveryText({ question: { delivery: "failed", detail: "agent stopped" } }), "Couldn't be delivered: agent stopped");
-  assert.equal(betweenDeliveryText({ question: { delivery: "none" } }), "");
-  assert.equal(betweenDeliveryText({}), "");
+  const text = (question) => betweenDeliveryText({ question }, "codex-2");
+  assert.equal(text({ delivery: "delivered", origin: { sessionId: "s1" } }), "Delivered to the terminal of codex-2");
+  assert.equal(text({ delivery: "delivered", origin: { conversationId: 4 } }), "Delivered to codex-2");
+  assert.equal(text({ delivery: "pending" }), "Not delivered yet");
+  assert.equal(text({ delivery: "failed", detail: "agent stopped" }), "Couldn't be delivered: agent stopped");
+  assert.equal(text({ delivery: "none" }), "");
+  assert.equal(betweenDeliveryText(null), "");
 });
 
 test("deliveryTone", () => {
@@ -102,24 +109,23 @@ test("betweenHeaderTitle", () => {
 });
 
 test("betweenHeaderSubtitle", () => {
-  assert.equal(betweenHeaderSubtitle(between()), "payments · 6 of 20 messages without you");
-  assert.equal(betweenHeaderSubtitle(between({ paused: true })), "payments · 6 of 20 messages without you · paused");
-  assert.equal(betweenHeaderSubtitle(between({ closedAt: "now" })), "payments · 6 of 20 messages without you · closed");
+  assert.equal(betweenHeaderSubtitle(between()), "Team payments · 6 of 20 messages without you");
+  assert.equal(betweenHeaderSubtitle(between({ paused: true })), "Team payments · paused");
+  assert.equal(betweenHeaderSubtitle(between({ paused: true, closedAt: "now" })), "Team payments · closed");
   assert.equal(betweenHeaderSubtitle(undefined), "");
 });
 
-test("between state table: active, paused by owner, paused by limit, closed", () => {
+test("buttons and pause bar follow the two agents, not the conversation's state", () => {
   const cases = [
-    [{ state: "working", between: between() }, ["pause", "stop"], ""],
-    [{ state: "paused", between: between() }, ["pause", "stop"], ""],
-    [{ state: "paused", between: between({ paused: true, pausedByOwner: true }) }, ["continue", "stop"], "You paused this conversation."],
-    [{ state: "waiting", between: between({ paused: true }) }, ["continue", "stop"], "message limit"],
-    [{ state: "done", between: between({ closedAt: "now", closedReason: "left team" }) }, [], "Closed. left team"],
+    [{ state: "working", between: between() }, ["pause", "stop"], undefined],
+    [{ state: "done", between: between({ paused: true, pausedByOwner: true }) }, ["continue", "stop"], "You paused codex-2 and claude-1"],
+    [{ state: "paused", between: between({ paused: true, messages: 20 }) }, ["continue", "stop"], "Paused: codex-2 and claude-1 sent 20 messages without you"],
+    [{ state: "closed", between: between({ paused: true, closedAt: "now" }) }, [], undefined],
   ];
-  for (const [conversation, controls, bar] of cases) {
+  for (const [conversation, controls, title] of cases) {
     assert.deepEqual(betweenControls(conversation), controls);
-    assert.equal(betweenStatusText(conversation).includes(bar), true);
+    assert.equal(pausedBar(conversation.between)?.title, title);
   }
   assert.deepEqual(betweenControls({ state: "asking" }), []);
-  assert.equal(betweenStatusText({ state: "asking" }), "");
+  assert.equal(pausedBar(undefined), null);
 });
