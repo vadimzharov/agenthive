@@ -174,6 +174,40 @@ func TestWriteLeavesOutAPIKeys(t *testing.T) {
 	}
 }
 
+func TestWriteRestoresTeamOwnerAndAgentReferences(t *testing.T) {
+	ctx := context.Background()
+	objects := append(writeFixture(), custom("Team", "team-team1", map[string]interface{}{
+		"name": "engineering", "owner": "local:alice",
+		"agents": []interface{}{
+			map[string]interface{}{"agentId": "achild", "role": "developer", "description": "Builds features"},
+			map[string]interface{}{"agentId": "not-restored", "role": "reviewer"},
+		},
+	}, nil))
+	b, err := Load(bytes.NewReader(sourceBackupWith(t, true, objects...)), restorePass, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := freshInstall()
+	if _, err := b.Write(ctx, c, writeOpts()); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	teamsGVR := schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "teams"}
+	got, err := c.Dynamic.Resource(teamsGVR).Namespace("agenthive").Get(ctx, "team-team1", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, _, _ := unstructured.NestedString(got.Object, "spec", "owner")
+	agents, _, _ := unstructured.NestedSlice(got.Object, "spec", "agents")
+	if owner != "local:alice" || len(agents) != 2 {
+		t.Fatalf("restored owner=%q agents=%#v", owner, agents)
+	}
+	first, _ := agents[0].(map[string]interface{})
+	second, _ := agents[1].(map[string]interface{})
+	if first["agentId"] != "achild" || second["agentId"] != "not-restored" {
+		t.Fatalf("restored agent references=%#v", agents)
+	}
+}
+
 func TestWriteRefusals(t *testing.T) {
 	ctx := context.Background()
 	b := loadWith(t, true)
