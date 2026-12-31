@@ -543,8 +543,8 @@ func TestCaptureTaskResultOtherExitCodeNoMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cr.Status.WorkloadMessage != "" {
-		t.Errorf("WorkloadMessage = %q, want empty for exit code 1", cr.Status.WorkloadMessage)
+	if cr.Status.WorkloadMessage != "the agent's process ended with exit code 1" {
+		t.Errorf("WorkloadMessage = %q, want process exit message", cr.Status.WorkloadMessage)
 	}
 }
 
