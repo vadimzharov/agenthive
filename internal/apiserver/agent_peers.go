@@ -8,6 +8,7 @@ import (
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/teams"
 )
 
 type agentPeer struct {
@@ -59,7 +60,7 @@ func (s *Server) handleAgentPeers(w http.ResponseWriter, r *http.Request) {
 		if other == nil || instances.EffectiveOwner(other.Spec.Owner) != instances.EffectiveOwner(spec.Owner) || other.Spec.ParentID != "" {
 			continue
 		}
-		peers = append(peers, agentPeer{Role: member.Role, Name: other.Spec.Name, Type: string(other.Spec.AgentType), Status: string(chatDirectoryState(other)), Description: member.Description})
+		peers = append(peers, agentPeer{Role: member.Role, Name: other.Spec.Name, Type: string(other.Spec.AgentType), Status: teamAgentStatus(other.Spec.Stopped, other.Spec.Provisioning, other.Phase, other.ActiveTask != nil), Description: member.Description})
 	}
 	if ownRole == "" {
 		writeError(w, http.StatusNotFound, errors.New("You aren't in a team. Your owner adds you on the Teams page."))
@@ -137,8 +138,8 @@ func (s *Server) handleAgentAskPeer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, peerNotFound(req.To))
 		return
 	}
-	status := chatDirectoryState(other)
-	if status == chatapi.DirectoryStopped {
+	status := teamAgentStatus(other.Spec.Stopped, other.Spec.Provisioning, other.Phase, other.ActiveTask != nil)
+	if status == "stopped" {
 		writeError(w, http.StatusConflict, errors.New(to.Role+" is stopped"))
 		return
 	}
@@ -155,7 +156,7 @@ func (s *Server) handleAgentAskPeer(w http.ResponseWriter, r *http.Request) {
 	result, err := s.teams.AskAgent(r.Context(), chatapi.NewAgentQuestion{
 		From:  chatapi.Peer{AgentID: spec.ID, AgentName: spec.Name, Role: from.Role},
 		To:    chatapi.Peer{AgentID: other.Spec.ID, AgentName: other.Spec.Name, Role: to.Role},
-		Owner: spec.Owner, TeamID: agentTeamID(team), TeamName: team.Spec.Name,
+		Owner: spec.Owner, TeamID: teams.IDFromObjectName(team.Name), TeamName: team.Spec.Name,
 		Origin: chatapi.Origin{SessionID: req.SessionID, TaskID: req.TaskID}, Text: req.Text, New: req.New,
 	})
 	if err != nil {
@@ -203,7 +204,7 @@ func (s *Server) agentTeamContext(w http.ResponseWriter, r *http.Request) (*inst
 	}
 	team, err := s.teamLookup.ForAgent(r.Context(), spec.ID)
 	if err != nil {
-		if isAgentNotInTeam(err) {
+		if errors.Is(err, teams.ErrNotInTeam) {
 			writeError(w, http.StatusNotFound, errors.New("You aren't in a team. Your owner adds you on the Teams page."))
 		} else {
 			writeError(w, http.StatusServiceUnavailable, errors.New("AgentHive couldn't read your team. Try again."))
@@ -223,12 +224,4 @@ func (s *Server) agentTeamContext(w http.ResponseWriter, r *http.Request) (*inst
 
 func peerNotFound(to string) error {
 	return errors.New("There's no \"" + to + "\" in your team. Run: ah peers")
-}
-
-func agentTeamID(team *v1alpha1.Team) string {
-	return strings.TrimPrefix(team.Name, "team-")
-}
-
-func isAgentNotInTeam(err error) bool {
-	return err != nil && err.Error() == "agent is not in a team"
 }

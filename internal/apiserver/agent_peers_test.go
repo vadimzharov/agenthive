@@ -12,7 +12,10 @@ import (
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/teams"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 type fixedAgentTeam struct {
@@ -46,9 +49,16 @@ func TestAgentPeerRoutesUseStoredTeamAndIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	team := &v1alpha1.Team{ObjectMeta: metav1.ObjectMeta{Name: "team-team-id", UID: "changing-uid"}, Spec: v1alpha1.TeamSpec{Name: "platform", Owner: owner, Agents: []v1alpha1.TeamAgent{{AgentID: from.ID, Role: "developer"}, {AgentID: to.ID, Role: "architect", Description: "reviews designs"}}}}
+	team := &v1alpha1.Team{ObjectMeta: metav1.ObjectMeta{Name: "team-team-id", Namespace: apiKeyE2ENamespace, UID: "changing-uid"}, Spec: v1alpha1.TeamSpec{Name: "platform", Owner: owner, Agents: []v1alpha1.TeamAgent{{AgentID: from.ID, Role: "developer"}, {AgentID: to.ID, Role: "architect", Description: "reviews designs"}}}}
 	service := &askAgentTeamService{}
-	s := &Server{provisioner: p, chatEnabled: true, chat: &askChatService{}, teams: service, teamLookup: fixedAgentTeam{team: team}}
+	teamScheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(teamScheme); err != nil {
+		t.Fatal(err)
+	}
+	teamClient := fake.NewClientBuilder().WithScheme(teamScheme).WithObjects(team).Build()
+	s := &Server{provisioner: p, chatEnabled: true, chat: &askChatService{}}
+	teamStore := s.SetTeamsClient(teamClient, teamClient, apiKeyE2ENamespace)
+	s.SetAgentTeams(teamStore, service)
 	id := Identity{Subject: owner, Via: "api-key", APIKeyScope: "instance", Instance: from.ID}
 
 	get := httptest.NewRequest(http.MethodGet, "/api/agent/peers", nil).WithContext(withIdentity(context.Background(), id, "user"))
@@ -79,7 +89,7 @@ func TestAgentPeersDistinguishesMissingTeamFromReadFailure(t *testing.T) {
 		code int
 		text string
 	}{
-		{name: "not in a team", err: errors.New("agent is not in a team"), code: http.StatusNotFound, text: "You aren't in a team. Your owner adds you on the Teams page."},
+		{name: "not in a team", err: teams.ErrNotInTeam, code: http.StatusNotFound, text: "You aren't in a team. Your owner adds you on the Teams page."},
 		{name: "read failed", err: errors.New("temporary error"), code: http.StatusServiceUnavailable, text: "couldn't read your team"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

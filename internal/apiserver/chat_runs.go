@@ -13,6 +13,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/teams"
 )
 
 const (
@@ -184,7 +185,7 @@ func (c *chatRuns) teamContext(ctx context.Context, run chatapi.Run) (*chatapi.T
 	}
 	team, err := c.teamLookup.ForAgent(ctx, run.AgentID)
 	if err != nil {
-		if isAgentNotInTeam(err) {
+		if errors.Is(err, teams.ErrNotInTeam) {
 			if run.Between != nil {
 				return nil, reject("The agents aren't in the same team anymore.")
 			}
@@ -221,7 +222,7 @@ func (c *chatRuns) teamContext(ctx context.Context, run chatapi.Run) (*chatapi.T
 	if run.Between != nil {
 		from, fromOK := members[run.Between.From.AgentID]
 		to, toOK := members[run.Between.To.AgentID]
-		if !fromOK || !toOK || run.Between.TeamID != agentTeamID(team) || from.AgentID == to.AgentID {
+		if !fromOK || !toOK || run.Between.TeamID != teams.IDFromObjectName(team.Name) || from.AgentID == to.AgentID {
 			return nil, reject("The agents aren't in the same team anymore.")
 		}
 	}
@@ -230,7 +231,7 @@ func (c *chatRuns) teamContext(ctx context.Context, run chatapi.Run) (*chatapi.T
 		if member.AgentID == run.AgentID {
 			continue
 		}
-		other, err := c.provisioner.GetStoredSpecByID(ctx, member.AgentID)
+		other, err := c.provisioner.GetByID(ctx, member.AgentID)
 		if err != nil {
 			if errors.Is(err, instances.ErrNotFound) {
 				continue
@@ -240,11 +241,8 @@ func (c *chatRuns) teamContext(ctx context.Context, run chatapi.Run) (*chatapi.T
 			}
 			return nil, retry()
 		}
-		status := "running"
-		if other.Stopped {
-			status = "stopped"
-		}
-		context.Peers = append(context.Peers, chatapi.TeamContextPeer{Role: member.Role, Name: other.Name, Type: string(other.AgentType), Status: status, Description: member.Description})
+		status := teamAgentStatus(other.Spec.Stopped, other.Spec.Provisioning, other.Phase, other.ActiveTask != nil)
+		context.Peers = append(context.Peers, chatapi.TeamContextPeer{Role: member.Role, Name: other.Spec.Name, Type: string(other.Spec.AgentType), Status: status, Description: member.Description})
 	}
 	return context, nil
 }
@@ -335,7 +333,7 @@ func (c *chatRuns) syncDirectory(ctx context.Context) {
 		if agent == nil || agent.Spec.ID == "" || agent.Spec.Mode == "task" || !instances.CapabilityMapEnables(agent.Spec.Capabilities, "chat") {
 			continue
 		}
-		state := chatDirectoryState(agent)
+		state := chatapi.DirectoryState(teamAgentStatus(agent.Spec.Stopped, agent.Spec.Provisioning, agent.Phase, agent.ActiveTask != nil))
 		agents = append(agents, chatapi.DirectoryAgent{ID: agent.Spec.ID, Name: agent.Spec.Name, Owner: instances.EffectiveOwner(agent.Spec.Owner), State: state})
 	}
 	sort.Slice(agents, func(i, j int) bool { return agents[i].ID < agents[j].ID })
@@ -349,17 +347,4 @@ func (c *chatRuns) syncDirectory(ctx context.Context) {
 	if err := c.service.PutDirectory(ctx, agents); err == nil {
 		c.directory, c.directoryAt = string(encoded), time.Now()
 	}
-}
-
-func chatDirectoryState(agent *instances.Instance) chatapi.DirectoryState {
-	if agent.Spec.Stopped {
-		return chatapi.DirectoryStopped
-	}
-	if agent.Spec.Provisioning || agent.Phase != instances.PhaseRunning {
-		return chatapi.DirectoryStarting
-	}
-	if agent.ActiveTask != nil {
-		return chatapi.DirectoryBusy
-	}
-	return chatapi.DirectoryRunning
 }

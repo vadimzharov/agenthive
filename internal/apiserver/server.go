@@ -35,6 +35,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/metrics"
+	"github.com/vadimzharov/agenthive/internal/teams"
 	"github.com/vadimzharov/agenthive/internal/version"
 	"gopkg.in/yaml.v3"
 	"k8s.io/client-go/kubernetes"
@@ -61,6 +62,7 @@ type Server struct {
 	imageRecipes             *imagebuilds.Store
 	imageBuilds              *imagebuilds.Service
 	customSkills             *instances.CustomSkillManager
+	teamStore                *teams.Store
 	metrics                  *metrics.Service
 	backupTokens             *backupTokenStore
 	controlPlaneBackupTokens *controlPlaneBackupTokenStore
@@ -297,6 +299,13 @@ func (s *Server) SetDefinitionClient(c client.Client, namespace ...string) {
 func (s *Server) SetTemplateClient(c client.Client, namespace string) {
 	s.templateClient, s.definitionNS = c, namespace
 	s.webhookStatusReader = c
+}
+
+// SetTeamsClient configures team persistence with an uncached membership reader.
+func (s *Server) SetTeamsClient(writer client.Client, reader client.Reader, namespace string) *teams.Store {
+	s.teamStore = teams.NewStoreWithReader(writer, reader, namespace)
+	s.definitionNS = namespace
+	return s.teamStore
 }
 
 // SetWebhookStatusReader configures an uncached reader for webhook status.
@@ -738,6 +747,12 @@ func (s *Server) routes() {
 	s.route("GET /api/templates/{id}", user, s.handleGetTemplate)
 	s.route("PUT /api/templates/{id}", user, s.handleUpdateTemplate)
 	s.route("DELETE /api/templates/{id}", user, s.handleDeleteTemplate)
+	s.route("GET /api/teams", user, s.handleListTeams)
+	s.route("POST /api/teams", user, s.handleCreateTeam)
+	s.route("GET /api/teams/candidates", user, s.handleTeamCandidates)
+	s.route("GET /api/teams/{id}", user, s.handleGetTeam)
+	s.route("PUT /api/teams/{id}", user, s.handleUpdateTeam)
+	s.route("DELETE /api/teams/{id}", user, s.handleDeleteTeam)
 	s.route("POST /api/templates/{id}/reset", user, s.handleResetTemplate)
 	s.route("PUT /api/templates/{id}/hidden", user, s.handleSetTemplateHidden)
 	s.route("GET /api/webhooks", user, s.handleListWebhooks)
