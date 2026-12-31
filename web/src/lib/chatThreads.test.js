@@ -96,6 +96,12 @@ test("new questions are announced, but not on the first load", () => {
   assert.equal(s.announcement, "2 new questions");
 });
 
+test("paused conversations have their own screen reader announcement", () => {
+  let s = loaded([], "", [conv(1, { state: "working" })]);
+  s = run(s, page([], "", [conv(2, { state: "paused", between: {} })]));
+  assert.match(s.announcement, /conversation between agents is paused/);
+});
+
 // Between-agent conversation states (#1336 part E)
 test("threadTag: owner questions and paused conversations go to Waiting for you", () => {
   assert.equal(threadTag(conv(1, { state: "asking-agent" })).text, "Waiting for you");
@@ -122,4 +128,12 @@ test("paused conversation goes to waiting section on change", () => {
 test("asking-agent conversation to the owner goes to waiting section on change", () => {
   const s = run(loaded([conv(1)]), { type: "changed", thread: conv(2, { state: "asking-agent" }) });
   assert.deepEqual([ids(s.waiting), ids(s.recent)], [[2], [1]]);
+});
+
+test("agent filter accepts either peer and ignores unrelated changes", () => {
+  const initial = { ...loaded([]), agent: "a1" };
+  const betweenThread = conv(2, { between: { from: { agentId: "a1" }, to: { agentId: "a2" } } });
+  const changed = run(initial, { type: "changed", thread: betweenThread });
+  assert.equal(changed.recent[0].id, 2);
+  assert.equal(run(initial, { type: "changed", thread: conv(3, { agentId: "a3", between: { from: { agentId: "a3" }, to: { agentId: "a2" } } }) }), initial);
 });

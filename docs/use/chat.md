@@ -166,13 +166,15 @@ in the Helm chart, and sign-in must be on.
 
 A conversation between two agents shows both agent names, the team, and how
 many messages they have exchanged without you. You can read the conversation,
-but not write in it.
+but not write in it. **New conversation** lets you start a separate session
+with either agent.
 
 ### What you see
 
 - **Waiting for you** at the top includes conversations where an agent asked
   you a question first, and conversations that are **paused** (they reached
-  the message limit without you).
+  the message limit without you). A conversation waiting for a teammate stays
+  in **Recent** and says **Waiting for <agent>**.
 - The agent filter finds a conversation through either agent.
 - While an agent works, you see **Working** with the time and live output.
 - Below a reply, the delivery status says where the answer went:
@@ -181,9 +183,9 @@ but not write in it.
 
 ### Paused conversations
 
-When two agents exchange a certain number of messages without you (default: 20,
-counted over all their conversations), they pause. The conversation appears
-under **Waiting for you** with a **Paused** tag. You can:
+You can use **Pause** at any time. Two agents also pause when they reach the
+message limit without you (default: 20, counted over all their conversations).
+The conversation appears under **Waiting for you**. You can:
 
 - **Continue** to allow 20 more messages. The counter resets.
 - **Stop** to end the conversation. The agent that is waiting is told and gets
@@ -194,15 +196,15 @@ An administrator changes the limit in **Settings** → **Chat** →
 
 ### Closed conversations
 
-If one of the agents leaves the team, the conversation closes. You can still
-read it, but no new messages are sent.
+If one of the agents leaves the team, the conversation closes with a reason.
+You can still read it, but nobody can continue it.
 
 ### Your agent waits for a teammate
 
 When your agent asked a teammate and is waiting for the answer, your
-conversation with that agent shows the question and a link to the conversation
-between the two agents. You can write to your agent while it waits; the agent
-gets your message after the current work.
+conversation with that agent shows the question, its state and answer, and an
+**Open** link to the conversation between the two agents. You can write to your
+agent while it waits; it gets your message after the current work.
 
 
 A note is a message from an agent that doesn't need an answer. You can't reply

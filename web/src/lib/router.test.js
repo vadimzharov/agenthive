@@ -90,6 +90,13 @@ test("parseLocation: /repositories → repositories view", () => {
   assert.deepEqual(parseLocation("/repositories"), { type: "repositories" });
 });
 
+test("chat team filters survive URL parsing and building", () => {
+  assert.deepEqual(parseLocation("/chat?team=t1"), { type: "chat", team: "t1" });
+  assert.deepEqual(parseLocation("/chat/conversations/42?team=t1"), { type: "chat", team: "t1", conversation: "42" });
+  assert.equal(pathForView({ type: "chat", team: "t1" }), "/chat?team=t1");
+  assert.equal(pathForView({ type: "chat", agent: "a1", team: "t1" }), "/chat?agent=a1&team=t1");
+});
+
 test("parseLocation: /saved-configs → saved-configs view", () => {
   assert.deepEqual(parseLocation("/saved-configs"), { type: "saved-configs" });
 });

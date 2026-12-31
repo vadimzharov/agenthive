@@ -25,7 +25,7 @@ test("without a Telegram bot, admins can set it up and others are told whom to a
 });
 
 test("open questions are counted per agent", () => {
-  const counts = openQuestionsByAgent([q(1), q(2), q(3, { agentId: "a2" }), answered(4)]);
+  const counts = openQuestionsByAgent([q(1), q(2), q(3, { agentId: "a2" }), q(5, { to: { agentId: "a3" } }), answered(4)]);
   assert.deepEqual([...counts], [["a1", 2], ["a2", 1]]);
   assert.equal(openQuestionsByAgent(undefined).size, 0);
 });

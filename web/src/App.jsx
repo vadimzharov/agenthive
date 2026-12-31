@@ -446,7 +446,7 @@ export default function App() {
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} onNavigate={navigate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "chat") {
-    page = <ChatPage agent={activeView.agent} conversation={activeView.conversation || ""} question={activeView.question || ""} instances={instances} instancesLoading={instancesLoading} status={chatStatus} onChanged={refreshChatStatus} onNavigate={navigate} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={openHelperTemplate} user={user} authMode={authMode} />;
+    page = <ChatPage agent={activeView.agent} team={activeView.team} conversation={activeView.conversation || ""} question={activeView.question || ""} instances={instances} instancesLoading={instancesLoading} status={chatStatus} onChanged={refreshChatStatus} onNavigate={navigate} isAdmin={authMode === "none" || user?.role === "admin"} onCreateHelper={openHelperTemplate} user={user} authMode={authMode} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} authMode={authMode} onCreate={handleCreate} onCreateHelper={openHelperTemplate} />;
   } else if (activeView.type === "webhooks") {

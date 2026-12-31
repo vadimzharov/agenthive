@@ -1,3 +1,5 @@
+import { ownerLabel } from "./owner.js";
+
 // Conversations between two agents of a team (#1336 part E).
 // Pure functions, no React. The types are in internal/chatapi/conversations.go.
 
@@ -35,11 +37,13 @@ export function ownerCanWrite(conversation) {
 
 // Return the displayed author and owner styling for a Chat entry. Without a
 // between-agent payload this preserves regular conversation behavior.
-export function chatEntryAuthor(item, me, between) {
+export function chatEntryAuthor(item, me, between, agentName = "Agent") {
   if (between) {
     const peer = [between.from, between.to].find((candidate) => candidate?.agentId === item.agentId);
     return { name: peer?.agentName ?? between.to.agentName, me: false, role: peer?.role ?? "" };
   }
+  if (item.kind === "reply") return { name: agentName, me: false, role: "" };
+  if (item.agentId) return { name: agentName, me: false, role: "" };
   const name = !item.by || item.by === me ? "You" : ownerLabel(item.by);
   return { name, me: name === "You", role: "" };
 }
@@ -47,6 +51,13 @@ export function chatEntryAuthor(item, me, between) {
 export function otherPeer(between, agentId) {
   if (!between) return null;
   return [between.from, between.to].find((peer) => peer?.agentId !== agentId) ?? null;
+}
+
+export function deliveryItemForReply(items, reply) {
+  if (!reply) return null;
+  return items.find((item) => item.question?.delivery && item.question.delivery !== "none" && item.run?.id && item.run.id === reply.run?.id)
+    || items.find((item) => item.question?.id && item.question.id === reply.question?.id)
+    || null;
 }
 
 // The delivery status text for an answer in a between-agent conversation.
@@ -73,7 +84,6 @@ export function deliveryTone(item) {
 // Message counter text: "6 of 20 messages without you"
 export function messagesWithoutYouText(between) {
   if (!between) return "";
-  if (between.paused) return "paused";
   return `${between.messages} of ${between.limit} messages without you`;
 }
 
@@ -96,9 +106,9 @@ export function betweenHeaderTitle(between) {
 // "Team payments · 6 of 20 messages without you"
 export function betweenHeaderSubtitle(between) {
   if (!between) return "";
-  const parts = [between.teamName];
-  if (between.paused) parts.push("paused");
-  else parts.push(`${between.messages} of ${between.limit} messages without you`);
+  const parts = [between.teamName, messagesWithoutYouText(between)];
+  if (between.closedAt) parts.push("closed");
+  else if (between.paused) parts.push("paused");
   return parts.join(" \u00b7 ");
 }
 
@@ -106,16 +116,3 @@ export function betweenHeaderSubtitle(between) {
 export function isClosed(conversation) {
   return conversation?.between?.closedAt != null;
 }
-
-// The "from" conversation link text for a message in a between-agent conversation.
-// When a message was asked from a separate conversation with the owner.
-export function fromConversationText(between) {
-  if (!between?.fromConversationId) return "";
-  return "From a conversation with the owner";
-}
-
-// Whether a message was asked from an open terminal (no fromConversationId).
-export function fromTerminal(between) {
-  return !between?.fromConversationId;
-}
-import { ownerLabel } from "./owner.js";

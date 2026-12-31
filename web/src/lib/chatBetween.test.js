@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import {
   threadTitle, threadTeam, isBetweenAgents, workingAgent, ownerCanWrite,
   betweenDeliveryText, deliveryTone, messagesWithoutYouText, isClosed,
-  betweenHeaderTitle, betweenHeaderSubtitle, fromTerminal,
-  chatEntryAuthor, otherPeer,
+  betweenHeaderTitle, betweenHeaderSubtitle,
+  chatEntryAuthor, otherPeer, deliveryItemForReply,
 } from "./chatBetween.js";
 
 const peer = (id, name, role) => ({ agentId: id, agentName: name, role });
@@ -53,10 +53,18 @@ test("ownerCanWrite", () => {
 test("chatEntryAuthor preserves owner names and styling, and identifies between-agent authors", () => {
   assert.deepEqual(chatEntryAuthor({ by: "local:kim" }, "local:kim"), { name: "You", me: true, role: "" });
   assert.deepEqual(chatEntryAuthor({ by: "local:sam" }, "local:kim"), { name: "sam", me: false, role: "" });
+  assert.deepEqual(chatEntryAuthor({ kind: "reply" }, "local:kim", undefined, "worker"), { name: "worker", me: false, role: "" });
+  assert.deepEqual(chatEntryAuthor({ kind: "question", agentId: "a1" }, "local:kim", undefined, "worker"), { name: "worker", me: false, role: "" });
   const b = between();
   assert.deepEqual(chatEntryAuthor({ agentId: "a1", by: "ignored" }, "local:kim", b), { name: "codex-2", me: false, role: "developer" });
   assert.equal(otherPeer(b, "a1").agentName, "claude-1");
   assert.equal(otherPeer(b, "missing"), b.from);
+});
+
+test("deliveryItemForReply reads delivery from the message that started the run", () => {
+  const message = { kind: "message", run: { id: "run-1" }, question: { id: 7, delivery: "failed" } };
+  assert.equal(deliveryItemForReply([message], { kind: "reply", run: { id: "run-1" } }), message);
+  assert.equal(deliveryItemForReply([], { kind: "reply" }), null);
 });
 
 test("betweenDeliveryText", () => {
@@ -77,7 +85,7 @@ test("deliveryTone", () => {
 
 test("messagesWithoutYouText", () => {
   assert.equal(messagesWithoutYouText(between()), "6 of 20 messages without you");
-  assert.equal(messagesWithoutYouText(between({ paused: true })), "paused");
+  assert.equal(messagesWithoutYouText(between({ paused: true })), "6 of 20 messages without you");
   assert.equal(messagesWithoutYouText(undefined), "");
 });
 
@@ -94,11 +102,7 @@ test("betweenHeaderTitle", () => {
 
 test("betweenHeaderSubtitle", () => {
   assert.equal(betweenHeaderSubtitle(between()), "payments · 6 of 20 messages without you");
-  assert.equal(betweenHeaderSubtitle(between({ paused: true })), "payments · paused");
+  assert.equal(betweenHeaderSubtitle(between({ paused: true })), "payments · 6 of 20 messages without you · paused");
+  assert.equal(betweenHeaderSubtitle(between({ closedAt: "now" })), "payments · 6 of 20 messages without you · closed");
   assert.equal(betweenHeaderSubtitle(undefined), "");
-});
-
-test("fromTerminal", () => {
-  assert.equal(fromTerminal(between()), true);
-  assert.equal(fromTerminal(between({ fromConversationId: 5 })), false);
 });

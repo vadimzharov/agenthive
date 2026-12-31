@@ -61,7 +61,7 @@ export function telegramOffer({ channel, loaded, isAdmin }) {
 export function openQuestionsByAgent(questions) {
   const counts = new Map();
   for (const q of questions || []) {
-    if (q.status === "open") {
+    if (q.status === "open" && !q.to) {
       counts.set(q.agentId, (counts.get(q.agentId) || 0) + 1);
     }
   }

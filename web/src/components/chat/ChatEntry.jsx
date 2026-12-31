@@ -96,6 +96,7 @@ export function AnswerRow({ question, me, retry, busy }) {
   const { status, answer, delivery, detail } = question;
   if (status === "closed") return <p className="pl-[42px] text-xs text-muted-foreground">Dismissed. The agent didn&apos;t get an answer.</p>;
   if (status !== "answered" || !answer) return null;
+  if (answer.failed) return <Bar danger title="The teammate couldn't answer">{answer.text || "The teammate's run failed without a reply."}</Bar>;
   const who = person(answer.by, me);
   const label = delivery && delivery !== "none" ? deliveryLabel(delivery, detail) : "";
   return (
@@ -136,7 +137,7 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
   const { kind, run } = item;
   if (kind === "working") return <WorkingRow agentName={agentName} run={run} asking={item.asking} output={output} busy={busy} onStop={actions.stopRun || actions.stop} />;
 
-  const author = isBetween ? chatEntryAuthor(item, me, between) : { name: person(item.by, me), me: person(item.by, me) === "You", role: "" };
+  const author = chatEntryAuthor(item, me, isBetween ? between : null, agentName);
   const { name: who, role } = author;
   const recipient = isBetween ? otherPeer(between, item.agentId) : null;
   const toText = recipient ? `To ${recipient.agentName}` : "";
@@ -160,15 +161,16 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
   const foot = <>
     {kind === "note" && <span>Note, no answer needed</span>}
     {toText && <span>{toText}</span>}
+    {isBetween && kind === "reply" && between?.fromConversationId && <span>It answers in a separate session, which doesn&apos;t know that work.</span>}
     {isLastOfRun && <>
       {run.startedAt && <span>Took {duration(run.startedAt, run.endedAt)}</span>}
       <LinkButton onClick={() => actions.output(run.id)} aria-expanded={!!output?.open}>{output?.loading ? "Loading…" : output?.open ? "Hide output" : "Show output"}</LinkButton>
     </>}
-    {isBetween && kind === "reply" && betweenDeliveryText(item) && (
-      <span className={deliveryTone(item) === "success" ? "text-emerald-400" : deliveryTone(item) === "danger" ? "text-destructive" : "text-amber-400"}>{betweenDeliveryText(item)}</span>
+    {isBetween && kind === "reply" && betweenDeliveryText(item.deliveryItem || item) && (
+      <span className={deliveryTone(item.deliveryItem || item) === "success" ? "text-emerald-400" : deliveryTone(item.deliveryItem || item) === "danger" ? "text-destructive" : "text-amber-400"}>{betweenDeliveryText(item.deliveryItem || item)}</span>
     )}
-    {isBetween && kind === "reply" && item.question?.delivery === "failed" && item.canResend && (
-      <LinkButton onClick={() => actions.redeliver(item.question.id)} disabled={busy}>Try again</LinkButton>
+    {isBetween && kind === "reply" && (item.deliveryItem || item).question?.delivery === "failed" && (item.deliveryItem || item).canResend && (
+      <LinkButton onClick={() => actions.redeliver((item.deliveryItem || item).question.id)} disabled={busy}>Try again</LinkButton>
     )}
   </>;
   const question = kind === "question" ? item.question : null;
@@ -186,7 +188,11 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
               </>}
             >{item.detail}</Bar>
           </div>
-        ) : question ? <QuestionBox>{question.text}</QuestionBox>
+        ) : question ? <>
+          {question.to && <p className="mb-1 text-xs text-muted-foreground">{agentName} asked {question.to.agentName}, the {question.to.role}</p>}
+          <QuestionBox>{question.text}</QuestionBox>
+          {question.to && question.betweenId && <div className="mt-2"><LinkButton onClick={() => actions.openBetween(question.betweenId)}>Open</LinkButton></div>}
+        </>
           : <PlainText>{kind === "note" ? item.question?.text ?? item.text : item.text}</PlainText>}
         {isLastOfRun && output?.open && <Log>{output.error || output.text || "The run wrote no output."}</Log>}
       </Row>

@@ -52,7 +52,7 @@ function Entry({ thread, selected, onSelect }) {
 
 // The left side: every conversation, question and note. `agents` is empty on
 // the agent page, where the list has one agent.
-export function ChatList({ state, agents = [], selectedKey, onSelect, onNew, canStart, onAgentChange, onLoadMore, loadingMore, help, footer, empty }) {
+export function ChatList({ state, agents = [], selectedKey, onSelect, onNew, canStart, onAgentChange, team, onTeamClear, onLoadMore, loadingMore, help, footer, empty }) {
   const none = !state.waiting.length && !state.recent.length && !state.next;
   return (
     <section className="flex min-h-0 w-full flex-col border-border md:w-[348px] md:shrink-0 md:border-r" aria-label="Conversations and questions">
@@ -72,6 +72,7 @@ export function ChatList({ state, agents = [], selectedKey, onSelect, onNew, can
           </Select>
         </div>
       )}
+      {team && <div className="mx-4 mb-2 flex min-h-10 items-center gap-2 rounded-md border border-border px-3 text-xs"><span className="mr-auto">Team: {state.waiting.find((t) => t.between?.teamId === team)?.between.teamName || state.recent.find((t) => t.between?.teamId === team)?.between.teamName || team}</span><button type="button" className="min-h-10 underline" onClick={onTeamClear}>Show all</button></div>}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {SECTIONS.map(([key, label]) => state[key].length > 0 && (
           <section key={key} aria-label={label}>
