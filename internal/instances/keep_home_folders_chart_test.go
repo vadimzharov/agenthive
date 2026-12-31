@@ -125,8 +125,10 @@ func TestKeepHomeFoldersChartAllAgentTypes(t *testing.T) {
 				}
 			}
 			home := agentValues["user"].(map[string]interface{})["home"].(string)
+			paths := agentValues["paths"].(map[string]interface{})
 			kept := map[string]bool{}
 			cover := false
+			configReady, dataReady := false, false
 			for _, mount := range stateful.Spec.Template.Spec.Containers[0].VolumeMounts {
 				if mount.Name == "data" && mount.SubPath == "home-keep/.config" && mount.MountPath == home+"/.config" {
 					kept[".config"] = true
@@ -135,15 +137,26 @@ func TestKeepHomeFoldersChartAllAgentTypes(t *testing.T) {
 					kept[".local"] = true
 				}
 				if mount.Name == "home-keep-cover" && mount.ReadOnly {
-					cover = true
+					cover = mount.MountPath == paths["data"].(string)+"/home-keep"
+				}
+				if mount.Name == "config" && mount.MountPath == paths["config"].(string) {
+					configReady = true
+				}
+				if mount.Name == "data" && mount.MountPath == paths["data"].(string) {
+					dataReady = true
 				}
 			}
-			if !kept[".config"] || !kept[".local"] || !cover {
-				t.Fatalf("expected retained config/local mounts and cache cover: kept=%v cover=%t", kept, cover)
+			if !kept[".config"] || !kept[".local"] || !cover || !configReady || !dataReady {
+				t.Fatalf("expected retained and configured mounts: kept=%v cover=%t config=%t data=%t", kept, cover, configReady, dataReady)
 			}
 			init := containerByName(stateful.Spec.Template.Spec, "passwd-init")
-			if init == nil || !strings.Contains(init.Command[2], `mkdir -p "$DATA_ROOT/home-keep/.config"`) {
-				t.Fatal("passwd-init does not prepare retained directories")
+			if init == nil {
+				t.Fatal("passwd-init missing")
+			}
+			for _, dir := range []string{".config", ".local/share", ".local/state", ".local/bin"} {
+				if !strings.Contains(init.Command[2], `home-keep/`+dir) {
+					t.Errorf("passwd-init does not prepare %s", dir)
+				}
 			}
 		})
 	}
@@ -206,6 +219,22 @@ func TestKeepHomeFoldersCustomDefinitionAndReadd(t *testing.T) {
 	}
 	if mountedData == "" || mountedData != removedData {
 		t.Fatalf("removing folder changed data claim %q to %q", mountedData, removedData)
+	}
+	values["keepHomeFolders"] = []interface{}{".config"}
+	var readded appsv1.StatefulSet
+	for _, manifest := range renderInstanceChart(t, values) {
+		if strings.Contains(manifest, "kind: StatefulSet") {
+			if err := yaml.Unmarshal([]byte(manifest), &readded); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var restoredMount bool
+	for _, mount := range readded.Spec.Template.Spec.Containers[0].VolumeMounts {
+		restoredMount = restoredMount || (mount.Name == "data" && mount.SubPath == "home-keep/.config" && mount.MountPath == "/home/opencode/.config")
+	}
+	if !restoredMount {
+		t.Fatal("re-adding the folder did not restore its data-volume mount")
 	}
 }
 
