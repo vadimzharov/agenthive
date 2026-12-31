@@ -33,7 +33,7 @@ func TestAskPeerInTaskEndsWithoutWaiting(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/agent/peers/ask" {
 			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
 		}
-		_, _ = io.WriteString(w, `{"question":{"id":19,"status":"waiting"}}`)
+		_, _ = io.WriteString(w, `{"question":{"id":19,"status":"waiting","to":{"role":"architect","agentName":"claude-1"}}}`)
 	}))
 	defer server.Close()
 	c := &apiClient{base: server.URL, http: server.Client()}
@@ -45,7 +45,7 @@ func TestAskPeerInTaskEndsWithoutWaiting(t *testing.T) {
 			t.Fatalf("cmdAskPeer returned %d", code)
 		}
 	})
-	if !strings.Contains(out, "Finish this run now, without a reply") {
+	if !strings.Contains(out, "Sent to architect (claude-1). Finish this run now, without a reply") {
 		t.Fatalf("unexpected task output: %q", out)
 	}
 	if _, err := os.Stat(askedFile); err != nil {

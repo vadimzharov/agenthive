@@ -106,27 +106,32 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 	if err := json.Unmarshal(b, &result); err != nil || result.Question.ID < 1 {
 		return fail(errors.New("AgentHive returned an invalid question"), 1)
 	}
-	if asJSON {
-		fmt.Fprintln(os.Stdout, string(b))
-	}
 	if os.Getenv("AGENTHIVE_TASK_ID") != "" {
 		markAsked(true)
-		if !asJSON {
+		if asJSON {
+			fmt.Fprintln(os.Stdout, string(b))
+		} else {
 			fmt.Fprintf(os.Stdout, "Sent to %s. Finish this run now, without a reply. You will be continued with the answer.\n", peerLabel(words[0], result.Question.To))
 		}
 		return 0
 	}
 	if noWait {
-		if !asJSON {
+		if asJSON {
+			fmt.Fprintln(os.Stdout, string(b))
+		} else {
 			fmt.Fprintln(os.Stdout, result.Question.ID)
 		}
 		return 0
 	}
 	if result.Paused {
-		fmt.Fprintln(os.Stdout, "Your owner has to continue the conversation first. The question is waiting.")
+		if asJSON {
+			fmt.Fprintln(os.Stdout, string(b))
+		} else {
+			fmt.Fprintln(os.Stdout, "Your owner has to continue the conversation first. The question is waiting.")
+		}
 		return 0
 	}
-	if result.SeparateSession {
+	if result.SeparateSession && !asJSON {
 		fmt.Fprintln(os.Stdout, "The teammate asked from its open terminal. Another session will answer, which doesn't know that work, so give it all it needs.")
 	}
 	return cmdAnswer(c, []string{fmt.Sprint(result.Question.ID)}, asJSON)
