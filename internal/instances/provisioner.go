@@ -4870,9 +4870,16 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)
 		if _, ok := cap.(SkillProvider); ok {
+			content := skillContent[cap.Name()].Content
+			if cap.Name() == "k8s-awareness" {
+				definition, err := p.AgentDefinitionSpec(ctx, spec.AgentType)
+				if err == nil {
+					content += keepHomeFoldersSkillNote(spec, definition.User.Home)
+				}
+			}
 			skills[cap.Name()] = map[string]interface{}{
 				"enabled": cap.Enabled(spec),
-				"content": skillContent[cap.Name()].Content,
+				"content": content,
 			}
 		}
 	}

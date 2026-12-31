@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -82,4 +83,19 @@ func (p *Provisioner) validateKeepHomeFoldersForAgent(ctx context.Context, folde
 		return fmt.Errorf("keepHomeFolders: %w", err)
 	}
 	return validateKeepHomeFolders(folders, mode, definition)
+}
+
+func keepHomeFoldersSkillNote(spec StoredSpec, home string) string {
+	if spec.Mode == "task" {
+		return "\n\n## Home persistence\n\nThis task agent's home directory is temporary and is deleted when the task pod ends."
+	}
+	paths := make([]string, 0, len(spec.KeepHomeFolders))
+	for _, folder := range spec.KeepHomeFolders {
+		paths = append(paths, filepath.Clean(filepath.Join(home, folder)))
+	}
+	sort.Strings(paths)
+	if len(paths) == 0 {
+		return "\n\n## Home persistence\n\nNo additional home folders are kept. AgentHive-managed config, data, uploads, and skills paths are mounted on persistent volumes; all other files under your home directory are lost when the pod restarts."
+	}
+	return "\n\n## Home persistence\n\nThese selected home folders are kept on the agent's data volume across pod restarts:\n\n" + strings.Join(paths, "\n") + "\n\nAgentHive-managed config, data, uploads, and skills paths also use persistent volumes. All other files under your home directory are lost when the pod restarts."
 }

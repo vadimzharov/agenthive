@@ -52,3 +52,19 @@ func TestValidateKeepHomeFolders(t *testing.T) {
 		})
 	}
 }
+
+func TestKeepHomeFoldersSkillNote(t *testing.T) {
+	got := keepHomeFoldersSkillNote(StoredSpec{Mode: "persistent", KeepHomeFolders: []string{".local", ".config"}}, "/home/agent")
+	for _, want := range []string{"/home/agent/.config", "/home/agent/.local", "All other files under your home directory are lost"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("skill note missing %q: %s", want, got)
+		}
+	}
+	if strings.Index(got, "/home/agent/.config") > strings.Index(got, "/home/agent/.local") {
+		t.Errorf("skill note paths are not stable sorted: %s", got)
+	}
+	task := keepHomeFoldersSkillNote(StoredSpec{Mode: "task"}, "/home/agent")
+	if !strings.Contains(task, "deleted when the task pod ends") {
+		t.Errorf("task note does not describe temporary home: %s", task)
+	}
+}
