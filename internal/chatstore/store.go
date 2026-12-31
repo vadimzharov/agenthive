@@ -1153,11 +1153,6 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				return chatapi.ErrInvalid
 			}
 			q := l.Question
-			if q.Answer != nil && q.Answer.Failed && l.ToAgentID != "" {
-				if conversationID := itemConversation[l.ToItemID]; conversationID != 0 {
-					closedDuringImport[conversationID] = true
-				}
-			}
 			var a any
 			if q.Answer != nil {
 				b, _ := json.Marshal(q.Answer)
@@ -1169,6 +1164,9 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				detail = restoredReason
 			}
 			if q.To != nil && q.Status == chatapi.StatusOpen {
+				if conversationID := itemConversation[l.ToItemID]; conversationID != 0 {
+					closedDuringImport[conversationID] = true
+				}
 				failed := chatapi.Answer{Text: q.To.Role + " (" + q.To.AgentName + ") didn't answer: " + restoredReason, By: q.To.AgentID, Channel: chatapi.ChannelAgent, At: s.now(), Failed: true}
 				b, _ := json.Marshal(failed)
 				a = string(b)
@@ -1203,7 +1201,7 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				return chatapi.ErrInvalid
 			}
 			it := l.Item
-			if it.State == chatapi.MessageRejected {
+			if it.State == chatapi.MessageRejected && it.Detail == restoredReason {
 				closedDuringImport[it.ConversationID] = true
 			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO conversation_items(id,conversation_id,kind,text,at,by,channel,state,detail,question_id,agent_id,to_agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, it.ID, it.ConversationID, it.Kind, it.Text, it.At.UnixNano(), it.By, it.Channel, it.State, it.Detail, nullableID(l.QuestionID), it.AgentID, l.ToAgentID)

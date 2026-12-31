@@ -657,6 +657,12 @@ func TestThreadStateAndFilterIncludePeerAndPausedConversations(t *testing.T) {
 	if err != nil || len(page.Waiting) != 2 || page.Waiting[0].State != chatapi.ThreadPaused || page.Waiting[1].State != chatapi.ThreadPaused {
 		t.Fatalf("waiting threads=%+v err=%v", page, err)
 	}
+	for _, agent := range []string{"a", "b"} {
+		filtered, filterErr := s.Threads(ctx, chatapi.ThreadFilter{Owner: "owner", AgentID: agent})
+		if filterErr != nil || len(filtered.Waiting) != 2 || filtered.Waiting[0].State != chatapi.ThreadPaused || filtered.Waiting[1].State != chatapi.ThreadPaused {
+			t.Fatalf("agent %s waiting=%+v err=%v", agent, filtered.Waiting, filterErr)
+		}
+	}
 	n, err := s.CountOpen(ctx, "owner")
 	if err != nil || n != 2 {
 		t.Fatalf("count open=%d err=%v", n, err)
