@@ -223,6 +223,12 @@ func (s *Store) PutTeams(ctx context.Context, teams []chatapi.TeamAgents, asOf t
 			}
 			from, fromOK := members[c.fromID]
 			to, toOK := members[c.toID]
+			if from.AgentName == "" {
+				from.AgentName = c.fromName
+			}
+			if to.AgentName == "" {
+				to.AgentName = c.toName
+			}
 			reason := ""
 			switch {
 			case team.Owner != c.owner:

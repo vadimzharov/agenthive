@@ -355,6 +355,15 @@ func TestPutTeamsRefreshesRolesAndClosesRemovedMember(t *testing.T) {
 	if err != nil || c.Between == nil || c.Between.TeamName != "site" || c.Between.From.Role != "lead" || c.Between.To.AgentName != "B2" {
 		t.Fatalf("conversation=%+v err=%v", c, err)
 	}
+	team.Agents = []chatapi.Peer{{AgentID: "a"}, {AgentID: "b"}}
+	if err = s.PutTeams(ctx, []chatapi.TeamAgents{team}, *now); err != nil {
+		t.Fatal(err)
+	}
+	c, err = s.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || c.Between.From.AgentName != "A2" || c.Between.To.AgentName != "B2" {
+		t.Fatalf("blank names overwrote stored names: %+v err=%v", c.Between, err)
+	}
+	team.Agents = []chatapi.Peer{{AgentID: "a", AgentName: "A2", Role: "lead"}, {AgentID: "b", AgentName: "B2", Role: "builder"}}
 	team.Agents = team.Agents[:1]
 	if err = s.PutTeams(ctx, []chatapi.TeamAgents{team}, *now); err != nil {
 		t.Fatal(err)
