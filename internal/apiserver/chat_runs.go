@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -35,6 +36,7 @@ const (
 type chatRuns struct {
 	service     chatapi.ConversationService
 	provisioner *instances.Provisioner
+	teamLookup  AgentTeamLookup
 	paused      func() bool
 	// directory is what the chat service was sent last, and when.
 	directory   string
@@ -47,7 +49,7 @@ func (s *Server) RunChatRuns(ctx context.Context) {
 	if s.conversations == nil {
 		return
 	}
-	c := &chatRuns{service: s.conversations, provisioner: s.provisioner, paused: func() bool { return chatSyncPaused(s.restoreAPI()) }}
+	c := &chatRuns{service: s.conversations, provisioner: s.provisioner, teamLookup: s.teamLookup, paused: func() bool { return chatSyncPaused(s.restoreAPI()) }}
 	ctx = actor.WithRole(actor.With(ctx, "chat"), "admin")
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -137,6 +139,11 @@ func (c *chatRuns) tryStart(ctx context.Context, run chatapi.Run) chatapi.RunUpd
 	case spec.Mode == "task" || !instances.CapabilityMapEnables(spec.Capabilities, "chat"):
 		return reject("The agent doesn't have the Chat capability.")
 	}
+	teamContext, teamDecision := c.teamContext(ctx, run)
+	if teamDecision != nil {
+		return *teamDecision
+	}
+	run.Team = teamContext
 	err = c.provisioner.StartChatRun(ctx, run.AgentID, run.ID, run.SessionID, instances.ChatRunInstructions(run), run.TimeoutSeconds)
 	switch {
 	case err == nil:
@@ -158,6 +165,73 @@ func (c *chatRuns) tryStart(ctx context.Context, run chatapi.Run) chatapi.RunUpd
 	}
 	log.Printf("chat runs: run %s not started: %v", run.ID, err)
 	return retry("AgentHive couldn't start the run.")
+}
+
+// teamContext attaches the owner's current team description before every run.
+// For teammate conversations it also enforces membership again after dequeue.
+func (c *chatRuns) teamContext(ctx context.Context, run chatapi.Run) (*chatapi.TeamContext, *chatapi.RunUpdate) {
+	reject := func(detail string) *chatapi.RunUpdate {
+		return &chatapi.RunUpdate{State: chatapi.RunRejected, Detail: detail}
+	}
+	retry := func() *chatapi.RunUpdate {
+		return &chatapi.RunUpdate{State: chatapi.RunRetry, Detail: "AgentHive couldn't check the team.", RetryAfterSeconds: chatRunRetrySeconds}
+	}
+	if c.teamLookup == nil {
+		if run.Between != nil {
+			return nil, retry()
+		}
+		return nil, nil
+	}
+	team, err := c.teamLookup.ForAgent(ctx, run.AgentID)
+	if err != nil {
+		return nil, retry()
+	}
+	if team == nil {
+		if run.Between != nil {
+			return nil, reject("The agents aren't in the same team anymore.")
+		}
+		return nil, nil
+	}
+	if instances.EffectiveOwner(team.Spec.Owner) != instances.EffectiveOwner(run.Owner) {
+		if run.Between != nil {
+			return nil, reject("The agents aren't in the same team anymore.")
+		}
+		return nil, nil
+	}
+	members := make(map[string]v1alpha1.TeamAgent, len(team.Spec.Agents))
+	for _, member := range team.Spec.Agents {
+		members[member.AgentID] = member
+	}
+	own, inTeam := members[run.AgentID]
+	if !inTeam {
+		if run.Between != nil {
+			return nil, reject("The agents aren't in the same team anymore.")
+		}
+		return nil, nil
+	}
+	if run.Between != nil {
+		from, fromOK := members[run.Between.From.AgentID]
+		to, toOK := members[run.Between.To.AgentID]
+		if !fromOK || !toOK || run.Between.TeamID != string(team.UID) || from.AgentID == to.AgentID {
+			return nil, reject("The agents aren't in the same team anymore.")
+		}
+	}
+	context := &chatapi.TeamContext{TeamName: team.Spec.Name, OwnRole: own.Role, OwnDescription: own.Description}
+	for _, member := range team.Spec.Agents {
+		if member.AgentID == run.AgentID {
+			continue
+		}
+		other, err := c.provisioner.GetStoredSpecByID(ctx, member.AgentID)
+		if err != nil {
+			return nil, retry()
+		}
+		status := "running"
+		if other.Stopped {
+			status = "stopped"
+		}
+		context.Peers = append(context.Peers, chatapi.TeamContextPeer{Role: member.Role, Name: other.Name, Type: string(other.AgentType), Status: status, Description: member.Description})
+	}
+	return context, nil
 }
 
 // upkeep reports starts and results, and keeps the directory current.
