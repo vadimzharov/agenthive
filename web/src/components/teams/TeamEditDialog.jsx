@@ -4,7 +4,7 @@ import { api } from "../../lib/api";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogBody, DialogFooter } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Hint } from "../ui/label";
+import { Field, Hint } from "../ui/label";
 import { teamRiskWarnings, isValidRole, candidateStatus } from "../../lib/teams";
 
 function CandidateRow({ candidate, onAdd, agents }) {
@@ -193,9 +193,9 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
     if (!validate()) return;
     setSaving(true);
     setSavingError("");
+    const chatAdded = [];
     try {
       // Add Chat capability to agents that need it, reading each fresh
-      const chatAdded = [];
       for (const agent of agents) {
         if (!agent.addChat) continue;
         try {
