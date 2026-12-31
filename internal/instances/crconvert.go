@@ -114,6 +114,8 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			StorageConfigSize:           spec.StorageConfigSize,
 			StorageDataSize:             spec.StorageDataSize,
 			StorageWorkspaceSize:        spec.StorageWorkspaceSize,
+			StorageHomeSize:             spec.StorageHomeSize,
+			KeepHomeFolders:             spec.KeepHomeFolders,
 			WorkspaceVolume:             spec.WorkspaceVolume,
 			StorageClassName:            spec.StorageClassName,
 			VolumeRetentionPolicy:       spec.VolumeRetentionPolicy,
@@ -156,6 +158,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			UpdatedAt:           metaTime(spec.UpdatedAt),
 			TaskStatus:          spec.TaskStatus,
 			TaskPod:             taskPodStatusToCR(spec.TaskPod),
+			LastRestart:         lastRestartToCR(spec.LastRestart),
 			TaskHandoff:         taskModeHandoffSummaryToCR(spec.TaskHandoffSummary),
 		},
 	}
@@ -251,6 +254,8 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		StorageConfigSize:           s.StorageConfigSize,
 		StorageDataSize:             s.StorageDataSize,
 		StorageWorkspaceSize:        s.StorageWorkspaceSize,
+		StorageHomeSize:             s.StorageHomeSize,
+		KeepHomeFolders:             s.KeepHomeFolders,
 		WorkspaceVolume:             s.WorkspaceVolume,
 		StorageClassName:            s.StorageClassName,
 		VolumeRetentionPolicy:       s.VolumeRetentionPolicy,
@@ -343,7 +348,32 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		spec.TaskCompletedAt = &t
 	}
 	spec.TaskEndedBy = st.TaskEndedBy
+	spec.LastRestart = lastRestartFromCR(st.LastRestart)
 	return spec
+}
+
+func lastRestartToCR(r *LastRestart) *v1alpha1.LastRestart {
+	if r == nil {
+		return nil
+	}
+	out := &v1alpha1.LastRestart{Reason: r.Reason, Message: r.Message, At: metav1.NewTime(r.At)}
+	if r.ExitCode != nil {
+		code := int32(*r.ExitCode)
+		out.ExitCode = &code
+	}
+	return out
+}
+
+func lastRestartFromCR(r *v1alpha1.LastRestart) *LastRestart {
+	if r == nil {
+		return nil
+	}
+	out := &LastRestart{Reason: r.Reason, Message: r.Message, At: r.At.Time}
+	if r.ExitCode != nil {
+		code := int(*r.ExitCode)
+		out.ExitCode = &code
+	}
+	return out
 }
 
 func tagsFromLabels(labels map[string]string) []string {

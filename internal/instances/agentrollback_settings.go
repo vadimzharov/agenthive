@@ -47,6 +47,8 @@ var rollbackFieldDesc = []rollbackField{
 	{name: "storageConfigSize", display: func(s StoredSpec) string { return s.StorageConfigSize }},
 	{name: "storageDataSize", display: func(s StoredSpec) string { return s.StorageDataSize }},
 	{name: "storageWorkspaceSize", display: func(s StoredSpec) string { return s.StorageWorkspaceSize }},
+	{name: "storageHomeSize", display: func(s StoredSpec) string { return s.StorageHomeSize }},
+	{name: "keepHomeFolders", display: func(s StoredSpec) string { return joinRollbackStrings(s.KeepHomeFolders) }},
 	{name: "sshCredential", display: func(s StoredSpec) string { return s.SSHCredentialName }},
 	{name: "envCredentials", display: func(s StoredSpec) string { return joinRollbackStrings(s.EnvCredentialNames) }},
 	{name: "fileCredentials", display: func(s StoredSpec) string { return joinRollbackStrings(s.FileCredentialNames) }},
@@ -123,6 +125,8 @@ func copyRollbackSettings(dst *StoredSpec, src StoredSpec, plan *AgentRestorePla
 	dst.Tags = append([]string(nil), src.Tags...)
 	dst.Labels = cloneStringMap(src.Labels)
 	dst.VolumeRetentionPolicy = src.VolumeRetentionPolicy
+	dst.StorageHomeSize = src.StorageHomeSize
+	dst.KeepHomeFolders = append([]string(nil), src.KeepHomeFolders...)
 
 	// Credentials: apply replacements.
 	dst.SSHCredentialName = src.SSHCredentialName

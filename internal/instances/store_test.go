@@ -44,6 +44,7 @@ func fullSpec() StoredSpec {
 	updated := created.Add(time.Hour)
 	done := updated.Add(time.Minute)
 	initStarted := updated.Add(-time.Minute)
+	restartExitCode := 137
 	spec := StoredSpec{
 		EgressPresets:      []string{"internet-only"},
 		Tags:               []string{"experimental", "team:payments"},
@@ -63,7 +64,7 @@ func fullSpec() StoredSpec {
 		ToolsImageRepository: "repo/tools", ToolsImageTag: "v2", ToolsDeliveryMode: "image-volume",
 		FollowedToolboxImageID: "toolbox-id", FollowedToolboxImageName: "Developer",
 		ToolboxDisabled:   true,
-		StorageConfigSize: "1Gi", StorageDataSize: "2Gi", StorageWorkspaceSize: "3Gi", WorkspaceVolume: "ephemeral", StorageClassName: "fast",
+		StorageConfigSize: "1Gi", StorageDataSize: "2Gi", StorageWorkspaceSize: "3Gi", StorageHomeSize: "20Gi", KeepHomeFolders: []string{".config", ".foo/bar"}, WorkspaceVolume: "ephemeral", StorageClassName: "fast",
 		VolumeRetentionPolicy: "retain",
 		OpencodeConfigJSON:    `{"a":1}`, LLMBaseURL: "http://llm", LLMModels: []string{"m1", "m2"}, LLMSetDefault: true,
 		IngressHost:       "ui.example.com",
@@ -81,6 +82,7 @@ func fullSpec() StoredSpec {
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},
 		CreatedAt: created, UpdatedAt: updated,
 		Mode: "task", TaskInstructions: "do it", TaskRun: 1, TaskStatus: "Succeeded", TaskStartedAt: &done, TaskCompletedAt: &done,
+		LastRestart: &LastRestart{Reason: RestartReasonOOMKilled, Message: "out of memory", ExitCode: &restartExitCode, At: updated},
 		TaskPod:     &TaskPodStatus{CreatedAt: updated, InitContainersDone: 2, InitContainersTotal: 4, CurrentInitContainer: "agent-tools-copy", CurrentInitStartedAt: &initStarted},
 		TaskHandoff: &TaskHandoffRequest{Request: "include test results"}, TaskHandoffSummary: &TaskModeHandoffSummary{Run: 1, State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted},
 		TaskRecords: []TaskRecord{{ID: "task-123", Status: "Failed", CreatedAt: &created, CompletedAt: &done, RequestedBy: "local:testuser", Preview: "do a thing", Workdir: "/workspace/tasks/task-123", TimeoutSeconds: 3600, PodUID: "pod-uid", Reason: "example failure"}},

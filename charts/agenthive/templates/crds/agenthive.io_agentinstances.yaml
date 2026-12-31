@@ -177,6 +177,14 @@ spec:
                 type: string
               ingressHost:
                 type: string
+              keepHomeFolders:
+                description: |-
+                  KeepHomeFolders are folders, relative to home, that survive a restart
+                  (#1092). Persistent agents only.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: atomic
               labels:
                 additionalProperties:
                   type: string
@@ -297,6 +305,11 @@ spec:
               storageConfigSize:
                 type: string
               storageDataSize:
+                type: string
+              storageHomeSize:
+                description: |-
+                  StorageHomeSize limits the temporary home folder. Empty means the
+                  fleet default, resolved at every render (#1396).
                 type: string
               storageWorkspaceSize:
                 type: string
@@ -637,6 +650,29 @@ spec:
                   type: object
                 type: array
                 x-kubernetes-list-type: atomic
+              lastRestart:
+                description: |-
+                  LastRestart is why the agent's container or pod last ended without
+                  anyone asking for it (#1396).
+                properties:
+                  at:
+                    format: date-time
+                    type: string
+                  exitCode:
+                    description: ExitCode is the agent container's exit code; absent
+                      for an eviction.
+                    format: int32
+                    type: integer
+                  message:
+                    type: string
+                  reason:
+                    description: Reason is evicted, oomKilled or exited.
+                    type: string
+                required:
+                - at
+                - message
+                - reason
+                type: object
               lastRunAgentImage:
                 description: |-
                   LastRunAgentImage is the agent container image from the latest pod
