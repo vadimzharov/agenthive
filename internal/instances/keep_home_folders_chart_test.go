@@ -48,6 +48,19 @@ func TestKeepHomeFoldersChartMounts(t *testing.T) {
 	if !coverVolume {
 		t.Fatal("home-keep-cover emptyDir was not rendered")
 	}
+	passwdInit := containerByName(stateful.Spec.Template.Spec, "passwd-init")
+	if passwdInit == nil {
+		t.Fatal("passwd-init was not rendered")
+	}
+	var dataMounted bool
+	for _, mount := range passwdInit.VolumeMounts {
+		if mount.Name == "data" && mount.MountPath == "/tmp/home-keep-data" {
+			dataMounted = true
+		}
+	}
+	if !dataMounted || !strings.Contains(passwdInit.Command[2], `mkdir -p "$DATA_ROOT/home-keep/.local/share"`) {
+		t.Fatalf("passwd-init does not prepare retained data: mounts=%#v command=%s", passwdInit.VolumeMounts, passwdInit.Command[2])
+	}
 }
 
 func TestKeepHomeFoldersChartAbsentWithoutListAndInTaskMode(t *testing.T) {
