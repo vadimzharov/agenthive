@@ -95,7 +95,7 @@ it when you want to:
 | Group agents so they're easy to filter | [Tags](../reference/agent-options.md#tags) |
 | Add labels for Kubernetes selectors and policy rules | **Labels**, if an admin enabled custom pod labels |
 | Give the agent more disk, memory or CPU | [Storage](../reference/agent-options.md#storage), [Resources](../reference/agent-options.md#resources) |
-| Set the home folder size (temporary home directory) | [Storage — home folder size](../reference/agent-options.md#storage-home-folder-size) |
+| Set the home folder size (temporary home directory) | [Storage: home folder size](../reference/agent-options.md#storage-home-folder-size) |
 | Choose folders in the home directory that survive a restart | [Folders to keep](../reference/agent-options.md#folders-to-keep) |
 | Keep its volumes after you delete it | [Volume retention](../reference/agent-options.md#volume-retention) |
 | Isolate it more strongly, with gVisor or Kata Containers | [Runtime class](../reference/agent-options.md#runtime-class) |

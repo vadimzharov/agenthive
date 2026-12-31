@@ -345,8 +345,8 @@ what a restart deletes.
 Under **Advanced → Storage** (persistent agents only): choose folders in the
 home directory that survive a pod restart. Two ready-made choices are offered:
 
-- **~/.config** — tool settings, logins, plugins (XDG config home)
-- **~/.local** — tool data, state and installed programs (XDG data/state/bin)
+- **~/.config**: tool settings, logins, plugins (XDG config home)
+- **~/.local**: tool data, state and installed programs (XDG data/state/bin)
 
 Up to four more custom folders can be added, such as `.aws` or `.npm-global`.
 The input accepts `~/.foo`, `/home/<agent>/.foo` and `.foo/` and stores the
@@ -360,7 +360,7 @@ Edit if it fills up.
 backups. A saved config made from such an agent does not contain the kept
 folders.
 
-In Edit, adding a folder starts it empty — its current contents are not copied.
+In Edit, adding a folder starts it empty. Its current contents are not copied.
 Copy what you need to `/workspace` first. Removing a folder only unmounts it;
 its data stays on the volume and comes back if you add the folder again.
 
