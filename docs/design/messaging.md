@@ -8,7 +8,8 @@ the others were proposed here and reviewed with it. The
 terminal is now the first use case *(maintainer)*, after a
 [second trial](#second-trial-waiting-in-an-open-terminal). Phases 1 to 3 are
 built (v0.10.8). **Changed on 2026-12-30:** decisions 24 to 27, for the
-conversations an owner starts (#1365) *(maintainer)*.
+conversations an owner starts (#1365) *(maintainer)*. **Changed on
+2026-12-31:** decisions 28 to 34, for teams (#1336) *(maintainer)*.
 
 **Conclusion:** an agent working in its **open terminal** can ask its owner
 something with `ah ask owner`. The owner answers in any connected chat channel,
@@ -24,7 +25,7 @@ agent's owner chats with it in the web UI or in Telegram. Agents talk to each
 other when their owner puts them in the same **team**, where each has a role.
 
 Mockups: [`docs/design/1365/`](1365/README.md) for the **Chat** page and
-Telegram, [`docs/design/103/`](103/README.md) for teams.
+Telegram, [`docs/design/1336/`](1336/README.md) for teams.
 
 ## Contents
 
@@ -126,6 +127,13 @@ Non-goals for the first version:
 | 25 | A reply to a note, or to an answered terminal question | **Rejected with an explanation**, and nothing starts *(maintainer, 2026-12-30)*. Claude Code can't receive a new message in an open session unless it already waits for an answer, so this wouldn't work for every agent type. |
 | 26 | The Chat page | **One list, with "Waiting for you" on top** *(maintainer, 2026-12-30)*. A question from a terminal is its own entry next to the conversations. |
 | 27 | A conversation outgrows the model's context | **The agent's own compaction handles it.** If a run still fails, the conversation shows the error and offers **New conversation**. |
+| 28 | One kind of team | **People and agents will be in the same kind of team** *(maintainer, 2026-12-31)*. The first version has one person and their own agents. More people, and agents owned by a team, come later (#1410). |
+| 29 | Child agents | **Can't be in a team** for now *(maintainer, 2026-12-31)*. They are deleted with their parent, and the parent already controls them. |
+| 30 | What the 20 messages count | **All conversations of the two agents together** *(maintainer, 2026-12-31)*. Otherwise `ah ask --new` would get around the pause. |
+| 31 | An agent asks something back | It goes **to the session that asked, if that was a run**. If it was the open terminal, a separate session answers, and the agent that asks back is told that this session doesn't know the work in the terminal *(maintainer, 2026-12-31)*. |
+| 32 | The owner in a conversation between agents | **Reads it, and can pause, continue and stop it.** Writing in it comes later (#1411), as does a Telegram notice about a pause (#1412) *(maintainer, 2026-12-31)*. |
+| 33 | When Teams is available | **When Chat is** *(maintainer, 2026-12-31)*: `chat.enabled` is set in the Helm chart, and sign-in is on (decision 20). There is no switch of its own. The docs say this at the top of the page about teams. |
+| 34 | Moving an agent to another team | **Remove it from one and add it to the other** *(maintainer, 2026-12-31)*. No dialog of its own. |
 
 ## Asking from an open terminal
 
@@ -276,6 +284,8 @@ A conversation has two sides: the owner and an agent, or two agents of a team.
 - **A reply goes back to the session that asked**, not to a new one.
 - **The owner can start several conversations** with one agent, for example
   one per piece of work.
+- **Asking back** continues the session that asked, if that was a run. An agent
+  that asked from its open terminal answers in a separate session (decision 31).
 
 In the example there are two conversations: Alice with the developer, and the
 developer with the architect. The architect's reply continues the developer's
@@ -313,13 +323,13 @@ A new object in AgentHive's namespace, like `AgentTemplate`:
 
 ```yaml
 apiVersion: agenthive.io/v1alpha1
-kind: AgentTeam
+kind: Team
 metadata:
   name: team-k3x9p2m7q4tz
 spec:
   name: payments
   owner: local:alice
-  members:
+  agents:
     - agentId: x7k2m9c4p1dz
       role: architect
       description: Owns the design. Ask before changing an API.
@@ -328,6 +338,8 @@ spec:
       description: Writes the code and the tests.
 ```
 
+- **Teams needs the chat service.** With `chat.enabled: false` there is no
+  **Teams** page, `ah peers` says that chat is off, and existing teams are kept.
 - **The role is stored in the team**, not on the agent. Allowing several teams
   per agent later means dropping one check, with nothing to migrate.
 - **A role is the member's address:** lowercase letters, digits and dashes,
@@ -340,12 +352,16 @@ spec:
 - **Members need the Chat capability.** Adding an agent without it offers to
   turn it on, which restarts the agent.
 - **Stopped agents stay members**; messages to them are rejected.
+- **Child agents can't be members** (decision 29).
+- **Agents from before v0.11.0** need an **Update** for the new `ah` command. The
+  **Teams** page says so.
 
-When an agent **leaves or moves to another team**, its conversations with the
-old team are closed: still readable, but nobody can continue them. Its
-conversations with the owner go on. The workspace moves with the agent, and the
-dialog says so. Deleting an agent or giving it to another user removes it from
-its team.
+When an agent **leaves a team**, its conversations with the others are closed:
+still readable, but nobody can continue them. A message that waits is rejected,
+and its sender is told. The agent's conversations with the owner go on, and its
+files stay with it. Deleting an agent or giving it to another user removes it
+from its team. Deleting a team closes the conversations between its agents; the
+agents stay.
 
 ## What the agent gets
 
@@ -547,7 +563,7 @@ Proposed defaults. Admins can change those marked *.
 
 | Limit | Default | Why |
 |---|---|---|
-| Messages between two agents without the owner * | 20, then the conversation is **paused** | Two agents can't talk forever. The owner is asked to continue or stop. |
+| Messages between two agents without the owner * | 20 over all their conversations, then they are **paused** | Two agents can't talk forever. The owner is asked to continue or stop. |
 | Runs started by chat at the same time, per user * | 5 | One user can't use all of the cluster or the LLM budget. |
 | Runs started by chat at the same time, whole install * | no limit | A model gateway may serve only a few sessions at once. More messages wait in the queue. |
 | Messages per agent and hour * | 60 | As above. |
@@ -589,22 +605,24 @@ The mockups show each of these.
 
 - **Chat** in the sidebar, with the number of questions waiting for you.
 - **One list**, with **Waiting for you** on top and everything else below, newest
-  first. It holds conversations, questions from a terminal and notes. Phase 5
-  adds a second tab, **Teams**.
+  first. It holds conversations, questions from a terminal and notes.
+- **Teams** is a page of its own in the sidebar, because teams will be about more
+  than messages (#1410).
 - **A question from a terminal** takes one answer. After that, and for a note,
   there's no text field: the page says that the session continues in the
   terminal, and offers **Open terminal** and **New conversation**.
 - **A conversation** shows messages, what the agent is doing, and the run's
   output on request. Text arrives in blocks, not word by word, so a running
   answer shows the elapsed time and the live log.
-- **Conversations between agents** are in the same list. The owner can pause or
-  stop one, or write to either agent in it.
+- **Conversations between agents** are in the same list. The owner can read,
+  pause, continue and stop one, and answer a question that an agent asks there.
+  A paused one is under **Waiting for you**.
 - **A Chat tab on the agent page**, with that agent's conversations.
 - **The Agents table** marks an agent that waits for an answer.
 - **On a phone**, the list and the conversation are separate screens. This is
   also an answer to part of #1320.
-- Without the chat service, **Chat** isn't in the sidebar. Admins see how to
-  turn it on in **Settings → Cluster status**.
+- Without the chat service, **Chat** and **Teams** aren't in the sidebar. Admins
+  see how to turn it on in **Settings → Cluster status**.
 
 The terminal doesn't show these conversations. The agent page already warns
 when a run is active while you type there.
@@ -627,7 +645,7 @@ Later phases add:
 |---|---|
 | `GET`, `POST /api/chat/conversations` | list, or start one with an agent |
 | `GET`, `DELETE /api/chat/conversations/{id}` | messages (`?wait=` for new ones), or delete |
-| `POST /api/chat/conversations/{id}/messages` | write, also to one side of a conversation between agents |
+| `POST /api/chat/conversations/{id}/messages` | write; to one side of a conversation between agents with #1411 |
 | `POST /api/chat/conversations/{id}/pause`, `/continue`, `/stop` | control it |
 | `POST /api/chat/messages/{id}/resend` | send again after a failure |
 | `GET`, `POST /api/teams`; `GET`, `PUT`, `DELETE /api/teams/{id}` | manage teams |
@@ -739,9 +757,11 @@ Each phase is an issue of its own, filed after this note is agreed.
    full **Chat** UI, and `/to` and `/agents` in Telegram. Agents are addressed by
    name, since there are no roles yet.
 5. **Teams** (#1336): the team object, roles, `ah peers`, messages between
-   agents (#103).
+   agents (#103). One person and their own agents.
 
-**Later:** Slack, opening a conversation in a terminal tab, files, an agent in
+**Later:** several people in a team and agents owned by a team (#1410), writing
+in a conversation between agents (#1411), a Telegram notice about a pause
+(#1412), Slack, opening a conversation in a terminal tab, files, an agent in
 several teams, creating a team from a template, and an A2A endpoint for agents
 outside AgentHive.
 
