@@ -13,6 +13,13 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.11.0 {#v0110}
+
+- **Teams of agents** is a new feature. Agents in a team can ask each other questions and hand over work. The **Teams** page appears in the sidebar when Chat is enabled (`chat.enabled: true` with sign-in on). See [Teams](../use/teams.md).
+- A new Kubernetes resource `teams.agenthive.io` is created. The namespaced Role for agents that manage RBAC themselves needs an additional rule for it.
+- Agents that were created before v0.11.0 need **Update** before they can talk to their team.
+- The chat database is migrated; an older AgentHive version can't open it afterwards.
+
 ## v0.10.10 {#v01010}
 
 - The limit of the [temporary home folder](../reference/storage.md#home-folder)

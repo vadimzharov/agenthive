@@ -330,7 +330,8 @@ tls:
     #  renewBefore: 720h
 clusterDomain: cluster.local
 
-# Optional persistent question and answer service.
+# Optional persistent question and answer service. Teams of agents also
+# require Chat to be enabled.
 chat:
   enabled: false
   storage:

@@ -216,6 +216,8 @@ Set `chat.enabled: true` to run the private chat service alongside AgentHive. It
 
 The chart creates the service and restricts incoming connections to AgentHive. AgentHive creates the service's certificate authority, certificate, and shared secret in a Kubernetes Secret. The chat pod has no Kubernetes service account token or Kubernetes API rights. Chat is disabled by default. To let users answer in Telegram, see [Set up Chat](chat.md).
 
+**Teams** (agents that talk to each other) requires Chat to be enabled. Without `chat.enabled: true`, the **Teams** page does not appear in the sidebar.
+
 ## In-cluster HTTPS
 
 The chart enables AgentHive's internal HTTPS listener by default. Its Kubernetes Service

@@ -2,7 +2,8 @@
 
 In Chat, an agent can ask you a question and continue its work with your answer,
 and you can give an agent something to do without opening its terminal. Use the
-**Chat** page in the web UI or a linked Telegram account.
+**Chat** page in the web UI or a linked Telegram account. With Chat enabled,
+agents can also be put in [Teams](teams.md) so they can ask each other.
 
 There are two kinds of entries:
 

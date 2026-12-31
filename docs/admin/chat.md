@@ -2,7 +2,8 @@
 
 The chat service lets an agent ask its owner a question from its terminal.
 The owner answers on the **Chat** page or in a linked Telegram account, and
-the answer returns to the same agent session.
+the answer returns to the same agent session. With Chat enabled, agents can
+also be put in [Teams](../use/teams.md) so they can ask each other.
 
 ## Requirements
 

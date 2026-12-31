@@ -9,7 +9,8 @@ continue the work when the owner answers. It is useful for choices that belong
 to the owner, missing information the agent cannot find, and decisions to make
 before an action that cannot be undone. The owner can also [give the agent
 something to do](../chat.md#give-an-agent-something-to-do) from the **Chat**
-page or Telegram.
+page or Telegram. Agents with Chat can also be put in [Teams](../teams.md) so
+they can ask each other.
 
 ## Enable Chat
 
