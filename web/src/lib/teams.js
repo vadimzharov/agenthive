@@ -10,27 +10,35 @@ export function isValidRole(role) {
   return ROLE_PATTERN.test(role);
 }
 
+// Human-readable labels for risky capabilities.
+const RISKY_CAP_LABELS = {
+  "k8s-sandbox": "the Kubernetes sandbox",
+  "agenthive-access": "AgentHive access",
+};
+
 // Check whether any agents in the team have cluster-access capabilities
-// (Kubernetes sandbox or similar). Returns array of agent names with
-// the risky capability labels.
+// or credentials. Returns array of agent names with the risky capability
+// labels. Only meaningful when the team has 2+ agents.
 export function teamRiskWarnings(teamAgents, instances) {
+  if (teamAgents.length < 2) return [];
   const warnings = [];
   for (const agent of teamAgents) {
     const inst = instances.find((i) => i.spec.id === agent.agentId);
     if (!inst) continue;
-    const caps = inst.spec.capabilities || [];
-    const risky = caps.filter((c) => {
-      // Kubernetes sandbox gives cluster access
-      if (c.name === "kubernetes-sandbox") return true;
-      // AgentHive access gives cluster access
-      if (c.name === "agenthive-access") return true;
-      return false;
-    });
+    const caps = inst.spec.capabilities || {};
+    const risky = [];
+    for (const [capId, label] of Object.entries(RISKY_CAP_LABELS)) {
+      if (caps[capId] != null) risky.push(label);
+    }
+    // Agents with credentials are also risky: others can use them
+    if (inst.spec.credentials && Object.keys(inst.spec.credentials).length > 0) {
+      risky.push("credentials attached");
+    }
     if (risky.length > 0) {
       warnings.push({
         agentName: inst.spec.name,
         agentId: inst.spec.id,
-        capabilities: risky.map((c) => c.name),
+        capabilities: risky,
       });
     }
   }

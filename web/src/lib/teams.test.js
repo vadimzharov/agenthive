@@ -31,11 +31,11 @@ describe("isValidRole", () => {
 });
 
 describe("teamRiskWarnings", () => {
-  it("returns warnings for agents with risky capabilities", () => {
+  it("returns warnings for agents with risky capabilities (map shape)", () => {
     const instances = [
-      { spec: { id: "1", name: "coder", capabilities: [{ name: "kubernetes-sandbox" }] } },
-      { spec: { id: "2", name: "reviewer", capabilities: [{ name: "terminal" }] } },
-      { spec: { id: "3", name: "admin", capabilities: [{ name: "agenthive-access" }] } },
+      { spec: { id: "1", name: "coder", capabilities: { "k8s-sandbox": {} } } },
+      { spec: { id: "2", name: "reviewer", capabilities: { terminal: {} } } },
+      { spec: { id: "3", name: "admin", capabilities: { "agenthive-access": {} } } },
     ];
     const teamAgents = [
       { agentId: "1" }, { agentId: "2" }, { agentId: "3" },
@@ -43,17 +43,36 @@ describe("teamRiskWarnings", () => {
     const warnings = teamRiskWarnings(teamAgents, instances);
     assert.equal(warnings.length, 2);
     assert.equal(warnings[0].agentName, "coder");
-    assert.deepEqual(warnings[0].capabilities, ["kubernetes-sandbox"]);
+    assert.deepEqual(warnings[0].capabilities, ["the Kubernetes sandbox"]);
     assert.equal(warnings[1].agentName, "admin");
-    assert.deepEqual(warnings[1].capabilities, ["agenthive-access"]);
+    assert.deepEqual(warnings[1].capabilities, ["AgentHive access"]);
   });
 
   it("returns no warnings for safe agents", () => {
     const instances = [
-      { spec: { id: "1", name: "coder", capabilities: [{ name: "terminal" }, { name: "browser" }] } },
+      { spec: { id: "1", name: "coder", capabilities: { terminal: {}, browser: {} } } },
     ];
     const teamAgents = [{ agentId: "1" }];
     assert.deepEqual(teamRiskWarnings(teamAgents, instances), []);
+  });
+
+  it("returns no warnings when team has fewer than 2 agents", () => {
+    const instances = [
+      { spec: { id: "1", name: "coder", capabilities: { "k8s-sandbox": {} } } },
+    ];
+    const teamAgents = [{ agentId: "1" }];
+    assert.deepEqual(teamRiskWarnings(teamAgents, instances), []);
+  });
+
+  it("includes agents with credentials", () => {
+    const instances = [
+      { spec: { id: "1", name: "coder", capabilities: {}, credentials: { ssh: {} } } },
+      { spec: { id: "2", name: "reviewer", capabilities: {} } },
+    ];
+    const teamAgents = [{ agentId: "1" }, { agentId: "2" }];
+    const warnings = teamRiskWarnings(teamAgents, instances);
+    assert.equal(warnings.length, 1);
+    assert.deepEqual(warnings[0].capabilities, ["credentials attached"]);
   });
 
   it("handles missing instances", () => {

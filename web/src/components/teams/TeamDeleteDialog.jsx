@@ -6,6 +6,7 @@ import { Input } from "../ui/input";
 export function TeamDeleteDialog({ team, onConfirm, onClose }) {
   const [confirmText, setConfirmText] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const agentNames = team?.agents?.map((a) => a.agentName).filter(Boolean) || [];
   const agentCount = agentNames.length;
@@ -13,8 +14,11 @@ export function TeamDeleteDialog({ team, onConfirm, onClose }) {
   const handleDelete = async () => {
     if (confirmText !== team?.name) return;
     setLoading(true);
+    setError("");
     try {
       await onConfirm();
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -55,6 +59,7 @@ export function TeamDeleteDialog({ team, onConfirm, onClose }) {
         </DialogBody>
 
         <DialogFooter>
+          {error && <p className="text-sm text-red-400 mb-2">{error}</p>}
           <Button variant="ghost" onClick={onClose} disabled={loading}>Cancel</Button>
           <Button
             variant="destructive"

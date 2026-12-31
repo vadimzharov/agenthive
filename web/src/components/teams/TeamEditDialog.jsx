@@ -52,6 +52,7 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
   const [saving, setSaving] = useState(false);
   const [savingError, setSavingError] = useState("");
   const [hasUnsaved, setHasUnsaved] = useState(false);
+  const [closing, setClosing] = useState(false);
 
   // Team agent IDs to prevent adding an agent already in another team
   const teamAgentIds = useMemo(() => {
@@ -232,8 +233,19 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
     }
   }, [validate, name, agents, onSave, onClose]);
 
+  const handleClose = () => {
+    if (hasUnsaved && !closing) {
+      if (window.confirm("You have unsaved changes. Discard them?")) {
+        setClosing(true);
+        onClose();
+      }
+    } else {
+      onClose();
+    }
+  };
+
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open) handleClose(); }}>
       <DialogContent className="max-w-[860px] max-h-[90vh] overflow-y-auto">
         <DialogHeader
           title={isNew ? "New team" : `Edit team ${name || team?.name}`}
@@ -351,7 +363,7 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
         </DialogBody>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button variant="ghost" onClick={handleClose} disabled={saving}>Cancel</Button>
           <Button onClick={handleSave} disabled={saving || agents.length === 0}>
             {saving ? "Saving…" : "Save"}
           </Button>
