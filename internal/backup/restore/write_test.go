@@ -184,6 +184,19 @@ func TestWriteRefusals(t *testing.T) {
 	if s, _ := ReadState(ctx, nonEmpty.Kubernetes, "agenthive"); s != nil {
 		t.Errorf("a refused restore left a state: %+v", s)
 	}
+	nonEmptyTeams := freshInstall()
+	teamsGVR := schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "teams"}
+	team := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "agenthive.io/v1alpha1", "kind": "Team",
+		"metadata": map[string]interface{}{"name": "team-existing", "namespace": "agenthive"},
+		"spec":     map[string]interface{}{"name": "existing", "owner": "local:alice", "agents": []interface{}{}},
+	}}
+	if _, err := nonEmptyTeams.Dynamic.Resource(teamsGVR).Namespace("agenthive").Create(ctx, team, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Write(ctx, nonEmptyTeams, writeOpts()); !errors.Is(err, ErrNotEmpty) || !strings.Contains(err.Error(), "Team/team-existing") {
+		t.Errorf("install with a team: %v", err)
+	}
 	if _, err := b.Write(ctx, freshInstall(), WriteOptions{Checksum: "sum-1"}); !errors.Is(err, ErrStorageClass) {
 		t.Errorf("missing storage classes: %v", err)
 	}

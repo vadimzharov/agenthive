@@ -110,8 +110,28 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 			out = append(out, s.teamResponse(r, team))
 		}
 	}
+	if roleFromContext(r.Context()) == "admin" && filter != "" && instances.EffectiveOwner(filter) != instances.EffectiveOwner(identity.Subject) {
+		s.auditTeamCrossUser(r, filter)
+	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	writeJSON(w, 200, out)
+}
+
+func (s *Server) auditTeamCrossUser(r *http.Request, owner string) {
+	if s.auditLogger == nil {
+		return
+	}
+	var rec AuditRecord
+	rec.RequestID = requestIDFromContext(r.Context())
+	rec.Action = "teams.list"
+	rec.Status = http.StatusOK
+	rec.Actor.Subject = identityFromContext(r.Context()).Subject
+	rec.Actor.Role = roleFromContext(r.Context())
+	rec.Actor.Via = identityFromContext(r.Context()).Via
+	rec.Target.Kind = "team"
+	rec.Target.Owner = owner
+	rec.CrossUser = true
+	s.auditLogger.Log(rec)
 }
 
 func (s *Server) handleGetTeam(w http.ResponseWriter, r *http.Request) {
@@ -284,7 +304,11 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 		if instance == nil || instances.EffectiveOwner(instance.Spec.Owner) != instances.EffectiveOwner(owner) {
 			return fmt.Errorf("agent %q was not found", agent.AgentID)
 		}
-		if instance.Spec.Mode != "persistent" {
+		mode := instance.Spec.Mode
+		if mode == "" {
+			mode = "persistent"
+		}
+		if mode != "persistent" {
 			return fmt.Errorf("agent %q must be persistent", instance.Spec.Name)
 		}
 		if instance.Spec.ParentID != "" {
