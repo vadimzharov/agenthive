@@ -53,6 +53,7 @@ import { opencodeConfigDisplayPath, opencodeIsReadOnly, stripOpencodeSeedUpdateF
 import { cn, describeUpdate } from "../lib/utils";
 import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubernetesQuantity.js";
 import { storageCurrentText, storageShrinkError } from "./instance-dialog/storageFields.js";
+import { KeepHomeFolders } from "./instance-dialog/KeepHomeFolders.jsx";
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
 import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 import { AgentPicker } from "./AgentPicker.jsx";
@@ -274,6 +275,8 @@ const EMPTY_FORM = {
   storageConfigSize: "",
   storageDataSize: "",
   storageWorkspaceSize: "",
+  storageHomeSize: "",
+  keepHomeFolders: [],
   workspaceVolume: "",
   resourceRequestsCpu: "",
   resourceRequestsMemory: "",
@@ -324,7 +327,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [skillsLoaded, setSkillsLoaded] = useState(false);
   const [llmEndpoints, setLlmEndpoints] = useState([]);
   const [runtimeClasses, setRuntimeClasses] = useState([]);
-  const [storageDefaults, setStorageDefaults] = useState({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "", temporaryWorkspaceSize: "" });
+  const [storageDefaults, setStorageDefaults] = useState({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "", storageHomeSize: "", temporaryWorkspaceSize: "" });
   const [liveVolumes, setLiveVolumes] = useState(null);
   const [harnessToolImages, setHarnessToolImages] = useState([]);
   // Saved Claude/Codex configs (see SavedConfigsPage.jsx / issue #3) --
@@ -933,6 +936,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
+      storageHomeSize: form.storageHomeSize,
+      keepHomeFolders: form.mode !== "task" ? form.keepHomeFolders : undefined,
       workspaceVolume: form.mode === "task" ? form.workspaceVolume : "",
       ...resourcePayload(form),
       volumeRetentionPolicy: form.volumeRetentionPolicy,
@@ -1027,6 +1032,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       }
       payload.opencodeConfigJson =
         form.opencodeConfigJson !== originalOpencodeJson ? form.opencodeConfigJson : undefined;
+      // keepHomeFolders: only send when changed; emptied list sends [].
+      if (JSON.stringify(form.keepHomeFolders) !== JSON.stringify(instance?.spec?.keepHomeFolders || [])) {
+        payload.keepHomeFolders = form.keepHomeFolders;
+      } else {
+        delete payload.keepHomeFolders;
+      }
     }
     return stripOpencodeSeedUpdateFields(payload, forCreate, activeDefinition?.adapter);
   }
@@ -1328,7 +1339,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     const spec = instance.spec;
     const step = STEPS[index];
     if (step.id === "agent" && allowCustomPodLabels && customPodLabelsChanged(form.customPodLabelRows, spec.labels || {})) return true;
-    if (step.id === "agent") return toolboxFollowModeChanged({ templateMode, pinned: toolboxPinned, followedImageId: spec.followedToolboxImageId }) || (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || deletionProtectionChanged(form, spec) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
+    if (step.id === "agent") return toolboxFollowModeChanged({ templateMode, pinned: toolboxPinned, followedImageId: spec.followedToolboxImageId }) || (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || deletionProtectionChanged(form, spec) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.storageHomeSize !== (spec.storageHomeSize || "") || JSON.stringify(form.keepHomeFolders) !== JSON.stringify(spec.keepHomeFolders || []) || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
     if (step.id === "repos") return false;
     if (step.id === "caps") return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (step.id === "skills") return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1676,7 +1687,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         {
                           label: "Advanced",
                           value: [
-                            `${form.storageConfigSize || storageDefaults.storageConfigSize || "…"} / ${form.storageDataSize || storageDefaults.storageDataSize || "…"} / ${form.storageWorkspaceSize || storageDefaults[form.workspaceVolume === "ephemeral" ? "temporaryWorkspaceSize" : "storageWorkspaceSize"] || "…"}`,
+                            `${form.storageConfigSize || storageDefaults.storageConfigSize || "…"} / ${form.storageDataSize || storageDefaults.storageDataSize || "…"} / ${form.storageWorkspaceSize || storageDefaults[form.workspaceVolume === "ephemeral" ? "temporaryWorkspaceSize" : "storageWorkspaceSize"] || "…"}${form.mode !== "task" ? ` / ${form.storageHomeSize || storageDefaults.storageHomeSize || "…"}` : ""}`,
                             form.mode === "task" ? (form.workspaceVolume === "ephemeral" ? "temporary workspace" : "keep workspace") : "",
                             (form.volumeRetentionPolicy || "delete") === "retain" ? "keep volumes on remove" : "delete on remove",
                             form.runtimeClassName !== NONE ? `runtime ${form.runtimeClassName}` : "cluster runtime",
@@ -2107,6 +2118,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         onChange={(e) => setForm((f) => ({ ...f, storageWorkspaceSize: e.target.value }))}
                       />
                     </Field>
+                    <Field label="Home folder size" hint="Limit of the agent's temporary home folder (node disk, used only when needed). Empty means the fleet default. Can be changed both ways; takes effect on restart.">
+                      <Input
+                        placeholder={storageDefaults.storageHomeSize || "…"}
+                        value={form.storageHomeSize}
+                        onChange={(e) => setForm((f) => ({ ...f, storageHomeSize: e.target.value }))}
+                      />
+                    </Field>
                     {form.mode === "task" && (
                       <div className="mb-3">
                         <FieldLabel tip="workspaceVolume" locked={!!editingName}>Workspace</FieldLabel>
@@ -2131,6 +2149,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         )}
                       </div>
                     )}
+                    {form.mode !== "task" && <KeepHomeFolders value={form.keepHomeFolders} onChange={(folders) => setForm((f) => ({ ...f, keepHomeFolders: folders }))} editing={!!editingName} agentDefinition={activeDefinition} />}
                     {editingName && <p className="text-xs text-muted-foreground">Volumes can grow, not shrink. Growing needs a StorageClass that allows volume expansion.</p>}
                     {storageErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Resources</p>

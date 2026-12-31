@@ -33,6 +33,10 @@ export function buildTemplatePayload({ name, description = "", shared = false, i
   if (!payloadInstance.workspaceVolume || payloadInstance.mode !== "task") {
     delete payloadInstance.workspaceVolume;
   }
+  // keepHomeFolders only for persistent agents.
+  if (payloadInstance.mode !== "persistent") {
+    delete payloadInstance.keepHomeFolders;
+  }
   return {
     name: name.trim(),
     description: description.trim(),

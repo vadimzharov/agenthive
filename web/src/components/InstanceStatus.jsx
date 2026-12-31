@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useTicker } from "../lib/useTicker";
 import { AlertTriangle, Check, CircleDashed, Loader2, X, Minus, Pencil, Trash2, RefreshCw, Lock } from "lucide-react";
+import { keepHomeFolderResolvedPath } from "./instance-dialog/keepHomeFolders.js";
 import { PhaseBadge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -404,6 +405,54 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
                 ))}
               </tbody>
             </table>
+          </section>
+        )}
+
+        {instance.spec.mode !== "task" && instance.lastRestart && (
+          <section>
+            <SectionTitle>Last unplanned restart</SectionTitle>
+            <div className={cn("rounded-md border px-3 py-2 text-sm",
+              instance.lastRestart.at && Date.now() - new Date(instance.lastRestart.at) < 3600_000
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                : "border-border text-foreground"
+            )}>
+              <span className="font-medium">{instance.lastRestart.message}</span>
+              <span className="ml-2 text-muted-foreground">· {formatRelativeTime(instance.lastRestart.at)}</span>
+              {instance.lastRestart.at && (
+                <span className="ml-1 text-xs text-muted-foreground" title={new Date(instance.lastRestart.at).toLocaleString()}>(full time on hover)</span>
+              )}
+              {instance.lastRestart.reason === "evicted" && /home/i.test(instance.lastRestart.message || "") && (
+                <div className="mt-1 text-xs text-muted-foreground">
+                  Hint: raise <strong>Home folder size</strong> or keep files in <code className="rounded bg-muted px-1">/workspace</code>.
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {instance.spec.mode !== "task" && (
+          <section>
+            <SectionTitle>What a restart keeps</SectionTitle>
+            <div className="rounded-md border border-border p-3 text-sm">
+              <div className="flex flex-col gap-2">
+                <div className="flex gap-3">
+                  <span className="w-16 shrink-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kept</span>
+                  <span className="text-muted-foreground">
+                    <code className="rounded bg-muted px-1 text-[12px]">/workspace</code>
+                    {instance.definition?.paths?.config && <>, <code className="rounded bg-muted px-1 text-[12px]">{instance.definition.paths.config}</code></>}
+                    {instance.definition?.paths?.data && <>, <code className="rounded bg-muted px-1 text-[12px]">{instance.definition.paths.data}</code></>}
+                    {instance.definition?.paths?.uploads && <>, <code className="rounded bg-muted px-1 text-[12px]">{instance.definition.paths.uploads}</code></>}
+                    {instance.spec.keepHomeFolders && instance.spec.keepHomeFolders.length > 0 && <>
+                      {instance.spec.keepHomeFolders.map((f) => <>, <code className="rounded bg-muted px-1 text-[12px]">{keepHomeFolderResolvedPath(f, instance.definition?.user?.home)}</code></>)}
+                    </>}
+                  </span>
+                </div>
+                <div className="flex gap-3">
+                  <span className="w-16 shrink-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deleted</span>
+                  <span className="text-muted-foreground">Everything else in the home folder, <code className="rounded bg-muted px-1 text-[12px]">/tmp</code>, and running processes</span>
+                </div>
+              </div>
+            </div>
           </section>
         )}
 
