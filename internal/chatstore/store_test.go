@@ -344,7 +344,7 @@ func TestConversationQuestionAnswerBecomesFollowupRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, err := s.Ask(context.Background(), chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "agent-a", AgentName: "A", Owner: "owner", Text: "choose?", Origin: chatapi.Origin{TaskID: runs[0].ID}})
-	if err != nil || q.Origin.ConversationID != item.ConversationID {
+	if err != nil || q.Origin.ConversationID != item.ConversationID || q.BetweenID != 0 || q.To != nil {
 		t.Fatalf("question=%+v err=%v", q, err)
 	}
 	if _, err = s.AnswerQuestion(context.Background(), q.ID, chatapi.Answer{Text: "yes", By: "owner", Channel: chatapi.ChannelWeb}); err != nil {

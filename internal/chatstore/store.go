@@ -357,7 +357,7 @@ func mustJSON(v any) string           { b, _ := json.Marshal(v); return string(b
 func get(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, id int64, now func() time.Time) (chatapi.Question, error) {
-	return scanQuestion(q.QueryRowContext(ctx, "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),coalesce(conversation_id,0) FROM questions WHERE id=?", id), now)
+	return scanQuestion(q.QueryRowContext(ctx, "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),CASE WHEN to_agent_id<>'' THEN coalesce(conversation_id,0) ELSE 0 END FROM questions WHERE id=?", id), now)
 }
 
 type rowScanner interface{ Scan(...any) error }
@@ -404,7 +404,7 @@ func (s *Store) List(ctx context.Context, f chatapi.Filter) (chatapi.Page, error
 	if f.Limit > 200 {
 		f.Limit = 200
 	}
-	query := "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),coalesce(conversation_id,0) FROM questions WHERE 1=1"
+	query := "SELECT id,kind,agent_id,agent_name,owner,origin,text,created_at,status,coalesce(answer,''),delivery,detail,parked,waiting_until,coalesce(to_agent_id,''),coalesce(to_agent_name,''),coalesce(to_role,''),CASE WHEN to_agent_id<>'' THEN coalesce(conversation_id,0) ELSE 0 END FROM questions WHERE 1=1"
 	args := []any{}
 	if f.Owner != "" {
 		query += " AND owner=?"
