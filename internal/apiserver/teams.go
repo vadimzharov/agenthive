@@ -33,6 +33,7 @@ type teamAgentResponse struct {
 	Role        string `json:"role"`
 	Description string `json:"description"`
 	Status      string `json:"status"`
+	HasChat     bool   `json:"hasChat"`
 	NeedsUpdate bool   `json:"needsUpdate"`
 }
 
@@ -368,7 +369,7 @@ func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) teamResponse 
 				}
 			}
 		}
-		out.Agents = append(out.Agents, teamAgentResponse{AgentID: member.AgentID, AgentName: instance.Spec.Name, AgentType: string(instance.Spec.AgentType), Role: member.Role, Description: member.Description, Status: status, NeedsUpdate: needsUpdate})
+		out.Agents = append(out.Agents, teamAgentResponse{AgentID: member.AgentID, AgentName: instance.Spec.Name, AgentType: string(instance.Spec.AgentType), Role: member.Role, Description: member.Description, Status: status, HasChat: instanceHasChat(instance.Spec.Capabilities), NeedsUpdate: needsUpdate})
 	}
 	return out
 }

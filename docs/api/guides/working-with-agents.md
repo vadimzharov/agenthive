@@ -8,6 +8,43 @@ the [conventions guide](conventions.md) covers safe client behavior.
 See the [agent templates guide](templates.md) to create an agent from a saved
 template or save an existing agent as one.
 
+## Teams
+
+**Teams needs Chat:** an administrator must enable `chat.enabled: true` in the
+AgentHive Helm chart, and sign-in must be on.
+
+A team groups your persistent agents so they can ask each other by role. Each
+agent can belong to one team. Team changes are made by the owner; an admin can
+read another owner's teams by supplying `owner` to `GET /api/teams`. Agent-scoped
+API keys cannot use these endpoints. Personal API keys follow the user's access.
+
+Create a team with `POST /api/teams`:
+
+```json
+{
+  "name": "product",
+  "agents": [
+    {"agentId": "<agent-id>", "role": "architect", "description": "Plans the design"},
+    {"agentId": "<agent-id>", "role": "developer", "description": "Builds the feature"}
+  ]
+}
+```
+
+`PUT /api/teams/{id}` replaces both the name and the full agents list.
+`GET /api/teams/candidates` lists the owner's persistent agents and tells you
+whether each has Chat or already belongs to a team. Child agents cannot join.
+Each role is unique, lowercase, and different from `owner` and the other
+agents' names. An agent without Chat returns `409` with code `chat-required`;
+add Chat to that agent, then retry the request. An agent in another team
+returns `409` with the team name so you can remove it there first.
+
+`GET /api/teams` and `GET /api/teams/{id}` return team members, their roles,
+descriptions, current status, and `needsUpdate`. An agent rendered with an old
+`ah` CLI needs **Update** before it can ask teammates. Deleting a team closes
+conversations between its agents; the agents remain.
+
+## Set up an authenticated client
+
 ## Set up an authenticated client
 
 Replace the base URL placeholder with the URL provided by your administrator.

@@ -5775,6 +5775,111 @@ paths:
         "422": {description: Webhook variables failed validation.}
         "429": {description: maxPerHour limit reached.}
         "503": {description: Target agent cannot accept work.}
+  /api/teams:
+    get:
+      operationId: listTeams
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List teams
+      description: Lists the caller's teams. Admins may set owner to read one owner's teams. Agent-scoped API keys are denied. Requires Chat enabled with chat.enabled=true and sign-in enabled.
+      tags: [Teams]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: owner
+          in: query
+          schema: {type: string}
+          description: Admin-only owner subject filter.
+      responses:
+        "200": {description: Teams, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Team'}}}}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "503": {description: Chat is disabled or unavailable for Teams.}
+    post:
+      operationId: createTeam
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create a team
+      description: Creates a team owned by the caller. Agent-scoped API keys are denied. Requires Chat enabled with chat.enabled=true and sign-in enabled.
+      tags: [Teams]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TeamRequest'}
+      responses:
+        "201": {description: Team created., content: {application/json: {schema: {$ref: '#/components/schemas/Team'}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "409": {$ref: '#/components/responses/Conflict'}
+        "503": {description: Chat is disabled or unavailable for Teams.}
+  /api/teams/candidates:
+    get:
+      operationId: listTeamCandidates
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List agents that can be considered for a team
+      description: Returns the caller's persistent agents, Chat capability, current team, and any child-agent restriction. Agent-scoped API keys are denied. Requires Chat enabled with chat.enabled=true and sign-in enabled.
+      tags: [Teams]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200": {description: Team candidates, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TeamCandidate'}}}}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "503": {description: Chat is disabled or unavailable for Teams.}
+  /api/teams/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      operationId: getTeam
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get a team
+      description: The owner or an admin can read a team. Agent-scoped API keys are denied. Requires Chat enabled with chat.enabled=true and sign-in enabled.
+      tags: [Teams]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200": {description: Team, content: {application/json: {schema: {$ref: '#/components/schemas/Team'}}}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "503": {description: Chat is disabled or unavailable for Teams.}
+    put:
+      operationId: replaceTeam
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace a team's name and agents
+      description: The owner can replace a team. Agent-scoped API keys are denied. Requires Chat enabled with chat.enabled=true and sign-in enabled.
+      tags: [Teams]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TeamRequest'}
+      responses:
+        "200": {description: Updated team, content: {application/json: {schema: {$ref: '#/components/schemas/Team'}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/Conflict'}
+        "503": {description: Chat is disabled or unavailable for Teams.}
+    delete:
+      operationId: deleteTeam
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete a team
+      description: Deletes the team and closes its conversations between agents. The owner can delete a team. Agent-scoped API keys are denied. Requires Chat enabled with chat.enabled=true and sign-in enabled.
+      tags: [Teams]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "204": {description: Team deleted.}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "503": {description: Chat is disabled or unavailable for Teams.}
+
   /api/templates:
     get:
       operationId: listTemplates
@@ -13086,6 +13191,59 @@ components:
           type: array
           maxItems: 5
           items: {$ref: '#/components/schemas/AgentTemplateParameter'}
+    TeamRequest:
+      type: object
+      additionalProperties: false
+      required: [name, agents]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 63}
+        agents:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/TeamAgentRequest'}
+    TeamAgentRequest:
+      type: object
+      additionalProperties: false
+      required: [agentId, role]
+      properties:
+        agentId: {type: string}
+        role: {type: string, minLength: 1, maxLength: 40, pattern: '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'}
+        description: {type: string, maxLength: 300}
+    Team:
+      type: object
+      required: [id, name, owner, updatedBy, updatedAt, agents]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        owner: {type: string}
+        updatedBy: {type: string}
+        updatedAt: {type: [string, 'null'], format: date-time}
+        agents:
+          type: array
+          items: {$ref: '#/components/schemas/TeamAgent'}
+    TeamAgent:
+      type: object
+      required: [agentId, agentName, agentType, role, description, status, hasChat, needsUpdate]
+      properties:
+        agentId: {type: string}
+        agentName: {type: string}
+        agentType: {type: string}
+        role: {type: string}
+        description: {type: string}
+        status: {type: string, enum: [running, busy, starting, stopped]}
+        hasChat: {type: boolean}
+        needsUpdate: {type: boolean}
+    TeamCandidate:
+      type: object
+      required: [agentId, agentName, agentType, hasChat]
+      properties:
+        agentId: {type: string}
+        agentName: {type: string}
+        agentType: {type: string}
+        hasChat: {type: boolean}
+        teamId: {type: string}
+        teamName: {type: string}
+        reason: {type: string}
     AgentTemplate:
       type: object
       required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt, usedBy, builtIn, edited, hidden, newerBuiltInAvailable]

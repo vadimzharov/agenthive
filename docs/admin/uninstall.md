@@ -21,7 +21,8 @@ helm uninstall agenthive -n agenthive
 
 The `agenthive-saved-configs` PVC is removed with the release; the backing PV
 outcome depends on its reclaim policy. AgentHive's CRDs (`agentinstances`,
-`agentcapabilities`, `agentdefinitions`, `agenttemplates` and `egresspresets`, all
+`agentcapabilities`, `agentdefinitions`, `agenttemplates`, `agentwebhooks`,
+`teams` and `egresspresets`, all
 `.agenthive.io`) are **kept** (`helm.sh/resource-policy: keep`). Agents you didn't
 delete keep running with nothing managing them. The [Storage
 reference](../reference/storage.md) lists everything that can remain.
