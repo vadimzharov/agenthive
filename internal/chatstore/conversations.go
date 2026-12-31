@@ -70,10 +70,13 @@ func refreshConversation(ctx context.Context, tx *sql.Tx, id int64) error {
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE conversations SET state=CASE
-WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='open') THEN 'asking'
+WHEN closed_at IS NOT NULL THEN 'closed'
+WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='open' AND to_agent_id='') THEN 'asking'
+WHEN EXISTS(SELECT 1 FROM conversation_items i WHERE i.conversation_id=conversations.id AND i.kind='message' AND i.state='waiting' AND EXISTS(SELECT 1 FROM agent_pairs p WHERE p.agent_a_id=min(conversations.from_agent_id,conversations.agent_id) AND p.agent_b_id=max(conversations.from_agent_id,conversations.agent_id) AND p.owner=conversations.owner AND p.paused<>0)) THEN 'paused'
 WHEN EXISTS(SELECT 1 FROM conversation_runs WHERE conversation_id=conversations.id AND state IN ('accepted','started')) THEN 'working'
 WHEN EXISTS(SELECT 1 FROM conversation_items WHERE conversation_id=conversations.id AND kind='message' AND state='waiting') THEN 'waiting'
 WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='answered' AND delivery='pending') THEN 'waiting'
+WHEN EXISTS(SELECT 1 FROM questions WHERE conversation_id=conversations.id AND status='open' AND to_agent_id<>'') THEN 'asking-agent'
 ELSE COALESCE((SELECT CASE
 	WHEN i.kind='message' AND i.state='rejected' THEN 'rejected'
 	WHEN i.kind='question' AND q.delivery='failed' THEN 'failed'
@@ -279,7 +282,7 @@ func loadConversation(ctx context.Context, q querier, id int64) (chatapi.Convers
 // loadItems returns entries of one conversation, with their question, run and
 // place in the queue. The query selects item IDs.
 func (s *Store) loadItems(ctx context.Context, q querier, query string, args ...any) ([]chatapi.Item, error) {
-	rows, err := q.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,COALESCE(i.question_id,0),COALESCE(r.id,''),r.started_at,r.ended_at,COALESCE(c.agent_id,'')
+	rows, err := q.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,COALESCE(i.question_id,0),COALESCE(r.id,''),r.started_at,r.ended_at,COALESCE(c.agent_id,''),COALESCE(NULLIF(i.agent_id,''),CASE WHEN i.kind='failure' THEN r.agent_id ELSE '' END,''),c.from_agent_id
 FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id LEFT JOIN conversation_runs r ON r.id=i.run_id WHERE i.id IN (`+query+`) ORDER BY i.id`, args...)
 	if err != nil {
 		return nil, err
@@ -287,23 +290,26 @@ FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id LEFT JO
 	defer rows.Close()
 	items := []chatapi.Item{}
 	questions := map[int]int64{}
+	peerConversation := map[int]bool{}
 	agentID := ""
 	waiting := false
 	for rows.Next() {
 		var it chatapi.Item
 		var at, questionID int64
-		var runID string
+		var runID, itemAgentID, betweenAgentID string
 		var started, ended sql.NullInt64
-		if err = rows.Scan(&it.ID, &it.ConversationID, &it.Kind, &it.Text, &at, &it.By, &it.Channel, &it.State, &it.Detail, &questionID, &runID, &started, &ended, &agentID); err != nil {
+		if err = rows.Scan(&it.ID, &it.ConversationID, &it.Kind, &it.Text, &at, &it.By, &it.Channel, &it.State, &it.Detail, &questionID, &runID, &started, &ended, &agentID, &itemAgentID, &betweenAgentID); err != nil {
 			return nil, err
 		}
 		it.At = unixTime(at)
+		it.AgentID = itemAgentID
 		if runID != "" {
 			it.Run = &chatapi.RunInfo{ID: runID, StartedAt: timePointer(started), EndedAt: timePointer(ended)}
 		}
 		if questionID != 0 {
 			questions[len(items)] = questionID
 		}
+		peerConversation[len(items)] = betweenAgentID != ""
 		waiting = waiting || it.State == chatapi.MessageWaiting
 		items = append(items, it)
 	}
@@ -328,6 +334,7 @@ FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id LEFT JO
 		it := &items[i]
 		it.Ahead = ahead[it.ID]
 		mayResend := it.Kind == chatapi.ItemFailure || it.State == chatapi.MessageRejected || (it.Kind == chatapi.ItemQuestion && it.Question != nil && it.Question.Delivery == chatapi.DeliveryFailed)
+		mayResend = mayResend && !peerConversation[i]
 		if mayResend {
 			_, _, err = resendTarget(ctx, q, *it)
 			if err != nil && !errors.Is(err, chatapi.ErrNotWaiting) {

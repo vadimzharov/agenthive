@@ -291,6 +291,42 @@ func TestDeleteAgentKeepsConversationUntilBothAgentsAreGone(t *testing.T) {
 	}
 }
 
+func TestThreadStateAndFilterIncludePeerAndPausedConversations(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := s.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || detail.State != chatapi.ThreadWaiting {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+	page, err := s.Threads(ctx, chatapi.ThreadFilter{Owner: "owner", AgentID: "a"})
+	if err != nil || len(page.Recent) != 1 || page.Recent[0].ID != asked.Question.BetweenID {
+		t.Fatalf("from threads=%+v err=%v", page, err)
+	}
+	if _, err = s.db.Exec(`UPDATE settings SET value='1' WHERE key='messagesBetweenAgents'`); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review another"})
+	if err != nil || !second.Paused {
+		t.Fatalf("second=%+v err=%v", second, err)
+	}
+	detail, err = s.GetConversation(ctx, second.Question.BetweenID, 0, 10)
+	if err != nil || detail.State != chatapi.ThreadPaused {
+		t.Fatalf("paused detail=%+v err=%v", detail, err)
+	}
+	page, err = s.Threads(ctx, chatapi.ThreadFilter{Owner: "owner", AgentID: "a"})
+	if err != nil || len(page.Waiting) != 1 || page.Waiting[0].State != chatapi.ThreadPaused {
+		t.Fatalf("waiting threads=%+v err=%v", page, err)
+	}
+	n, err := s.CountOpen(ctx, "owner")
+	if err != nil || n != 1 {
+		t.Fatalf("count open=%d err=%v", n, err)
+	}
+}
+
 func questionItem(t *testing.T, s *Store, conversationID int64) int64 {
 	t.Helper()
 	var id int64

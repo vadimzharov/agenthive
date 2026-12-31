@@ -449,7 +449,7 @@ func (s *Store) List(ctx context.Context, f chatapi.Filter) (chatapi.Page, error
 }
 func (s *Store) CountOpen(ctx context.Context, owner string) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM questions WHERE owner=? AND status='open'", owner).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM questions WHERE owner=? AND status='open' AND to_agent_id='')+(SELECT count(*) FROM conversations WHERE owner=? AND state='paused')`, owner, owner).Scan(&n)
 	return n, err
 }
 
