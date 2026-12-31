@@ -83,9 +83,12 @@ export function deliveryTone(item) {
 }
 
 // Message counter text: "6 of 20 messages without you"
+// The question that waits behind the limit is counted, but it isn't sent yet.
+const messagesSent = (between) => Math.min(between.messages, between.limit);
+
 export function messagesWithoutYouText(between) {
   if (!between) return "";
-  return `${between.messages} of ${between.limit} messages without you`;
+  return `${messagesSent(between)} of ${between.limit} messages without you`;
 }
 
 // Title for the between-agent conversation detail header.
@@ -120,5 +123,5 @@ export function pausedBar(between) {
   const stop = "If you stop, the agent that waits is told and gets no answer.";
   return between.pausedByOwner
     ? { title: `You paused ${both}`, text: `New messages wait in all their conversations until you continue. ${stop}` }
-    : { title: `Paused: ${both} sent ${between.messages} messages without you`, text: `All their conversations count together. Continue allows ${between.limit} more. ${stop}` };
+    : { title: `Paused: ${both} sent ${messagesSent(between)} messages without you`, text: `All their conversations count together. Continue allows ${between.limit} more. ${stop}` };
 }

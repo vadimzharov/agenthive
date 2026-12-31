@@ -125,4 +125,4 @@ other. The teams are kept and work again when Chat is back on.
 | `You aren't in a team.` | Add the agent on the **Teams** page. |
 | `There's no "<role>" in your team.` | Check the role on the **Teams** page. `ah peers` lists the right ones. |
 | `<role> is stopped` | Start that agent, then tell the first one to ask again. |
-| `Your owner has to continue the conversation first.` | Open the conversation on the **Chat** page and select **Continue**. |
+| `Your question waits until your owner continues the two of you.` | Open the conversation on the **Chat** page and select **Continue**. |

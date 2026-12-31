@@ -162,6 +162,45 @@ func TestPausedPeerAskInTaskSaysRunEnds(t *testing.T) {
 	}
 }
 
+// A held question can't be answered now, so the session parks at once. The
+// text depends on how the agent type is continued.
+func TestPausedPeerAskParksTheSession(t *testing.T) {
+	for _, tc := range []struct{ name, session, wait, takeBody, want string }{
+		{"native wake", "SESSION_FOR_TEST", "", `{"id":28,"status":"open"}`, "End your turn now. You will be continued"},
+		{"background command", "SESSION_FOR_TEST", "background", `{"id":28,"status":"open"}`, "ah answer 28 --background"},
+		{"no session", "", "", `{"id":28,"status":"open"}`, "Run `ah answer 28` later."},
+		{"not parked", "SESSION_FOR_TEST", "", "", "Run `ah answer 28` later."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AGENTHIVE_TASK_ID", "")
+			t.Setenv("AGENTHIVE_SESSION_ENV", tc.session)
+			t.Setenv("AGENTHIVE_SESSION_WAIT", tc.wait)
+			parked := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/agent/peers/ask" {
+					_, _ = io.WriteString(w, `{"question":{"id":28,"status":"open","to":{"role":"architect","agentName":"claude-1"}},"paused":true}`)
+					return
+				}
+				body, _ := io.ReadAll(r.Body)
+				parked = r.URL.Path == "/api/agent/questions/28/take" && strings.Contains(string(body), `"park":true`)
+				if tc.takeBody == "" {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+				_, _ = io.WriteString(w, tc.takeBody)
+			}))
+			defer server.Close()
+			out := captureStdout(func() {
+				if code := cmdAskPeer(&apiClient{base: server.URL, http: server.Client()}, []string{"architect", "question"}, false); code != 0 {
+					t.Fatalf("cmdAskPeer returned %d", code)
+				}
+			})
+			if !parked || !strings.Contains(out, "waits until your owner continues the two of you. ") || !strings.Contains(out, tc.want) {
+				t.Fatalf("parked=%v output=%q", parked, out)
+			}
+		})
+	}
+}
+
 func TestPeersPrintsTeamAndTeammates(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/api/agent/peers" {

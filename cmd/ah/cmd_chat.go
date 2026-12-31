@@ -295,12 +295,8 @@ func cmdAnswerWithMode(c *apiClient, args []string, asJSON, lookFirst bool) int 
 			}
 			if os.Getenv("AGENTHIVE_TASK_ID") != "" {
 				fmt.Fprintf(os.Stdout, "%s hasn't answered question %d yet. End this run now. The answer starts the next run of this conversation.\n", answerer, id)
-			} else if chatNeedsBackgroundWait() {
-				fmt.Fprintf(os.Stdout, "%s hasn't answered question %d yet. %s\n", answerer, id, backgroundWaitHint(id))
-			} else if os.Getenv("AGENTHIVE_SESSION_ENV") == "" {
-				fmt.Fprintf(os.Stdout, "%s hasn't answered question %d yet. Run `ah answer %d` later.\n", answerer, id, id)
 			} else {
-				fmt.Fprintf(os.Stdout, "%s hasn't answered question %d yet. End your turn now. You will be continued in this session with the answer.\n", answerer, id)
+				fmt.Fprintf(os.Stdout, "%s hasn't answered question %d yet. %s\n", answerer, id, parkedHint(id))
 			}
 			return 0
 		}
@@ -332,6 +328,17 @@ func chatNeedsBackgroundWait() bool { return os.Getenv("AGENTHIVE_SESSION_WAIT")
 
 func backgroundWaitHint(id int64) string {
 	return fmt.Sprintf("Start this as a background command now, then go on or end your turn: ah answer %d --background\nIt continues this session with the answer. Without it, the answer can't reach you.", id)
+}
+
+// parkedHint says how a session that stops waiting gets the answer.
+func parkedHint(id int64) string {
+	if chatNeedsBackgroundWait() {
+		return backgroundWaitHint(id)
+	}
+	if os.Getenv("AGENTHIVE_SESSION_ENV") == "" {
+		return fmt.Sprintf("Run `ah answer %d` later.", id)
+	}
+	return "End your turn now. You will be continued in this session with the answer."
 }
 
 func chatSessionID() string {

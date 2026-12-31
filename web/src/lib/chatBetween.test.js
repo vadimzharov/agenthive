@@ -94,6 +94,7 @@ test("deliveryTone", () => {
 test("messagesWithoutYouText", () => {
   assert.equal(messagesWithoutYouText(between()), "6 of 20 messages without you");
   assert.equal(messagesWithoutYouText(between({ paused: true })), "6 of 20 messages without you");
+  assert.equal(messagesWithoutYouText(between({ messages: 21, paused: true })), "20 of 20 messages without you");
   assert.equal(messagesWithoutYouText(undefined), "");
 });
 
@@ -119,7 +120,7 @@ test("buttons and pause bar follow the two agents, not the conversation's state"
   const cases = [
     [{ state: "working", between: between() }, ["pause", "stop"], undefined],
     [{ state: "done", between: between({ paused: true, pausedByOwner: true }) }, ["continue", "stop"], "You paused codex-2 and claude-1"],
-    [{ state: "paused", between: between({ paused: true, messages: 20 }) }, ["continue", "stop"], "Paused: codex-2 and claude-1 sent 20 messages without you"],
+    [{ state: "paused", between: between({ paused: true, messages: 21 }) }, ["continue", "stop"], "Paused: codex-2 and claude-1 sent 20 messages without you"],
     [{ state: "closed", between: between({ paused: true, closedAt: "now" }) }, [], undefined],
   ];
   for (const [conversation, controls, title] of cases) {

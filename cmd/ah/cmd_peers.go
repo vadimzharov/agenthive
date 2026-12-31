@@ -141,10 +141,17 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 		return 0
 	}
 	if result.Paused {
+		// Nobody can answer now, so don't hold the turn. Parking is what lets
+		// AgentHive continue the session when the answer comes.
+		id := result.Question.ID
+		hint := parkedHint(id)
+		if _, _, err := takeQuestion(c, id, 0, true); err != nil {
+			hint = fmt.Sprintf("Run `ah answer %d` later.", id)
+		}
 		if asJSON {
 			fmt.Fprintln(os.Stdout, string(b))
 		} else {
-			fmt.Fprintf(os.Stdout, "Your owner has to continue the conversation first. The question is waiting. Run: ah answer %d later.\n", result.Question.ID)
+			fmt.Fprintf(os.Stdout, "Your question waits until your owner continues the two of you. %s\n", hint)
 		}
 		return 0
 	}
