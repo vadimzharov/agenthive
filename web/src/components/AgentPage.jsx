@@ -677,7 +677,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         destructive={false}
         onConfirm={async () => { await api.rotateInstanceAccessKey(instance.spec.id); setAccessKey(await api.getInstanceAccessKeyMetadata(instance.spec.id)); onRefresh?.(); }}
       />
-      <DeleteInstanceDialog instance={instance} open={deleteOpen} onOpenChange={setDeleteOpen} onDeleted={async () => { onRefresh?.(); onBack(); }} />
+      <DeleteInstanceDialog instance={instance} open={deleteOpen} onOpenChange={setDeleteOpen} onDeleted={async () => { onRefresh?.(); onBack(); }} chatStatus={chatStatus} />
 
       {/* Update confirmation dialog (issue #240) */}
       <UpdateDialog
