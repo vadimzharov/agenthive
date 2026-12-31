@@ -176,6 +176,7 @@ type Item struct {
 // RunInfo is what the owner sees of a run.
 type RunInfo struct {
 	ID        string     `json:"id"`
+	AgentID   string     `json:"agentId,omitempty"`
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 	EndedAt   *time.Time `json:"endedAt,omitempty"`
 }

@@ -222,7 +222,7 @@ func (s *Store) processLinkedAnswer(ctx context.Context, tx *sql.Tx, u TelegramI
 		}
 	}
 	if questionID == 0 {
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM questions WHERE owner=? AND kind='question' AND status='open' ORDER BY id DESC LIMIT 11`, link.Owner)
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM questions WHERE owner=? AND kind='question' AND status='open' AND to_agent_id='' ORDER BY id DESC LIMIT 11`, link.Owner)
 		if err != nil {
 			return err
 		}
@@ -352,7 +352,7 @@ func queueCallback(ctx context.Context, tx *sql.Tx, u TelegramInbound, text stri
 	return err
 }
 func queueOpenTelegramQuestions(ctx context.Context, tx *sql.Tx, owner string, now time.Time) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM questions WHERE owner=? AND kind='question' AND status='open' ORDER BY id DESC`, owner)
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM questions WHERE owner=? AND kind='question' AND status='open' AND to_agent_id='' ORDER BY id DESC`, owner)
 	if err != nil {
 		return err
 	}

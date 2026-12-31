@@ -23,10 +23,10 @@ func (s *Store) Threads(ctx context.Context, f chatapi.ThreadFilter) (chatapi.Th
 	if f.Before == "" {
 		// Its time is that of the oldest open question.
 		waiting, err := queryThreads(ctx, s.db, `SELECT * FROM (
-SELECT 'conversation' AS kind,c.id,c.agent_id,c.agent_name,c.owner,c.title,'asking','',0,(SELECT min(created_at) FROM questions q WHERE q.conversation_id=c.id AND q.status='open') AS since FROM conversations c WHERE c.owner=? AND c.state='asking'
+SELECT 'conversation' AS kind,c.id,c.agent_id,c.agent_name,c.owner,c.title,c.state,'',0,COALESCE((SELECT min(created_at) FROM questions q WHERE q.conversation_id=c.id AND q.status='open'),c.updated_at) AS since FROM conversations c WHERE c.owner=? AND c.state IN ('asking','paused')
 UNION ALL
-SELECT 'question',id,agent_id,agent_name,owner,substr(text,1,2000),'asking',status,COALESCE(json_extract(origin,'$.taskId'),'')<>'',created_at FROM questions WHERE owner=? AND status='open' AND conversation_id IS NULL
-) WHERE ?='' OR agent_id=? ORDER BY since,id`, f.Owner, f.Owner, f.AgentID, f.AgentID)
+SELECT 'question',id,agent_id,agent_name,owner,substr(text,1,2000),'asking',status,COALESCE(json_extract(origin,'$.taskId'),'')<>'',created_at FROM questions WHERE owner=? AND status='open' AND conversation_id IS NULL AND to_agent_id=''
+) AS waiting_threads WHERE ?='' OR agent_id=? OR (kind='conversation' AND EXISTS(SELECT 1 FROM conversations c WHERE c.id=waiting_threads.id AND c.from_agent_id=?)) ORDER BY since,id`, f.Owner, f.Owner, f.AgentID, f.AgentID, f.AgentID)
 		if err != nil {
 			return page, err
 		}
@@ -42,10 +42,10 @@ SELECT 'question',id,agent_id,agent_name,owner,substr(text,1,2000),'asking',stat
 	// Each half stops after a page, so that only the indexes are read.
 	recent, err := queryThreads(ctx, s.db, `SELECT * FROM (
 SELECT 'conversation' AS kind,id,agent_id,agent_name,owner,title,state,'',0,updated_at FROM conversations
-WHERE owner=?1 AND state<>'asking' AND (?2='' OR agent_id=?2) AND (updated_at<?3 OR (updated_at=?3 AND (id<?4 OR (id=?4 AND 'conversation'<?5)))) ORDER BY updated_at DESC,id DESC LIMIT ?6)
+WHERE owner=?1 AND state NOT IN ('asking','paused') AND (?2='' OR agent_id=?2 OR from_agent_id=?2) AND (updated_at<?3 OR (updated_at=?3 AND (id<?4 OR (id=?4 AND 'conversation'<?5)))) ORDER BY updated_at DESC,id DESC LIMIT ?6)
 UNION ALL SELECT * FROM (
 SELECT kind,id,agent_id,agent_name,owner,substr(text,1,2000),CASE WHEN delivery='failed' THEN 'failed' WHEN status='answered' AND delivery='pending' THEN 'waiting' ELSE 'done' END,status,COALESCE(json_extract(origin,'$.taskId'),'')<>'',updated_at FROM questions
-WHERE owner=?1 AND conversation_id IS NULL AND status<>'open' AND (?2='' OR agent_id=?2) AND (updated_at<?3 OR (updated_at=?3 AND (id<?4 OR (id=?4 AND kind<?5)))) ORDER BY updated_at DESC,id DESC LIMIT ?6)
+WHERE owner=?1 AND conversation_id IS NULL AND to_agent_id='' AND status<>'open' AND (?2='' OR agent_id=?2) AND (updated_at<?3 OR (updated_at=?3 AND (id<?4 OR (id=?4 AND kind<?5)))) ORDER BY updated_at DESC,id DESC LIMIT ?6)
 ORDER BY updated_at DESC,id DESC,kind DESC LIMIT ?6`, f.Owner, f.AgentID, at, id, kind, limit+1)
 	if err != nil {
 		return page, err

@@ -12363,6 +12363,7 @@ components:
           description: The run the agent has now, for its live output and to stop it. Missing when there is none.
           properties:
             id: {type: string}
+            agentId: {type: string, description: The agent running this conversation run.}
             startedAt: {type: string, format: date-time}
           required: [id]
         items: {type: array, items: {$ref: "#/components/schemas/ChatItem"}}
@@ -12389,6 +12390,7 @@ components:
           description: The run a message started, or the one that wrote this entry.
           properties:
             id: {type: string}
+            agentId: {type: string, description: The agent running this conversation run.}
             startedAt: {type: string, format: date-time}
             endedAt: {type: string, format: date-time}
           required: [id]

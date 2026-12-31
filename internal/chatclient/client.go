@@ -156,6 +156,9 @@ func (c *Client) call(ctx context.Context, path string, in, out any) error {
 					return chatapi.ErrNotFound
 				}
 			case 409:
+				if e.Error == chatapi.ErrNotBetweenAgents.Error() {
+					return chatapi.ErrNotBetweenAgents
+				}
 				if e.Error == chatapi.ErrRunActive.Error() {
 					return chatapi.ErrRunActive
 				}
@@ -167,6 +170,9 @@ func (c *Client) call(ctx context.Context, path string, in, out any) error {
 				}
 				return chatapi.ErrAlreadyAnswered
 			case 410:
+				if e.Error == chatapi.ErrConversationClosed.Error() {
+					return chatapi.ErrConversationClosed
+				}
 				return chatapi.ErrClosed
 			case 429:
 				if e.Error == chatapi.ErrTooManyWaiting.Error() {

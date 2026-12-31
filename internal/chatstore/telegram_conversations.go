@@ -60,7 +60,7 @@ func queueTelegramAgents(ctx context.Context, tx *sql.Tx, link ChannelLink, now 
 	lines, example := []string{"Your agents:"}, ""
 	for _, a := range agents {
 		var waits bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE c.agent_id=? AND i.kind='message' AND i.state='waiting')`, a.ID).Scan(&waits); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id WHERE c.agent_id=? AND c.from_agent_id='' AND i.kind='message' AND i.state='waiting')`, a.ID).Scan(&waits); err != nil {
 			return err
 		}
 		line := a.Name + ": " + string(a.State)
@@ -164,7 +164,7 @@ func matchAgent(text string, agents []chatapi.DirectoryAgent) (*chatapi.Director
 func (s *Store) continueTelegramConversation(ctx context.Context, tx *sql.Tx, u TelegramInbound, link ChannelLink, now time.Time) error {
 	var id int64
 	var agentID, agentName string
-	err := tx.QueryRowContext(ctx, `SELECT c.id,c.agent_id,c.agent_name FROM conversation_channel_messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.channel='telegram' AND m.external_user_id=? AND m.message_id=? AND c.owner=?`, u.ExternalUserID, u.ReplyToMessageID, link.Owner).Scan(&id, &agentID, &agentName)
+	err := tx.QueryRowContext(ctx, `SELECT c.id,c.agent_id,c.agent_name FROM conversation_channel_messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.channel='telegram' AND m.external_user_id=? AND m.message_id=? AND c.owner=? AND c.from_agent_id=''`, u.ExternalUserID, u.ReplyToMessageID, link.Owner).Scan(&id, &agentID, &agentName)
 	if err == sql.ErrNoRows {
 		return queueTelegramDirect(ctx, tx, u.ExternalUserID, "direct_notice", "Nothing was sent. I don't know what this belongs to. To start something new, use /to and a name.", now)
 	}
@@ -242,7 +242,7 @@ func queueConversationMessage(ctx context.Context, tx *sql.Tx, owner string, con
 		kinds = append(kinds, "conversation_file")
 	}
 	for _, kind := range kinds {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,conversation_id,kind,payload,next_try,created_at) SELECT channel,owner,?,?,?,?,? FROM channel_links WHERE channel='telegram' AND owner=?`, conversationID, kind, text, now.UnixNano(), now.UnixNano(), owner); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_outbox(channel,owner,conversation_id,kind,payload,next_try,created_at) SELECT channel,owner,?,?,?,?,? FROM channel_links WHERE channel='telegram' AND owner=? AND EXISTS(SELECT 1 FROM conversations c WHERE c.id=? AND c.owner=? AND c.from_agent_id='')`, conversationID, kind, text, now.UnixNano(), now.UnixNano(), owner, conversationID, owner); err != nil {
 			return err
 		}
 	}
@@ -280,7 +280,7 @@ func lastWrittenFrom(ctx context.Context, tx *sql.Tx, conversationID int64, owne
 	if err := tx.QueryRowContext(ctx, `SELECT channel,at FROM conversation_items WHERE conversation_id=? AND kind='message' AND by=? ORDER BY id DESC LIMIT 1`, conversationID, owner).Scan(&channel, &at); err != nil && err != sql.ErrNoRows {
 		return "", err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT answer FROM questions WHERE conversation_id=? AND status='answered'`, conversationID)
+	rows, err := tx.QueryContext(ctx, `SELECT answer FROM questions WHERE conversation_id=? AND status='answered' AND to_agent_id=''`, conversationID)
 	if err != nil {
 		return "", err
 	}
