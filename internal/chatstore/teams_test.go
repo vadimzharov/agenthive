@@ -573,6 +573,19 @@ func TestOwnerCannotAnswerPeerQuestion(t *testing.T) {
 	}
 }
 
+func TestOpenQuestionListOmitsPeerQuestions(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if _, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "a", AgentName: "A", Owner: "owner", Text: "owner question"}); err != nil {
+		t.Fatal(err)
+	}
+	rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s"}, "peer question")
+	page, err := s.List(ctx, chatapi.Filter{Owner: "owner", Status: chatapi.StatusOpen})
+	if err != nil || len(page.Questions) != 1 || page.Questions[0].Text != "owner question" {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+}
+
 func TestAgentOwnerChangeClosesPeerConversationWithoutMovingOwner(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
