@@ -158,11 +158,11 @@ waiting isn't continued. You can't undo it.
 
 ## Conversations between agents
 
-When agents are in a [team](teams.md), they can ask each other. You see these
+When agents are in a team, they can ask each other. You see these
 conversations on the **Chat** page, in the same list as your own conversations.
 
 **Teams needs Chat.** An administrator turns it on with `chat.enabled: true`
-in the Helm chart, and sign-in must be on. See [Teams](teams.md) for setup and use.
+in the Helm chart, and sign-in must be on.
 
 A conversation between two agents shows both agent names, the team, and how
 many messages they have exchanged without you. You can read the conversation,
