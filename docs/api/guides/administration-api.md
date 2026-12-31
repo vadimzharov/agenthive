@@ -361,7 +361,7 @@ HTTP 400. `storageHomeSize` can be changed in an instance update and takes
 effect on restart; an empty string follows the fleet default. See
 [Persistent volumes and deletion](../../reference/storage.md#persistent-volumes-and-deletion)
 for how the namespace storage quota is calculated, and
-[Temporary home folder](../../reference/storage.md#temporary-home-folder) for
+[Temporary home folder](../../reference/storage.md#home-folder) for
 the home limit's lifecycle.
 
 ## Capabilities and harness
