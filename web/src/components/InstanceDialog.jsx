@@ -1032,6 +1032,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       }
       payload.opencodeConfigJson =
         form.opencodeConfigJson !== originalOpencodeJson ? form.opencodeConfigJson : undefined;
+      // storageHomeSize: only send when changed; cleared sends "".
+      if (form.storageHomeSize === (instance?.spec?.storageHomeSize || "")) {
+        delete payload.storageHomeSize;
+      }
       // keepHomeFolders: only send when changed; emptied list sends [].
       if (JSON.stringify(form.keepHomeFolders) !== JSON.stringify(instance?.spec?.keepHomeFolders || [])) {
         payload.keepHomeFolders = form.keepHomeFolders;
@@ -2149,7 +2153,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         )}
                       </div>
                     )}
-                    {form.mode !== "task" && <KeepHomeFolders value={form.keepHomeFolders} onChange={(folders) => setForm((f) => ({ ...f, keepHomeFolders: folders }))} editing={!!editingName} agentDefinition={activeDefinition} />}
+                    {form.mode !== "task" && <KeepHomeFolders value={form.keepHomeFolders} onChange={(folders) => setForm((f) => ({ ...f, keepHomeFolders: folders }))} editing={!!editingName} baseline={instance?.spec?.keepHomeFolders || []} agentDefinition={activeDefinition} />}
                     {editingName && <p className="text-xs text-muted-foreground">Volumes can grow, not shrink. Growing needs a StorageClass that allows volume expansion.</p>}
                     {storageErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Resources</p>

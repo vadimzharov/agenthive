@@ -49,3 +49,23 @@ test("specToForm: workspaceVolume keeps unset and persistent apart", () => {
 test("specToForm: workspaceVolume ephemeral is preserved", () => {
   assert.equal(specToForm({ workspaceVolume: "ephemeral" }, {}).workspaceVolume, "ephemeral");
 });
+
+test("specToForm: storageHomeSize and keepHomeFolders are preserved", () => {
+  const spec = { storageHomeSize: "15Gi", keepHomeFolders: [".config", ".aws"] };
+  const form = specToForm(spec, {});
+  assert.equal(form.storageHomeSize, "15Gi");
+  assert.deepEqual(form.keepHomeFolders, [".config", ".aws"]);
+});
+
+test("specToForm: storageHomeSize and keepHomeFolders default to empty", () => {
+  const form = specToForm({}, {});
+  assert.equal(form.storageHomeSize, "");
+  assert.deepEqual(form.keepHomeFolders, []);
+});
+
+test("templateInstanceToForm: storageHomeSize and keepHomeFolders preserved", () => {
+  const spec = { storageHomeSize: "20Gi", keepHomeFolders: [".local"] };
+  const form = templateInstanceToForm(spec, {});
+  assert.equal(form.storageHomeSize, "20Gi");
+  assert.deepEqual(form.keepHomeFolders, [".local"]);
+});

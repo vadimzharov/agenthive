@@ -14,13 +14,14 @@ const READY_MADE = [
 
 const MAX_CUSTOM = 4;
 
-export function KeepHomeFolders({ value, onChange, editing, agentDefinition }) {
+export function KeepHomeFolders({ value, onChange, editing, baseline = null, agentDefinition }) {
   const [newFolder, setNewFolder] = React.useState("");
   const [addError, setAddError] = React.useState("");
   const home = agentDefinition?.user?.home || "/home/<agent>";
 
   const readyMadeChecked = value.filter((f) => READY_MADE.some((rm) => rm.folder === f));
   const customFolders = value.filter((f) => !READY_MADE.some((rm) => rm.folder === f));
+  const orig = baseline || [];
 
   function toggleReadyMade(folder, checked) {
     if (checked) {
@@ -87,7 +88,7 @@ export function KeepHomeFolders({ value, onChange, editing, agentDefinition }) {
         <div key={folder} className="flex items-center gap-2 text-sm">
           <span className="flex-1">
             <code className="rounded bg-muted px-1 text-[12px]">{keepHomeFolderResolvedPath(folder, home)}</code>
-            {editing && !value.includes(folder) && (
+            {editing && !orig.includes(folder) && (
               <span className="ml-2 text-xs text-amber-400">(new)</span>
             )}
           </span>
@@ -112,10 +113,10 @@ export function KeepHomeFolders({ value, onChange, editing, agentDefinition }) {
         </div>
       )}
       {addError && <p className="text-xs text-destructive">{addError}</p>}
-      {editing && customFolders.some((f) => !value.includes(f)) && (
+      {editing && customFolders.some((f) => !orig.includes(f)) && (
         <p className="text-xs text-muted-foreground">Its current contents aren't copied. Copy what you need to /workspace first.</p>
       )}
-      {editing && readyMadeChecked.some((f) => value.includes(f)) && (
+      {editing && orig.some((f) => !value.includes(f)) && (
         <p className="text-xs text-muted-foreground">Removing a folder keeps its data on the volume. Add it back and the data returns.</p>
       )}
       <p className="text-xs text-muted-foreground">These folders survive a restart. <strong>Logins saved in them are kept too</strong>, and are part of agent backups. Folders only, not single files.</p>
