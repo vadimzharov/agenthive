@@ -291,7 +291,7 @@ func loadConversation(ctx context.Context, q querier, id int64) (chatapi.Convers
 // loadItems returns entries of one conversation, with their question, run and
 // place in the queue. The query selects item IDs.
 func (s *Store) loadItems(ctx context.Context, q querier, query string, args ...any) ([]chatapi.Item, error) {
-	rows, err := q.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,COALESCE(i.question_id,0),COALESCE(r.id,''),r.started_at,r.ended_at,COALESCE(c.agent_id,''),COALESCE(NULLIF(i.agent_id,''),r.agent_id,''),c.from_agent_id,COALESCE(r.agent_id,'')
+	rows, err := q.QueryContext(ctx, `SELECT i.id,i.conversation_id,i.kind,i.text,i.at,i.by,i.channel,i.state,i.detail,COALESCE(i.question_id,0),COALESCE(r.id,''),r.started_at,r.ended_at,COALESCE(c.agent_id,''),COALESCE(NULLIF(i.agent_id,''),CASE WHEN i.kind<>'message' THEN r.agent_id END,''),c.from_agent_id,COALESCE(r.agent_id,'')
 FROM conversation_items i JOIN conversations c ON c.id=i.conversation_id LEFT JOIN conversation_runs r ON r.id=i.run_id WHERE i.id IN (`+query+`) ORDER BY i.id`, args...)
 	if err != nil {
 		return nil, err
