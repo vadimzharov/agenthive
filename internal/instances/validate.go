@@ -48,6 +48,7 @@ func createQuantityFields(req CreateRequest) map[string]string {
 		"storageConfigSize":      req.StorageConfigSize,
 		"storageDataSize":        req.StorageDataSize,
 		"storageWorkspaceSize":   req.StorageWorkspaceSize,
+		"storageHomeSize":        req.StorageHomeSize,
 		"resourceRequestsCpu":    req.ResourceRequestsCPU,
 		"resourceRequestsMemory": req.ResourceRequestsMemory,
 		"resourceLimitsMemory":   req.ResourceLimitsMemory,
@@ -60,11 +61,19 @@ func updateQuantityFields(req UpdateRequest, existing *StoredSpec) map[string]st
 		"storageConfigSize":      firstNonEmpty(req.StorageConfigSize, existing.StorageConfigSize),
 		"storageDataSize":        firstNonEmpty(req.StorageDataSize, existing.StorageDataSize),
 		"storageWorkspaceSize":   firstNonEmpty(req.StorageWorkspaceSize, existing.StorageWorkspaceSize),
+		"storageHomeSize":        updateHomeSizeField(req.StorageHomeSize, existing.StorageHomeSize),
 		"resourceRequestsCpu":    updateResourceField(req.ResourceRequestsCPU, existing.ResourceRequestsCPU, req.resourceRequestsCPUPresent),
 		"resourceRequestsMemory": updateResourceField(req.ResourceRequestsMemory, existing.ResourceRequestsMemory, req.resourceRequestsMemoryPresent),
 		"resourceLimitsMemory":   updateResourceField(req.ResourceLimitsMemory, existing.ResourceLimitsMemory, req.resourceLimitsMemoryPresent),
 		"resourceLimitsCpu":      updateResourceField(req.ResourceLimitsCPU, existing.ResourceLimitsCPU, req.resourceLimitsCPUPresent),
 	}
+}
+
+func updateHomeSizeField(requested *string, existing string) string {
+	if requested == nil {
+		return existing
+	}
+	return *requested
 }
 
 func validateStorageSizeUpdate(req UpdateRequest, existing *StoredSpec) error {

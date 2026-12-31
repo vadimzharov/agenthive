@@ -412,3 +412,18 @@ func TestValidateQuantitiesDeterministicError(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeSizeQuantityValidation(t *testing.T) {
+	if err := validateQuantities(createQuantityFields(CreateRequest{StorageHomeSize: "invalid"})); err == nil || !strings.Contains(err.Error(), "storageHomeSize") {
+		t.Fatalf("create validation error = %v, want storageHomeSize", err)
+	}
+	existing := &StoredSpec{StorageHomeSize: "5Gi"}
+	invalid := "0Gi"
+	if err := validateQuantities(updateQuantityFields(UpdateRequest{StorageHomeSize: &invalid}, existing)); err == nil || !strings.Contains(err.Error(), "storageHomeSize") {
+		t.Fatalf("update validation error = %v, want storageHomeSize", err)
+	}
+	cleared := ""
+	if err := validateQuantities(updateQuantityFields(UpdateRequest{StorageHomeSize: &cleared}, existing)); err != nil {
+		t.Fatalf("clearing home size should select the fleet default: %v", err)
+	}
+}
