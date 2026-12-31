@@ -1827,9 +1827,6 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 			return checkCreateWarnings{}, err
 		}
 	}
-	if err != nil {
-		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
-	}
 	if req.TaskHandoff != nil {
 		if existing.Mode != "task" {
 			return checkCreateWarnings{}, fmt.Errorf("taskHandoff is only supported for task-mode instances")
