@@ -258,7 +258,7 @@ func loadBetween(ctx context.Context, q querier, id int64, between **chatapi.Bet
 	var fromConversation, closedAt sql.NullInt64
 	var closedReason string
 	var messages, paused, pausedByOwner int
-	err := q.QueryRowContext(ctx, `SELECT c.team_id,c.team_name,c.from_agent_id,c.from_agent_name,c.from_role,c.agent_id,c.agent_name,c.agent_role,COALESCE(c.from_conversation_id,0),COALESCE(p.messages,0),COALESCE(p.paused,0),COALESCE(p.paused_by_owner,0),c.closed_at,c.closed_reason FROM conversations c LEFT JOIN agent_pairs p ON p.agent_a_id=min(c.from_agent_id,c.agent_id) AND p.agent_b_id=max(c.from_agent_id,c.agent_id) WHERE c.id=? AND c.from_agent_id<>''`, id).Scan(&b.TeamID, &b.TeamName, &fromID, &fromName, &fromRole, &toID, &toName, &toRole, &fromConversation, &messages, &paused, &pausedByOwner, &closedAt, &closedReason)
+	err := q.QueryRowContext(ctx, `SELECT c.team_id,c.team_name,c.from_agent_id,c.from_agent_name,c.from_role,c.agent_id,c.agent_name,c.agent_role,COALESCE(c.from_conversation_id,0),COALESCE(p.messages,0),COALESCE(p.paused,0),COALESCE(p.paused_by_owner,0),c.closed_at,c.closed_reason FROM conversations c LEFT JOIN agent_pairs p ON p.agent_a_id=min(c.from_agent_id,c.agent_id) AND p.agent_b_id=max(c.from_agent_id,c.agent_id) AND p.owner=c.owner WHERE c.id=? AND c.from_agent_id<>''`, id).Scan(&b.TeamID, &b.TeamName, &fromID, &fromName, &fromRole, &toID, &toName, &toRole, &fromConversation, &messages, &paused, &pausedByOwner, &closedAt, &closedReason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
