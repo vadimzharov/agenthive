@@ -337,8 +337,7 @@ effect on the next restart. Task agents also have a home folder; its size
 counts toward the task's ephemeral-storage limit, which is the sum of the
 workspace size and the home folder size.
 
-See [Storage](storage.md#home-folder) for what counts toward the limit and
-what a restart deletes.
+See [Storage](storage.md) for the home folder details.
 
 ### Folders to keep {#folders-to-keep}
 
