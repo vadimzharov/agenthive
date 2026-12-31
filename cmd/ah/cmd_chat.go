@@ -31,6 +31,7 @@ type cliQuestion struct {
 	ID     int64           `json:"id"`
 	Status chatapi.Status  `json:"status"`
 	Answer *chatapi.Answer `json:"answer,omitempty"`
+	To     *chatapi.Peer   `json:"to,omitempty"`
 }
 
 const (
@@ -52,6 +53,9 @@ func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 		} else {
 			words = append(words, arg)
 		}
+	}
+	if len(words) == 2 && words[0] != "owner" {
+		return cmdAskPeer(c, args, asJSON)
 	}
 	if len(words) != 2 || words[0] != "owner" {
 		return fail(errors.New("usage: "+askUsage), 2)
@@ -193,6 +197,9 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 		}
 		wait := chatPollInterval
 		park := false
+		if os.Getenv("AGENTHIVE_TASK_ID") != "" {
+			wait = 0
+		}
 		if !background {
 			left := time.Until(deadline)
 			if left <= wait {
@@ -232,6 +239,10 @@ func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
 			} else {
 				fmt.Fprintln(os.Stdout, q.Answer.Text)
 			}
+			return 0
+		}
+		if q.To != nil && os.Getenv("AGENTHIVE_TASK_ID") != "" {
+			fmt.Fprintf(os.Stdout, "Sent to %s. Finish this run now, without a reply. You will be continued with the answer.\n", q.To.Role)
 			return 0
 		}
 		if q.Status == chatapi.StatusClosed {
