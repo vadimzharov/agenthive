@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
@@ -14,6 +15,7 @@ type teamControlFake struct {
 	chatapi.TeamService
 	called string
 	gotID  int64
+	onStop func()
 }
 
 func (f *teamControlFake) PauseConversation(_ context.Context, id int64) (chatapi.Conversation, error) {
@@ -26,6 +28,9 @@ func (f *teamControlFake) ContinueConversation(_ context.Context, id int64) (cha
 }
 func (f *teamControlFake) StopConversation(_ context.Context, id int64) ([]chatapi.ActiveRun, error) {
 	f.called, f.gotID = "stop", id
+	if f.onStop != nil {
+		f.onStop()
+	}
 	return nil, nil
 }
 
@@ -50,6 +55,25 @@ func TestOwnerControlsOnlyBetweenAgentConversations(t *testing.T) {
 		if w.Code != http.StatusOK || team.called != action.name || team.gotID != 44 {
 			t.Fatalf("%s status=%d called=%s id=%d body=%s", action.name, w.Code, team.called, team.gotID, w.Body.String())
 		}
+	}
+}
+
+func TestStopReturnsConversationAfterServiceClosesIt(t *testing.T) {
+	conversation := &conversationFake{conversation: chatapi.Conversation{ID: 44, AgentID: "agent", Owner: "local:alice", Between: &chatapi.Between{TeamID: "team"}}}
+	team := &teamControlFake{onStop: func() {
+		closed := time.Now()
+		conversation.conversation.Between.ClosedReason = "The owner stopped this conversation."
+		conversation.conversation.Between.ClosedAt = &closed
+	}}
+	s := newTestServer(t)
+	s.SetChat(conversation)
+	s.SetAgentTeams(nil, team)
+	r := chatRequest("local:alice", "user", httptest.NewRequest(http.MethodPost, "/api/chat/conversations/44/stop", nil))
+	r.SetPathValue("id", "44")
+	w := httptest.NewRecorder()
+	s.handleChatStopConversation(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "The owner stopped this conversation.") {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 }
 
