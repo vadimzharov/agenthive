@@ -1213,8 +1213,14 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=COALESCE(closed_at,?),closed_reason=?,state='closed' WHERE from_agent_id<>'' AND closed_at IS NULL AND (EXISTS(SELECT 1 FROM conversation_items i WHERE i.conversation_id=conversations.id AND i.state='rejected' AND i.detail=?) OR EXISTS(SELECT 1 FROM questions q WHERE q.to_agent_id<>'' AND q.status='answered' AND q.delivery='failed' AND q.detail=? AND q.to_item_id IN(SELECT i.id FROM conversation_items i WHERE i.conversation_id=conversations.id)) OR EXISTS(SELECT 1 FROM questions q WHERE q.conversation_id=conversations.id AND q.to_agent_id<>'' AND q.status='answered' AND json_extract(q.answer,'$.failed')=1 AND json_extract(q.answer,'$.text') LIKE '%'||?||'%'))`, s.now().UnixNano(), restoredReason, restoredReason, restoredReason, restoredReason); err != nil {
+	closedIDs, err := queryIDs(ctx, tx, `SELECT DISTINCT c.id FROM conversations c WHERE c.from_agent_id<>'' AND c.closed_at IS NULL AND (EXISTS(SELECT 1 FROM conversation_items i WHERE i.conversation_id=c.id AND i.state='rejected') OR EXISTS(SELECT 1 FROM questions q JOIN conversation_items i ON i.id=q.to_item_id WHERE i.conversation_id=c.id AND q.to_agent_id<>'' AND q.status='answered' AND json_extract(q.answer,'$.failed')=1))`)
+	if err != nil {
 		return err
+	}
+	for _, id := range closedIDs {
+		if _, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=COALESCE(closed_at,?),closed_reason=?,state='closed' WHERE id=?`, s.now().UnixNano(), restoredReason, id); err != nil {
+			return err
+		}
 	}
 	if err = refreshAllConversations(ctx, tx); err != nil {
 		return err
