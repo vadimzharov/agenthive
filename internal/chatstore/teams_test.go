@@ -526,6 +526,29 @@ func TestRvRejectedSecondMessageKeepsFirstOpen(t *testing.T) {
 	}
 }
 
+func TestLimitPausedPairStaysPausedAfterLimitIncrease(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if _, err := s.db.Exec(`UPDATE settings SET value='1' WHERE key='messagesBetweenAgents'`); err != nil {
+		t.Fatal(err)
+	}
+	first := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s1"}, "first")
+	if !first.Paused {
+		t.Fatal("pair did not pause at its message limit")
+	}
+	if _, err := s.db.Exec(`UPDATE settings SET value='20' WHERE key='messagesBetweenAgents'`); err != nil {
+		t.Fatal(err)
+	}
+	second := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s2"}, "second")
+	if !second.Paused {
+		t.Fatalf("increasing the limit unpaused the pair: %+v", second)
+	}
+	continued, err := s.ContinueConversation(ctx, first.Question.BetweenID)
+	if err != nil || continued.Between.Paused {
+		t.Fatalf("continue=%+v err=%v", continued, err)
+	}
+}
+
 func TestAgentOwnerChangeClosesPeerConversationWithoutMovingOwner(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
