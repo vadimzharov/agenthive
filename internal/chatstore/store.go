@@ -1167,7 +1167,7 @@ func (s *Store) Import(ctx context.Context, r io.Reader) error {
 				if conversationID := itemConversation[l.ToItemID]; conversationID != 0 {
 					closedDuringImport[conversationID] = true
 				}
-				failed := chatapi.Answer{Text: q.To.Role + " (" + q.To.AgentName + ") didn't answer: " + restoredReason, By: q.To.AgentID, Channel: chatapi.ChannelAgent, At: s.now(), Failed: true}
+				failed := chatapi.Answer{Text: restoredReason, By: q.To.AgentID, Channel: chatapi.ChannelAgent, At: s.now(), Failed: true}
 				b, _ := json.Marshal(failed)
 				a = string(b)
 				q.Status, delivery, detail = chatapi.StatusAnswered, chatapi.DeliveryPending, ""

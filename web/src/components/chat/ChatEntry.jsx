@@ -96,7 +96,7 @@ export function AnswerRow({ question, me, retry, busy }) {
   const { status, answer, delivery, detail } = question;
   if (status === "closed") return <p className="pl-[42px] text-xs text-muted-foreground">Dismissed. The agent didn&apos;t get an answer.</p>;
   if (status !== "answered" || !answer) return null;
-  if (answer.failed) return <Bar danger title="The teammate couldn't answer">{answer.text || "The teammate's run failed without a reply."}</Bar>;
+  if (answer.failed) return <Bar danger title={`No answer from ${question.to?.agentName || "the teammate"}`}>{answer.text}</Bar>;
   const who = question.to ? question.to.agentName : person(answer.by, me);
   const label = delivery && delivery !== "none" ? deliveryLabel(delivery, detail) : "";
   return (

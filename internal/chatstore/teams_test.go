@@ -187,7 +187,7 @@ func TestFailedPeerRunAnswersQuestionOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, err := s.Get(ctx, asked.Question.ID)
-	if err != nil || q.Answer == nil || !q.Answer.Failed || q.Answer.Text != "developer (B) didn't answer: agent stopped" || q.Status != chatapi.StatusAnswered {
+	if err != nil || q.Answer == nil || !q.Answer.Failed || q.Answer.Text != "agent stopped" || q.Status != chatapi.StatusAnswered {
 		t.Fatalf("question=%+v err=%v", q, err)
 	}
 	if err = s.FinishRun(ctx, runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunFailed, Reason: "duplicate"}); err != nil {
@@ -230,6 +230,31 @@ func TestRejectedAndCancelledPeerMessagesAnswerQuestion(t *testing.T) {
 				t.Fatalf("question=%+v err=%v", q, err)
 			}
 		})
+	}
+}
+
+// The owner reads "You stopped it" at the run, the agent that asked must not.
+func TestStoppedPeerRunTellsTheAskerWhoStoppedIt(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{
+		From:  chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"},
+		To:    chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"},
+		Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review this",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.FinishRun(ctx, runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunCancelled, Reason: "You stopped it before the agent started."}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Get(ctx, asked.Question.ID)
+	if err != nil || q.Answer == nil || !q.Answer.Failed || q.Answer.Text != "Your owner stopped it before the agent started." {
+		t.Fatalf("question=%+v err=%v", q, err)
 	}
 }
 
@@ -335,7 +360,7 @@ func TestPauseAndStopConversation(t *testing.T) {
 		t.Fatalf("active=%+v err=%v", active, err)
 	}
 	q, err := s.Get(ctx, asked.Question.ID)
-	if err != nil || q.Answer == nil || q.Answer.Text != "developer (B) didn't answer: Your owner stopped this conversation." || !q.Answer.Failed {
+	if err != nil || q.Answer == nil || q.Answer.Text != "Your owner stopped this conversation." || !q.Answer.Failed {
 		t.Fatalf("question=%+v err=%v", q, err)
 	}
 }
