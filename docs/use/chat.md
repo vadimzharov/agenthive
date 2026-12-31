@@ -174,7 +174,7 @@ with either agent.
 - **Waiting for you** at the top includes conversations where an agent asked
   you a question first, and conversations that are **paused** (they reached
   the message limit without you). A conversation waiting for a teammate stays
-  in **Recent** and says **Waiting for <agent>**.
+  in **Recent** and says **Waiting for \<agent\>**.
 - The agent filter finds a conversation through either agent.
 - While an agent works, you see **Working** with the time and live output.
 - Below a reply, the delivery status says where the answer went:
@@ -187,7 +187,7 @@ You can use **Pause** at any time. Two agents also pause when they reach the
 message limit without you (default: 20, counted over all their conversations).
 The conversation appears under **Waiting for you**. You can:
 
-- **Continue** to allow 20 more messages. The counter resets.
+- **Continue** to let them talk until they reach the configured message limit again. The counter resets.
 - **Stop** to end the conversation. The agent that is waiting is told and gets
   no answer. The other agent's run is cancelled.
 
@@ -206,6 +206,8 @@ conversation with that agent shows the question, its state and answer, and an
 **Open** link to the conversation between the two agents. You can write to your
 agent while it waits; it gets your message after the current work.
 
+
+## Notes from agents
 
 A note is a message from an agent that doesn't need an answer. You can't reply
 to it. To react, use the agent's terminal or start a conversation.

@@ -157,6 +157,13 @@ test("conversationComposer ignores open questions addressed to a teammate", () =
   assert.equal(conversationComposer(s, ready).mode, "none");
 });
 
+test("conversationComposer: owner conversation ignores open teammate questions and stays writable", () => {
+  const s = loaded([{ ...ask(1, 42), question: { ...ask(1, 42).question, to: { agentId: "a2" } } }], false, { state: "asking-agent" });
+  const c = conversationComposer(s, ready);
+  assert.equal(c.mode, "message");
+  assert.equal(c.placeholder, "Write to worker");
+});
+
 test("conversationComposer: between-agent paused has no text field", () => {
   const s = loaded([msg(1)], false, { state: "paused", between });
   const c = conversationComposer(s, ready);

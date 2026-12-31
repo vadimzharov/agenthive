@@ -152,7 +152,7 @@ export function conversationComposer({ conversation, items }, agent) {
   }
 
   // An answer comes before a new message, and the oldest question first.
-  const open = items.find((i) => i.kind === "question" && i.question?.status === "open");
+  const open = items.find((i) => i.kind === "question" && !i.question?.to && i.question?.status === "open");
   if (open) {
     return {
       mode: "answer", question: open.question, draftKey: answerDraft(open.question.id),

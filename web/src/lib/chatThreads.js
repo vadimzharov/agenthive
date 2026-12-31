@@ -13,9 +13,7 @@ export function threadTag(thread) {
   if (thread.kind === "note") return null;
   switch (thread.state) {
     case "asking": return { text: "Waiting for you", tone: "accent" };
-    case "asking-agent": return thread.between
-      ? { text: thread.between.to?.agentName ? `Waiting for ${thread.between.to.agentName}` : "Waiting for a teammate", tone: "" }
-      : { text: "Waiting for you", tone: "accent" };
+    case "asking-agent": return { text: thread.between?.to?.agentName ? `Waiting for ${thread.between.to.agentName}` : "Waiting for a teammate", tone: "" };
     case "paused": return { text: "Waiting for you", tone: "accent" };
     case "working": return { text: "Working", tone: "info" };
     case "waiting": return { text: "Waiting for the agent", tone: "" };
@@ -33,7 +31,7 @@ export function threadTag(thread) {
 
 // Whether an entry should go in the waiting (left panel top section) list.
 export function isInWaiting(thread) {
-  return thread.state === "asking" || (thread.state === "asking-agent" && !thread.between) || thread.state === "paused";
+  return thread.state === "asking" || thread.state === "paused";
 }
 
 // --- List state ---
@@ -83,7 +81,7 @@ function announce(state, page) {
   const fresh = (page.waiting || []).filter((t) => !known.has(threadKey(t)));
   if (!fresh.length) return state.announcement;
   if (fresh.some((t) => t.state === "paused" && t.between)) return "A conversation between agents is paused and waiting for you";
-  const ownerQuestions = fresh.filter((t) => !t.between && t.state === "asking");
+  const ownerQuestions = fresh.filter((t) => t.state === "asking");
   if (!ownerQuestions.length) return state.announcement;
   return ownerQuestions.length > 1 ? `${ownerQuestions.length} new questions` : `New question from ${ownerQuestions[0].agentName}`;
 }

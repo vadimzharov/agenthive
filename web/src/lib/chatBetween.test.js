@@ -51,10 +51,11 @@ test("ownerCanWrite", () => {
 });
 
 test("chatEntryAuthor preserves owner names and styling, and identifies between-agent authors", () => {
-  assert.deepEqual(chatEntryAuthor({ by: "local:kim" }, "local:kim"), { name: "You", me: true, role: "" });
-  assert.deepEqual(chatEntryAuthor({ by: "local:sam" }, "local:kim"), { name: "sam", me: false, role: "" });
+  assert.deepEqual(chatEntryAuthor({ kind: "message", by: "local:kim" }, "local:kim"), { name: "You", me: true, role: "" });
+  assert.deepEqual(chatEntryAuthor({ kind: "message", by: "local:sam" }, "local:kim"), { name: "sam", me: false, role: "" });
   assert.deepEqual(chatEntryAuthor({ kind: "reply" }, "local:kim", undefined, "worker"), { name: "worker", me: false, role: "" });
   assert.deepEqual(chatEntryAuthor({ kind: "question", agentId: "a1" }, "local:kim", undefined, "worker"), { name: "worker", me: false, role: "" });
+  assert.deepEqual(chatEntryAuthor({ kind: "failure" }, "local:kim", undefined, "worker"), { name: "worker", me: false, role: "" });
   const b = between();
   assert.deepEqual(chatEntryAuthor({ agentId: "a1", by: "ignored" }, "local:kim", b), { name: "codex-2", me: false, role: "developer" });
   assert.equal(otherPeer(b, "a1").agentName, "claude-1");

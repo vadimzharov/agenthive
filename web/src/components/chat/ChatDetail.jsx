@@ -72,7 +72,7 @@ export function ChatDetail({
   const source = question?.origin?.taskId ? "from a task" : "from its open terminal";
   const subtitle = question ? `${question.kind === "note" ? "Note" : `Question ${question.id}`} ${source}` : conversation?.title;
   const startNew = agent?.exists && agent.hasChat && (
-    <Button type="button" variant="secondary" className="min-h-10 shrink-0 gap-1.5 px-3" onClick={actions.startNew} aria-label="New conversation">
+    <Button type="button" variant="secondary" className="min-h-10 shrink-0 gap-1.5 px-3" onClick={() => actions.startNew()} aria-label="New conversation">
       <Plus className="h-4 w-4" /><span className="hidden sm:inline">New conversation</span>
     </Button>
   );
@@ -114,9 +114,9 @@ export function ChatDetail({
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button type="button" variant="ghost" className="h-10 w-10 shrink-0 p-0" aria-label="More"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {isBetween && controls.includes("continue") && <DropdownMenuItem onSelect={actions.continue}>Continue</DropdownMenuItem>}
-              {isBetween && controls.includes("pause") && <DropdownMenuItem onSelect={actions.pause}>Pause</DropdownMenuItem>}
-              {isBetween && controls.includes("stop") && <DropdownMenuItem destructive onSelect={actions.stopConversation}>Stop conversation</DropdownMenuItem>}
+              {isBetween && controls.includes("continue") && <DropdownMenuItem className="sm:hidden" onSelect={actions.continue}>Continue</DropdownMenuItem>}
+              {isBetween && controls.includes("pause") && <DropdownMenuItem className="sm:hidden" onSelect={actions.pause}>Pause</DropdownMenuItem>}
+              {isBetween && controls.includes("stop") && <DropdownMenuItem className="sm:hidden" destructive onSelect={actions.stopConversation}>Stop conversation</DropdownMenuItem>}
               {isBetween && <><DropdownMenuItem onSelect={() => actions.startNew(between.from.agentId)}>New conversation with {between.from.agentName}</DropdownMenuItem><DropdownMenuItem onSelect={() => actions.startNew(between.to.agentId)}>New conversation with {between.to.agentName}</DropdownMenuItem></>}
               {agent?.exists && <DropdownMenuItem onSelect={() => actions.openAgent("chat")}>Open agent</DropdownMenuItem>}
               <DropdownMenuItem destructive disabled={!!run} disabledReason="Stop the run first" onSelect={actions.remove}>Delete conversation</DropdownMenuItem>
@@ -141,7 +141,7 @@ export function ChatDetail({
             <ChatEntry key={item.id} item={item.kind === "reply" && isBetween ? { ...item, deliveryItem: deliveryItemForReply(state.items, item) } : item} agentName={item.kind === "working" && activePeer ? activePeer.agentName : name} me={me} busy={busy} isLastOfRun={lastOfRun.has(item.id)} output={item.run && outputs[item.run.id]} actions={actions} isBetween={isBetween} between={between} />
           ))}
           {stopped && (
-            <Bar danger={rejected} title="This agent is stopped" actions={<Button type="button" variant="secondary" className="min-h-10" onClick={actions.startAgent} disabled={busy}>Start agent</Button>}>
+          <Bar danger={rejected} title={`${activePeer?.agentName || name} is stopped`} actions={<Button type="button" variant="secondary" className="min-h-10" onClick={actions.startAgent} disabled={busy}>Start agent</Button>}>
               Chat never starts an agent by itself. {rejected ? <>Start it, then use <strong>Send again</strong>.</> : "Start it to go on with this conversation."}
             </Bar>
           )}

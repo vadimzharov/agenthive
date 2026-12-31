@@ -161,7 +161,7 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
   const foot = <>
     {kind === "note" && <span>Note, no answer needed</span>}
     {toText && <span>{toText}</span>}
-    {isBetween && kind === "reply" && between?.fromConversationId && <span>It answers in a separate session, which doesn&apos;t know that work.</span>}
+    {isBetween && kind === "reply" && !between?.fromConversationId && item.agentId === between?.from?.agentId && <span>It answers in a separate session, which doesn&apos;t know that work.</span>}
     {isLastOfRun && <>
       {run.startedAt && <span>Took {duration(run.startedAt, run.endedAt)}</span>}
       <LinkButton onClick={() => actions.output(run.id)} aria-expanded={!!output?.open}>{output?.loading ? "Loading…" : output?.open ? "Hide output" : "Show output"}</LinkButton>
@@ -184,7 +184,7 @@ export function ChatEntry({ item, agentName, me, busy, isLastOfRun, output, acti
               title={item.detail?.startsWith("You stopped it") ? "Stopped, there's no answer" : "The run failed, there's no answer"}
               actions={item.canResend && <>
                 <Button type="button" variant="secondary" className="min-h-10" onClick={() => actions.resend(item.id)} disabled={busy}>Send again</Button>
-                <Button type="button" variant="secondary" className="min-h-10" onClick={actions.startNew}>New conversation</Button>
+                <Button type="button" variant="secondary" className="min-h-10" onClick={() => actions.startNew()}>New conversation</Button>
               </>}
             >{item.detail}</Bar>
           </div>

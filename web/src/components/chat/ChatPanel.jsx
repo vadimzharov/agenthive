@@ -14,21 +14,6 @@ const LIST_MS = 5000;
 const ACTIVE_MS = 3000; // an entry with something going on
 const IDLE_MS = 15000;
 
-async function fetchThreads({ agent, team, before }) {
-  const filter = (thread) => (!agent || thread.agentId === agent || thread.between?.from?.agentId === agent || thread.between?.to?.agentId === agent) && (!team || thread.between?.teamId === team);
-  let page = await api.getChatThreads({ agent: team || agent ? "" : agent, before, limit: PAGE_SIZE });
-  if (!team && !agent) return page;
-  const waiting = [], recent = [];
-  while (true) {
-    waiting.push(...(page.waiting || []).filter(filter));
-    recent.push(...(page.recent || []).filter(filter));
-    if (waiting.length + recent.length >= PAGE_SIZE || !page.next) break;
-    page = await api.getChatThreads({ before: page.next, limit: PAGE_SIZE });
-  }
-  const waitingPage = waiting.slice(0, PAGE_SIZE);
-  return { waiting: waitingPage, recent: recent.slice(0, Math.max(0, PAGE_SIZE - waitingPage.length)), next: page.next || "" };
-}
-
 // Repeats an async function while the browser tab is visible. The next call
 // waits for the last one, then for the time it returned.
 function usePoll(fn, enabled) {
@@ -91,7 +76,7 @@ export function ChatPanel({ agent = "", team = "", single = false, conversation 
   const refreshList = useCallback(async () => {
     const { gen, rev, agent: filter, team: teamFilter } = threadsRef.current;
     try {
-      const page = await fetchThreads({ agent: filter, team: teamFilter });
+      const page = await api.getChatThreads({ agent: filter, team: teamFilter, limit: PAGE_SIZE });
       dispatchThreads({ type: "page", gen, rev, page });
     } catch (err) {
       dispatchThreads({ type: "failed", gen, error: `Couldn't load the list: ${err.message}` });
@@ -230,7 +215,7 @@ export function ChatPanel({ agent = "", team = "", single = false, conversation 
     const { gen, next: before, agent: filter, team: teamFilter } = threadsRef.current;
     setLoading("more");
     try {
-      dispatchThreads({ type: "older", gen, before, page: await fetchThreads({ agent: filter, team: teamFilter, before }) });
+      dispatchThreads({ type: "older", gen, before, page: await api.getChatThreads({ agent: filter, team: teamFilter, before, limit: PAGE_SIZE }) });
     } catch (err) {
       dispatchThreads({ type: "failed", gen, error: `Couldn't load more: ${err.message}` });
     } finally {
@@ -258,7 +243,7 @@ export function ChatPanel({ agent = "", team = "", single = false, conversation 
           <ChatList
             state={threads} selectedKey={entryKey} agents={single ? [] : agents.filter((a) => a.hasChat || !a.exists || a.id === agent || [...threads.waiting, ...threads.recent].some((t) => t.agentId === a.id || t.between?.from?.agentId === a.id || t.between?.to?.agentId === a.id))}
             onSelect={(t) => onOpen(t.kind === "conversation" ? { conversation: String(t.id) } : { question: String(t.id) })}
-            onNew={() => setNewOpen(true)} canStart={canStart} onAgentChange={onAgentChange} team={team} onTeamClear={onTeamClear}
+            onNew={() => { setNewAgentId(""); setNewOpen(true); }} canStart={canStart} onAgentChange={onAgentChange} team={team} onTeamClear={onTeamClear}
             onLoadMore={loadMore} loadingMore={loading === "more"} help={help} footer={footer} empty={empty}
           />
         </div>

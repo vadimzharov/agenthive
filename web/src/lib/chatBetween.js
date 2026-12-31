@@ -42,8 +42,7 @@ export function chatEntryAuthor(item, me, between, agentName = "Agent") {
     const peer = [between.from, between.to].find((candidate) => candidate?.agentId === item.agentId);
     return { name: peer?.agentName ?? between.to.agentName, me: false, role: peer?.role ?? "" };
   }
-  if (item.kind === "reply") return { name: agentName, me: false, role: "" };
-  if (item.agentId) return { name: agentName, me: false, role: "" };
+  if (item.agentId || item.kind !== "message") return { name: agentName, me: false, role: "" };
   const name = !item.by || item.by === me ? "You" : ownerLabel(item.by);
   return { name, me: name === "You", role: "" };
 }
@@ -119,13 +118,13 @@ export function isClosed(conversation) {
 
 export function betweenControls(conversation) {
   if (!conversation?.between || isClosed(conversation)) return [];
-  return conversation.state === "paused" ? ["continue", "stop"] : ["pause", "stop"];
+  return conversation.between.paused ? ["continue", "stop"] : ["pause", "stop"];
 }
 
 export function betweenStatusText(conversation) {
   if (!conversation?.between) return "";
   if (isClosed(conversation)) return `Closed${closedReason(conversation.between) ? `. ${closedReason(conversation.between)}` : ""}`;
-  if (conversation.state !== "paused") return "";
+  if (!conversation.between.paused) return "";
   return conversation.between.pausedByOwner
     ? "You paused this conversation. Continue lets the agents talk again; Stop tells the waiting agent and ends the conversation without an answer."
     : "The agents paused after reaching the message limit across all their conversations. Continue lets them talk again; Stop tells the waiting agent and ends the conversation without an answer.";

@@ -103,8 +103,9 @@ test("paused conversations have their own screen reader announcement", () => {
 });
 
 // Between-agent conversation states (#1336 part E)
-test("threadTag: owner questions and paused conversations go to Waiting for you", () => {
-  assert.equal(threadTag(conv(1, { state: "asking-agent" })).text, "Waiting for you");
+test("asking-agent conversations wait for a teammate in Recent, with a neutral tag", () => {
+  assert.deepEqual(threadTag(conv(1, { state: "asking-agent" })), { text: "Waiting for a teammate", tone: "" });
+  assert.equal(isInWaiting(conv(1, { state: "asking-agent" })), false);
   assert.equal(threadTag(conv(1, { state: "asking-agent", between: { to: { agentName: "claude-1" } } })).text, "Waiting for claude-1");
   assert.equal(threadTag(conv(1, { state: "asking-agent", between: {} })).text, "Waiting for a teammate");
   assert.equal(threadTag(conv(1, { state: "paused" })).text, "Waiting for you");
@@ -112,7 +113,7 @@ test("threadTag: owner questions and paused conversations go to Waiting for you"
 
 test("isInWaiting: asking, asking-agent and paused are in waiting", () => {
   assert.equal(isInWaiting(conv(1, { state: "asking" })), true);
-  assert.equal(isInWaiting(conv(1, { state: "asking-agent" })), true);
+  assert.equal(isInWaiting(conv(1, { state: "asking-agent" })), false);
   assert.equal(isInWaiting(conv(1, { state: "asking-agent", between: {} })), false);
   assert.equal(isInWaiting(conv(1, { state: "paused" })), true);
   assert.equal(isInWaiting(conv(1, { state: "working" })), false);
@@ -125,9 +126,15 @@ test("paused conversation goes to waiting section on change", () => {
   assert.deepEqual([ids(s.waiting), ids(s.recent)], [[2], [1]]);
 });
 
-test("asking-agent conversation to the owner goes to waiting section on change", () => {
+test("asking-agent teammate conversation goes to Recent on change", () => {
   const s = run(loaded([conv(1)]), { type: "changed", thread: conv(2, { state: "asking-agent" }) });
-  assert.deepEqual([ids(s.waiting), ids(s.recent)], [[2], [1]]);
+  assert.deepEqual([ids(s.waiting), ids(s.recent)], [[], [2, 1]]);
+});
+
+test("asking from a teammate to the owner is announced", () => {
+  let s = loaded([], "", [conv(1, { state: "working" })]);
+  s = run(s, page([], "", [conv(2, { state: "asking", between: {} })]));
+  assert.equal(s.announcement, "New question from worker");
 });
 
 test("agent filter accepts either peer and ignores unrelated changes", () => {
