@@ -10,7 +10,7 @@ export function agentHome(agentType) {
 // Skips paths that are inside another kept path (e.g. uploads inside data).
 export function keptPaths(definition, spec) {
   const agentType = spec?.agentType || "opencode";
-  const home = definition?.user?.home || agentHome(agentType);
+  const home = agentHome(agentType);
 
   const paths = ["/workspace"];
 
@@ -49,4 +49,14 @@ export function keptPaths(definition, spec) {
     kept: paths,
     deleted: "Everything else in the home folder, /tmp, and running processes",
   };
+}
+
+// True for an eviction caused by the home folder's own size limit.
+export function isHomeEviction(lastRestart) {
+  return lastRestart?.reason === "evicted" && (lastRestart.message || "").startsWith("the home folder ");
+}
+
+// True when at is less than an hour ago.
+export function isRecent(at, now = Date.now()) {
+  return !!at && now - new Date(at).getTime() < 3600_000;
 }

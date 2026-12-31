@@ -54,6 +54,7 @@ import { cn, describeUpdate } from "../lib/utils";
 import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubernetesQuantity.js";
 import { storageCurrentText, storageShrinkError } from "./instance-dialog/storageFields.js";
 import { KeepHomeFolders } from "./instance-dialog/KeepHomeFolders.jsx";
+import { agentHome } from "./keptPaths.js";
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
 import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 import { AgentPicker } from "./AgentPicker.jsx";
@@ -1691,7 +1692,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         {
                           label: "Advanced",
                           value: [
-                            `${form.storageConfigSize || storageDefaults.storageConfigSize || "…"} / ${form.storageDataSize || storageDefaults.storageDataSize || "…"} / ${form.storageWorkspaceSize || storageDefaults[form.workspaceVolume === "ephemeral" ? "temporaryWorkspaceSize" : "storageWorkspaceSize"] || "…"}${form.mode !== "task" ? ` / ${form.storageHomeSize || storageDefaults.storageHomeSize || "…"}` : ""}`,
+                            `${form.storageConfigSize || storageDefaults.storageConfigSize || "…"} / ${form.storageDataSize || storageDefaults.storageDataSize || "…"} / ${form.storageWorkspaceSize || storageDefaults[form.workspaceVolume === "ephemeral" ? "temporaryWorkspaceSize" : "storageWorkspaceSize"] || "…"} / home ${form.storageHomeSize || storageDefaults.storageHomeSize || "…"}`,
                             form.mode === "task" ? (form.workspaceVolume === "ephemeral" ? "temporary workspace" : "keep workspace") : "",
                             (form.volumeRetentionPolicy || "delete") === "retain" ? "keep volumes on remove" : "delete on remove",
                             form.runtimeClassName !== NONE ? `runtime ${form.runtimeClassName}` : "cluster runtime",
@@ -2147,20 +2148,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </div>
                     )}
                     {editingName && <p className="text-xs text-muted-foreground">Volumes can grow, not shrink. Growing needs a StorageClass that allows volume expansion.</p>}
-                    {form.mode !== "task" && (
-                      <>
-                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Home folder</p>
-                        <Field label="Home folder size" hint="Limit of the agent's temporary home folder (node disk, used only when needed). Empty means the fleet default. Can be changed both ways; takes effect on restart.">
-                          <Input
-                            placeholder={storageDefaults.storageHomeSize || "…"}
-                            value={form.storageHomeSize}
-                            onChange={(e) => setForm((f) => ({ ...f, storageHomeSize: e.target.value }))}
-                          />
-                        </Field>
-                        <KeepHomeFolders value={form.keepHomeFolders} onChange={(folders) => setForm((f) => ({ ...f, keepHomeFolders: folders }))} editing={!!editingName} baseline={instance?.spec?.keepHomeFolders || []} agentDefinition={activeDefinition} />
-                      </>
-                    )}
                     {storageErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Home folder</p>
+                    <Field label="Home folder size" hint={form.mode === "task" ? "Limit of the temporary home folder. It uses node disk only when needed." : "Limit of the temporary home folder. It uses node disk only when needed, and can be made larger or smaller with a restart."}>
+                      <Input
+                        placeholder={storageDefaults.storageHomeSize || "…"}
+                        value={form.storageHomeSize}
+                        onChange={(e) => setForm((f) => ({ ...f, storageHomeSize: e.target.value }))}
+                      />
+                    </Field>
+                    {form.mode !== "task" && <KeepHomeFolders value={form.keepHomeFolders} onChange={(folders) => setForm((f) => ({ ...f, keepHomeFolders: folders }))} editing={!!editingName} baseline={instance?.spec?.keepHomeFolders || []} home={agentHome(form.agentType)} />}
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Resources</p>
                     <p className="text-xs text-muted-foreground mb-2">Leave a field empty to follow the fleet default, then the definition default. Placeholders show the effective value and its source. Resource changes mark the agent Restart pending; restart the agent to apply them.</p>
                     <Field label="CPU request">

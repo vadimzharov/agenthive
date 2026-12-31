@@ -11,7 +11,7 @@ import { taskPodCompactLine } from "../lib/taskTimes.js";
 import { createFailureBanner, createFailureDetail, hintFor, retryFailureText } from "./statusErrors";
 import { BackupProgressCard } from "./BackupProgressCard";
 import { loadAgentDefinitions, definitionFor } from "../lib/agentDefinitions.js";
-import { keptPaths } from "./keptPaths.js";
+import { keptPaths, isHomeEviction, isRecent } from "./keptPaths.js";
 
 // Negative-polarity conditions: True means something is wrong.
 const NEGATIVE_CONDITIONS = new Set(["HostConflict"]);
@@ -331,6 +331,14 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
               <Button size="sm" variant="secondary" onClick={onResetBuildCache}>Reset build cache…</Button>
             </div>
           )}
+          {instance.spec.mode !== "task" && instance.lastRestart && (
+            <p className={cn("mt-2 text-sm", isRecent(instance.lastRestart.at) ? "text-amber-300" : "text-muted-foreground")}>
+              Last unplanned restart: {instance.lastRestart.message} · <span title={new Date(instance.lastRestart.at).toLocaleString()}>{formatRelativeTime(instance.lastRestart.at)}</span>
+              {isHomeEviction(instance.lastRestart) && (
+                <span className="block text-xs text-muted-foreground">Raise the <strong>Home folder size</strong> in Edit → Advanced → Storage, or keep large files in <code>/workspace</code>.</span>
+              )}
+            </p>
+          )}
           {instance.applyError && instance.phase !== "Failed" && (
             <p className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive break-words">
               The last change failed to apply (AgentHive keeps retrying; edit the instance to fix it): {instance.applyError}
@@ -415,25 +423,6 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
               </tbody>
             </table>
           </section>
-        )}
-
-        {instance.spec.mode !== "task" && instance.lastRestart && (
-          <div className={cn("mt-1 text-sm",
-            instance.lastRestart.at && Date.now() - new Date(instance.lastRestart.at) < 3600_000
-              ? "text-amber-300"
-              : "text-muted-foreground"
-          )}>
-            Last unplanned restart: {instance.lastRestart.message}
-            <span className="ml-1">·</span>
-            <span className="ml-1" title={instance.lastRestart.at ? new Date(instance.lastRestart.at).toLocaleString() : undefined}>
-              {formatRelativeTime(instance.lastRestart.at)}
-            </span>
-          </div>
-        )}
-        {instance.spec.mode !== "task" && instance.lastRestart?.reason === "evicted" && /home/i.test(instance.lastRestart.message || "") && (
-          <div className="mt-0.5 text-xs text-muted-foreground">
-            Hint: raise <strong>Home folder size</strong> or keep files in <code className="rounded bg-muted px-1">/workspace</code>.
-          </div>
         )}
 
         {instance.spec.mode !== "task" && (
