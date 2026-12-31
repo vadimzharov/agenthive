@@ -988,6 +988,41 @@ func TestPeerConversationExportImportPreservesPairAndClosesPendingWork(t *testin
 	}
 }
 
+func TestPeerConversationWithoutPendingWorkStaysOpenAfterImport(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A"}, To: chatapi.Peer{AgentID: "b", AgentName: "B"}, Owner: "owner", TeamID: "team", TeamName: "website", Origin: chatapi.Origin{SessionID: "s"}, Text: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.FinishRun(ctx, runs[0].ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Take(ctx, asked.Question.ID, chatapi.Take{AgentID: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err = s.Export(ctx, &data); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "open-peer-import.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Shutdown()
+	if err = dst.Import(ctx, bytes.NewReader(data.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	c, err := dst.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || c.Between == nil || c.Between.ClosedAt != nil {
+		t.Fatalf("restored conversation=%+v err=%v", c, err)
+	}
+}
+
 func TestCleanHistoryKeepsOldConversationWithOpenQuestion(t *testing.T) {
 	s, now := testStore(t)
 	id, err := s.SendMessage(context.Background(), chatapi.NewMessage{AgentID: "a", AgentName: "A", Owner: "owner", By: "owner", Text: "start"})
