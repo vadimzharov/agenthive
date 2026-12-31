@@ -226,8 +226,15 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		return nil, err
 	}
 	templateContext := definitionTemplateContext(spec, s, llm)
+	userEnv, err := p.userCacheEnvNames(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
 	env := make([]map[string]string, 0, len(s.Env)+len(llmEnv))
 	for _, e := range append(append([]v1alpha1.AgentEnvSpec{}, s.Env...), llmEnv...) {
+		if _, own := userEnv[e.Name]; own {
+			continue
+		}
 		value, err := renderDefinitionString(e.Value, templateContext)
 		if err != nil {
 			return nil, fmt.Errorf("render agent env %s: %w", e.Name, err)

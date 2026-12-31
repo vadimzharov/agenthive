@@ -69,29 +69,17 @@ func TestHomeSizeAndTemporaryTaskStorageRender(t *testing.T) {
 	})
 }
 
-func TestDefinitionCacheEnvKeepsUserOverrideAndGoBinOnPath(t *testing.T) {
-	values := goldenBeforeValues(t, AgentOpenCode, "persistent", false, false)
-	values["customEnv"] = []map[string]string{{"name": "GOPATH", "value": "/custom/go"}}
-	pod := renderedAgentPod(t, values, "persistent")
-	agent := findContainer(pod, "agent")
+func TestGoBinOnPath(t *testing.T) {
+	agent := findContainer(renderedAgentPod(t, goldenBeforeValues(t, AgentOpenCode, "persistent", false, false), "persistent"), "agent")
 	if agent == nil {
 		t.Fatal("agent container missing")
 	}
-	var gotGoPath, gotPath string
 	for _, env := range agent.Env {
-		if env.Name == "GOPATH" {
-			gotGoPath = env.Value
-		}
-		if env.Name == "PATH" {
-			gotPath = env.Value
+		if env.Name == "PATH" && strings.Contains(env.Value, "/home/opencode/.local/share/opencode/go/bin") {
+			return
 		}
 	}
-	if gotGoPath != "/custom/go" {
-		t.Fatalf("user GOPATH = %q, want override", gotGoPath)
-	}
-	if !strings.Contains(gotPath, "/home/opencode/.local/share/opencode/go/bin") {
-		t.Fatalf("PATH %q does not include the data-volume GOPATH/bin", gotPath)
-	}
+	t.Fatal("PATH does not include GOPATH/bin on the data volume")
 }
 
 func assertQuantity(t *testing.T, values corev1.ResourceList, name corev1.ResourceName, want string) {

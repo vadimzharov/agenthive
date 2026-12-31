@@ -186,6 +186,13 @@ func TestUniversalReservedEnvNamesCoverRenderedCommonAgentEnv(t *testing.T) {
 		if name == "BUILDKIT_HOST" {
 			continue
 		}
+		// The user's own value replaces these (TestUserCacheEnv).
+		if _, ok := cacheEnvNames[name]; ok {
+			if credentials.IsReservedEnvName(name) {
+				t.Errorf("%q must stay usable in env credentials", name)
+			}
+			continue
+		}
 		if !credentials.IsReservedEnvName(name) {
 			t.Errorf("unconditionally rendered environment variable %q is missing from credential reserved set", name)
 		}
