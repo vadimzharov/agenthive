@@ -34,9 +34,9 @@ Create a team with `POST /api/teams`:
 `GET /api/teams/candidates` lists the owner's persistent agents and tells you
 whether each has Chat or already belongs to a team. Child agents cannot join.
 Each role is unique, lowercase, and different from `owner` and the other
-agents' names. An agent without Chat returns `409` with code `chat-required`;
+agents' names. An agent without Chat returns `400` with code `chat-required`;
 add Chat to that agent, then retry the request. An agent in another team
-returns `409` with the team name so you can remove it there first.
+returns `400` with code `in-other-team` and the team name so you can remove it there first.
 
 `GET /api/teams` and `GET /api/teams/{id}` return team members, their roles,
 descriptions, current status, and `needsUpdate`. An agent rendered with an old

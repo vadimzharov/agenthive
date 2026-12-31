@@ -82,7 +82,8 @@ func (s *Server) syncTeams(ctx, adminCtx context.Context) error {
 				continue
 			}
 			if getErr != nil {
-				peers = append(peers, chatapi.Peer{AgentID: member.AgentID, AgentName: member.AgentID, Role: member.Role})
+				// Without a name Chat keeps the one it has.
+				peers = append(peers, chatapi.Peer{AgentID: member.AgentID, Role: member.Role})
 				continue
 			}
 			if instances.EffectiveOwner(instance.Spec.Owner) != instances.EffectiveOwner(team.Spec.Owner) {

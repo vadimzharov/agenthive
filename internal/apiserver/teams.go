@@ -324,20 +324,26 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 		byID[instance.Spec.ID] = instance
 	}
 	seenAgents, seenRoles := map[string]bool{}, map[string]bool{}
+	label := func(id string) string {
+		if instance := byID[id]; instance != nil && instances.EffectiveOwner(instance.Spec.Owner) == instances.EffectiveOwner(owner) {
+			return instance.Spec.Name
+		}
+		return id
+	}
 	for _, agent := range req.Agents {
 		role := strings.TrimSpace(agent.Role)
 		if !teamRolePattern.MatchString(role) || len(role) > 40 {
-			return teamValidation("role-invalid", agent.AgentID, fmt.Errorf("role %q for agent %q must use lowercase letters, numbers and hyphens", role, agent.AgentID))
+			return teamValidation("role-invalid", agent.AgentID, fmt.Errorf("role %q for agent %q must use lowercase letters, numbers and hyphens", role, label(agent.AgentID)))
 		}
 		if role == "owner" {
-			return teamValidation("role-invalid", agent.AgentID, fmt.Errorf("role owner is reserved for agent %q", agent.AgentID))
+			return teamValidation("role-invalid", agent.AgentID, fmt.Errorf("role \"owner\" is reserved, choose another one for agent %q", label(agent.AgentID)))
 		}
 		if seenRoles[role] {
 			return teamValidation("role-used", agent.AgentID, fmt.Errorf("role %q is used more than once", role))
 		}
 		seenRoles[role] = true
 		if seenAgents[agent.AgentID] {
-			return teamValidation("role-used", agent.AgentID, fmt.Errorf("agent %q appears more than once", agent.AgentID))
+			return teamValidation("role-used", agent.AgentID, fmt.Errorf("agent %q appears more than once", label(agent.AgentID)))
 		}
 		seenAgents[agent.AgentID] = true
 		instance := byID[agent.AgentID]
