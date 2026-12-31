@@ -31,6 +31,9 @@ type cliAgentQuestion struct {
 	Paused          bool        `json:"paused,omitempty"`
 }
 
+// separateSessionHint is for an agent that asks back.
+const separateSessionHint = "Your teammate asked from its open terminal or a task. Another session of it answers, which doesn't know that work, so give it all it needs."
+
 func cmdPeers(c *apiClient, args []string, asJSON bool) int {
 	if len(args) > 0 {
 		if len(args) == 1 && isHelp(args[0]) {
@@ -117,17 +120,17 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 		if asJSON {
 			fmt.Fprintln(os.Stdout, string(b))
 		} else if result.Paused {
-			fmt.Fprintf(os.Stdout, "Your owner has to continue the conversation first. This run ends all the same. Run: ah answer %d after they continue.\n", result.Question.ID)
+			fmt.Fprintf(os.Stdout, "Your question to %s waits until your owner continues the two of you. Finish this run now, without a reply. You will be continued with the answer.\n", peerLabel(words[0], result.Question.To))
 		} else {
 			if result.SeparateSession {
-				fmt.Fprintln(os.Stdout, "You asked a teammate from your open terminal or a task. This is another session of yours, which doesn't know that work. Look into the workspace, and say so if you can't answer.")
+				fmt.Fprintln(os.Stdout, separateSessionHint)
 			}
 			fmt.Fprintf(os.Stdout, "Sent to %s. Finish this run now, without a reply. You will be continued with the answer.\n", peerLabel(words[0], result.Question.To))
 		}
 		return 0
 	}
 	if result.SeparateSession && !asJSON {
-		fmt.Fprintln(os.Stdout, "The teammate asked from its open terminal. Another session will answer, which doesn't know that work, so give it all it needs.")
+		fmt.Fprintln(os.Stdout, separateSessionHint)
 	}
 	if noWait {
 		if asJSON {

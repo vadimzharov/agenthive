@@ -94,7 +94,7 @@ func cmdAsk(c *apiClient, args []string, asJSON bool) int {
 		}
 		return 0
 	}
-	return cmdAnswerWithMode(c, []string{strconv.FormatInt(question.ID, 10)}, asJSON, true)
+	return cmdAnswerWithMode(c, []string{strconv.FormatInt(question.ID, 10)}, asJSON, false)
 }
 
 // markAsked tells the runner of a conversation's run that the run may end
@@ -193,10 +193,13 @@ func postChatQuestion(c *apiClient, path string, body []byte) ([]byte, int, int)
 }
 
 func cmdAnswer(c *apiClient, args []string, asJSON bool) int {
-	return cmdAnswerWithMode(c, args, asJSON, false)
+	return cmdAnswerWithMode(c, args, asJSON, os.Getenv("AGENTHIVE_TASK_ID") != "")
 }
 
-func cmdAnswerWithMode(c *apiClient, args []string, asJSON, keepOwnerWait bool) int {
+// cmdAnswerWithMode waits for an answer. With lookFirst, the first request
+// returns at once: only the reply tells whether the question went to a
+// teammate, and a task never waits for one.
+func cmdAnswerWithMode(c *apiClient, args []string, asJSON, lookFirst bool) int {
 	background := false
 	words := make([]string, 0, len(args))
 	for _, arg := range args {
@@ -227,10 +230,9 @@ func cmdAnswerWithMode(c *apiClient, args []string, asJSON, keepOwnerWait bool) 
 		}
 		wait := chatPollInterval
 		park := false
-		if os.Getenv("AGENTHIVE_TASK_ID") != "" && !keepOwnerWait {
+		if lookFirst {
 			wait = 0
-		}
-		if !background {
+		} else if !background {
 			left := time.Until(deadline)
 			if left <= wait {
 				if left < 0 {
@@ -258,6 +260,7 @@ func cmdAnswerWithMode(c *apiClient, args []string, asJSON, keepOwnerWait bool) 
 			return fail(err, 1)
 		}
 		lastFailure = ""
+		lookFirst = false
 		delay = chatRetryDelay
 		if q.Answer != nil || q.Status == chatapi.StatusClosed {
 			markAsked(false)

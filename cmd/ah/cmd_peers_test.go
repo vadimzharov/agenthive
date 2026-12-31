@@ -101,7 +101,7 @@ func TestAskPeerRetries503AndPrintsSeparateSessionForTask(t *testing.T) {
 			t.Fatalf("cmdAskPeer returned %d", code)
 		}
 	})
-	if requests != 2 || !strings.Contains(out, "You asked a teammate from your open terminal or a task") {
+	if requests != 2 || !strings.Contains(out, separateSessionHint) {
 		t.Fatalf("requests=%d output=%q", requests, out)
 	}
 }
@@ -117,7 +117,7 @@ func TestAskPeerNoWaitPrintsSeparateSession(t *testing.T) {
 			t.Fatalf("cmdAskPeer returned %d", code)
 		}
 	})
-	if !strings.Contains(out, "Another session will answer") || !strings.Contains(out, "26") {
+	if !strings.Contains(out, separateSessionHint) || !strings.Contains(out, "26") {
 		t.Fatalf("unexpected output: %q", out)
 	}
 }
@@ -157,7 +157,7 @@ func TestPausedPeerAskInTaskSaysRunEnds(t *testing.T) {
 	out := captureStdout(func() {
 		_ = cmdAskPeer(&apiClient{base: server.URL, http: server.Client()}, []string{"architect", "question"}, false)
 	})
-	if !strings.Contains(out, "owner has to continue") || !strings.Contains(out, "This run ends all the same") {
+	if !strings.Contains(out, "waits until your owner continues") || !strings.Contains(out, "Finish this run now") {
 		t.Fatalf("paused task output=%q", out)
 	}
 }
@@ -229,5 +229,34 @@ func TestAnswerParkNamesTeammate(t *testing.T) {
 	})
 	if requests != 1 || !strings.Contains(out, "Your teammate architect (claude-1) hasn't answered question 19 yet. Run `ah answer 19` later.") {
 		t.Fatalf("requests=%d answer text doesn't tell how to retrieve the reply: %q", requests, out)
+	}
+}
+
+// Only the first request may return at once. An open question to the owner is
+// waited for afterwards, in a task as well.
+func TestTaskAnswerWaitsForOwnerAfterFirstLook(t *testing.T) {
+	var waits []int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Wait int `json:"waitSeconds"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		waits = append(waits, req.Wait)
+		if len(waits) < 3 {
+			_, _ = io.WriteString(w, `{"id":27,"status":"open"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":27,"status":"answered","answer":{"text":"Yes"}}`)
+	}))
+	defer server.Close()
+	t.Setenv("AGENTHIVE_TASK_ID", "task-27")
+	out := captureStdout(func() {
+		if code := cmdAnswer(&apiClient{base: server.URL, http: server.Client()}, []string{"27"}, false); code != 0 {
+			t.Fatalf("cmdAnswer returned %d", code)
+		}
+	})
+	full := int(chatPollInterval.Seconds())
+	if len(waits) != 3 || waits[0] != 0 || waits[1] != full || waits[2] != full || !strings.Contains(out, "Yes") {
+		t.Fatalf("waits=%v output=%q", waits, out)
 	}
 }
