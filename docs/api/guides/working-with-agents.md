@@ -125,6 +125,19 @@ caller. `GET /api/instances?parent=<id>` filters to the visible direct
 children of that parent. An instance key can use this to list its children;
 the key cannot query other owners' agents.
 
+### Last unplanned restart
+
+Persistent agent responses include `lastRestart` after AgentHive observes an
+unplanned pod eviction or the agent container ending. It has a `reason`
+(`evicted`, `oomKilled` or `exited`), a short `message`, an `at` timestamp,
+and an `exitCode` for container exits. It is omitted until a restart is
+observed. Task responses do not use this field; their failure details are in
+`workloadMessage`.
+
+The message explains known causes such as an `emptyDir` size limit or an
+out-of-memory kill. AgentHive records the pod watch event so a replaced pod
+does not erase the cause before it can be reported.
+
 ### Tags
 
 Create and update requests accept `tags`, an array of user-assigned tags;
