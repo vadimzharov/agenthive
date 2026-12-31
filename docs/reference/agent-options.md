@@ -325,6 +325,48 @@ changed after creation.
 
 ![Edit → Agent → Advanced → Storage, with all three volume sizes editable](../images/edit-storage.png)
 
+### Home folder size {#storage-home-folder-size}
+
+Under **Advanced → Storage**, after the workspace size: the limit of the
+agent's temporary home directory. The home folder is an emptyDir on the
+node's disk, used only when the agent writes to it. It's not a reservation —
+the space comes from the node and is freed when the pod is removed.
+
+Empty means the fleet default (10Gi). It can be changed both ways and takes
+effect on the next restart. Task agents also have a home folder; its size
+counts toward the task's ephemeral-storage limit, which is the sum of the
+workspace size and the home folder size.
+
+See [Storage](storage.md#home-folder) for what counts toward the limit and
+what a restart deletes.
+
+### Folders to keep {#folders-to-keep}
+
+Under **Advanced → Storage** (persistent agents only): choose folders in the
+home directory that survive a pod restart. Two ready-made choices are offered:
+
+- **~/.config** — tool settings, logins, plugins (XDG config home)
+- **~/.local** — tool data, state and installed programs (XDG data/state/bin)
+
+Up to four more custom folders can be added, such as `.aws` or `.npm-global`.
+The input accepts `~/.foo`, `/home/<agent>/.foo` and `.foo/` and stores the
+folder relative to home (`.foo`). The resolved path is shown in the form.
+
+Folders are stored on the agent's existing data volume (subPath `home-keep/<folder>`),
+so no new volume or quota change is needed. The data volume can be grown in
+Edit if it fills up.
+
+**Important:** logins saved in kept folders are kept too, and are part of agent
+backups. A saved config made from such an agent does not contain the kept
+folders.
+
+In Edit, adding a folder starts it empty — its current contents are not copied.
+Copy what you need to `/workspace` first. Removing a folder only unmounts it;
+its data stays on the volume and comes back if you add the folder again.
+
+Validation rejects absolute paths outside the agent's home, `..` segments,
+duplicates, overlapping entries, and more than four custom folders.
+
 ### Resources {#resources}
 
 ![The Resources part of Advanced, with a memory request above the limit](../images/new-instance-resources.png)
