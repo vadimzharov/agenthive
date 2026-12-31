@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	toolscache "k8s.io/client-go/tools/cache"
+
 	"github.com/go-logr/logr/funcr"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -231,6 +234,29 @@ func (r liveStateCacheRunnable) Start(ctx context.Context) error {
 }
 func (r liveStateCacheRunnable) NeedLeaderElection() bool { return false }
 
+type lastRestartRunnable struct {
+	liveCache cache.Cache
+	recorder  *instances.LastRestartRecorder
+}
+
+func (r lastRestartRunnable) Start(ctx context.Context) error {
+	informer, err := r.liveCache.GetInformer(ctx, &corev1.Pod{})
+	if err != nil {
+		return fmt.Errorf("getting pod informer for last restart: %w", err)
+	}
+	if _, err := informer.AddEventHandler(toolscache.ResourceEventHandlerFuncs{
+		AddFunc:    r.recorder.HandlePodEvent,
+		UpdateFunc: func(_, current any) { r.recorder.HandlePodEvent(current) },
+		DeleteFunc: r.recorder.HandlePodEvent,
+	}); err != nil {
+		return fmt.Errorf("adding last restart pod handler: %w", err)
+	}
+	r.recorder.Run(ctx)
+	return nil
+}
+
+func (r lastRestartRunnable) NeedLeaderElection() bool { return true }
+
 func addLiveStateCache(mgr ctrl.Manager, provisioner *instances.Provisioner) (cache.Cache, error) {
 	c, err := instances.NewLiveStateCache(mgr.GetConfig())
 	if err != nil {
@@ -240,6 +266,9 @@ func addLiveStateCache(mgr ctrl.Manager, provisioner *instances.Provisioner) (ca
 	provisioner.SetLiveStateReader(r)
 	if err := mgr.Add(liveStateCacheRunnable{c: c, reader: r}); err != nil {
 		return nil, fmt.Errorf("adding live-state cache: %w", err)
+	}
+	if err := mgr.Add(lastRestartRunnable{liveCache: c, recorder: provisioner.NewLastRestartRecorder()}); err != nil {
+		return nil, fmt.Errorf("adding last restart recorder: %w", err)
 	}
 	return c, nil
 }
