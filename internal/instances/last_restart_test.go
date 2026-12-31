@@ -35,6 +35,11 @@ func TestLastRestartFromPod(t *testing.T) {
 		{name: "non agent", pod: &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "sidecar", State: corev1.ContainerState{Terminated: terminated("Error", 1, timeA)}}}}}},
 		{name: "evicted with disruption time", pod: &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted", Conditions: []corev1.PodCondition{{Type: corev1.DisruptionTarget, LastTransitionTime: timeA}}}}, want: &LastRestart{Reason: RestartReasonEvicted, Message: "the pod was evicted", At: timeA.Time}},
 		{name: "evicted fallback now", pod: &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted"}}, want: &LastRestart{Reason: RestartReasonEvicted, Message: "the pod was evicted", At: now}},
+		{name: "eviction falls back to agent finish time", pod: func() *corev1.Pod {
+			p := agentStatus(terminated("Error", 137, timeA), nil)
+			p.Status.Phase, p.Status.Reason = corev1.PodFailed, "Evicted"
+			return &p
+		}(), want: &LastRestart{Reason: RestartReasonEvicted, Message: "the pod was evicted", At: timeA.Time}},
 		{name: "exit code zero is reported", pod: func() *corev1.Pod { p := agentStatus(terminated("Completed", 0, timeA), nil); return &p }(), want: &LastRestart{Reason: RestartReasonExited, Message: "the agent's process ended with exit code 0", ExitCode: intPtr(0), At: timeA.Time}},
 		{name: "oom killed", pod: func() *corev1.Pod { p := agentStatus(terminated("OOMKilled", 137, timeA), nil); return &p }(), want: &LastRestart{Reason: RestartReasonOOMKilled, Message: "the agent ran out of memory", ExitCode: intPtr(137), At: timeA.Time}},
 		{name: "latest termination", pod: func() *corev1.Pod {
