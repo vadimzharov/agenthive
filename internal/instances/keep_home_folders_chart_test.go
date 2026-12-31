@@ -101,3 +101,41 @@ func TestKeepHomeFoldersChartAbsentWithoutListAndInTaskMode(t *testing.T) {
 		})
 	}
 }
+
+func TestPersistentAgentCLIPathDoesNotUseRetainedLocalBin(t *testing.T) {
+	for _, agentType := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex, AgentType("pi")} {
+		t.Run(string(agentType), func(t *testing.T) {
+			agentValues, err := (&Provisioner{}).buildAgentValues(t.Context(), StoredSpec{AgentType: agentType, Mode: "persistent"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			values := baseValues()
+			values["agentType"] = string(agentType)
+			values["agent"] = agentValues
+			var stateful appsv1.StatefulSet
+			for _, manifest := range renderInstanceChart(t, values) {
+				if strings.Contains(manifest, "kind: StatefulSet") {
+					if err := yaml.Unmarshal([]byte(manifest), &stateful); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			agent := containerByName(stateful.Spec.Template.Spec, "agent")
+			if agent == nil {
+				t.Fatal("agent container was not rendered")
+			}
+			pathValue := ""
+			for _, env := range agent.Env {
+				if env.Name == "PATH" {
+					pathValue = env.Value
+				}
+			}
+			if strings.Contains(pathValue, "/.local/bin") {
+				t.Fatalf("PATH unexpectedly includes retained local bin: %s", pathValue)
+			}
+			if cliBin, ok := agentValues["cliBin"].(string); ok && cliBin != "" && !strings.Contains(pathValue, cliBin) {
+				t.Fatalf("AgentHive CLI bin %q missing from PATH %q", cliBin, pathValue)
+			}
+		})
+	}
+}
