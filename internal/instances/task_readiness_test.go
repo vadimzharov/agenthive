@@ -390,8 +390,8 @@ func TestTaskWorkloadMessageOtherExitCode(t *testing.T) {
 	)
 
 	msg := taskWorkloadMessage(ctx, client, spec)
-	if msg != "" {
-		t.Errorf("exit 1: message = %q, want empty", msg)
+	if msg != "the agent's process ended with exit code 1" {
+		t.Errorf("exit 1: message = %q, want process exit", msg)
 	}
 }
 
@@ -1046,7 +1046,7 @@ func TestTaskWorkloadMessageEvicted(t *testing.T) {
 	}{
 		{"ephemeral workspace over its sizeLimit", "ephemeral", `Usage of EmptyDir volume "workspace" exceeds the limit "10Gi". `, "temporary workspace exceeded its 10Gi limit: the task pod was evicted"},
 		{"ephemeral pod over its ephemeral-storage limit", "ephemeral", "Pod ephemeral local storage usage exceeds the total limit of containers 10Gi. ", "temporary workspace exceeded its 10Gi limit: the task pod was evicted"},
-		{"persistent task evicted for node pressure", "", "The node was low on resource: memory. ", "task pod was evicted: The node was low on resource: memory."},
+		{"persistent task evicted for node pressure", "", "The node was low on resource: memory. ", "the pod was evicted: The node was low on resource: memory."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := StoredSpec{

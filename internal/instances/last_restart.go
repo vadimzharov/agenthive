@@ -33,7 +33,7 @@ func lastRestartFromPodAt(pod *corev1.Pod, now time.Time) *LastRestart {
 		if at.IsZero() {
 			at = now
 		}
-		return &LastRestart{Reason: RestartReasonEvicted, Message: restartMessage(pod.Status.Message), At: at}
+		return &LastRestart{Reason: RestartReasonEvicted, Message: evictionRestartMessage(pod.Status.Message), At: at}
 	}
 	if pod.DeletionTimestamp != nil {
 		return nil
@@ -58,7 +58,7 @@ func lastRestartFromPodAt(pod *corev1.Pod, now time.Time) *LastRestart {
 		reason = RestartReasonOOMKilled
 	}
 	code := int(ended.ExitCode)
-	return &LastRestart{Reason: reason, Message: restartMessage(ended.Message), ExitCode: &code, At: ended.FinishedAt.Time}
+	return &LastRestart{Reason: reason, Message: terminatedRestartMessage(pod, ended, code), ExitCode: &code, At: ended.FinishedAt.Time}
 }
 
 func agentContainerFinishedAt(pod *corev1.Pod) time.Time {
@@ -77,8 +77,37 @@ func agentContainerFinishedAt(pod *corev1.Pod) time.Time {
 	return at
 }
 
-func restartMessage(message string) string {
-	return strings.TrimSpace(message)
+func evictionRestartMessage(message string) string {
+	message = strings.TrimSpace(message)
+	if strings.Contains(message, "Usage of EmptyDir volume ") {
+		volume := strings.SplitN(strings.TrimPrefix(message, "Usage of EmptyDir volume \""), "\"", 2)[0]
+		if volume != message && volume != "" {
+			limit := ""
+			if _, after, ok := strings.Cut(message, "exceeds the limit \""); ok {
+				limit = strings.SplitN(after, "\"", 2)[0]
+			}
+			if limit != "" {
+				return fmt.Sprintf("the %s folder exceeded its %s limit", volume, limit)
+			}
+			return fmt.Sprintf("the %s folder exceeded its limit", volume)
+		}
+	}
+	return fallbackEvictionMessage(message)
+}
+
+func terminatedRestartMessage(pod *corev1.Pod, terminated *corev1.ContainerStateTerminated, code int) string {
+	if terminated.Reason == "OOMKilled" {
+		for _, container := range pod.Spec.Containers {
+			if container.Name != "agent" {
+				continue
+			}
+			if limit, ok := container.Resources.Limits[corev1.ResourceMemory]; ok && !limit.IsZero() {
+				return fmt.Sprintf("the agent ran out of memory (limit %s)", limit.String())
+			}
+		}
+		return "the agent ran out of memory"
+	}
+	return fmt.Sprintf("the agent's process ended with exit code %d", code)
 }
 
 func fallbackEvictionMessage(message string) string {
