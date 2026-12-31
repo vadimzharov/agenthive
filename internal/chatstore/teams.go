@@ -248,7 +248,7 @@ func (s *Store) PauseConversation(ctx context.Context, id int64) (chatapi.Conver
 		if a > b {
 			a, b = b, a
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO agent_pairs(agent_a_id,agent_b_id,owner,messages,paused,paused_by_owner) VALUES(?,?,?,0,1,1) ON CONFLICT(agent_a_id,agent_b_id) DO UPDATE SET messages=0,paused=1,paused_by_owner=1`, a, b, c.Owner); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO agent_pairs(agent_a_id,agent_b_id,owner,messages,paused,paused_by_owner) VALUES(?,?,?,0,1,1) ON CONFLICT(agent_a_id,agent_b_id) DO UPDATE SET paused=1,paused_by_owner=1`, a, b, c.Owner); err != nil {
 			return err
 		}
 		return loadBetween(ctx, tx, id, &c.Between)
@@ -327,22 +327,8 @@ func (s *Store) StopConversation(ctx context.Context, id int64) ([]chatapi.Activ
 			return err
 		}
 		for _, qid := range ids {
-			var sourceConversation sql.NullInt64
-			if err = tx.QueryRowContext(ctx, `SELECT conversation_id FROM questions WHERE id=?`, qid).Scan(&sourceConversation); err != nil {
+			if err = failedPeerAnswer(ctx, tx, qid, reason, now); err != nil {
 				return err
-			}
-			answer := chatapi.Answer{Text: reason, By: c.Owner, Channel: chatapi.ChannelWeb, At: now}
-			data, marshalErr := json.Marshal(answer)
-			if marshalErr != nil {
-				return marshalErr
-			}
-			if _, err = tx.ExecContext(ctx, `UPDATE questions SET status='answered',answer=?,delivery='pending',updated_at=? WHERE id=? AND status='open'`, string(data), now.UnixNano(), qid); err != nil {
-				return err
-			}
-			if sourceConversation.Valid {
-				if err = touchConversation(ctx, tx, sourceConversation.Int64, now); err != nil {
-					return err
-				}
 			}
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=?,closed_reason=?,state='closed',updated_at=? WHERE id=?`, now.UnixNano(), reason, now.UnixNano(), id); err != nil {
