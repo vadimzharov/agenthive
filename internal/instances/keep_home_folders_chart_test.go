@@ -68,6 +68,9 @@ func TestKeepHomeFoldersChartAbsentWithoutListAndInTaskMode(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			values := baseValues()
 			values["mode"] = mode
+			if mode == "task" {
+				values["keepHomeFolders"] = []interface{}{".config", ".local"}
+			}
 			var stateful *appsv1.StatefulSet
 			var task *batchv1.Job
 			for _, manifest := range renderInstanceChart(t, values) {
@@ -99,6 +102,110 @@ func TestKeepHomeFoldersChartAbsentWithoutListAndInTaskMode(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestKeepHomeFoldersChartAllAgentTypes(t *testing.T) {
+	for _, agentType := range []AgentType{AgentClaude, AgentCodex, AgentOpenCode, AgentType("pi")} {
+		t.Run(string(agentType), func(t *testing.T) {
+			agentValues, err := (&Provisioner{}).buildAgentValues(t.Context(), StoredSpec{AgentType: agentType, Mode: "persistent"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			values := baseValues()
+			values["agentType"] = string(agentType)
+			values["agent"] = agentValues
+			values["keepHomeFolders"] = []interface{}{".config", ".local"}
+			var stateful appsv1.StatefulSet
+			for _, manifest := range renderInstanceChart(t, values) {
+				if strings.Contains(manifest, "kind: StatefulSet") {
+					if err := yaml.Unmarshal([]byte(manifest), &stateful); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			home := agentValues["user"].(map[string]interface{})["home"].(string)
+			kept := map[string]bool{}
+			cover := false
+			for _, mount := range stateful.Spec.Template.Spec.Containers[0].VolumeMounts {
+				if mount.Name == "data" && mount.SubPath == "home-keep/.config" && mount.MountPath == home+"/.config" {
+					kept[".config"] = true
+				}
+				if mount.Name == "data" && mount.SubPath == "home-keep/.local" && mount.MountPath == home+"/.local" {
+					kept[".local"] = true
+				}
+				if mount.Name == "home-keep-cover" && mount.ReadOnly {
+					cover = true
+				}
+			}
+			if !kept[".config"] || !kept[".local"] || !cover {
+				t.Fatalf("expected retained config/local mounts and cache cover: kept=%v cover=%t", kept, cover)
+			}
+			init := containerByName(stateful.Spec.Template.Spec, "passwd-init")
+			if init == nil || !strings.Contains(init.Command[2], `mkdir -p "$DATA_ROOT/home-keep/.config"`) {
+				t.Fatal("passwd-init does not prepare retained directories")
+			}
+		})
+	}
+}
+
+func TestKeepHomeFoldersCustomDefinitionAndReadd(t *testing.T) {
+	values := baseValues()
+	agentValues, err := (&Provisioner{}).buildAgentValues(t.Context(), StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := agentValues["paths"].(map[string]interface{})
+	paths["config"] = "/home/opencode/.config/custom/config"
+	paths["data"] = "/home/opencode/.config/custom/data"
+	paths["skills"] = "/home/opencode/.config/custom/skills"
+	values["agent"] = agentValues
+	values["keepHomeFolders"] = []interface{}{".config"}
+	var mounted appsv1.StatefulSet
+	for _, manifest := range renderInstanceChart(t, values) {
+		if strings.Contains(manifest, "kind: StatefulSet") {
+			if err := yaml.Unmarshal([]byte(manifest), &mounted); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var keepMount, parentInit bool
+	for _, mount := range mounted.Spec.Template.Spec.Containers[0].VolumeMounts {
+		keepMount = keepMount || (mount.Name == "data" && mount.MountPath == "/home/opencode/.config" && mount.SubPath == "home-keep/.config")
+	}
+	init := containerByName(mounted.Spec.Template.Spec, "passwd-init")
+	if init != nil {
+		parentInit = strings.Contains(init.Command[2], `mkdir -p "$DATA_ROOT/home-keep/.config/custom/config"`) && strings.Contains(init.Command[2], `mkdir -p "$DATA_ROOT/home-keep/.config/custom/data"`)
+	}
+	if !keepMount || !parentInit {
+		t.Fatalf("custom managed nested paths were not prepared: keepMount=%t parentInit=%t", keepMount, parentInit)
+	}
+
+	values["keepHomeFolders"] = []interface{}{}
+	var removed appsv1.StatefulSet
+	for _, manifest := range renderInstanceChart(t, values) {
+		if strings.Contains(manifest, "kind: StatefulSet") {
+			if err := yaml.Unmarshal([]byte(manifest), &removed); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if mounted.Spec.Template.Spec.Volumes[0].Name == "" || removed.Spec.Template.Spec.Volumes[0].Name == "" {
+		t.Fatal("missing rendered volumes")
+	}
+	var mountedData, removedData string
+	for _, volume := range mounted.Spec.Template.Spec.Volumes {
+		if volume.Name == "data" && volume.PersistentVolumeClaim != nil {
+			mountedData = volume.PersistentVolumeClaim.ClaimName
+		}
+	}
+	for _, volume := range removed.Spec.Template.Spec.Volumes {
+		if volume.Name == "data" && volume.PersistentVolumeClaim != nil {
+			removedData = volume.PersistentVolumeClaim.ClaimName
+		}
+	}
+	if mountedData == "" || mountedData != removedData {
+		t.Fatalf("removing folder changed data claim %q to %q", mountedData, removedData)
 	}
 }
 
