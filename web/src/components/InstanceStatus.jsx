@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useTicker } from "../lib/useTicker";
 import { AlertTriangle, Check, CircleDashed, Loader2, X, Minus, Pencil, Trash2, RefreshCw, Lock } from "lucide-react";
-import { keepHomeFolderResolvedPath } from "./instance-dialog/keepHomeFolders.js";
 import { PhaseBadge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -11,6 +10,8 @@ import { cn, formatRelativeTime } from "../lib/utils";
 import { taskPodCompactLine } from "../lib/taskTimes.js";
 import { createFailureBanner, createFailureDetail, hintFor, retryFailureText } from "./statusErrors";
 import { BackupProgressCard } from "./BackupProgressCard";
+import { loadAgentDefinitions, definitionFor } from "../lib/agentDefinitions.js";
+import { keptPaths } from "./keptPaths.js";
 
 // Negative-polarity conditions: True means something is wrong.
 const NEGATIVE_CONDITIONS = new Set(["HostConflict"]);
@@ -244,11 +245,19 @@ function SectionTitle({ children, right }) {
 export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart, onResetBuildCache, showBackupProgress, children }) {
   const [protectionBusy, setProtectionBusy] = useState(false);
   const [protectionError, setProtectionError] = useState("");
+  const [agentDefs, setAgentDefs] = useState(null);
   const conditions = instance.conditions || [];
   const { details, error: detailsError, refresh } = useInstanceDetails(instance.spec.id);
   const progress = stepProgress(instance);
   const running = progress?.step.state === "Running" && ["Provisioning", "Updating"].includes(instance.phase);
   useTicker(running);
+
+  // Load agent definitions catalog for kept paths display
+  useEffect(() => {
+    loadAgentDefinitions().then((defs) => setAgentDefs(defs)).catch(() => {});
+  }, []);
+
+  const agentDefinition = agentDefs ? definitionFor(agentDefs, instance.spec.agentType) : null;
 
   const workloadPod = details?.pods?.find((p) => p.workload);
   // A create that failed: either its failed attempt (steps say where), or
@@ -409,25 +418,22 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
         )}
 
         {instance.spec.mode !== "task" && instance.lastRestart && (
-          <section>
-            <SectionTitle>Last unplanned restart</SectionTitle>
-            <div className={cn("rounded-md border px-3 py-2 text-sm",
-              instance.lastRestart.at && Date.now() - new Date(instance.lastRestart.at) < 3600_000
-                ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
-                : "border-border text-foreground"
-            )}>
-              <span className="font-medium">{instance.lastRestart.message}</span>
-              <span className="ml-2 text-muted-foreground">· {formatRelativeTime(instance.lastRestart.at)}</span>
-              {instance.lastRestart.at && (
-                <span className="ml-1 text-xs text-muted-foreground" title={new Date(instance.lastRestart.at).toLocaleString()}>(full time on hover)</span>
-              )}
-              {instance.lastRestart.reason === "evicted" && /home/i.test(instance.lastRestart.message || "") && (
-                <div className="mt-1 text-xs text-muted-foreground">
-                  Hint: raise <strong>Home folder size</strong> or keep files in <code className="rounded bg-muted px-1">/workspace</code>.
-                </div>
-              )}
-            </div>
-          </section>
+          <div className={cn("mt-1 text-sm",
+            instance.lastRestart.at && Date.now() - new Date(instance.lastRestart.at) < 3600_000
+              ? "text-amber-300"
+              : "text-muted-foreground"
+          )}>
+            Last unplanned restart: {instance.lastRestart.message}
+            <span className="ml-1">·</span>
+            <span className="ml-1" title={instance.lastRestart.at ? new Date(instance.lastRestart.at).toLocaleString() : undefined}>
+              {formatRelativeTime(instance.lastRestart.at)}
+            </span>
+          </div>
+        )}
+        {instance.spec.mode !== "task" && instance.lastRestart?.reason === "evicted" && /home/i.test(instance.lastRestart.message || "") && (
+          <div className="mt-0.5 text-xs text-muted-foreground">
+            Hint: raise <strong>Home folder size</strong> or keep files in <code className="rounded bg-muted px-1">/workspace</code>.
+          </div>
         )}
 
         {instance.spec.mode !== "task" && (
@@ -438,13 +444,12 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
                 <div className="flex gap-3">
                   <span className="w-16 shrink-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kept</span>
                   <span className="text-muted-foreground">
-                    <code className="rounded bg-muted px-1 text-[12px]">/workspace</code>
-                    {instance.definition?.paths?.config && <>, <code className="rounded bg-muted px-1 text-[12px]">{instance.definition.paths.config}</code></>}
-                    {instance.definition?.paths?.data && <>, <code className="rounded bg-muted px-1 text-[12px]">{instance.definition.paths.data}</code></>}
-                    {instance.definition?.paths?.uploads && <>, <code className="rounded bg-muted px-1 text-[12px]">{instance.definition.paths.uploads}</code></>}
-                    {instance.spec.keepHomeFolders && instance.spec.keepHomeFolders.length > 0 && <>
-                      {instance.spec.keepHomeFolders.map((f) => <>, <code className="rounded bg-muted px-1 text-[12px]">{keepHomeFolderResolvedPath(f, instance.definition?.user?.home)}</code></>)}
-                    </>}
+                    {keptPaths(agentDefinition, instance.spec).kept.map((p, i) => (
+                      <React.Fragment key={p}>
+                        {i > 0 && ", "}
+                        <code className="rounded bg-muted px-1 text-[12px]">{p}</code>
+                      </React.Fragment>
+                    ))}
                   </span>
                 </div>
                 <div className="flex gap-3">
