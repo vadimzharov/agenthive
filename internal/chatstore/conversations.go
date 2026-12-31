@@ -129,11 +129,15 @@ func refreshAllConversations(ctx context.Context, tx *sql.Tx) error {
 // moveConversations follows a new name or owner of an agent. What the old
 // owner wrote and no run has started for is rejected.
 func moveConversations(ctx context.Context, tx *sql.Tx, agentID, name, owner string, now time.Time) error {
-	moved, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE agent_id=? AND owner<>?`, agentID, owner)
+	moved, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE from_agent_id='' AND agent_id=? AND owner<>?`, agentID, owner)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET agent_name=?,owner=? WHERE agent_id=? AND (agent_name<>? OR owner<>?)`, name, owner, agentID, name, owner); err != nil {
+	peerMoved, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE from_agent_id<>'' AND (agent_id=? OR from_agent_id=?) AND owner<>?`, agentID, agentID, owner)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET agent_name=?,owner=? WHERE from_agent_id='' AND agent_id=? AND (agent_name<>? OR owner<>?)`, name, owner, agentID, name, owner); err != nil {
 		return err
 	}
 	for _, id := range moved {
@@ -149,6 +153,17 @@ func moveConversations(ctx context.Context, tx *sql.Tx, agentID, name, owner str
 		if err = refreshConversation(ctx, tx, id); err != nil {
 			return err
 		}
+	}
+	for _, id := range peerMoved {
+		if err = closePeerConversation(ctx, tx, id, newOwnerReason, now); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET agent_name=? WHERE from_agent_id<>'' AND agent_id=?`, name, agentID); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE conversations SET from_agent_name=? WHERE from_agent_id<>'' AND from_agent_id=?`, name, agentID); err != nil {
+		return err
 	}
 	return nil
 }

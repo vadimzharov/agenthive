@@ -3,6 +3,7 @@ package chatstore
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
@@ -200,6 +201,93 @@ func TestPauseAndStopConversation(t *testing.T) {
 	q, err := s.Get(ctx, asked.Question.ID)
 	if err != nil || q.Answer == nil || q.Answer.Text != "Your owner stopped this conversation." {
 		t.Fatalf("question=%+v err=%v", q, err)
+	}
+}
+
+func TestPutTeamsRefreshesRolesAndClosesRemovedMember(t *testing.T) {
+	s, now := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team := chatapi.TeamAgents{ID: "team", Name: "site", Owner: "owner", Agents: []chatapi.Peer{{AgentID: "a", AgentName: "A2", Role: "lead"}, {AgentID: "b", AgentName: "B2", Role: "builder"}}}
+	if err = s.PutTeams(ctx, []chatapi.TeamAgents{team}, *now); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || c.Between == nil || c.Between.TeamName != "site" || c.Between.From.Role != "lead" || c.Between.To.AgentName != "B2" {
+		t.Fatalf("conversation=%+v err=%v", c, err)
+	}
+	team.Agents = team.Agents[:1]
+	if err = s.PutTeams(ctx, []chatapi.TeamAgents{team}, *now); err != nil {
+		t.Fatal(err)
+	}
+	c, err = s.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || c.Between == nil || c.Between.ClosedAt == nil || c.Between.ClosedReason != "B2 left the team site." {
+		t.Fatalf("closed=%+v err=%v", c, err)
+	}
+	q, err := s.Get(ctx, asked.Question.ID)
+	if err != nil || q.Answer == nil || !q.Answer.Failed {
+		t.Fatalf("question=%+v err=%v", q, err)
+	}
+}
+
+func TestPutTeamsLeavesConversationChangedAfterReadAlone(t *testing.T) {
+	s, now := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team := chatapi.TeamAgents{ID: "other", Name: "other", Owner: "owner"}
+	if err = s.PutTeams(ctx, []chatapi.TeamAgents{team}, now.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || c.Between == nil || c.Between.ClosedAt != nil {
+		t.Fatalf("conversation=%+v err=%v", c, err)
+	}
+}
+
+func TestAgentOwnerChangeClosesPeerConversationWithoutMovingOwner(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.UpdateAgent(ctx, "b", "B", "new-owner"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || c.Owner != "owner" || c.Between == nil || c.Between.ClosedAt == nil {
+		t.Fatalf("conversation=%+v err=%v", c, err)
+	}
+}
+
+func TestDeleteAgentKeepsConversationUntilBothAgentsAreGone(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	asked, err := s.AskAgent(ctx, chatapi.NewAgentQuestion{From: chatapi.Peer{AgentID: "a", AgentName: "A", Role: "reviewer"}, To: chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}, Owner: "owner", TeamID: "team", TeamName: "website", Text: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DeleteAgent(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.GetConversation(ctx, asked.Question.BetweenID, 0, 10)
+	if err != nil || c.Between == nil || c.Between.ClosedAt == nil {
+		t.Fatalf("conversation after first delete=%+v err=%v", c, err)
+	}
+	if _, err = s.Get(ctx, asked.Question.ID); err != nil {
+		t.Fatalf("peer question was deleted: %v", err)
+	}
+	if err = s.DeleteAgent(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.GetConversation(ctx, asked.Question.BetweenID, 0, 10); err == nil {
+		t.Fatal("conversation remained after both agents were deleted")
 	}
 }
 

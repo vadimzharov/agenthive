@@ -774,7 +774,10 @@ func (s *Store) UpdateAgent(ctx context.Context, id, name, owner string) error {
 	if _, err = tx.ExecContext(ctx, "INSERT INTO agents(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,owner=excluded.owner", id, name, owner); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE questions SET agent_name=?,owner=? WHERE agent_id=?", name, owner, id); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE questions SET agent_name=?,owner=? WHERE agent_id=? AND to_agent_id=''", name, owner, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE questions SET to_agent_name=? WHERE to_agent_id=?`, name, id); err != nil {
 		return err
 	}
 	if err = moveConversations(ctx, tx, id, name, owner, s.now()); err != nil {
@@ -793,13 +796,29 @@ func (s *Store) DeleteAgent(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "DELETE FROM questions WHERE agent_id=?", id); err != nil {
+	now := s.now()
+	peerIDs, err := queryIDs(ctx, tx, `SELECT id FROM conversations WHERE from_agent_id<>'' AND (from_agent_id=? OR agent_id=?) AND closed_at IS NULL`, id, id)
+	if err != nil {
+		return err
+	}
+	for _, conversationID := range peerIDs {
+		if err = closePeerConversation(ctx, tx, conversationID, "An agent in this conversation was deleted.", now); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM questions WHERE agent_id=? AND to_agent_id=''`, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM conversations WHERE agent_id=? AND from_agent_id=''`, id); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM agents WHERE id=?", id); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM conversations WHERE agent_id=?`, id); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM conversations WHERE from_agent_id<>'' AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=conversations.from_agent_id) AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=conversations.agent_id)`); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM agent_pairs WHERE NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=agent_pairs.agent_a_id) AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=agent_pairs.agent_b_id)`); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM chat_directory WHERE agent_id=?`, id); err != nil {

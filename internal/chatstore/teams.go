@@ -13,6 +13,8 @@ import (
 	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
 
+var _ chatapi.TeamService = (*Store)(nil)
+
 func failedPeerAnswer(ctx context.Context, tx *sql.Tx, questionID int64, reason string, nowTime interface{ UnixNano() int64 }) error {
 	var role, name, status, toID string
 	if err := tx.QueryRowContext(ctx, `SELECT to_role,to_agent_name,status,to_agent_id FROM questions WHERE id=?`, questionID).Scan(&role, &name, &status, &toID); err != nil {
@@ -112,6 +114,101 @@ func resolveIncomingPeerQuestions(ctx context.Context, tx *sql.Tx, conversationI
 		}
 	}
 	return nil
+}
+
+func closePeerConversation(ctx context.Context, tx *sql.Tx, id int64, reason string, nowTime interface{ UnixNano() int64 }) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE conversation_runs SET state='ended',outcome='rejected',reason=?,ended_at=? WHERE conversation_id=? AND state IN ('leased','retry')`, reason, nowTime.UnixNano(), id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE conversation_items SET state='rejected',detail=? WHERE conversation_id=? AND kind='message' AND state='waiting'`, reason, id); err != nil {
+		return err
+	}
+	ids, err := queryIDs(ctx, tx, `SELECT id FROM questions WHERE conversation_id=? AND to_agent_id<>'' AND status='open'`, id)
+	if err != nil {
+		return err
+	}
+	for _, qid := range ids {
+		if err = failedPeerAnswer(ctx, tx, qid, reason, nowTime); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE questions SET delivery='failed',detail=?,lease_until=NULL WHERE conversation_id=? AND to_agent_id<>'' AND status='answered' AND delivery='pending'`, reason, id); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=?,closed_reason=?,state='closed',updated_at=? WHERE id=? AND closed_at IS NULL`, nowTime.UnixNano(), reason, nowTime.UnixNano(), id)
+	return err
+}
+
+func (s *Store) PutTeams(ctx context.Context, teams []chatapi.TeamAgents, asOf time.Time) error {
+	byID := make(map[string]chatapi.TeamAgents, len(teams))
+	for _, team := range teams {
+		if team.ID == "" || team.Owner == "" {
+			return chatapi.ErrInvalid
+		}
+		if _, exists := byID[team.ID]; exists {
+			return chatapi.ErrInvalid
+		}
+		byID[team.ID] = team
+	}
+	return s.update(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id,from_agent_id,from_agent_name,from_role,agent_id,agent_name,agent_role,owner,team_id,team_name FROM conversations WHERE from_agent_id<>'' AND closed_at IS NULL AND updated_at<=?`, asOf.UnixNano())
+		if err != nil {
+			return err
+		}
+		type peerConversation struct {
+			id                                                                        int64
+			fromID, fromName, fromRole, toID, toName, toRole, owner, teamID, teamName string
+		}
+		var conversations []peerConversation
+		for rows.Next() {
+			var c peerConversation
+			if err = rows.Scan(&c.id, &c.fromID, &c.fromName, &c.fromRole, &c.toID, &c.toName, &c.toRole, &c.owner, &c.teamID, &c.teamName); err != nil {
+				rows.Close()
+				return err
+			}
+			conversations = append(conversations, c)
+		}
+		if err = rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		now := s.now()
+		for _, c := range conversations {
+			team, ok := byID[c.teamID]
+			if !ok {
+				if err = closePeerConversation(ctx, tx, c.id, "The team "+c.teamName+" was deleted.", now); err != nil {
+					return err
+				}
+				continue
+			}
+			members := make(map[string]chatapi.Peer, len(team.Agents))
+			for _, a := range team.Agents {
+				members[a.AgentID] = a
+			}
+			from, fromOK := members[c.fromID]
+			to, toOK := members[c.toID]
+			reason := ""
+			switch {
+			case team.Owner != c.owner:
+				reason = "The agents no longer have the same owner."
+			case !fromOK:
+				reason = c.fromName + " left the team " + team.Name + "."
+			case !toOK:
+				reason = c.toName + " left the team " + team.Name + "."
+			}
+			if reason != "" {
+				if err = closePeerConversation(ctx, tx, c.id, reason, now); err != nil {
+					return err
+				}
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, `UPDATE conversations SET team_name=?,from_agent_name=?,from_role=?,agent_name=?,agent_role=? WHERE id=?`, team.Name, from.AgentName, from.Role, to.AgentName, to.Role, c.id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Store) PauseConversation(ctx context.Context, id int64) (chatapi.Conversation, error) {
