@@ -1045,7 +1045,7 @@ func TestTaskWorkloadMessageEvicted(t *testing.T) {
 		name, volume, podMsg, want string
 	}{
 		{"ephemeral workspace over its sizeLimit", "ephemeral", `Usage of EmptyDir volume "workspace" exceeds the limit "10Gi". `, "temporary workspace exceeded its 10Gi limit: the task pod was evicted"},
-		{"ephemeral pod over its ephemeral-storage limit", "ephemeral", "Pod ephemeral local storage usage exceeds the total limit of containers 10Gi. ", "temporary workspace exceeded its 10Gi limit: the task pod was evicted"},
+		{"ephemeral pod over its ephemeral-storage limit", "ephemeral", "Pod ephemeral local storage usage exceeds the total limit of containers 14Gi. ", "the task used more disk space than its limit of 14Gi"},
 		{"persistent task evicted for node pressure", "", "The node was low on resource: memory. ", "the pod was evicted: The node was low on resource: memory."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

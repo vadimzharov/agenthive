@@ -336,7 +336,12 @@ func taskWorkloadMessage(ctx context.Context, client kubernetes.Interface, spec 
 		if strings.Contains(pod.Status.Message, `"home"`) {
 			return restart.Message
 		}
-		if spec.WorkspaceVolume == "ephemeral" && (strings.Contains(pod.Status.Message, `"workspace"`) || strings.Contains(pod.Status.Message, "ephemeral local storage")) {
+		if spec.WorkspaceVolume == "ephemeral" && strings.Contains(pod.Status.Message, "ephemeral local storage") {
+			if limit := ephemeralStorageEvictionLimit(pod.Status.Message); limit != "" {
+				return "the task used more disk space than its limit of " + limit
+			}
+		}
+		if spec.WorkspaceVolume == "ephemeral" && strings.Contains(pod.Status.Message, `"workspace"`) {
 			return fmt.Sprintf("temporary workspace exceeded its %s limit: the task pod was evicted", spec.StorageWorkspaceSize)
 		}
 		return restart.Message
@@ -360,6 +365,18 @@ func taskWorkloadMessage(ctx context.Context, client kubernetes.Interface, spec 
 		}
 	}
 	return restart.Message
+}
+
+func ephemeralStorageEvictionLimit(message string) string {
+	_, after, ok := strings.Cut(message, "total limit of containers ")
+	if !ok {
+		return ""
+	}
+	limit := strings.Fields(after)
+	if len(limit) == 0 {
+		return ""
+	}
+	return strings.TrimRight(limit[0], ".,;:)")
 }
 
 func taskReadinessTimeout(pod *corev1.Pod) string {
