@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -16,6 +17,9 @@ import (
 func TestStoreForAgentAndList(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 	team := &v1alpha1.Team{ObjectMeta: metav1.ObjectMeta{Name: "team-abc", Namespace: "hive"}, Spec: v1alpha1.TeamSpec{
@@ -48,6 +52,9 @@ func TestWithOwnerLockSerializes(t *testing.T) {
 	if err := v1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	c := fake.NewClientBuilder().WithScheme(scheme).Build()
 	s := NewStore(c, "hive")
 	entered := make(chan struct{})
@@ -62,7 +69,11 @@ func TestWithOwnerLockSerializes(t *testing.T) {
 			return nil
 		})
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("first owner update did not acquire the lock")
+	}
 	second := make(chan error, 1)
 	go func() {
 		second <- s.WithOwnerLock(context.Background(), "owner-a", func() error { return nil })
