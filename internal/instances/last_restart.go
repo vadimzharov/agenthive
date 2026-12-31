@@ -12,7 +12,9 @@ import (
 // Other containers, init containers, and pods already being deliberately
 // removed are ignored.
 func lastRestartFromPod(pod *corev1.Pod) *LastRestart {
-	return lastRestartFromPodAt(pod, time.Now())
+	// Whole seconds, like the stored value: otherwise every further event of
+	// the same pod would look newer and be written again.
+	return lastRestartFromPodAt(pod, time.Now().Truncate(time.Second))
 }
 
 func lastRestartFromPodAt(pod *corev1.Pod, now time.Time) *LastRestart {
@@ -113,7 +115,7 @@ func terminatedRestartMessage(pod *corev1.Pod, terminated *corev1.ContainerState
 func fallbackEvictionMessage(message string) string {
 	message = strings.TrimSpace(message)
 	if len(message) > 512 {
-		message = message[:512]
+		message = strings.ToValidUTF8(message[:512], "")
 	}
 	if message == "" {
 		return "the pod was evicted"

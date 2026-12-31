@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -13,9 +14,15 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
-type restartEvent struct {
-	pod     *corev1.Pod
-	restart *LastRestart
+// maxRestartWriteRetries bounds the retries of one event, so a status that
+// can't be written doesn't stay in the queue forever.
+const maxRestartWriteRetries = 10
+
+// podKey identifies the pod an event is about. Events are kept per pod, not
+// per instance: a capability's pod carries the same instance label, and its
+// event must not replace the agent pod's.
+type podKey struct {
+	instanceID, namespace, name string
 }
 
 // LastRestartRecorder consumes the existing instance-labeled pod informer.
@@ -23,20 +30,20 @@ type restartEvent struct {
 // writes monotonic status updates through Store.UpdateStatus.
 type LastRestartRecorder struct {
 	store   *Store
-	queue   workqueue.TypedRateLimitingInterface[string]
+	queue   workqueue.TypedRateLimitingInterface[podKey]
 	mu      sync.Mutex
-	pending map[string]restartEvent
+	pending map[podKey]*LastRestart
 }
 
 func NewLastRestartRecorder(store *Store) *LastRestartRecorder {
 	return &LastRestartRecorder{
-		store: store, queue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]()),
-		pending: make(map[string]restartEvent),
+		store: store, queue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[podKey]()),
+		pending: make(map[podKey]*LastRestart),
 	}
 }
 
 // HandlePodEvent accepts pod add/update/delete events, including informer
-// tombstones, and queues the newest restart candidate for the instance.
+// tombstones, and queues the newest restart candidate of the pod.
 func (r *LastRestartRecorder) HandlePodEvent(obj any) {
 	pod, ok := podFromEvent(obj)
 	if !ok {
@@ -50,12 +57,17 @@ func (r *LastRestartRecorder) HandlePodEvent(obj any) {
 	if restart == nil {
 		return
 	}
+	key := podKey{instanceID: id, namespace: pod.Namespace, name: pod.Name}
+	r.keepNewest(key, restart)
+	r.queue.Add(key)
+}
+
+func (r *LastRestartRecorder) keepNewest(key podKey, restart *LastRestart) {
 	r.mu.Lock()
-	if current, ok := r.pending[id]; !ok || restart.At.After(current.restart.At) {
-		r.pending[id] = restartEvent{pod: pod.DeepCopy(), restart: restart}
+	defer r.mu.Unlock()
+	if current, ok := r.pending[key]; !ok || restart.At.After(current.At) {
+		r.pending[key] = restart
 	}
-	r.mu.Unlock()
-	r.queue.Add(id)
 }
 
 func podFromEvent(obj any) (*corev1.Pod, bool) {
@@ -81,35 +93,67 @@ func (r *LastRestartRecorder) Run(ctx context.Context) {
 		r.queue.ShutDown()
 	}()
 	for {
-		id, shutdown := r.queue.Get()
+		key, shutdown := r.queue.Get()
 		if shutdown {
 			return
 		}
-		r.process(ctx, id)
-		r.queue.Done(id)
+		r.processNext(ctx, key)
 	}
 }
 
-func (r *LastRestartRecorder) process(ctx context.Context, id string) {
+// processNext handles one queued pod. A failed write is retried: a replaced
+// pod sends no further event, so the reason would be lost otherwise.
+func (r *LastRestartRecorder) processNext(ctx context.Context, key podKey) {
+	defer r.queue.Done(key)
 	r.mu.Lock()
-	event, ok := r.pending[id]
-	delete(r.pending, id)
+	restart, ok := r.pending[key]
+	delete(r.pending, key)
 	r.mu.Unlock()
-	if !ok || ctx.Err() != nil {
+	if !ok {
 		return
 	}
-	spec, err := r.store.GetByID(ctx, id)
-	if err != nil || spec.Mode == "task" || event.pod.Name != spec.podName() {
+	err := r.record(ctx, key, restart)
+	if err == nil {
+		r.queue.Forget(key)
 		return
 	}
-	if err := r.store.UpdateStatus(ctx, id, func(status *v1alpha1.AgentInstanceStatus) {
-		current := lastRestartFromStatus(status.LastRestart)
-		if event.restart.At.After(current) {
-			status.LastRestart = lastRestartToCR(event.restart)
+	if ctx.Err() != nil {
+		return
+	}
+	if r.queue.NumRequeues(key) >= maxRestartWriteRetries {
+		log.Printf("recording last restart for instance %s: giving up: %v", key.instanceID, err)
+		r.queue.Forget(key)
+		return
+	}
+	r.keepNewest(key, restart)
+	r.queue.AddRateLimited(key)
+}
+
+// record writes restart to the instance's status if the pod is the instance's
+// own workload pod and the event is newer than the stored one.
+func (r *LastRestartRecorder) record(ctx context.Context, key podKey, restart *LastRestart) error {
+	cr, err := r.store.GetCR(ctx, key.instanceID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	spec := crToSpec(cr)
+	// The namespace check matters: the instance label alone is no proof, any
+	// pod in the cluster can carry it.
+	if spec.Mode == "task" || key.namespace != spec.Namespace || key.name != spec.podName() {
+		return nil
+	}
+	err = r.store.UpdateStatus(ctx, key.instanceID, func(status *v1alpha1.AgentInstanceStatus) {
+		if restart.At.After(lastRestartFromStatus(status.LastRestart)) {
+			status.LastRestart = lastRestartToCR(restart)
 		}
-	}); err != nil {
-		log.Printf("recording last restart for instance %s: %v", id, err)
+	})
+	if errors.Is(err, ErrNotFound) {
+		return nil
 	}
+	return err
 }
 
 func lastRestartFromStatus(status *v1alpha1.LastRestart) time.Time {
@@ -117,21 +161,6 @@ func lastRestartFromStatus(status *v1alpha1.LastRestart) time.Time {
 		return time.Time{}
 	}
 	return status.At.Time
-}
-
-// ObservePodEvent is a small test seam that runs one queued event using a
-// supplied context; production uses Run for the long-lived worker.
-func (r *LastRestartRecorder) ObservePodEvent(ctx context.Context, obj any) {
-	r.HandlePodEvent(obj)
-	for {
-		id, shutdown := r.queue.Get()
-		if shutdown {
-			return
-		}
-		r.process(ctx, id)
-		r.queue.Done(id)
-		return
-	}
 }
 
 // NewLastRestartRecorder creates the leader-only status writer for this
