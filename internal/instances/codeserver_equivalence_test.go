@@ -66,7 +66,7 @@ func TestCodeServerEquivalence(t *testing.T) {
 		AgentType: AgentClaude,
 		Mode:      "persistent",
 		Capabilities: map[string]json.RawMessage{
-			"code-server": json.RawMessage(`{"inheritAgentConfig":true,"ide":{"host":"code.example.com","external":true}}`),
+			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
 		},
 	}
 
@@ -190,7 +190,7 @@ func TestCodeServerEquivalence(t *testing.T) {
 		if vm.Name == "workspace" && vm.MountPath == "/workspace" {
 			hasWorkspace = true
 		}
-		if vm.Name == "code-server-data" && vm.MountPath == "/home/opencode/.local/share/code-server" {
+		if vm.Name == "code-server-data" && vm.MountPath == "/home/coder" {
 			hasData = true
 		}
 	}
@@ -497,7 +497,7 @@ func TestCodeServerServiceSelector(t *testing.T) {
 		Mode:         "persistent",
 		WorkloadName: "claude-01",
 		Capabilities: map[string]json.RawMessage{
-			"code-server": json.RawMessage(`{"inheritAgentConfig":true,"ide":{"host":"code.example.com","external":true}}`),
+			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
 		},
 	}
 
