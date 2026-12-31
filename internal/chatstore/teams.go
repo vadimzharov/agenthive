@@ -140,7 +140,10 @@ func closePeerConversation(ctx context.Context, tx *sql.Tx, id int64, reason str
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE questions SET delivery='failed',detail=?,lease_until=NULL WHERE to_agent_id<>'' AND status='answered' AND delivery='pending' AND to_item_id IN(SELECT id FROM conversation_items WHERE conversation_id=?)`, reason, id); err != nil {
+	// Answers to questions asked in this conversation cannot be delivered after
+	// it closes. Answers to questions asked elsewhere must remain deliverable,
+	// including answers just generated above and real answers already waiting.
+	if _, err = tx.ExecContext(ctx, `UPDATE questions SET delivery='failed',detail=?,lease_until=NULL WHERE to_agent_id<>'' AND conversation_id=? AND status='answered' AND delivery='pending'`, reason, id); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at=?,closed_reason=?,state='closed',updated_at=? WHERE id=? AND closed_at IS NULL`, nowTime.UnixNano(), reason, nowTime.UnixNano(), id)
