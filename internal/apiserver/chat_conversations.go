@@ -151,9 +151,68 @@ func (s *Server) handleChatDeleteConversation(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) handleChatPauseConversation(w http.ResponseWriter, r *http.Request) {
+	s.handleTeamConversationControl(w, r, "pause")
+}
+
+func (s *Server) handleChatContinueConversation(w http.ResponseWriter, r *http.Request) {
+	s.handleTeamConversationControl(w, r, "continue")
+}
+
+func (s *Server) handleChatStopConversation(w http.ResponseWriter, r *http.Request) {
+	s.handleTeamConversationControl(w, r, "stop")
+}
+
+func (s *Server) handleTeamConversationControl(w http.ResponseWriter, r *http.Request, action string) {
+	conversation, ok := s.writableConversation(w, r)
+	if !ok {
+		return
+	}
+	if s.teams == nil {
+		writeConversationError(w, chatapi.ErrUnavailable)
+		return
+	}
+	if conversation.Between == nil {
+		writeError(w, http.StatusConflict, chatapi.ErrNotBetweenAgents)
+		return
+	}
+	var result chatapi.Conversation
+	var runs []chatapi.ActiveRun
+	var err error
+	switch action {
+	case "pause":
+		result, err = s.teams.PauseConversation(r.Context(), conversation.ID)
+	case "continue":
+		result, err = s.teams.ContinueConversation(r.Context(), conversation.ID)
+	case "stop":
+		runs, err = s.teams.StopConversation(r.Context(), conversation.ID)
+		result = conversation
+	}
+	status := chatResultStatus(err, http.StatusOK)
+	if err == nil && action == "stop" {
+		for _, run := range runs {
+			if cancelErr := s.provisioner.CancelChatRun(r.Context(), run.AgentID, run.ID); cancelErr != nil && !errors.Is(cancelErr, instances.ErrTaskNotFound) {
+				err = cancelErr
+				status = http.StatusInternalServerError
+				break
+			}
+		}
+	}
+	s.auditChatWrite(r, "conversation."+action, conversation.AgentID, conversation.ID, status)
+	if err != nil {
+		writeConversationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) handleChatSendMessage(w http.ResponseWriter, r *http.Request) {
 	conversation, ok := s.writableConversation(w, r)
 	if !ok {
+		return
+	}
+	if conversation.Between != nil {
+		writeError(w, http.StatusConflict, errors.New("You can't write in a conversation between agents. Start a new conversation with one of them."))
 		return
 	}
 	var req chatMessageBody
