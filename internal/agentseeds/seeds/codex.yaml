@@ -25,6 +25,10 @@ spec:
     enabled: true
     excludes: [./lost+found, ./app-server-control, ./app-server-daemon]
   env:
+    - {name: GOPATH, value: /home/codex/.cache/go}
+    - {name: GOMODCACHE, value: /home/codex/.cache/go/pkg/mod}
+    - {name: GOCACHE, value: /home/codex/.cache/go/build-cache}
+    - {name: NPM_CONFIG_CACHE, value: /home/codex/.cache/npm-cache}
     - {name: GIT_CONFIG_GLOBAL, value: /home/codex/.codex/.gitconfig}
   files:
     - path: /etc/codex/config.toml

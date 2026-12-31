@@ -329,7 +329,7 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		"task": taskValues, "setupScript": s.Setup,
 		"cli":       cli,
 		"cliBin":    cliBin,
-		"extraPath": stringsToInterfaces(s.Install.ExtraPath),
+		"extraPath": stringsToInterfaces(append(append([]string(nil), s.Install.ExtraPath...), s.Paths.Data+"/go/bin")),
 	}
 	if len(resources.Requests) > 0 || len(resources.Limits) > 0 {
 		resourceValues := map[string]interface{}{}
