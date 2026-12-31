@@ -550,6 +550,13 @@ Role before upgrading to a version that manages webhook definitions. Restrict
 Kubernetes access to the AgentHive namespace because a Kubernetes
 administrator can read webhook secrets directly.
 
+Teams are namespaced `Team` custom resources. The AgentHive service account
+needs `get`, `list`, `create`, `update` and `delete` on `teams.agenthive.io`.
+The chart includes this rule in its namespaced Role. If you manage AgentHive
+RBAC yourself, add the rule before upgrading. Teams is available only when
+Chat is enabled with `chat.enabled: true` and sign-in is on. Agent-scoped API
+keys cannot read or change teams, including keys with AgentHive access.
+
 ## Agent tags
 
 User tags are visible to callers who can see the corresponding agent.
