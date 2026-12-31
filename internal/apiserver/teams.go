@@ -57,9 +57,17 @@ type teamCandidateResponse struct {
 
 var teamRolePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
+type teamAPIError struct {
+	status int
+	code   string
+	err    error
+}
+
+func (e teamAPIError) Error() string { return e.err.Error() }
+
 func (s *Server) teamsAvailable(w http.ResponseWriter) bool {
 	if !s.chatEnabled || s.authMode == AuthModeNone {
-		writeError(w, http.StatusServiceUnavailable, errors.New("Teams needs Chat enabled in the Helm chart and sign-in turned on"))
+		writeError(w, http.StatusServiceUnavailable, errors.New("Teams needs Chat enabled with chat.enabled: true in the Helm chart and sign-in turned on"))
 		return false
 	}
 	if s.teamStore == nil {
@@ -244,7 +252,7 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 	}
 	for _, team := range all {
 		if team.Name != teams.ObjectName(currentID) && instances.EffectiveOwner(team.Spec.Owner) == instances.EffectiveOwner(owner) && strings.EqualFold(team.Spec.Name, req.Name) {
-			return fmt.Errorf("team name %q is already used", req.Name)
+			return teamAPIError{status: http.StatusConflict, err: fmt.Errorf("team name %q is already used", req.Name)}
 		}
 	}
 	instancesList, err := s.provisioner.List(r.Context())
@@ -283,7 +291,7 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 			return fmt.Errorf("child agent %q can't be added to a team", instance.Spec.Name)
 		}
 		if !instanceHasChat(instance.Spec.Capabilities) {
-			return fmt.Errorf("agent %q needs the Chat capability", instance.Spec.Name)
+			return teamAPIError{status: http.StatusConflict, code: "chat-required", err: fmt.Errorf("agent %q needs the Chat capability", instance.Spec.Name)}
 		}
 		for _, team := range all {
 			if team.Name == teams.ObjectName(currentID) {
@@ -291,7 +299,7 @@ func (s *Server) validateTeamRequest(r *http.Request, owner, currentID string, r
 			}
 			for _, member := range team.Spec.Agents {
 				if member.AgentID == agent.AgentID {
-					return fmt.Errorf("%s is in team %s. Remove it there first.", instance.Spec.Name, team.Spec.Name)
+					return teamAPIError{status: http.StatusConflict, err: fmt.Errorf("%s is in team %s. Remove it there first.", instance.Spec.Name, team.Spec.Name)}
 				}
 			}
 		}
@@ -327,7 +335,16 @@ func (s *Server) teamResponse(r *http.Request, team v1alpha1.Team) teamResponse 
 		case instances.PhaseStarting, instances.PhaseProvisioning:
 			status = "starting"
 		}
-		out.Agents = append(out.Agents, teamAgentResponse{AgentID: member.AgentID, AgentName: instance.Spec.Name, AgentType: string(instance.Spec.AgentType), Role: member.Role, Description: member.Description, Status: status})
+		needsUpdate := false
+		if instance.UpdateAvailable != nil {
+			for _, reason := range instance.UpdateAvailable.Reasons {
+				if strings.HasPrefix(reason, "AgentHive CLI") {
+					needsUpdate = true
+					break
+				}
+			}
+		}
+		out.Agents = append(out.Agents, teamAgentResponse{AgentID: member.AgentID, AgentName: instance.Spec.Name, AgentType: string(instance.Spec.AgentType), Role: member.Role, Description: member.Description, Status: status, NeedsUpdate: needsUpdate})
 	}
 	return out
 }
@@ -408,6 +425,15 @@ func teamError(w http.ResponseWriter, err error) {
 }
 
 func teamWriteError(w http.ResponseWriter, err error) {
+	var apiErr teamAPIError
+	if errors.As(err, &apiErr) {
+		if apiErr.code != "" {
+			writeJSON(w, apiErr.status, map[string]string{"error": apiErr.Error(), "code": apiErr.code})
+		} else {
+			writeError(w, apiErr.status, apiErr)
+		}
+		return
+	}
 	if errors.Is(err, teams.ErrOwnerLocked) {
 		writeError(w, 409, err)
 		return
@@ -416,7 +442,11 @@ func teamWriteError(w http.ResponseWriter, err error) {
 		writeError(w, 409, err)
 		return
 	}
-	teamError(w, err)
+	if errors.Is(err, teams.ErrNotFound) || apierrors.IsNotFound(err) {
+		teamError(w, err)
+		return
+	}
+	writeError(w, http.StatusBadRequest, err)
 }
 
 func newTeamID() (string, error) {
