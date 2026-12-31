@@ -175,7 +175,7 @@ func TestKeepHomeFoldersCustomDefinitionAndReadd(t *testing.T) {
 	}
 	init := containerByName(mounted.Spec.Template.Spec, "passwd-init")
 	if init != nil {
-		parentInit = strings.Contains(init.Command[2], `mkdir -p "$DATA_ROOT/home-keep/.config/custom/config"`) && strings.Contains(init.Command[2], `mkdir -p "$DATA_ROOT/home-keep/.config/custom/data"`)
+		parentInit = strings.Contains(init.Command[2], `mkdir -p "$DATA_ROOT/home-keep/.config/"'custom/config'`) && strings.Contains(init.Command[2], `mkdir -p "$DATA_ROOT/home-keep/.config/"'custom/data'`)
 	}
 	if !keepMount || !parentInit {
 		t.Fatalf("custom managed nested paths were not prepared: keepMount=%t parentInit=%t", keepMount, parentInit)

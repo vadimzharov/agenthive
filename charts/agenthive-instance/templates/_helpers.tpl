@@ -337,7 +337,8 @@ key), ready to be merged into a list with nindent.
 {{- end }}
 {{- range $managedPath := (list $.Values.agent.paths.config $.Values.agent.paths.data $.Values.agent.paths.skills (printf "%s/.local/share/code-server" $homeDir)) }}
 {{- if hasPrefix (printf "%s/" (printf "%s/%s" $homeDir $folder)) $managedPath }}
-      mkdir -p "$DATA_ROOT/home-keep/{{ $folder }}/{{ trimPrefix (printf "%s/" (printf "%s/%s" $homeDir $folder)) $managedPath }}"
+{{- $nestedPath := trimPrefix (printf "%s/" (printf "%s/%s" $homeDir $folder)) $managedPath }}
+      mkdir -p "$DATA_ROOT/home-keep/{{ $folder }}/"{{ include "agenthive-instance.shellQuote" $nestedPath }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -358,6 +359,11 @@ key), ready to be merged into a list with nindent.
     - name: data
       mountPath: /tmp/home-keep-data
 {{- end }}
+{{- end -}}
+
+{{/* shellQuote returns one POSIX shell word, including paths with quotes. */}}
+{{- define "agenthive-instance.shellQuote" -}}
+'{{ replace "'" "'\"'\"'" . }}'
 {{- end -}}
 
 {{/*
