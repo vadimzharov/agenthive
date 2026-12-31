@@ -70,7 +70,7 @@ func TestCodexSkillStubs(t *testing.T) {
 		wrapper += `_remove_stale_skill_stubs "` + skillsDir + `"` + "\n"
 		wrapper += "echo SKILL_STUBS_DONE\n"
 
-		cmd := exec.Command("sh", "-c", wrapper)
+		cmd := exec.Command("sh", "-eu", "-c", wrapper) // the entrypoint sources it under set -eu
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("skill stubs script failed (|| true guard missing?): %v\n%s", err, out)
@@ -128,7 +128,7 @@ func extractSkillStubScript() (string, error) {
 func runSkillStubs(t *testing.T, skillsDir, script string) {
 	t.Helper()
 	wrapper := script + "\n_remove_stale_skill_stubs " + skillsDir + "\n"
-	cmd := exec.Command("sh", "-c", wrapper)
+	cmd := exec.Command("sh", "-eu", "-c", wrapper) // the entrypoint sources it under set -eu
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("skill stubs failed: %v\n%s", err, out)

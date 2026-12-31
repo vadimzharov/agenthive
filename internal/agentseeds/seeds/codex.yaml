@@ -81,7 +81,7 @@ spec:
             [ -d "$_skill_dir" ] || continue
             _skill_md="$_skill_dir/SKILL.md"
             if [ -f "$_skill_md" ] && [ ! -s "$_skill_md" ]; then
-                rm -f "$_skill_md" || true
+                rm -f "$_skill_md" 2>/dev/null || true
             fi
         done
     }
