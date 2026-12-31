@@ -468,6 +468,13 @@ growth and StorageClass expansion support. Some storage systems finish
 expansion only after a restart; inspect each `volumes` entry's
 `resizePending` state and the instance's pending reasons.
 
+`storageHomeSize` sets the temporary home folder's limit for persistent agents
+and tasks. Empty follows the current fleet default; a supplied size must be a
+positive Kubernetes quantity. Changing it on a persistent agent takes effect
+after **Restart**. This is a limit on node disk, not reserved storage. For a
+task with a temporary workspace, the ephemeral storage limit is the sum of
+the workspace and home sizes; its request stays at the workspace size.
+
 Instance responses may include `credentialRefs`, with each attached
 credential's `id`, `name`, `kind` and caller-specific `state` (`available`,
 `notShared` or `deleted`). These are metadata only and never include
