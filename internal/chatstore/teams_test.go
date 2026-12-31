@@ -395,6 +395,137 @@ func TestPutTeamsLeavesConversationChangedAfterReadAlone(t *testing.T) {
 	}
 }
 
+var rvA = chatapi.Peer{AgentID: "a", AgentName: "A", Role: "architect"}
+var rvB = chatapi.Peer{AgentID: "b", AgentName: "B", Role: "developer"}
+
+func rvAsk(t *testing.T, s *Store, from, to chatapi.Peer, o chatapi.Origin, text string) chatapi.AgentQuestion {
+	t.Helper()
+	q, err := s.AskAgent(context.Background(), chatapi.NewAgentQuestion{From: from, To: to, Owner: "owner", TeamID: "team", TeamName: "website", Origin: o, Text: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+func rvStart(t *testing.T, s *Store, agent string) chatapi.Run {
+	t.Helper()
+	runs, err := s.Runs(context.Background(), 0)
+	if err != nil || len(runs) != 1 || runs[0].AgentID != agent {
+		t.Fatalf("want one run of %s, got %+v err=%v", agent, runs, err)
+	}
+	if err = s.UpdateRun(context.Background(), runs[0].ID, chatapi.RunUpdate{State: chatapi.RunStarted}); err != nil {
+		t.Fatal(err)
+	}
+	return runs[0]
+}
+func rvHeard(t *testing.T, s *Store, id int64) {
+	t.Helper()
+	ds, err := s.Deliveries(context.Background(), 0)
+	if err != nil || len(ds) != 1 || ds[0].ID != id {
+		q, _ := s.Get(context.Background(), id)
+		t.Fatalf("deliveries=%d answer=%+v err=%v", len(ds), q.Answer, err)
+	}
+}
+
+func TestRvLeftTeamTerminalHears(t *testing.T) {
+	s, now := testStore(t)
+	q := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s1"}, "x")
+	if err := s.PutTeams(context.Background(), []chatapi.TeamAgents{{ID: "team", Name: "website", Owner: "owner", Agents: []chatapi.Peer{rvA}}}, *now); err != nil {
+		t.Fatal(err)
+	}
+	rvHeard(t, s, q.Question.ID)
+}
+func TestRvLeftTeamOwnerConversationHears(t *testing.T) {
+	s, now := testStore(t)
+	ctx := context.Background()
+	if _, err := s.SendMessage(ctx, chatapi.NewMessage{AgentID: "a", AgentName: "A", Owner: "owner", By: "owner", Text: "go"}); err != nil {
+		t.Fatal(err)
+	}
+	r := rvStart(t, s, "a")
+	rvAsk(t, s, rvA, rvB, chatapi.Origin{TaskID: r.ID}, "x")
+	if err := s.FinishRun(ctx, r.ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutTeams(ctx, nil, *now); err != nil {
+		t.Fatal(err)
+	}
+	rvStart(t, s, "a")
+}
+func TestRvRealAnswerSurvivesTeamDeletion(t *testing.T) {
+	s, now := testStore(t)
+	ctx := context.Background()
+	q := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s1"}, "x")
+	r := rvStart(t, s, "b")
+	if err := s.FinishRun(ctx, r.ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded, Handoff: "real answer"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutTeams(ctx, nil, *now); err != nil {
+		t.Fatal(err)
+	}
+	rvHeard(t, s, q.Question.ID)
+}
+func TestRvStopIsFailedAnswer(t *testing.T) {
+	s, _ := testStore(t)
+	q := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s1"}, "x")
+	if _, err := s.StopConversation(context.Background(), q.Question.BetweenID); err != nil {
+		t.Fatal(err)
+	}
+	rvHeard(t, s, q.Question.ID)
+	got, err := s.Get(context.Background(), q.Question.ID)
+	if err != nil || got.Answer == nil || !got.Answer.Failed {
+		t.Fatalf("answer=%+v err=%v", got.Answer, err)
+	}
+}
+func TestRvPauseContinuePairState(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	one := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s1"}, "x")
+	two := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s2"}, "y")
+	c, err := s.PauseConversation(ctx, one.Question.BetweenID)
+	if err != nil || c.State != "paused" || c.Between.Messages != 2 {
+		t.Fatalf("paused=%+v err=%v", c, err)
+	}
+	var a, b string
+	if err = s.db.QueryRow(`SELECT state FROM conversations WHERE id=?`, one.Question.BetweenID).Scan(&a); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.db.QueryRow(`SELECT state FROM conversations WHERE id=?`, two.Question.BetweenID).Scan(&b); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.CountOpen(ctx, "owner")
+	if err != nil || a != "paused" || b != "paused" || n != 2 {
+		t.Fatalf("states=%s/%s count=%d err=%v", a, b, n, err)
+	}
+	c, err = s.ContinueConversation(ctx, one.Question.BetweenID)
+	n, _ = s.CountOpen(ctx, "owner")
+	if err != nil || c.State == "paused" || n != 0 {
+		t.Fatalf("continued=%+v count=%d err=%v", c, n, err)
+	}
+}
+func TestRvRejectedSecondMessageKeepsFirstOpen(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	one := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s1"}, "x")
+	r := rvStart(t, s, "b")
+	if _, err := s.Ask(ctx, chatapi.NewQuestion{Kind: chatapi.KindQuestion, AgentID: "b", AgentName: "B", Owner: "owner", Origin: chatapi.Origin{TaskID: r.ID}, Text: "which?"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(ctx, r.ID, chatapi.RunResult{Outcome: chatapi.RunSucceeded}); err != nil {
+		t.Fatal(err)
+	}
+	rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s1"}, "y")
+	runs, err := s.Runs(ctx, 0)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%+v err=%v", runs, err)
+	}
+	if err = s.UpdateRun(ctx, runs[0].ID, chatapi.RunUpdate{State: chatapi.RunRejected, Detail: "no"}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Get(ctx, one.Question.ID)
+	if err != nil || q.Status != chatapi.StatusOpen {
+		t.Fatalf("question=%+v err=%v", q, err)
+	}
+}
+
 func TestAgentOwnerChangeClosesPeerConversationWithoutMovingOwner(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
