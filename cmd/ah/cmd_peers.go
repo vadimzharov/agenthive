@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/vadimzharov/agenthive/internal/chatapi"
 )
 
 type cliPeer struct {
@@ -109,11 +111,15 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 	}
 	if os.Getenv("AGENTHIVE_TASK_ID") != "" {
 		markAsked(true)
-		fmt.Fprintf(os.Stdout, "Sent to %s. Finish this run now, without a reply. You will be continued with the answer.\n", words[0])
+		if !asJSON {
+			fmt.Fprintf(os.Stdout, "Sent to %s. Finish this run now, without a reply. You will be continued with the answer.\n", peerLabel(words[0], result.Question.To))
+		}
 		return 0
 	}
 	if noWait {
-		fmt.Fprintln(os.Stdout, result.Question.ID)
+		if !asJSON {
+			fmt.Fprintln(os.Stdout, result.Question.ID)
+		}
 		return 0
 	}
 	if result.Paused {
@@ -124,4 +130,11 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 		fmt.Fprintln(os.Stdout, "The teammate asked from its open terminal. Another session will answer, which doesn't know that work, so give it all it needs.")
 	}
 	return cmdAnswer(c, []string{fmt.Sprint(result.Question.ID)}, asJSON)
+}
+
+func peerLabel(role string, peer *chatapi.Peer) string {
+	if peer == nil || peer.AgentName == "" {
+		return role
+	}
+	return peer.Role + " (" + peer.AgentName + ")"
 }

@@ -52,6 +52,7 @@ or network error, 2 for a wrong command line.
 
 ### Ask a teammate
 
+Teams require Chat to be enabled when AgentHive is deployed (`chat.enabled: true` in the Helm chart), with sign-in on.
 Use `ah peers` to see the roles and descriptions in your team. Ask a teammate
 with `ah ask <role> "<question>"` when their role fits the work better than
 your owner's; ask your owner when you need a decision or permission. Include
