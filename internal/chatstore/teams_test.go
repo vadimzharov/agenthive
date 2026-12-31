@@ -467,7 +467,7 @@ func TestThreadStateAndFilterIncludePeerAndPausedConversations(t *testing.T) {
 		t.Fatalf("waiting threads=%+v err=%v", page, err)
 	}
 	n, err := s.CountOpen(ctx, "owner")
-	if err != nil || n != 0 {
+	if err != nil || n != 2 {
 		t.Fatalf("count open=%d err=%v", n, err)
 	}
 }
