@@ -29,6 +29,10 @@ spec:
     excludes: [./lost+found, ./backups]
   env:
     - {name: CLAUDE_CONFIG_DIR, value: /home/claude/.claude}
+    - {name: GOPATH, value: /home/claude/.cache/go}
+    - {name: GOMODCACHE, value: /home/claude/.cache/go/pkg/mod}
+    - {name: GOCACHE, value: /home/claude/.cache/go/build-cache}
+    - {name: NPM_CONFIG_CACHE, value: /home/claude/.cache/npm-cache}
     - {name: GIT_CONFIG_GLOBAL, value: /home/claude/.claude/.gitconfig}
   files:
     - path: /etc/claude-code/managed-settings.d/50-agenthive-chat.json

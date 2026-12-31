@@ -441,7 +441,7 @@ func ahCLIUpdateReason(oldVersion, newVersion string) (string, bool) {
 // New additive fingerprints are ignored for agents rendered before the key
 // existed. Once recorded, changes to these values are tracked normally.
 func skipUnrecordedFingerprintKey(key string, recorded map[string]string) bool {
-	if strings.HasPrefix(key, "credentialStamp.") || key == "agentResources" || key == "agentImageOverride" {
+	if strings.HasPrefix(key, "credentialStamp.") || key == "agentResources" || key == "agentImageOverride" || key == "homeFolderSize" {
 		_, exists := recorded[key]
 		return !exists
 	}
@@ -462,6 +462,8 @@ func hashKeyToReason(key string) string {
 		return "agent definition changed"
 	case key == "agentResources":
 		return "agent resources"
+	case key == "homeFolderSize":
+		return "home folder size"
 	case key == "nodeScheduling":
 		return "node scheduling"
 	case key == "customPodLabels":
@@ -529,6 +531,7 @@ type renderInputs struct {
 	// once per list for the API's effectiveMaxChildren field (#1151);
 	// 0 when it couldn't be read (the field is then omitted).
 	defaultMaxChildren int
+	storageHomeDefault string
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
@@ -549,6 +552,11 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	}
 	if inputs.agentDefinitionSettings, err = p.agentSettings.GetAgentDefinitionSettings(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving agent definition settings: %w", err)
+	}
+	if defaults, e := p.agentSettings.GetStorageDefaults(ctx); e != nil {
+		return renderInputs{}, fmt.Errorf("resolving default home size: %w", e)
+	} else {
+		inputs.storageHomeDefault = defaults.StorageHomeSize
 	}
 	if inputs.runtimeImage, err = p.agentSettings.GetRuntimeImage(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving runtime image: %w", err)
@@ -589,6 +597,9 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 // for one side can't be missing from the other.
 func renderHashes(spec StoredSpec, inputs renderInputs) map[string]string {
 	hashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
+	if size := effectiveHomeSize(spec.StorageHomeSize, firstNonEmpty(inputs.storageHomeDefault, defaultStorageDefaults.StorageHomeSize)); size != "" {
+		hashes["homeFolderSize"] = harnessHashOf([]byte(size))
+	}
 	if agentGetsAH(spec) {
 		hashes["ahCLI"] = ahcliversion.Version
 	}

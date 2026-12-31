@@ -2218,16 +2218,35 @@ func (s *Server) handleGetStorageDefaults(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleSetStorageDefaults(w http.ResponseWriter, r *http.Request) {
-	var req instances.StorageDefaults
+	var req struct {
+		StorageConfigSize      string  `json:"storageConfigSize"`
+		StorageDataSize        string  `json:"storageDataSize"`
+		StorageWorkspaceSize   string  `json:"storageWorkspaceSize"`
+		TemporaryWorkspaceSize string  `json:"temporaryWorkspaceSize"`
+		StorageHomeSize        *string `json:"storageHomeSize"`
+	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := instances.ValidateStorageDefaults(req); err != nil {
+	current, err := s.agentSettings.GetStorageDefaults(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	value := instances.StorageDefaults{
+		StorageConfigSize: req.StorageConfigSize, StorageDataSize: req.StorageDataSize,
+		StorageWorkspaceSize: req.StorageWorkspaceSize, TemporaryWorkspaceSize: req.TemporaryWorkspaceSize,
+		StorageHomeSize: current.StorageHomeSize,
+	}
+	if req.StorageHomeSize != nil {
+		value.StorageHomeSize = *req.StorageHomeSize
+	}
+	if err := instances.ValidateStorageDefaults(value); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.agentSettings.SetStorageDefaults(r.Context(), req); err != nil {
+	if err := s.agentSettings.SetStorageDefaults(r.Context(), value); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}

@@ -191,6 +191,10 @@ supplementalGroupsPolicy: ""
 # mount points Compose uses (see README's "Persistence" section), as PVCs
 # instead of named volumes/bind mounts.
 persistence:
+  # Temporary home folder limit. Unlike the PVC sizes below, this emptyDir
+  # sizeLimit does not reserve node disk.
+  home:
+    size: 10Gi
   # Settings, opencode.json, custom agents/commands/plugins.
   config:
     claimName: ""
@@ -203,6 +207,7 @@ persistence:
   workspace:
     claimName: ""
     size: 20Gi
+    ephemeralStorageLimit: ""
   # Persistent code-server home and extensions.
   code-server-data:
     claimName: ""

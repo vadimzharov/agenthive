@@ -47,7 +47,8 @@ releases.
 | `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` | Set the Claude gateway URL and optional model when gateway routing is enabled. |
 | `BROWSER_CDP_URL` | Gives the agent a local connection address when the Browser capability is enabled. |
 | `DOCKER_CONFIG` | Points Docker tools at the attached registry login configuration when configured. |
-| `GIT_EXEC_PATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`, `LIBRARY_PATH`, `LD_LIBRARY_PATH`, `ICU_DATA`, `GOPATH`, `GOMODCACHE`, `GOCACHE`, `NPM_CONFIG_CACHE` | Point development tools at toolbox-provided executables, libraries or caches when the toolbox is enabled. |
+| `GIT_EXEC_PATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`, `LIBRARY_PATH`, `LD_LIBRARY_PATH`, `ICU_DATA` | Point development tools at toolbox-provided executables and libraries when the toolbox is enabled. |
+| `GOPATH`, `GOMODCACHE`, `GOCACHE`, `NPM_CONFIG_CACHE` | Keep the Go and npm caches on the data volume, so they survive a restart. You can set them yourself, as a variable or in an environment credential: your value replaces AgentHive's. |
 
 For gateway access, attach an environment credential named `LLM_API_KEY`
 for opencode or Codex CLI, or `ANTHROPIC_API_KEY` for Claude Code. AgentHive

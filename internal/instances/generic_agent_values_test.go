@@ -143,6 +143,31 @@ func TestBuildAgentValuesFromSeededDefinitions(t *testing.T) {
 					}
 				}
 			}
+			if agent == AgentClaude || agent == AgentCodex || agent == AgentOpenCode || string(agent) == "pi" {
+				paths := v["paths"].(map[string]interface{})
+				data := paths["data"].(string)
+				envs := v["env"].([]map[string]string)
+				gotEnv := map[string]string{}
+				for _, env := range envs {
+					gotEnv[env["name"]] = env["value"]
+				}
+				for name, want := range map[string]string{
+					"GOPATH": data + "/go", "GOMODCACHE": data + "/go/pkg/mod",
+					"GOCACHE": data + "/go/build-cache", "NPM_CONFIG_CACHE": data + "/npm-cache",
+				} {
+					if gotEnv[name] != want {
+						t.Errorf("%s = %q, want data-volume path %q", name, gotEnv[name], want)
+					}
+				}
+				extraPath := v["extraPath"].([]interface{})
+				foundGoBin := false
+				for _, entry := range extraPath {
+					foundGoBin = foundGoBin || entry == data+"/go/bin"
+				}
+				if !foundGoBin {
+					t.Errorf("extraPath %v does not include GOPATH/bin", extraPath)
+				}
+			}
 		})
 	}
 }
