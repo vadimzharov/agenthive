@@ -565,6 +565,9 @@ func answerQuestionTx(ctx context.Context, tx *sql.Tx, id int64, a chatapi.Answe
 	if q.Status != chatapi.StatusOpen {
 		return q, chatapi.ErrClosed
 	}
+	if q.To != nil {
+		return q, chatapi.ErrNotWaiting
+	}
 	a.At = now.UTC()
 	b, _ := json.Marshal(a)
 	if _, err = tx.ExecContext(ctx, "UPDATE questions SET status='answered',answer=?,delivery='pending',parked=0,updated_at=? WHERE id=?", string(b), now.UnixNano(), id); err != nil {

@@ -565,6 +565,14 @@ func TestDeletedAskerHasNoPeerDelivery(t *testing.T) {
 	}
 }
 
+func TestOwnerCannotAnswerPeerQuestion(t *testing.T) {
+	s, _ := testStore(t)
+	asked := rvAsk(t, s, rvA, rvB, chatapi.Origin{SessionID: "s"}, "peer question")
+	if _, err := s.AnswerQuestion(context.Background(), asked.Question.ID, chatapi.Answer{Text: "owner answer", By: "owner", Channel: chatapi.ChannelWeb}); !errors.Is(err, chatapi.ErrNotWaiting) {
+		t.Fatalf("answer error=%v", err)
+	}
+}
+
 func TestAgentOwnerChangeClosesPeerConversationWithoutMovingOwner(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
