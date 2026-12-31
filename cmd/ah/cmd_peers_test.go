@@ -52,3 +52,25 @@ func TestAskPeerInTaskEndsWithoutWaiting(t *testing.T) {
 		t.Fatalf("markAsked didn't create marker: %v", err)
 	}
 }
+
+func TestAnswerParkNamesTeammate(t *testing.T) {
+	oldLimit := chatWaitLimit
+	chatWaitLimit = 0
+	t.Cleanup(func() { chatWaitLimit = oldLimit })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/agent/questions/19/take" {
+			t.Fatalf("request path = %s", r.URL.Path)
+		}
+		_, _ = io.WriteString(w, `{"id":19,"status":"open","to":{"role":"architect","agentName":"claude-1"}}`)
+	}))
+	defer server.Close()
+	c := &apiClient{base: server.URL, http: server.Client()}
+	out := captureStdout(func() {
+		if code := cmdAnswer(c, []string{"19"}, false); code != 0 {
+			t.Fatalf("cmdAnswer returned %d", code)
+		}
+	})
+	if !strings.Contains(out, "Your teammate architect (claude-1) hasn't answered") {
+		t.Fatalf("answer text doesn't name teammate: %q", out)
+	}
+}

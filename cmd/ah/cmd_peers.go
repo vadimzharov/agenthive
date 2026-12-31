@@ -127,7 +127,7 @@ func cmdAskPeer(c *apiClient, args []string, asJSON bool) int {
 		if asJSON {
 			fmt.Fprintln(os.Stdout, string(b))
 		} else {
-			fmt.Fprintln(os.Stdout, "Your owner has to continue the conversation first. The question is waiting.")
+			fmt.Fprintf(os.Stdout, "Your owner has to continue the conversation first. The question is waiting. Then run: ah answer %d\n", result.Question.ID)
 		}
 		return 0
 	}
