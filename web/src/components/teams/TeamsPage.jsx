@@ -45,10 +45,10 @@ function TeamCard({ team, instances, onNavigate, onOpenChat, onEdit, onDelete, u
           </Button>
           {canManage && (
             <>
-              <Button variant="ghost" size="sm" onClick={() => onEdit(team)}>
+              <Button variant="ghost" size="sm" onClick={() => onEdit(team)} className="min-h-10">
                 Edit
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => onDelete(team)} aria-label={`Delete team ${team.name}`}>
+              <Button variant="ghost" size="sm" onClick={() => onDelete(team)} aria-label={`Delete team ${team.name}`} className="min-h-10 min-w-10">
                 <Trash2 className="h-4 w-4" />
               </Button>
             </>
@@ -56,32 +56,34 @@ function TeamCard({ team, instances, onNavigate, onOpenChat, onEdit, onDelete, u
         </div>
       </header>
       <div className="overflow-x-auto">
-        <Table>
-          <Thead>
-            <Tr>
-              <Th className="w-[130px]">Role</Th>
-              <Th className="w-[150px]">Agent</Th>
-              <Th className="w-[120px]">Status</Th>
-              <Th>What the others know about it</Th>
-            </Tr>
-          </Thead>
-          <Tbody>
-            {team.agents.map((agent) => (
-              <Tr key={agent.agentId}>
-                <Td className="font-medium">{agent.role}</Td>
-                <Td className="font-mono text-sm">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate({ type: "agent", id: agent.agentId, tab: "terminal" })}
-                    className="text-accent hover:underline"
-                  >
-                    {agent.agentName}
-                  </button>
-                </Td>
-                <Td>
-                  <StatusTag status={agent.status} />
-                </Td>
-                <Td className="text-sm text-muted-foreground max-w-[300px]">
+        {/* Desktop: table layout */}
+        <div className="hidden sm:block">
+          <Table>
+            <Thead>
+              <Tr>
+                <Th className="w-[130px]">Role</Th>
+                <Th className="w-[150px]">Agent</Th>
+                <Th className="w-[120px]">Status</Th>
+                <Th>What the others know about it</Th>
+              </Tr>
+            </Thead>
+            <Tbody>
+              {team.agents.map((agent) => (
+                <Tr key={agent.agentId}>
+                  <Td className="font-medium">{agent.role}</Td>
+                  <Td className="font-mono text-sm">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate({ type: "agent", id: agent.agentId, tab: "terminal" })}
+                      className="text-accent hover:underline"
+                    >
+                      {agent.agentName}
+                    </button>
+                  </Td>
+                  <Td>
+                    <StatusTag status={agent.status} />
+                  </Td>
+                  <Td className="text-sm text-muted-foreground max-w-[300px]">
                   {agent.description}
                   {agent.needsUpdate && (
                     <div className="mt-1 flex items-center gap-1.5 text-amber-400 text-xs">
@@ -105,6 +107,41 @@ function TeamCard({ team, instances, onNavigate, onOpenChat, onEdit, onDelete, u
             ))}
           </Tbody>
         </Table>
+        </div>
+        {/* Phone: block layout */}
+        <div className="sm:hidden divide-y divide-border">
+          {team.agents.map((agent) => (
+            <div key={agent.agentId} className="px-4 py-3 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-medium">{agent.role}</span>
+                <StatusTag status={agent.status} />
+              </div>
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ type: "agent", id: agent.agentId, tab: "terminal" })}
+                  className="font-mono text-sm text-accent hover:underline"
+                >
+                  {agent.agentName}
+                </button>
+              </div>
+              {agent.description && (
+                <p className="text-sm text-muted-foreground">{agent.description}</p>
+              )}
+              {agent.needsUpdate && (
+                <p className="text-xs text-amber-400">
+                  Update this agent, then it can talk to its team.{" "}
+                  <button type="button" onClick={() => { const inst = instances.find(i => i.spec.id === agent.agentId); if (inst && onUpdate) onUpdate(inst); else onNavigate({ type: "agent", id: agent.agentId, tab: "status" }); }} className="underline">
+                    Update
+                  </button>
+                </p>
+              )}
+              {!agent.hasChat && (
+                <p className="text-xs text-muted-foreground">This agent doesn't have Chat.</p>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
     </Card>
   );

@@ -271,56 +271,98 @@ export function TeamEditDialog({ team, instances, teams, user, authMode, onSave,
               {agents.length === 0 ? (
                 <p className="px-4 py-3 text-sm text-muted-foreground">No agents added yet.</p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-border">
-                        <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">Agent</th>
-                        <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground w-[150px]">Role</th>
-                        <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">What the others should know about it</th>
-                        <th className="w-[80px]" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {agents.map((agent) => (
-                        <tr key={agent.agentId} className="border-b border-border last:border-b-0">
-                          <td className="px-4 py-2 font-mono text-sm">{agent.agentName || agent.agentId}</td>
-                          <td className="px-4 py-2">
-                            <Input
-                              value={agent.role}
-                              onChange={(e) => handleRoleChange(agent.agentId, e.target.value)}
-                              placeholder="e.g. architect"
-                              aria-label={`Role of ${agent.agentName || agent.agentId}`}
-                              className="h-8"
-                              aria-invalid={!!errors[agent.agentId]?.role}
-                            />
-                            {errors[agent.agentId]?.role && (
-                              <p className="text-xs text-red-400 mt-0.5">{errors[agent.agentId].role}</p>
-                            )}
-                          </td>
-                          <td className="px-4 py-2">
-                            <Input
-                              value={agent.description}
-                              onChange={(e) => handleDescriptionChange(agent.agentId, e.target.value)}
-                              placeholder="What they can do"
-                              aria-label={`Description of ${agent.agentName || agent.agentId}`}
-                              className="h-8"
-                              aria-invalid={!!errors[agent.agentId]?.description}
-                            />
-                            {errors[agent.agentId]?.description && (
-                              <p className="text-xs text-red-400 mt-0.5">{errors[agent.agentId].description}</p>
-                            )}
-                          </td>
-                          <td className="px-4 py-2 text-right">
-                            <Button variant="ghost" size="sm" onClick={() => handleRemove(agent.agentId)} aria-label={`Remove ${agent.agentName || agent.agentId}`} className="min-h-10 min-w-10">
-                              <X className="h-4 w-4" />
-                            </Button>
-                          </td>
+                <>
+                  {/* Desktop: table layout */}
+                  <div className="hidden sm:block overflow-x-auto">
+                    <table className="w-full">
+                      <thead>
+                        <tr className="border-b border-border">
+                          <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">Agent</th>
+                          <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground w-[150px]">Role</th>
+                          <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">What the others should know about it</th>
+                          <th className="w-[80px]" />
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {agents.map((agent) => (
+                          <tr key={agent.agentId} className="border-b border-border last:border-b-0">
+                            <td className="px-4 py-2 font-mono text-sm">{agent.agentName || agent.agentId}</td>
+                            <td className="px-4 py-2">
+                              <Input
+                                value={agent.role}
+                                onChange={(e) => handleRoleChange(agent.agentId, e.target.value)}
+                                placeholder="e.g. architect"
+                                aria-label={`Role of ${agent.agentName || agent.agentId}`}
+                                className="h-8"
+                                aria-invalid={!!errors[agent.agentId]?.role}
+                              />
+                              {errors[agent.agentId]?.role && (
+                                <p className="text-xs text-red-400 mt-0.5">{errors[agent.agentId].role}</p>
+                              )}
+                            </td>
+                            <td className="px-4 py-2">
+                              <Input
+                                value={agent.description}
+                                onChange={(e) => handleDescriptionChange(agent.agentId, e.target.value)}
+                                placeholder="What they can do"
+                                aria-label={`Description of ${agent.agentName || agent.agentId}`}
+                                className="h-8"
+                                aria-invalid={!!errors[agent.agentId]?.description}
+                              />
+                              {errors[agent.agentId]?.description && (
+                                <p className="text-xs text-red-400 mt-0.5">{errors[agent.agentId].description}</p>
+                              )}
+                            </td>
+                            <td className="px-4 py-2 text-right">
+                              <Button variant="ghost" size="sm" onClick={() => handleRemove(agent.agentId)} aria-label={`Remove ${agent.agentName || agent.agentId}`} className="min-h-10 min-w-10">
+                                <X className="h-4 w-4" />
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {/* Phone: block layout */}
+                  <div className="sm:hidden divide-y divide-border">
+                    {agents.map((agent) => (
+                      <div key={agent.agentId} className="px-4 py-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-sm font-medium">{agent.agentName || agent.agentId}</span>
+                          <Button variant="ghost" size="sm" onClick={() => handleRemove(agent.agentId)} aria-label={`Remove ${agent.agentName || agent.agentId}`} className="min-h-10 min-w-10">
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+                        <div>
+                          <label className="text-xs text-muted-foreground">Role</label>
+                          <Input
+                            value={agent.role}
+                            onChange={(e) => handleRoleChange(agent.agentId, e.target.value)}
+                            placeholder="e.g. architect"
+                            aria-label={`Role of ${agent.agentName || agent.agentId}`}
+                            aria-invalid={!!errors[agent.agentId]?.role}
+                          />
+                          {errors[agent.agentId]?.role && (
+                            <p className="text-xs text-red-400 mt-0.5">{errors[agent.agentId].role}</p>
+                          )}
+                        </div>
+                        <div>
+                          <label className="text-xs text-muted-foreground">Description</label>
+                          <Input
+                            value={agent.description}
+                            onChange={(e) => handleDescriptionChange(agent.agentId, e.target.value)}
+                            placeholder="What they can do"
+                            aria-label={`Description of ${agent.agentName || agent.agentId}`}
+                            aria-invalid={!!errors[agent.agentId]?.description}
+                          />
+                          {errors[agent.agentId]?.description && (
+                            <p className="text-xs text-red-400 mt-0.5">{errors[agent.agentId].description}</p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
             <Hint>Lowercase letters, digits and dashes. The others use the role to ask: <code className="rounded bg-muted px-1 py-0.5 text-xs">ah ask architect "..."</code></Hint>
