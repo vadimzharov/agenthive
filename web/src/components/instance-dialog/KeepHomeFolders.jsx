@@ -4,28 +4,25 @@ import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Field } from "../ui/label";
-import { validateKeepHomeFolders, keepHomeFolderResolvedPath } from "./keepHomeFolders.js";
+import { normalizeKeepHomeFolder, validateKeepHomeFolders, keepHomeFolderResolvedPath, READY_MADE, MAX_CUSTOM } from "./keepHomeFolders.js";
 
 // Pre-made folder choices with descriptions.
-const READY_MADE = [
+const READY_MADE_ITEMS = [
   { folder: ".config", label: "~/.config", desc: "Tool settings, logins, plugins (XDG config home)" },
   { folder: ".local", label: "~/.local", desc: "Tool data, state and installed programs (XDG data/state/bin)" },
 ];
-
-const MAX_CUSTOM = 4;
 
 export function KeepHomeFolders({ value, onChange, editing, baseline = null, agentDefinition }) {
   const [newFolder, setNewFolder] = React.useState("");
   const [addError, setAddError] = React.useState("");
   const home = agentDefinition?.user?.home || "/home/<agent>";
 
-  const readyMadeChecked = value.filter((f) => READY_MADE.some((rm) => rm.folder === f));
-  const customFolders = value.filter((f) => !READY_MADE.some((rm) => rm.folder === f));
+  const readyMadeChecked = value.filter((f) => READY_MADE.includes(f));
+  const customFolders = value.filter((f) => !READY_MADE.includes(f));
   const orig = baseline || [];
 
   function toggleReadyMade(folder, checked) {
     if (checked) {
-      if (value.length > MAX_CUSTOM + READY_MADE.length) return;
       if (value.includes(folder)) return;
       onChange([...value, folder]);
     } else {
@@ -38,24 +35,14 @@ export function KeepHomeFolders({ value, onChange, editing, baseline = null, age
     if (!trimmed) return;
     setAddError("");
 
-    // Normalize: strip leading ~ or home path or dot, or trailing /
-    let normalized = trimmed;
-    if (normalized.startsWith(home + "/")) normalized = normalized.slice(home.length + 1);
-    else if (normalized.startsWith("~/")) normalized = normalized.slice(2);
-    else if (normalized.startsWith("/")) {
-      // Reject absolute paths not under home
-      if (!normalized.startsWith(home + "/")) {
-        setAddError("Path must be under the agent's home folder.");
-        return;
-      }
-      normalized = normalized.slice(home.length + 1);
-    } else if (normalized.startsWith(".")) {
-      normalized = normalized.slice(1);
+    const result = normalizeKeepHomeFolder(trimmed, home);
+    if (result.error) {
+      setAddError(result.error);
+      return;
     }
-    // Strip trailing /
-    normalized = normalized.replace(/\/+$/, "");
 
-    const errors = validateKeepHomeFolders([...value, normalized], value.length >= MAX_CUSTOM + READY_MADE.length);
+    const normalized = result.folder;
+    const errors = validateKeepHomeFolders([...value, normalized]);
     if (errors.length > 0) {
       setAddError(errors[0]);
       return;
@@ -68,10 +55,12 @@ export function KeepHomeFolders({ value, onChange, editing, baseline = null, age
     onChange(value.filter((f) => f !== folder));
   }
 
+  const newlyChecked = editing && orig.some((f) => !value.includes(f)) || editing && value.some((f) => !orig.includes(f));
+
   return (
     <div className="space-y-2">
       <Field label="Folders to keep" hint="These folders survive a restart. Logins saved in them are kept too, and are part of agent backups. Folders only, not single files." />
-      {READY_MADE.map((rm) => (
+      {READY_MADE_ITEMS.map((rm) => (
         <label key={rm.folder} className="flex items-start gap-2.5 text-sm">
           <Checkbox
             checked={readyMadeChecked.includes(rm.folder)}
@@ -88,11 +77,8 @@ export function KeepHomeFolders({ value, onChange, editing, baseline = null, age
         <div key={folder} className="flex items-center gap-2 text-sm">
           <span className="flex-1">
             <code className="rounded bg-muted px-1 text-[12px]">{keepHomeFolderResolvedPath(folder, home)}</code>
-            {editing && !orig.includes(folder) && (
-              <span className="ml-2 text-xs text-amber-400">(new)</span>
-            )}
           </span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => removeFolder(folder)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => removeFolder(folder)} aria-label={`Remove ${folder}`}>
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -113,13 +99,16 @@ export function KeepHomeFolders({ value, onChange, editing, baseline = null, age
         </div>
       )}
       {addError && <p className="text-xs text-destructive">{addError}</p>}
-      {editing && customFolders.some((f) => !orig.includes(f)) && (
-        <p className="text-xs text-muted-foreground">Its current contents aren't copied. Copy what you need to /workspace first.</p>
+      {editing && (
+        <>
+          {value.some((f) => !orig.includes(f)) && (
+            <p className="text-xs text-muted-foreground">Its current contents aren't copied. Copy what you need to /workspace first.</p>
+          )}
+          {orig.some((f) => !value.includes(f)) && (
+            <p className="text-xs text-muted-foreground">Removing a folder keeps its data on the volume. Add it back and the data returns.</p>
+          )}
+        </>
       )}
-      {editing && orig.some((f) => !value.includes(f)) && (
-        <p className="text-xs text-muted-foreground">Removing a folder keeps its data on the volume. Add it back and the data returns.</p>
-      )}
-      <p className="text-xs text-muted-foreground">These folders survive a restart. <strong>Logins saved in them are kept too</strong>, and are part of agent backups. Folders only, not single files.</p>
     </div>
   );
 }
