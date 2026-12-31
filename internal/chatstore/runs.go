@@ -355,9 +355,6 @@ func (s *Store) UpdateRun(ctx context.Context, id string, u chatapi.RunUpdate) e
 					return err
 				}
 			}
-			if err = resolveIncomingPeerQuestions(ctx, tx, r.conversationID, r.agentID, chatapi.RunFailed, "", u.Detail, now); err != nil {
-				return err
-			}
 			if r.questionID.Valid {
 				q, err := get(ctx, tx, r.questionID.Int64, s.now)
 				if err != nil {
