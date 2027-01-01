@@ -60,6 +60,10 @@ jobs:
           cd web
           npm ci
           npm run build
+      - name: Test
+        run: |
+          cd web
+          npm test
 
   docs:
     name: Docs check
