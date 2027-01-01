@@ -174,7 +174,7 @@ left to maintain from either.)
 ```sh
 export CGO_ENABLED=0
 go build ./... && go vet ./... && gofmt -l . && go test ./...
-cd web && npm install && npm run build
+cd web && npm install && npm run build && npm test && cd ..
 helm lint charts/agenthive --set auth.mode=none charts/agenthive-instance
 ```
 

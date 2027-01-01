@@ -30,11 +30,11 @@ go build ./... && go vet ./... && gofmt -l . && go test ./...
 (`CGO_ENABLED=0` matches the Dockerfile and sidesteps missing C headers
 in agent pods -- issue #58.)
 
-Frontend (`web/`) -- if there's no local Node, build inside a container
-exactly like the Dockerfile's own build stage does:
+Frontend (`web/`) -- if there's no local Node, build and test inside a container
+from the repository root (some tests read files outside `web/`):
 
 ```sh
-cd web && docker run --rm -v "$PWD":/app -w /app node:20-alpine sh -c "npm install && npm run build"
+docker run --rm -v "$PWD":/src -w /src/web node:20-alpine sh -c "npm install && npm run build && npm test"
 ```
 
 Built-in documentation site (pinned Material for MkDocs dependencies and
@@ -319,7 +319,7 @@ Don't commit straight to `main` for issue work. Per issue:
    PR -- don't run `gh pr merge`, don't enable auto-merge, and don't push
    the change to `main` some other way. Your job ends with a PR that's
    ready for review: the local checks pass (`go build`, `go vet`,
-   `gofmt -l .` empty, `go test ./...`, the web build, `helm lint` on any
+   `gofmt -l .` empty, `go test ./...`, the web build and tests, `helm lint` on any
    chart you touched, `hack/check-secrets.sh` clean) and the k8s03
    verification is written up in the PR.
    If the change touches something you couldn't verify on k8s03, say so
@@ -369,8 +369,8 @@ Don't commit straight to `main` for issue work. Per issue:
 7. Leave the `in-progress` label on while your PR is open, so nobody else
    picks the issue up. Remove it only if you stop without opening a PR.
 
-The `checks.yml` workflow runs Go (build, vet, fmt, test), web build, docs
-check, helm lint, and secret scan on every PR and push to `main`. It does
+The `checks.yml` workflow runs Go (build, vet, fmt, test), web build and
+tests, docs check, helm lint, and secret scan on every PR and push to `main`. It does
 not replace the k8s-03 verification: a change that only passed CI has not
 been verified. Fork-PR runs need maintainer approval (#662). The release
 workflow builds and publishes releases, and `docs.yml` publishes the
