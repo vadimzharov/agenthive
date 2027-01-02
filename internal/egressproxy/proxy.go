@@ -51,6 +51,8 @@ type proxyEvent struct {
 
 var nextConnection atomic.Uint64
 var logWriteMu sync.Mutex
+var unknownLogMu sync.Mutex
+var unknownLoggedAt = map[netip.Addr]time.Time{}
 
 func (p *Proxy) Handler() http.Handler {
 	transport := &http.Transport{
@@ -67,7 +69,8 @@ func (p *Proxy) Handler() http.Handler {
 			event, _ := ctx.Value(proxyEventKey{}).(*proxyEvent)
 			if err != nil {
 				if event != nil {
-					event.Logger.write(logEntry{Event: "refused", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "denied", Reason: err.Error()})
+					result, reason := logFailure(err)
+					event.Logger.write(logEntry{Event: "refused", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: result, Reason: reason})
 				}
 				return nil, err
 			}
@@ -77,7 +80,7 @@ func (p *Proxy) Handler() http.Handler {
 				if trackErr != nil {
 					_ = conn.Close()
 					if event != nil {
-						event.Logger.write(logEntry{Event: "refused", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "denied", Reason: trackErr.Error()})
+						event.Logger.write(logEntry{Event: "refused", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "refused", Reason: "proxy connection limit reached"})
 					}
 					return nil, trackErr
 				}
@@ -129,6 +132,7 @@ func (p *Proxy) Handler() http.Handler {
 			}
 			agent, err := p.Registry.Identify(r.Context(), ip)
 			if err != nil {
+				p.logUnknown(ip)
 				writeProxyError(w, err)
 				return
 			}
@@ -157,7 +161,7 @@ func (p *Proxy) Handler() http.Handler {
 			id := nextConnection.Add(1)
 			agent, part := p.agent(r)
 			port, _ := strconv.Atoi(r.URL.Port())
-			p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: r.URL.Hostname(), Port: uint16(port), Result: "denied", Reason: targetErr.Error()})
+			p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: truncateHost(r.URL.Hostname()), Port: uint16(port), Result: "refused", Reason: "destination refused by policy"})
 			writeProxyError(w, targetErr)
 			return
 		}
@@ -185,6 +189,9 @@ func parseURLTarget(u *url.URL, domain string) (Target, error) {
 func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	target, err := ParseTarget(r.Host, p.ClusterDomain)
 	if err != nil {
+		id := nextConnection.Add(1)
+		agent, part := p.agent(r)
+		p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: truncateHost(r.Host), Result: "refused", Reason: "destination refused by policy"})
 		writeProxyError(w, err)
 		return
 	}
@@ -194,7 +201,8 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	logger := p.logger()
 	remote, address, err := p.Dialer.Connect(r.Context(), target)
 	if err != nil {
-		logger.write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Result: "denied", Reason: err.Error()})
+		result, reason := logFailure(err)
+		logger.write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Result: result, Reason: reason})
 		writeProxyError(w, err)
 		return
 	}
@@ -359,6 +367,36 @@ func (p *Proxy) logger() *eventLogger {
 		out = os.Stdout
 	}
 	return &eventLogger{out: out}
+}
+
+func (p *Proxy) logUnknown(ip netip.Addr) {
+	unknownLogMu.Lock()
+	if time.Since(unknownLoggedAt[ip]) < time.Minute {
+		unknownLogMu.Unlock()
+		return
+	}
+	unknownLoggedAt[ip] = time.Now()
+	unknownLogMu.Unlock()
+	p.logger().write(logEntry{Event: "refused", Conn: nextConnection.Add(1), Address: ip.String(), Result: "refused", Reason: "unknown source address"})
+}
+
+func truncateHost(host string) string {
+	if len(host) > 253 {
+		return host[:253]
+	}
+	return host
+}
+func logFailure(err error) (string, string) {
+	if IsAddressError(err) {
+		return "refused", "destination refused by policy"
+	}
+	if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
+		return "failed", "destination timed out"
+	}
+	if errors.Is(err, ErrTooManyConnections) || errors.Is(err, ErrWaiterLimit) {
+		return "refused", "proxy connection limit reached"
+	}
+	return "failed", "destination lookup or connection failed"
 }
 func (p *Proxy) agent(r *http.Request) (string, string) {
 	a, _ := r.Context().Value(agentContextKey{}).(egressproxyapi.Agent)
