@@ -70,7 +70,10 @@ These are deliberate trade-offs, or limits you should plan for:
   connections, not outgoing ones: agents need git, package registries and
   LLM APIs. The **Agent egress** switch on the **Network** page can
   restrict outbound traffic with egress presets. See
-  [Agent egress presets](../admin/network.md#agent-egress-presets).
+  [Agent egress presets](../admin/network.md#agent-egress-presets). With the
+  optional [egress proxy](../admin/network.md#egress-proxy), agents reach the
+  internet only through AgentHive's proxy, which refuses private addresses
+  and logs every connection. It still allows any public host.
 - **Network rules depend on your cluster.** NetworkPolicies only work if
   your cluster's network plugin enforces them. Plain flannel doesn't.
 - **The browser runs without Chromium's own sandbox.** That sandbox needs

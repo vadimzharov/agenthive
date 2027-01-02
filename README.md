@@ -140,7 +140,8 @@ Kubernetes enforces the boundary, with no setup for each agent:
 - its own namespace, with a resource quota
 - a non-root pod under the `restricted` Pod Security Standard
 - a default-deny policy for inbound traffic
-- optional limits on outbound traffic, which is open by default
+- optional limits on outbound traffic, which is open by default, and an
+  optional [egress proxy](https://vadimzharov.github.io/agenthive/admin/network/#egress-proxy)
 - optional gVisor or Kata Containers, for a stronger boundary than containers
 
 Network rules need a cluster network plugin that enforces NetworkPolicies.
