@@ -31,6 +31,19 @@ type Proxy struct {
 
 type sourceIPKey struct{}
 type agentContextKey struct{}
+type proxyEventKey struct{}
+
+type proxyEvent struct {
+	ID      uint64
+	Started time.Time
+	Target  Target
+	Agent   string
+	Part    string
+	Logger  *eventLogger
+	Address netip.Addr
+	Bytes   *byteConn
+	Opened  bool
+}
 
 var nextConnection atomic.Uint64
 var logWriteMu sync.Mutex
@@ -46,15 +59,31 @@ func (p *Proxy) Handler() http.Handler {
 			if err != nil {
 				return nil, err
 			}
-			conn, _, err := p.Dialer.Connect(ctx, target)
+			conn, resolved, err := p.Dialer.Connect(ctx, target)
+			event, _ := ctx.Value(proxyEventKey{}).(*proxyEvent)
+			if err != nil {
+				if event != nil {
+					event.Logger.write(logEntry{Event: "refused", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "denied", Reason: err.Error()})
+				}
+				return nil, err
+			}
 			if err == nil && p.Registry != nil {
 				ip, _ := ctx.Value(sourceIPKey{}).(netip.Addr)
 				_, release, trackErr := p.Registry.Track(ip, conn)
 				if trackErr != nil {
 					_ = conn.Close()
+					if event != nil {
+						event.Logger.write(logEntry{Event: "refused", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "denied", Reason: trackErr.Error()})
+					}
 					return nil, trackErr
 				}
 				conn = &releaseConn{Conn: conn, release: release}
+			}
+			if event != nil {
+				bc := &byteConn{Conn: conn}
+				event.Address, event.Bytes, event.Opened = resolved, bc, true
+				event.Logger.write(logEntry{Event: "open", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Address: resolved.String(), Result: "allowed"})
+				conn = bc
 			}
 			return conn, err
 		},
@@ -126,18 +155,15 @@ func (p *Proxy) Handler() http.Handler {
 			writeProxyError(w, targetErr)
 			return
 		}
-		start := time.Now()
 		id := nextConnection.Add(1)
 		agent, part := p.agent(r)
 		logger := p.logger()
-		logger.write(logEntry{Event: "open", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "allowed"})
-		var sent, received int64
-		if r.Body != nil {
-			r.Body = io.NopCloser(countReader{Reader: r.Body, n: &sent})
+		event := &proxyEvent{ID: id, Started: time.Now(), Target: target, Agent: agent, Part: part, Logger: logger}
+		r = r.WithContext(context.WithValue(r.Context(), proxyEventKey{}, event))
+		reverse.ServeHTTP(w, r)
+		if event.Opened {
+			logger.write(logEntry{Event: "close", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: target.Host, Port: target.Port, Address: event.Address.String(), Result: "closed", SentBytes: event.Bytes.sent.Load(), ReceivedBytes: event.Bytes.received.Load(), Seconds: time.Since(event.Started).Seconds()})
 		}
-		cw := &countResponseWriter{ResponseWriter: w, n: &received}
-		reverse.ServeHTTP(cw, r)
-		logger.write(logEntry{Event: "close", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "closed", SentBytes: sent, ReceivedBytes: received, Seconds: time.Since(start).Seconds()})
 	})
 }
 
@@ -216,30 +242,6 @@ func (p *Proxy) agent(r *http.Request) (string, string) {
 	a, _ := r.Context().Value(agentContextKey{}).(egressproxyapi.Agent)
 	return a.AgentID, string(a.Part)
 }
-
-type countResponseWriter struct {
-	http.ResponseWriter
-	n *int64
-}
-
-func (w *countResponseWriter) Write(b []byte) (int, error) {
-	n, e := w.ResponseWriter.Write(b)
-	*w.n += int64(n)
-	return n, e
-}
-func (w *countResponseWriter) Flush() {
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-func (w *countResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	h, ok := w.ResponseWriter.(http.Hijacker)
-	if !ok {
-		return nil, nil, fmt.Errorf("hijacking unsupported")
-	}
-	return h.Hijack()
-}
-func (w *countResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 type idleConn struct {
 	net.Conn

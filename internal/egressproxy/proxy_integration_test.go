@@ -20,7 +20,7 @@ import (
 
 func testProxyTo(t *testing.T, addr string) *httptest.Server {
 	t.Helper()
-	p := &Proxy{Dialer: Dialer{dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
+	p := &Proxy{LogWriter: io.Discard, Dialer: Dialer{dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	}}}
 	s := httptest.NewServer(p.Handler())

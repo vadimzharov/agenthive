@@ -2,13 +2,18 @@ package egressproxy
 
 import (
 	"bytes"
+	"context"
+	"io"
+	"net"
+	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 )
 
 func TestProxyRejectsUnsupportedRequests(t *testing.T) {
-	h := (&Proxy{ClusterDomain: "cluster.local"}).Handler()
+	h := (&Proxy{ClusterDomain: "cluster.local", LogWriter: io.Discard}).Handler()
 	for _, tc := range []struct {
 		method, target string
 		status         int
@@ -52,5 +57,25 @@ func TestProxyLogOmitsHTTPPathQueryAndBody(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), `"event":"refused"`) {
 		t.Fatalf("missing refusal log: %s", output.String())
+	}
+}
+
+func TestProxyLogsResolvedAddressForHTTP(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	defer origin.Close()
+	address := strings.TrimPrefix(origin.URL, "http://")
+	var output bytes.Buffer
+	p := &Proxy{LogWriter: &output, Dialer: Dialer{Resolver: &fakeResolver{answers: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}, dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	}}}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "http://example.com/private-path?token=query-secret", nil)
+	p.Handler().ServeHTTP(w, r)
+	log := output.String()
+	if !strings.Contains(log, `"event":"open"`) || !strings.Contains(log, `"event":"close"`) || !strings.Contains(log, `"address":"8.8.8.8"`) {
+		t.Fatalf("missing resolved address lifecycle logs: %s", log)
+	}
+	if strings.Contains(log, "private-path") || strings.Contains(log, "query-secret") {
+		t.Fatalf("log leaked request target: %s", log)
 	}
 }
