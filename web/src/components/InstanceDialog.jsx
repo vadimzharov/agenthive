@@ -76,6 +76,7 @@ import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 import { NetworkStep } from "./instance-dialog/NetworkStep";
 import { shouldShowNetworkStep } from "./instance-dialog/networkVisibility.js";
 import { defaultProxyChoice, presetNamesForProxy, proxyChoiceChangedPresets } from "./instance-dialog/egressProxyDialog.js";
+import { egressProxyPayload } from "./instance-dialog/egressProxyPayload.js";
 import { AskHelperPanel, HelperPanelBoundary } from "./helper/AskHelperPanel.jsx";
 import { buildHelperPlaceValues } from "../lib/helper/context.js";
 
@@ -1004,11 +1005,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     } else if (!templateMode && !forCreate && toolboxPinned) {
       payload.pinToolsImage = true;
     }
-    // Egress presets (#885): only sent when agent egress is Restricted.
-    // buildEgressPresets and childEgressPresets go into the capabilities
-    // payload so the server can merge them with the existing capability settings.
-    if (agentEgress === "restricted") {
-      payload.egressPresets = form.egressPresets;
+    const egressProxyFields = egressProxyPayload({
+      mode: egressProxyMode,
+      restricted: agentEgress === "restricted",
+      proxyOn: form.egressProxy,
+      noProxy: form.noProxy,
+      presets: form.egressPresets,
+      original: { ...instance?.spec, egressPresets: instance?.spec?.egressPresets || [] },
+      forCreate,
+    });
+    Object.assign(payload, egressProxyFields);
+    // Build and child preset settings are relevant in Restricted mode and
+    // for an agent using the proxy (direct exceptions and child scope).
+    if (agentEgress === "restricted" || (egressProxyAvailable && form.egressProxy)) {
       if (forCreate) {
         const caps = payload.capabilities || {};
         if (form.buildEgressPresets.length > 0) {
