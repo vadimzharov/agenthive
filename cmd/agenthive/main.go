@@ -55,6 +55,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/chatcommand"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
+	"github.com/vadimzharov/agenthive/internal/egressproxycommand"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -74,6 +75,12 @@ var _ instances.CredentialReferenceMigrator = (*credentials.Manager)(nil)
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "chat" {
 		if err := chatcommand.RunCommand(context.Background(), os.Args[2:], os.Stderr); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "egress-proxy" {
+		if err := egressproxycommand.RunCommand(context.Background(), os.Args[2:], os.Stderr); err != nil {
 			log.Fatal(err)
 		}
 		return

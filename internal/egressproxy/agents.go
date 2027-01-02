@@ -17,6 +17,7 @@ type Registry struct {
 	mu          sync.Mutex
 	agents      map[netip.Addr]egressproxyapi.Agent
 	ready       bool
+	draining    bool
 	changed     chan struct{}
 	waiters     chan struct{}
 	connections map[net.Conn]connectionOwner
@@ -56,7 +57,14 @@ func (r *Registry) Replace(snapshot egressproxyapi.Snapshot) error {
 	return nil
 }
 
-func (r *Registry) Ready() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.ready }
+func (r *Registry) Ready() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.ready && !r.draining }
+func (r *Registry) Drain() {
+	r.mu.Lock()
+	r.draining = true
+	close(r.changed)
+	r.changed = make(chan struct{})
+	r.mu.Unlock()
+}
 
 // Identify waits at most five seconds for a newly scheduled pod to arrive.
 func (r *Registry) Identify(ctx context.Context, ip netip.Addr) (egressproxyapi.Agent, error) {
