@@ -115,6 +115,25 @@ func TestExposedPortsMode(t *testing.T) {
 	}
 }
 
+func TestEffectiveEgressProxy(t *testing.T) {
+	no, yes := false, true
+	tests := []struct {
+		mode      string
+		requested *bool
+		want      bool
+	}{
+		{"off", nil, false}, {"off", &yes, false},
+		{"optional", nil, false}, {"optional", &yes, true}, {"optional", &no, false},
+		{"default", nil, true}, {"default", &yes, true}, {"default", &no, false},
+		{"required", nil, true}, {"required", &yes, true}, {"required", &no, true},
+	}
+	for _, tt := range tests {
+		if got := EffectiveEgressProxy(tt.mode, tt.requested); got != tt.want {
+			t.Errorf("EffectiveEgressProxy(%q, %v) = %t, want %t", tt.mode, tt.requested, got, tt.want)
+		}
+	}
+}
+
 func TestNetworkPolicySettingsSeedOnceAndStoredWins(t *testing.T) {
 	ctx := context.Background()
 	p, _ := newTestProvisionerNP(t, "local", "restricted", "", false)

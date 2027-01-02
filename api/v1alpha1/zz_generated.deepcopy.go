@@ -453,6 +453,16 @@ func (in *AgentInstanceSpec) DeepCopyInto(out *AgentInstanceSpec) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.EgressProxy != nil {
+		in, out := &in.EgressProxy, &out.EgressProxy
+		*out = new(bool)
+		**out = **in
+	}
+	if in.NoProxy != nil {
+		in, out := &in.NoProxy, &out.NoProxy
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.VolumeClaimNames != nil {
 		in, out := &in.VolumeClaimNames, &out.VolumeClaimNames
 		*out = make(map[string]string, len(*in))

@@ -116,6 +116,9 @@ spec:
                   type: string
                 maxItems: 64
                 type: array
+              egressProxy:
+                description: EgressProxy is the owner's requested proxy preference.
+                type: boolean
               env:
                 description: Env is the ordered list of user supplied non-secret variables.
                 items:
@@ -222,6 +225,12 @@ spec:
                 x-kubernetes-validations:
                 - message: namespace is immutable
                   rule: self == oldSelf
+              noProxy:
+                description: NoProxy lists owner supplied hosts that bypass the proxy.
+                items:
+                  type: string
+                maxItems: 32
+                type: array
               nodeSelector:
                 additionalProperties:
                   type: string

@@ -911,6 +911,23 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if req.EgressPresets != nil {
 		spec.EgressPresets = append([]string(nil), (*req.EgressPresets)...)
 	}
+	if req.Template == "" {
+		setting := p.networkPolicySetting.Load()
+		if setting == nil {
+			current, _, settingErr := p.NetworkPolicySettings(ctx)
+			if settingErr != nil {
+				return nil, settingErr
+			}
+			setting = &current
+		}
+		if err := validateEgressProxyPreference(setting.EgressProxyMode, req.EgressProxy); err != nil {
+			return nil, err
+		}
+	}
+	spec.EgressProxy = cloneBoolPointer(req.EgressProxy)
+	if req.NoProxy != nil {
+		spec.NoProxy = append([]string(nil), (*req.NoProxy)...)
+	}
 	if err := p.validateEgressPresetSelection(ctx, spec.EgressPresets); err != nil {
 		return nil, err
 	}
@@ -2268,12 +2285,31 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 
 	spec := *existing
+	if req.EgressProxy != nil {
+		setting := p.networkPolicySetting.Load()
+		if setting == nil {
+			current, _, settingErr := p.NetworkPolicySettings(ctx)
+			if settingErr != nil {
+				return nil, settingErr
+			}
+			setting = &current
+		}
+		if err := validateEgressProxyPreference(setting.EgressProxyMode, req.EgressProxy); err != nil {
+			return nil, err
+		}
+	}
 	if req.EgressPresets != nil {
 		selected := append([]string(nil), (*req.EgressPresets)...)
 		if err := p.validateEgressPresetSelection(ctx, selected); err != nil {
 			return nil, err
 		}
 		spec.EgressPresets = p.optionalEgressPresetNames(ctx, selected)
+	}
+	if req.EgressProxy != nil {
+		spec.EgressProxy = cloneBoolPointer(req.EgressProxy)
+	}
+	if req.NoProxy != nil {
+		spec.NoProxy = append([]string(nil), (*req.NoProxy)...)
 	}
 	if req.TaskHandoff != nil {
 		spec.TaskHandoff = req.TaskHandoff
