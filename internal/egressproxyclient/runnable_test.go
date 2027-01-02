@@ -1,0 +1,99 @@
+package egressproxyclient
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/netip"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func TestProxyWorkersAreIndependentAndSkipUnchangedSnapshots(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var slowCalls, fastCalls atomic.Int32
+	slowUpdates, fastUpdates := make(chan proxyUpdate, 1), make(chan proxyUpdate, 1)
+	go runProxyWorker(ctx, "slow", "", slowUpdates, logger, func(ctx context.Context, _ proxyUpdate) error {
+		slowCalls.Add(1)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	go runProxyWorker(ctx, "fast", "", fastUpdates, logger, func(context.Context, proxyUpdate) error {
+		fastCalls.Add(1)
+		return nil
+	})
+	request := proxyUpdate{snapshot: egressproxyapi.Snapshot{Agents: []egressproxyapi.Agent{}}}
+	slowUpdates <- request
+	fastUpdates <- request
+	waitFor(t, func() bool { return fastCalls.Load() == 1 })
+	fastUpdates <- request
+	time.Sleep(30 * time.Millisecond)
+	if got := fastCalls.Load(); got != 1 {
+		t.Fatalf("unchanged snapshot was sent %d times", got)
+	}
+	if slowCalls.Load() != 1 {
+		t.Fatalf("slow worker unexpectedly restarted: %d", slowCalls.Load())
+	}
+}
+
+func TestPublishRemovesDeletedProxyWorker(t *testing.T) {
+	client := fake.NewSimpleClientset(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "agenthive-egress-proxy", Namespace: "agenthive"}, Data: map[string][]byte{"ca.crt": []byte("ca"), "secret": []byte("token")}})
+	ctx, cancel := context.WithCancel(context.Background())
+	worker := &proxyWorker{ip: netip.MustParseAddr("192.0.2.12"), cancel: cancel, update: make(chan proxyUpdate, 1)}
+	workers := map[string]*proxyWorker{"gone": worker}
+	r := Runnable{Kubernetes: client, Namespace: "agenthive", Domain: "cluster.local", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := r.publish(ctx, workers, nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(workers) != 0 {
+		t.Fatalf("deleted proxy worker remains: %#v", workers)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("deleted proxy worker was not cancelled")
+	}
+}
+
+func TestProxyWorkerRetriesAfterFailure(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	updates := make(chan proxyUpdate, 1)
+	var calls atomic.Int32
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go runProxyWorker(ctx, "proxy", "", updates, logger, func(context.Context, proxyUpdate) error {
+		if calls.Add(1) == 1 {
+			return errors.New("temporary failure")
+		}
+		close(done)
+		return nil
+	})
+	updates <- proxyUpdate{snapshot: egressproxyapi.Snapshot{Agents: []egressproxyapi.Agent{}}}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("proxy worker did not retry its failed update")
+	}
+}
+
+func waitFor(t *testing.T, ready func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if ready() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("condition did not become true")
+}

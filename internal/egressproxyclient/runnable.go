@@ -2,6 +2,7 @@ package egressproxyclient
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -27,41 +28,49 @@ type Runnable struct {
 
 func (Runnable) NeedLeaderElection() bool { return true }
 
+type proxyUpdate struct {
+	snapshot egressproxyapi.Snapshot
+	ca       []byte
+	secret   []byte
+	force    bool
+}
+
+type proxyWorker struct {
+	ip     netip.Addr
+	cancel context.CancelFunc
+	update chan proxyUpdate
+}
+
 func (r Runnable) Start(ctx context.Context) error {
 	if r.Logger == nil {
 		r.Logger = slog.Default()
 	}
 	updates := make(chan struct{}, 1)
 	runErr := make(chan error, 1)
-	var mu sync.Mutex
+	var stateMu sync.Mutex
 	var snapshotPods []*corev1.Pod
 	var namespaceLabels map[string]map[string]string
 	go func() {
 		runErr <- egressproxyagents.Run(ctx, r.Kubernetes, r.Logger, func(pods []*corev1.Pod, labels map[string]map[string]string) {
-			mu.Lock()
+			stateMu.Lock()
 			snapshotPods, namespaceLabels = pods, labels
-			mu.Unlock()
+			stateMu.Unlock()
 			select {
 			case updates <- struct{}{}:
 			default:
 			}
 		})
 	}()
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
+	workers := map[string]*proxyWorker{}
+	defer func() {
+		for _, worker := range workers {
+			worker.cancel()
+		}
+	}()
 	periodic := time.NewTicker(60 * time.Second)
 	defer periodic.Stop()
-	type retryState struct {
-		delay  time.Duration
-		next   time.Time
-		logged bool
-	}
-	retries := map[string]retryState{}
 	ready := false
-	var latestPods []*corev1.Pod
-	var latestLabels map[string]map[string]string
 	for {
-		syncNow := false
 		select {
 		case <-ctx.Done():
 			return nil
@@ -71,102 +80,123 @@ func (r Runnable) Start(ctx context.Context) error {
 			}
 			return nil
 		case <-updates:
-			timer := time.NewTimer(200 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil
-			case <-timer.C:
+			stateMu.Lock()
+			pods, labels := snapshotPods, namespaceLabels
+			stateMu.Unlock()
+			if err := r.publish(ctx, workers, pods, labels, false); err != nil {
+				r.Logger.Error("publish egress proxy snapshot", "error", err)
 			}
-			mu.Lock()
-			latestPods, latestLabels = snapshotPods, namespaceLabels
-			mu.Unlock()
 			ready = true
-			syncNow = true
 		case <-periodic.C:
 			if ready {
-				mu.Lock()
-				for key, state := range retries {
-					state.next = time.Time{}
-					retries[key] = state
+				stateMu.Lock()
+				pods, labels := snapshotPods, namespaceLabels
+				stateMu.Unlock()
+				if err := r.publish(ctx, workers, pods, labels, true); err != nil {
+					r.Logger.Error("publish periodic egress proxy snapshot", "error", err)
 				}
-				mu.Unlock()
-				syncNow = true
 			}
-		case <-ticker.C:
-			if !ready {
+		}
+	}
+}
+
+func (r Runnable) publish(ctx context.Context, workers map[string]*proxyWorker, pods []*corev1.Pod, labels map[string]map[string]string, force bool) error {
+	snapshot := egressproxyagents.SnapshotFromPods(pods, labels, r.Logger)
+	secret, err := r.Kubernetes.CoreV1().Secrets(r.Namespace).Get(ctx, agenthivetls.EgressProxySecretName, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("read proxy credentials: %w", err)
+	}
+	proxyPods, err := r.Kubernetes.CoreV1().Pods(r.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "app=" + egressproxyapi.Name})
+	if err != nil {
+		return fmt.Errorf("list proxy pods: %w", err)
+	}
+	present := make(map[string]netip.Addr, len(proxyPods.Items))
+	for i := range proxyPods.Items {
+		pod := &proxyPods.Items[i]
+		if pod.DeletionTimestamp != nil || len(pod.Status.PodIPs) == 0 {
+			continue
+		}
+		ip, parseErr := netip.ParseAddr(pod.Status.PodIPs[0].IP)
+		if parseErr == nil {
+			present[pod.Name] = ip.Unmap()
+		}
+	}
+	for name, worker := range workers {
+		if ip, ok := present[name]; !ok || ip != worker.ip {
+			worker.cancel()
+			delete(workers, name)
+		}
+	}
+	request := proxyUpdate{snapshot: snapshot, ca: append([]byte(nil), secret.Data["ca.crt"]...), secret: append([]byte(nil), secret.Data["secret"]...), force: force}
+	for name, ip := range present {
+		worker := workers[name]
+		if worker == nil {
+			workerCtx, cancel := context.WithCancel(ctx)
+			worker = &proxyWorker{ip: ip, cancel: cancel, update: make(chan proxyUpdate, 1)}
+			workers[name] = worker
+			service := egressproxyapi.Name + "." + r.Namespace + ".svc." + r.Domain
+			go runProxyWorker(workerCtx, name, service, worker.update, r.Logger, func(sendCtx context.Context, update proxyUpdate) error {
+				return Send(sendCtx, ip, service, update.ca, update.secret, update.snapshot)
+			})
+		}
+		select {
+		case worker.update <- request:
+		default:
+			select {
+			case <-worker.update:
+			default:
+			}
+			worker.update <- request
+		}
+	}
+	return nil
+}
+
+func runProxyWorker(ctx context.Context, name, _ string, updates <-chan proxyUpdate, logger *slog.Logger, send func(context.Context, proxyUpdate) error) {
+	var last string
+	loggedFailure := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case request := <-updates:
+			encoded, _ := json.Marshal(request.snapshot)
+			key := string(encoded)
+			if key == last && !request.force {
 				continue
 			}
-			mu.Lock()
-			for _, state := range retries {
-				if !time.Now().Before(state.next) {
-					syncNow = true
+			delay := time.Second
+			for {
+				sendCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+				err := send(sendCtx, request)
+				cancel()
+				if err == nil {
+					last = key
+					loggedFailure = false
 					break
 				}
-			}
-			mu.Unlock()
-		}
-		if !ready || !syncNow {
-			continue
-		}
-		snapshot := egressproxyagents.SnapshotFromPods(latestPods, latestLabels, r.Logger)
-		secret, err := r.Kubernetes.CoreV1().Secrets(r.Namespace).Get(ctx, agenthivetls.EgressProxySecretName, metav1.GetOptions{})
-		if err != nil {
-			r.Logger.Error("read egress proxy credentials for snapshot update", "error", err)
-			continue
-		}
-		pods, err := r.Kubernetes.CoreV1().Pods(r.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "app=" + egressproxyapi.Name})
-		if err != nil {
-			r.Logger.Error("list egress proxy pods for snapshot update", "error", err)
-			continue
-		}
-		var wg sync.WaitGroup
-		for i := range pods.Items {
-			pod := &pods.Items[i]
-			if pod.DeletionTimestamp != nil || len(pod.Status.PodIPs) == 0 {
-				continue
-			}
-			ip, parseErr := netip.ParseAddr(pod.Status.PodIPs[0].IP)
-			if parseErr != nil {
-				continue
-			}
-			key := pod.Name + "/" + ip.String()
-			mu.Lock()
-			state := retries[key]
-			mu.Unlock()
-			if time.Now().Before(state.next) {
-				continue
-			}
-			wg.Add(1)
-			go func(key string, ip netip.Addr) {
-				defer wg.Done()
-				serviceName := egressproxyapi.Name + "." + r.Namespace + ".svc." + r.Domain
-				sendCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
-				defer cancel()
-				err := Send(sendCtx, ip, serviceName, secret.Data["ca.crt"], secret.Data["secret"], snapshot)
-				mu.Lock()
-				defer mu.Unlock()
-				state := retries[key]
-				if err == nil {
-					delete(retries, key)
+				if !loggedFailure {
+					logger.Error("failed to update egress proxy agent snapshot", "pod", name, "error", err)
+					loggedFailure = true
+				}
+				timer := time.NewTimer(delay)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
 					return
-				}
-				if !state.logged {
-					r.Logger.Error("failed to update egress proxy agent snapshot", "pod", key, "error", err)
-					state.logged = true
-				}
-				if state.delay == 0 {
-					state.delay = time.Second
-				} else if state.delay < 10*time.Second {
-					state.delay *= 2
-					if state.delay > 10*time.Second {
-						state.delay = 10 * time.Second
+				case newer := <-updates:
+					timer.Stop()
+					request = newer
+					encoded, _ = json.Marshal(request.snapshot)
+					key = string(encoded)
+					delay = time.Second
+				case <-timer.C:
+					delay *= 2
+					if delay > 10*time.Second {
+						delay = 10 * time.Second
 					}
 				}
-				state.next = time.Now().Add(state.delay)
-				retries[key] = state
-			}(key, ip)
+			}
 		}
-		wg.Wait()
 	}
 }
