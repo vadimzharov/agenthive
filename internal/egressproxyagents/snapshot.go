@@ -81,22 +81,18 @@ func SnapshotFromPods(pods []*corev1.Pod, namespaceLabels map[string]map[string]
 }
 
 func identifyPod(namespace string, labels map[string]string) (string, egressproxyapi.Part, bool) {
-	if !strings.HasPrefix(namespace, "hive-") || labels[instanceIDLabel] == "" {
+	id := labels[instanceIDLabel]
+	if !strings.HasPrefix(namespace, "hive-") || id == "" {
 		return "", "", false
 	}
-	suffix := strings.TrimPrefix(namespace, "hive-")
-	part := egressproxyapi.PartAgent
-	id := suffix
-	switch {
-	case strings.HasSuffix(suffix, "-build"):
-		id = strings.TrimSuffix(suffix, "-build")
-		part = egressproxyapi.PartBuild
-	case strings.HasSuffix(suffix, "-sandbox"):
-		id = strings.TrimSuffix(suffix, "-sandbox")
-		part = egressproxyapi.PartSandbox
-	}
-	if id == "" || labels[instanceIDLabel] != id {
+	switch namespace {
+	case "hive-" + id:
+		return id, egressproxyapi.PartAgent, true
+	case "hive-" + id + "-build":
+		return id, egressproxyapi.PartBuild, true
+	case "hive-" + id + "-sandbox":
+		return id, egressproxyapi.PartSandbox, true
+	default:
 		return "", "", false
 	}
-	return id, part, true
 }

@@ -16,6 +16,7 @@ func TestSnapshotFromPods(t *testing.T) {
 		"hive-a-sandbox":   {instanceIDLabel: "a"},
 		"hive-other-tools": {instanceIDLabel: "other"},
 		"hive-wrong":       {instanceIDLabel: "different"},
+		"hive-foo-build":   {instanceIDLabel: "foo-build"},
 	}
 	pod := func(namespace, ip string, phase corev1.PodPhase, labels map[string]string) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Labels: labels}, Status: corev1.PodStatus{Phase: phase, PodIPs: []corev1.PodIP{{IP: ip}}}}
@@ -27,6 +28,7 @@ func TestSnapshotFromPods(t *testing.T) {
 		pod("hive-a-sandbox", "10.0.0.4", corev1.PodRunning, map[string]string{capabilityLabel: "other"}),
 		pod("hive-other-tools", "10.0.0.5", corev1.PodRunning, nil),
 		pod("hive-wrong", "10.0.0.6", corev1.PodRunning, nil),
+		pod("hive-foo-build", "10.0.0.9", corev1.PodRunning, nil),
 		pod("hive-a", "10.0.0.7", corev1.PodSucceeded, nil),
 		{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-a"}, Spec: corev1.PodSpec{HostNetwork: true}, Status: corev1.PodStatus{PodIPs: []corev1.PodIP{{IP: "10.0.0.8"}}}},
 	}
@@ -38,6 +40,7 @@ func TestSnapshotFromPods(t *testing.T) {
 		{IP: netip.MustParseAddr("10.0.0.1"), AgentID: "a", Part: egressproxyapi.PartAgent},
 		{IP: netip.MustParseAddr("10.0.0.2"), AgentID: "a", Part: egressproxyapi.PartBuild},
 		{IP: netip.MustParseAddr("10.0.0.3"), AgentID: "a", Part: egressproxyapi.PartSandbox},
+		{IP: netip.MustParseAddr("10.0.0.9"), AgentID: "foo-build", Part: egressproxyapi.PartAgent},
 	}
 	if len(got.Agents) != len(want) {
 		t.Fatalf("got %#v, want %#v", got.Agents, want)
@@ -51,9 +54,10 @@ func TestSnapshotFromPods(t *testing.T) {
 
 func TestSnapshotCollisionPrefersRunningNonDeletingPodAndOmitsAmbiguity(t *testing.T) {
 	ns := map[string]map[string]string{
-		"hive-old":  {instanceIDLabel: "old"},
-		"hive-live": {instanceIDLabel: "live"},
-		"hive-alt":  {instanceIDLabel: "alt"},
+		"hive-old":   {instanceIDLabel: "old"},
+		"hive-live":  {instanceIDLabel: "live"},
+		"hive-alt":   {instanceIDLabel: "alt"},
+		"hive-third": {instanceIDLabel: "third"},
 	}
 	deleting := metav1.Now()
 	pods := []*corev1.Pod{
@@ -61,6 +65,7 @@ func TestSnapshotCollisionPrefersRunningNonDeletingPodAndOmitsAmbiguity(t *testi
 		{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-live"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "192.0.2.10"}}}},
 		{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-live", DeletionTimestamp: &deleting}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "192.0.2.11"}}}},
 		{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-alt"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "192.0.2.11"}}}},
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-third"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "192.0.2.11"}}}},
 	}
 	got := SnapshotFromPods(pods, ns, nil)
 	if len(got.Agents) != 1 || got.Agents[0].IP != netip.MustParseAddr("192.0.2.10") || got.Agents[0].AgentID != "live" {
