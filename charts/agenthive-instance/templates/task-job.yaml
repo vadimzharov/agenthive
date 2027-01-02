@@ -219,7 +219,7 @@ spec:
               mountPath: /etc/group
               subPath: group
               readOnly: true
-            {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
+            {{- if .Values.sshSecretName }}
             - name: ssh-secret
               mountPath: /etc/opencode-secrets/ssh
               readOnly: true

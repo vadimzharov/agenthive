@@ -446,3 +446,78 @@ func assertProxyEnvOnEveryPodContainer(t *testing.T, rendered, expectedProxy str
 		t.Fatal("no pod containers were checked")
 	}
 }
+
+// A pod that mounts a volume it doesn't define never starts, and the chart
+// still renders without an error.
+func TestEgressProxyPodsDefineEveryMountedVolume(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := map[string]any{"enabled": true, "repos": []any{map[string]any{"url": "https://example.org/repo"}}}
+	for name, variant := range map[string]map[string]any{
+		"persistent":                      {},
+		"persistent with clone":           {"cloneRepo": clone},
+		"task":                            {"mode": "task"},
+		"task with clone":                 {"mode": "task", "cloneRepo": clone},
+		"task with clone, temporary disk": {"mode": "task", "cloneRepo": clone, "workspaceVolume": "ephemeral"},
+	} {
+		for _, proxy := range []bool{true, false} {
+			for _, sshSecret := range []string{"", "ssh-key"} {
+				t.Run(fmt.Sprintf("%s/proxy=%t/ssh=%t", name, proxy, sshSecret != ""), func(t *testing.T) {
+					input := map[string]any{
+						"runtimeImage":    map[string]any{"repository": "example/runtime", "tag": "test"},
+						"toolsImage":      map[string]any{"repository": "example/tools", "tag": "test"},
+						"buildkit":        map[string]any{"enabled": true, "namespace": "hive-test"},
+						"agenthiveAccess": map[string]any{"cliImage": map[string]any{"repository": "example/agenthive", "tag": "test"}},
+						"egressProxy":     map[string]any{"enabled": proxy, "url": "http://proxy:3128"},
+						"sshSecretName":   sshSecret,
+					}
+					for key, value := range variant {
+						input[key] = value
+					}
+					values, err := chartutil.ToRenderValues(chart, input, chartutil.ReleaseOptions{Name: "volumes", Namespace: "hive-test"}, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					rendered, err := engine.Render(chart, values)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pods := 0
+					for file, document := range rendered {
+						for _, part := range strings.Split(document, "\n---") {
+							var workload struct {
+								Spec struct {
+									Template             corev1.PodTemplateSpec         `json:"template"`
+									VolumeClaimTemplates []corev1.PersistentVolumeClaim `json:"volumeClaimTemplates"`
+								} `json:"spec"`
+							}
+							if yaml.Unmarshal([]byte(part), &workload) != nil || len(workload.Spec.Template.Spec.Containers) == 0 {
+								continue
+							}
+							pods++
+							volumes := map[string]bool{}
+							for _, volume := range workload.Spec.Template.Spec.Volumes {
+								volumes[volume.Name] = true
+							}
+							for _, claim := range workload.Spec.VolumeClaimTemplates {
+								volumes[claim.Name] = true
+							}
+							for _, container := range append(workload.Spec.Template.Spec.InitContainers, workload.Spec.Template.Spec.Containers...) {
+								for _, mount := range container.VolumeMounts {
+									if !volumes[mount.Name] {
+										t.Errorf("%s: container %s mounts volume %q, which the pod doesn't define", file, container.Name, mount.Name)
+									}
+								}
+							}
+						}
+					}
+					if pods == 0 {
+						t.Fatal("no pods were rendered")
+					}
+				})
+			}
+		}
+	}
+}
