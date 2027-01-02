@@ -57,4 +57,17 @@ type limitedConn struct {
 	release func()
 }
 
+func (c *limitedConn) CloseWrite() error {
+	if v, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return v.CloseWrite()
+	}
+	return c.Conn.Close()
+}
+func (c *limitedConn) CloseRead() error {
+	if v, ok := c.Conn.(interface{ CloseRead() error }); ok {
+		return v.CloseRead()
+	}
+	return c.Conn.Close()
+}
+
 func (c *limitedConn) Close() error { err := c.Conn.Close(); c.once.Do(c.release); return err }
