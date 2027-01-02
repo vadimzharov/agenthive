@@ -1044,6 +1044,19 @@ kubectl label ns agenthive \
   host-name rules. Attach modes (Required, Default, Optional) control how
   presets reach agents. Preset changes apply live without restart.
 
+  **Egress proxy boundary.** When enabled for an agent, AgentHive sets the
+  standard HTTP proxy variables and applies policies that block direct public
+  egress. The proxy permits public destinations and rejects private addresses;
+  HTTPS remains encrypted through its CONNECT tunnel. The proxy is not a data
+  loss prevention control: it can reach any public host, so an agent can still
+  send data to public services. Database protocols, UDP, and HTTP/3 do not use
+  it, and programs that ignore proxy variables have no public internet access
+  while proxy policies are active. Owner and preset `noProxy` entries, plus
+  presets that open the internet directly, can intentionally create direct
+  paths. Required mode rejects adding direct-Internet presets; existing ones
+  stay stored but do not apply. The cluster network plugin must enforce
+  NetworkPolicies for the direct-egress barrier to work.
+
    **Sandbox egress guard.** Agents with the Kubernetes sandbox capability
    have admin-level access to their sandbox namespace, including the ability
    to create NetworkPolicies. Without protection, an agent could create an

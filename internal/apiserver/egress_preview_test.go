@@ -13,6 +13,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
+	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/netdiagram"
@@ -46,7 +47,7 @@ func TestGetAgentEgressSettingsUserReadableAndUnauthenticatedDenied(t *testing.T
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"agentEgress", "cilium", "defaultBuildEgressPresets", "ownersMayChangeBuildEgress"} {
+	for _, key := range []string{"agentEgress", "cilium", "defaultBuildEgressPresets", "ownersMayChangeBuildEgress", "egressProxyMode", "egressProxyInstalled", "egressProxyRunning"} {
 		if _, ok := got[key]; !ok {
 			t.Errorf("missing %q in response: %v", key, got)
 		}
@@ -191,6 +192,9 @@ func TestInstanceNetworkResponseShape(t *testing.T) {
 	if _, ok := response["applied"]; !ok {
 		t.Fatal("top-level applied condition missing")
 	}
+	if _, ok := response["egressProxy"]; !ok {
+		t.Fatal("egress proxy state missing")
+	}
 	var namespaces []struct {
 		Role     string           `json:"role"`
 		Name     string           `json:"name"`
@@ -223,6 +227,42 @@ func TestInstanceNetworkResponseShape(t *testing.T) {
 	}
 	if target, ok := got[0]["target"].(map[string]any); !ok || target["kind"] != "kube-apiserver" {
 		t.Fatalf("requirement target = %v", got[0]["target"])
+	}
+}
+
+func TestInstanceProxyStateExplainsNoProxySourcesAndPending(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	proxy := true
+	spec := instances.StoredSpec{ID: "bcdfghjklmnp", Name: "proxy-state", Namespace: "hive-bcdfghjklmnp", EgressProxy: &proxy, NoProxy: []string{"model.example"}}
+	state, err := ts.instanceProxyState(context.Background(), &instances.Instance{Spec: spec}, "optional")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state["effective"] != true || state["applied"] != false || state["pending"] != true {
+		t.Fatalf("unexpected switch state: %#v", state)
+	}
+	entries := state["noProxy"].([]proxyNoProxyEntry)
+	seen := map[string]string{}
+	for _, entry := range entries {
+		seen[entry.Value] = entry.Source
+	}
+	if seen[".svc"] != "agenthive" || seen["model.example"] != "agent" {
+		t.Fatalf("unexpected noProxy sources: %#v", seen)
+	}
+}
+
+func TestPreviewNoInternetReportsProxyRemovalCause(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	yes := true
+	inst := &instances.Instance{Spec: instances.StoredSpec{ID: "bcdfghjklmnp", Name: "agent", EgressProxy: &yes, EgressProxyApplied: true}}
+	got, err := ts.previewNoInternet(context.Background(), []*instances.Instance{inst}, instances.NetworkPolicySetting{AgentEgress: "open", EgressProxyMode: "optional"}, instances.NetworkPolicySetting{AgentEgress: "restricted", EgressProxyMode: "off"}, map[string]string{}, nil)
+	if err != nil || len(got) != 1 || got[0].ID != inst.Spec.ID {
+		t.Fatalf("noInternet=%+v err=%v", got, err)
+	}
+	pending := &instances.Instance{Spec: instances.StoredSpec{ID: "pending", Name: "not-using-proxy", EgressProxy: &yes, EgressProxyApplied: false}}
+	got, err = ts.previewNoInternet(context.Background(), []*instances.Instance{pending}, instances.NetworkPolicySetting{AgentEgress: "restricted", EgressProxyMode: "optional"}, instances.NetworkPolicySetting{AgentEgress: "restricted", EgressProxyMode: "off"}, map[string]string{}, nil)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("pending agent should not be listed as losing current proxy access: %+v err=%v", got, err)
 	}
 }
 
@@ -357,7 +397,7 @@ func TestInstanceAttachChangedUsesRequiredEffectiveSelection(t *testing.T) {
 func TestNetworkSettingsPreviewUsesNodePodRanges(t *testing.T) {
 	ts := setupEgressPreviewServer(t)
 	presets := v1alpha1.EgressPresetList{Items: []v1alpha1.EgressPreset{{ObjectMeta: metav1.ObjectMeta{Name: "pod-range"}, Spec: v1alpha1.EgressPresetSpec{Attach: "required", Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.42.1.0/24"}}}}}}}}}
-	diagram, err := networkSettingsPreviewDiagram(ts.provisioner, []netip.Prefix{netip.MustParsePrefix("10.42.0.0/16")}, "restricted", "restricted", nil, presets, false)
+	diagram, err := networkSettingsPreviewDiagram(ts.provisioner, []netip.Prefix{netip.MustParsePrefix("10.42.0.0/16")}, "restricted", "restricted", nil, presets, false, "off")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,6 +410,28 @@ func TestNetworkSettingsPreviewUsesNodePodRanges(t *testing.T) {
 		}
 	}
 	t.Fatal("cluster line missing")
+}
+
+func TestNetworkSettingsPreviewShowsProxyAndRequiredPresetSkip(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	preset := egresspresetseeds.Builtins("agenthive")[0]
+	preset.Spec.Attach = "required"
+	diagram, err := networkSettingsPreviewDiagram(ts.provisioner, nil, "restricted", "restricted", nil, v1alpha1.EgressPresetList{Items: []v1alpha1.EgressPreset{*preset}}, false, "required")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundProxy, foundSkip := false, false
+	for _, line := range diagram.Out {
+		if line.ID == "internet" && line.Via == "proxy" && line.State == netdiagram.StateAllowed {
+			foundProxy = true
+		}
+		if line.ID == "internet" && len(line.NotApplied) == 1 && line.NotApplied[0] == "internet-only" {
+			foundSkip = true
+		}
+	}
+	if !foundProxy || !foundSkip {
+		t.Fatalf("preview did not explain proxied internet and skipped preset: %+v", diagram.Out)
+	}
 }
 
 // Editing presets doesn't change who can connect in, so the preview must show
@@ -873,5 +935,45 @@ func TestEgressPresetPreviewMatchesBuiltPolicies(t *testing.T) {
 				t.Fatalf("added=%v removed=%v, want %v and %v", added, removed, tc.added, tc.removed)
 			}
 		})
+	}
+}
+
+// An agent keeps the names of deleted presets. They open nothing and must not
+// break its Network tab while it uses the egress proxy.
+func TestInstanceNetworkOfProxiedAgentWithDeletedPreset(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	ts.definitionClient = fake.NewClientBuilder().WithScheme(scheme).Build()
+	spec := instances.StoredSpec{Name: "proxied", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", AgentType: instances.AgentOpenCode,
+		Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"buildEgressPresets":["deleted"]}`)}}
+	if err := ts.store.Reserve(ctx, spec, "request"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) { status.EgressProxyApplied = true }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.k8s.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace + "-build"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/instances/"+spec.ID+"/network", nil)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	ts.handleInstanceNetwork(rec, req.WithContext(withIdentity(ctx, Identity{Subject: "local:alice", Role: "user"}, "user")))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Diagrams map[string]*netdiagram.Diagram `json:"diagrams"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	build := response.Diagrams["build"]
+	if build == nil || len(build.Out) == 0 || build.Out[0].ID != "internet" || build.Out[0].Via != "proxy" || len(build.Out[0].NotApplied) != 0 {
+		t.Fatalf("build diagram = %+v", build)
 	}
 }

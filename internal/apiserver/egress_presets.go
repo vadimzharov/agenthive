@@ -13,6 +13,8 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
+	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -53,6 +55,7 @@ type egressPresetUsage struct {
 type egressPresetItem struct {
 	v1alpha1.EgressPreset
 	egressPresetUsage
+	OpensInternetDirectly bool `json:"opensInternetDirectly"`
 }
 
 func (s *Server) egressPresetUsages(ctx context.Context, c client.Client, ns string, presets []v1alpha1.EgressPreset) (map[string]egressPresetUsage, error) {
@@ -118,7 +121,7 @@ func (s *Server) handleListEgressPresets(w http.ResponseWriter, r *http.Request)
 	}
 	items := make([]egressPresetItem, 0, len(list.Items))
 	for _, p := range list.Items {
-		items = append(items, egressPresetItem{p, usage[p.Name]})
+		items = append(items, egressPresetItem{EgressPreset: p, egressPresetUsage: usage[p.Name], OpensInternetDirectly: netdiagram.PresetOpensInternetDirectly(&p)})
 	}
 	writeJSON(w, 200, items)
 }
@@ -141,7 +144,7 @@ func (s *Server) handleGetEgressPreset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, egressPresetItem{item, usage[item.Name]})
+	writeJSON(w, 200, egressPresetItem{EgressPreset: item, egressPresetUsage: usage[item.Name], OpensInternetDirectly: netdiagram.PresetOpensInternetDirectly(&item)})
 }
 func (s *Server) handleCreateEgressPreset(w http.ResponseWriter, r *http.Request) {
 	var item v1alpha1.EgressPreset
@@ -303,6 +306,9 @@ func (s *Server) handleResetEgressPreset(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) validateEgressPreset(r *http.Request, c client.Client, p *v1alpha1.EgressPreset) error {
+	if err := instances.ValidateNoProxyEntries(p.Spec.NoProxy); err != nil {
+		return fmt.Errorf("noProxy: %w", err)
+	}
 	if problems := validation.IsDNS1123Subdomain(p.Name); len(problems) > 0 {
 		return fmt.Errorf("invalid name: %s", strings.Join(problems, "; "))
 	}

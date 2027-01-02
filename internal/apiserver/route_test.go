@@ -237,6 +237,7 @@ var goldenRoutes = []struct {
 	level     AccessLevel
 	sensitive bool
 }{
+	{"POST /api/egress-proxy/check", user, false},
 	{"GET /api/egress-presets", user, false},
 	{"GET /api/egress-presets/{name}", user, false},
 	{"POST /api/egress-presets", admin, false},

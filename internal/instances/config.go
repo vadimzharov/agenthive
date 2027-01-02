@@ -27,6 +27,8 @@ func (p NetworkPolicyPeer) toPeer() networkingv1.NetworkPolicyPeer {
 // per-instance fields an admin sets per deployment through the UI (see
 // CreateRequest).
 type ProvisionerConfig struct {
+	// ClusterDomain is the DNS suffix used by cluster Services.
+	ClusterDomain string
 	// ChatEnabled records whether the optional Chat service is enabled by the
 	// AgentHive chart, independently of whether the service is reachable.
 	ChatEnabled bool
@@ -98,6 +100,7 @@ type GatewayParentRef struct {
 // fallback defaults; effective fleet defaults are persisted in agent-settings.
 func DefaultConfig() ProvisionerConfig {
 	return ProvisionerConfig{
+		ClusterDomain:                 "cluster.local",
 		DefaultToolsDeliveryMode:      "copy",
 		DefaultStorageConfigSize:      "10Gi",
 		DefaultStorageDataSize:        "40Gi",

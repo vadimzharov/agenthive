@@ -14,6 +14,9 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/podadditions"
 )
 
 // "Restart pending" (issue #48, extended by #56). Editing an instance
@@ -51,6 +54,9 @@ const restartedAtAnnotation = "kubectl.kubernetes.io/restartedAt"
 // podConfigChanged is the pending reason for an OnDelete StatefulSet
 // whose pod template has changed but hasn't been applied yet.
 const podConfigChanged = "Agent pod configuration changed"
+
+const egressProxySettingChanged = "Egress proxy setting changed"
+const egressProxyNoProxyChanged = "Names that skip the proxy changed"
 
 // RestartState is the restart-related part of an Instance.
 type RestartState struct {
@@ -111,6 +117,15 @@ func (p *Provisioner) computeRestartStateWithPVCsUsing(ctx context.Context, spec
 	if spec.Mode == "task" {
 		return state
 	}
+	if setting := p.networkPolicySetting.Load(); setting != nil && EffectiveEgressProxy(setting.EgressProxyMode, spec.EgressProxy) != spec.EgressProxyApplied {
+		state.RestartPending = true
+		state.PendingReasons = append(state.PendingReasons, egressProxySettingChanged)
+	}
+	noProxyChanged, noProxyErr := p.proxyNoProxyTemplateChanged(ctx, spec, k8s)
+	if noProxyErr == nil && noProxyChanged {
+		state.RestartPending = true
+		state.PendingReasons = append(state.PendingReasons, egressProxyNoProxyChanged)
+	}
 	workloads, currentAgentImage, err := p.workloadRestartStatesUsing(ctx, spec, k8s)
 	if err != nil {
 		return state
@@ -152,6 +167,37 @@ func (p *Provisioner) computeRestartStateWithPVCsUsing(ctx context.Context, spec
 		}
 	}
 	return state
+}
+
+func (p *Provisioner) proxyNoProxyTemplateChanged(ctx context.Context, spec StoredSpec, k8s kubernetes.Interface) (bool, error) {
+	if !spec.EgressProxyApplied {
+		return false, nil
+	}
+	sts, err := k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var actual []string
+	for _, container := range sts.Spec.Template.Spec.Containers {
+		if container.Name != "agent" {
+			continue
+		}
+		for _, env := range container.Env {
+			if env.Name == "NO_PROXY" {
+				actual = strings.Split(env.Value, ",")
+				break
+			}
+		}
+		break
+	}
+	expected, err := p.EffectiveNoProxy(ctx, spec)
+	if err != nil {
+		return false, err
+	}
+	return strings.Join(actual, ",") != strings.Join(expected, ","), nil
 }
 
 // workloadRestartStates covers every StatefulSet and Deployment in the
@@ -594,6 +640,11 @@ var ErrInstanceStopped = fmt.Errorf("instance is stopped; start it first")
 // annotation as before, triggering a normal rolling replacement.
 func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error) {
 	defer p.invalidateInstanceList()
+	releaseProxySwitchLock, err := p.lockAgentProxySwitch(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseProxySwitchLock()
 	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
@@ -614,6 +665,60 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 	}
 	if spec.Stopped {
 		return nil, ErrInstanceStopped
+	}
+	desiredProxy, err := p.effectiveEgressProxy(ctx, *spec)
+	if err != nil {
+		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
+	}
+	proxyChanged := desiredProxy != spec.EgressProxyApplied
+	var noProxyChanged bool
+	if !proxyChanged {
+		noProxyChanged, err = p.proxyNoProxyTemplateChanged(ctx, *spec, p.k8s)
+		if err != nil {
+			return nil, fmt.Errorf("checking proxy bypass list: %w", err)
+		}
+	}
+	if proxyChanged || noProxyChanged {
+		cancel := func() (func(), error) {
+			release, err := p.lockAgentTaskState(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+				release()
+				return nil, fmt.Errorf("cancelling agent task before proxy switch: %w", err)
+			}
+			return release, nil
+		}
+		if err := p.applyEgressProxySwitchAfterRender(ctx, *spec, desiredProxy, cancel); err != nil {
+			return nil, err
+		}
+		spec, err = p.store.GetByID(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("loading instance after egress proxy switch: %w", err)
+		}
+	}
+	if spec.EgressProxyApplied || desiredProxy {
+		cr, err := p.store.GetCR(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("loading last proxy reconciliation request: %w", err)
+		}
+		if requestID := cr.Annotations[requestAnnotation]; requestID != "" {
+			if _, err := p.store.WaitForRequest(ctx, id, requestID); err != nil {
+				return nil, fmt.Errorf("waiting for the last proxy reconciliation: %w", err)
+			}
+		}
+		if err := p.ensureNetworkPoliciesForSpec(ctx, *spec); err != nil {
+			return nil, fmt.Errorf("applying egress proxy policies before restart: %w", err)
+		}
+	}
+	releaseTaskLock, err := p.lockAgentTaskState(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseTaskLock()
+	if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		return nil, fmt.Errorf("cancelling agent task before restart: %w", err)
 	}
 
 	workloads, err := p.workloadRestartStates(ctx, *spec)
@@ -640,15 +745,6 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 		}
 		targets = []workloadRestartState{{kind: "StatefulSet", name: spec.workloadName(), onDelete: onDelete, selector: sel}}
 	}
-	releaseTaskLock, err := p.lockAgentTaskState(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	defer releaseTaskLock()
-	if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
-		return nil, fmt.Errorf("cancelling agent task before restart: %w", err)
-	}
-
 	// Annotation patch for Deployments and any RollingUpdate StatefulSet;
 	// OnDelete StatefulSets are restarted by deleting their pods instead.
 	patch, err := json.Marshal(map[string]interface{}{
@@ -701,6 +797,119 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 		}
 	}
 	return p.toInstance(ctx, *spec), nil
+}
+
+func (p *Provisioner) applyEgressProxySwitch(ctx context.Context, current StoredSpec, enabled bool) error {
+	return p.applyEgressProxySwitchAfterRender(ctx, current, enabled, nil)
+}
+
+func (p *Provisioner) applyEgressProxySwitchAfterRender(ctx context.Context, current StoredSpec, enabled bool, afterRender func() (func(), error)) error {
+	if p.helm == nil {
+		return fmt.Errorf("rendering egress proxy switch: Helm installer is unavailable")
+	}
+	next := current
+	next.EgressProxyApplied = enabled
+	shared, err := p.loadRenderInputs(ctx)
+	if err != nil {
+		return fmt.Errorf("loading chart settings for egress proxy switch: %w", err)
+	}
+	inputs := p.specRenderInputs(ctx, next, shared, p.credentialMetadata(ctx))
+	pending, err := p.store.ReadPendingCredentials(ctx, next.ID)
+	if err != nil {
+		return err
+	}
+	serverPassword, err := p.resolvePassword(ctx, pending.Server, func(ctx context.Context, _ string) (string, bool) {
+		return p.existingServerPassword(ctx, next)
+	}, next.Namespace)
+	if err != nil {
+		return err
+	}
+	browserPassword, err := p.resolvePassword(ctx, pending.Browser, p.existingBrowserPassword, next.Namespace)
+	if err != nil {
+		return err
+	}
+	skills, err := p.resolveCustomSkills(ctx, next.CustomSkills)
+	if err != nil {
+		return err
+	}
+	values, err := p.buildValues(ctx, next, inputs, serverPassword, browserPassword, skills)
+	if err != nil {
+		return err
+	}
+	psaLevel, _ := podSecurityFor(next)
+	extAdditions, extSkills, _, extErrors := p.buildExtensionAdditions(ctx, next)
+	if len(extErrors) > 0 {
+		return fmt.Errorf("extension capability error: %s", extErrors[0])
+	}
+	if len(extSkills) > 0 {
+		if skillsMap, ok := values["skills"].(map[string]interface{}); ok {
+			for name, content := range extSkills {
+				skillsMap[name] = map[string]interface{}{"enabled": true, "content": content}
+			}
+		}
+	}
+	renderer := configureEgressProxyRenderer(podadditions.NewPostRenderer(next.Namespace, psaLevel, extAdditions, p.k8s), values)
+	if _, err := p.helm.Render(ctx, next.Namespace, next.releaseName(), values, renderer); err != nil {
+		return fmt.Errorf("rendering egress proxy switch: %w", err)
+	}
+	var releaseAfterRender func()
+	if afterRender != nil {
+		releaseAfterRender, err = afterRender()
+		if err != nil {
+			return fmt.Errorf("cancelling agent task before proxy switch: %w", err)
+		}
+	}
+	reqID, err := newRequestID()
+	if err != nil {
+		if releaseAfterRender != nil {
+			releaseAfterRender()
+		}
+		return err
+	}
+	if err := p.store.UpdateStatus(ctx, next.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.EgressProxyApplied = enabled
+	}); err != nil {
+		if releaseAfterRender != nil {
+			releaseAfterRender()
+		}
+		return fmt.Errorf("saving applied egress proxy setting: %w", err)
+	}
+	if err := p.store.SaveSpec(ctx, current, reqID); err != nil {
+		if releaseAfterRender != nil {
+			releaseAfterRender()
+		}
+		return fmt.Errorf("requesting egress proxy reconciliation: %w", err)
+	}
+	if releaseAfterRender != nil {
+		releaseAfterRender()
+	}
+	rollback := func(cause error) error {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		idErr := p.store.UpdateStatus(rollbackCtx, current.ID, func(status *v1alpha1.AgentInstanceStatus) {
+			status.EgressProxyApplied = current.EgressProxyApplied
+		})
+		policyErr := p.ensureNetworkPoliciesForSpec(rollbackCtx, current)
+		requestErr := error(nil)
+		if idErr == nil && policyErr == nil {
+			rollbackID, newErr := newRequestID()
+			if newErr == nil {
+				newErr = p.store.SaveSpec(rollbackCtx, current, rollbackID)
+			}
+			requestErr = newErr
+		}
+		if idErr != nil || policyErr != nil || requestErr != nil {
+			return fmt.Errorf("%w (rollback applied state: save=%v, policies=%v, request=%v)", cause, idErr, policyErr, requestErr)
+		}
+		return cause
+	}
+	if err := p.ensureNetworkPoliciesForSpec(ctx, next); err != nil {
+		return rollback(fmt.Errorf("applying egress proxy network policies: %w", err))
+	}
+	if _, err := p.finishRequest(ctx, next, reqID, true); err != nil {
+		return rollback(fmt.Errorf("applying egress proxy chart settings: %w", err))
+	}
+	return nil
 }
 
 // RefreshInstanceAccessKey restarts the workload after rotating the

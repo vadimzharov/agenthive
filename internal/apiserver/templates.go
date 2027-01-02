@@ -264,11 +264,20 @@ func requiredTemplateParam(ps []v1alpha1.AgentTemplateParameter, field string) b
 // validateTemplateCreate reuses the ordinary create preflight so catalog,
 // capability, credential, repository, runtime and image checks stay aligned.
 func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, req templateRequest) bool {
+	return s.validateTemplateCreateWithStoredProxy(w, r, req, false)
+}
+
+func (s *Server) validateTemplateCreateWithStoredProxy(w http.ResponseWriter, r *http.Request, req templateRequest, unchangedStoredProxy bool) bool {
 	var create instances.CreateRequest
 	d := json.NewDecoder(bytes.NewReader(req.Instance))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&create); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return false
+	}
+	identity := identityFromContext(r.Context())
+	if identity.Via == "api-key" && identity.APIKeyScope == "instance" && create.EgressProxy != nil && !unchangedStoredProxy {
+		writeError(w, http.StatusUnprocessableEntity, errors.New("instance keys cannot set an egress proxy preference in a template"))
 		return false
 	}
 	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && requiredTemplateParam(req.Parameters, "taskInstructions") {
@@ -353,6 +362,9 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 	create.TemplateOpenSSH = templateHasCredentialNeed(req.Parameters, "ssh") && create.SSHCredentialID == ""
 	create.TemplateOpenEnvKeys = templateOpenEnvKeys(req.Parameters)
 	if _, err := s.provisioner.CheckCreateAvailableForTemplate(r.Context(), create); err != nil {
+		if writeEgressProxyValidationError(w, err) {
+			return false
+		}
 		var fg *instances.FieldGatedError
 		if errors.As(err, &fg) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fg.Fields})
@@ -1236,7 +1248,12 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, errors.New("changing shared requires admin"))
 		return
 	}
-	if !s.validateTemplateCreate(w, r, req) {
+	var previous instances.CreateRequest
+	_ = json.Unmarshal(t.Spec.Instance.Raw, &previous)
+	var proposedProxy instances.CreateRequest
+	_ = json.Unmarshal(req.Instance, &proposedProxy)
+	unchangedStoredProxy := previous.EgressProxy == nil && proposedProxy.EgressProxy == nil || previous.EgressProxy != nil && proposedProxy.EgressProxy != nil && *previous.EgressProxy == *proposedProxy.EgressProxy
+	if !s.validateTemplateCreateWithStoredProxy(w, r, req, unchangedStoredProxy) {
 		return
 	}
 	var referencingWebhooks v1alpha1.AgentWebhookList

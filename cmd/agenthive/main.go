@@ -324,6 +324,7 @@ func run() error {
 	agentSettings.SetDefaultRuntimeImage(os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_REPOSITORY"), os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_TAG"))
 	agentSettings.SetDefaultAgentResourcesJSON(os.Getenv("AGENTHIVE_DEFAULT_AGENT_RESOURCES"))
 	cfg := instances.DefaultConfig()
+	cfg.ClusterDomain = envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local")
 	deliveryMode := os.Getenv("AGENTHIVE_DEFAULT_TOOLS_DELIVERY_MODE")
 	if deliveryMode == "" {
 		deliveryMode = "copy"
@@ -875,9 +876,26 @@ func run() error {
 		if err := surfaceServer.Shutdown(shutdownCtx); httpErr == nil {
 			httpErr = err
 		}
+		waitForManager(mgrErr, managerStopLimit+2*time.Second)
 		return httpErr
 	}
 	return nil
+}
+
+// waitForManager lets the controller manager finish its shutdown. It gives up
+// the leader lock as its last step: if the process exits before that, the next
+// start has to wait until the lock expires.
+func waitForManager(stopped <-chan error, limit time.Duration) {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			log.Printf("stopping the controller manager: %v", err)
+		}
+	case <-timer.C:
+		log.Printf("the controller manager did not stop within %s; the next start waits for the leader lock", limit)
+	}
 }
 
 func validateLocalAuthMode(mode apiserver.AuthMode, enabled bool) error {

@@ -302,7 +302,8 @@ func TestDecodeCreateRequestTemplateErrorsAndFallback(t *testing.T) {
 }
 
 func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
-	got, err := createRequestFromStored(instances.StoredSpec{Name: "old", ID: "id", Namespace: "ns", ParentID: "parent", Template: "source", AgentType: instances.AgentOpenCode, TaskInstructions: "work", IngressHost: "old.example.test", IngressAuth: "agenthive", RestoredConfigFrom: "personal-name", RestoredConfigFromID: "saved", SSHCredentialName: "display-only", SSHCredentialID: "ssh-id", Capabilities: map[string]json.RawMessage{
+	proxyPreference := true
+	got, err := createRequestFromStored(instances.StoredSpec{Name: "old", ID: "id", Namespace: "ns", ParentID: "parent", Template: "source", AgentType: instances.AgentOpenCode, TaskInstructions: "work", EgressProxy: &proxyPreference, NoProxy: []string{"internal.example"}, IngressHost: "old.example.test", IngressAuth: "agenthive", RestoredConfigFrom: "personal-name", RestoredConfigFromID: "saved", SSHCredentialName: "display-only", SSHCredentialID: "ssh-id", Capabilities: map[string]json.RawMessage{
 		"buildkit":         json.RawMessage(`{"enabled":true,"registryCredentialIds":["registry-id"]}`),
 		"agenthive-access": json.RawMessage(`{"enabled":true,"maxChildren":3}`),
 		"toolbox":          json.RawMessage(`{}`),
@@ -314,6 +315,9 @@ func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
 	}
 	if got.Name != "" || got.Template != "" || got.ParentID != "" || got.IngressHost != nil || got.IngressAuth == nil || *got.IngressAuth != "agenthive" || got.RestoreConfigFromID != "saved" || got.RestoreConfigFrom != "" || got.SSHCredentialName != "" || got.SSHCredentialID != "ssh-id" {
 		t.Fatalf("conversion retained display/host/lineage or lost personal config: %#v", got)
+	}
+	if got.EgressProxy == nil || !*got.EgressProxy || got.NoProxy == nil || len(*got.NoProxy) != 1 || (*got.NoProxy)[0] != "internal.example" {
+		t.Fatalf("conversion lost proxy settings: egressProxy=%v noProxy=%v", got.EgressProxy, got.NoProxy)
 	}
 	if hasSurfacePassword(got.Capabilities) || hasCapabilitySurfaceHost(got.Capabilities) {
 		t.Fatalf("conversion retained surface secret or host: %#v", got.Capabilities)

@@ -1949,6 +1949,34 @@ to `LLM_API_KEY`, which the release's upgrade notes say.
 
 ## Networking and access
 
+### Egress proxy setting and pod switch
+
+The fleet network-policy setting stores `egressProxyMode` (`off`, `optional`,
+`default`, or `required`) in the AgentSettings ConfigMap. Each AgentInstance
+spec stores the optional owner preference and its `noProxy` entries. The
+controller writes the applied proxy value to AgentInstance status, which
+describes the current pod. Ordinary edits and fleet mode changes update the
+desired spec without changing a running pod; create, start, restart, update
+with restart, and a new task run render the effective value before replacing
+the pod. A process-only restart does not change it.
+
+When replacing a pod, the provisioner renders the chart with the target proxy
+state, stores the applied value, applies the egress policies, and then
+replaces the pod. A chart-render failure leaves the applied value and policies
+unchanged. A policy failure leaves the old pod in place and returns the error.
+If an applied proxy is missing or not ready, status explains that direct
+egress remains blocked; AgentHive does not silently render an unproxied
+agent. The egress mode itself lives in the generic settings ConfigMap, so the
+existing settings backup and restore flow preserves it.
+
+Agent proxy variables are supplied by the chart after custom environment
+values, so AgentHive's values win. The create and update preflight reports
+managed variable names without reading or returning their values. Direct
+Internet presets are classified with the network diagram's shared preset
+classifier: Required mode rejects new selections, while existing selections
+remain stored and are omitted from effective policy application. Default
+preset selection filters them for proxied agents.
+
 ### In-cluster HTTPS certificate lifecycle
 
 When enabled, the AgentHive chart exposes Kubernetes Service port `443` to container

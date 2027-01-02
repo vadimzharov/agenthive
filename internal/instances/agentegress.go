@@ -14,6 +14,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -215,17 +216,17 @@ func (p *Provisioner) RefreshEgressPresetValidity(ctx context.Context) {
 	}
 }
 
-func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) []string {
+func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) ([]string, error) {
 	return p.defaultEgressPresetNamesWithAttach(ctx, nil)
 }
 
-func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) []string {
+func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) ([]string, error) {
 	if p.definitionClient == nil {
-		return nil
+		return nil, nil
 	}
 	var list v1alpha1.EgressPresetList
 	if err := p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)); err != nil {
-		return nil
+		return nil, fmt.Errorf("listing default egress presets: %w", err)
 	}
 	var names []string
 	for _, item := range list.Items {
@@ -238,7 +239,103 @@ func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, ov
 		}
 	}
 	sort.Strings(names)
-	return names
+	return names, nil
+}
+
+func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) ([]string, error) {
+	names, err := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
+	if err != nil {
+		return nil, err
+	}
+	if !EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied {
+		return names, nil
+	}
+	return p.withoutDirectInternetPresets(ctx, names)
+}
+
+// DefaultEgressPresetNamesForProxyMode previews the same defaults used when an
+// agent enters restricted egress, including proxy-mode filtering.
+func (p *Provisioner) DefaultEgressPresetNamesForProxyMode(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) ([]string, error) {
+	return p.defaultEgressPresetNamesForAgent(ctx, spec, overrides, mode)
+}
+
+func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []string) ([]string, error) {
+	if p.definitionClient == nil {
+		if len(names) == 0 {
+			return nil, nil
+		}
+		return nil, EgressPresetSelectionError{Message: "egress preset storage is unavailable"}
+	}
+	presets, err := p.egressPresetList(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing egress presets: %w", err)
+	}
+	byName := make(map[string]v1alpha1.EgressPreset, len(presets))
+	for _, preset := range presets {
+		byName[preset.Name] = preset
+	}
+	var direct []string
+	for _, name := range names {
+		preset, exists := byName[name]
+		if !exists {
+			continue
+		}
+		if netdiagram.PresetOpensInternetDirectly(&preset) {
+			direct = append(direct, name)
+		}
+	}
+	sort.Strings(direct)
+	return direct, nil
+}
+
+func (p *Provisioner) withoutDirectInternetPresets(ctx context.Context, names []string) ([]string, error) {
+	direct := map[string]bool{}
+	directNames, err := p.directInternetPresetNames(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range directNames {
+		direct[name] = true
+	}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if !direct[name] {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// FilterDirectInternetEgressPresets removes presets that open direct internet
+// access, for automatically inherited selections while the proxy is required.
+func (p *Provisioner) FilterDirectInternetEgressPresets(ctx context.Context, names []string) ([]string, error) {
+	return p.withoutDirectInternetPresets(ctx, names)
+}
+
+func (p *Provisioner) validateProxyPresetSelection(ctx context.Context, names []string, mode string) error {
+	if mode != "required" {
+		return nil
+	}
+	direct, err := p.directInternetPresetNames(ctx, names)
+	if err != nil {
+		return err
+	}
+	if len(direct) > 0 {
+		return EgressPresetSelectionError{Message: fmt.Sprintf("egress presets that open the internet directly cannot be selected while the egress proxy mode is required: %s", strings.Join(direct, ", "))}
+	}
+	return nil
+}
+
+func (p *Provisioner) proxyPresetWarnings(ctx context.Context, spec StoredSpec) ([]string, error) {
+	setting := p.networkPolicySetting.Load()
+	mode := "off"
+	if setting != nil {
+		mode = setting.EgressProxyMode
+	}
+	if mode == "required" || (!EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied) {
+		return nil, nil
+	}
+	return p.directInternetPresetNames(ctx, spec.EgressPresets)
 }
 
 func (p *Provisioner) validateEgressPresetSelection(ctx context.Context, names []string) error {
@@ -300,9 +397,8 @@ func (p *Provisioner) effectiveEgressPresetNames(ctx context.Context, spec Store
 		set[name] = true
 	}
 	if p.definitionClient != nil {
-		var list v1alpha1.EgressPresetList
-		if p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)) == nil {
-			for _, preset := range list.Items {
+		if presets, err := p.egressPresetList(ctx); err == nil {
+			for _, preset := range presets {
 				if preset.Spec.Attach == "required" {
 					set[preset.Name] = true
 				}
@@ -419,9 +515,22 @@ func isAgentEgressLocked(setting *NetworkPolicySetting) bool {
 	return setting != nil && setting.AgentEgress == "restricted"
 }
 
+func shouldApplyRestrictedEgress(setting *NetworkPolicySetting, spec StoredSpec) bool {
+	return isAgentEgressLocked(setting) || proxied(spec)
+}
+
+func shouldWarnUnappliedHostRequirement(requirement egressrequirements.Requirement, cilium, proxyApplied bool) bool {
+	return requirement.Target.Kind == egressrequirements.HostTarget && !cilium && !proxyApplied
+}
+
+// proxied reports whether the running workload was rendered with the proxy.
+// Desired settings are deliberately not consulted here; only pod replacement
+// operations may change EgressProxyApplied.
+func proxied(spec StoredSpec) bool { return spec.EgressProxyApplied }
+
 func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	setting := p.networkPolicySetting.Load()
-	locked := isAgentEgressLocked(setting)
+	locked := isAgentEgressLocked(setting) || proxied(spec)
 	wantedNP := map[string]*networkingv1.NetworkPolicy{}
 	wantedCNP := map[string]*unstructured.Unstructured{}
 	unappliedHostCapabilities := map[string]bool{}
@@ -455,7 +564,7 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			return err
 		}
 		for _, requirement := range requirements {
-			if requirement.Target.Kind == egressrequirements.HostTarget && !p.ciliumCRDExists.Load() {
+			if shouldWarnUnappliedHostRequirement(requirement, p.ciliumCRDExists.Load(), proxied(spec)) {
 				unappliedHostCapabilities[requirement.Capability] = true
 			}
 		}
@@ -755,6 +864,20 @@ func (p *Provisioner) PreviewEgressPolicyObjects(ctx context.Context, id string,
 	return p.buildEgressPolicyObjects(ctx, *spec, names)
 }
 
+// PreviewEgressPolicyObjectsForSpec builds policies for a proposed instance
+// spec without requiring that the instance already exists in the store.
+func (p *Provisioner) PreviewEgressPolicyObjectsForSpec(ctx context.Context, spec StoredSpec, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
+	if err := p.validateEgressPresetSelection(ctx, names); err != nil {
+		return nil, nil, err
+	}
+	spec.EgressPresets = append([]string(nil), names...)
+	setting := p.networkPolicySetting.Load()
+	if !shouldApplyRestrictedEgress(setting, spec) {
+		return nil, nil, nil
+	}
+	return p.buildEgressPolicyObjects(ctx, spec, names)
+}
+
 func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredSpec, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
 	selected := map[string]bool{}
 	for _, name := range names {
@@ -769,6 +892,9 @@ func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredS
 		}
 		for _, item := range all.Items {
 			if egressPresetApplies(item, selected) {
+				if proxied(spec) && p.proxyRequired() && netdiagram.PresetOpensInternetDirectly(&item) {
+					continue
+				}
 				presetRules[item.Name] = item.Spec.Egress
 				if p.ciliumCRDExists.Load() {
 					presetHosts[item.Name] = item.Spec.Hosts
@@ -779,6 +905,9 @@ func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredS
 	requirements, err := p.egressRequirementsForSpec(ctx, spec)
 	if err != nil {
 		return nil, nil, err
+	}
+	if proxied(spec) {
+		requirements = proxiedEgressRequirements(requirements)
 	}
 	if _, buildkit := spec.Capabilities["buildkit"]; buildkit {
 		if _, registry := spec.Capabilities["registry"]; registry {
@@ -810,13 +939,44 @@ func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredS
 		buildNames = cfg.BuildEgressPresets
 	}
 	buildRules, buildHosts := selectedBuildEgressPresets(buildNames, all.Items, p.ciliumCRDExists.Load())
+	if proxied(spec) {
+		for name := range buildRules {
+			for _, preset := range all.Items {
+				if preset.Name == name && netdiagram.PresetOpensInternetDirectly(&preset) {
+					delete(buildRules, name)
+					delete(buildHosts, name)
+					break
+				}
+			}
+		}
+	}
 	buildNS := ""
 	if raw := spec.Capabilities["buildkit"]; len(raw) > 0 && string(raw) != "null" {
 		buildNS = spec.Namespace + "-build"
 	}
-	input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presetRules, PresetHosts: presetHosts, BuildNamespace: buildNS, BuildPresets: buildRules, BuildPresetHosts: buildHosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Capabilities: requirements, KubeAPIServerIPs: apiIPs, Cilium: p.ciliumCRDExists.Load()}
+	input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presetRules, PresetHosts: presetHosts, BuildNamespace: buildNS, BuildPresets: buildRules, BuildPresetHosts: buildHosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Capabilities: requirements, KubeAPIServerIPs: apiIPs, Cilium: p.ciliumCRDExists.Load(), ProxyEnabled: proxied(spec), ProxyNamespace: p.definitionNS}
 	if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
 		input.SandboxNamespace = spec.Namespace + "-sandbox"
 	}
 	return egresspolicy.BuildObjects(input)
+}
+
+func (p *Provisioner) proxyRequired() bool {
+	setting := p.networkPolicySetting.Load()
+	return setting != nil && setting.EgressProxyMode == "required"
+}
+
+func publicCIDR(prefix *netip.Prefix) bool {
+	return prefix != nil && netdiagram.ContainsPublicAddresses(*prefix)
+}
+
+func proxiedEgressRequirements(requirements []egressrequirements.Requirement) []egressrequirements.Requirement {
+	filtered := make([]egressrequirements.Requirement, 0, len(requirements))
+	for _, req := range requirements {
+		if req.Target.Kind == egressrequirements.HostTarget || (req.Target.Kind == egressrequirements.CIDRTarget && publicCIDR(req.Target.CIDR)) {
+			continue
+		}
+		filtered = append(filtered, req)
+	}
+	return filtered
 }

@@ -3,9 +3,12 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -18,6 +21,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func TestMissingDirectInternetPresetIsSkipped(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{}
+	p.SetDefinitionClient(fake.NewClientBuilder().WithScheme(scheme).Build(), "agenthive")
+	got, err := p.directInternetPresetNames(context.Background(), []string{"removed"})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("missing preset result = %v, error = %v", got, err)
+	}
+}
 
 func TestEgressPoliciesFailed(t *testing.T) {
 	for _, tc := range []struct {
@@ -34,6 +50,24 @@ func TestEgressPoliciesFailed(t *testing.T) {
 				t.Fatalf("got %t, want %t", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProxiedHostCapabilityDoesNotWarnWithoutCilium(t *testing.T) {
+	requirement := egressrequirements.Requirement{Capability: "git", Target: egressrequirements.Target{Kind: egressrequirements.HostTarget, Host: "git.example"}}
+	if shouldWarnUnappliedHostRequirement(requirement, false, true) {
+		t.Fatal("proxied host capability should not be reported as unapplied without Cilium")
+	}
+	if !shouldWarnUnappliedHostRequirement(requirement, false, false) {
+		t.Fatal("unproxied host capability should retain the existing no-Cilium warning")
+	}
+}
+
+func TestPreviewUsesRestrictedPoliciesWhenEgressOpenAndProxyApplied(t *testing.T) {
+	setting := &NetworkPolicySetting{AgentEgress: "open"}
+	spec := StoredSpec{EgressProxyApplied: true}
+	if !shouldApplyRestrictedEgress(setting, spec) {
+		t.Fatal("proxied agent with Open egress must preview Restricted policies")
 	}
 }
 
@@ -81,6 +115,73 @@ func TestBuildEgressSelectionRejectsRequiredPreset(t *testing.T) {
 	effective := p.effectiveEgressPresetNames(context.Background(), StoredSpec{EgressPresets: []string{"optional"}})
 	if len(effective) != 2 || effective[0] != "optional" || effective[1] != "required" {
 		t.Fatalf("required preset not included for child agent: %v", effective)
+	}
+}
+
+func TestProxyPresetSelectionAndDefaults(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	openIPv4 := networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}
+	openIPv6 := networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "::/0"}}}}
+	direct := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "direct"}, Spec: v1alpha1.EgressPresetSpec{Attach: "default", Egress: []networkingv1.NetworkPolicyEgressRule{openIPv4, openIPv6}}}
+	private := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "private"}, Spec: v1alpha1.EgressPresetSpec{Attach: "default", Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}}}}}
+	p := NewProvisioner(nil, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	p.SetDefinitionClient(fake.NewClientBuilder().WithScheme(scheme).WithObjects(direct, private).Build(), "agenthive")
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
+	p.networkPolicyInitialized.Store(true)
+	if err := p.validateProxyPresetSelection(context.Background(), []string{"direct"}, "required"); err == nil {
+		t.Fatal("required mode accepted a direct internet preset")
+	}
+	if err := p.validateProxyPresetSelection(context.Background(), []string{"direct"}, "default"); err != nil {
+		t.Fatalf("default mode rejected direct preset: %v", err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "default"})
+	if got, err := p.proxyPresetWarnings(context.Background(), StoredSpec{EgressPresets: []string{"direct"}, EgressProxy: boolPtr(true)}); err != nil || len(got) != 1 || got[0] != "direct" {
+		t.Fatalf("proxy preset warnings = %v", got)
+	}
+	for _, tc := range []struct {
+		name string
+		spec StoredSpec
+		want []string
+	}{
+		{name: "normal", spec: StoredSpec{EgressProxy: boolPtr(false)}, want: []string{"direct", "private"}},
+		{name: "proxied", spec: StoredSpec{EgressProxy: boolPtr(true)}, want: []string{"private"}},
+		{name: "applied", spec: StoredSpec{EgressProxyApplied: true}, want: []string{"private"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := p.defaultEgressPresetNamesForAgent(context.Background(), tc.spec, nil, "default")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("defaults = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTemplatePreflightRejectsDirectPresetWhenFleetModeWasNotLoaded(t *testing.T) {
+	ctx := context.Background()
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "required"}); err != nil {
+		t.Fatal(err)
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	direct := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "direct"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", Egress: []networkingv1.NetworkPolicyEgressRule{
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}},
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "::/0"}}}},
+	}}}
+	p.SetDefinitionClient(fake.NewClientBuilder().WithScheme(scheme).WithObjects(direct).Build(), "agenthive")
+	selected := []string{"direct"}
+	_, err := p.CheckCreateAvailableForTemplate(ctx, CreateRequest{Name: "template-check", AgentType: "opencode", Mode: "persistent", EgressPresets: &selected})
+	var presetErr EgressPresetSelectionError
+	if !errors.As(err, &presetErr) {
+		t.Fatalf("template preflight error = %v, want direct preset rejection", err)
 	}
 }
 

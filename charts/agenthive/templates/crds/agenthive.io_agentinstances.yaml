@@ -116,6 +116,9 @@ spec:
                   type: string
                 maxItems: 64
                 type: array
+              egressProxy:
+                description: EgressProxy is the owner's requested proxy preference.
+                type: boolean
               env:
                 description: Env is the ordered list of user supplied non-secret variables.
                 items:
@@ -222,6 +225,13 @@ spec:
                 x-kubernetes-validations:
                 - message: namespace is immutable
                   rule: self == oldSelf
+              noProxy:
+                description: NoProxy lists owner supplied hosts that bypass the proxy.
+                items:
+                  pattern: ^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$
+                  type: string
+                maxItems: 32
+                type: array
               nodeSelector:
                 additionalProperties:
                   type: string
@@ -596,6 +606,12 @@ spec:
                   keep their original time.
                 format: date-time
                 type: string
+              egressProxyApplied:
+                description: |-
+                  EgressProxyApplied records whether the running workload was rendered
+                  with the egress proxy enabled. It changes only when the workload is
+                  replaced, so policy reconciliation can follow the running pod.
+                type: boolean
               hostConflicts:
                 description: |-
                   HostConflicts lists every hostname from this instance's spec that

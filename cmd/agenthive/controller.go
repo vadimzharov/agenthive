@@ -44,6 +44,11 @@ var (
 	leaderLeaseDuration = 60 * time.Second
 	leaderRenewDeadline = 40 * time.Second
 	leaderRetryPeriod   = 5 * time.Second
+
+	// How long the running work may take to stop after SIGTERM, before the
+	// lock is released anyway. It has to fit into the pod's 30-second
+	// termination grace period, together with the web servers' shutdown (10 s).
+	managerStopLimit = 15 * time.Second
 )
 
 type workspaceReaperRunnable struct{ provisioner *instances.Provisioner }
@@ -183,6 +188,7 @@ func newControllerManager(restConfig *rest.Config, namespace string) (ctrl.Manag
 		LeaseDuration:                 &leaderLeaseDuration,
 		RenewDeadline:                 &leaderRenewDeadline,
 		RetryPeriod:                   &leaderRetryPeriod,
+		GracefulShutdownTimeout:       &managerStopLimit,
 		// AgentInstances live in AgentHive's namespace. The agents'
 		// StatefulSets and task Jobs live in their own namespaces; only
 		// the ones carrying the instance-ID label are cached (#141).

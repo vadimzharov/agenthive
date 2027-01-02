@@ -2,10 +2,12 @@ package netdiagram
 
 import (
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,6 +24,9 @@ type EgressInput struct {
 	Policies           []*networkingv1.NetworkPolicy
 	Cilium             []*unstructured.Unstructured
 	HasCilium          bool
+	Proxied            bool
+	ProxyDown          bool
+	PresetsNotApplied  []string
 }
 
 // AnalyzeEgress reports broad destination classes from the applied policies.
@@ -55,14 +60,16 @@ func AnalyzeEgress(in EgressInput) []Line {
 		for _, id := range []string{"internet", "private", "metadata", "cluster", "own", "kubernetes", "agenthive", "dns"} {
 			base[id] = Line{ID: id, State: StateAllowed, Reason: "open"}
 		}
-		return orderedLines(base)
+		return proxyLines(orderedLines(base), in, presetPolicies)
 	}
 	clusterPlaces, agentPlaces, dnsPlaces, kubernetesPlaces, ownPlaces := []Place{}, []Place{}, []Place{}, []Place{}, []Place{}
 	kubernetesCilium := false
 	allNamespaces, allPorts, selectorAllNamespaces := false, false, false
 	allDestinationPorts := []string(nil)
 	for _, policy := range in.Policies {
-		if policy == nil || !selectsEgress(policy) {
+		// The way to the proxy is the Internet line, not another app in the
+		// cluster or AgentHive's API.
+		if policy == nil || !selectsEgress(policy) || policy.Name == egresspolicy.ProxyPolicyName {
 			continue
 		}
 		capability := policy.Labels[egresspolicy.CapabilityLabel]
@@ -281,7 +288,62 @@ func AnalyzeEgress(in EgressInput) []Line {
 	if len(kubernetesPlaces) == 0 && !kubernetesCilium {
 		delete(base, "kubernetes")
 	}
-	return orderedLines(base)
+	return proxyLines(orderedLines(base), in, presetPolicies)
+}
+
+// proxyLines adds the egress proxy to an agent's outbound lines. What the
+// policies open to the internet without the proxy becomes a line of its own.
+func proxyLines(lines []Line, in EgressInput, presets []*networkingv1.NetworkPolicy) []Line {
+	if !in.Proxied {
+		return lines
+	}
+	index := slices.IndexFunc(lines, func(line Line) bool { return line.ID == "internet" })
+	if index < 0 {
+		return lines
+	}
+	direct := lines[index]
+	lines[index] = Line{ID: "internet", State: StateAllowed, Reason: "proxy", Via: "proxy", NotApplied: append([]string(nil), in.PresetsNotApplied...)}
+	if in.ProxyDown {
+		lines[index].State, lines[index].Reason = StateProblem, "proxy-down"
+	}
+	if direct.State == StateBlocked {
+		return lines
+	}
+	direct.ID = "internet-direct"
+	direct.Presets = sortedUnique(direct.Presets)
+	if around := presetsAroundProxy(in.Cilium, presets); len(around) != 0 {
+		direct = Line{ID: direct.ID, State: StateProblem, Reason: "around-proxy", Presets: around}
+	} else if direct.State == StateAllowed {
+		direct.State, direct.Reason, direct.Places = StateProblem, "around-proxy", nil
+	}
+	return slices.Insert(lines, index+1, direct)
+}
+
+// presetsAroundProxy names the applied presets that open the internet directly.
+func presetsAroundProxy(cilium []*unstructured.Unstructured, presets []*networkingv1.NetworkPolicy) []string {
+	var names []string
+	for _, policy := range presets {
+		if PresetOpensInternetDirectly(&v1alpha1.EgressPreset{Spec: v1alpha1.EgressPresetSpec{Egress: policy.Spec.Egress}}) {
+			names = append(names, policy.Labels[egresspolicy.PresetLabel])
+		}
+	}
+	for _, policy := range cilium {
+		if policy == nil || policy.GetLabels()[egresspolicy.PresetLabel] == "" {
+			continue
+		}
+		for _, place := range ciliumPlaces([]*unstructured.Unstructured{policy}) {
+			if opensMostHosts(place.Value) {
+				names = append(names, policy.GetLabels()[egresspolicy.PresetLabel])
+			}
+		}
+	}
+	return sortedUnique(names)
+}
+
+func sortedUnique(names []string) []string {
+	out := slices.Clone(names)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func AddressFamiliesFromPodCIDRs(cidrs []netip.Prefix) []AddressFamily {
@@ -451,7 +513,7 @@ func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in Egr
 	if id == "own" {
 		return policy.Name == "allow-egress-same-namespace" || capability == "buildkit"
 	}
-	if id == "cluster" && (policy.Name == "allow-egress-base" || capability != "") {
+	if id == "cluster" && (policy.Name == "allow-egress-base" || policy.Name == egresspolicy.ProxyPolicyName || capability != "") {
 		return false
 	}
 	if preset == "" && id != "cluster" {
@@ -481,6 +543,12 @@ func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in Egr
 		}
 		state, _ := addressState(filterAddressFamilies(privatePrefixes(), addressFamilies(in)), []*networkingv1.NetworkPolicy{policy})
 		return state == StateAllowed
+	}
+	if id == "internet" && PresetOpensInternetDirectly(&v1alpha1.EgressPreset{
+		ObjectMeta: metav1.ObjectMeta{Name: preset},
+		Spec:       v1alpha1.EgressPresetSpec{Egress: policy.Spec.Egress},
+	}) {
+		return true
 	}
 	var targets []netip.Prefix
 	families := addressFamilies(in)
