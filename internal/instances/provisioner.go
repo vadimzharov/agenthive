@@ -926,6 +926,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 	spec.EgressProxy = cloneBoolPointer(req.EgressProxy)
 	if req.NoProxy != nil {
+		if err := ValidateNoProxyEntries(*req.NoProxy); err != nil {
+			return nil, err
+		}
 		spec.NoProxy = append([]string(nil), (*req.NoProxy)...)
 	}
 	if err := p.validateEgressPresetSelection(ctx, spec.EgressPresets); err != nil {
@@ -2309,6 +2312,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		spec.EgressProxy = cloneBoolPointer(req.EgressProxy)
 	}
 	if req.NoProxy != nil {
+		if err := ValidateNoProxyEntries(*req.NoProxy); err != nil {
+			return nil, err
+		}
 		spec.NoProxy = append([]string(nil), (*req.NoProxy)...)
 	}
 	if req.TaskHandoff != nil {

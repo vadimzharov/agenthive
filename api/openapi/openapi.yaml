@@ -10801,7 +10801,7 @@ components:
         noProxy:
           type: [array, 'null']
           maxItems: 32
-          items: { type: string }
+          items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
           description: Hosts and single IP addresses to connect to directly when the proxy is enabled.
         capabilities:
           type: object
@@ -11103,7 +11103,7 @@ components:
         noProxy:
           type: [array, 'null']
           maxItems: 32
-          items: { type: string }
+          items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
           description: Replaces owner supplied proxy bypass hosts; omitted keeps them.
         capabilities:
           type: object
@@ -12046,7 +12046,7 @@ components:
         noProxy:
           type: array
           maxItems: 32
-          items: { type: string }
+          items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
           description: Owner supplied proxy bypass hosts.
         name:
           type: string
@@ -14860,6 +14860,10 @@ components:
                   additionalProperties: false
             required: [names]
             additionalProperties: false
+        noProxy:
+          type: array
+          maxItems: 32
+          items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
         conditions:
           type: array
           items: { $ref: "#/components/schemas/KubernetesCondition" }

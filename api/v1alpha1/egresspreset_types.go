@@ -46,6 +46,11 @@ type EgressPresetSpec struct {
 	// +kubebuilder:validation:MaxItems=16
 	// +kubebuilder:validation:XValidation:rule="self.map(h, size(h.names)).sum() <= 128",message="hosts supports at most 128 names total"
 	Hosts []EgressPresetHost `json:"hosts,omitempty"`
+	// NoProxy contains hosts and single IPs that proxied agents bypass.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:Pattern=`^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$`
+	NoProxy []string `json:"noProxy,omitempty"`
 }
 
 // EgressPresetHost describes a set of FQDNs and optional ports.

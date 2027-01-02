@@ -1,0 +1,88 @@
+package instances
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"sort"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/util/validation"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+)
+
+// ValidateNoProxyEntries validates owner and preset bypass entries using the
+// same rules: DNS names (optionally leading with a dot) and single IPs only.
+func ValidateNoProxyEntries(entries []string) error {
+	if len(entries) > 32 {
+		return fmt.Errorf("noProxy may contain at most 32 entries")
+	}
+	for i, entry := range entries {
+		if entry == "" || strings.TrimSpace(entry) != entry {
+			return fmt.Errorf("noProxy[%d] must be a hostname, a leading-dot hostname, or a single IP address", i)
+		}
+		leadingDot := strings.HasPrefix(entry, ".")
+		candidate := strings.TrimPrefix(entry, ".")
+		if candidate == "" || strings.HasPrefix(candidate, ".") {
+			return fmt.Errorf("noProxy[%d] must be a hostname, a leading-dot hostname, or a single IP address", i)
+		}
+		if _, err := netip.ParseAddr(candidate); err == nil {
+			if leadingDot {
+				return fmt.Errorf("noProxy[%d] must be a hostname, a leading-dot hostname, or a single IP address", i)
+			}
+		} else {
+			if strings.ContainsAny(candidate, "*/,: ") || len(validation.IsDNS1123Subdomain(strings.TrimSuffix(candidate, "."))) > 0 {
+				return fmt.Errorf("noProxy[%d] must be a hostname, a leading-dot hostname, or a single IP address", i)
+			}
+		}
+	}
+	return nil
+}
+
+// EffectiveNoProxy returns the normalized, sorted union of AgentHive's base
+// bypasses, the Kubernetes API host, the owner's entries, and effective presets.
+func (p *Provisioner) EffectiveNoProxy(ctx context.Context, spec StoredSpec) ([]string, error) {
+	entries := []string{"localhost", "127.0.0.1", "::1", ".svc", "." + strings.Trim(p.cfg.ClusterDomain, ".")}
+	if domain := strings.Trim(p.cfg.ClusterDomain, "."); domain == "" {
+		entries[len(entries)-1] = ".cluster.local"
+	}
+	if p.restConfig != nil {
+		if parsed, err := url.Parse(p.restConfig.Host); err == nil && parsed.Hostname() != "" {
+			entries = append(entries, parsed.Hostname())
+		}
+	}
+	entries = append(entries, spec.NoProxy...)
+	if p.definitionClient != nil {
+		var presets v1alpha1.EgressPresetList
+		if err := p.definitionClient.List(ctx, &presets, client.InNamespace(p.definitionNS)); err != nil {
+			return nil, err
+		}
+		selected := selectedEgressPresets(spec.EgressPresets)
+		for _, preset := range presets.Items {
+			if egressPresetApplies(preset, selected) {
+				entries = append(entries, preset.Spec.NoProxy...)
+			}
+		}
+	}
+	set := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		entry = strings.ToLower(entry)
+		if addr, err := netip.ParseAddr(entry); err == nil {
+			entry = addr.String()
+		} else if strings.HasPrefix(entry, ".") {
+			entry = "." + strings.TrimSuffix(strings.TrimPrefix(entry, "."), ".")
+		} else {
+			entry = strings.TrimSuffix(entry, ".")
+		}
+		set[entry] = struct{}{}
+	}
+	out := make([]string, 0, len(set))
+	for entry := range set {
+		out = append(out, entry)
+	}
+	sort.Strings(out)
+	return out, nil
+}
