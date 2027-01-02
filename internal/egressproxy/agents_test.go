@@ -64,3 +64,28 @@ func TestControlRequiresBearerAndReplacesSnapshot(t *testing.T) {
 		t.Fatal("valid snapshot didn't make registry ready")
 	}
 }
+
+func TestRegistryLimitsConnectionsPerAgentAcrossAddresses(t *testing.T) {
+	r := NewRegistry()
+	a := netip.MustParseAddr("10.1.0.1")
+	b := netip.MustParseAddr("10.1.0.2")
+	if err := r.Replace(egressproxyapi.Snapshot{Agents: []egressproxyapi.Agent{{IP: a, AgentID: "one", Part: egressproxyapi.PartAgent}, {IP: b, AgentID: "one", Part: egressproxyapi.PartBuild}}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < maxAgentConnections; i++ {
+		left, right := net.Pipe()
+		defer right.Close()
+		ip := a
+		if i%2 != 0 {
+			ip = b
+		}
+		if _, _, err := r.Track(ip, left); err != nil {
+			t.Fatalf("track %d: %v", i, err)
+		}
+	}
+	extra, _ := net.Pipe()
+	defer extra.Close()
+	if _, _, err := r.Track(a, extra); err != ErrTooManyConnections {
+		t.Fatalf("limit error = %v", err)
+	}
+}

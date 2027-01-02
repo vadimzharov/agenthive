@@ -46,6 +46,19 @@ type byteConn struct {
 	sent, received atomic.Int64
 }
 
+func (c *byteConn) CloseWrite() error {
+	if v, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return v.CloseWrite()
+	}
+	return c.Conn.Close()
+}
+func (c *byteConn) CloseRead() error {
+	if v, ok := c.Conn.(interface{ CloseRead() error }); ok {
+		return v.CloseRead()
+	}
+	return c.Conn.Close()
+}
+
 func (c *byteConn) Write(b []byte) (int, error) {
 	n, e := c.Conn.Write(b)
 	c.sent.Add(int64(n))

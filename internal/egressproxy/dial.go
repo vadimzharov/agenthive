@@ -21,8 +21,8 @@ type Dialer struct {
 	Resolver Resolver
 	Blocked  []netip.Prefix
 	Timeout  time.Duration
-	// DialIP is an optional test transport. Production calls always use net.Dialer.
-	DialIP func(context.Context, netip.Addr, uint16) (net.Conn, error)
+	// dialIP is a test-only transport hook. It cannot be configured from flags or environment.
+	dialIP func(context.Context, netip.Addr, uint16) (net.Conn, error)
 }
 
 func (d Dialer) Connect(ctx context.Context, target Target) (net.Conn, netip.Addr, error) {
@@ -54,8 +54,8 @@ func (d Dialer) Connect(ctx context.Context, target Target) (net.Conn, netip.Add
 	var lastErr error
 	for _, addr := range checked {
 		attemptCtx, cancel := context.WithTimeout(ctx, timeout)
-		if d.DialIP != nil {
-			conn, err := d.DialIP(attemptCtx, addr, target.Port)
+		if d.dialIP != nil {
+			conn, err := d.dialIP(attemptCtx, addr, target.Port)
 			cancel()
 			if err == nil {
 				return conn, addr, nil

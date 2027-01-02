@@ -36,7 +36,11 @@ func ParseTarget(raw, clusterDomain string) (Target, error) {
 		t.IP, t.Host = ip.Unmap(), ip.Unmap().String()
 		return t, nil
 	}
-	if len(host) > 253 || host != strings.ToLower(host) || strings.HasSuffix(host, ".") {
+	if host != strings.ToLower(host) {
+		return Target{}, &AddressError{"invalid destination host"}
+	}
+	host = strings.TrimSuffix(host, ".")
+	if len(host) > 253 {
 		return Target{}, &AddressError{"invalid destination host"}
 	}
 	for _, label := range strings.Split(host, ".") {

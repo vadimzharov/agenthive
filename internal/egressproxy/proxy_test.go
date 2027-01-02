@@ -29,6 +29,14 @@ func TestProxyRejectsUnsupportedRequests(t *testing.T) {
 			t.Errorf("%s %s => %d %q, want %d containing %q", tc.method, tc.target, w.Code, w.Body.String(), tc.status, tc.body)
 		}
 	}
+	old := httptest.NewRequest("GET", "http://example.com", nil)
+	old.ProtoMajor = 1
+	old.ProtoMinor = 0
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, old)
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "HTTP/1.1") {
+		t.Fatalf("HTTP/1.0 response = %d %q", w.Code, w.Body.String())
+	}
 }
 
 func TestProxyLogOmitsHTTPPathQueryAndBody(t *testing.T) {

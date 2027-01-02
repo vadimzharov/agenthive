@@ -71,10 +71,18 @@ func (p *Proxy) Handler() http.Handler {
 				}
 			}
 		},
+		ModifyResponse: func(r *http.Response) error {
+			for name := range r.Header {
+				if strings.HasPrefix(strings.ToLower(name), "proxy-") {
+					r.Header.Del(name)
+				}
+			}
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) { writeProxyError(w, err) },
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ProtoMajor != 1 {
+		if r.ProtoMajor != 1 || r.ProtoMinor != 1 {
 			writeLine(w, http.StatusBadRequest, "use HTTP/1.1")
 			return
 		}
@@ -191,6 +199,8 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	defer remote.Close()
 	client = &idleConn{Conn: client}
 	remote = &idleConn{Conn: remote}
+	client.(*idleConn).touch()
+	remote.(*idleConn).touch()
 	copyTunnel(remote, rw.Reader, client, true)
 	logger.write(logEntry{Event: "close", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Address: address.String(), Result: "closed", SentBytes: tracked.sent.Load(), ReceivedBytes: tracked.received.Load(), Seconds: time.Since(start).Seconds()})
 }
@@ -234,6 +244,19 @@ func (w *countResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWr
 type idleConn struct {
 	net.Conn
 	mu sync.Mutex
+}
+
+func (c *idleConn) CloseWrite() error {
+	if v, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return v.CloseWrite()
+	}
+	return c.Conn.Close()
+}
+func (c *idleConn) CloseRead() error {
+	if v, ok := c.Conn.(interface{ CloseRead() error }); ok {
+		return v.CloseRead()
+	}
+	return c.Conn.Close()
 }
 
 type releaseConn struct {
@@ -293,9 +316,15 @@ func writeProxyError(w http.ResponseWriter, err error) {
 		status, message = http.StatusGatewayTimeout, "destination timed out; try again"
 	case errors.Is(err, ErrTooManyConnections):
 		status, message = http.StatusServiceUnavailable, "proxy connection limit reached; try again later"
+	case errors.Is(err, ErrWaiterLimit):
+		status, message = http.StatusServiceUnavailable, "proxy is busy waiting for pod registration; try again later"
+	case isTimeout(err):
+		status, message = http.StatusGatewayTimeout, "destination timed out; try again"
 	}
 	writeLine(w, status, message)
 }
+
+func isTimeout(err error) bool { var ne net.Error; return errors.As(err, &ne) && ne.Timeout() }
 
 var ErrTooManyConnections = errors.New("proxy connection limit reached")
 
