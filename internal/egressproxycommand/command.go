@@ -49,7 +49,10 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 		return fmt.Errorf("read proxy secret: %w", err)
 	}
 	registry := egressproxy.NewRegistry()
-	proxy := &egressproxy.Proxy{Dialer: egressproxy.Dialer{Blocked: blocked}, ClusterDomain: *domain, Registry: registry}
+	proxy, err := egressproxy.NewProxy(egressproxy.Dialer{Blocked: blocked}, *domain, registry, nil)
+	if err != nil {
+		return err
+	}
 	quietLog := log.New(io.Discard, "", 0)
 	proxyServer := &http.Server{Addr: *listen, Handler: proxy.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
 	controlServer := &http.Server{Addr: *controlListen, Handler: &egressproxy.Control{Registry: registry, SecretFile: *secret}, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, TLSConfig: egressproxy.TLSConfig(*cert, *key), ErrorLog: quietLog}

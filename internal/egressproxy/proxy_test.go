@@ -59,6 +59,12 @@ func TestIPv6AbsoluteURLWithoutPortParses(t *testing.T) {
 	}
 }
 
+func TestNewProxyRequiresRegistry(t *testing.T) {
+	if _, err := NewProxy(Dialer{}, "cluster.local", nil, io.Discard); err == nil {
+		t.Fatal("proxy constructed without registry")
+	}
+}
+
 func TestProxyLogOmitsHTTPPathQueryAndBody(t *testing.T) {
 	var output bytes.Buffer
 	h := (&Proxy{LogWriter: &output}).Handler()

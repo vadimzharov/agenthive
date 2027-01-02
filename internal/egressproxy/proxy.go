@@ -33,6 +33,13 @@ type Proxy struct {
 	tunnelChanged chan struct{}
 }
 
+func NewProxy(dialer Dialer, clusterDomain string, registry *Registry, logger io.Writer) (*Proxy, error) {
+	if registry == nil {
+		return nil, errors.New("egress proxy requires an agent registry")
+	}
+	return &Proxy{Dialer: dialer, ClusterDomain: clusterDomain, Registry: registry, LogWriter: logger}, nil
+}
+
 type sourceIPKey struct{}
 type agentContextKey struct{}
 type reservationReleaseKey struct{}
