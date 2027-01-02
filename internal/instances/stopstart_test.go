@@ -31,7 +31,6 @@ func TestStopTaskMode(t *testing.T) {
 	ctx := context.Background()
 	k8s := fake.NewSimpleClientset()
 	p := newTestProvisioner(t, k8s)
-
 	spec := StoredSpec{
 		Name: "task", ID: "abc123", Namespace: "hive-abc123",
 		AgentType: AgentOpenCode, Mode: "task",
@@ -179,6 +178,10 @@ func TestStartPersistsStoppedFalse(t *testing.T) {
 	ctx := context.Background()
 	k8s := fake.NewSimpleClientset()
 	p := newTestProvisioner(t, k8s)
+	p.agentSettings = NewAgentSettingsStore(k8s, "agenthive")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "required"}); err != nil {
+		t.Fatal(err)
+	}
 
 	spec := StoredSpec{
 		Name: "dev", ID: "abc123", Namespace: "hive-abc123",
@@ -202,12 +205,19 @@ func TestStartPersistsStoppedFalse(t *testing.T) {
 	if updated.Stopped {
 		t.Error("Start should persist stopped=false")
 	}
+	if !updated.EgressProxyApplied {
+		t.Fatal("Start should persist the applied proxy state in status")
+	}
 }
 
 func TestStopStartIdempotent(t *testing.T) {
 	ctx := context.Background()
 	k8s := fake.NewSimpleClientset()
 	p := newTestProvisioner(t, k8s)
+	p.agentSettings = NewAgentSettingsStore(k8s, "agenthive")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "off"}); err != nil {
+		t.Fatal(err)
+	}
 
 	spec := StoredSpec{
 		Name: "dev", ID: "abc123", Namespace: "hive-abc123",

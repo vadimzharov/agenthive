@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -22,8 +24,18 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+type failingPresetListClient struct {
+	client.Client
+	err error
+}
+
+func (c failingPresetListClient) List(context.Context, client.ObjectList, ...client.ListOption) error {
+	return c.err
+}
 
 func TestCiliumDiscoveryTransitions(t *testing.T) {
 	if !ciliumStateChanged(false, false, false) || ciliumStateChanged(true, true, true) || !ciliumStateChanged(true, true, false) {
@@ -112,6 +124,29 @@ func TestExposedPortsMode(t *testing.T) {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestEffectiveEgressProxy(t *testing.T) {
+	no, yes := false, true
+	tests := []struct {
+		mode      string
+		requested *bool
+		want      bool
+	}{
+		{"", nil, false}, {"", &yes, false}, {"", &no, false},
+		{"off", nil, false}, {"off", &yes, false},
+		{"optional", nil, false}, {"optional", &yes, true}, {"optional", &no, false},
+		{"default", nil, true}, {"default", &yes, true}, {"default", &no, false},
+		{"required", nil, true}, {"required", &yes, true}, {"required", &no, true},
+	}
+	for _, tt := range tests {
+		if got := EffectiveEgressProxy(tt.mode, tt.requested); got != tt.want {
+			t.Errorf("EffectiveEgressProxy(%q, %v) = %t, want %t", tt.mode, tt.requested, got, tt.want)
+		}
+	}
+	if err := validateEgressProxyPreference("", &yes); err == nil {
+		t.Fatal("empty fleet mode accepted an explicit proxy opt-in; empty must mean off")
 	}
 }
 
@@ -208,6 +243,22 @@ func TestNetworkPolicySettingValidationErrors(t *testing.T) {
 			t.Fatalf("expected typed validation error, got %v", err)
 		}
 	})
+	t.Run("unknown egress proxy mode", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "open", EgressProxyMode: "sometimes"})
+		var validation NetworkPolicyValidationError
+		if !errors.As(err, &validation) || !strings.Contains(err.Error(), "egressProxyMode") {
+			t.Fatalf("expected egressProxyMode validation error, got %v", err)
+		}
+	})
+	t.Run("proxy mode requires installed deployment", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "open", EgressProxyMode: "optional"})
+		var notInstalled EgressProxyNotInstalledError
+		if !errors.As(err, &notInstalled) || !strings.Contains(err.Error(), "proxy must be installed") {
+			t.Fatalf("expected missing proxy validation error, got %v", err)
+		}
+	})
 	t.Run("missing Cilium CRD", func(t *testing.T) {
 		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
 		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "restricted-cilium"})
@@ -229,6 +280,83 @@ func TestNetworkPolicySettingValidationErrors(t *testing.T) {
 			t.Fatalf("error lacks ingressFrom[0]: %v", err)
 		}
 	})
+}
+
+func TestNetworkPolicySettingDefaultsEgressProxyModeOff(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	got, _, err := p.NetworkPolicySettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.EgressProxyMode != "off" {
+		t.Fatalf("egressProxyMode = %q, want off", got.EgressProxyMode)
+	}
+}
+
+func TestNetworkPolicySettingChecksProxyDeploymentOnlyWhenEnablingOrChangingMode(t *testing.T) {
+	ctx := context.Background()
+	p, kube := newTestProvisionerNP(t, "local", "open", "", false)
+	setting := NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "optional"}
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, setting); err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&setting)
+	p.networkPolicyInitialized.Store(true)
+	if err := p.ValidateNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "restricted", AgentEgress: "open", EgressProxyMode: "optional"}); err != nil {
+		t.Fatalf("same mode should remain editable after proxy removal: %v", err)
+	}
+	for _, action := range kube.Actions() {
+		if action.GetResource().Resource == "deployments" {
+			t.Fatalf("checked proxy deployment without changing the mode: %#v", action)
+		}
+	}
+	err := p.ValidateNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "default"})
+	var notInstalled EgressProxyNotInstalledError
+	if !errors.As(err, &notInstalled) || !strings.Contains(err.Error(), "proxy must be installed") {
+		t.Fatalf("transition to another proxy mode without deployment = %v", err)
+	}
+}
+
+func TestNetworkPolicySettingDefaultPresetFailureDoesNotSaveSetting(t *testing.T) {
+	ctx := context.Background()
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	if err := p.store.Reserve(ctx, StoredSpec{Name: "default-agent", ID: "defaultagent123", Namespace: "hive-defaultagent123", AgentType: AgentOpenCode}, "request"); err != nil {
+		t.Fatal(err)
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	p.SetDefinitionClient(failingPresetListClient{Client: fakeclient.NewClientBuilder().WithScheme(scheme).Build(), err: fmt.Errorf("preset list unavailable")}, "agenthive")
+	_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "restricted"})
+	if err == nil || !strings.Contains(err.Error(), "preset list unavailable") {
+		t.Fatalf("setting error = %v, want preset-list failure", err)
+	}
+	saved, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.AgentEgress != "open" {
+		t.Fatalf("failed settings update persisted agentEgress=%q", saved.AgentEgress)
+	}
+}
+
+func TestAppliedProxyWithoutDeploymentReportsDirectEgressBlocked(t *testing.T) {
+	ctx := context.Background()
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	spec := StoredSpec{Name: "proxy-down", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", EgressProxyApplied: true}
+	if err := p.store.Reserve(ctx, spec, "request"); err != nil {
+		t.Fatal(err)
+	}
+	p.updateEgressProxyAvailability(ctx, spec)
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	condition := apiMeta.FindStatusCondition(cr.Status.Conditions, "EgressProxyAvailable")
+	if condition == nil || condition.Status != metav1.ConditionFalse || condition.Reason != "ProxyNotInstalled" || !strings.Contains(condition.Message, "direct egress remains blocked") {
+		t.Fatalf("proxy availability condition = %#v", condition)
+	}
 }
 
 func TestCapabilityFleetPeerPolicyTracksLivePeersAndDeletesWhenEmpty(t *testing.T) {
@@ -1228,5 +1356,52 @@ func TestRestrictedSaveUsesProposedDefaultAttachDespiteStalePresetClient(t *test
 	}
 	if len(saved.EgressPresets) != 1 || saved.EgressPresets[0] != "new-default" {
 		t.Fatalf("agent presets after transition=%v", saved.EgressPresets)
+	}
+}
+
+func TestRestrictedTransitionFiltersDirectDefaultsOnlyForProxyAgents(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	ctx := context.Background()
+	for _, spec := range []StoredSpec{
+		{ID: "normalagent123", Name: "normal", Namespace: "hive-normal"},
+		{ID: "proxyagent1234", Name: "proxy", Namespace: "hive-proxy", EgressProxyApplied: true},
+	} {
+		if err := p.store.Reserve(ctx, spec, "req"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	direct := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "direct"}, Spec: v1alpha1.EgressPresetSpec{Attach: "default", Egress: []networkingv1.NetworkPolicyEgressRule{
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}},
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "::/0"}}}},
+	}}}
+	private := &v1alpha1.EgressPreset{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "private"},
+		Spec: v1alpha1.EgressPresetSpec{Attach: "default", Egress: []networkingv1.NetworkPolicyEgressRule{
+			{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}},
+		}},
+	}
+	p.SetDefinitionClient(fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(direct, private).Build(), "agenthive")
+	setting := NetworkPolicySetting{Mode: "open", AgentEgress: "restricted", EgressProxyMode: "off", IngressFrom: []NetworkPolicyPeer{}}
+	if _, _, err := p.SetNetworkPolicySettingsWithAttach(ctx, setting, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id   string
+		want []string
+	}{
+		{id: "normalagent123", want: []string{"direct", "private"}},
+		{id: "proxyagent1234", want: []string{"private"}},
+	} {
+		saved, err := p.store.GetByID(ctx, tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(saved.EgressPresets, tc.want) {
+			t.Errorf("%s presets = %v, want %v", tc.id, saved.EgressPresets, tc.want)
+		}
 	}
 }

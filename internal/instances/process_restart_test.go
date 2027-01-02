@@ -15,9 +15,10 @@ func TestRestartProcessValidation(t *testing.T) {
 	p := &Provisioner{k8s: client, store: store}
 
 	tests := []struct {
-		name   string
-		spec   StoredSpec
-		reason string
+		name      string
+		spec      StoredSpec
+		reason    string
+		proxyMode string
 	}{
 		{
 			name:   "task-mode",
@@ -39,10 +40,21 @@ func TestRestartProcessValidation(t *testing.T) {
 			spec:   StoredSpec{Name: "ah-ta", ID: "testid04", Namespace: "ah-ta", WorkloadName: "claude-01", AgentType: AgentClaude, Mode: "persistent"},
 			reason: "not-web-agent",
 		},
+		{
+			name:      "proxy-switch-pending",
+			spec:      StoredSpec{Name: "ah-pp", ID: "testid05", Namespace: "ah-pp", WorkloadName: "opencode-01", AgentType: AgentOpenCode, Mode: "persistent", EgressProxy: boolPtr(false)},
+			reason:    "restart-pending",
+			proxyMode: "required",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			mode := tt.proxyMode
+			if mode == "" {
+				mode = "off"
+			}
+			p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: mode})
 			if err := store.Reserve(ctx, tt.spec, "r1"); err != nil {
 				t.Fatal(err)
 			}

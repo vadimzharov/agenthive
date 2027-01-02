@@ -216,17 +216,17 @@ func (p *Provisioner) RefreshEgressPresetValidity(ctx context.Context) {
 	}
 }
 
-func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) []string {
+func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) ([]string, error) {
 	return p.defaultEgressPresetNamesWithAttach(ctx, nil)
 }
 
-func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) []string {
+func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) ([]string, error) {
 	if p.definitionClient == nil {
-		return nil
+		return nil, nil
 	}
 	var list v1alpha1.EgressPresetList
 	if err := p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)); err != nil {
-		return nil
+		return nil, fmt.Errorf("listing default egress presets: %w", err)
 	}
 	var names []string
 	for _, item := range list.Items {
@@ -239,7 +239,97 @@ func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, ov
 		}
 	}
 	sort.Strings(names)
-	return names
+	return names, nil
+}
+
+func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) ([]string, error) {
+	names, err := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
+	if err != nil {
+		return nil, err
+	}
+	if !EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied {
+		return names, nil
+	}
+	return p.withoutDirectInternetPresets(ctx, names)
+}
+
+func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []string) ([]string, error) {
+	if p.definitionClient == nil {
+		if len(names) == 0 {
+			return nil, nil
+		}
+		return nil, EgressPresetSelectionError{Message: "egress preset storage is unavailable"}
+	}
+	presets, err := p.egressPresetList(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing egress presets: %w", err)
+	}
+	byName := make(map[string]v1alpha1.EgressPreset, len(presets))
+	for _, preset := range presets {
+		byName[preset.Name] = preset
+	}
+	var direct []string
+	for _, name := range names {
+		preset, exists := byName[name]
+		if !exists {
+			continue
+		}
+		if netdiagram.PresetOpensInternetDirectly(&preset) {
+			direct = append(direct, name)
+		}
+	}
+	sort.Strings(direct)
+	return direct, nil
+}
+
+func (p *Provisioner) withoutDirectInternetPresets(ctx context.Context, names []string) ([]string, error) {
+	direct := map[string]bool{}
+	directNames, err := p.directInternetPresetNames(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range directNames {
+		direct[name] = true
+	}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if !direct[name] {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// FilterDirectInternetEgressPresets removes presets that open direct internet
+// access, for automatically inherited selections while the proxy is required.
+func (p *Provisioner) FilterDirectInternetEgressPresets(ctx context.Context, names []string) ([]string, error) {
+	return p.withoutDirectInternetPresets(ctx, names)
+}
+
+func (p *Provisioner) validateProxyPresetSelection(ctx context.Context, names []string, mode string) error {
+	if mode != "required" {
+		return nil
+	}
+	direct, err := p.directInternetPresetNames(ctx, names)
+	if err != nil {
+		return err
+	}
+	if len(direct) > 0 {
+		return EgressPresetSelectionError{Message: fmt.Sprintf("egress presets that open the internet directly cannot be selected while the egress proxy mode is required: %s", strings.Join(direct, ", "))}
+	}
+	return nil
+}
+
+func (p *Provisioner) proxyPresetWarnings(ctx context.Context, spec StoredSpec) ([]string, error) {
+	setting := p.networkPolicySetting.Load()
+	mode := "off"
+	if setting != nil {
+		mode = setting.EgressProxyMode
+	}
+	if mode == "required" || (!EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied) {
+		return nil, nil
+	}
+	return p.directInternetPresetNames(ctx, spec.EgressPresets)
 }
 
 func (p *Provisioner) validateEgressPresetSelection(ctx context.Context, names []string) error {
@@ -301,9 +391,8 @@ func (p *Provisioner) effectiveEgressPresetNames(ctx context.Context, spec Store
 		set[name] = true
 	}
 	if p.definitionClient != nil {
-		var list v1alpha1.EgressPresetList
-		if p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)) == nil {
-			for _, preset := range list.Items {
+		if presets, err := p.egressPresetList(ctx); err == nil {
+			for _, preset := range presets {
 				if preset.Spec.Attach == "required" {
 					set[preset.Name] = true
 				}

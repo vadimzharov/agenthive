@@ -41,6 +41,10 @@ type StoredSpec struct {
 	// the currently running workload was rendered with the egress proxy.
 	EgressProxyApplied bool     `json:"-"`
 	EgressPresets      []string `json:"egressPresets,omitempty"`
+	// EgressProxy is the owner's requested proxy preference. Fleet modes
+	// determine its effective value through EffectiveEgressProxy.
+	EgressProxy *bool    `json:"egressProxy,omitempty"`
+	NoProxy     []string `json:"noProxy,omitempty"`
 	// Tags are user-assigned labels stored on AgentInstance metadata.
 	Tags []string `json:"tags,omitempty"`
 	// ParentID links child instances to the orchestrator that created them.
@@ -686,6 +690,15 @@ type CreateRequest struct {
 	// backupFill is set by RestoreNewAgent only (#1077).
 	backupFill    string
 	EgressPresets *[]string `json:"egressPresets,omitempty"`
+	EgressProxy   *bool     `json:"egressProxy,omitempty"`
+	NoProxy       *[]string `json:"noProxy,omitempty"`
+	// EgressProxyInherited is set only by the API for child creates through
+	// an instance key. It preserves the parent's effective/applied state.
+	EgressProxyInherited bool `json:"-"`
+	// SkipEgressProxyPreferenceValidation is set only when the preference came
+	// from a saved template, a backup or the parent agent rather than the
+	// current create request.
+	SkipEgressProxyPreferenceValidation bool `json:"-"`
 	// TemplateOpenSSH and TemplateOpenEnvKeys are set only by template save validation.
 	// They are excluded from JSON so API callers cannot bypass setup checks.
 	TemplateOpenSSH     bool     `json:"-"`
@@ -901,6 +914,8 @@ type CreateRequest struct {
 // multi-select UI can unambiguously detach everything, not just add.
 type UpdateRequest struct {
 	EgressPresets *[]string           `json:"egressPresets,omitempty"`
+	EgressProxy   *bool               `json:"egressProxy,omitempty"`
+	NoProxy       *[]string           `json:"noProxy,omitempty"`
 	TaskHandoff   *TaskHandoffRequest `json:"taskHandoff,omitempty"`
 	// nil keeps existing tags; an empty list clears them.
 	Tags []string `json:"tags"`

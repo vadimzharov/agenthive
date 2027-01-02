@@ -671,7 +671,9 @@ var hostFieldLabel = map[string]string{
 // checkCreateWarnings is the flat warnings array returned by the
 // precheck endpoints (item 5).
 type checkCreateWarnings struct {
-	Warnings []hostConflictWarning `json:"warnings"`
+	Warnings            []hostConflictWarning `json:"warnings"`
+	ProxyVariables      []string              `json:"proxyVariables,omitempty"`
+	ProxyPresetWarnings []string              `json:"proxyPresetWarnings,omitempty"`
 }
 
 // newCheckCreateWarnings returns a clean result whose Warnings is an

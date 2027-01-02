@@ -80,6 +80,14 @@ type AgentInstanceSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	EgressPresets []string `json:"egressPresets,omitempty"`
+	// EgressProxy is the owner's requested proxy preference.
+	// +optional
+	EgressProxy *bool `json:"egressProxy,omitempty"`
+	// NoProxy lists owner supplied hosts that bypass the proxy.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:Pattern=`^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$`
+	NoProxy []string `json:"noProxy,omitempty"`
 	// ParentID is the immutable ID of the orchestrator that created this child.
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="parentId is immutable"
