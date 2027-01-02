@@ -338,3 +338,14 @@ chat:
     size: 1Gi
     storageClassName: ""
   resources: {}
+
+# Optional forward proxy for agent egress. Installing it alone does not change
+# any agent; the Network page setting will control use in a later release.
+egressProxy:
+  enabled: false
+  replicas: 2
+  # Public address ranges that belong to this cluster (pods, Services, nodes).
+  blockedCIDRs: []
+  # How long an old pod keeps its open connections during an upgrade.
+  drainSeconds: 600
+  resources: {}

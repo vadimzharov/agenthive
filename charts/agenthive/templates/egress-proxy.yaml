@@ -1,0 +1,229 @@
+{{- $proxy := .Values.egressProxy | default dict -}}
+{{- if $proxy.enabled }}
+{{- $replicas := $proxy.replicas | default 2 | int -}}
+{{- $drain := $proxy.drainSeconds | default 600 | int -}}
+{{- if lt $replicas 1 }}{{ fail "egressProxy.replicas must be at least 1" }}{{ end }}
+{{- if lt $drain 0 }}{{ fail "egressProxy.drainSeconds must not be negative" }}{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agenthive-egress-proxy
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: {{ $replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: agenthive-egress-proxy
+  template:
+    metadata:
+      labels:
+        app: agenthive-egress-proxy
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ add $drain 30 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: agenthive-egress-proxy
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: egress-proxy
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - egress-proxy
+            - --listen=:3128
+            - --control-listen=:8444
+            - --cert-file=/var/run/agenthive-egress-proxy/tls.crt
+            - --key-file=/var/run/agenthive-egress-proxy/tls.key
+            - --secret-file=/var/run/agenthive-egress-proxy/secret
+            - --blocked-cidrs={{ join "," ($proxy.blockedCIDRs | default list) }}
+            - --cluster-domain={{ .Values.clusterDomain }}
+            - --drain={{ printf "%ds" $drain }}
+          ports:
+            - name: proxy
+              containerPort: 3128
+              protocol: TCP
+            - name: control
+              containerPort: 8444
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- $resources := $proxy.resources | default dict }}
+            {{- if empty $resources }}
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+            {{- else }}
+            {{- toYaml $resources | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: control
+              scheme: HTTPS
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: control
+              scheme: HTTPS
+          volumeMounts:
+            - name: credentials
+              mountPath: /var/run/agenthive-egress-proxy
+              readOnly: true
+      volumes:
+        - name: credentials
+          secret:
+            secretName: agenthive-egress-proxy
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+              - key: secret
+                path: secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agenthive-egress-proxy
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: agenthive-egress-proxy
+  ports:
+    - name: proxy
+      port: 3128
+      targetPort: proxy
+      protocol: TCP
+---
+{{- if gt $replicas 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agenthive-egress-proxy
+  namespace: {{ .Release.Namespace }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: agenthive-egress-proxy
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agenthive-egress-proxy
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: agenthive-egress-proxy
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: agenthive.io/instance-id
+                operator: Exists
+      ports:
+        - protocol: TCP
+          port: 3128
+    - from:
+        - podSelector:
+            matchLabels:
+              app: agenthive
+      ports:
+        - protocol: TCP
+          port: 8444
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+              {{- range $proxy.blockedCIDRs | default list }}
+              - {{ . | quote }}
+              {{- end }}
+      ports:
+        - protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agenthive-egress-proxy-ipv6
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: agenthive-egress-proxy
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - ::/128
+              - ::1/128
+              - 64:ff9b::/96
+              - 64:ff9b:1::/48
+              - 100::/64
+              - 2001::/23
+              - 2001:db8::/32
+              - 2002::/16
+              - 3fff::/20
+              - fc00::/7
+              - fe80::/10
+              - ff00::/8
+              {{- range $proxy.blockedCIDRs | default list }}
+              - {{ . | quote }}
+              {{- end }}
+      ports:
+        - protocol: TCP
+{{- end }}
