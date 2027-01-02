@@ -589,20 +589,25 @@ you want those tools to use the sandbox account.
 
 ![The Network step under Restricted egress: egress presets with rule summaries, the Always allowed box, and Build egress with Internet only preselected](../images/new-instance-network.png)
 
-For when the **Network** step appears, see [Create an agent](../use/create-agent.md#network-step).
+The **Network** step appears between Credentials and Review if an admin has
+switched **Agent egress** to **Restricted** on the
+[Network page](../admin/network.md#agent-egress-presets), or has set the
+[egress proxy](../admin/network.md#egress-proxy) to anything but **Off**.
+Otherwise agents can connect anywhere the cluster allows, so there is nothing
+to choose.
 
-- **Use the egress proxy** sends web traffic, Git, and Docker builds through
-  AgentHive's proxy. It can reach any public host and refuses private
-  addresses. The **Default** and **Required** fleet modes start new agents with
-  the proxy on; **Required** locks the switch.
-- **Skip the proxy for** adds names to `NO_PROXY`. Each name also needs a
-  preset that allows the destination. Presets that open the public internet
-  directly are marked **Around the proxy**; they are disabled when the fleet
-  mode is **Required**.
-- A model warning offers **Add preset** when a selectable preset opens the
-  model address, or **Add name** when the address must be skipped. The warning
-  does not prevent saving.
-
+- **Use the egress proxy** sends web traffic, Git and Docker builds through
+  AgentHive's proxy, which logs each host and refuses private addresses. The
+  label beside it shows your admin's setting: **Optional** (off unless you turn
+  it on), **Default** (on unless you turn it off) or **Required** (always on).
+- **Skip the proxy for** lists host names, names that start with a dot (every
+  host under them) and single IP addresses that the agent connects to
+  directly; at most 32. The agent gets them in `NO_PROXY`. Each one also needs
+  a preset that opens it. The agent's own services, the Kubernetes API and the
+  names from its presets are always in the list.
+- **This agent couldn't reach its model** appears if the proxy would refuse
+  the address of the agent's LLM gateway. **Add preset** or **Add name** fixes
+  it. The warning doesn't stop you from saving.
 - **Egress presets** lists the presets your admin defined, each with a
   summary of its rules. Tick the ones this agent needs. **Required**
   presets are always on and can't be cleared; **Default** presets start
@@ -620,8 +625,8 @@ For when the **Network** step appears, see [Create an agent](../use/create-agent
   [AgentHive access](../use/capabilities/agenthive-access.md#egress-presets-for-children).
 
 Preset changes on an existing agent apply live: saving a network-only
-change doesn't restart the agent. Changing proxy use or `NO_PROXY` requires an
-agent restart; until then, the running agent keeps its current network access.
+change doesn't restart the agent. Changes to **Use the egress proxy** and
+**Skip the proxy for** apply at the agent's next restart.
 
 ## See also
 

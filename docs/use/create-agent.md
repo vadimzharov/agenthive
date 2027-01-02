@@ -204,30 +204,29 @@ details.
 
 ## Network, if you see that step {#network-step}
 
-This step appears when your admin restricts agent egress or has turned the
-egress proxy on. Under **Open** egress, it appears if your admin turned the
-egress proxy on.
+You see this step if your admin restricts where agents can connect, or offers
+the [egress proxy](../admin/network.md#egress-proxy).
 
-When the proxy is available, **Use the egress proxy** starts on under the
-**Default** and **Required** fleet modes. **Required** locks the switch. Web
-traffic, Git, and Docker builds use the proxy, which can reach any public host.
-The proxy refuses private addresses. **Skip the proxy for** lists names that
-should connect directly; each name also needs a preset that allows it. Presets
-that open the public internet directly go around the proxy and are marked
-**Around the proxy**. They are disabled when the proxy is **Required**.
+**Use the egress proxy** sends the agent's web traffic, Git and Docker builds
+through AgentHive's proxy. The agent can still reach any public host, but no
+private addresses. Your admin decides how a new agent starts: with the proxy on
+or off, or always on. Agents that this agent creates use the proxy too.
 
-If the model check says the agent cannot reach its model, use **Add preset** or
-**Add name**, or choose a suitable preset yourself. The warning does not stop
-you from creating the agent. Build steps use the proxy, and child agents use it
-too.
+**Egress presets** open more destinations, such as your Git host. Presets that
+your admin requires are always on. Without the proxy, the built-in **Internet
+only** preset opens the public internet, but not private addresses or the cloud
+metadata service; without any preset, the agent keeps only the connections its
+own features need. With the proxy, a preset is an exception that goes around
+it. Leave **Internet only** out then, or the agent can bypass the proxy.
 
-An agent without its own proxy choice follows the fleet mode. The step lets you
-choose egress presets. Presets marked **Required** are always on. The built-in
-**Internet only** preset allows the public internet, but not private addresses
-or the cloud metadata service. Without any preset, the agent keeps only the
-connections its own features need. Only an admin can create presets; ask one if
-a preset you need is missing. See
-[Network](../reference/agent-options.md#network).
+**Skip the proxy for** lists host names the agent connects to directly, for
+example an internal Git host. Each name also needs a preset that opens it.
+
+If the step says that the agent couldn't reach its model, choose **Add preset**
+or **Add name**. You can create the agent anyway.
+
+Only admins can create presets; ask one if a preset you need is missing. See
+[Network](../reference/agent-options.md#network) for every option.
 
 ## Step 6: Review {#step-6-review}
 

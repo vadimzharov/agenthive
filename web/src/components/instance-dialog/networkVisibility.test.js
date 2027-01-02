@@ -2,11 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { shouldShowNetworkStep } from "./networkVisibility.js";
 
-test("network step remains available for restricted egress", () => {
-  assert.equal(shouldShowNetworkStep("restricted", false, "off"), true);
-});
-
-test("proxy modes expose the step, but absent API fields preserve old behavior", () => {
-  assert.equal(shouldShowNetworkStep("open", true, "optional"), true);
-  assert.equal(shouldShowNetworkStep("open", false, "off"), false);
+test("the Network step is shown with Restricted egress or the proxy", () => {
+  assert.equal(shouldShowNetworkStep("restricted", "off"), true);
+  assert.equal(shouldShowNetworkStep("open", "optional"), true);
+  assert.equal(shouldShowNetworkStep("open", "off"), false);
 });

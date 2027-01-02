@@ -137,13 +137,12 @@ presets chosen for the agent are stored in the template. Agents created from
 the template start with those presets. If a saved preset no longer exists when
 the template is used, the create fails with "unknown egress preset" — edit the
 template to remove the missing preset, or use **Customise…** to fix the
-settings before creating. When egress is **Open**, presets are not applied, so
-the saved values have no effect.
+settings before creating. When egress is **Open**, presets have no effect on
+agents that don't use the egress proxy.
 
-When the egress proxy is available, templates also save whether the proxy is
-enabled and the names in **Skip the proxy for**. If your admin sets the proxy
-to Off or Required, that wins over this template. Child
-agents created by an agent that uses the proxy use it too.
+If your admin offers the [egress proxy](../admin/network.md#egress-proxy), a
+template also saves **Use the egress proxy** and **Skip the proxy for**. If
+your admin sets the proxy to Off or Required, that wins over the template.
 
 ## Create or edit a template
 
@@ -151,11 +150,10 @@ Choose **New template**, or **Edit** beside one of your templates. The editor us
 
 The **Access** setting controls whether the template is personal or shared with every user. Only admins can change this setting. Shared templates can use only shared credentials and shared repositories, and cannot use a saved config. Hostnames use the defaults configured by AgentHive.
 
-When the fleet's agent egress is **Restricted**, the preset picker in the
-**Network** step saves the chosen presets with the template. When the egress
-proxy is available, this step also saves the proxy choice and skipped names;
-if your admin sets the proxy to Off or Required, that wins. See [Network
-presets](#save-an-agent-as-a-template) above for how they work.
+The **Network** step saves the chosen egress presets and the proxy settings
+with the template. It appears when agent egress is **Restricted** or your admin
+offers the egress proxy. See [Network presets](#save-an-agent-as-a-template)
+above for how they work.
 
 ## Set open fields
 

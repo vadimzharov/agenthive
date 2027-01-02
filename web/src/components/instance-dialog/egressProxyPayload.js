@@ -1,5 +1,6 @@
-const sorted = (values = []) => [...new Set(values || [])].sort();
 import { effectiveEgressProxy } from "./egressProxyDialog.js";
+
+const sorted = (values = []) => [...new Set(values || [])].sort();
 
 export function proxySettingsChanged(form, spec = {}, mode = "optional") {
   const proxyChanged = effectiveEgressProxy(mode, form.egressProxy) !== effectiveEgressProxy(mode, spec.egressProxy);
