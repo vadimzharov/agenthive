@@ -1053,10 +1053,25 @@ kubectl label ns agenthive \
    agents may only create ingress-only NetworkPolicies (`policyTypes:
    ["Ingress"]`, no egress rules). AgentHive-managed policies (labelled
    `app.kubernetes.io/managed-by: agenthive`) cannot be modified or deleted
-   by agents. CiliumNetworkPolicies are also blocked in locked namespaces.
-   The policy applies to all service accounts in `hive-*` namespaces, so
-   agents cannot bypass it by creating additional service accounts. On
-   clusters older than 1.30, a warning appears during `helm upgrade`;
+   by agents. The policy also blocks CiliumNetworkPolicies and Calico
+   network policies (`crd.projectcalico.org`, `projectcalico.org`) in
+   locked namespaces.
+
+   The admission policy matches requests from service accounts whose
+   username starts with `system:serviceaccount:hive-`, covering agent,
+   sandbox and build namespaces. AgentHive's own service account, cluster
+   admins, and kube-system controllers are exempt because they do not use
+   `hive-*` service accounts. Agents cannot bypass the guard by creating
+   additional service accounts within the sandbox.
+
+   When AgentHive switches an agent to Restricted, it also removes egress
+   rules from any unmanaged NetworkPolicies the agent previously created
+   in its sandbox namespace. Egress-only policies are deleted; policies
+   with both ingress and egress keep their ingress rules. Unmanaged
+   CiliumNetworkPolicies that existed before the switch are left in place
+   with a logged warning.
+
+   On clusters older than 1.30, a warning appears during `helm upgrade`;
    avoid giving the Kubernetes sandbox capability to agents that need
    Restricted egress.
 

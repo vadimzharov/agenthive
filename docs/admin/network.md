@@ -358,12 +358,14 @@ sandbox namespace is labelled `agenthive.io/egress-locked: "true"`. In
 labelled namespaces, agents may only create ingress-only NetworkPolicies
 (`policyTypes: ["Ingress"]`, no egress rules). AgentHive-managed policies
 (labelled `app.kubernetes.io/managed-by: agenthive`) cannot be modified or
-deleted by agents. CiliumNetworkPolicies are also blocked.
-
-The policy matches all service accounts in `hive-*` namespaces, so agents
-cannot bypass it by creating additional service accounts. On clusters
-older than 1.30, a warning appears during `helm upgrade`; avoid giving
-the Kubernetes sandbox capability to agents that need Restricted egress.
+deleted by agents. CiliumNetworkPolicies and Calico network policies
+(`crd.projectcalico.org`, `projectcalico.org`) are also blocked in locked
+namespaces. The policy applies to all service accounts in `hive-*`
+namespaces, so agents cannot bypass it by creating additional service
+accounts. On clusters older than 1.30, a warning appears during
+`helm upgrade`; avoid giving the Kubernetes sandbox capability to agents
+that need Restricted egress. See the [security reference](../reference/security.md#sandbox-egress-guard)
+for the full admission rule details.
 
 When AgentHive switches an agent to Restricted, it also removes egress
 rules from any unmanaged NetworkPolicies the agent previously created in

@@ -61,10 +61,12 @@ change the agent's own status.
 - **Sandbox egress guard:** when egress is Restricted, agents can only
   create ingress-only NetworkPolicies in their sandbox namespace
   (`policyTypes: ["Ingress"]`, no egress rules). AgentHive-managed
-  policies cannot be modified or deleted. On Kubernetes 1.30+, this is
-  enforced by a `ValidatingAdmissionPolicy`. If a Helm chart ships an
-  egress NetworkPolicy, disable it in the chart's values (many use
-  `networkPolicy.enabled`).
+  policies cannot be modified or deleted. CiliumNetworkPolicies and
+  Calico network policies are also blocked. On Kubernetes 1.30+, this is
+  enforced by a `ValidatingAdmissionPolicy` that applies to all service
+  accounts in `hive-*` namespaces. See the [security reference](../../reference/security.md#sandbox-egress-guard)
+  for details. If a Helm chart ships an egress NetworkPolicy, disable it
+  in the chart's values (many use `networkPolicy.enabled`).
 - When AgentHive metrics are enabled, CPU and memory usage from all sandbox
   pods is summed into one Sandbox series on the agent's Metrics tab. Its limit
   line comes from the sandbox ResourceQuota; see [agent metrics](../agent-page.md#metrics).
