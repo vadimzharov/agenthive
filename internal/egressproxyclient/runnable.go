@@ -17,8 +17,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// Runnable publishes complete snapshots to every proxy pod. Controller
-// runtime starts it only on the elected leader.
+// Runnable publishes complete snapshots to every proxy pod.
 type Runnable struct {
 	Kubernetes kubernetes.Interface
 	Namespace  string
@@ -26,7 +25,10 @@ type Runnable struct {
 	Logger     *slog.Logger
 }
 
-func (Runnable) NeedLeaderElection() bool { return true }
+// NeedLeaderElection returns false: a new proxy pod serves nobody until it has
+// a list, and after a crash the leader lock takes a minute to expire. The list
+// only repeats what the cluster says, so a second sender does no harm.
+func (Runnable) NeedLeaderElection() bool { return false }
 
 type proxyUpdate struct {
 	snapshot egressproxyapi.Snapshot
