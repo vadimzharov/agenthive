@@ -157,7 +157,7 @@ func (p *Proxy) Handler() http.Handler {
 				if errors.Is(err, ErrUnknownAgent) {
 					p.logUnknown(ip)
 				} else {
-					p.logger().write(logEntry{Event: "refused", Conn: nextConnection.Add(1), Address: ip.String(), Result: "refused", Reason: "proxy connection limit reached"})
+					p.logger().write(logEntry{Event: "refused", Conn: nextConnection.Add(1), Agent: agent.AgentID, Part: string(agent.Part), Address: ip.String(), Result: "refused", Reason: "proxy connection limit reached"})
 				}
 				writeProxyError(w, err)
 				return

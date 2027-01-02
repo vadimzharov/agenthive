@@ -131,7 +131,7 @@ func (r *Registry) Reserve(ctx context.Context, ip netip.Addr) (egressproxyapi.A
 	}
 	if r.counts[agent.AgentID] >= maxAgentConnections {
 		r.mu.Unlock()
-		return egressproxyapi.Agent{}, nil, ErrTooManyConnections
+		return agent, nil, ErrTooManyConnections
 	}
 	r.counts[agent.AgentID]++
 	r.mu.Unlock()
