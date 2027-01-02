@@ -32,9 +32,16 @@ func SnapshotFromPods(pods []*corev1.Pod, namespaceLabels map[string]map[string]
 		}
 		for _, status := range pod.Status.PodIPs {
 			ip, err := netip.ParseAddr(status.IP)
-			if err == nil && ip.IsValid() {
-				byIP[ip.Unmap()] = append(byIP[ip.Unmap()], egressproxyapi.Agent{IP: ip.Unmap(), AgentID: id, Part: part})
+			if err != nil {
+				logInvalidAddress(logger, status.IP, err.Error())
+				continue
 			}
+			ip = ip.Unmap()
+			if reason := invalidAddressReason(ip); reason != "" {
+				logInvalidAddress(logger, status.IP, reason)
+				continue
+			}
+			byIP[ip] = append(byIP[ip], egressproxyapi.Agent{IP: ip, AgentID: id, Part: part})
 		}
 	}
 
@@ -59,7 +66,7 @@ func SnapshotFromPods(pods []*corev1.Pod, namespaceLabels map[string]map[string]
 				contains := false
 				for _, podIP := range pod.Status.PodIPs {
 					parsed, err := netip.ParseAddr(podIP.IP)
-					contains = contains || err == nil && parsed.Unmap() == ip
+					contains = contains || err == nil && invalidAddressReason(parsed.Unmap()) == "" && parsed.Unmap() == ip
 				}
 				if contains {
 					if selected != nil && *selected != candidate {
@@ -78,6 +85,29 @@ func SnapshotFromPods(pods []*corev1.Pod, namespaceLabels map[string]map[string]
 	}
 	sort.Slice(agents, func(i, j int) bool { return agents[i].IP.Less(agents[j].IP) })
 	return egressproxyapi.Snapshot{Agents: agents}
+}
+
+func invalidAddressReason(ip netip.Addr) string {
+	switch {
+	case !ip.IsValid():
+		return "address is invalid"
+	case ip.Zone() != "":
+		return "zone-scoped address is not a pod address"
+	case ip.IsUnspecified():
+		return "unspecified address is not a pod address"
+	case ip.IsLoopback():
+		return "loopback address is not a pod address"
+	case ip.IsMulticast():
+		return "multicast address is not a pod address"
+	default:
+		return ""
+	}
+}
+
+func logInvalidAddress(logger *slog.Logger, address, reason string) {
+	if logger != nil {
+		logger.Warn("omitting invalid egress proxy pod address", "address", address, "reason", reason)
+	}
 }
 
 func identifyPod(namespace string, labels map[string]string) (string, egressproxyapi.Part, bool) {

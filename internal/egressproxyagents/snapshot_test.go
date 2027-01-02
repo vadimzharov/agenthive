@@ -68,6 +68,18 @@ func TestSandboxPodUsesNamespaceCapabilityLabel(t *testing.T) {
 	}
 }
 
+func TestSnapshotOmitsInvalidAddressWithoutDroppingOtherPods(t *testing.T) {
+	ns := map[string]map[string]string{"hive-a": {instanceIDLabel: "a"}}
+	pods := []*corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-a"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "127.0.0.1"}, {IP: "not-an-ip"}, {IP: "10.0.0.10"}}}}}
+	snapshot := SnapshotFromPods(pods, ns, nil)
+	if len(snapshot.Agents) != 1 || snapshot.Agents[0].IP != netip.MustParseAddr("10.0.0.10") {
+		t.Fatalf("invalid pod addresses should not invalidate other entries: %#v", snapshot.Agents)
+	}
+	if err := snapshot.Validate(); err != nil {
+		t.Fatalf("filtered snapshot must validate: %v", err)
+	}
+}
+
 func TestSnapshotCollisionPrefersRunningNonDeletingPodAndOmitsAmbiguity(t *testing.T) {
 	ns := map[string]map[string]string{
 		"hive-old":   {instanceIDLabel: "old"},
