@@ -1,0 +1,66 @@
+package egressproxy
+
+import (
+	"context"
+	"net"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
+)
+
+func TestRegistryWaitTrackAndRevoke(t *testing.T) {
+	r := NewRegistry()
+	ip := netip.MustParseAddr("10.1.2.3")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := r.Identify(ctx, ip); done <- err }()
+	time.Sleep(10 * time.Millisecond)
+	if err := r.Replace(egressproxyapi.Snapshot{Agents: []egressproxyapi.Agent{{IP: ip, AgentID: "one", Part: egressproxyapi.PartAgent}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	left, right := net.Pipe()
+	defer right.Close()
+	if _, _, err := r.Track(ip, left); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Replace(egressproxyapi.Snapshot{Agents: []egressproxyapi.Agent{}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = left.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := left.Read(make([]byte, 1)); err == nil {
+		t.Fatal("connection wasn't closed after address removal")
+	}
+	_ = left.Close()
+}
+
+func TestControlRequiresBearerAndReplacesSnapshot(t *testing.T) {
+	secretFile := t.TempDir() + "/secret"
+	if err := os.WriteFile(secretFile, []byte("test-secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := &Control{Registry: NewRegistry(), SecretFile: secretFile}
+	for _, tc := range []struct {
+		auth   string
+		status int
+	}{{"", 401}, {"Bearer wrong", 401}, {"Bearer test-secret", 204}} {
+		r := httptest.NewRequest("PUT", egressproxyapi.AgentsPath, strings.NewReader(`{"agents":[],"futureField":true}`))
+		r.Header.Set("Authorization", tc.auth)
+		w := httptest.NewRecorder()
+		c.ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Errorf("status = %d, want %d", w.Code, tc.status)
+		}
+	}
+	if !c.Registry.Ready() {
+		t.Fatal("valid snapshot didn't make registry ready")
+	}
+}

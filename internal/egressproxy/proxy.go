@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -20,19 +21,32 @@ import (
 type Proxy struct {
 	Dialer        Dialer
 	ClusterDomain string
+	Registry      *Registry
 }
+
+type sourceIPKey struct{}
 
 func (p *Proxy) Handler() http.Handler {
 	transport := &http.Transport{
 		Proxy:              nil,
 		DisableCompression: true,
 		ForceAttemptHTTP2:  false,
+		DisableKeepAlives:  true,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			target, err := ParseTarget(address, p.ClusterDomain)
 			if err != nil {
 				return nil, err
 			}
 			conn, _, err := p.Dialer.Connect(ctx, target)
+			if err == nil && p.Registry != nil {
+				ip, _ := ctx.Value(sourceIPKey{}).(netip.Addr)
+				_, release, trackErr := p.Registry.Track(ip, conn)
+				if trackErr != nil {
+					_ = conn.Close()
+					return nil, trackErr
+				}
+				conn = &releaseConn{Conn: conn, release: release}
+			}
 			return conn, err
 		},
 	}
@@ -54,6 +68,19 @@ func (p *Proxy) Handler() http.Handler {
 		if r.ProtoMajor != 1 {
 			writeLine(w, http.StatusBadRequest, "use HTTP/1.1")
 			return
+		}
+		if p.Registry != nil {
+			host, _, err := net.SplitHostPort(r.RemoteAddr)
+			ip, parseErr := netip.ParseAddr(strings.Trim(host, "[]"))
+			if err != nil || parseErr != nil {
+				writeLine(w, http.StatusForbidden, "source address is not a known agent pod; retry after the pod registers")
+				return
+			}
+			if _, err := p.Registry.Identify(r.Context(), ip); err != nil {
+				writeProxyError(w, err)
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), sourceIPKey{}, ip))
 		}
 		if r.Method == http.MethodConnect {
 			p.connect(w, r)
@@ -98,6 +125,16 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		writeProxyError(w, err)
 		return
 	}
+	if p.Registry != nil {
+		ip, _ := r.Context().Value(sourceIPKey{}).(netip.Addr)
+		_, release, trackErr := p.Registry.Track(ip, remote)
+		if trackErr != nil {
+			remote.Close()
+			writeProxyError(w, trackErr)
+			return
+		}
+		defer release()
+	}
 	hijacker, ok := w.(http.Hijacker)
 	if !ok {
 		remote.Close()
@@ -126,6 +163,13 @@ type idleConn struct {
 	net.Conn
 	mu sync.Mutex
 }
+
+type releaseConn struct {
+	net.Conn
+	release func()
+}
+
+func (c *releaseConn) Close() error { err := c.Conn.Close(); c.release(); return err }
 
 func (c *idleConn) touch() { c.mu.Lock(); _ = c.SetDeadline(time.Now().Add(time.Hour)); c.mu.Unlock() }
 func (c *idleConn) Read(b []byte) (int, error) {
