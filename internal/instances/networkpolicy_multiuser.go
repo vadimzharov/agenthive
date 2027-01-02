@@ -396,8 +396,8 @@ func (p *Provisioner) setNetworkPolicySettings(ctx context.Context, setting Netw
 	p.networkPolicyInitialized.Store(true)
 	if setting.AgentEgress == "restricted" && (previous == nil || previous.AgentEgress != "restricted") && p.store != nil {
 		if agents, err := p.store.List(ctx); err == nil {
-			defaults := p.defaultEgressPresetNamesWithAttach(ctx, attach)
 			for _, agent := range skipRestored(agents) {
+				defaults := p.defaultEgressPresetNamesForAgent(ctx, agent, attach)
 				if len(agent.EgressPresets) == 0 && len(defaults) > 0 {
 					agent.EgressPresets = append([]string(nil), defaults...)
 					if err := p.store.SaveSpec(ctx, agent, ""); err != nil {

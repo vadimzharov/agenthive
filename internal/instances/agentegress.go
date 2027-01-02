@@ -242,6 +242,70 @@ func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, ov
 	return names
 }
 
+func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string) []string {
+	names := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
+	setting := p.networkPolicySetting.Load()
+	mode := "off"
+	if setting != nil {
+		mode = setting.EgressProxyMode
+	}
+	if !EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied {
+		return names
+	}
+	return p.withoutDirectInternetPresets(ctx, names)
+}
+
+func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []string) []string {
+	if p.definitionClient == nil {
+		return nil
+	}
+	var direct []string
+	for _, name := range names {
+		var preset v1alpha1.EgressPreset
+		if p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: name}, &preset) == nil && netdiagram.PresetOpensInternetDirectly(&preset) {
+			direct = append(direct, name)
+		}
+	}
+	sort.Strings(direct)
+	return direct
+}
+
+func (p *Provisioner) withoutDirectInternetPresets(ctx context.Context, names []string) []string {
+	direct := map[string]bool{}
+	for _, name := range p.directInternetPresetNames(ctx, names) {
+		direct[name] = true
+	}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if !direct[name] {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func (p *Provisioner) validateProxyPresetSelection(ctx context.Context, names []string, mode string) error {
+	if mode != "required" {
+		return nil
+	}
+	if direct := p.directInternetPresetNames(ctx, names); len(direct) > 0 {
+		return EgressPresetSelectionError{Message: fmt.Sprintf("egress presets that open the internet directly cannot be selected while the egress proxy mode is required: %s", strings.Join(direct, ", "))}
+	}
+	return nil
+}
+
+func (p *Provisioner) proxyPresetWarnings(ctx context.Context, spec StoredSpec) []string {
+	setting := p.networkPolicySetting.Load()
+	mode := "off"
+	if setting != nil {
+		mode = setting.EgressProxyMode
+	}
+	if mode == "required" || (!EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied) {
+		return nil
+	}
+	return p.directInternetPresetNames(ctx, spec.EgressPresets)
+}
+
 func (p *Provisioner) validateEgressPresetSelection(ctx context.Context, names []string) error {
 	if len(names) == 0 {
 		return nil

@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -81,6 +82,47 @@ func TestBuildEgressSelectionRejectsRequiredPreset(t *testing.T) {
 	effective := p.effectiveEgressPresetNames(context.Background(), StoredSpec{EgressPresets: []string{"optional"}})
 	if len(effective) != 2 || effective[0] != "optional" || effective[1] != "required" {
 		t.Fatalf("required preset not included for child agent: %v", effective)
+	}
+}
+
+func TestProxyPresetSelectionAndDefaults(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	openIPv4 := networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}}
+	openIPv6 := networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "::/0"}}}}
+	direct := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "direct"}, Spec: v1alpha1.EgressPresetSpec{Attach: "default", Egress: []networkingv1.NetworkPolicyEgressRule{openIPv4, openIPv6}}}
+	private := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "private"}, Spec: v1alpha1.EgressPresetSpec{Attach: "default", Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}}}}}
+	p := NewProvisioner(nil, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	p.SetDefinitionClient(fake.NewClientBuilder().WithScheme(scheme).WithObjects(direct, private).Build(), "agenthive")
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
+	p.networkPolicyInitialized.Store(true)
+	if err := p.validateProxyPresetSelection(context.Background(), []string{"direct"}, "required"); err == nil {
+		t.Fatal("required mode accepted a direct internet preset")
+	}
+	if err := p.validateProxyPresetSelection(context.Background(), []string{"direct"}, "default"); err != nil {
+		t.Fatalf("default mode rejected direct preset: %v", err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "default"})
+	if got := p.proxyPresetWarnings(context.Background(), StoredSpec{EgressPresets: []string{"direct"}, EgressProxy: boolPtr(true)}); len(got) != 1 || got[0] != "direct" {
+		t.Fatalf("proxy preset warnings = %v", got)
+	}
+	for _, tc := range []struct {
+		name string
+		spec StoredSpec
+		want []string
+	}{
+		{name: "normal", spec: StoredSpec{EgressProxy: boolPtr(false)}, want: []string{"direct", "private"}},
+		{name: "proxied", spec: StoredSpec{EgressProxy: boolPtr(true)}, want: []string{"private"}},
+		{name: "applied", spec: StoredSpec{EgressProxyApplied: true}, want: []string{"private"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := p.defaultEgressPresetNamesForAgent(context.Background(), tc.spec, nil)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("defaults = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -536,13 +536,13 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit), errors.Is(err, instances.ErrOwnerQuotaLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
 	default:
-		var envProxyErr instances.ProxyEnvironmentConflictError
-		if errors.As(err, &envProxyErr) {
+		var presetErr instances.EgressPresetSelectionError
+		if errors.As(err, &presetErr) {
 			writeError(w, http.StatusUnprocessableEntity, err)
 			return
 		}
-		var presetErr instances.EgressPresetSelectionError
-		if errors.As(err, &presetErr) {
+		var envProxyErr instances.ProxyEnvironmentConflictError
+		if errors.As(err, &envProxyErr) {
 			writeError(w, http.StatusUnprocessableEntity, err)
 			return
 		}
@@ -624,12 +624,17 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	warnings, err := s.provisioner.CheckCreateAvailable(r.Context(), req)
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings, "proxyVariables": warnings.ProxyVariables})
+		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings, "proxyVariables": warnings.ProxyVariables, "proxyPresetWarnings": warnings.ProxyPresetWarnings})
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit), errors.Is(err, instances.ErrOwnerQuotaLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
 	case errors.Is(err, instances.ErrAgentQuotaRead):
 		writeError(w, http.StatusInternalServerError, err)
 	default:
+		var presetErr instances.EgressPresetSelectionError
+		if errors.As(err, &presetErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var envProxyErr instances.ProxyEnvironmentConflictError
 		if errors.As(err, &envProxyErr) {
 			writeError(w, http.StatusUnprocessableEntity, err)
@@ -706,7 +711,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusBadRequest, err)
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings, "proxyVariables": warnings.ProxyVariables})
+		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings, "proxyVariables": warnings.ProxyVariables, "proxyPresetWarnings": warnings.ProxyPresetWarnings})
 	}
 }
 

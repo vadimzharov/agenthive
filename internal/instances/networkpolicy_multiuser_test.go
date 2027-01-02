@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -1317,5 +1318,52 @@ func TestRestrictedSaveUsesProposedDefaultAttachDespiteStalePresetClient(t *test
 	}
 	if len(saved.EgressPresets) != 1 || saved.EgressPresets[0] != "new-default" {
 		t.Fatalf("agent presets after transition=%v", saved.EgressPresets)
+	}
+}
+
+func TestRestrictedTransitionFiltersDirectDefaultsOnlyForProxyAgents(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	ctx := context.Background()
+	for _, spec := range []StoredSpec{
+		{ID: "normalagent123", Name: "normal", Namespace: "hive-normal"},
+		{ID: "proxyagent1234", Name: "proxy", Namespace: "hive-proxy", EgressProxyApplied: true},
+	} {
+		if err := p.store.Reserve(ctx, spec, "req"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	direct := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "direct"}, Spec: v1alpha1.EgressPresetSpec{Attach: "default", Egress: []networkingv1.NetworkPolicyEgressRule{
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}},
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "::/0"}}}},
+	}}}
+	private := &v1alpha1.EgressPreset{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "private"},
+		Spec: v1alpha1.EgressPresetSpec{Attach: "default", Egress: []networkingv1.NetworkPolicyEgressRule{
+			{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}},
+		}},
+	}
+	p.SetDefinitionClient(fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(direct, private).Build(), "agenthive")
+	setting := NetworkPolicySetting{Mode: "open", AgentEgress: "restricted", EgressProxyMode: "off", IngressFrom: []NetworkPolicyPeer{}}
+	if _, _, err := p.SetNetworkPolicySettingsWithAttach(ctx, setting, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id   string
+		want []string
+	}{
+		{id: "normalagent123", want: []string{"direct", "private"}},
+		{id: "proxyagent1234", want: []string{"private"}},
+	} {
+		saved, err := p.store.GetByID(ctx, tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(saved.EgressPresets, tc.want) {
+			t.Errorf("%s presets = %v, want %v", tc.id, saved.EgressPresets, tc.want)
+		}
 	}
 }
