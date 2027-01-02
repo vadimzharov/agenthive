@@ -601,23 +601,32 @@ func restartOnDeleteWithProxySwitch(t *testing.T, appliedProxy bool) {
 	}
 	initialRequestID := initialCR.Annotations[requestAnnotation]
 
+	// Stands in for the controller, which confirms the request. The fake client
+	// doesn't check resource versions, so another status write can overwrite the
+	// confirmation: repeat it, as the controller would.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	confirmed := make(chan struct{})
+	defer func() { cancel(); <-confirmed }()
 	go func() {
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
+		defer close(confirmed)
+		for ctx.Err() == nil {
+			time.Sleep(5 * time.Millisecond)
 			cr, getErr := store.GetCR(ctx, spec.ID)
-			if getErr == nil && cr.Annotations[requestAnnotation] != initialRequestID {
-				release, lockErr := p.lockAgentTaskState(ctx, spec.ID)
-				if lockErr != nil {
-					return
-				}
-				requestID := cr.Annotations[requestAnnotation]
-				_ = store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
-					status.ObservedRequest = requestID
-				})
-				release()
+			if getErr != nil {
+				continue
+			}
+			requestID := cr.Annotations[requestAnnotation]
+			if requestID == initialRequestID || cr.Status.ObservedRequest == requestID {
+				continue
+			}
+			release, lockErr := p.lockAgentTaskState(ctx, spec.ID)
+			if lockErr != nil {
 				return
 			}
-			time.Sleep(5 * time.Millisecond)
+			_ = store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+				status.ObservedRequest = requestID
+			})
+			release()
 		}
 	}()
 	_, err = p.Restart(ctx, spec.ID)
