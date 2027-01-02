@@ -370,6 +370,12 @@ type RepoSpec struct {
 // AgentInstanceStatus is the observed state, written by AgentHive (the
 // store until #140, the controller after it), never by users.
 type AgentInstanceStatus struct {
+	// EgressProxyApplied records whether the running workload was rendered
+	// with the egress proxy enabled. It changes only when the workload is
+	// replaced, so policy reconciliation can follow the running pod.
+	// +optional
+	EgressProxyApplied bool `json:"egressProxyApplied,omitempty"`
+
 	// TaskPod reports task-pod init progress until the agent container starts.
 	// +optional
 	TaskPod *TaskPodStatus `json:"taskPod,omitempty"`

@@ -41,6 +41,9 @@ export const REASONS = {
   "build-ingress": "Only the agent itself can use its build service.",
   buildkit: "The agent sends its image builds here.",
   "no-ports": "Nothing here accepts connections.",
+  proxy: "The agent connects through AgentHive’s egress proxy.",
+  "proxy-down": "The egress proxy isn’t running.",
+  "around-proxy": "A preset opens the internet directly, around the egress proxy.",
   "no-ingress-peer": "Ingress is restricted, but no ingress peer is set, so public hostnames stop answering.",
 };
 
