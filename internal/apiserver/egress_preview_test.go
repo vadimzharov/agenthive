@@ -251,6 +251,16 @@ func TestInstanceProxyStateExplainsNoProxySourcesAndPending(t *testing.T) {
 	}
 }
 
+func TestPreviewNoInternetReportsProxyRemovalCause(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	yes := true
+	inst := &instances.Instance{Spec: instances.StoredSpec{ID: "bcdfghjklmnp", Name: "agent", EgressProxy: &yes, EgressProxyApplied: true}}
+	got, err := ts.previewNoInternet(context.Background(), []*instances.Instance{inst}, instances.NetworkPolicySetting{AgentEgress: "open", EgressProxyMode: "optional"}, instances.NetworkPolicySetting{AgentEgress: "restricted", EgressProxyMode: "off"}, map[string]string{}, nil)
+	if err != nil || len(got) != 1 || got[0].ID != inst.Spec.ID {
+		t.Fatalf("noInternet=%+v err=%v", got, err)
+	}
+}
+
 func TestNetworkPolicyPreviewRejectsRestrictedCiliumWithoutCRD(t *testing.T) {
 	ts := setupEgressPreviewServer(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/settings/network-policy/preview", strings.NewReader(`{"mode":"restricted-cilium","ingressFrom":[]}`))

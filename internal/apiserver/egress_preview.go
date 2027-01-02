@@ -48,10 +48,11 @@ type proxyChangeSet struct {
 		Name string `json:"name"`
 		URL  string `json:"url"`
 	} `json:"modelUnreachable"`
+	NoInternet []egressPreviewAgent `json:"noInternet"`
 }
 
 func previewProxySwitches(list []*instances.Instance, oldMode, newMode string, presets []v1alpha1.EgressPreset) proxyChangeSet {
-	changes := proxyChangeSet{SwitchOn: []egressPreviewAgent{}, SwitchOff: []egressPreviewAgent{}, ModelUnreachable: []struct {
+	changes := proxyChangeSet{SwitchOn: []egressPreviewAgent{}, SwitchOff: []egressPreviewAgent{}, NoInternet: []egressPreviewAgent{}, ModelUnreachable: []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 		URL  string `json:"url"`
@@ -93,6 +94,42 @@ func previewProxySwitches(list []*instances.Instance, oldMode, newMode string, p
 	sort.Slice(changes.SwitchOn, func(i, j int) bool { return changes.SwitchOn[i].ID < changes.SwitchOn[j].ID })
 	sort.Slice(changes.SwitchOff, func(i, j int) bool { return changes.SwitchOff[i].ID < changes.SwitchOff[j].ID })
 	return changes
+}
+
+func (s *Server) previewNoInternet(ctx context.Context, list []*instances.Instance, current, proposed instances.NetworkPolicySetting, attach map[string]string, presets []v1alpha1.EgressPreset) ([]egressPreviewAgent, error) {
+	out := []egressPreviewAgent{}
+	if proposed.AgentEgress != "restricted" {
+		return out, nil
+	}
+	direct := map[string]bool{}
+	for _, preset := range presets {
+		if netdiagram.PresetOpensInternetDirectly(&preset) {
+			direct[preset.Name] = true
+		}
+	}
+	for _, inst := range list {
+		oldProxy := instances.EffectiveEgressProxy(current.EgressProxyMode, inst.Spec.EgressProxy)
+		newProxy := instances.EffectiveEgressProxy(proposed.EgressProxyMode, inst.Spec.EgressProxy)
+		if newProxy || !(oldProxy || current.AgentEgress == "open") {
+			continue
+		}
+		effective, err := s.provisioner.EffectiveEgressPresetsWithAttach(ctx, inst.Spec, attach)
+		if err != nil {
+			return nil, err
+		}
+		opens := false
+		for _, preset := range effective {
+			if direct[preset.Name] {
+				opens = true
+				break
+			}
+		}
+		if !opens {
+			out = append(out, previewAgent(inst))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }
 
 func proxyModelUnreachable(ctx context.Context, list []*instances.Instance, mode string, presets []v1alpha1.EgressPreset) []struct {
@@ -387,6 +424,11 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 	}
 	proxyChanges := previewProxySwitches(list, current.EgressProxyMode, req.EgressProxyMode, presetListFromMaps(presetRules, presetHosts, presetAttach).Items)
 	proxyChanges.ModelUnreachable = proxyModelUnreachable(r.Context(), list, req.EgressProxyMode, presetListFromMaps(presetRules, presetHosts, presetAttach).Items)
+	proxyChanges.NoInternet, err = s.previewNoInternet(r.Context(), list, current, instances.NetworkPolicySetting{AgentEgress: req.AgentEgress, EgressProxyMode: req.EgressProxyMode}, presetAttach, presetListFromMaps(presetRules, presetHosts, presetAttach).Items)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
 	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram, "egressProxyMode": req.EgressProxyMode, "egressProxyChanges": proxyChanges})
 }
 

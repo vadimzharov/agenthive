@@ -582,8 +582,10 @@ Cilium is available, and an optional `attach` map of preset names to attach
 modes. It also accepts `egressProxyMode` and reports `egressProxyChanges`:
 agents switching on or off at their next restart, presets ignored under
 Required, and model URLs that the proxy refuses without a matching preset.
-Credentials are removed from URLs in that list. Returns `503` when the
-controller is not ready.
+`noInternet` lists agents that will lose internet access when the change turns
+off their proxy while restricted egress applies and no effective preset opens
+the internet. Credentials are removed from model URLs in that list. Returns
+`503` when the controller is not ready.
 
 ## Credentials and ownership
 

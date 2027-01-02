@@ -15044,7 +15044,7 @@ components:
         savedDiagram: {$ref: "#/components/schemas/NetworkDiagram"}
         egressProxyChanges:
           type: object
-          required: [switchOn, switchOff, presetsNotApplied, modelUnreachable]
+          required: [switchOn, switchOff, presetsNotApplied, modelUnreachable, noInternet]
           properties:
             switchOn: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
             switchOff: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
@@ -15065,6 +15065,7 @@ components:
                   id: {type: string}
                   name: {type: string}
                   url: {type: string}
+            noInternet: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
       required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram, egressProxyChanges]
     EgressPresetPreview:
       type: object
