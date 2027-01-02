@@ -61,8 +61,15 @@ type NetworkPolicySetting struct {
 }
 
 // EffectiveEgressProxy applies fleet policy to an optional owner preference.
+func EgressProxyModeOrOff(mode string) string {
+	if mode == "" {
+		return "off"
+	}
+	return mode
+}
+
 func EffectiveEgressProxy(mode string, requested *bool) bool {
-	switch mode {
+	switch EgressProxyModeOrOff(mode) {
 	case "required":
 		return true
 	case "off":
@@ -83,6 +90,7 @@ func (p *Provisioner) effectiveEgressProxy(ctx context.Context, spec StoredSpec)
 }
 
 func validateEgressProxyPreference(mode string, requested *bool) error {
+	mode = EgressProxyModeOrOff(mode)
 	if requested == nil {
 		return nil
 	}
@@ -98,6 +106,12 @@ func validateEgressProxyPreference(mode string, requested *bool) error {
 type EgressProxyPreferenceError struct{ Message string }
 
 func (e EgressProxyPreferenceError) Error() string { return e.Message }
+
+type EgressProxyNotInstalledError struct{}
+
+func (EgressProxyNotInstalledError) Error() string {
+	return "egress proxy must be installed before enabling egressProxyMode"
+}
 
 func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*NetworkPolicySetting, error) {
 	data, err := s.rawOverrides(ctx)

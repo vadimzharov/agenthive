@@ -2,12 +2,18 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
 	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
@@ -25,6 +31,41 @@ func TestValidateNoProxyEntries(t *testing.T) {
 	}
 	if err := ValidateNoProxyEntries(make([]string, 33)); err == nil {
 		t.Fatal("accepted more than 32 entries")
+	}
+}
+
+func TestEffectiveNoProxyFiltersAndIncludesEffectivePresetSources(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	direct := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "defs", Name: "direct"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", NoProxy: []string{"ignored.example"}, Egress: []networkingv1.NetworkPolicyEgressRule{
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}},
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "::/0"}}}},
+	}}}
+	build := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "defs", Name: "build-private"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", NoProxy: []string{"registry.example"}}}
+	buildDirect := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "defs", Name: "build-direct"}, Spec: direct.Spec}
+	definitionClient := ctrlfake.NewClientBuilder().WithScheme(scheme).WithObjects(direct, build, buildDirect).Build()
+	proxy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "agenthive-egress-proxy"}, Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Args: []string{"--blocked-cidrs=8.8.8.0/24"}}}}}}}
+	p := &Provisioner{cfg: ProvisionerConfig{AgentHiveNamespace: "agenthive", ClusterDomain: "corp.local"}, k8s: k8sfake.NewSimpleClientset(proxy), definitionClient: definitionClient, definitionNS: "defs"}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
+	p.networkPolicyInitialized.Store(true)
+	got, err := p.EffectiveNoProxy(context.Background(), StoredSpec{
+		EgressPresets: []string{"direct"}, LLMBaseURL: "https://8.8.8.8/v1",
+		Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"buildEgressPresets":["build-private","build-direct"]}`)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"8.8.8.8", "registry.example"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("NO_PROXY %v lacks %q", got, want)
+		}
+	}
+	for _, excluded := range []string{"ignored.example", "build-direct"} {
+		if slices.Contains(got, excluded) {
+			t.Errorf("NO_PROXY %v unexpectedly includes %q", got, excluded)
+		}
 	}
 }
 

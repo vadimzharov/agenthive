@@ -106,7 +106,13 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err := s.provisioner.ValidateNetworkPolicySetting(r.Context(), instances.NetworkPolicySetting{Mode: req.Mode, IngressFrom: *req.IngressFrom, AgentEgress: req.AgentEgress, EgressProxyMode: req.EgressProxyMode}); err != nil {
-		writeError(w, 422, err)
+		var proxyNotInstalled instances.EgressProxyNotInstalledError
+		var validation instances.NetworkPolicyValidationError
+		if errors.As(err, &proxyNotInstalled) || errors.As(err, &validation) {
+			writeError(w, 422, err)
+		} else {
+			writeError(w, 500, err)
+		}
 		return
 	}
 	if req.Mode == "restricted-cilium" && !available {

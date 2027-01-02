@@ -356,7 +356,7 @@ func (p *Provisioner) validateEgressProxyMode(ctx context.Context, mode string) 
 	}
 	_, err = p.k8s.AppsV1().Deployments(p.cfg.AgentHiveNamespace).Get(ctx, egressproxyapi.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return NetworkPolicyValidationError{fmt.Errorf("egress proxy must be installed before enabling egressProxyMode")}
+		return EgressProxyNotInstalledError{}
 	}
 	return err
 }

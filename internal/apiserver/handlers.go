@@ -2673,6 +2673,11 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	req := instances.NetworkPolicySetting{Mode: *body.Mode, IngressFrom: *body.IngressFrom, AgentEgress: agentEgress, EgressProxyMode: egressProxyMode}
 	count, failed, err := s.provisioner.SetNetworkPolicySettings(r.Context(), req)
 	if err != nil {
+		var proxyNotInstalled instances.EgressProxyNotInstalledError
+		if errors.As(err, &proxyNotInstalled) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var validation instances.NetworkPolicyValidationError
 		if errors.As(err, &validation) {
 			writeError(w, http.StatusBadRequest, err)
@@ -3802,7 +3807,17 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 	}
 	setting := instances.NetworkPolicySetting{Mode: *req.Mode, IngressFrom: *req.IngressFrom, AgentEgress: *req.AgentEgress, EgressProxyMode: egressProxyMode}
 	if err := s.provisioner.ValidateNetworkPolicySetting(r.Context(), setting); err != nil {
-		writeError(w, 400, err)
+		var proxyNotInstalled instances.EgressProxyNotInstalledError
+		if errors.As(err, &proxyNotInstalled) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		var validation instances.NetworkPolicyValidationError
+		if errors.As(err, &validation) {
+			writeError(w, http.StatusBadRequest, err)
+		} else {
+			writeError(w, http.StatusInternalServerError, err)
+		}
 		return
 	}
 	presetNames := make([]string, 0, len(req.Attach))
@@ -3854,6 +3869,11 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 	}
 	_, failures, err := s.provisioner.SetNetworkPolicySettingsWithAttach(r.Context(), setting, req.Attach)
 	if err != nil {
+		var proxyNotInstalled instances.EgressProxyNotInstalledError
+		if errors.As(err, &proxyNotInstalled) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		parts["network"] = networkSavePart{Status: "failed", Error: err.Error()}
 		writeJSON(w, 200, map[string]any{"parts": parts})
 		return

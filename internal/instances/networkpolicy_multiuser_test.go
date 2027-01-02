@@ -124,6 +124,7 @@ func TestEffectiveEgressProxy(t *testing.T) {
 		requested *bool
 		want      bool
 	}{
+		{"", nil, false}, {"", &yes, false}, {"", &no, false},
 		{"off", nil, false}, {"off", &yes, false},
 		{"optional", nil, false}, {"optional", &yes, true}, {"optional", &no, false},
 		{"default", nil, true}, {"default", &yes, true}, {"default", &no, false},
@@ -133,6 +134,9 @@ func TestEffectiveEgressProxy(t *testing.T) {
 		if got := EffectiveEgressProxy(tt.mode, tt.requested); got != tt.want {
 			t.Errorf("EffectiveEgressProxy(%q, %v) = %t, want %t", tt.mode, tt.requested, got, tt.want)
 		}
+	}
+	if err := validateEgressProxyPreference("", &yes); err == nil {
+		t.Fatal("empty fleet mode accepted an explicit proxy opt-in; empty must mean off")
 	}
 }
 

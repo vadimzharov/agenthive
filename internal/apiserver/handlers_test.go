@@ -140,6 +140,11 @@ func TestNetworkPolicySettingsHandlerRequiredFieldsAndApplied(t *testing.T) {
 	if _, ok := response["applied"]; !ok {
 		t.Fatalf("successful response lacks applied block: %s", good.Body.String())
 	}
+	proxyUnavailable := httptest.NewRecorder()
+	s.handleSetNetworkPolicySettings(proxyUnavailable, httptest.NewRequest(http.MethodPut, "/api/settings/network-policy", strings.NewReader(`{"mode":"restricted","ingressFrom":[],"agentEgress":"open","egressProxyMode":"optional"}`)))
+	if proxyUnavailable.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("uninstalled proxy status=%d body=%s, want 422", proxyUnavailable.Code, proxyUnavailable.Body.String())
+	}
 }
 
 func TestNetworkPolicySettingHandlersFailWhenCurrentSettingsCannotBeRead(t *testing.T) {
