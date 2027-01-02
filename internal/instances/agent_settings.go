@@ -74,18 +74,30 @@ func EffectiveEgressProxy(mode string, requested *bool) bool {
 	}
 }
 
+func (p *Provisioner) effectiveEgressProxy(ctx context.Context, spec StoredSpec) (bool, error) {
+	setting, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		return false, err
+	}
+	return EffectiveEgressProxy(setting.EgressProxyMode, spec.EgressProxy), nil
+}
+
 func validateEgressProxyPreference(mode string, requested *bool) error {
 	if requested == nil {
 		return nil
 	}
 	if mode == "off" && *requested {
-		return fmt.Errorf("egressProxy cannot be enabled while the fleet egress proxy mode is off")
+		return EgressProxyPreferenceError{Message: "egressProxy cannot be enabled while the fleet egress proxy mode is off"}
 	}
 	if mode == "required" && !*requested {
-		return fmt.Errorf("egressProxy cannot be disabled while the fleet egress proxy mode is required")
+		return EgressProxyPreferenceError{Message: "egressProxy cannot be disabled while the fleet egress proxy mode is required"}
 	}
 	return nil
 }
+
+type EgressProxyPreferenceError struct{ Message string }
+
+func (e EgressProxyPreferenceError) Error() string { return e.Message }
 
 func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*NetworkPolicySetting, error) {
 	data, err := s.rawOverrides(ctx)

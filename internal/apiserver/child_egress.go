@@ -50,6 +50,18 @@ func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusForbidden, fmt.Errorf("parent agent does not have agenthive-access enabled"))
 		return false
 	}
+	setting, _, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return false
+	}
+	proxyChild := instances.EffectiveEgressProxy(setting.EgressProxyMode, parent.EgressProxy) || parent.EgressProxyApplied
+	if req.EgressProxy != nil && *req.EgressProxy != proxyChild {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "an instance key cannot change egressProxy for a child"})
+		return false
+	}
+	req.EgressProxy = &proxyChild
+	req.EgressProxyInherited = true
 	var config struct {
 		ChildEgressPresets []string `json:"childEgressPresets"`
 	}
@@ -64,6 +76,15 @@ func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, 
 		return false
 	}
 	req.EgressPresets = selected
+	return true
+}
+
+func rejectInstanceKeyProxyUpdate(w http.ResponseWriter, r *http.Request, req instances.UpdateRequest) bool {
+	identity := identityFromContext(r.Context())
+	if identity.Via == "api-key" && identity.APIKeyScope == "instance" && req.EgressProxy != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "an instance key cannot change egressProxy"})
+		return false
+	}
 	return true
 }
 

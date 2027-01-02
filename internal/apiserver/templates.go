@@ -271,6 +271,11 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusBadRequest, err)
 		return false
 	}
+	identity := identityFromContext(r.Context())
+	if identity.Via == "api-key" && identity.APIKeyScope == "instance" && create.EgressProxy != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "an instance key cannot change egressProxy in a template"})
+		return false
+	}
 	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && requiredTemplateParam(req.Parameters, "taskInstructions") {
 		create.TaskInstructions = "template parameter supplied at deployment"
 	}
@@ -353,6 +358,11 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 	create.TemplateOpenSSH = templateHasCredentialNeed(req.Parameters, "ssh") && create.SSHCredentialID == ""
 	create.TemplateOpenEnvKeys = templateOpenEnvKeys(req.Parameters)
 	if _, err := s.provisioner.CheckCreateAvailableForTemplate(r.Context(), create); err != nil {
+		var presetErr instances.EgressPresetSelectionError
+		if errors.As(err, &presetErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return false
+		}
 		var fg *instances.FieldGatedError
 		if errors.As(err, &fg) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fg.Fields})

@@ -541,6 +541,16 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, err)
 			return
 		}
+		var envProxyErr instances.ProxyEnvironmentConflictError
+		if errors.As(err, &envProxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		var proxyErr instances.EgressProxyPreferenceError
+		if errors.As(err, &proxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var fgErr *instances.FieldGatedError
 		if errors.As(err, &fgErr) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
@@ -614,12 +624,27 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	warnings, err := s.provisioner.CheckCreateAvailable(r.Context(), req)
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
+		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings, "proxyVariables": warnings.ProxyVariables, "proxyPresetWarnings": warnings.ProxyPresetWarnings})
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit), errors.Is(err, instances.ErrOwnerQuotaLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
 	case errors.Is(err, instances.ErrAgentQuotaRead):
 		writeError(w, http.StatusInternalServerError, err)
 	default:
+		var presetErr instances.EgressPresetSelectionError
+		if errors.As(err, &presetErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		var envProxyErr instances.ProxyEnvironmentConflictError
+		if errors.As(err, &envProxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		var proxyErr instances.EgressProxyPreferenceError
+		if errors.As(err, &proxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var fgErr *instances.FieldGatedError
 		if errors.As(err, &fgErr) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
@@ -641,6 +666,9 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	var req instances.UpdateRequest
 	if err := decodeInstanceRequest(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if !rejectInstanceKeyProxyUpdate(w, r, req) {
 		return
 	}
 	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
@@ -666,6 +694,16 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
 	case err != nil:
+		var envProxyErr instances.ProxyEnvironmentConflictError
+		if errors.As(err, &envProxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		var proxyErr instances.EgressProxyPreferenceError
+		if errors.As(err, &proxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var fgErr *instances.FieldGatedError
 		if errors.As(err, &fgErr) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
@@ -673,7 +711,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusBadRequest, err)
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
+		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings, "proxyVariables": warnings.ProxyVariables, "proxyPresetWarnings": warnings.ProxyPresetWarnings})
 	}
 }
 
@@ -685,6 +723,9 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	var req instances.UpdateRequest
 	if err := decodeInstanceRequest(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if !rejectInstanceKeyProxyUpdate(w, r, req) {
 		return
 	}
 	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
@@ -711,8 +752,18 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrSandboxNamespaceTerminating), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrBackupInProgress):
 		writeError(w, http.StatusConflict, err)
 	default:
+		var envProxyErr instances.ProxyEnvironmentConflictError
+		if errors.As(err, &envProxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var presetErr instances.EgressPresetSelectionError
 		if errors.As(err, &presetErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		var proxyErr instances.EgressProxyPreferenceError
+		if errors.As(err, &proxyErr) {
 			writeError(w, http.StatusUnprocessableEntity, err)
 			return
 		}
@@ -2588,7 +2639,7 @@ func (s *Server) handleGetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	}
 	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored}
 	if specs, listErr := s.provisioner.ListStoredSpecs(r.Context()); listErr != nil {
-		writeError(w, http.StatusInternalServerError, listErr)
+		writeError(w, 500, listErr)
 		return
 	} else {
 		response.EgressProxyAgents = proxyAgentCounts(specs, setting.EgressProxyMode)
@@ -2622,7 +2673,12 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	if body.AgentEgress != nil {
 		agentEgress = *body.AgentEgress
 	}
-	if current, _, err := s.provisioner.NetworkPolicySettings(r.Context()); err == nil {
+	if body.AgentEgress == nil || body.EgressProxyMode == nil {
+		current, _, err := s.provisioner.NetworkPolicySettings(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
 		if body.AgentEgress == nil {
 			agentEgress = current.AgentEgress
 		}
@@ -2658,7 +2714,12 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	if err != nil {
 		log.Printf("read egress proxy deployment status: %v", err)
 	}
-	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, Applied: &struct {
+	specs, listErr := s.provisioner.ListStoredSpecs(r.Context())
+	if listErr != nil {
+		writeError(w, 500, listErr)
+		return
+	}
+	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, EgressProxyAgents: proxyAgentCounts(specs, setting.EgressProxyMode), Applied: &struct {
 		Namespaces int                              `json:"namespaces"`
 		Failed     []instances.NetworkPolicyFailure `json:"failed"`
 	}{Namespaces: count, Failed: failed}}
@@ -3745,7 +3806,12 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 		return
 	}
 	egressProxyMode := "off"
-	if current, _, err := s.provisioner.NetworkPolicySettings(r.Context()); err == nil {
+	if req.EgressProxyMode == nil {
+		current, _, err := s.provisioner.NetworkPolicySettings(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
 		egressProxyMode = current.EgressProxyMode
 	}
 	if req.EgressProxyMode != nil {
@@ -3811,5 +3877,10 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 	}
 	parts["network"] = networkSavePart{Status: "saved"}
 	log.Printf("audit: network settings actor=%q mode=%q agentEgress=%q attachCount=%d", identityFromContext(r.Context()).Subject, setting.Mode, setting.AgentEgress, len(req.Attach))
-	writeJSON(w, 200, map[string]any{"parts": parts, "appliedFailures": failures, "egressProxyMode": setting.EgressProxyMode})
+	specs, listErr := s.provisioner.ListStoredSpecs(r.Context())
+	if listErr != nil {
+		writeError(w, 500, listErr)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"parts": parts, "appliedFailures": failures, "egressProxyMode": setting.EgressProxyMode, "egressProxyAgents": proxyAgentCounts(specs, setting.EgressProxyMode)})
 }

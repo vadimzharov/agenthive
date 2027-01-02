@@ -422,6 +422,9 @@ func goldenValues(t *testing.T, agent AgentType, mode string, browser, readOnly 
 	t.Helper()
 	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
 	spec := fullSpec()
+	// The shared round-trip fixture opts into the proxy; chart goldens model
+	// the default, not-yet-proxied workload unless a test changes this.
+	spec.EgressProxyApplied = false
 	// This fixture represents an ordinary task agent, which has no webhook
 	// deadline. Webhook-specific render behavior is covered separately.
 	spec.TaskTimeoutSeconds = 0

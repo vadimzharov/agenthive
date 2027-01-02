@@ -108,6 +108,11 @@ func (p *Provisioner) Start(ctx context.Context, id string) (*Instance, error) {
 	if err := p.checkRestoredChange(ctx, *spec); err != nil {
 		return nil, err
 	}
+	proxyOn, err := p.effectiveEgressProxy(ctx, *spec)
+	if err != nil {
+		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
+	}
+	spec.EgressProxyApplied = proxyOn
 
 	// Persist stopped=false.
 	spec.Stopped = false

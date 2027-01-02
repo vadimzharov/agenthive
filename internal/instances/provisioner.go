@@ -920,8 +920,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 			}
 			setting = &current
 		}
-		if err := validateEgressProxyPreference(setting.EgressProxyMode, req.EgressProxy); err != nil {
-			return nil, err
+		if !req.EgressProxyInherited {
+			if err := validateEgressProxyPreference(setting.EgressProxyMode, req.EgressProxy); err != nil {
+				return nil, err
+			}
 		}
 	}
 	spec.EgressProxy = cloneBoolPointer(req.EgressProxy)
@@ -934,10 +936,29 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateEgressPresetSelection(ctx, spec.EgressPresets); err != nil {
 		return nil, err
 	}
-	if setting := p.networkPolicySetting.Load(); setting != nil && setting.AgentEgress == "restricted" && req.EgressPresets == nil {
-		spec.EgressPresets = p.defaultEgressPresetNames(ctx)
+	proxyMode := "off"
+	if setting := p.networkPolicySetting.Load(); setting != nil {
+		proxyMode = setting.EgressProxyMode
+	}
+	if req.EgressPresets != nil {
+		if err := p.validateProxyPresetSelection(ctx, spec.EgressPresets, proxyMode); err != nil {
+			return nil, err
+		}
+	}
+	if setting := p.networkPolicySetting.Load(); setting != nil && req.EgressPresets == nil && (setting.AgentEgress == "restricted" || EffectiveEgressProxy(setting.EgressProxyMode, spec.EgressProxy) || req.EgressProxyInherited) {
+		spec.EgressPresets = p.defaultEgressPresetNamesForAgent(ctx, spec, nil)
 	}
 	spec.EgressPresets = p.optionalEgressPresetNames(ctx, spec.EgressPresets)
+	proxyOn, err := p.effectiveEgressProxy(ctx, spec)
+	if err != nil {
+		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
+	}
+	spec.EgressProxyApplied = proxyOn || req.EgressProxyInherited
+	if spec.EgressProxyApplied {
+		if names := p.proxyEnvOverrideNames(ctx, spec); len(names) > 0 {
+			return nil, ProxyEnvironmentConflictError{Names: names}
+		}
+	}
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 	}
@@ -1585,6 +1606,26 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateCustomEnvCredentialCollisions(ctx, req.Env, envIDs, req.EnvCredentialNames); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	proxySpec := StoredSpec{Template: req.Template, EgressProxy: cloneBoolPointer(req.EgressProxy), Env: req.Env, EnvCredentialIDs: envIDs, EnvCredentialNames: envNames}
+	proxyOn, err := p.effectiveEgressProxy(ctx, proxySpec)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	proxyOn = proxyOn || req.EgressProxyInherited
+	proxyMode := "off"
+	if setting := p.networkPolicySetting.Load(); setting != nil {
+		proxyMode = setting.EgressProxyMode
+	}
+	if req.EgressPresets != nil {
+		if err := p.validateProxyPresetSelection(ctx, *req.EgressPresets, proxyMode); err != nil {
+			return checkCreateWarnings{}, err
+		}
+	}
+	if proxyOn {
+		if names := p.proxyEnvOverrideNames(ctx, proxySpec); len(names) > 0 {
+			return checkCreateWarnings{}, ProxyEnvironmentConflictError{Names: names}
+		}
+	}
 	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, registryIDs); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1731,6 +1772,15 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 	// Hostname conflict check (issue #106): only explicitly given hosts
 	// can conflict at precheck (defaults contain the not-yet-assigned id).
 	warnings := newCheckCreateWarnings()
+	if proxyOn {
+		warnings.ProxyVariables = p.proxyEnvOverrideNames(ctx, proxySpec)
+		if req.EgressPresets != nil {
+			proxySpec.EgressPresets = append([]string(nil), (*req.EgressPresets)...)
+		} else {
+			proxySpec.EgressPresets = p.defaultEgressPresetNamesForAgent(ctx, proxySpec, nil)
+		}
+		warnings.ProxyPresetWarnings = p.proxyPresetWarnings(ctx, proxySpec)
+	}
 
 	// Intra-request duplicates.
 	explicitHosts := make(map[string]string)
@@ -1898,6 +1948,18 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 		}
 		normalizeCapabilities(&proposed)
 	}
+	if req.EgressPresets != nil {
+		selected := append([]string(nil), (*req.EgressPresets)...)
+		if err := p.validateEgressPresetSelection(ctx, selected); err != nil {
+			return checkCreateWarnings{}, err
+		}
+		if setting := p.networkPolicySetting.Load(); setting != nil {
+			if err := p.validateProxyPresetSelection(ctx, selected, setting.EgressProxyMode); err != nil {
+				return checkCreateWarnings{}, err
+			}
+		}
+		proposed.EgressPresets = p.optionalEgressPresetNames(ctx, selected)
+	}
 	defaultChildEgressPresets(&proposed)
 	if raw := proposed.Capabilities["buildkit"]; len(raw) > 0 && string(raw) != "null" {
 		var buildkit struct {
@@ -1923,6 +1985,23 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if req.EnvCredentialNames != nil {
 		proposed.EnvCredentialNames = req.EnvCredentialNames
 	}
+	proxyOn, err := p.effectiveEgressProxy(ctx, proposed)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if req.EgressPresets != nil {
+		setting := p.networkPolicySetting.Load()
+		if setting != nil {
+			if err := p.validateProxyPresetSelection(ctx, proposed.EgressPresets, setting.EgressProxyMode); err != nil {
+				return checkCreateWarnings{}, err
+			}
+		}
+	}
+	if proxyOn {
+		if err := p.validateProxyEnvChanges(ctx, *existing, proposed, req); err != nil {
+			return checkCreateWarnings{}, err
+		}
+	}
 	if req.LLMBaseURL != "" {
 		proposed.LLMBaseURL = req.LLMBaseURL
 	}
@@ -1938,6 +2017,10 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 
 	// Check for conflicts.
 	warnings := newCheckCreateWarnings()
+	if proxyOn {
+		warnings.ProxyVariables = p.proxyEnvOverrideNames(ctx, proposed)
+		warnings.ProxyPresetWarnings = p.proxyPresetWarnings(ctx, proposed)
+	}
 	conflicts := p.checkHostConflicts(ctx, proposed)
 	for _, c := range conflicts {
 		wType := "HostConflict"
@@ -2306,6 +2389,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		if err := p.validateEgressPresetSelection(ctx, selected); err != nil {
 			return nil, err
 		}
+		if setting := p.networkPolicySetting.Load(); setting != nil {
+			if err := p.validateProxyPresetSelection(ctx, selected, setting.EgressProxyMode); err != nil {
+				return nil, err
+			}
+		}
 		spec.EgressPresets = p.optionalEgressPresetNames(ctx, selected)
 	}
 	if req.EgressProxy != nil {
@@ -2479,6 +2567,15 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 		spec.EnvCredentialIDs = resolved
 		spec.EnvCredentialNames = resolvedNames
+	}
+	proxyOn, err := p.effectiveEgressProxy(ctx, spec)
+	if err != nil {
+		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
+	}
+	if proxyOn {
+		if err := p.validateProxyEnvChanges(ctx, *existing, spec, req); err != nil {
+			return nil, err
+		}
 	}
 	if req.DockerConfigCredentialIDs != nil || req.DockerConfigCredentialNames != nil {
 		names, ids := req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs
@@ -4941,6 +5038,12 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 				"content": content,
 			}
 		}
+	}
+	if err := p.configureProxyValues(ctx, spec, values); err != nil {
+		return nil, err
+	}
+	if proxied(spec) && !CapabilityMapEnables(spec.Capabilities, "agenthive-access") {
+		delete(skills, "agenthive-access")
 	}
 	// Managed-config skills (issue #67): tell the agent its own config
 	// file is a read-only mount and where it's edited instead. Set

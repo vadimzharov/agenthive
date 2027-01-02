@@ -142,6 +142,37 @@ func TestNetworkPolicySettingsHandlerRequiredFieldsAndApplied(t *testing.T) {
 	}
 }
 
+func TestNetworkPolicySettingHandlersFailWhenCurrentSettingsCannotBeRead(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    string
+		handler func(*Server, http.ResponseWriter, *http.Request)
+	}{
+		{"network-policy", `{"mode":"restricted","ingressFrom":[]}`, (*Server).handleSetNetworkPolicySettings},
+		{"network", `{"mode":"restricted","ingressFrom":[],"agentEgress":"open","attach":{}}`, (*Server).handleSetNetworkSettings},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k8s := fake.NewSimpleClientset()
+			k8s.PrependReactor("get", "configmaps", func(ktesting.Action) (bool, runtime.Object, error) {
+				return true, nil, fmt.Errorf("settings read failed")
+			})
+			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+			cfg := instances.DefaultConfig()
+			cfg.AuthMode, cfg.AgentHiveNamespace = "local", testNS
+			prov := instances.NewProvisioner(k8s, dyn, nil, nil, instances.NewStore(k8s, dyn, testNS), nil, instances.NewAgentSettingsStore(k8s, testNS), nil, cfg, nil)
+			s := &Server{provisioner: prov, authMode: AuthModeLocal}
+			w := httptest.NewRecorder()
+			tc.handler(s, w, httptest.NewRequest(http.MethodPut, "/api/settings/network-policy", strings.NewReader(tc.body)))
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("status=%d body=%s, want 500", w.Code, w.Body.String())
+			}
+			if actions := k8s.Actions(); len(actions) != 1 || actions[0].GetVerb() != "get" {
+				t.Fatalf("settings were written after failed read: %#v", actions)
+			}
+		})
+	}
+}
+
 type fixedAuthenticator struct{ identity Identity }
 
 func (a fixedAuthenticator) Auth(*http.Request) (Identity, error) { return a.identity, nil }
