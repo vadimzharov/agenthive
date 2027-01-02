@@ -857,9 +857,5 @@ func (p *Provisioner) proxyRequired() bool {
 }
 
 func publicCIDR(prefix *netip.Prefix) bool {
-	if prefix == nil {
-		return false
-	}
-	addr := prefix.Masked().Addr()
-	return addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast() && !addr.IsMulticast() && !addr.IsUnspecified()
+	return prefix != nil && netdiagram.ContainsPublicAddresses(*prefix)
 }

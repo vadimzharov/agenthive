@@ -1,6 +1,8 @@
 package netdiagram
 
 import (
+	"net/netip"
+
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -30,4 +32,18 @@ func PresetOpensInternetDirectly(preset *v1alpha1.EgressPreset) bool {
 	}
 	state, _ := addressState(publicPrefixes(), []*networkingv1.NetworkPolicy{policy})
 	return state == StateAllowed
+}
+
+// ContainsPublicAddresses reports whether a CIDR overlaps the public address
+// space used by the network diagram.
+func ContainsPublicAddresses(prefix netip.Prefix) bool {
+	if !prefix.IsValid() {
+		return false
+	}
+	for _, public := range publicPrefixes() {
+		if prefixOverlaps(prefix.Masked(), public) {
+			return true
+		}
+	}
+	return false
 }
