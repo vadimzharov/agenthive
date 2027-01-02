@@ -159,6 +159,7 @@ spec:
             - |
               {{- include "agenthive-instance.cloneScript" . | nindent 14 }}
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: REPO_COUNT
               value: {{ len .Values.cloneRepo.repos | quote }}
             {{- range $i, $repo := .Values.cloneRepo.repos }}
@@ -241,6 +242,7 @@ spec:
             - secretRef:
                 name: browser-auth
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
           startupProbe:
@@ -273,6 +275,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
           startupProbe:
@@ -317,6 +320,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}

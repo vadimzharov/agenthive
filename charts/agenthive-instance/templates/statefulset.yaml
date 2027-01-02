@@ -196,6 +196,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENTHIVE_UPLOADS_DIR
               value: {{ $agent.paths.uploads | quote }}
@@ -394,6 +395,7 @@ spec:
             - secretRef:
                 name: browser-auth
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
           volumeMounts:
@@ -431,6 +433,7 @@ spec:
             - name: browser-cdp
               containerPort: 9222
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
           volumeMounts:

@@ -135,6 +135,7 @@ spec:
             - |
               {{- include "agenthive-instance.cloneScript" . | nindent 14 }}
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: REPO_COUNT
               value: {{ len .Values.cloneRepo.repos | quote }}
             {{- range $i, $repo := .Values.cloneRepo.repos }}

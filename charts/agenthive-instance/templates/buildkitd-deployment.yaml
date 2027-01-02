@@ -127,6 +127,7 @@ spec:
           resources:
             {{- toYaml .Values.buildkit.resources | nindent 12 }}
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             {{- if .Values.dockerConfigSecretName }}
             - name: DOCKER_CONFIG
               value: /etc/buildkit-docker

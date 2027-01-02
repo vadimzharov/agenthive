@@ -834,3 +834,23 @@ Validate the opt-in proxy inputs without changing disabled chart output.
 {{- fail "egressProxy.url is required when egressProxy.enabled=true" -}}
 {{- end -}}
 {{- end -}}
+
+{{/* Proxy variables are opt-in; keep the default render byte-identical. */}}
+{{- define "agenthive-instance.egressProxyEnv" -}}
+{{- if .Values.egressProxy.enabled }}
+- name: HTTP_PROXY
+  value: {{ .Values.egressProxy.url | quote }}
+- name: HTTPS_PROXY
+  value: {{ .Values.egressProxy.url | quote }}
+- name: NO_PROXY
+  value: {{ join "," .Values.egressProxy.noProxy | quote }}
+- name: http_proxy
+  value: {{ .Values.egressProxy.url | quote }}
+- name: https_proxy
+  value: {{ .Values.egressProxy.url | quote }}
+- name: no_proxy
+  value: {{ join "," .Values.egressProxy.noProxy | quote }}
+- name: NODE_USE_ENV_PROXY
+  value: "1"
+{{- end }}
+{{- end -}}
