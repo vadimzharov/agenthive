@@ -89,6 +89,22 @@ func TestProxyDiagramMarksPathAndDirectPresetException(t *testing.T) {
 	}
 }
 
+// The rule that opens the proxy is no access to AgentHive's API or to other apps.
+func TestProxiedDiagramLeavesOutTheProxyRule(t *testing.T) {
+	policies, _, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "agent", ProxyEnabled: true, ProxyNamespace: "agenthive"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(policies, func(policy *networkingv1.NetworkPolicy) bool { return policy.Name == egresspolicy.ProxyPolicyName }) {
+		t.Fatal("the agent has no rule for the proxy")
+	}
+	for _, line := range AnalyzeEgress(EgressInput{Namespace: "agent", AgentHiveNamespace: "agenthive", Policies: policies, Proxied: true}) {
+		if line.ID == "agenthive" || line.ID == "cluster" && (line.State != StateBlocked || len(line.Places) != 0) {
+			t.Errorf("line for the proxy's own rule: %+v", line)
+		}
+	}
+}
+
 // Everything that the policies open to the internet without the proxy must be
 // visible, also what a Cilium host name rule opens.
 func TestProxiedDiagramShowsEveryDirectRoute(t *testing.T) {
