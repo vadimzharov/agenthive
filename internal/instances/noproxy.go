@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -13,6 +14,58 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
+
+var proxyManagedEnvNames = map[string]bool{
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true,
+	"http_proxy": true, "https_proxy": true, "no_proxy": true,
+	"NODE_USE_ENV_PROXY": true,
+}
+
+type ProxyEnvironmentConflictError struct{ Names []string }
+
+func (e ProxyEnvironmentConflictError) Error() string {
+	return fmt.Sprintf("proxy environment variables are managed by AgentHive: %s", strings.Join(e.Names, ", "))
+}
+
+func (p *Provisioner) proxyEnvOverrideNames(ctx context.Context, spec StoredSpec) []string {
+	seen := map[string]bool{}
+	for _, env := range spec.Env {
+		if proxyManagedEnvNames[env.Name] {
+			seen[env.Name] = true
+		}
+	}
+	metadata := p.credentialMetadata(ctx)
+	for _, id := range credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames) {
+		if item, ok := metadata[id]; ok && proxyManagedEnvNames[item.EnvVar] {
+			seen[item.EnvVar] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for name := range seen {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (p *Provisioner) validateProxyEnvChanges(ctx context.Context, existing StoredSpec, proposed StoredSpec, req UpdateRequest) error {
+	if req.Env == nil && req.EnvCredentialIDs == nil && req.EnvCredentialNames == nil {
+		return nil
+	}
+	changed := StoredSpec{}
+	if req.Env != nil && !reflect.DeepEqual(req.Env, existing.Env) {
+		changed.Env = req.Env
+	}
+	credentialsChanged := (req.EnvCredentialIDs != nil && !reflect.DeepEqual(req.EnvCredentialIDs, existing.EnvCredentialIDs)) || (req.EnvCredentialNames != nil && !reflect.DeepEqual(req.EnvCredentialNames, existing.EnvCredentialNames))
+	if credentialsChanged {
+		changed.EnvCredentialIDs = proposed.EnvCredentialIDs
+		changed.EnvCredentialNames = proposed.EnvCredentialNames
+	}
+	if names := p.proxyEnvOverrideNames(ctx, changed); len(names) > 0 {
+		return ProxyEnvironmentConflictError{Names: names}
+	}
+	return nil
+}
 
 // ValidateNoProxyEntries validates owner and preset bypass entries using the
 // same rules: DNS names (optionally leading with a dot) and single IPs only.
