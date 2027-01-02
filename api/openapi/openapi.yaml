@@ -12091,6 +12091,10 @@ components:
           type: array
           maxItems: 32
           items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
+        opensInternetDirectly:
+          type: boolean
+          readOnly: true
+          description: True when the preset permits direct access to all public addresses on any port.
           description: Owner supplied proxy bypass hosts.
         name:
           type: string

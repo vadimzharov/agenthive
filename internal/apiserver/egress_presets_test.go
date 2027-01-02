@@ -90,6 +90,23 @@ func TestWarningsForEgressPreset(t *testing.T) {
 	}
 }
 
+func TestEgressPresetItemIncludesProxyFields(t *testing.T) {
+	preset := v1alpha1.EgressPreset{Spec: v1alpha1.EgressPresetSpec{NoProxy: []string{"model.example"}, Egress: []networkingv1.NetworkPolicyEgressRule{{}}}}
+	item := egressPresetItem{EgressPreset: preset, OpensInternetDirectly: true}
+	encoded, err := json.Marshal(item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(encoded, &got); err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := got["spec"].(map[string]any)
+	if got["opensInternetDirectly"] != true || len(spec["noProxy"].([]any)) != 1 {
+		t.Fatalf("proxy fields missing from preset response: %s", encoded)
+	}
+}
+
 func TestBuildEgressOwnerOverrideGate(t *testing.T) {
 	s := newCatalogTestServer(t)
 	s.authMode = AuthModeLocal
