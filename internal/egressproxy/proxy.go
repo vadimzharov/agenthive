@@ -128,6 +128,10 @@ func (p *Proxy) Handler() http.Handler {
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) { writeProxyError(w, err) },
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p.Registry == nil {
+			writeLine(w, http.StatusInternalServerError, "proxy agent registry is unavailable")
+			return
+		}
 		if r.ProtoMajor != 1 {
 			writeLine(w, http.StatusBadRequest, "use HTTP/1.0 or HTTP/1.1")
 			return

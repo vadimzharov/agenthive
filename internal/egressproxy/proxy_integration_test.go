@@ -20,10 +20,16 @@ import (
 
 func testProxyTo(t *testing.T, addr string) *httptest.Server {
 	t.Helper()
-	p := &Proxy{LogWriter: io.Discard, Dialer: Dialer{dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
+	p := &Proxy{LogWriter: io.Discard, Registry: testRegistry(), Dialer: Dialer{dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	}}}
-	s := httptest.NewServer(p.Handler())
+	s := httptest.NewUnstartedServer(p.Handler())
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Listener = NewSourceLimitListener(listener, 1100)
+	s.Start()
 	t.Cleanup(s.Close)
 	return s
 }
@@ -223,10 +229,16 @@ func TestWaitTunnelsClosesHijackedTunnelAtDeadline(t *testing.T) {
 			go func() { _, _ = io.Copy(io.Discard, c); _ = c.Close() }()
 		}
 	}()
-	p := &Proxy{LogWriter: io.Discard, Dialer: Dialer{dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
+	p := &Proxy{LogWriter: io.Discard, Registry: testRegistry(), Dialer: Dialer{dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", origin.Addr().String())
 	}}}
-	srv := httptest.NewServer(p.Handler())
+	srv := httptest.NewUnstartedServer(p.Handler())
+	limitedListener, listenErr := net.Listen("tcp", "127.0.0.1:0")
+	if listenErr != nil {
+		t.Fatal(listenErr)
+	}
+	srv.Listener = NewSourceLimitListener(limitedListener, 1100)
+	srv.Start()
 	defer srv.Close()
 	client, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
 	if err != nil {

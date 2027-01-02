@@ -3,6 +3,7 @@ package egressproxy
 import (
 	"bytes"
 	"context"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 	"io"
 	"net"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestProxyRejectsUnsupportedRequests(t *testing.T) {
-	h := (&Proxy{ClusterDomain: "cluster.local", LogWriter: io.Discard}).Handler()
+	h := (&Proxy{ClusterDomain: "cluster.local", LogWriter: io.Discard, Registry: testRegistry()}).Handler()
 	for _, tc := range []struct {
 		method, target string
 		status         int
@@ -67,7 +68,7 @@ func TestNewProxyRequiresRegistry(t *testing.T) {
 
 func TestProxyLogOmitsHTTPPathQueryAndBody(t *testing.T) {
 	var output bytes.Buffer
-	h := (&Proxy{LogWriter: &output}).Handler()
+	h := (&Proxy{LogWriter: &output, Registry: testRegistry()}).Handler()
 	r := httptest.NewRequest("POST", "http://localhost/private-path?token=query-secret", strings.NewReader("body-secret"))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -86,7 +87,7 @@ func TestProxyLogsResolvedAddressForHTTP(t *testing.T) {
 	defer origin.Close()
 	address := strings.TrimPrefix(origin.URL, "http://")
 	var output bytes.Buffer
-	p := &Proxy{LogWriter: &output, Dialer: Dialer{Resolver: &fakeResolver{answers: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}, dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
+	p := &Proxy{LogWriter: &output, Registry: testRegistry(), Dialer: Dialer{Resolver: &fakeResolver{answers: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}, dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	}}}
 	w := httptest.NewRecorder()
@@ -98,5 +99,21 @@ func TestProxyLogsResolvedAddressForHTTP(t *testing.T) {
 	}
 	if strings.Contains(log, "private-path") || strings.Contains(log, "query-secret") {
 		t.Fatalf("log leaked request target: %s", log)
+	}
+}
+
+func testRegistry() *Registry {
+	r := NewRegistry()
+	r.agents[netip.MustParseAddr("192.0.2.1")] = egressproxyapi.Agent{IP: netip.MustParseAddr("192.0.2.1"), AgentID: "test", Part: egressproxyapi.PartAgent}
+	r.agents[netip.MustParseAddr("127.0.0.1")] = egressproxyapi.Agent{IP: netip.MustParseAddr("127.0.0.1"), AgentID: "test", Part: egressproxyapi.PartAgent}
+	r.ready = true
+	return r
+}
+
+func TestProxyHandlerRequiresRegistry(t *testing.T) {
+	w := httptest.NewRecorder()
+	(&Proxy{}).Handler().ServeHTTP(w, httptest.NewRequest("GET", "http://example.com/", nil))
+	if w.Code != 500 {
+		t.Fatalf("status=%d", w.Code)
 	}
 }
