@@ -60,6 +60,7 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	proxyLn = egressproxy.NewSourceLimitListener(proxyLn, 1100)
 	controlLn, err := net.Listen("tcp", *controlListen)
 	if err != nil {
 		_ = proxyLn.Close()
