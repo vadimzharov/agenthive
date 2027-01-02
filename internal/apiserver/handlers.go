@@ -2389,6 +2389,9 @@ type agentEgressSettingsResponse struct {
 	Cilium                     bool     `json:"cilium"`
 	DefaultBuildEgressPresets  []string `json:"defaultBuildEgressPresets"`
 	OwnersMayChangeBuildEgress bool     `json:"ownersMayChangeBuildEgress"`
+	EgressProxyMode            string   `json:"egressProxyMode"`
+	EgressProxyInstalled       bool     `json:"egressProxyInstalled"`
+	EgressProxyRunning         bool     `json:"egressProxyRunning"`
 }
 
 func (s *Server) handleGetAgentEgressSettings(w http.ResponseWriter, r *http.Request) {
@@ -2402,7 +2405,12 @@ func (s *Server) handleGetAgentEgressSettings(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, agentEgressSettingsResponse{AgentEgress: setting.AgentEgress, Cilium: cilium, DefaultBuildEgressPresets: defaults, OwnersMayChangeBuildEgress: ownersMayChange})
+	proxyStatus, err := s.egressProxyStatus(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, agentEgressSettingsResponse{AgentEgress: setting.AgentEgress, Cilium: cilium, DefaultBuildEgressPresets: defaults, OwnersMayChangeBuildEgress: ownersMayChange, EgressProxyMode: setting.EgressProxyMode, EgressProxyInstalled: proxyStatus.Installed, EgressProxyRunning: proxyStatus.Installed && proxyStatus.ReadyPods > 0})
 }
 
 type nodeSchedulingSettings struct {

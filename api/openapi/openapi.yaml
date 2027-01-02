@@ -10460,7 +10460,7 @@ components:
           example: https://registry.npmjs.org/
     AgentEgressSettings:
       type: object
-      required: [agentEgress, cilium, defaultBuildEgressPresets, ownersMayChangeBuildEgress]
+      required: [agentEgress, cilium, defaultBuildEgressPresets, ownersMayChangeBuildEgress, egressProxyMode, egressProxyInstalled, egressProxyRunning]
       properties:
         agentEgress:
           type: string
@@ -10471,6 +10471,13 @@ components:
           type: array
           items: {type: string}
         ownersMayChangeBuildEgress:
+          type: boolean
+        egressProxyMode:
+          type: string
+          enum: [off, optional, default, required]
+        egressProxyInstalled:
+          type: boolean
+        egressProxyRunning:
           type: boolean
     NodeSchedulingSettings:
       type: object

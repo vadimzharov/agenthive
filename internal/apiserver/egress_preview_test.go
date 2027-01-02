@@ -47,7 +47,7 @@ func TestGetAgentEgressSettingsUserReadableAndUnauthenticatedDenied(t *testing.T
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"agentEgress", "cilium", "defaultBuildEgressPresets", "ownersMayChangeBuildEgress"} {
+	for _, key := range []string{"agentEgress", "cilium", "defaultBuildEgressPresets", "ownersMayChangeBuildEgress", "egressProxyMode", "egressProxyInstalled", "egressProxyRunning"} {
 		if _, ok := got[key]; !ok {
 			t.Errorf("missing %q in response: %v", key, got)
 		}
