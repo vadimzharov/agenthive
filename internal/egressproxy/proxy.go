@@ -243,7 +243,7 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		agent, _ := r.Context().Value(agentContextKey{}).(egressproxyapi.Agent)
 		release, trackErr := p.Registry.TrackAgent(agent, ip, upstream)
 		if trackErr != nil {
-			logger.write(logEntry{Event: "refused", Conn: id, Agent: agent.AgentID, Part: string(agent.Part), Method: "CONNECT", Host: target.Host, Port: target.Port, Result: "refused", Reason: "proxy connection limit reached"})
+			logger.write(logEntry{Event: "refused", Conn: id, Agent: agent.AgentID, Part: string(agent.Part), Method: "CONNECT", Host: target.Host, Port: target.Port, Result: "refused", Reason: "source address is no longer registered"})
 			remote.Close()
 			writeProxyError(w, trackErr)
 			return
