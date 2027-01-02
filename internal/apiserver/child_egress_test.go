@@ -1,8 +1,18 @@
 package apiserver
 
 import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic/fake"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 )
 
 func TestChildEgressSelection(t *testing.T) {
@@ -20,5 +30,60 @@ func TestChildEgressSelection(t *testing.T) {
 	selected, rejected = childEgressSelection(&outside, allowed)
 	if selected != nil || !reflect.DeepEqual(rejected, []string{"outside"}) {
 		t.Fatalf("outside child selection = %v, rejected=%v", selected, rejected)
+	}
+}
+
+func TestInstanceKeyChildInheritsParentAppliedProxy(t *testing.T) {
+	ctx := context.Background()
+	kube := k8sfake.NewSimpleClientset()
+	dyn := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	settings := instances.NewAgentSettingsStore(kube, testNS)
+	if err := settings.SetNetworkPolicySetting(ctx, instances.NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := instances.DefaultConfig()
+	cfg.AuthMode, cfg.AgentHiveNamespace = "local", testNS
+	store := instances.NewStore(kube, dyn, testNS)
+	prov := instances.NewProvisioner(kube, dyn, nil, nil, store, nil, settings, nil, cfg, nil)
+	parent := instances.StoredSpec{Name: "parent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", EgressProxyApplied: true, Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"enabled":true}`)}}
+	if err := store.Reserve(ctx, parent, "req"); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{provisioner: prov}
+	r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(`{}`))
+	r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance", Instance: parent.ID}, "user"))
+	child := instances.CreateRequest{ParentID: parent.ID}
+	if !s.applyChildEgressPolicy(httptest.NewRecorder(), r, &child) {
+		t.Fatal("child inheritance rejected")
+	}
+	if child.EgressProxy == nil || !*child.EgressProxy || !child.EgressProxyInherited {
+		t.Fatalf("child proxy preference = %v inherited=%t", child.EgressProxy, child.EgressProxyInherited)
+	}
+	no := false
+	child = instances.CreateRequest{ParentID: parent.ID, EgressProxy: &no}
+	rec := httptest.NewRecorder()
+	if s.applyChildEgressPolicy(rec, r, &child) || rec.Code != 422 {
+		t.Fatalf("child proxy override accepted: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestInstanceKeyCannotUpdateOwnProxyPreference(t *testing.T) {
+	no := false
+	req := instances.UpdateRequest{EgressProxy: &no}
+	r := httptest.NewRequest("PUT", "/api/instances/parent", nil)
+	r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}, "user"))
+	rec := httptest.NewRecorder()
+	if rejectInstanceKeyProxyUpdate(rec, r, req) || rec.Code != 422 {
+		t.Fatalf("instance key update accepted proxy preference: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestInstanceKeyCannotSetProxyPreferenceInTemplate(t *testing.T) {
+	r := httptest.NewRequest("POST", "/api/templates", nil)
+	r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}, "user"))
+	rec := httptest.NewRecorder()
+	s := &Server{}
+	if s.validateTemplateCreate(rec, r, templateRequest{Instance: json.RawMessage(`{"name":"child-template","egressProxy":true}`)}) || rec.Code != 422 {
+		t.Fatalf("template proxy preference accepted: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

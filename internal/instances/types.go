@@ -692,6 +692,9 @@ type CreateRequest struct {
 	EgressPresets *[]string `json:"egressPresets,omitempty"`
 	EgressProxy   *bool     `json:"egressProxy,omitempty"`
 	NoProxy       *[]string `json:"noProxy,omitempty"`
+	// EgressProxyInherited is set only by the API for child creates through
+	// an instance key. It preserves the parent's effective/applied state.
+	EgressProxyInherited bool `json:"-"`
 	// TemplateOpenSSH and TemplateOpenEnvKeys are set only by template save validation.
 	// They are excluded from JSON so API callers cannot bypass setup checks.
 	TemplateOpenSSH     bool     `json:"-"`

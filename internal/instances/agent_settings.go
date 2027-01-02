@@ -87,13 +87,17 @@ func validateEgressProxyPreference(mode string, requested *bool) error {
 		return nil
 	}
 	if mode == "off" && *requested {
-		return fmt.Errorf("egressProxy cannot be enabled while the fleet egress proxy mode is off")
+		return EgressProxyPreferenceError{Message: "egressProxy cannot be enabled while the fleet egress proxy mode is off"}
 	}
 	if mode == "required" && !*requested {
-		return fmt.Errorf("egressProxy cannot be disabled while the fleet egress proxy mode is required")
+		return EgressProxyPreferenceError{Message: "egressProxy cannot be disabled while the fleet egress proxy mode is required"}
 	}
 	return nil
 }
+
+type EgressProxyPreferenceError struct{ Message string }
+
+func (e EgressProxyPreferenceError) Error() string { return e.Message }
 
 func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*NetworkPolicySetting, error) {
 	data, err := s.rawOverrides(ctx)

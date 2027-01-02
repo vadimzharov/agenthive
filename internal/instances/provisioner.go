@@ -920,8 +920,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 			}
 			setting = &current
 		}
-		if err := validateEgressProxyPreference(setting.EgressProxyMode, req.EgressProxy); err != nil {
-			return nil, err
+		if !req.EgressProxyInherited {
+			if err := validateEgressProxyPreference(setting.EgressProxyMode, req.EgressProxy); err != nil {
+				return nil, err
+			}
 		}
 	}
 	spec.EgressProxy = cloneBoolPointer(req.EgressProxy)
@@ -942,7 +944,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
 	}
-	spec.EgressProxyApplied = proxyOn
+	spec.EgressProxyApplied = proxyOn || req.EgressProxyInherited
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 	}

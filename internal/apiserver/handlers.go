@@ -541,6 +541,11 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, err)
 			return
 		}
+		var proxyErr instances.EgressProxyPreferenceError
+		if errors.As(err, &proxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var fgErr *instances.FieldGatedError
 		if errors.As(err, &fgErr) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
@@ -620,6 +625,11 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrAgentQuotaRead):
 		writeError(w, http.StatusInternalServerError, err)
 	default:
+		var proxyErr instances.EgressProxyPreferenceError
+		if errors.As(err, &proxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var fgErr *instances.FieldGatedError
 		if errors.As(err, &fgErr) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
@@ -641,6 +651,9 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	var req instances.UpdateRequest
 	if err := decodeInstanceRequest(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if !rejectInstanceKeyProxyUpdate(w, r, req) {
 		return
 	}
 	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
@@ -666,6 +679,11 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
 	case err != nil:
+		var proxyErr instances.EgressProxyPreferenceError
+		if errors.As(err, &proxyErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var fgErr *instances.FieldGatedError
 		if errors.As(err, &fgErr) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
@@ -685,6 +703,9 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	var req instances.UpdateRequest
 	if err := decodeInstanceRequest(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if !rejectInstanceKeyProxyUpdate(w, r, req) {
 		return
 	}
 	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
@@ -713,6 +734,11 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	default:
 		var presetErr instances.EgressPresetSelectionError
 		if errors.As(err, &presetErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		var proxyErr instances.EgressProxyPreferenceError
+		if errors.As(err, &proxyErr) {
 			writeError(w, http.StatusUnprocessableEntity, err)
 			return
 		}
