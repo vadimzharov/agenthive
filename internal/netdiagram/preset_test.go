@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,5 +42,29 @@ func TestPresetOpensInternetDirectly(t *testing.T) {
 				t.Fatalf("PresetOpensInternetDirectly()=%v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProxyDiagramMarksPathAndDirectPresetException(t *testing.T) {
+	preset := egresspresetseeds.Builtins("agenthive")[1]
+	policies, _, err := egresspolicy.BuildObjects(egresspolicy.Input{Namespace: "agent", Presets: map[string][]networkingv1.NetworkPolicyEgressRule{preset.Name: preset.Spec.Egress}, ProxyEnabled: true, ProxyNamespace: "agenthive"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := AnalyzeEgress(EgressInput{Namespace: "agent", Policies: policies, ProxyEnabled: true, IgnoredPresets: map[string]string{"internet-only": "direct access is disabled by the fleet"}})
+	viaProxy, aroundProxy, skipped := false, false, false
+	for _, line := range lines {
+		if line.ID == "internet" && line.ViaProxy && line.State == StateAllowed {
+			viaProxy = true
+		}
+		if line.ID == "around" && line.State == StateProblem && len(line.Presets) == 1 && line.Presets[0] == preset.Name {
+			aroundProxy = true
+		}
+		if line.ID == "preset:internet-only" && line.SkippedReason != "" {
+			skipped = true
+		}
+	}
+	if !viaProxy || !aroundProxy || !skipped {
+		t.Fatalf("proxy diagram omitted a path: %+v", lines)
 	}
 }

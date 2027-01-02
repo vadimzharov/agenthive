@@ -13,6 +13,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
+	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/netdiagram"
@@ -357,7 +358,7 @@ func TestInstanceAttachChangedUsesRequiredEffectiveSelection(t *testing.T) {
 func TestNetworkSettingsPreviewUsesNodePodRanges(t *testing.T) {
 	ts := setupEgressPreviewServer(t)
 	presets := v1alpha1.EgressPresetList{Items: []v1alpha1.EgressPreset{{ObjectMeta: metav1.ObjectMeta{Name: "pod-range"}, Spec: v1alpha1.EgressPresetSpec{Attach: "required", Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.42.1.0/24"}}}}}}}}}
-	diagram, err := networkSettingsPreviewDiagram(ts.provisioner, []netip.Prefix{netip.MustParsePrefix("10.42.0.0/16")}, "restricted", "restricted", nil, presets, false)
+	diagram, err := networkSettingsPreviewDiagram(ts.provisioner, []netip.Prefix{netip.MustParsePrefix("10.42.0.0/16")}, "restricted", "restricted", nil, presets, false, "off")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,6 +371,28 @@ func TestNetworkSettingsPreviewUsesNodePodRanges(t *testing.T) {
 		}
 	}
 	t.Fatal("cluster line missing")
+}
+
+func TestNetworkSettingsPreviewShowsProxyAndRequiredPresetSkip(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	preset := egresspresetseeds.Builtins("agenthive")[0]
+	preset.Spec.Attach = "required"
+	diagram, err := networkSettingsPreviewDiagram(ts.provisioner, nil, "restricted", "restricted", nil, v1alpha1.EgressPresetList{Items: []v1alpha1.EgressPreset{*preset}}, false, "required")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundProxy, foundSkip := false, false
+	for _, line := range diagram.Out {
+		if line.ID == "internet" && line.ViaProxy && line.State == netdiagram.StateAllowed {
+			foundProxy = true
+		}
+		if line.ID == "preset:internet-only" && line.SkippedReason != "" {
+			foundSkip = true
+		}
+	}
+	if !foundProxy || !foundSkip {
+		t.Fatalf("preview did not explain proxied internet and skipped preset: %+v", diagram.Out)
+	}
 }
 
 // Editing presets doesn't change who can connect in, so the preview must show

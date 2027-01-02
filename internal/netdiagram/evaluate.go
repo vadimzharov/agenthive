@@ -23,6 +23,8 @@ type EgressInput struct {
 	Policies           []*networkingv1.NetworkPolicy
 	Cilium             []*unstructured.Unstructured
 	HasCilium          bool
+	ProxyEnabled       bool
+	IgnoredPresets     map[string]string
 }
 
 // AnalyzeEgress reports broad destination classes from the applied policies.
@@ -56,7 +58,7 @@ func AnalyzeEgress(in EgressInput) []Line {
 		for _, id := range []string{"internet", "private", "metadata", "cluster", "own", "kubernetes", "agenthive", "dns"} {
 			base[id] = Line{ID: id, State: StateAllowed, Reason: "open"}
 		}
-		return orderedLines(base)
+		return proxyLines(orderedLines(base), in, presetPolicies)
 	}
 	clusterPlaces, agentPlaces, dnsPlaces, kubernetesPlaces, ownPlaces := []Place{}, []Place{}, []Place{}, []Place{}, []Place{}
 	kubernetesCilium := false
@@ -282,7 +284,44 @@ func AnalyzeEgress(in EgressInput) []Line {
 	if len(kubernetesPlaces) == 0 && !kubernetesCilium {
 		delete(base, "kubernetes")
 	}
-	return orderedLines(base)
+	return proxyLines(orderedLines(base), in, presetPolicies)
+}
+
+func proxyLines(lines []Line, in EgressInput, presets []*networkingv1.NetworkPolicy) []Line {
+	if !in.ProxyEnabled {
+		return lines
+	}
+	for i := range lines {
+		if lines[i].ID == "internet" {
+			lines[i].State = StateAllowed
+			lines[i].Reason = "egress-proxy"
+			lines[i].ViaProxy = true
+			lines[i].Places = nil
+		}
+	}
+	var direct []string
+	for _, policy := range presets {
+		preset := policy.Labels[egresspolicy.PresetLabel]
+		if preset == "" {
+			continue
+		}
+		if PresetOpensInternetDirectly(&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: preset}, Spec: v1alpha1.EgressPresetSpec{Egress: policy.Spec.Egress}}) {
+			direct = append(direct, preset)
+		}
+	}
+	if len(direct) != 0 {
+		sort.Strings(direct)
+		lines = append(lines, Line{ID: "around", State: StateProblem, Reason: "direct-preset", Presets: direct})
+	}
+	ignored := make([]string, 0, len(in.IgnoredPresets))
+	for name := range in.IgnoredPresets {
+		ignored = append(ignored, name)
+	}
+	sort.Strings(ignored)
+	for _, name := range ignored {
+		lines = append(lines, Line{ID: "preset:" + name, State: StateBlocked, Reason: "preset-skipped", Presets: []string{name}, SkippedReason: in.IgnoredPresets[name]})
+	}
+	return lines
 }
 
 func AddressFamiliesFromPodCIDRs(cidrs []netip.Prefix) []AddressFamily {
