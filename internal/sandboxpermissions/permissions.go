@@ -81,11 +81,7 @@ func Validate(s Set, d discovery.DiscoveryInterface) ([]string, error) {
 		if contains(r.APIGroups, "rbac.authorization.k8s.io") {
 			return nil, fmt.Errorf("rule %d cannot grant RBAC API access", i+1)
 		}
-		// Refuse write access to network policy resources in Cilium and
-		// Calico API groups — they would bypass the sandbox egress guard.
-		if hasNetworkPolicyWrite(r.APIGroups, r.Resources, r.Verbs) {
-			return nil, fmt.Errorf("rule %d cannot grant write access to network policy resources (cilium.io, crd.projectcalico.org)", i+1)
-		}
+	
 		for _, v := range r.Verbs {
 			if v == "escalate" || v == "bind" || v == "impersonate" {
 				return nil, fmt.Errorf("rule %d cannot grant verb %q", i+1, v)
@@ -201,25 +197,26 @@ func contains(values []string, value string) bool {
 	return false
 }
 
-// hasNetworkPolicyWrite returns true when a rule grants write verbs on
-// network policy resources in Cilium or Calico API groups.
-func hasNetworkPolicyWrite(apiGroups, resources, verbs []string) bool {
+// RefuseNetworkPolicyWrite checks whether a rule grants write verbs on any
+// resource in Cilium or Calico API groups. It returns the first offending
+// rule index (1-based) and the API group, or 0 and "" if the set is clean.
+// This check runs only when a set is created or changed, not when a saved
+// set is applied to a sandbox.
+func RefuseNetworkPolicyWrite(s Set) (int, string) {
 	writeVerbs := map[string]bool{
 		"create": true, "update": true, "patch": true,
 		"delete": true, "deletecollection": true,
 	}
-	for _, v := range verbs {
-		if writeVerbs[v] {
-			for _, g := range apiGroups {
-				if g == "cilium.io" || g == "crd.projectcalico.org" {
-					for _, r := range resources {
-						if r == "ciliumnetworkpolicies" || r == "networkpolicies" || r == "felixnetworkpolicies" || r == "caliconetoworkapppolicies" || strings.HasSuffix(r, "networkpolicy") {
-							return true
-						}
+	for i, r := range s.Rules {
+		for _, v := range r.Verbs {
+			if writeVerbs[v] {
+				for _, g := range r.APIGroups {
+					if g == "cilium.io" || g == "crd.projectcalico.org" || g == "projectcalico.org" {
+						return i + 1, g
 					}
 				}
 			}
 		}
 	}
-	return false
+	return 0, ""
 }

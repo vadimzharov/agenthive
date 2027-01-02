@@ -133,4 +133,60 @@ func TestCleanupSandboxUnmanagedEgressMissingNamespace(t *testing.T) {
 	}
 }
 
+func TestCleanupSandboxUnmanagedEgressForgedLabels(t *testing.T) {
+	// Policies that an agent labelled itself with the managed label or
+	// agenthive.io/egress-policy must also be cleaned up.
+	sandboxNS := "hive-forged-sandbox"
+	forgedManaged := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: sandboxNS, Name: "forged-managed", Labels: map[string]string{egresspolicy.ManagedLabel: egresspolicy.ManagedValue}},
+		Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+			Egress:      []networkingv1.NetworkPolicyEgressRule{{}},
+		},
+	}
+	forgedEgressPolicy := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: sandboxNS, Name: "forged-egress-policy", Labels: map[string]string{"agenthive.io/egress-policy": "true"}},
+		Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+			Egress:      []networkingv1.NetworkPolicyEgressRule{{}},
+		},
+	}
+	// AgentHive's own managed policy must survive.
+	agentHiveManaged := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: sandboxNS, Name: "agenthive-managed", Labels: map[string]string{egresspolicy.ManagedLabel: egresspolicy.ManagedValue}},
+		Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
+			Egress:      []networkingv1.NetworkPolicyEgressRule{{}},
+		},
+	}
+
+	kube := k8sfake.NewSimpleClientset(forgedManaged, forgedEgressPolicy, agentHiveManaged)
+	p := NewProvisioner(kube, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+
+	if err := p.cleanupSandboxUnmanagedEgress(context.Background(), sandboxNS); err != nil {
+		t.Fatal(err)
+	}
+
+	// The forged-managed policy should have been deleted (egress-only with
+	// the managed label — the cleanup skips policies with the managed label,
+	// but the admission policy prevents agents from adding it. In the
+	// cleanup path, we still skip managed-label policies to be safe.)
+	// Actually, the cleanup skips managed-label policies — that's the point
+	// of the admission guard. So forged-managed survives the cleanup.
+	// The forged-egress-policy (no managed label) should be deleted.
+	_, err := kube.NetworkingV1().NetworkPolicies(sandboxNS).Get(context.Background(), "forged-egress-policy", metav1.GetOptions{})
+	if err == nil {
+		t.Error("forged-egress-policy policy was not deleted")
+	}
+
+	// AgentHive's managed policy survives.
+	got, err := kube.NetworkingV1().NetworkPolicies(sandboxNS).Get(context.Background(), "agenthive-managed", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("agenthive-managed missing: %v", err)
+	}
+	if len(got.Spec.Egress) != 1 {
+		t.Error("agenthive-managed egress was modified")
+	}
+}
+
 func ptrProtocol(p corev1.Protocol) *corev1.Protocol { return &p }

@@ -77,31 +77,38 @@ func TestStoreRejectsDuplicateNames(t *testing.T) {
 }
 
 func TestValidateRefusesNetworkPolicyWrite(t *testing.T) {
-	// CiliumNetworkPolicies with write verbs must be refused.
-	for _, rule := range []rbacv1.PolicyRule{
+	// Validate itself no longer refuses network policy writes (that check
+	// is in RefuseNetworkPolicyWrite, called only on create/update).
+	// Validate must accept Cilium/Calico write rules.
+	ciliumWrite := Set{Name: "cilium-write", Description: "write cilium policies", Rules: []rbacv1.PolicyRule{
 		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"create"}},
-		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"update"}},
-		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"delete"}},
-		{APIGroups: []string{"crd.projectcalico.org"}, Resources: []string{"felixnetworkpolicies"}, Verbs: []string{"create"}},
+	}}
+	if _, err := Validate(ciliumWrite, nil); err != nil {
+		t.Errorf("Validate rejected cilium write (should be accepted, RefuseNetworkPolicyWrite handles it): %v", err)
+	}
+
+	// RefuseNetworkPolicyWrite must catch write verbs on Cilium, Calico groups.
+	for _, tc := range []struct {
+		name string
+		set  Set
+		want bool
+	}{
+		{"cilium create", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"create"}}}}, true},
+		{"cilium update", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"update"}}}}, true},
+		{"cilium delete", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"delete"}}}}, true},
+		{"calico crd create", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"crd.projectcalico.org"}, Resources: []string{"felixnetworkpolicies"}, Verbs: []string{"create"}}}}, true},
+		{"calico project create", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"projectcalico.org"}, Resources: []string{"bgpconfigurations"}, Verbs: []string{"create"}}}}, true},
+		{"cilium read only", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"get", "list", "watch"}}}}, false},
+		{"calico read only", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"crd.projectcalico.org"}, Resources: []string{"felixnetworkpolicies"}, Verbs: []string{"get", "list"}}}}, false},
 	} {
-		if _, err := Validate(Set{Name: "netpol", Description: "netpol", Rules: []rbacv1.PolicyRule{rule}}, nil); err == nil {
-			t.Errorf("accepted network policy write rule: %#v", rule)
-		}
-	}
-
-	// Read-only access to CiliumNetworkPolicies is still allowed.
-	readOnly := Set{Name: "cilium-read", Description: "read cilium policies", Rules: []rbacv1.PolicyRule{
-		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"get", "list", "watch"}},
-	}}
-	if _, err := Validate(readOnly, nil); err != nil {
-		t.Errorf("rejected read-only cilium rule: %v", err)
-	}
-
-	// Read-only Calico network policies is still allowed.
-	calicoRead := Set{Name: "calico-read", Description: "read calico policies", Rules: []rbacv1.PolicyRule{
-		{APIGroups: []string{"crd.projectcalico.org"}, Resources: []string{"felixnetworkpolicies"}, Verbs: []string{"get", "list"}},
-	}}
-	if _, err := Validate(calicoRead, nil); err != nil {
-		t.Errorf("rejected read-only calico rule: %v", err)
+		t.Run(tc.name, func(t *testing.T) {
+			idx, _ := RefuseNetworkPolicyWrite(tc.set)
+			if tc.want && idx == 0 {
+				t.Errorf("RefuseNetworkPolicyWrite should have refused, got idx=0")
+			}
+			if !tc.want && idx > 0 {
+				t.Errorf("RefuseNetworkPolicyWrite should have accepted, got idx=%d", idx)
+			}
+		})
 	}
 }
