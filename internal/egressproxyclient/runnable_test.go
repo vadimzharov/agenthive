@@ -24,8 +24,11 @@ func TestProxyWorkersAreIndependentAndSkipUnchangedSnapshots(t *testing.T) {
 	slowUpdates, fastUpdates := make(chan proxyUpdate, 1), make(chan proxyUpdate, 1)
 	go runProxyWorker(ctx, "slow", "", slowUpdates, logger, func(ctx context.Context, _ proxyUpdate) error {
 		if slowCalls.Add(1) == 1 {
-			<-ctx.Done()
-			return ctx.Err()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(300 * time.Millisecond):
+			}
 		}
 		return nil
 	})
@@ -47,6 +50,32 @@ func TestProxyWorkersAreIndependentAndSkipUnchangedSnapshots(t *testing.T) {
 	}
 	if slowCalls.Load() != 2 {
 		t.Fatalf("slow worker did not move to its newest snapshot: %d", slowCalls.Load())
+	}
+}
+
+func TestUnchangedSnapshotsDoNotCancelRunningSend(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var started, finished atomic.Int32
+	updates := make(chan proxyUpdate, 1)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	go runProxyWorker(ctx, "p", "", updates, logger, func(ctx context.Context, _ proxyUpdate) error {
+		started.Add(1)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+			finished.Add(1)
+			return nil
+		}
+	})
+	same := proxyUpdate{snapshot: egressproxyapi.Snapshot{Agents: []egressproxyapi.Agent{{IP: netip.MustParseAddr("192.0.2.1"), AgentID: "a", Part: egressproxyapi.PartAgent}}}}
+	for i := 0; i < 15; i++ {
+		updates <- same
+		time.Sleep(200 * time.Millisecond)
+	}
+	if finished.Load() == 0 {
+		t.Fatalf("started %d sends in 3 s, none finished", started.Load())
 	}
 }
 
