@@ -117,3 +117,21 @@ func TestProxyHandlerRequiresRegistry(t *testing.T) {
 		t.Fatalf("status=%d", w.Code)
 	}
 }
+
+func TestRefusedTargetsAreLoggedWithHostAndPort(t *testing.T) {
+	for target, want := range map[string]struct {
+		host string
+		port uint16
+	}{
+		"kubernetes.default.svc:443":      {"kubernetes.default.svc", 443},
+		"[fd00::1]:443":                   {"fd00::1", 443},
+		"example.com:25":                  {"example.com", 25},
+		"example.com:70000":               {"example.com", 0},
+		"example.com":                     {"example.com", 0},
+		strings.Repeat("a", 300) + ":443": {strings.Repeat("a", 253), 443},
+	} {
+		if host, port := splitForLog(target); host != want.host || port != want.port {
+			t.Errorf("splitForLog(%q) = %q, %d; want %q, %d", target, host, port, want.host, want.port)
+		}
+	}
+}

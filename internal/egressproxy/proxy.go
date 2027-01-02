@@ -2,6 +2,7 @@ package egressproxy
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -188,8 +189,8 @@ func (p *Proxy) Handler() http.Handler {
 		if targetErr != nil {
 			id := nextConnection.Add(1)
 			agent, part := p.agent(r)
-			port, _ := strconv.Atoi(r.URL.Port())
-			p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: truncateHost(r.URL.Hostname()), Port: uint16(port), Result: "refused", Reason: "destination refused by policy"})
+			_, port := splitForLog(net.JoinHostPort(r.URL.Hostname(), cmp.Or(r.URL.Port(), "80")))
+			p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: truncateHost(r.URL.Hostname()), Port: port, Result: "refused", Reason: "destination refused by policy"})
 			writeProxyError(w, targetErr)
 			return
 		}
@@ -222,7 +223,8 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		id := nextConnection.Add(1)
 		agent, part := p.agent(r)
-		p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: truncateHost(r.Host), Result: "refused", Reason: "destination refused by policy"})
+		host, port := splitForLog(r.Host)
+		p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: host, Port: port, Result: "refused", Reason: "destination refused by policy"})
 		writeProxyError(w, err)
 		return
 	}
@@ -416,6 +418,20 @@ func (p *Proxy) logUnknown(ip netip.Addr) {
 	unknownLoggedAt[ip] = time.Now()
 	unknownLogMu.Unlock()
 	p.logger().write(logEntry{Event: "refused", Conn: nextConnection.Add(1), Address: ip.String(), Result: "refused", Reason: "unknown source address"})
+}
+
+// splitForLog separates a refused target for the log. What can't be separated
+// is logged as the host; an invalid port is logged as 0.
+func splitForLog(target string) (string, uint16) {
+	host, portText, err := net.SplitHostPort(target)
+	if err != nil {
+		return truncateHost(target), 0
+	}
+	port, err := strconv.ParseUint(portText, 10, 16)
+	if err != nil {
+		port = 0
+	}
+	return truncateHost(host), uint16(port)
 }
 
 func truncateHost(host string) string {
