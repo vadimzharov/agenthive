@@ -5,6 +5,7 @@ import { Pill } from "./DialogStepper";
 import { summarizeEgressRules } from "../network/egressRuleSummary";
 import { presetIsInvalid, presetCondition } from "../network/egressPresetHelpers";
 import { EgressPresetBadge } from "../network/EgressPresetBadge";
+import { EgressProxyFields } from "../network/EgressProxyFields.jsx";
 
 function presetAttachLabel(attach) {
   switch (attach) {
@@ -31,6 +32,10 @@ export function NetworkStep({
   hasAgenthiveAccess,
   isAdmin,
   capabilityNames,
+  proxyMode = "off",
+  proxyOn = false,
+  noProxy = [],
+  onProxyChange,
 }) {
   const hasPresets = presets.length > 0;
 
@@ -102,6 +107,7 @@ export function NetworkStep({
 
   return (
     <div className="space-y-5">
+      {proxyMode !== "off" && <EgressProxyFields mode={proxyMode} proxyOn={proxyOn} noProxy={noProxy} presets={presets} effectivePresets={presets.filter((p) => selected.includes(p.metadata?.name || p.name))} onChange={onProxyChange} />}
       {/* Egress presets section */}
       <div>
         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">

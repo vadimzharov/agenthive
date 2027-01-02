@@ -74,6 +74,7 @@ import { buildTemplateDeployBody, initialTemplateParameters, missingRequiredTemp
 import { customiseTemplate } from "./templates/templateCustomise.js";
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 import { NetworkStep } from "./instance-dialog/NetworkStep";
+import { shouldShowNetworkStep } from "./instance-dialog/networkVisibility.js";
 import { AskHelperPanel, HelperPanelBoundary } from "./helper/AskHelperPanel.jsx";
 import { buildHelperPlaceValues } from "../lib/helper/context.js";
 
@@ -306,6 +307,8 @@ const EMPTY_FORM = {
   tolerations: [],
   customSkills: [],
   egressPresets: [],
+  egressProxy: false,
+  noProxy: [],
   buildEgressPresets: [],
   childEgressPresets: [],
 };
@@ -403,6 +406,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Egress presets and network policy settings for the Network step (#885).
   const [egressPresets, setEgressPresets] = useState([]);
   const [agentEgress, setAgentEgress] = useState("open");
+  const [egressProxyMode, setEgressProxyMode] = useState("off");
+  const [egressProxyAvailable, setEgressProxyAvailable] = useState(false);
   const [buildkitFleetSettings, setBuildkitFleetSettings] = useState(null);
   const [agentDefinitions, setAgentDefinitions] = useState([]);
   const [resourceDefaults, setResourceDefaults] = useState([]);
@@ -679,10 +684,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     api.getAgentEgressSettings()
       .then((s) => {
         setAgentEgress(s.agentEgress || "open");
+        const hasProxyFields = Object.hasOwn(s, "egressProxyMode") || Object.hasOwn(s, "egressProxyInstalled");
+        setEgressProxyMode(s.egressProxyMode || "off");
+        setEgressProxyAvailable(hasProxyFields);
         setBuildkitFleetSettings({ values: { defaultBuildEgressPresets: s.defaultBuildEgressPresets || [], ownersMayChangeBuildEgress: s.ownersMayChangeBuildEgress === true } });
       })
       .catch(() => {
         setAgentEgress("open");
+        setEgressProxyMode("off");
+        setEgressProxyAvailable(false);
         setBuildkitFleetSettings(null);
       });
 
@@ -1300,7 +1310,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [], stepperId: "caps" },
     { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"], stepperId: "skills" },
     { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"], stepperId: "creds" },
-    ...(agentEgress === "restricted" ? [{ id: "network", label: "Network", sub: "egress presets", sections: [], stepperId: "network" }] : []),
+    ...(shouldShowNetworkStep(agentEgress, egressProxyAvailable, egressProxyMode) ? [{ id: "network", label: "Network", sub: "egress presets", sections: [], stepperId: "network" }] : []),
     ...(templateMode ? [{ id: "parameters", label: "Parameters", sub: "what deployers fill", sections: [], stepperId: "parameters" }] : []),
     { id: "review", label: "Review", sub: "summary", sections: [], stepperId: "review" },
   ];
@@ -1428,7 +1438,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     caps: "What gets deployed next to the agent. Add one from the catalog, configure it here, then add another. Each one is a hex in the preview.",
     skills: <>Instructions the agent can read, one <code className="rounded bg-muted px-1 text-[12px]">SKILL.md</code> each. <b className="font-semibold text-foreground">View</b> shows exactly what the agent will get.</>,
     creds: "Attach saved credentials. Values are write-only: only names and variable names are ever shown.",
-    network: "Choose which egress presets this agent gets. Your admin defines the presets; you pick from them. Internal connections (DNS, capability endpoints) are always allowed.",
+    network: "Choose how this agent connects to the internet and your network.",
     parameters: "Choose which fields people (and orchestrators) fill in when they use this template. Everything else is fixed.",
     review: editingName
       ? "Everything this agent has. Jump to any part to change it; Save is available from every step."
@@ -2312,7 +2322,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <>
                   {activeDefinition?.install?.npm && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent installs its CLI from npm when it starts. Under Restricted egress, select a preset that reaches your npm registry, or ask an administrator to apply an agent image override from the <a className="underline" href="/images">Images page</a>.</p>}
                   <NetworkStep
-                    presets={egressPresets}
+                    presets={agentEgress === "restricted" || (form.egressProxy === true) ? egressPresets : []}
+                    proxyMode={egressProxyMode}
+                    proxyOn={form.egressProxy}
+                    noProxy={form.noProxy}
+                    onProxyChange={(change) => setForm((f) => ({ ...f, ...(Object.hasOwn(change, "proxyOn") ? { egressProxy: change.proxyOn } : {}), ...(Object.hasOwn(change, "noProxy") ? { noProxy: change.noProxy } : {}) }))}
                     selected={form.egressPresets}
                     onChange={(presets) => { networkStepTouched.current = true; setForm((f) => ({ ...f, egressPresets: presets })); }}
                     buildEgressPresets={egressPresets}
