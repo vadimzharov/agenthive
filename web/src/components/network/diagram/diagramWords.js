@@ -108,7 +108,7 @@ export function lineExplanation(side, line, presetNames = {}) {
     else if (line.reason === "around-proxy") why = `Open because of ${presets}. Those connections aren't logged, and programs that ignore the proxy settings use them.`;
     else why = special || "This connection doesn't work with the current rules.";
   } else if (line.state === "blocked") why = special || (side === "in" ? "No rule lets it in." : "No egress preset of the agent opens it.");
-  else why = "This AgentHive version doesn't explain this state.";
+  else why = "This AgentHive version doesn\u2019t explain this state.";
   return [why, line.reason === "buildkit" ? "" : ABOUT[side]?.[line.id]].filter(Boolean).join(" ");
 }
 
