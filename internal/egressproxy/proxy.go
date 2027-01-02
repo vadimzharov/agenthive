@@ -114,8 +114,8 @@ func (p *Proxy) Handler() http.Handler {
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) { writeProxyError(w, err) },
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ProtoMajor != 1 || r.ProtoMinor != 1 {
-			writeLine(w, http.StatusBadRequest, "use HTTP/1.1")
+		if r.ProtoMajor != 1 {
+			writeLine(w, http.StatusBadRequest, "use HTTP/1.0 or HTTP/1.1")
 			return
 		}
 		if p.Registry != nil {
