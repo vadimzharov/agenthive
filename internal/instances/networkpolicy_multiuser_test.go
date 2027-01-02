@@ -24,8 +24,18 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+type failingPresetListClient struct {
+	client.Client
+	err error
+}
+
+func (c failingPresetListClient) List(context.Context, client.ObjectList, ...client.ListOption) error {
+	return c.err
+}
 
 func TestCiliumDiscoveryTransitions(t *testing.T) {
 	if !ciliumStateChanged(false, false, false) || ciliumStateChanged(true, true, true) || !ciliumStateChanged(true, true, false) {
@@ -304,6 +314,30 @@ func TestNetworkPolicySettingChecksProxyDeploymentOnlyWhenEnablingOrChangingMode
 	var notInstalled EgressProxyNotInstalledError
 	if !errors.As(err, &notInstalled) || !strings.Contains(err.Error(), "proxy must be installed") {
 		t.Fatalf("transition to another proxy mode without deployment = %v", err)
+	}
+}
+
+func TestNetworkPolicySettingDefaultPresetFailureDoesNotSaveSetting(t *testing.T) {
+	ctx := context.Background()
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	if err := p.store.Reserve(ctx, StoredSpec{Name: "default-agent", ID: "defaultagent123", Namespace: "hive-defaultagent123", AgentType: AgentOpenCode}, "request"); err != nil {
+		t.Fatal(err)
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	p.SetDefinitionClient(failingPresetListClient{Client: fakeclient.NewClientBuilder().WithScheme(scheme).Build(), err: fmt.Errorf("preset list unavailable")}, "agenthive")
+	_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "restricted"})
+	if err == nil || !strings.Contains(err.Error(), "preset list unavailable") {
+		t.Fatalf("setting error = %v, want preset-list failure", err)
+	}
+	saved, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.AgentEgress != "open" {
+		t.Fatalf("failed settings update persisted agentEgress=%q", saved.AgentEgress)
 	}
 }
 

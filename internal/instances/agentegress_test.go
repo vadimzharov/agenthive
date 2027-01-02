@@ -22,6 +22,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
+func TestMissingDirectInternetPresetIsSkipped(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{}
+	p.SetDefinitionClient(fake.NewClientBuilder().WithScheme(scheme).Build(), "agenthive")
+	got, err := p.directInternetPresetNames(context.Background(), []string{"removed"})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("missing preset result = %v, error = %v", got, err)
+	}
+}
+
 func TestEgressPoliciesFailed(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -138,7 +151,7 @@ func TestProxyPresetSelectionAndDefaults(t *testing.T) {
 		{name: "applied", spec: StoredSpec{EgressProxyApplied: true}, want: []string{"private"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := p.defaultEgressPresetNamesForAgent(context.Background(), tc.spec, nil)
+			got, err := p.defaultEgressPresetNamesForAgent(context.Background(), tc.spec, nil, "default")
 			if err != nil {
 				t.Fatal(err)
 			}

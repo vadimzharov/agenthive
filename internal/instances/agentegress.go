@@ -216,17 +216,17 @@ func (p *Provisioner) RefreshEgressPresetValidity(ctx context.Context) {
 	}
 }
 
-func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) []string {
+func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) ([]string, error) {
 	return p.defaultEgressPresetNamesWithAttach(ctx, nil)
 }
 
-func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) []string {
+func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) ([]string, error) {
 	if p.definitionClient == nil {
-		return nil
+		return nil, nil
 	}
 	var list v1alpha1.EgressPresetList
 	if err := p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)); err != nil {
-		return nil
+		return nil, fmt.Errorf("listing default egress presets: %w", err)
 	}
 	var names []string
 	for _, item := range list.Items {
@@ -239,7 +239,7 @@ func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, ov
 		}
 	}
 	sort.Strings(names)
-	return names
+	return names, nil
 }
 
 func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string) ([]string, error) {
@@ -272,6 +272,9 @@ func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []str
 	for _, name := range names {
 		var preset v1alpha1.EgressPreset
 		if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: name}, &preset); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
 			return nil, fmt.Errorf("reading egress preset %q: %w", name, err)
 		}
 		if netdiagram.PresetOpensInternetDirectly(&preset) {

@@ -603,6 +603,11 @@ var ErrInstanceStopped = fmt.Errorf("instance is stopped; start it first")
 // annotation as before, triggering a normal rolling replacement.
 func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error) {
 	defer p.invalidateInstanceList()
+	releaseProxySwitchLock, err := p.lockAgentProxySwitch(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseProxySwitchLock()
 	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
@@ -624,19 +629,22 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 	if spec.Stopped {
 		return nil, ErrInstanceStopped
 	}
-	releaseTaskLock, err := p.lockAgentTaskState(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	defer releaseTaskLock()
 	desiredProxy, err := p.effectiveEgressProxy(ctx, *spec)
 	if err != nil {
 		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
 	}
 	proxyChanged := desiredProxy != spec.EgressProxyApplied
 	if proxyChanged {
-		cancel := func() error {
-			return p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user"))
+		cancel := func() (func(), error) {
+			release, err := p.lockAgentTaskState(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+				release()
+				return nil, fmt.Errorf("cancelling agent task before proxy switch: %w", err)
+			}
+			return release, nil
 		}
 		if err := p.applyEgressProxySwitchAfterRender(ctx, *spec, desiredProxy, cancel); err != nil {
 			return nil, err
@@ -646,10 +654,27 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 			return nil, fmt.Errorf("loading instance after egress proxy switch: %w", err)
 		}
 	}
-	if !proxyChanged {
-		if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
-			return nil, fmt.Errorf("cancelling agent task before restart: %w", err)
+	if spec.EgressProxyApplied || desiredProxy {
+		cr, err := p.store.GetCR(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("loading last proxy reconciliation request: %w", err)
 		}
+		if requestID := cr.Annotations[requestAnnotation]; requestID != "" {
+			if _, err := p.store.WaitForRequest(ctx, id, requestID); err != nil {
+				return nil, fmt.Errorf("waiting for the last proxy reconciliation: %w", err)
+			}
+		}
+		if err := p.ensureNetworkPoliciesForSpec(ctx, *spec); err != nil {
+			return nil, fmt.Errorf("applying egress proxy policies before restart: %w", err)
+		}
+	}
+	releaseTaskLock, err := p.lockAgentTaskState(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseTaskLock()
+	if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		return nil, fmt.Errorf("cancelling agent task before restart: %w", err)
 	}
 
 	workloads, err := p.workloadRestartStates(ctx, *spec)
@@ -734,7 +759,7 @@ func (p *Provisioner) applyEgressProxySwitch(ctx context.Context, current Stored
 	return p.applyEgressProxySwitchAfterRender(ctx, current, enabled, nil)
 }
 
-func (p *Provisioner) applyEgressProxySwitchAfterRender(ctx context.Context, current StoredSpec, enabled bool, afterRender func() error) error {
+func (p *Provisioner) applyEgressProxySwitchAfterRender(ctx context.Context, current StoredSpec, enabled bool, afterRender func() (func(), error)) error {
 	if p.helm == nil {
 		return fmt.Errorf("rendering egress proxy switch: Helm installer is unavailable")
 	}
@@ -783,36 +808,49 @@ func (p *Provisioner) applyEgressProxySwitchAfterRender(ctx context.Context, cur
 	if _, err := p.helm.Render(ctx, next.Namespace, next.releaseName(), values, renderer); err != nil {
 		return fmt.Errorf("rendering egress proxy switch: %w", err)
 	}
+	var releaseAfterRender func()
 	if afterRender != nil {
-		if err := afterRender(); err != nil {
+		releaseAfterRender, err = afterRender()
+		if err != nil {
 			return fmt.Errorf("cancelling agent task before proxy switch: %w", err)
 		}
 	}
 	reqID, err := newRequestID()
 	if err != nil {
+		if releaseAfterRender != nil {
+			releaseAfterRender()
+		}
 		return err
 	}
 	if err := p.store.UpdateStatus(ctx, next.ID, func(status *v1alpha1.AgentInstanceStatus) {
 		status.EgressProxyApplied = enabled
 	}); err != nil {
+		if releaseAfterRender != nil {
+			releaseAfterRender()
+		}
 		return fmt.Errorf("saving applied egress proxy setting: %w", err)
 	}
 	if err := p.store.SaveSpec(ctx, current, reqID); err != nil {
+		if releaseAfterRender != nil {
+			releaseAfterRender()
+		}
 		return fmt.Errorf("requesting egress proxy reconciliation: %w", err)
 	}
+	if releaseAfterRender != nil {
+		releaseAfterRender()
+	}
 	rollback := func(cause error) error {
-		idErr := p.store.UpdateStatus(ctx, current.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		idErr := p.store.UpdateStatus(rollbackCtx, current.ID, func(status *v1alpha1.AgentInstanceStatus) {
 			status.EgressProxyApplied = current.EgressProxyApplied
 		})
-		policyErr := p.ensureNetworkPoliciesForSpec(ctx, current)
+		policyErr := p.ensureNetworkPoliciesForSpec(rollbackCtx, current)
 		requestErr := error(nil)
 		if idErr == nil && policyErr == nil {
 			rollbackID, newErr := newRequestID()
 			if newErr == nil {
-				newErr = p.store.SaveSpec(ctx, current, rollbackID)
-			}
-			if newErr == nil {
-				_, newErr = p.finishRequest(ctx, current, rollbackID, true)
+				newErr = p.store.SaveSpec(rollbackCtx, current, rollbackID)
 			}
 			requestErr = newErr
 		}

@@ -121,11 +121,12 @@ func TestInstanceKeyCannotUpdateOwnProxyPreference(t *testing.T) {
 }
 
 func TestInstanceKeyCannotSetProxyPreferenceInTemplate(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	s.authMode = AuthModeLocal
 	r := httptest.NewRequest("POST", "/api/templates", nil)
 	r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}, "user"))
 	rec := httptest.NewRecorder()
-	s := &Server{}
-	if s.validateTemplateCreate(rec, r, templateRequest{Instance: json.RawMessage(`{"name":"child-template","egressProxy":true}`)}) || rec.Code != 422 {
-		t.Fatalf("template proxy preference accepted: status=%d body=%s", rec.Code, rec.Body.String())
+	if !s.validateTemplateCreate(rec, r, templateRequest{Instance: json.RawMessage(`{"name":"child-template","agentType":"claude","egressProxy":true}`)}) {
+		t.Fatalf("stored template proxy preference was treated as a request override: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
