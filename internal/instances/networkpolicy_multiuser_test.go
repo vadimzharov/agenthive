@@ -244,8 +244,8 @@ func TestNetworkPolicySettingValidationErrors(t *testing.T) {
 	t.Run("proxy mode requires installed deployment", func(t *testing.T) {
 		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
 		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "open", EgressProxyMode: "optional"})
-		var validation NetworkPolicyValidationError
-		if !errors.As(err, &validation) || !strings.Contains(err.Error(), "proxy must be installed") {
+		var notInstalled EgressProxyNotInstalledError
+		if !errors.As(err, &notInstalled) || !strings.Contains(err.Error(), "proxy must be installed") {
 			t.Fatalf("expected missing proxy validation error, got %v", err)
 		}
 	})
