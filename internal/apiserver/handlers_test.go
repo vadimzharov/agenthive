@@ -196,6 +196,11 @@ func TestNetworkPolicySettingsAuthNoneReportsEffectiveOpen(t *testing.T) {
 	if degraded.EgressProxy != nil {
 		t.Fatalf("unavailable proxy status should be omitted: %+v", degraded.EgressProxy)
 	}
+	w = httptest.NewRecorder()
+	s.handleSetNetworkPolicySettings(w, httptest.NewRequest(http.MethodPut, "/api/settings/network-policy", strings.NewReader(`{"mode":"open","ingressFrom":[],"agentEgress":"open"}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("proxy status read changed saved network settings response status to %d: %s", w.Code, w.Body.String())
+	}
 }
 
 func TestCredentialListExposesNeedsValueWithoutReturningSecretValues(t *testing.T) {

@@ -56,6 +56,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/chatcommand"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 	"github.com/vadimzharov/agenthive/internal/egressproxyclient"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
@@ -394,7 +395,7 @@ func run() error {
 		return err
 	}
 	if strings.EqualFold(os.Getenv("AGENTHIVE_EGRESS_PROXY_ENABLED"), "true") {
-		proxyService, domain := "agenthive-egress-proxy", envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local")
+		proxyService, domain := egressproxyapi.Name, envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local")
 		if err := startupRetry(ctx, "ensuring egress proxy credentials", func(context.Context) error {
 			_, ensureErr := agenthivetls.EnsureEgressProxySecret(ctx, clientset, storeNamespace, proxyService, domain, time.Now())
 			return ensureErr
