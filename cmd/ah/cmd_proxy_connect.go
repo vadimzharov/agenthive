@@ -30,21 +30,18 @@ func cmdProxyConnect(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	}
 	host := strings.Trim(args[0], "[]")
 	target := net.JoinHostPort(host, strconv.Itoa(port))
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	var conn net.Conn
 	var reader io.Reader
-	if noProxyMatch(host, os.Getenv("NO_PROXY"), os.Getenv("no_proxy")) {
+	proxy := os.Getenv("HTTPS_PROXY")
+	if proxy == "" {
+		proxy = os.Getenv("https_proxy")
+	}
+	if proxy == "" || noProxyMatch(host, os.Getenv("NO_PROXY"), os.Getenv("no_proxy")) {
 		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", target)
+		reader = conn
 	} else {
-		proxy := os.Getenv("HTTPS_PROXY")
-		if proxy == "" {
-			proxy = os.Getenv("https_proxy")
-		}
-		if proxy == "" {
-			fmt.Fprintln(stderr, "proxy-connect: HTTPS_PROXY is not set")
-			return 1
-		}
 		conn, reader, err = connectThroughProxy(ctx, proxy, target, stderr)
 	}
 	if err != nil {
@@ -66,7 +63,7 @@ func connectThroughProxy(ctx context.Context, proxyURL, target string, stderr io
 	if err != nil {
 		return nil, nil, fmt.Errorf("proxy-connect: %w", err)
 	}
-	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(45 * time.Second)); err != nil {
 		conn.Close()
 		return nil, nil, err
 	}

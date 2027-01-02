@@ -20,9 +20,10 @@ func TestRenderedBuildctlWrapperForwardsProxyBuildArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	values, err := chartutil.ToRenderValues(chart, map[string]any{
-		"runtimeImage": map[string]any{"repository": "example/runtime", "tag": "test"},
-		"buildkit":     map[string]any{"enabled": true, "namespace": "hive-test"},
-		"egressProxy":  map[string]any{"enabled": true, "url": "http://proxy with space:3128", "noProxy": []any{".svc", "localhost"}},
+		"runtimeImage":    map[string]any{"repository": "example/runtime", "tag": "test"},
+		"buildkit":        map[string]any{"enabled": true, "namespace": "hive-test"},
+		"egressProxy":     map[string]any{"enabled": true, "url": "http://proxy with space:3128", "noProxy": []any{".svc", "localhost"}},
+		"agenthiveAccess": map[string]any{"cliImage": map[string]any{"repository": "example/agenthive", "tag": "test"}},
 	}, chartutil.ReleaseOptions{Name: "proxy-buildctl", Namespace: "hive-test"}, nil)
 	if err != nil {
 		t.Fatal(err)

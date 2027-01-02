@@ -148,6 +148,7 @@ spec:
             - name: ssh-staging
               mountPath: /tmp/ssh-staging
         {{- end }}
+        {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.proxySSHConfigInitContainer" . | nindent 8 }}{{- end }}
         {{- if and .Values.cloneRepo.enabled (eq .Values.workspaceVolume "ephemeral") }}
         # Ephemeral workspace clone: the same clone logic as clone-job.yaml
         # runs as an init container of the task pod, since there is no
@@ -218,7 +219,7 @@ spec:
               mountPath: /etc/group
               subPath: group
               readOnly: true
-            {{- if .Values.sshSecretName }}
+            {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
             - name: ssh-secret
               mountPath: /etc/opencode-secrets/ssh
               readOnly: true
@@ -415,7 +416,7 @@ spec:
               mountPath: /etc/group
               subPath: group
               readOnly: true
-            {{- if .Values.sshSecretName }}
+            {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
             - name: ssh-staging
               mountPath: {{ $home }}/.ssh
               subPath: ssh
@@ -568,6 +569,8 @@ spec:
         - name: ssh-secret
           secret:
             secretName: {{ .Values.sshSecretName }}
+        {{- end }}
+        {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
         - name: ssh-staging
           emptyDir: {}
         {{- end }}

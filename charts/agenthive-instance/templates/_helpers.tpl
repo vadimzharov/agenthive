@@ -768,17 +768,24 @@ need it in the environment; `ah` reads the mounted key file.
 */}}
 {{- define "agenthive-instance.ahEnabled" -}}
 {{- $access := .Values.agenthiveAccess | default dict -}}
-{{- if and (or $access.enabled $.Values.egressProxy.enabled) ($access.cliImage | default dict).repository -}}true{{- end -}}
+{{- if and $access.enabled ($access.cliImage | default dict).repository -}}true{{- end -}}
 {{- end -}}
 
 {{- define "agenthive-instance.ahInstallInitContainer" -}}
-{{- if include "agenthive-instance.ahEnabled" . }}
-{{- $img := .Values.agenthiveAccess.cliImage }}
+{{- $ctx := .ctx | default . -}}
+{{- $proxyOnly := .proxyOnly | default false -}}
+{{- $access := $ctx.Values.agenthiveAccess | default dict -}}
+{{- if and (or $ctx.Values.egressProxy.enabled (and (not $proxyOnly) $access.enabled)) ($access.cliImage | default dict).repository }}
+{{- $img := $access.cliImage }}
 - name: ah-install
   image: {{ printf "%s:%s" $img.repository ($img.tag | default "latest") | quote }}
   {{- with $img.pullPolicy }}
   imagePullPolicy: {{ . }}
   {{- end }}
+{{- if $ctx.Values.egressProxy.enabled }}
+  env:
+    {{- include "agenthive-instance.egressProxyEnv" $ctx | nindent 4 }}
+{{- end }}
   command: ["/app/cli/ah-linux-amd64", "install", "--to", "/opt/agenthive/cli"]
   securityContext:
     readOnlyRootFilesystem: true
@@ -805,6 +812,10 @@ need it in the environment; `ah` reads the mounted key file.
 - name: agenthive-cli
   mountPath: /opt/agenthive/cli
   readOnly: true
+{{- else if and .Values.egressProxy.enabled .Values.agenthiveAccess.cliImage.repository }}
+- name: agenthive-cli
+  mountPath: /opt/agenthive/cli
+  readOnly: true
 {{- end }}
 {{- if (.Values.agenthiveAccess | default dict).enabled }}
 - name: agenthive-access-key
@@ -815,6 +826,10 @@ need it in the environment; `ah` reads the mounted key file.
 
 {{- define "agenthive-instance.ahVolumes" -}}
 {{- if include "agenthive-instance.ahEnabled" . }}
+- name: agenthive-cli
+  emptyDir:
+    sizeLimit: 64Mi
+{{- else if and .Values.egressProxy.enabled .Values.agenthiveAccess.cliImage.repository }}
 - name: agenthive-cli
   emptyDir:
     sizeLimit: 64Mi
@@ -836,6 +851,9 @@ Validate the opt-in proxy inputs without changing disabled chart output.
 {{- define "agenthive-instance.validateEgressProxy" -}}
 {{- if and .Values.egressProxy.enabled (empty .Values.egressProxy.url) -}}
 {{- fail "egressProxy.url is required when egressProxy.enabled=true" -}}
+{{- end -}}
+{{- if and .Values.egressProxy.enabled (empty .Values.agenthiveAccess.cliImage.repository) -}}
+{{- fail "agenthiveAccess.cliImage.repository is required when egressProxy.enabled=true" -}}
 {{- end -}}
 {{- end -}}
 
@@ -860,15 +878,30 @@ Validate the opt-in proxy inputs without changing disabled chart output.
 {{- end -}}
 
 
-{{- define "agenthive-instance.ahProxyInstallInitContainer" -}}
-{{- if and .Values.egressProxy.enabled (.Values.agenthiveAccess.cliImage.repository | default "") }}
-- name: ah-proxy-install
-  image: {{ printf "%s:%s" .Values.agenthiveAccess.cliImage.repository (.Values.agenthiveAccess.cliImage.tag | default "latest") | quote }}
-  env:
-    {{- include "agenthive-instance.egressProxyEnv" . | nindent 4 }}
-  command: ["/app/cli/ah-linux-amd64", "install", "--to", "/mnt/agenthive-cli"]
+
+
+
+
+{{- define "agenthive-instance.proxySSHConfigInitContainer" -}}
+{{- if .Values.egressProxy.enabled }}
+- name: proxy-ssh-config
+  image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
+  command: ["sh", "-c"]
+  args:
+    - |
+      set -eu
+      mkdir -p /tmp/ssh-staging/ssh
+      chmod 700 /tmp/ssh-staging/ssh
+      config=/tmp/ssh-staging/ssh/config
+      touch "$config"
+      if ! grep -Fq 'ProxyCommand /opt/agenthive/cli/ah proxy-connect %h %p' "$config"; then
+        printf '\nHost *\n    ProxyCommand /opt/agenthive/cli/ah proxy-connect %%h %%p\n' >> "$config"
+      fi
+      chmod 600 "$config"
   securityContext:
+    {{- if .Values.readOnlyRootFilesystem }}
     readOnlyRootFilesystem: true
+    {{- end }}
     runAsUser: 1000
     runAsGroup: 1000
     runAsNonRoot: true
@@ -876,22 +909,7 @@ Validate the opt-in proxy inputs without changing disabled chart output.
     capabilities:
       drop: ["ALL"]
   volumeMounts:
-    - name: agenthive-cli
-      mountPath: /mnt/agenthive-cli
+    - name: ssh-staging
+      mountPath: /tmp/ssh-staging
 {{- end }}
-{{- end }}
-
-
-{{- define "agenthive-instance.proxySSHSetup" -}}
-# Add a default SSH ProxyCommand without replacing the user's existing config.
-if [ -n "${HTTPS_PROXY:-}" ] && [ -x /opt/agenthive/cli/ah ]; then
-    mkdir -p "$HOME/.ssh"
-    chmod 700 "$HOME/.ssh"
-    ssh_config="$HOME/.ssh/config"
-    touch "$ssh_config"
-    if ! grep -Fq 'ProxyCommand /opt/agenthive/cli/ah proxy-connect %h %p' "$ssh_config"; then
-        printf '\nHost *\n    ProxyCommand /opt/agenthive/cli/ah proxy-connect %%h %%p\n' >> "$ssh_config"
-    fi
-    chmod 600 "$ssh_config"
-fi
 {{- end }}

@@ -3,7 +3,11 @@ package instances
 import (
 	"bufio"
 	"bytes"
+	"fmt"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -141,6 +145,25 @@ func TestEgressProxyEnabledRequiresURL(t *testing.T) {
 	}
 }
 
+func TestEgressProxyEnabledRequiresCLIImage(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := chartutil.ToRenderValues(chart, map[string]any{
+		"runtimeImage": map[string]any{"repository": "example/runtime", "tag": "test"},
+		"buildkit":     map[string]any{"enabled": false},
+		"egressProxy":  map[string]any{"enabled": true, "url": "http://proxy:3128"},
+	}, chartutil.ReleaseOptions{Name: "proxy-no-cli", Namespace: "hive-test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = engine.Render(chart, values)
+	if err == nil || !strings.Contains(err.Error(), "agenthiveAccess.cliImage.repository is required when egressProxy.enabled=true") {
+		t.Fatalf("render error = %v", err)
+	}
+}
+
 func TestEgressProxySkillNotesRenderOnlyWhenEnabled(t *testing.T) {
 	chart, err := loader.LoadDir("../../charts/agenthive-instance")
 	if err != nil {
@@ -149,10 +172,11 @@ func TestEgressProxySkillNotesRenderOnlyWhenEnabled(t *testing.T) {
 	render := func(enabled bool) string {
 		t.Helper()
 		values, err := chartutil.ToRenderValues(chart, map[string]any{
-			"runtimeImage": map[string]any{"repository": "example/runtime", "tag": "test"},
-			"buildkit":     map[string]any{"enabled": false},
-			"skills":       map[string]any{"k8s-sandbox": map[string]any{"enabled": true}},
-			"egressProxy":  map[string]any{"enabled": enabled, "url": "http://proxy:3128"},
+			"runtimeImage":    map[string]any{"repository": "example/runtime", "tag": "test"},
+			"buildkit":        map[string]any{"enabled": false},
+			"skills":          map[string]any{"k8s-sandbox": map[string]any{"enabled": true}},
+			"egressProxy":     map[string]any{"enabled": enabled, "url": "http://proxy:3128"},
+			"agenthiveAccess": map[string]any{"cliImage": map[string]any{"repository": "example/agenthive", "tag": "test"}},
 		}, chartutil.ReleaseOptions{Name: "proxy-skills", Namespace: "hive-test"}, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -218,6 +242,92 @@ func TestCustomProxyEnvIsNotPropagatedWhenProxyDisabled(t *testing.T) {
 	if !strings.Contains(output.String(), "http://company-proxy:8080") {
 		t.Fatal("agent custom proxy env was removed while proxy was disabled")
 	}
+}
+
+func TestRenderedProxySSHConfigInitPreservesUserConfig(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		for _, mode := range []string{"persistent", "task"} {
+			t.Run(agentType+"-"+mode, func(t *testing.T) {
+				values, err := chartutil.ToRenderValues(chart, map[string]any{
+					"agentType": agentType, "mode": mode, "workspaceVolume": "ephemeral",
+					"runtimeImage":    map[string]any{"repository": "example/runtime", "tag": "test"},
+					"buildkit":        map[string]any{"enabled": false},
+					"agenthiveAccess": map[string]any{"cliImage": map[string]any{"repository": "example/agenthive", "tag": "test"}},
+					"egressProxy":     map[string]any{"enabled": true, "url": "http://proxy:3128"},
+				}, chartutil.ReleaseOptions{Name: "proxy-ssh-test", Namespace: "hive-test"}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				docs, err := engine.Render(chart, values)
+				if err != nil {
+					t.Fatal(err)
+				}
+				podScript, err := renderedProxySSHScript(docs)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tmp := t.TempDir()
+				staging := filepath.Join(tmp, "ssh-staging")
+				sshDir := filepath.Join(staging, "ssh")
+				if err := os.MkdirAll(sshDir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				config := "Host private-host\n    ProxyCommand existing-command\n"
+				if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(config), 0600); err != nil {
+					t.Fatal(err)
+				}
+				podScript = strings.ReplaceAll(podScript, "/tmp/ssh-staging", staging)
+				cmd := exec.Command("sh", "-c", podScript)
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("init script failed: %v: %s", err, output)
+				}
+				got, err := os.ReadFile(filepath.Join(sshDir, "config"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := string(got)
+				for _, want := range []string{"Host private-host", "ProxyCommand existing-command", "Host *", "ProxyCommand /opt/agenthive/cli/ah proxy-connect %h %p"} {
+					if !strings.Contains(text, want) {
+						t.Errorf("SSH config missing %q: %q", want, text)
+					}
+				}
+			})
+		}
+	}
+}
+
+func renderedProxySSHScript(docs map[string]string) (string, error) {
+	for _, doc := range docs {
+		if !strings.Contains(doc, "name: proxy-ssh-config") {
+			continue
+		}
+		var object map[string]any
+		if err := yaml.Unmarshal([]byte(doc), &object); err != nil {
+			return "", err
+		}
+		podPath := []string{"spec", "template", "spec"}
+		pod, found, _ := unstructured.NestedMap(object, podPath...)
+		if !found {
+			return "", fmt.Errorf("rendered proxy SSH pod spec not found")
+		}
+		initContainers, _, _ := unstructured.NestedSlice(pod, "initContainers")
+		for _, raw := range initContainers {
+			container, _ := raw.(map[string]any)
+			if container["name"] != "proxy-ssh-config" {
+				continue
+			}
+			args, _, _ := unstructured.NestedStringSlice(container, "args")
+			if len(args) != 1 {
+				return "", fmt.Errorf("proxy SSH init args = %v", args)
+			}
+			return args[0], nil
+		}
+	}
+	return "", fmt.Errorf("proxy SSH init container not found")
 }
 
 func TestEgressProxyTaskPodEnvCoversTaskCloneAndBrowserContainers(t *testing.T) {

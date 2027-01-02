@@ -126,7 +126,7 @@ spec:
             {{- end }}
             - name: agent-tools
               mountPath: /mnt/agent-tools
-        {{- if and .Values.egressProxy.enabled .Values.agenthiveAccess.cliImage.repository }}{{ include "agenthive-instance.ahProxyInstallInitContainer" . | nindent 8 }}{{- end }}
+        {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.ahInstallInitContainer" (dict "ctx" . "proxyOnly" true) | nindent 8 }}{{- end }}
       {{- include "agenthive-instance.imagePullSecrets" . | nindent 6 }}
       containers:
         - name: clone
@@ -203,9 +203,10 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
-        {{- if and .Values.egressProxy.enabled .Values.agenthiveAccess.cliImage.repository }}
+        {{- if .Values.egressProxy.enabled }}
         - name: agenthive-cli
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 64Mi
         {{- end }}
         {{- if .Values.readOnlyRootFilesystem }}
         - name: tmp

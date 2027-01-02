@@ -130,7 +130,7 @@ exit 1
 	}
 	cmd := exec.Command("sh", "-c", script)
 	cmd.Dir = tmp
-	cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "SSH_ARGS_FILE=" + record, "SSH_CREDENTIAL_DIR=" + sshDir, "REPO_COUNT=1", "REPO_0_URL=ssh://git@example.org/team/repo.git", "REPO_0_REF=", "REPO_0_DIR="}
+	cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "SSH_ARGS_FILE=" + record, "REPO_COUNT=1", "REPO_0_URL=ssh://git@example.org/team/repo.git", "REPO_0_REF=", "REPO_0_DIR="}
 	output, runErr := cmd.CombinedOutput() // fake git intentionally fails after exercising ProxyCommand
 	if runErr == nil {
 		t.Fatal("fake git unexpectedly succeeded")

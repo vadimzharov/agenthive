@@ -149,6 +149,7 @@ spec:
             - name: ssh-staging
               mountPath: /tmp/ssh-staging
         {{- end }}
+        {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.proxySSHConfigInitContainer" . | nindent 8 }}{{- end }}
       {{- include "agenthive-instance.imagePullSecrets" . | nindent 6 }}
       containers:
         {{- $agent := .Values.agent }}
@@ -294,7 +295,7 @@ spec:
               mountPath: /etc/group
               subPath: group
               readOnly: true
-            {{- if .Values.sshSecretName }}
+            {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
             # Staged by the ssh-stage init container (subPath ssh: the
             # pre-created 0700 directory owned by UID 1000).
             - name: ssh-staging
@@ -554,6 +555,8 @@ spec:
         - name: ssh-secret
           secret:
             secretName: {{ .Values.sshSecretName }}
+        {{- end }}
+        {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
         - name: ssh-staging
           emptyDir: {}
         {{- end }}

@@ -98,3 +98,46 @@ func TestProxyConnectTunnelHalfClosesBothDirections(t *testing.T) {
 		t.Fatalf("tunnel output = %q", got)
 	}
 }
+
+func TestProxyConnectDirectWhenProxyMissingOrNoProxyMatches(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		proxy   string
+		noProxy string
+	}{
+		{name: "proxy missing"},
+		{name: "NO_PROXY", proxy: "not a proxy URL", noProxy: "127.0.0.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			go func() {
+				conn, acceptErr := listener.Accept()
+				if acceptErr != nil {
+					return
+				}
+				defer conn.Close()
+				_, _ = io.Copy(io.Discard, conn)
+				_, _ = conn.Write([]byte("direct-ok"))
+			}()
+			t.Setenv("HTTPS_PROXY", tc.proxy)
+			t.Setenv("https_proxy", "")
+			t.Setenv("NO_PROXY", tc.noProxy)
+			t.Setenv("no_proxy", "")
+			host, port, err := net.SplitHostPort(listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			if code := cmdProxyConnect([]string{host, port}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, stderr.String())
+			}
+			if got := stdout.String(); got != "direct-ok" {
+				t.Fatalf("stdout = %q", got)
+			}
+		})
+	}
+}
