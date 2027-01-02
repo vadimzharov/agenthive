@@ -198,12 +198,45 @@ func (p *Provisioner) ensureNetworkPoliciesForSpecUnlocked(ctx context.Context, 
 	if err == nil {
 		err = p.applyEgress(ctx, spec)
 	}
+	if err == nil {
+		p.updateEgressProxyAvailability(ctx, spec)
+	}
 	if err != nil && p.store != nil {
 		_ = p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
 			apiMeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: "EgressPoliciesApplied", Status: metav1.ConditionFalse, Reason: "ApplyFailed", Message: err.Error(), ObservedGeneration: status.ObservedGeneration})
 		})
 	}
 	return err
+}
+
+func (p *Provisioner) updateEgressProxyAvailability(ctx context.Context, spec StoredSpec) {
+	if p.store == nil {
+		return
+	}
+	if !proxied(spec) {
+		_ = p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+			apiMeta.RemoveStatusCondition(&status.Conditions, "EgressProxyAvailable")
+		})
+		return
+	}
+	deployment, err := p.k8s.AppsV1().Deployments(p.cfg.AgentHiveNamespace).Get(ctx, egressproxyapi.Name, metav1.GetOptions{})
+	condition := metav1.Condition{Type: "EgressProxyAvailable", Status: metav1.ConditionTrue, Reason: "ProxyReady", Message: "egress proxy is ready", ObservedGeneration: 0}
+	if apierrors.IsNotFound(err) {
+		condition.Status = metav1.ConditionFalse
+		condition.Reason = "ProxyNotInstalled"
+		condition.Message = "egress proxy is not installed; direct egress remains blocked"
+	} else if err != nil {
+		condition.Status = metav1.ConditionUnknown
+		condition.Reason = "ProxyStatusUnavailable"
+		condition.Message = "could not read egress proxy status; direct egress remains blocked"
+	} else if deployment.Status.ReadyReplicas == 0 {
+		condition.Status = metav1.ConditionFalse
+		condition.Reason = "ProxyNotReady"
+		condition.Message = "egress proxy is not ready; direct egress remains blocked"
+	}
+	_ = p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		apiMeta.SetStatusCondition(&status.Conditions, condition)
+	})
 }
 
 // SetCiliumAvailableForTest sets the result of the CiliumNetworkPolicy CRD

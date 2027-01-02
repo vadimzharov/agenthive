@@ -14,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -298,6 +299,24 @@ func TestNetworkPolicySettingChecksProxyDeploymentOnlyWhenEnablingOrChangingMode
 	var validation NetworkPolicyValidationError
 	if !errors.As(err, &validation) || !strings.Contains(err.Error(), "proxy must be installed") {
 		t.Fatalf("transition to another proxy mode without deployment = %v", err)
+	}
+}
+
+func TestAppliedProxyWithoutDeploymentReportsDirectEgressBlocked(t *testing.T) {
+	ctx := context.Background()
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	spec := StoredSpec{Name: "proxy-down", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", EgressProxyApplied: true}
+	if err := p.store.Reserve(ctx, spec, "request"); err != nil {
+		t.Fatal(err)
+	}
+	p.updateEgressProxyAvailability(ctx, spec)
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	condition := apiMeta.FindStatusCondition(cr.Status.Conditions, "EgressProxyAvailable")
+	if condition == nil || condition.Status != metav1.ConditionFalse || condition.Reason != "ProxyNotInstalled" || !strings.Contains(condition.Message, "direct egress remains blocked") {
+		t.Fatalf("proxy availability condition = %#v", condition)
 	}
 }
 

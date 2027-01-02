@@ -74,6 +74,14 @@ func EffectiveEgressProxy(mode string, requested *bool) bool {
 	}
 }
 
+func (p *Provisioner) effectiveEgressProxy(ctx context.Context, spec StoredSpec) (bool, error) {
+	setting, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		return false, err
+	}
+	return EffectiveEgressProxy(setting.EgressProxyMode, spec.EgressProxy), nil
+}
+
 func validateEgressProxyPreference(mode string, requested *bool) error {
 	if requested == nil {
 		return nil

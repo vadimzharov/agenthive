@@ -2504,11 +2504,32 @@ type networkPolicySettingsResponse struct {
 	EffectiveMode              string                     `json:"effectiveMode"`
 	CiliumAvailable            bool                       `json:"ciliumAvailable"`
 	AuthModeIgnoresRestriction bool                       `json:"authModeIgnoresRestriction"`
+	PendingProxyAgents         []egressProxyPendingAgent  `json:"pendingProxyAgents"`
 	EgressProxy                *egressProxyStatusResponse `json:"egressProxy,omitempty"`
 	Applied                    *struct {
 		Namespaces int                              `json:"namespaces"`
 		Failed     []instances.NetworkPolicyFailure `json:"failed"`
 	} `json:"applied,omitempty"`
+}
+
+type egressProxyPendingAgent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (s *Server) pendingProxyAgents(ctx context.Context, mode string) ([]egressProxyPendingAgent, error) {
+	agents, err := s.provisioner.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pending := make([]egressProxyPendingAgent, 0)
+	for _, agent := range agents {
+		if instances.EffectiveEgressProxy(mode, agent.Spec.EgressProxy) != agent.Spec.EgressProxyApplied {
+			pending = append(pending, egressProxyPendingAgent{ID: agent.Spec.ID, Name: agent.Spec.Name})
+		}
+	}
+	sort.Slice(pending, func(i, j int) bool { return pending[i].ID < pending[j].ID })
+	return pending, nil
 }
 
 type egressProxyStatusResponse struct {
@@ -2549,7 +2570,12 @@ func (s *Server) handleGetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	if ignored {
 		effective = "open"
 	}
-	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored}
+	pending, err := s.pendingProxyAgents(r.Context(), setting.EgressProxyMode)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, PendingProxyAgents: pending}
 	proxyStatus, err := s.egressProxyStatus(r.Context())
 	if err != nil {
 		log.Printf("read egress proxy deployment status: %v", err)
@@ -2616,11 +2642,16 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	} else if effective == "restricted-cilium" && !cilium {
 		effective = "restricted"
 	}
+	pending, err := s.pendingProxyAgents(r.Context(), setting.EgressProxyMode)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
 	proxyStatus, err := s.egressProxyStatus(r.Context())
 	if err != nil {
 		log.Printf("read egress proxy deployment status: %v", err)
 	}
-	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, Applied: &struct {
+	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, PendingProxyAgents: pending, Applied: &struct {
 		Namespaces int                              `json:"namespaces"`
 		Failed     []instances.NetworkPolicyFailure `json:"failed"`
 	}{Namespaces: count, Failed: failed}}
@@ -3778,5 +3809,10 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 	}
 	parts["network"] = networkSavePart{Status: "saved"}
 	log.Printf("audit: network settings actor=%q mode=%q agentEgress=%q attachCount=%d", identityFromContext(r.Context()).Subject, setting.Mode, setting.AgentEgress, len(req.Attach))
-	writeJSON(w, 200, map[string]any{"parts": parts, "appliedFailures": failures, "egressProxyMode": setting.EgressProxyMode})
+	pending, err := s.pendingProxyAgents(r.Context(), setting.EgressProxyMode)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"parts": parts, "appliedFailures": failures, "egressProxyMode": setting.EgressProxyMode, "pendingProxyAgents": pending})
 }

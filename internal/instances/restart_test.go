@@ -13,6 +13,22 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
+func TestRestartPendingWhenEffectiveProxyDiffersFromAppliedState(t *testing.T) {
+	requested := false
+	p := &Provisioner{k8s: fake.NewSimpleClientset()}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
+	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", EgressProxy: &requested}
+	state := p.computeRestartState(context.Background(), spec)
+	if !state.RestartPending || len(state.PendingReasons) != 1 || state.PendingReasons[0] != egressProxySettingChanged {
+		t.Fatalf("proxy change should be pending: %+v", state)
+	}
+	spec.EgressProxyApplied = true
+	state = p.computeRestartState(context.Background(), spec)
+	if state.RestartPending {
+		t.Fatalf("matching applied proxy state should not be pending: %+v", state)
+	}
+}
+
 func TestComputeRestartState(t *testing.T) {
 	const ns = "ah-test"
 	started := time.Date(2026, 11, 15, 4, 9, 0, 0, time.UTC)

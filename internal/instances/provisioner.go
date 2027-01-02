@@ -938,6 +938,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		spec.EgressPresets = p.defaultEgressPresetNames(ctx)
 	}
 	spec.EgressPresets = p.optionalEgressPresetNames(ctx, spec.EgressPresets)
+	proxyOn, err := p.effectiveEgressProxy(ctx, spec)
+	if err != nil {
+		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
+	}
+	spec.EgressProxyApplied = proxyOn
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 	}
@@ -4941,6 +4946,12 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 				"content": content,
 			}
 		}
+	}
+	if err := p.configureProxyValues(ctx, spec, values); err != nil {
+		return nil, err
+	}
+	if proxied(spec) && !CapabilityMapEnables(spec.Capabilities, "agenthive-access") {
+		delete(skills, "agenthive-access")
 	}
 	// Managed-config skills (issue #67): tell the agent its own config
 	// file is a read-only mount and where it's edited instead. Set
