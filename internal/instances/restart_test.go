@@ -49,7 +49,7 @@ func TestProxySwitchRenderFailureLeavesStateAndPoliciesUntouched(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Helm installer is unavailable") {
 		t.Fatalf("switch error = %v, want render failure", err)
 	}
-	stored, getErr := p.store.GetByID(ctx, spec.ID)
+	stored, getErr := p.store.GetByID(context.Background(), spec.ID)
 	if getErr != nil {
 		t.Fatal(getErr)
 	}
@@ -65,7 +65,8 @@ func TestProxySwitchRenderFailureLeavesStateAndPoliciesUntouched(t *testing.T) {
 }
 
 func TestProxySwitchPolicyFailureRollsBackAppliedStateBeforePodChange(t *testing.T) {
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
 	p.cfg.AgentHiveCLIImage = AgentHiveCLIImage{Repository: "agenthive", Tag: "sha-test", PullPolicy: "IfNotPresent"}
 	installer, err := helmutil.New(&rest.Config{Host: "https://127.0.0.1"})
@@ -80,21 +81,34 @@ func TestProxySwitchPolicyFailureRollsBackAppliedStateBeforePodChange(t *testing
 	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
 	p.networkPolicyInitialized.Store(true)
 	kube := p.k8s.(*fake.Clientset)
+	failedOnce := false
 	kube.PrependReactor("create", "networkpolicies", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, fmt.Errorf("policy write failed")
+		if !failedOnce {
+			failedOnce = true
+			cancel()
+			return true, nil, fmt.Errorf("policy write failed")
+		}
+		return false, nil, nil
 	})
 	err = p.applyEgressProxySwitch(ctx, spec, true)
 	if err == nil || !strings.Contains(err.Error(), "applying egress proxy network policies") {
 		t.Fatalf("switch error = %v, want policy application failure", err)
 	}
-	stored, getErr := p.store.GetByID(ctx, spec.ID)
+	stored, getErr := p.store.GetByID(context.Background(), spec.ID)
 	if getErr != nil {
 		t.Fatal(getErr)
 	}
 	if stored.EgressProxyApplied {
 		t.Fatal("policy failure left the applied proxy state changed")
 	}
-	if _, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+	cr, getErr := p.store.GetCR(context.Background(), spec.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if cr.Annotations[requestAnnotation] == "request-old" {
+		t.Fatal("rollback did not send a new controller request")
+	}
+	if _, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(context.Background(), spec.workloadName(), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("policy failure changed the pod template: get StatefulSet error = %v", err)
 	}
 }

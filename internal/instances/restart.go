@@ -826,18 +826,17 @@ func (p *Provisioner) applyEgressProxySwitchAfterRender(ctx context.Context, cur
 		releaseAfterRender()
 	}
 	rollback := func(cause error) error {
-		idErr := p.store.UpdateStatus(ctx, current.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		idErr := p.store.UpdateStatus(rollbackCtx, current.ID, func(status *v1alpha1.AgentInstanceStatus) {
 			status.EgressProxyApplied = current.EgressProxyApplied
 		})
-		policyErr := p.ensureNetworkPoliciesForSpec(ctx, current)
+		policyErr := p.ensureNetworkPoliciesForSpec(rollbackCtx, current)
 		requestErr := error(nil)
 		if idErr == nil && policyErr == nil {
 			rollbackID, newErr := newRequestID()
 			if newErr == nil {
-				newErr = p.store.SaveSpec(ctx, current, rollbackID)
-			}
-			if newErr == nil {
-				_, newErr = p.finishRequest(ctx, current, rollbackID, true)
+				newErr = p.store.SaveSpec(rollbackCtx, current, rollbackID)
 			}
 			requestErr = newErr
 		}
