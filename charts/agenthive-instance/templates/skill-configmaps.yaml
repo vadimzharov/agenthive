@@ -25,7 +25,13 @@ data:
   {{- if $file }}
   {{ $file }}: |
     {{- if eq $file "SKILL.md" }}
-    {{- $skill.content | nindent 4 }}
+    {{- $content := $skill.content }}
+    {{- if and $.Values.egressProxy.enabled (eq $name "k8s-sandbox") }}
+    {{- $content = printf "%s\n\n## Optional egress proxy\n\nWhen `HTTPS_PROXY` is set, set `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and their lowercase forms, plus `NODE_USE_ENV_PROXY=1`, on workloads you create if they need web access. Database connections and UDP do not work through this HTTP proxy; use an allowed direct network rule for them." $content }}
+    {{- else if and $.Values.egressProxy.enabled (eq $name "buildkitd") }}
+    {{- $content = printf "%s\n\n## Egress proxy\n\nThe build wrapper forwards `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and their lowercase forms to Dockerfile build steps when the agent uses an egress proxy. Nothing needs to be configured by hand. BusyBox `wget` cannot download HTTPS through this proxy; use `curl` in build steps." $content }}
+    {{- end }}
+    {{- $content | nindent 4 }}
     {{- else }}
     {{- $.Files.Get (printf "files/skills/%s/%s" $name $file) | nindent 4 }}
     {{- end }}
