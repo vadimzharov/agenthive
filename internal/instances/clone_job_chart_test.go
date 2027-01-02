@@ -100,6 +100,7 @@ func TestCloneProxyCommandUsesHelperAndKeepsHostKeyOptions(t *testing.T) {
 	tmp := t.TempDir()
 	script = strings.ReplaceAll(script, "/workspace", tmp+"/workspace")
 	sshDir := tmp + "/credential"
+	script = strings.ReplaceAll(script, "/etc/opencode-secrets/ssh", sshDir)
 	if err := os.MkdirAll(sshDir, 0700); err != nil {
 		t.Fatal(err)
 	}

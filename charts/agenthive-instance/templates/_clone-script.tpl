@@ -8,10 +8,9 @@ stage SSH keys, report and fail fast the same way. Inputs come from env vars
 {{- define "agenthive-instance.cloneScript" -}}
 set -eu
 deadline=$(( $(date +%s) + {{ .Values.cloneRepo.timeoutSeconds }} ))
-ssh_dir=${SSH_CREDENTIAL_DIR:-/etc/opencode-secrets/ssh}
-if [ -d "$ssh_dir" ]; then
+if [ -d /etc/opencode-secrets/ssh ]; then
   mkdir -p /tmp/ssh
-  cp -rL "$ssh_dir"/. /tmp/ssh/
+  cp -rL /etc/opencode-secrets/ssh/. /tmp/ssh/
   chmod 700 /tmp/ssh
   find /tmp/ssh -type f -exec chmod 600 {} \;
   export GIT_SSH_COMMAND="ssh -i /tmp/ssh/id_ed25519 -o UserKnownHostsFile=/tmp/ssh/known_hosts"
