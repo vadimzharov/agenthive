@@ -55,6 +55,9 @@ type NetworkPolicySetting struct {
 	// AgentEgress controls outbound policy generation independently of ingress.
 	// Missing values retain the historical open behavior.
 	AgentEgress string `json:"agentEgress,omitempty"`
+	// EgressProxyMode is the fleet mode used when resolving direct-exception
+	// presets for an already-applied proxy workload.
+	EgressProxyMode string `json:"egressProxyMode,omitempty"`
 }
 
 func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*NetworkPolicySetting, error) {

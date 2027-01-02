@@ -37,7 +37,10 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
-	EgressPresets []string `json:"egressPresets,omitempty"`
+	// EgressProxyApplied is observed state from AgentInstance status: whether
+	// the currently running workload was rendered with the egress proxy.
+	EgressProxyApplied bool     `json:"-"`
+	EgressPresets      []string `json:"egressPresets,omitempty"`
 	// Tags are user-assigned labels stored on AgentInstance metadata.
 	Tags []string `json:"tags,omitempty"`
 	// ParentID links child instances to the orchestrator that created them.

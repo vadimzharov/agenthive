@@ -8,6 +8,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -52,6 +53,32 @@ func TestBuildRestrictedPolicies(t *testing.T) {
 	}
 	if got := byName["allow-egress-preset-internet"].Spec.Egress[0].To[0].IPBlock.Except; len(got) != 1 || got[0] != "10.0.0.0/8" {
 		t.Fatalf("preset rule lost: %#v", got)
+	}
+}
+
+func TestProxyPolicyIsScopedToProxyPodsInAllNamespaces(t *testing.T) {
+	policies, err := Build(Input{Namespace: "agent", SandboxNamespace: "agent-sandbox", BuildNamespace: "agent-build", ProxyEnabled: true, ProxyNamespace: "agenthive"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, namespace := range []string{"agent", "agent-sandbox", "agent-build"} {
+		var found *networkingv1.NetworkPolicy
+		for _, candidate := range policies {
+			if candidate.Namespace == namespace && candidate.Name == "allow-egress-proxy" {
+				found = candidate
+				break
+			}
+		}
+		if found == nil || len(found.Spec.Egress) != 1 || len(found.Spec.Egress[0].To) != 1 {
+			t.Fatalf("proxy policy missing or malformed in %s: %#v", namespace, found)
+		}
+		peer := found.Spec.Egress[0].To[0]
+		if peer.NamespaceSelector == nil || peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "agenthive" || peer.PodSelector == nil || peer.PodSelector.MatchLabels["app"] != egressproxyapi.Name {
+			t.Errorf("proxy policy in %s has broad or wrong target: %#v", namespace, peer)
+		}
+		if len(found.Spec.Egress[0].Ports) != 1 || found.Spec.Egress[0].Ports[0].Port == nil || found.Spec.Egress[0].Ports[0].Port.IntValue() != egressproxyapi.ProxyPort {
+			t.Errorf("proxy policy in %s has wrong port: %#v", namespace, found.Spec.Egress[0].Ports)
+		}
 	}
 }
 

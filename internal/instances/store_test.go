@@ -46,6 +46,7 @@ func fullSpec() StoredSpec {
 	initStarted := updated.Add(-time.Minute)
 	restartExitCode := 137
 	spec := StoredSpec{
+		EgressProxyApplied: true,
 		EgressPresets:      []string{"internet-only"},
 		Tags:               []string{"experimental", "team:payments"},
 		ParentID:           "bdfghjklmnpq",

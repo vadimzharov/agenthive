@@ -18,3 +18,11 @@ func TestTaskRecordsCRRoundTrip(t *testing.T) {
 		t.Fatalf("task records did not round trip: %#v", got)
 	}
 }
+
+func TestEgressProxyAppliedComesFromStatus(t *testing.T) {
+	cr := specToCR(StoredSpec{ID: "instance123", Name: "agent"}, "agenthive")
+	cr.Status.EgressProxyApplied = true
+	if got := crToSpec(cr).EgressProxyApplied; !got {
+		t.Fatal("egress proxy applied status was not copied into StoredSpec")
+	}
+}

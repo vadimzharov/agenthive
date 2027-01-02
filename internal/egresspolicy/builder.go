@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -54,6 +55,8 @@ type Input struct {
 	BuildPresets         map[string][]networkingv1.NetworkPolicyEgressRule
 	BuildPresetHosts     map[string][]v1alpha1.EgressPresetHost
 	Cilium               bool
+	ProxyEnabled         bool
+	ProxyNamespace       string
 }
 
 // Build returns policies for the agent namespace and its optional sandbox
@@ -80,6 +83,9 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 			Ports: []networkingv1.NetworkPolicyPort{port(corev1.ProtocolUDP, 53), port(corev1.ProtocolTCP, 53)},
 		}}, nil))
 		policies[len(policies)-1].Name = "allow-egress-base"
+	}
+	if in.ProxyEnabled {
+		policies = append(policies, allowProxy(in.Namespace, in.ProxyNamespace))
 	}
 	capabilityRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
 	kubeAPICapabilities := map[string]bool{}
@@ -201,6 +207,9 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 		if in.DNSNamespaceSelector != nil && in.DNSPodSelector != nil {
 			policies = append(policies, policy(in.BuildNamespace, "allow-egress-base", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: in.DNSNamespaceSelector, PodSelector: in.DNSPodSelector}}, Ports: []networkingv1.NetworkPolicyPort{port(corev1.ProtocolUDP, 53), port(corev1.ProtocolTCP, 53)}}}, nil))
 		}
+		if in.ProxyEnabled {
+			policies = append(policies, allowProxy(in.BuildNamespace, in.ProxyNamespace))
+		}
 		buildRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
 		for _, req := range in.Capabilities {
 			if req.Workload != egressrequirements.BuildkitWorkload {
@@ -237,6 +246,9 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 			policy(in.SandboxNamespace, "allow-egress-same-namespace", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}}}, nil))
 		if in.DNSNamespaceSelector != nil && in.DNSPodSelector != nil {
 			policies = append(policies, policy(in.SandboxNamespace, "allow-egress-base", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: in.DNSNamespaceSelector, PodSelector: in.DNSPodSelector}}, Ports: []networkingv1.NetworkPolicyPort{port(corev1.ProtocolUDP, 53), port(corev1.ProtocolTCP, 53)}}}, nil))
+		}
+		if in.ProxyEnabled {
+			policies = append(policies, allowProxy(in.SandboxNamespace, in.ProxyNamespace))
 		}
 		for _, name := range keys {
 			policies = append(policies, policy(in.SandboxNamespace, PresetPolicyName(name), in.Presets[name], map[string]string{PresetLabel: name}))
@@ -303,6 +315,16 @@ func policy(ns, name string, egress []networkingv1.NetworkPolicyEgressRule, extr
 	}
 	types := []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}
 	return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: labels}, Spec: networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{}, PolicyTypes: types, Egress: egress}}
+}
+
+func allowProxy(namespace, proxyNamespace string) *networkingv1.NetworkPolicy {
+	return policy(namespace, "allow-egress-proxy", []networkingv1.NetworkPolicyEgressRule{{
+		To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": proxyNamespace}},
+			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"app": egressproxyapi.Name}},
+		}},
+		Ports: []networkingv1.NetworkPolicyPort{port(corev1.ProtocolTCP, int32(egressproxyapi.ProxyPort))},
+	}}, nil)
 }
 
 func port(protocol corev1.Protocol, p int32) networkingv1.NetworkPolicyPort {
