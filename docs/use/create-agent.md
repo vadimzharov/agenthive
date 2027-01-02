@@ -204,13 +204,29 @@ details.
 
 ## Network, if you see that step {#network-step}
 
-This step appears only when your admin restricts where agents can connect. Tick
-the egress presets this agent needs, such as your git host. Presets marked
-**Required** are always on. The built-in **Internet only** preset allows the
-public internet, but not private addresses or the cloud metadata service.
-Without any preset, the agent keeps only the connections its own features need.
-Only an admin can create presets; ask one if a preset you need is missing.
-See [Network](../reference/agent-options.md#network).
+This step appears when your admin restricts agent egress or enables the egress
+proxy. Under **Open** egress, it appears only when the proxy is available.
+
+When the proxy is available, **Use the egress proxy** starts on under the
+**Default** and **Required** fleet modes. **Required** locks the switch. Web
+traffic, Git, and Docker builds use the proxy, which can reach any public host.
+The proxy refuses private addresses. **Skip the proxy for** lists names that
+should connect directly; each name also needs a preset that allows it. Presets
+that open the public internet directly go around the proxy and are marked
+**Around the proxy**. They are disabled when the proxy is **Required**.
+
+If the model check says the agent cannot reach its model, use **Add preset** or
+**Add name**, or choose a suitable preset yourself. The warning does not stop
+you from creating the agent. Build steps use the proxy, and child agents use it
+too.
+
+When the proxy is unavailable, the step keeps its existing behavior: choose
+egress presets. Presets marked **Required** are always on. The built-in
+**Internet only** preset allows the public internet, but not private addresses
+or the cloud metadata service. Without any preset, the agent keeps only the
+connections its own features need. Only an admin can create presets; ask one if
+a preset you need is missing. See
+[Network](../reference/agent-options.md#network).
 
 ## Step 6: Review {#step-6-review}
 

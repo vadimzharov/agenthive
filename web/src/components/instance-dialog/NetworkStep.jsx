@@ -113,7 +113,7 @@ export function NetworkStep({
       {templateMode && proxyMode !== "off" && <div className="rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300">The fleet setting takes precedence over this template&apos;s proxy choice when an agent is created.</div>}
       {proxyRestartPending && <div className="rounded-md border border-amber-500/40 bg-amber-500/[0.06] px-2.5 py-2 text-xs text-amber-300">Changing the proxy or skipped names needs an agent restart. Until then, the agent keeps its current network access.</div>}
       {/* Egress presets section */}
-      <div>
+      {proxyMode === "off" && <div>
         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
           Egress presets
           {!hasPresets && <span className="font-normal normal-case tracking-normal text-muted-foreground/70">(none available)</span>}
@@ -139,7 +139,7 @@ export function NetworkStep({
             )}
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Build egress section */}
       {proxyOn && hasBuildkit && <div className="rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300"><p className="font-semibold">Build egress</p><p className="mt-0.5">Base images and <code>RUN</code> steps go through the proxy. Presets that open the internet directly do not apply to builds.</p></div>}

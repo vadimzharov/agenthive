@@ -140,13 +140,22 @@ template to remove the missing preset, or use **Customise…** to fix the
 settings before creating. When egress is **Open**, presets are not applied, so
 the saved values have no effect.
 
+When the egress proxy is available, templates also save whether the proxy is
+enabled and the names in **Skip the proxy for**. The fleet mode takes
+precedence over the template's proxy choice when an agent is created. Child
+agents created by an agent that uses the proxy use it too.
+
 ## Create or edit a template
 
 Choose **New template**, or **Edit** beside one of your templates. The editor uses the same steps as **New instance**. Enter a template name in the dialog header, then choose the agent type, mode, and settings to save. Add an optional description to help people recognize the template in the list.
 
 The **Access** setting controls whether the template is personal or shared with every user. Only admins can change this setting. Shared templates can use only shared credentials and shared repositories, and cannot use a saved config. Hostnames use the defaults configured by AgentHive.
 
-When the fleet's agent egress is **Restricted**, the preset picker in the **Network** step saves the chosen presets with the template. See [Network presets](#save-an-agent-as-a-template) above for how they work.
+When the fleet's agent egress is **Restricted**, the preset picker in the
+**Network** step saves the chosen presets with the template. When the egress
+proxy is available, this step also saves the proxy choice and skipped names;
+the fleet mode takes precedence when an agent is created. See [Network
+presets](#save-an-agent-as-a-template) above for how they work.
 
 ## Set open fields
 

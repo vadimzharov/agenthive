@@ -13,7 +13,9 @@ form stays open while you read the answer.
 
 On an agent's page, **Ask helper** can explain what you can change and when it
 takes effect. Capability and skill changes usually need a restart; network
-preset changes apply right away. You can't
+preset changes apply right away. Changing whether the agent uses the egress
+proxy or changing its **Skip the proxy for** names needs a restart. Until then,
+it keeps its current network access. You can't
 edit a restored agent that is **On hold**: an administrator has to resolve the
 restore issue first. The tooltip of **On hold** gives the reason, and until
 then you can only delete the agent.
@@ -31,7 +33,7 @@ between **AgentHive sign-in** and **Password**. Scripts need Password mode.
 | Tags | Yes | Right away |
 | Labels, if enabled by an admin | Yes | After a restart |
 | Volume retention, deletion protection | Yes | Right away |
-| Network presets | Yes | Right away |
+| Network presets | Yes | Right away; proxy use and skipped names apply after a restart |
 | Capabilities | Yes | Usually after a restart |
 | External URL protection | Yes | Right away; code-server after a restart |
 | Skills you add or remove | Yes | After a restart |
@@ -49,6 +51,10 @@ each setting.
 
 If you remove every network preset, the agent keeps only the connections its own
 features need and any presets marked **Required**.
+
+When the egress proxy is available, the **Network** step also shows whether the
+agent uses it and its **Skip the proxy for** names. A model warning can offer
+**Add preset** or **Add name**; you can still save while the warning is shown.
 
 The Toolbox card shows whether the agent follows its Harness catalog image or
 is pinned to the exact version. A catalog image you select becomes the

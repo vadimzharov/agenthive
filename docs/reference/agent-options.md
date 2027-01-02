@@ -589,11 +589,22 @@ you want those tools to use the sandbox account.
 
 ![The Network step under Restricted egress: egress presets with rule summaries, the Always allowed box, and Build egress with Internet only preselected](../images/new-instance-network.png)
 
-The **Network** step appears between Credentials and Review only when an
-admin has switched **Agent egress** to **Restricted** on the
-[Network page](../admin/network.md#agent-egress-presets). Under **Open**
-agents can connect anywhere the cluster allows, so there is nothing to
-choose.
+The **Network** step appears between Credentials and Review when an admin has
+switched **Agent egress** to **Restricted** or enabled the egress proxy on the
+[Network page](../admin/network.md#agent-egress-presets). Under **Open** egress,
+the step appears only when the proxy is available.
+
+- **Use the egress proxy** sends web traffic, Git, and Docker builds through
+  AgentHive's proxy. It can reach any public host and refuses private
+  addresses. The **Default** and **Required** fleet modes start new agents with
+  the proxy on; **Required** locks the switch.
+- **Skip the proxy for** adds names to `NO_PROXY`. Each name also needs a
+  preset that allows the destination. Presets that open the public internet
+  directly are marked **Around the proxy**; they are disabled when the fleet
+  mode is **Required**.
+- A model warning offers **Add preset** when a selectable preset opens the
+  model address, or **Add name** when the address must be skipped. The warning
+  does not prevent saving.
 
 - **Egress presets** lists the presets your admin defined, each with a
   summary of its rules. Tick the ones this agent needs. **Required**
@@ -612,7 +623,8 @@ choose.
   [AgentHive access](../use/capabilities/agenthive-access.md#egress-presets-for-children).
 
 Preset changes on an existing agent apply live: saving a network-only
-change doesn't restart the agent.
+change doesn't restart the agent. Changing proxy use or `NO_PROXY` requires an
+agent restart; until then, the running agent keeps its current network access.
 
 ## See also
 
