@@ -1,9 +1,9 @@
 # Design note: custom capabilities
 
-Status: **waiting for the maintainer's approval** (tracking issue #192).
-The decisions D1 to D8 were made with the maintainer on 2027-01-02. The
-proposals P1 to P8 are new in this note and need an answer. No code
-exists yet, and none is written before approval.
+Status: **agreed** with the maintainer on 2027-01-02 (tracking issue #192).
+D1 to D8 were decided in the design discussion. P1 to P8 were proposed in
+this note and agreed with it. No code exists yet; the work is split into
+the issues under [Work plan](#work-plan).
 
 **Conclusion:** admins can add their own capabilities to the catalog. In
 the first release (v0.11.2) a custom capability is a **skill**, and
@@ -20,7 +20,7 @@ different.
 
 - [The example: Bambu Studio](#the-example-bambu-studio)
 - [Decisions](#decisions)
-- [Proposals that need an answer](#proposals-that-need-an-answer)
+- [Agreed proposals](#agreed-proposals)
 - [Where things stand today](#where-things-stand-today)
 - [What the first release accepts](#what-the-first-release-accepts)
 - [Dry run](#dry-run)
@@ -41,7 +41,7 @@ and the user looks at the result in the Bambu Studio desktop.
 apiVersion: agenthive.io/v1alpha1
 kind: AgentCapability
 metadata:
-  name: custom-bambu-studio            # the prefix is proposal P1
+  name: custom-bambu-studio            # the prefix is explained in P1
   namespace: agenthive
 spec:
   displayName: Bambu Studio
@@ -123,7 +123,7 @@ the catalog. Charts will come from OCI registries only. Moving a
 definition between installs is plain `kubectl get -o yaml` and
 `kubectl apply`.
 
-## Proposals that need an answer
+## Agreed proposals
 
 ### P1: ids of custom capabilities start with `custom-`
 
@@ -142,7 +142,7 @@ With a reserved prefix this can't happen. The cost is a longer id in the
 API and in `kubectl`. The UI adds the prefix itself and shows the display
 name everywhere else.
 
-**Alternative:** free ids, and a check at every release. It relies on
+**Not chosen:** free ids, and a check at every release. It relies on
 people, and we can't know which ids admins have used.
 
 ### P2: a template blocks deleting a capability, like an agent does
@@ -190,8 +190,8 @@ credentials, so the choice is stored with the agent's other capability
 settings. Two sidecars can use two credentials, and the label tells the
 owner what each one is for.
 
-**Alternative:** the sketch in #1445, which lists only the keys. AgentHive
-would then need a second place to store the owner's choice.
+**Not chosen:** the first sketch in #1445, which listed only the keys.
+AgentHive would then need a second place to store the owner's choice.
 
 ### P5: the same credential on the agent and on a sidecar is allowed
 
@@ -214,7 +214,7 @@ have to distribute and update Bambu Studio, which is under AGPL-3.0.
 ### P8: a volume without a size is scratch space
 
 `volumes: [{ name: tmp }]` is refused today. It should give an empty
-volume that lasts as long as the pod. Desktop programs need it, for
+volume that lasts as long as the pod (#1451). Desktop programs need it, for
 example for `/tmp` or `/dev/shm`.
 
 ## Where things stand today
@@ -230,10 +230,10 @@ confirmed by rendering a sample definition.
 | Sidecars, persistent volumes, web pages, environment, skills, egress | Work. The built-in capabilities use them |
 | Sidecar access to the agent's Secrets and volumes | Refused, except `/workspace` *(tested)* |
 | `agent.files` | Doesn't work: the ConfigMap gets the full path as key, which Kubernetes refuses *(tested)* |
-| `resources` of an init container | Ignored *(tested)* |
-| `resources` that can't be parsed | Ignored without an error *(tested)* |
-| `securityContext` that can't be parsed | Ignored. The pod is then refused, with a misleading message *(tested)* |
-| `volumes` without a size | Refused *(tested)* |
+| `resources` of an init container | Ignored *(tested)*, #1450 |
+| `resources` that can't be parsed | Ignored without an error, also for code-server and Web share *(tested)*, #1450 |
+| `securityContext` that can't be parsed | Ignored. The pod is then refused, with a misleading message *(tested)*, #1450 |
+| `volumes` without a size | Refused *(tested)*, #1451 |
 | `envFromCredential` | No effect |
 | `chart` | Only the chart built into AgentHive. `version`, `digest`, `credentialRef` and `readiness` have no effect, and `.secrets` is empty in the values |
 | `agent.role.rules` | Refused |
@@ -373,7 +373,7 @@ problems next to their fields, and leave out the chart.
 
 | Step | Issue | Release |
 |---|---|---|
-| 1. Fix `files`, `resources`, `securityContext` and scratch volumes, and add the rendering dry run | #1444 | v0.11.2 |
+| 1. Fix `resources` and `securityContext` (#1450), scratch volumes (#1451) and `files`, and add the rendering dry run | #1444, #1450, #1451 | v0.11.2 |
 | 2. Accept custom definitions: the limits above, create and delete, `kubectl` | #1444 | v0.11.2 |
 | 3. Credentials for a sidecar | #1445 | v0.11.2 |
 | 4. Mockups, then the UI | #1446 | v0.11.2 |
