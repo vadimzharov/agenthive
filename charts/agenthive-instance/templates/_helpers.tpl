@@ -290,6 +290,10 @@ key), ready to be merged into a list with nindent.
 {{- $homeDir := printf "/home/%s" $.Values.agentType -}}
 - name: passwd-init
   image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+  {{- if $.Values.egressProxy.enabled }}
+  env:
+    {{- include "agenthive-instance.egressProxyEnv" $ | nindent 4 }}
+  {{- end }}
   securityContext:
     {{- if $.Values.readOnlyRootFilesystem }}
     readOnlyRootFilesystem: true
@@ -860,6 +864,8 @@ Validate the opt-in proxy inputs without changing disabled chart output.
 {{- if and .Values.egressProxy.enabled (.Values.agenthiveAccess.cliImage.repository | default "") }}
 - name: ah-proxy-install
   image: {{ printf "%s:%s" .Values.agenthiveAccess.cliImage.repository (.Values.agenthiveAccess.cliImage.tag | default "latest") | quote }}
+  env:
+    {{- include "agenthive-instance.egressProxyEnv" . | nindent 4 }}
   command: ["/app/cli/ah-linux-amd64", "install", "--to", "/mnt/agenthive-cli"]
   securityContext:
     readOnlyRootFilesystem: true
