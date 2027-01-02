@@ -140,7 +140,7 @@ func (r *Registry) Reserve(ctx context.Context, ip netip.Addr) (egressproxyapi.A
 	return agent, release, nil
 }
 
-// Track reserves a connection slot and registers conn for revocation on updates.
+// TrackAgent registers conn, so that it is closed when the agent loses its address.
 func (r *Registry) TrackAgent(agent egressproxyapi.Agent, ip netip.Addr, conn net.Conn) (func(), error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

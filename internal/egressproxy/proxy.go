@@ -91,7 +91,7 @@ func (p *Proxy) Handler() http.Handler {
 				if trackErr != nil {
 					_ = conn.Close()
 					if event != nil {
-						event.Logger.write(logEntry{Event: "refused", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "refused", Reason: "proxy connection limit reached"})
+						event.Logger.write(logEntry{Event: "refused", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "refused", Reason: "source address is no longer registered"})
 					}
 					return nil, trackErr
 				}
