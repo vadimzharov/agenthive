@@ -97,6 +97,10 @@ spec:
         # custom image, which still has git built in.
         - name: agent-tools-copy
           image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+          {{- if .Values.egressProxy.enabled }}
+          env:
+            {{- include "agenthive-instance.egressProxyEnv" . | nindent 12 }}
+          {{- end }}
           securityContext:
             {{- if .Values.readOnlyRootFilesystem }}
             readOnlyRootFilesystem: true
@@ -122,6 +126,7 @@ spec:
             {{- end }}
             - name: agent-tools
               mountPath: /mnt/agent-tools
+        {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.ahInstallInitContainer" (dict "ctx" . "proxyOnly" true) | nindent 8 }}{{- end }}
       {{- include "agenthive-instance.imagePullSecrets" . | nindent 6 }}
       containers:
         - name: clone
@@ -135,6 +140,7 @@ spec:
             - |
               {{- include "agenthive-instance.cloneScript" . | nindent 14 }}
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: REPO_COUNT
               value: {{ len .Values.cloneRepo.repos | quote }}
             {{- range $i, $repo := .Values.cloneRepo.repos }}
@@ -169,6 +175,11 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if and .Values.egressProxy.enabled .Values.agenthiveAccess.cliImage.repository }}
+            - name: agenthive-cli
+              mountPath: /opt/agenthive/cli
+              readOnly: true
+            {{- end }}
             {{- if .Values.readOnlyRootFilesystem }}
             - name: tmp
               mountPath: /tmp
@@ -192,6 +203,11 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
+        {{- if .Values.egressProxy.enabled }}
+        - name: agenthive-cli
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- end }}
         {{- if .Values.readOnlyRootFilesystem }}
         - name: tmp
           emptyDir: {}

@@ -76,10 +76,11 @@ type Addition struct {
 
 // PostRenderer applies extension additions to the single marked agent workload.
 type PostRenderer struct {
-	namespace string
-	psaLevel  string
-	adds      []Addition
-	k8s       kubernetes.Interface
+	namespace      string
+	psaLevel       string
+	adds           []Addition
+	egressProxyEnv []corev1.EnvVar
+	k8s            kubernetes.Interface
 }
 
 var _ postrender.PostRenderer = (*PostRenderer)(nil)
@@ -90,6 +91,20 @@ func NewPostRenderer(namespace, psaLevel string, adds []Addition, clients ...kub
 		renderer.k8s = clients[0]
 	}
 	return renderer
+}
+
+// WithEgressProxy applies the chart's resolved proxy settings to every
+// container after capability additions have been merged.
+func (r *PostRenderer) WithEgressProxy(url string, noProxy []string) *PostRenderer {
+	if url == "" {
+		return r
+	}
+	noProxyValue := strings.Join(noProxy, ",")
+	r.egressProxyEnv = []corev1.EnvVar{
+		{Name: "HTTP_PROXY", Value: url}, {Name: "HTTPS_PROXY", Value: url}, {Name: "NO_PROXY", Value: noProxyValue},
+		{Name: "http_proxy", Value: url}, {Name: "https_proxy", Value: url}, {Name: "no_proxy", Value: noProxyValue}, {Name: "NODE_USE_ENV_PROXY", Value: "1"},
+	}
+	return r
 }
 
 func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
@@ -180,10 +195,10 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 	if agentIndex == -1 {
 		return nil, fmt.Errorf("marked %s has no container named agent", targetKind)
 	}
-	if len(r.adds) == 0 {
+	agent := &podSpec.Containers[agentIndex]
+	if len(r.adds) == 0 && len(r.egressProxyEnv) == 0 {
 		return input, nil
 	}
-	agent := &podSpec.Containers[agentIndex]
 	originalAgent := *agent.DeepCopy()
 	originalEnvLen := len(agent.Env)
 	originalMountLen := len(agent.VolumeMounts)
@@ -487,6 +502,7 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 		return nil, err
 	}
 
+	applyEgressProxyEnv(podSpec, agentIndex, r.egressProxyEnv)
 	if stateful != nil {
 		modified, err := yaml.Marshal(stateful)
 		if err != nil {
@@ -811,4 +827,39 @@ func replaceCodeServerWorkspaceArg(args []string, workdir string) []string {
 		args[len(args)-1] = workdir
 	}
 	return args
+}
+
+var egressProxyEnvNames = []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "NODE_USE_ENV_PROXY"}
+
+// applyEgressProxyEnv enforces only settings passed from AgentHive's chart
+// values. It never infers proxy use from an arbitrary agent environment.
+func applyEgressProxyEnv(spec *corev1.PodSpec, agentIndex int, required []corev1.EnvVar) {
+	if len(required) == 0 {
+		return
+	}
+	values := make(map[string]corev1.EnvVar, len(required))
+	for _, item := range required {
+		values[item.Name] = item
+	}
+	for i := range spec.InitContainers {
+		spec.InitContainers[i].Env = forceEgressProxyEnv(spec.InitContainers[i].Env, values)
+	}
+	for i := range spec.Containers {
+		spec.Containers[i].Env = forceEgressProxyEnv(spec.Containers[i].Env, values)
+	}
+}
+
+func forceEgressProxyEnv(env []corev1.EnvVar, values map[string]corev1.EnvVar) []corev1.EnvVar {
+	filtered := make([]corev1.EnvVar, 0, len(env)+len(values))
+	for _, item := range env {
+		if _, managed := values[item.Name]; !managed {
+			filtered = append(filtered, item)
+		}
+	}
+	for _, name := range egressProxyEnvNames {
+		if item, ok := values[name]; ok {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered
 }
