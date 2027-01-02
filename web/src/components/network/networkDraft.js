@@ -1,7 +1,7 @@
 export const EMPTY_NETWORK_PEERS = [];
 
-export function networkPreviewKey({ mode, ingressFrom, agentEgress, attach }) {
-  return JSON.stringify({ mode, ingressFrom, agentEgress, ...(attach && Object.keys(attach).length ? { attach } : {}) });
+export function networkPreviewKey({ mode, ingressFrom, agentEgress, attach, egressProxyMode }) {
+  return JSON.stringify({ mode, ingressFrom, agentEgress, egressProxyMode, ...(attach && Object.keys(attach).length ? { attach } : {}) });
 }
 
 // Every preset's Attach mode, with the unsaved changes applied.

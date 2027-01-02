@@ -332,34 +332,30 @@ allow or block it and how to change the rules. **Agent**, **Sandbox** and
 what AgentHive's rules allow, not a connection test; blocked access depends on
 the cluster's network plugin enforcing NetworkPolicies.
 
-When the agent uses the [egress proxy](../admin/network.md#egress-proxy), the
-diagram shows the proxy as a stop between the agent and the internet. Lines
-that go through the proxy say "through the proxy"; presets that open the
-internet directly appear as **Internet, around the proxy**. If the proxy isn't
-running, the internet line shows as not reachable.
+If the agent uses the [egress proxy](../admin/network.md#egress-proxy), the
+diagram shows the proxy between the agent and the internet. **Internet, around
+the proxy** appears if a preset also opens the internet directly. The **Egress
+proxy** section below the diagram lists what goes through the proxy, what
+connects directly, and the names that skip the proxy, with where each one
+comes from.
 
-The **Egress proxy** section below the diagram lists what goes through the
-proxy, what stays internal, and what connects directly by preset. It also
-shows the complete **NO_PROXY** list with where each name comes from:
-AgentHive, the agent itself, or a preset.
+**Edit access** changes the agent's egress presets and, unless your admin has
+set the proxy to Off, whether the agent uses the proxy and which names skip
+it. Without the proxy and under Open egress there's nothing to choose, so the
+button isn't shown. Tick or clear something, and the diagram shows what would
+change; nothing changes until you save. New preset rules apply within seconds,
+without a restart. Changes to the proxy need a restart, which stops running
+work: choose **Save and restart** or **Save, restart later**. If your admin
+requires the proxy, you can't turn it off.
 
-When the admin has set the proxy mode to **Required** and this agent hasn't
-switched yet, a banner at the top explains that the agent keeps its current
-access until it restarts. **Restart agent** applies the change.
-
-Under Restricted egress or when the proxy mode isn't Off, **Edit access**
-lets you change the proxy setting and egress presets. Changing the proxy
-setting needs a restart: choose **Save and restart** or **Save, restart
-later**. Changing only presets applies at once, without a restart.
+If the agent hasn't switched yet, for example because your admin has just
+turned the proxy on, a message at the top says so. The agent keeps its current
+access until you choose **Restart agent**.
 
 The rules themselves are under **Show rules**. Each preset shows a
 summary of its rules and where it comes from: required, default or chosen. If
 applying the policies failed, those details show the error and "retrying":
 AgentHive retries every minute.
-
-Under Restricted egress, **Edit presets** lists the presets below the diagram.
-Tick or clear one, and the diagram shows what would change. Nothing changes
-until you click **Save**. The new rules apply within seconds, without a restart.
 
 ## The page header
 

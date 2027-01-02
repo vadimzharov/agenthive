@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Info, Plus, Shield, ShieldCheck, CircleAlert } from "lucide-react";
 import { PageHeader } from "./ui/PageHeader";
+import { Plus, Shield, ShieldCheck, CircleAlert } from "lucide-react";
 import { api } from "../lib/api";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -8,6 +8,8 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { IngressCard } from "./network/IngressCard";
 import { EgressPresetsTable } from "./network/EgressPresetsTable";
 import { EgressPresetEditor } from "./network/EgressPresetEditor";
+import { EgressProxyCard, EgressProxyReview } from "./network/EgressProxyCard.jsx";
+import { proxyReview } from "./network/egressProxyCard.js";
 import { NetworkDiagram } from "./network/diagram/NetworkDiagram.jsx";
 import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { attachWithEdits, canReviewNetworkDraft, EMPTY_NETWORK_PEERS, networkDraftChanged, networkPreviewKey, networkReviewItems, networkSaveResultText } from "./network/networkDraft.js";
@@ -98,7 +100,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
         .finally(() => { if (active) setPreviewLoading(false); });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
-  }, [network, loading, draftMode, draftEgress, draftPeers, attachDraft, ingressDraft?.invalid]);
+  }, [network, loading, draftMode, draftEgress, draftPeers, draftProxyMode, attachDraft, ingressDraft?.invalid]);
   const currentPreviewKey = networkPreviewKey({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft, egressProxyMode: draftProxyMode });
   const previewCurrent = previewKey === currentPreviewKey;
   const canReview = canReviewNetworkDraft({ changed, previewCurrent, previewLoading, previewError, invalid: ingressDraft?.invalid });
@@ -112,6 +114,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
       if (parts.network?.status === "saved") {
         setIngressDraft(null);
         setEgressDraft(null);
+        setProxyModeDraft(null);
         setIngressKey((key) => key + 1);
       }
       setAttachEdits((edits) => Object.fromEntries(Object.entries(edits).filter(([name]) => parts[`attach:${name}`]?.status !== "saved")));
@@ -241,7 +244,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
           <div>
             <h3 className="text-sm font-semibold">Agent egress</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Where agents may connect to. Applies to every agent’s namespace, its sandbox and its build namespace.
+              {draftProxyMode === "off" ? "Where agents may connect to." : "Where agents that don’t use the proxy may connect to."} Applies to every agent’s namespace, its sandbox and its build namespace.
             </p>
           </div>
         </div>
@@ -269,7 +272,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
             ))}
           </div>
         <div className="mt-3 text-xs text-muted-foreground">
-          {(egressDraft || egressMode) === "open" ? "Agents can connect anywhere their cluster network allows. Presets below are kept but not applied, and owners don’t see the preset picker." : "Agents can connect only to internal services and destinations allowed by their presets."}
+          {(egressDraft || egressMode) === "open" ? `${draftProxyMode === "off" ? "Agents" : "These agents"} can connect anywhere their cluster network allows. ${draftProxyMode === "off" ? "Presets below are kept but not applied, and owners don’t see the preset picker." : "Presets below apply only to agents on the proxy."}` : "Agents can connect only to internal services and destinations allowed by their presets."}
         </div>
         <div className="mt-4 space-y-2 text-xs text-muted-foreground">
           {loading ? (
@@ -298,17 +301,9 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
       </Card>
       </div>
 
-      {/* Egress proxy card */}
       {network?.egressProxy && (
-        <EgressProxyCard
-          proxy={network.egressProxy}
-          mode={proxyMode}
-          draftMode={draftProxyMode}
-          onModeChange={(mode) => { setSaveResult(""); setProxyModeDraft(mode); }}
-          loading={loading}
-          agents={network.egressProxyAgents}
-          presets={sortedPresets}
-        />
+        <EgressProxyCard proxy={network.egressProxy} agents={network.egressProxyAgents} saved={proxyMode} draft={draftProxyMode} disabled={loading}
+          onChange={(mode) => { setSaveResult(""); setProxyModeDraft(mode); }} />
       )}
 
       <section className="space-y-3">
@@ -317,7 +312,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
             <h3 className="text-sm font-semibold">Egress presets ({sortedPresets.length} presets)</h3>
             <p className="mt-1 text-xs text-muted-foreground">
               Required presets apply to every agent; new agents start with the Default presets, and owners can remove them; Optional presets are chosen by owners. Switching egress to Restricted adds the Default presets to agents that have none.
-              {draftProxyMode && draftProxyMode !== "off" ? " For an agent on the proxy, a preset is an exception that goes around it." : ""}
+              {draftProxyMode !== "off" && " For an agent on the proxy, a preset is an exception that goes around it."}
             </p>
           </div>
           <Button
@@ -391,125 +386,17 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
   );
 }
 
-// Egress proxy card component — shown only when the API returns egressProxy data.
-function EgressProxyCard({ proxy, mode, draftMode, onModeChange, loading, agents, presets }) {
-  const isInstalled = proxy?.installed;
-  const isRunning = proxy?.readyPods > 0 && proxy?.desiredPods > 0;
-  const active = draftMode || mode;
-  const MODES = [
-    ["off", "Off"],
-    ["optional", "Optional"],
-    ["default", "Default"],
-    ["required", "Required"],
-  ];
-  const MODE_TEXT = {
-    off: "No agent uses the proxy.",
-    optional: "Owners can turn the proxy on for an agent. New agents start without it.",
-    default: "New agents start with the proxy on, and without presets that open the internet directly. Owners can change both.",
-    required: "Every agent uses the proxy. Presets that open the internet directly can’t be used.",
-  };
-  const using = agents?.using || 0;
-  const total = agents?.total || 0;
-  const pending = agents?.pending || [];
-
-  if (!isInstalled) {
-    return (
-      <Card className="mt-4">
-        <div className="px-5 py-4">
-          <h3 className="text-sm font-semibold">Egress proxy</h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            One way out for web traffic and Git. Agents on the proxy can’t connect to the internet directly, with egress Open or Restricted.
-          </p>
-          <div className="mt-3 text-xs text-muted-foreground">The proxy isn’t installed.</div>
-          <div className="mt-3 flex items-start gap-2.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2.5 text-xs text-sky-300">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>To install it, set <code className="rounded bg-muted px-1 py-0.5">egressProxy.enabled</code> in AgentHive's Helm values. Installing it changes nothing for agents until you choose a mode here.</p>
-          </div>
-        </div>
-      </Card>
-    );
-  }
-
-  return (
-    <Card className="mt-4">
-      <div className="px-5 py-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h3 className="text-sm font-semibold">Egress proxy</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              One way out for web traffic and Git. Agents on the proxy can’t connect to the internet directly, with egress Open or Restricted.
-            </p>
-          </div>
-        </div>
-        <div className="mt-3 inline-flex rounded-md border border-border p-1" role="group" aria-label="Egress proxy mode">
-          {MODES.map(([m, label]) => (
-            <button
-              key={m}
-              type="button"
-              className={`rounded px-3 py-1.5 text-xs font-medium transition ${active === m ? "bg-amber-500 text-black font-semibold" : "text-muted-foreground hover:bg-muted"}`}
-              disabled={loading}
-              onClick={() => onModeChange(m)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="mt-3 text-xs text-muted-foreground">{MODE_TEXT[active] || MODE_TEXT.off}</div>
-        {active !== "off" && (
-          <div className="mt-2 flex items-center gap-2 text-xs">
-            <span className={`inline-block h-2 w-2 rounded-full ${isRunning ? "bg-emerald-500" : "bg-orange-500"}`} />
-            {isRunning
-              ? `Running, ${proxy.readyPods} of ${proxy.desiredPods} pods. ${total > 0 ? `${using} of ${total} agents use it.` : "No agent uses it."}`
-              : "Not running, 0 of 2 pods"}
-          </div>
-        )}
-        {!isRunning && active !== "off" && (
-          <div className="mt-3 flex items-start gap-2.5 rounded-md border border-orange-500/40 bg-orange-500/5 px-3 py-2.5 text-xs text-orange-300">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-              <strong>{using} agents have no internet access.</strong> That usually includes their model. They reconnect when the proxy runs again.
-            </p>
-          </div>
-        )}
-        {pending.length > 0 && (
-          <div className="mt-2 flex items-start gap-2.5 rounded-md border border-orange-500/40 bg-orange-500/5 px-3 py-2.5 text-xs text-orange-300">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-              <strong>{pending.length} agent{pending.length === 1 ? "" : "s"} don't use the proxy yet.</strong>{" "}
-              They keep their current access until they restart: {pending.slice(0, 5).map((a) => a.name).join(", ")}{pending.length > 5 ? ` and ${pending.length - 5} more` : ""}.
-            </p>
-          </div>
-        )}
-        {active !== "off" && isInstalled && (
-          <div className="mt-3 flex items-start gap-2.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2.5 text-xs text-sky-300">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>The proxy allows <strong>any public host</strong> and logs it. It refuses private addresses, but it doesn’t stop an agent from sending data out.</p>
-          </div>
-        )}
-      </div>
-    </Card>
-  );
-}
-
 function NetworkReview({ items, preview, restricting, proxyChanges, presetNames }) {
   const agents = preview?.changedAgents || [];
   const added = preview?.defaultPresetsAdded || [];
   return (
     <div className="space-y-3 text-sm">
       <ul className="list-inside list-disc space-y-1 text-foreground">{items.map((item) => <li key={item}>{item}</li>)}</ul>
-      <p>{agents.length ? `Affects ${agents.length} ${agents.length === 1 ? "agent" : "agents"}: ${agents.slice(0, 10).map((agent) => agent.name).join(", ")}${agents.length > 10 ? ` and ${agents.length - 10} more` : ""}.` : "No existing agent is affected."}</p>
+      {(agents.length > 0 || !proxyReview(proxyChanges).length) && <p>{agents.length ? `Affects ${agents.length} ${agents.length === 1 ? "agent" : "agents"}: ${agents.slice(0, 10).map((agent) => agent.name).join(", ")}${agents.length > 10 ? ` and ${agents.length - 10} more` : ""}.` : "No existing agent is affected."}</p>}
       {added.length > 0 && <p>Agents without presets get {added.map((name) => presetNames[name] || name).join(", ")}.</p>}
-      {proxyChanges && <div className="space-y-2">
-        {proxyChanges.switchOn?.length > 0 && <p><strong>{proxyChanges.switchOn.length} agents</strong> will use the proxy: each one switches at its next restart. Until then it keeps its current access.</p>}
-        {proxyChanges.switchOff?.length > 0 && <p><strong>{proxyChanges.switchOff.length} agents</strong> stop using the proxy at their next restart.</p>}
-        {proxyChanges.presetsNotApplied?.length > 0 && <p>Presets that stop applying: {proxyChanges.presetsNotApplied.map((p) => `"${p.preset}" for ${p.agents} agent${p.agents === 1 ? "" : "s"}`).join(", ")}.</p>}
-        {proxyChanges.modelUnreachable?.length > 0 && <div className="flex items-start gap-2.5 rounded-md border border-orange-500/40 bg-orange-500/5 p-3 text-xs text-orange-300">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <p><strong>{proxyChanges.modelUnreachable.length} agents may lose their model.</strong> {proxyChanges.modelUnreachable.map((a) => a.name).join(", ")} use <code>{proxyChanges.modelUnreachable[0].url}</code>, a private address that the proxy refuses. Add a preset that opens it before you restart them.</p>
-        </div>}
-      </div>}
+      <EgressProxyReview changes={proxyChanges} presetNames={presetNames} />
       {restricting && <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
-        <p>With Cilium, open connections that the new rules don't allow are cut within seconds. With other network plugins, they may continue until they close.</p>
+        <p>With Cilium, open connections that the new rules don’t allow are cut within seconds. With other network plugins, they may continue until they close.</p>
         <p>Agents installed from npm need a route to the package registry when they start. An admin can avoid that with an agent image from the <a className="underline" href="/images">Images page</a>.</p>
       </div>}
       {preview?.warnings?.length > 0 && <ul className="space-y-1 text-amber-500">{preview.warnings.map((warning, index) => <li key={index}>{warning.agent?.name}: {warning.reason}</li>)}</ul>}

@@ -124,8 +124,9 @@ export const api = {
   getInstance: (id) => request(`/api/instances/${encodeURIComponent(id)}`),
   getInstanceAccessKeyMetadata: (id) => request(`/api/instances/${encodeURIComponent(id)}/agenthive-access/key`),
   getInstanceNetwork: (id) => request(`/api/instances/${encodeURIComponent(id)}/network`),
-  previewInstanceNetwork: (id, egressPresets) => request(`/api/instances/${encodeURIComponent(id)}/network/preview`, {
-    method: "POST", body: JSON.stringify({ egressPresets }),
+  // access: { egressPresets, egressProxy, noProxy }, each one optional.
+  previewInstanceNetwork: (id, access) => request(`/api/instances/${encodeURIComponent(id)}/network/preview`, {
+    method: "POST", body: JSON.stringify(access),
   }),
   previewNetworkPolicySettings: (payload) => request("/api/settings/network-policy/preview", {
     method: "POST", body: JSON.stringify(payload),
