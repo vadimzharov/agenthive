@@ -42,6 +42,32 @@ func TestRegistryWaitTrackAndRevoke(t *testing.T) {
 	_ = left.Close()
 }
 
+func TestUnknownWaitersDoNotBlockKnownAddresses(t *testing.T) {
+	r := NewRegistry()
+	known := netip.MustParseAddr("10.1.2.3")
+	if err := r.Replace(egressproxyapi.Snapshot{Agents: []egressproxyapi.Agent{{IP: known, AgentID: "a", Part: egressproxyapi.PartAgent}}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 128; i++ {
+		go r.Identify(context.Background(), netip.MustParseAddr("10.9.9.9"))
+	}
+	time.Sleep(100 * time.Millisecond)
+	if _, err := r.Identify(context.Background(), known); err != nil {
+		t.Fatalf("known agent refused: %v", err)
+	}
+}
+
+func TestRegistryCapsUnknownWaitersPerAddress(t *testing.T) {
+	r := NewRegistry()
+	ip := netip.MustParseAddr("10.9.9.9")
+	for i := 0; i < 8; i++ {
+		r.waitingByIP[ip]++
+	}
+	if _, err := r.Identify(context.Background(), ip); err != ErrWaiterLimit {
+		t.Fatalf("waiter limit error=%v", err)
+	}
+}
+
 func TestControlRequiresBearerAndReplacesSnapshot(t *testing.T) {
 	secretFile := t.TempDir() + "/secret"
 	if err := os.WriteFile(secretFile, []byte("test-secret"), 0600); err != nil {

@@ -20,6 +20,7 @@ type Registry struct {
 	draining    bool
 	changed     chan struct{}
 	waiters     chan struct{}
+	waitingByIP map[netip.Addr]int
 	connections map[net.Conn]connectionOwner
 	counts      map[string]int
 }
@@ -30,7 +31,7 @@ type connectionOwner struct {
 }
 
 func NewRegistry() *Registry {
-	return &Registry{agents: map[netip.Addr]egressproxyapi.Agent{}, changed: make(chan struct{}), waiters: make(chan struct{}, 128), connections: map[net.Conn]connectionOwner{}, counts: map[string]int{}}
+	return &Registry{agents: map[netip.Addr]egressproxyapi.Agent{}, changed: make(chan struct{}), waiters: make(chan struct{}, 128), waitingByIP: map[netip.Addr]int{}, connections: map[net.Conn]connectionOwner{}, counts: map[string]int{}}
 }
 
 func (r *Registry) Replace(snapshot egressproxyapi.Snapshot) error {
@@ -68,6 +69,26 @@ func (r *Registry) Drain() {
 
 // Identify waits at most five seconds for a newly scheduled pod to arrive.
 func (r *Registry) Identify(ctx context.Context, ip netip.Addr) (egressproxyapi.Agent, error) {
+	ip = ip.Unmap()
+	r.mu.Lock()
+	if agent, ok := r.agents[ip]; ok {
+		r.mu.Unlock()
+		return agent, nil
+	}
+	if r.waitingByIP[ip] >= 8 {
+		r.mu.Unlock()
+		return egressproxyapi.Agent{}, ErrWaiterLimit
+	}
+	r.waitingByIP[ip]++
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.waitingByIP[ip]--
+		if r.waitingByIP[ip] == 0 {
+			delete(r.waitingByIP, ip)
+		}
+		r.mu.Unlock()
+	}()
 	select {
 	case r.waiters <- struct{}{}:
 		defer func() { <-r.waiters }()
