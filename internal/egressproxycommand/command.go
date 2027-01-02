@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -49,8 +50,9 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	registry := egressproxy.NewRegistry()
 	proxy := &egressproxy.Proxy{Dialer: egressproxy.Dialer{Blocked: blocked}, ClusterDomain: *domain, Registry: registry}
-	proxyServer := &http.Server{Addr: *listen, Handler: proxy.Handler(), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
-	controlServer := &http.Server{Addr: *controlListen, Handler: &egressproxy.Control{Registry: registry, SecretFile: *secret}, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10, TLSConfig: egressproxy.TLSConfig(*cert, *key)}
+	quietLog := log.New(io.Discard, "", 0)
+	proxyServer := &http.Server{Addr: *listen, Handler: proxy.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
+	controlServer := &http.Server{Addr: *controlListen, Handler: &egressproxy.Control{Registry: registry, SecretFile: *secret}, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, TLSConfig: egressproxy.TLSConfig(*cert, *key), ErrorLog: quietLog}
 	proxyLn, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err

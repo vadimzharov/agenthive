@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -111,6 +112,7 @@ func (p *Proxy) Handler() http.Handler {
 			}
 			return nil
 		},
+		ErrorLog:     log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) { writeProxyError(w, err) },
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -154,7 +156,8 @@ func (p *Proxy) Handler() http.Handler {
 		if targetErr != nil {
 			id := nextConnection.Add(1)
 			agent, part := p.agent(r)
-			p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: r.URL.Hostname(), Port: uint16(targetPort(r.URL.Port())), Result: "denied", Reason: targetErr.Error()})
+			port, _ := strconv.Atoi(r.URL.Port())
+			p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: r.URL.Hostname(), Port: uint16(port), Result: "denied", Reason: targetErr.Error()})
 			writeProxyError(w, targetErr)
 			return
 		}
@@ -501,5 +504,3 @@ func writeLine(w http.ResponseWriter, status int, message string) {
 	w.WriteHeader(status)
 	_, _ = fmt.Fprintf(w, "%s\n", message)
 }
-
-func targetPort(port string) int { n, _ := strconv.Atoi(port); return n }
