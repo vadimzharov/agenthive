@@ -13,6 +13,27 @@ each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
   [v0.7.0](#v070).
 - **From v0.3.x or older:** upgrade to v0.4.0 first. See [v0.4.0](#v040).
 
+## v0.11.1 {#v0111}
+
+- **Sandbox egress guard.** A `ValidatingAdmissionPolicy` (requires
+  Kubernetes 1.30+) now prevents agents with the Kubernetes sandbox
+  capability from creating egress NetworkPolicies in their sandbox
+  namespace when egress is Restricted. AgentHive also removes egress
+  rules from unmanaged NetworkPolicies the agent previously created in
+  its sandbox namespace. Egress-only policies are deleted; policies with
+  both ingress and egress keep their ingress rules. Before upgrading,
+  list any agent-created egress policies:
+  ```
+  kubectl get networkpolicies -n <sandbox-namespace> -l '!agenthive.io/egress-policy'
+  ```
+  On clusters older than 1.30, a warning appears during `helm upgrade`.
+  Avoid giving the Kubernetes sandbox capability to agents that need
+  Restricted egress.
+- **Sandbox permission sets** that grant write access to `cilium.io` or
+  `crd.projectcalico.org` network policy resources are now rejected by
+  validation. Existing sets continue to work; the admission policy
+  covers them at runtime.
+
 ## v0.11.0 {#v0110}
 
 - **Teams needs Chat.** Agents can now be in a [team](../use/teams.md) and ask each

@@ -1044,6 +1044,22 @@ kubectl label ns agenthive \
   host-name rules. Attach modes (Required, Default, Optional) control how
   presets reach agents. Preset changes apply live without restart.
 
+   **Sandbox egress guard.** Agents with the Kubernetes sandbox capability
+   have admin-level access to their sandbox namespace, including the ability
+   to create NetworkPolicies. Without protection, an agent could create an
+   egress NetworkPolicy to bypass the Restricted setting. AgentHive prevents
+   this with a Kubernetes `ValidatingAdmissionPolicy` (requires Kubernetes
+   1.30+): in sandbox namespaces labelled `agenthive.io/egress-locked: "true"`,
+   agents may only create ingress-only NetworkPolicies (`policyTypes:
+   ["Ingress"]`, no egress rules). AgentHive-managed policies (labelled
+   `app.kubernetes.io/managed-by: agenthive`) cannot be modified or deleted
+   by agents. CiliumNetworkPolicies are also blocked in locked namespaces.
+   The policy applies to all service accounts in `hive-*` namespaces, so
+   agents cannot bypass it by creating additional service accounts. On
+   clusters older than 1.30, a warning appears during `helm upgrade`;
+   avoid giving the Kubernetes sandbox capability to agents that need
+   Restricted egress.
+
 ### In-cluster HTTPS
 
 When `tls.internal.enabled` is true, AgentHive serves HTTPS on container port
