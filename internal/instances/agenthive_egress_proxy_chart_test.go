@@ -9,6 +9,8 @@ import (
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
 	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/yaml"
 )
 
@@ -52,6 +54,35 @@ func TestAgentHiveEgressProxyPolicyAddressRanges(t *testing.T) {
 	if len(policies) != 2 {
 		t.Fatal("proxy NetworkPolicy was not rendered")
 	}
+	for _, p := range policies {
+		for _, rule := range p.Spec.Egress {
+			for _, peer := range rule.To {
+				if peer.IPBlock == nil {
+					continue
+				}
+				base := netip.MustParsePrefix(peer.IPBlock.CIDR)
+				for _, raw := range peer.IPBlock.Except {
+					except := netip.MustParsePrefix(raw)
+					if base.Addr().Is4() != except.Addr().Is4() || except.Bits() < base.Bits() || !base.Contains(except.Addr()) {
+						t.Errorf("invalid NetworkPolicy except %s for %s", raw, base)
+					}
+				}
+			}
+		}
+	}
+	dnsSelected := false
+	for _, p := range policies {
+		for _, rule := range p.Spec.Egress {
+			for _, peer := range rule.To {
+				if peer.NamespaceSelector != nil && peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "kube-system" && peer.PodSelector != nil && peer.PodSelector.MatchLabels["k8s-app"] == "kube-dns" {
+					dnsSelected = true
+				}
+			}
+		}
+	}
+	if !dnsSelected {
+		t.Fatal("proxy DNS egress must select only kube-dns pods in kube-system")
+	}
 	allowedByPolicy := func(address string) bool {
 		ip := netip.MustParseAddr(address)
 		for _, policy := range policies {
@@ -82,7 +113,7 @@ func TestAgentHiveEgressProxyPolicyAddressRanges(t *testing.T) {
 	}{
 		{"8.8.8.8", true}, {"10.0.0.1", false}, {"100.64.0.1", false},
 		{"127.0.0.1", false}, {"169.254.169.254", false}, {"203.0.113.12", false},
-		{"2001:4860:4860::8888", true}, {"fc00::1", false}, {"fe80::1", false},
+		{"192.88.99.1", false}, {"2001:4860:4860::8888", true}, {"fc00::1", false}, {"fe80::1", false},
 		{"::ffff:8.8.8.8", false}, {"2001:db8:1234::1", false},
 	} {
 		if got := allowedByPolicy(tc.address); got != tc.allow {
@@ -90,7 +121,7 @@ func TestAgentHiveEgressProxyPolicyAddressRanges(t *testing.T) {
 		}
 	}
 	policy := policies[0]
-	if len(policy.Spec.Ingress) != 2 || len(policy.Spec.Ingress[0].Ports) != 1 || len(policy.Spec.Ingress[1].Ports) != 1 {
+	if len(policy.Spec.Ingress) != 2 || len(policy.Spec.Ingress[0].Ports) != 1 || len(policy.Spec.Ingress[1].Ports) != 1 || len(policy.Spec.Ingress[0].From) != 2 {
 		t.Fatalf("unexpected proxy ingress rules: %#v", policy.Spec.Ingress)
 	}
 	if policy.Spec.Ingress[0].Ports[0].Port == nil || policy.Spec.Ingress[0].Ports[0].Port.IntValue() != 3128 || policy.Spec.Ingress[0].From[0].NamespaceSelector == nil {
@@ -99,6 +130,25 @@ func TestAgentHiveEgressProxyPolicyAddressRanges(t *testing.T) {
 	if policy.Spec.Ingress[1].Ports[0].Port == nil || policy.Spec.Ingress[1].Ports[0].Port.IntValue() != 8444 || policy.Spec.Ingress[1].From[0].PodSelector == nil {
 		t.Fatalf("control ingress must be pod selected on port 8444: %#v", policy.Spec.Ingress[1])
 	}
+	if !namespaceCanReachProxy(policy.Spec.Ingress[0].From, map[string]string{"agenthive.io/instance-id": "agent"}) || !namespaceCanReachProxy(policy.Spec.Ingress[0].From, map[string]string{"agenthive.io/instance-id": "agent", "agenthive.io/capability": "k8s-sandbox"}) {
+		t.Fatal("agent and Kubernetes sandbox namespaces should reach port 3128")
+	}
+	if namespaceCanReachProxy(policy.Spec.Ingress[0].From, map[string]string{"agenthive.io/instance-id": "agent", "agenthive.io/capability": "custom"}) || namespaceCanReachProxy(policy.Spec.Ingress[0].From, map[string]string{"kubernetes.io/metadata.name": "agenthive"}) {
+		t.Fatal("custom capability and AgentHive namespaces must not reach port 3128")
+	}
+}
+
+func namespaceCanReachProxy(peers []networkingv1.NetworkPolicyPeer, namespace map[string]string) bool {
+	for _, peer := range peers {
+		if peer.NamespaceSelector == nil {
+			continue
+		}
+		selector, err := metav1.LabelSelectorAsSelector(peer.NamespaceSelector)
+		if err == nil && selector.Matches(labels.Set(namespace)) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestAgentHiveEgressProxyChartDisabledAndEnabled(t *testing.T) {
@@ -122,6 +172,34 @@ func TestAgentHiveEgressProxyChartDisabledAndEnabled(t *testing.T) {
 		if !strings.Contains(combined, want) {
 			t.Errorf("enabled proxy render is missing %q", want)
 		}
+	}
+}
+
+func TestAgentHiveEgressProxyZeroAndInvalidValues(t *testing.T) {
+	zeroDrain := renderAgentHiveProxyChart(t, map[string]any{
+		"auth":        map[string]any{"mode": "none"},
+		"egressProxy": map[string]any{"enabled": true, "drainSeconds": 0},
+	})
+	if !strings.Contains(strings.Join(mapValues(zeroDrain), "\n"), "terminationGracePeriodSeconds: 30") {
+		t.Fatal("drainSeconds: 0 should preserve a 30 second termination grace period")
+	}
+	renderErr := func(override map[string]any) error {
+		chart, err := loader.LoadDir("../../charts/agenthive")
+		if err != nil {
+			return err
+		}
+		values, err := chartutil.ToRenderValues(chart, map[string]any{"auth": map[string]any{"mode": "none"}, "egressProxy": override}, chartutil.ReleaseOptions{Name: "agenthive", Namespace: "agenthive"}, nil)
+		if err != nil {
+			return err
+		}
+		_, err = engine.Render(chart, values)
+		return err
+	}
+	if err := renderErr(map[string]any{"enabled": true, "replicas": 0}); err == nil || !strings.Contains(err.Error(), "replicas must be at least 1") {
+		t.Fatalf("replicas: 0 should fail clearly, got %v", err)
+	}
+	if err := renderErr(map[string]any{"enabled": true, "blockedCIDRs": []any{"not-a-cidr"}}); err == nil || !strings.Contains(err.Error(), "must be an IPv4 or IPv6 CIDR") {
+		t.Fatalf("invalid blocked CIDR should fail clearly, got %v", err)
 	}
 }
 

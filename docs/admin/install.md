@@ -222,7 +222,7 @@ The chart creates the service and restricts incoming connections to AgentHive. A
 
 Set `egressProxy.enabled: true` to install the forward proxy alongside AgentHive. It uses the AgentHive image and defaults to two replicas, with `egressProxy.drainSeconds: 600` controlling how long old pods keep existing connections during an upgrade. `egressProxy.blockedCIDRs` lists public address ranges used by your cluster (for example, pod, Service, or node ranges); the proxy refuses those destinations. `egressProxy.resources` overrides the default resource requests and limits.
 
-Installing the proxy alone does not change agent behavior. AgentHive's Network page integration will control whether agents use it in a later release.
+Installing the proxy alone does not change any agent. The Network page setting controls whether agents use it.
 
 ## In-cluster HTTPS
 

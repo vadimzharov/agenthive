@@ -340,7 +340,7 @@ chat:
   resources: {}
 
 # Optional forward proxy for agent egress. Installing it alone does not change
-# any agent; the Network page setting will control use in a later release.
+# any agent; the Network page setting controls whether agents use it.
 egressProxy:
   enabled: false
   replicas: 2

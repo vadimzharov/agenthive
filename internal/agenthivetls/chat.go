@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -15,7 +16,7 @@ import (
 
 const (
 	ChatSecretName        = "agenthive-chat"
-	EgressProxySecretName = "agenthive-egress-proxy"
+	EgressProxySecretName = egressproxyapi.Name
 )
 
 // EnsureChatSecret creates chat credentials once and renews the leaf before
