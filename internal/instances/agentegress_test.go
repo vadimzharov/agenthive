@@ -106,7 +106,7 @@ func TestProxyPresetSelectionAndDefaults(t *testing.T) {
 		t.Fatalf("default mode rejected direct preset: %v", err)
 	}
 	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "default"})
-	if got := p.proxyPresetWarnings(context.Background(), StoredSpec{EgressPresets: []string{"direct"}, EgressProxy: boolPtr(true)}); len(got) != 1 || got[0] != "direct" {
+	if got, err := p.proxyPresetWarnings(context.Background(), StoredSpec{EgressPresets: []string{"direct"}, EgressProxy: boolPtr(true)}); err != nil || len(got) != 1 || got[0] != "direct" {
 		t.Fatalf("proxy preset warnings = %v", got)
 	}
 	for _, tc := range []struct {
@@ -119,7 +119,10 @@ func TestProxyPresetSelectionAndDefaults(t *testing.T) {
 		{name: "applied", spec: StoredSpec{EgressProxyApplied: true}, want: []string{"private"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := p.defaultEgressPresetNamesForAgent(context.Background(), tc.spec, nil)
+			got, err := p.defaultEgressPresetNamesForAgent(context.Background(), tc.spec, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("defaults = %v, want %v", got, tc.want)
 			}

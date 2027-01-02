@@ -229,12 +229,12 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		writeError(w, 500, err)
 		return
 	}
-	pending, err := s.pendingProxyAgents(r.Context(), req.EgressProxyMode)
+	proxyAgents, err := s.egressProxyAgents(r.Context(), req.EgressProxyMode)
 	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram, "egressProxyMode": req.EgressProxyMode, "pendingProxyAgents": pending})
+	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram, "egressProxyMode": req.EgressProxyMode, "egressProxyAgents": proxyAgents})
 }
 
 func presetAllowsIP(ip netip.Addr, names []string, presets map[string][]networkingv1.NetworkPolicyEgressRule) bool {

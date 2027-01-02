@@ -56,7 +56,7 @@ func TestInstanceKeyChildInheritsParentAppliedProxy(t *testing.T) {
 	if !s.applyChildEgressPolicy(httptest.NewRecorder(), r, &child) {
 		t.Fatal("child inheritance rejected")
 	}
-	if child.EgressProxy == nil || !*child.EgressProxy || !child.EgressProxyInherited {
+	if child.EgressProxy != nil || !child.EgressProxyInherited {
 		t.Fatalf("child proxy preference = %v inherited=%t", child.EgressProxy, child.EgressProxyInherited)
 	}
 	no := false

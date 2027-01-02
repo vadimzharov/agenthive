@@ -946,7 +946,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 	}
 	if setting := p.networkPolicySetting.Load(); setting != nil && req.EgressPresets == nil && (setting.AgentEgress == "restricted" || EffectiveEgressProxy(setting.EgressProxyMode, spec.EgressProxy) || req.EgressProxyInherited) {
-		spec.EgressPresets = p.defaultEgressPresetNamesForAgent(ctx, spec, nil)
+		defaults, err := p.defaultEgressPresetNamesForAgent(ctx, spec, nil)
+		if err != nil {
+			return nil, err
+		}
+		spec.EgressPresets = defaults
 	}
 	spec.EgressPresets = p.optionalEgressPresetNames(ctx, spec.EgressPresets)
 	proxyOn, err := p.effectiveEgressProxy(ctx, spec)
@@ -1777,9 +1781,15 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 		if req.EgressPresets != nil {
 			proxySpec.EgressPresets = append([]string(nil), (*req.EgressPresets)...)
 		} else {
-			proxySpec.EgressPresets = p.defaultEgressPresetNamesForAgent(ctx, proxySpec, nil)
+			proxySpec.EgressPresets, err = p.defaultEgressPresetNamesForAgent(ctx, proxySpec, nil)
+			if err != nil {
+				return checkCreateWarnings{}, err
+			}
 		}
-		warnings.ProxyPresetWarnings = p.proxyPresetWarnings(ctx, proxySpec)
+		warnings.ProxyPresetWarnings, err = p.proxyPresetWarnings(ctx, proxySpec)
+		if err != nil {
+			return checkCreateWarnings{}, err
+		}
 	}
 
 	// Intra-request duplicates.
@@ -2013,7 +2023,10 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	warnings := newCheckCreateWarnings()
 	if proxyOn {
 		warnings.ProxyVariables = p.proxyEnvOverrideNames(ctx, proposed)
-		warnings.ProxyPresetWarnings = p.proxyPresetWarnings(ctx, proposed)
+		warnings.ProxyPresetWarnings, err = p.proxyPresetWarnings(ctx, proposed)
+		if err != nil {
+			return checkCreateWarnings{}, err
+		}
 	}
 	conflicts := p.checkHostConflicts(ctx, proposed)
 	for _, c := range conflicts {

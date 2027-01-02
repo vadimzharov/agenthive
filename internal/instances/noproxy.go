@@ -40,8 +40,15 @@ func (p *Provisioner) proxyEnvOverrideNames(ctx context.Context, spec StoredSpec
 	}
 	metadata := p.credentialMetadata(ctx)
 	for _, id := range credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames) {
-		if item, ok := metadata[id]; ok && proxyManagedEnvNames[item.EnvVar] {
-			seen[item.EnvVar] = true
+		if item, ok := metadata[id]; ok {
+			if proxyManagedEnvNames[item.EnvVar] {
+				seen[item.EnvVar] = true
+			}
+			for _, key := range item.EnvKeys {
+				if proxyManagedEnvNames[key] {
+					seen[key] = true
+				}
+			}
 		}
 	}
 	out := make([]string, 0, len(seen))
@@ -122,7 +129,11 @@ func (p *Provisioner) EffectiveNoProxy(ctx context.Context, spec StoredSpec) ([]
 		}
 		agentNames := p.effectiveEgressPresetNames(ctx, spec)
 		if setting := p.networkPolicySetting.Load(); setting != nil && EgressProxyModeOrOff(setting.EgressProxyMode) == "required" {
-			agentNames = p.withoutDirectInternetPresets(ctx, agentNames)
+			var err error
+			agentNames, err = p.withoutDirectInternetPresets(ctx, agentNames)
+			if err != nil {
+				return nil, err
+			}
 		}
 		selected := selectedEgressPresets(agentNames)
 		var buildkit struct {
@@ -133,7 +144,10 @@ func (p *Provisioner) EffectiveNoProxy(ctx context.Context, spec StoredSpec) ([]
 				return nil, fmt.Errorf("decoding build egress presets for noProxy: %w", err)
 			}
 		}
-		buildNames := p.withoutDirectInternetPresets(ctx, buildkit.BuildEgressPresets)
+		buildNames, err := p.withoutDirectInternetPresets(ctx, buildkit.BuildEgressPresets)
+		if err != nil {
+			return nil, err
+		}
 		for _, name := range buildNames {
 			selected[name] = true
 		}

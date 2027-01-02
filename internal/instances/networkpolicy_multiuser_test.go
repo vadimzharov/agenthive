@@ -301,8 +301,8 @@ func TestNetworkPolicySettingChecksProxyDeploymentOnlyWhenEnablingOrChangingMode
 		}
 	}
 	err := p.ValidateNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "default"})
-	var validation NetworkPolicyValidationError
-	if !errors.As(err, &validation) || !strings.Contains(err.Error(), "proxy must be installed") {
+	var notInstalled EgressProxyNotInstalledError
+	if !errors.As(err, &notInstalled) || !strings.Contains(err.Error(), "proxy must be installed") {
 		t.Fatalf("transition to another proxy mode without deployment = %v", err)
 	}
 }
