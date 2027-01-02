@@ -88,7 +88,7 @@ func TestCheckEgressProxyReturnsMatchingPreset(t *testing.T) {
 	}}
 	s := &Server{definitionClient: fake.NewClientBuilder().WithScheme(scheme).WithObjects(preset).Build(), definitionNS: "agenthive"}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/egress-proxy/check", strings.NewReader(`{"url":"https://10.2.3.4/model","egressPresets":[]}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/egress-proxy/check", strings.NewReader(`{"url":"https://10.2.3.4/model","egressPresets":["private-model"]}`))
 	s.handleCheckEgressProxy(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"result":"opened"`) || !strings.Contains(rec.Body.String(), `"private-model"`) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())

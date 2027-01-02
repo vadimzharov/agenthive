@@ -828,7 +828,7 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 		writeError(w, 500, err)
 		return
 	}
-	ignoredPresets, err := s.directPresetSkipReasons(r.Context(), req.EgressPresets, spec.EgressProxyApplied && setting.EgressProxyMode == "required")
+	ignoredPresets, err := s.directPresetSkipReasons(r.Context(), req.EgressPresets, instances.EffectiveEgressProxy(setting.EgressProxyMode, previewSpec.EgressProxy) && setting.EgressProxyMode == "required")
 	if err != nil {
 		writeError(w, 500, err)
 		return

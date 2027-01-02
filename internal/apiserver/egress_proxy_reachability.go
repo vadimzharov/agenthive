@@ -7,14 +7,18 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egressproxy"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -113,7 +117,12 @@ func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusServiceUnavailable, fmt.Errorf("egress preset storage is unavailable"))
 		return
 	}
-	checked := checkProxyReachability(r.Context(), req.URL, nil, nil)
+	blocked, err := s.egressProxyBlockedCIDRs(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	checked := checkProxyReachability(r.Context(), req.URL, blocked, nil)
 	result := struct {
 		Result  string   `json:"result"`
 		Host    string   `json:"host"`
@@ -145,15 +154,54 @@ func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) 
 	} else if u != nil && u.Scheme == "http" {
 		port = 80
 	}
+	opened := false
 	for _, preset := range all.Items {
-		if preset.Spec.Attach != "required" && presetOpensTarget(preset, checked.Host, port, ips) {
-			result.Presets = append(result.Presets, preset.Name)
+		if presetOpensTarget(preset, checked.Host, port, ips) {
+			if preset.Spec.Attach != "required" {
+				result.Presets = append(result.Presets, preset.Name)
+			}
+			if containsString(req.EgressPresets, preset.Name) || preset.Spec.Attach == "required" {
+				opened = true
+			}
 		}
 	}
-	if len(result.Presets) > 0 {
+	if opened {
 		result.Result = "opened"
 	}
+	sort.Strings(result.Presets)
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) egressProxyBlockedCIDRs(ctx context.Context) ([]netip.Prefix, error) {
+	if s.egressProxyClient == nil {
+		return nil, nil
+	}
+	deployment, err := s.egressProxyClient.AppsV1().Deployments(s.egressProxyNS).Get(ctx, egressproxyapi.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, container := range deployment.Spec.Template.Spec.Containers {
+		for _, arg := range container.Args {
+			if strings.HasPrefix(arg, "--blocked-cidrs=") {
+				var out []netip.Prefix
+				for _, raw := range strings.Split(strings.TrimPrefix(arg, "--blocked-cidrs="), ",") {
+					if raw == "" {
+						continue
+					}
+					prefix, err := netip.ParsePrefix(raw)
+					if err != nil {
+						return nil, fmt.Errorf("invalid installed egress proxy CIDR")
+					}
+					out = append(out, prefix)
+				}
+				return out, nil
+			}
+		}
+	}
+	return nil, nil
 }
 
 // checkProxyReachability mirrors the proxy's destination checks. A DNS failure
@@ -164,6 +212,7 @@ func checkProxyReachability(ctx context.Context, raw string, blocked []netip.Pre
 	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
 		return result
 	}
+	result.Host = strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	port := u.Port()
 	if port == "" {
 		if u.Scheme == "https" {
