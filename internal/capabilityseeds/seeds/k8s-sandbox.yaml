@@ -171,7 +171,12 @@ spec:
          ```
 
          Never change or delete the policies that are already there:
-         AgentHive manages them.
+         AgentHive manages them. When the agent's egress is Restricted,
+         only ingress NetworkPolicies are allowed — policyTypes must be
+         exactly `["Ingress"]` and no egress rules are permitted. If a
+         Helm chart ships an egress NetworkPolicy, disable it in the
+         chart's values (many charts use `networkPolicy.enabled` for
+         this).
       4. **Open the address** to check it before you hand over the link.
          Say that the app has no password, unless the app or the ingress
          controller adds one.

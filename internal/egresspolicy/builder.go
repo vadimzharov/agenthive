@@ -23,6 +23,10 @@ const (
 	CapabilityLabel    = "agenthive.io/capability"
 	PresetLabel        = "agenthive.io/egress-preset"
 	KubeAPIServerLabel = "agenthive.io/egress-kube-apiserver"
+	// EgressLockedLabel marks a sandbox namespace whose egress is locked
+	// by AgentHive (Restricted mode). The ValidatingAdmissionPolicy uses
+	// this label to decide whether to enforce egress restrictions.
+	EgressLockedLabel = "agenthive.io/egress-locked"
 )
 
 // PresetPolicyName returns the NetworkPolicy name for an egress preset.

@@ -31,6 +31,7 @@ STATE_PATH=""
 SETTINGS_BACKUP_FILE=""
 SETTINGS_REMOVED_KEYS_FILE=""
 NETWORK_POLICY_BACKUP_FILE=""
+GUARD_LABEL_TRIES=15
 CUSTOM_SKILL_BACKUP_FILE=""
 CUSTOM_SKILL_EXISTED=unknown
 FAILURES=0
@@ -64,6 +65,7 @@ VALID_ROWS=(
     stop-start
     create-empty-settings
     restricted-no-presets
+    restricted-sandbox-guard
     upgrade-rerender
     update-all
     auth-none
@@ -1680,6 +1682,102 @@ run_restricted_no_presets_row() {
     fi
 }
 
+# Calls kubectl inside the agent container, with the agent's own service
+# account, in its sandbox namespace. Passes stdin through for `create -f -`.
+# Prints the output; the exit code is kubectl's.
+guard_agent_kubectl() {
+    local id=$1 pod=$2; shift 2
+    kubectl exec -i -n "hive-$id" "$pod" -c agent -- kubectl -n "hive-$id-sandbox" "$@" 2>&1
+}
+
+guard_policy_yaml() {
+    printf '{"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":"%s"},"spec":{"podSelector":{},"policyTypes":["%s"]}}\n' "$1" "$2"
+}
+
+# Prints the value of the sandbox namespace's egress-locked label.
+guard_locked_label() {
+    kubectl get namespace "hive-$1-sandbox" -o jsonpath='{.metadata.labels.agenthive\.io/egress-locked}' 2>/dev/null
+}
+
+# Checks the guard from inside agent $1. Prints nothing and returns 0 when
+# every check has the expected result; otherwise prints the failed step.
+check_sandbox_guard() {
+    local id=$1 pod out label
+    label=$(guard_locked_label "$id") || { printf 'label: could not read the sandbox namespace'; return 1; }
+    [[ "$label" == true ]] || { printf 'label: egress-locked is "%s", want "true"' "$label"; return 1; }
+    pod=$(kubectl get pods -n "hive-$id" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null) || pod=""
+    [[ -n "$pod" ]] || { printf 'agent pod not found'; return 1; }
+
+    if out=$(guard_policy_yaml smoke-egress Egress | guard_agent_kubectl "$id" "$pod" create -f -); then
+        printf 'egress create: was accepted, must be refused'; return 1
+    elif [[ "$out" != *'AgentHive manages outbound traffic'* ]]; then
+        printf 'egress create: failed for another reason: %.200s' "${out//$'\n'/ }"; return 1
+    fi
+    if out=$(guard_agent_kubectl "$id" "$pod" delete networkpolicy default-deny-egress </dev/null); then
+        printf 'managed delete: was accepted, must be refused'; return 1
+    elif [[ "$out" != *'AgentHive manages this NetworkPolicy'* ]]; then
+        printf 'managed delete: failed for another reason: %.200s' "${out//$'\n'/ }"; return 1
+    fi
+    if ! out=$(guard_policy_yaml smoke-ingress Ingress | guard_agent_kubectl "$id" "$pod" create -f -); then
+        printf 'ingress create: %.200s' "${out//$'\n'/ }"; return 1
+    fi
+    if ! out=$(guard_agent_kubectl "$id" "$pod" delete networkpolicy smoke-ingress </dev/null); then
+        printf 'ingress delete: %.200s' "${out//$'\n'/ }"; return 1
+    fi
+}
+
+run_restricted_sandbox_guard_row() {
+    local start=$SECONDS row=restricted-sandbox-guard response code payload instance id="" problem="" label="" i
+    NETWORK_POLICY_BACKUP_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-network.XXXXXX")
+    chmod 600 "$NETWORK_POLICY_BACKUP_FILE"
+    if ! response=$(ah_curl_short "$AH/api/settings/network-policy"); then
+        fail_row "$row" "$((SECONDS-start))s" 'could not read network policy settings'
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
+    fi
+    # The exact settings from before the row; cleanup() restores them too.
+    jq '{mode,ingressFrom:(.ingressFrom // []),agentEgress}' <<<"$response" >"$NETWORK_POLICY_BACKUP_FILE"
+    code=$(jq '.agentEgress="restricted"' "$NETWORK_POLICY_BACKUP_FILE" |
+        ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary @- || true)
+    if [[ "$code" != 200 ]]; then
+        problem="could not set Restricted (HTTP $code)"
+    else
+        payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",capabilities:{toolbox:{},"k8s-sandbox":{}}}')
+        if ! instance=$(create_instance "$payload"); then
+            problem="create failed: $(create_failure_detail 'unknown create failure')"
+        else
+            id=$(jq -r '.spec.id' <<<"$instance")
+            if ! check_health "$id"; then
+                problem='health check failed'
+            else
+                problem=$(check_sandbox_guard "$id") || true
+            fi
+        fi
+    fi
+
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" || true)
+    if [[ "$code" != 200 ]]; then
+        # Keep the backup: cleanup() tries again and reports the file.
+        problem="${problem:+$problem; }could not restore network policy settings (HTTP $code)"
+    else
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""
+        if [[ -z "$problem" && "$(jq -r '.agentEgress // "open"' <<<"$response")" != restricted ]]; then
+            for ((i = 0; i < GUARD_LABEL_TRIES; i++)); do
+                label=$(guard_locked_label "$id") || label=unreadable
+                [[ -z "$label" ]] && break
+                sleep 2
+            done
+            [[ -z "$label" ]] || problem="label: egress-locked is still \"$label\" after the restore"
+        fi
+    fi
+
+    cleanup_row_ids "$row" || true
+    if [[ -n "$problem" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "$problem"
+    else
+        pass_row "$row" "$((SECONDS-start))s" 'egress create and managed delete refused, ingress create and delete work, label set and removed'
+    fi
+}
+
 http_route_has_surface() {
     local route_json=$1 host=$2 parents_json=$3
     jq -e --arg host "$host" --argjson parents "$parents_json" '
@@ -2976,6 +3074,7 @@ run_row() {
         stop-start) run_stop_start ;;
         create-empty-settings) run_empty_settings_row ;;
         restricted-no-presets) run_restricted_no_presets_row ;;
+        restricted-sandbox-guard) run_restricted_sandbox_guard_row ;;
         upgrade-rerender) run_upgrade_rerender ;;
         update-all) run_update_all ;;
         auth-none) run_auth_rows none ;;
@@ -4289,6 +4388,80 @@ v0.5.2")
     RESULTS=()
     TABLE_PRINTED=false
 
+    # ---- restricted-sandbox-guard: one good run, and one bad run per check ----
+    _guard_case() {
+        # $1: fault to inject; $2: text the result row must contain
+        local fault=$1 want=$2 got
+        got=$(
+            RESULTS=(); FAILURES=0; PREFIX=st; AH=http://unused; GUARD_LABEL_TRIES=1; NETWORK_POLICY_BACKUP_FILE=""
+            _restored=$(mktemp "${TMPDIR:-/tmp}/release-smoke-guard.XXXXXX")
+            sleep() { :; }
+            ah_curl_short() { printf '{"mode":"open","ingressFrom":["a"],"agentEgress":"open","effectiveMode":"open"}'; }
+            ah_curl_wait() {
+                local body; body=$(if [[ "${*: -1}" == '@-' ]]; then cat; else cat "${*: -1:1}" 2>/dev/null || cat "${NETWORK_POLICY_BACKUP_FILE}"; fi)
+                local egress; egress=$(jq -r .agentEgress <<<"$body")
+                [[ "$fault" == set && "$egress" == restricted ]] && { printf 500; return; }
+                [[ "$fault" == restore && "$egress" == open ]] && { printf 500; return; }
+                printf '%s' "$egress" >"$_restored"; printf 200
+            }
+            create_instance() { [[ "$fault" != create ]] && printf '{"spec":{"id":"g1"}}'; }
+            create_failure_detail() { printf 'boom'; }
+            check_health() { [[ "$fault" != health ]]; }
+            cleanup_row_ids() { return 0; }
+            kubectl() {
+                local stdin=""
+                case "$1 $2" in
+                    'get namespace')
+                        if [[ "$(cat "$_restored")" == restricted ]]; then
+                            [[ "$fault" == nolabel ]] || printf true
+                        elif [[ "$fault" == staylabel ]]; then printf true; fi
+                        return 0 ;;
+                    'get pods') printf 'g1-0'; return 0 ;;
+                esac
+                [[ "$1" == exec ]] || return 1
+                [[ "$fault" == exec ]] && { printf 'error: unable to upgrade connection' >&2; return 1; }
+                # Like the real one: stdin reaches the container only with -i.
+                [[ "$*" == *' create -f -' && "$2" == -i ]] && stdin=$(cat)
+                case "$*" in
+                    *' create -f -')
+                        [[ -n "$stdin" ]] || { printf 'error: no objects passed to create' >&2; return 1; }
+                        if [[ "$stdin" == *'"Egress"'* && "$fault" != egress ]]; then
+                            printf 'denied request: AgentHive manages outbound traffic for this sandbox.' >&2; return 1
+                        fi
+                        [[ "$stdin" == *'"Ingress"'* && "$fault" == ingress ]] && { printf 'denied' >&2; return 1; }
+                        return 0 ;;
+                    *' delete networkpolicy default-deny-egress')
+                        [[ "$fault" == managed ]] && return 0
+                        printf 'denied request: AgentHive manages this NetworkPolicy.' >&2; return 1 ;;
+                    *' delete networkpolicy smoke-ingress') [[ "$fault" != ingressdelete ]] ;;
+                    *) return 1 ;;
+                esac
+            }
+            run_restricted_sandbox_guard_row
+            rm -f "$_restored" "$NETWORK_POLICY_BACKUP_FILE"
+            printf '%s\n' "${RESULTS[@]}"
+        )
+        if [[ "$got" == "| restricted-sandbox-guard | "*"$want"* && "$got" != *$'\n'* ]]; then
+            printf 'PASS sandbox guard row: %s\n' "${fault:-good case}"
+            count=$((count + 1))
+        else
+            selftest_fail "sandbox guard row (${fault:-good case}): want '$want', got: $got"
+        fi
+    }
+    _guard_case '' 'PASS |'
+    _guard_case set 'could not set Restricted'
+    _guard_case create 'create failed: boom'
+    _guard_case health 'health check failed'
+    _guard_case nolabel 'label: egress-locked is "", want "true"'
+    _guard_case exec 'egress create: failed for another reason: error: unable'
+    _guard_case egress 'egress create: was accepted'
+    _guard_case managed 'managed delete: was accepted'
+    _guard_case ingress 'ingress create: denied'
+    _guard_case ingressdelete 'ingress delete:'
+    _guard_case restore 'could not restore network policy settings'
+    _guard_case staylabel 'is still "true" after the restore'
+    unset -f _guard_case
+
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
     (( _st_fails == 0 )) || return 1
 }
@@ -4621,7 +4794,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,restricted-no-presets,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,restricted-no-presets,restricted-sandbox-guard,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do

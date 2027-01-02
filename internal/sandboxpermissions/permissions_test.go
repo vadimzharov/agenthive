@@ -75,3 +75,40 @@ func TestStoreRejectsDuplicateNames(t *testing.T) {
 		t.Fatal("accepted duplicate names")
 	}
 }
+
+func TestValidateRefusesNetworkPolicyWrite(t *testing.T) {
+	// Validate itself no longer refuses network policy writes (that check
+	// is in RefuseNetworkPolicyWrite, called only on create/update).
+	// Validate must accept Cilium/Calico write rules.
+	ciliumWrite := Set{Name: "cilium-write", Description: "write cilium policies", Rules: []rbacv1.PolicyRule{
+		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"create"}},
+	}}
+	if _, err := Validate(ciliumWrite, nil); err != nil {
+		t.Errorf("Validate rejected cilium write (should be accepted, RefuseNetworkPolicyWrite handles it): %v", err)
+	}
+
+	// RefuseNetworkPolicyWrite must catch write verbs on Cilium, Calico groups.
+	for _, tc := range []struct {
+		name string
+		set  Set
+		want bool
+	}{
+		{"cilium create", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"create"}}}}, true},
+		{"cilium update", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"update"}}}}, true},
+		{"cilium delete", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"delete"}}}}, true},
+		{"calico crd create", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"crd.projectcalico.org"}, Resources: []string{"felixnetworkpolicies"}, Verbs: []string{"create"}}}}, true},
+		{"calico project create", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"projectcalico.org"}, Resources: []string{"bgpconfigurations"}, Verbs: []string{"create"}}}}, true},
+		{"cilium read only", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"get", "list", "watch"}}}}, false},
+		{"calico read only", Set{Name: "x", Description: "x", Rules: []rbacv1.PolicyRule{{APIGroups: []string{"crd.projectcalico.org"}, Resources: []string{"felixnetworkpolicies"}, Verbs: []string{"get", "list"}}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			idx, _ := RefuseNetworkPolicyWrite(tc.set)
+			if tc.want && idx == 0 {
+				t.Errorf("RefuseNetworkPolicyWrite should have refused, got idx=0")
+			}
+			if !tc.want && idx > 0 {
+				t.Errorf("RefuseNetworkPolicyWrite should have accepted, got idx=%d", idx)
+			}
+		})
+	}
+}
