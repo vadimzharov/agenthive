@@ -39,7 +39,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
   const [hostsText, setHostsText] = useState(
     YAML.stringify(source.hosts || []),
   );
-  const [noProxy, setNoProxy] = useState(source.noProxy || "");
+  const [noProxy, setNoProxy] = useState(Array.isArray(source.noProxy) ? source.noProxy.join(", ") : (source.noProxy || ""));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
