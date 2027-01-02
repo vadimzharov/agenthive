@@ -389,25 +389,35 @@ func (p *Provisioner) setNetworkPolicySettings(ctx context.Context, setting Netw
 		}
 	}
 	previous := p.networkPolicySetting.Load()
+	type presetDefaults struct {
+		agent StoredSpec
+		names []string
+	}
+	var defaultsToSave []presetDefaults
+	if setting.AgentEgress == "restricted" && (previous == nil || previous.AgentEgress != "restricted") && p.store != nil {
+		agents, err := p.store.List(ctx)
+		if err != nil {
+			return 0, nil, fmt.Errorf("loading agents before applying restricted egress defaults: %w", err)
+		}
+		for _, agent := range skipRestored(agents) {
+			defaults, err := p.defaultEgressPresetNamesForAgent(ctx, agent, attach, setting.EgressProxyMode)
+			if err != nil {
+				return 0, nil, fmt.Errorf("selecting default egress presets for %s: %w", agent.Name, err)
+			}
+			if len(agent.EgressPresets) == 0 && len(defaults) > 0 {
+				defaultsToSave = append(defaultsToSave, presetDefaults{agent: agent, names: defaults})
+			}
+		}
+	}
 	if err := p.agentSettings.SetNetworkPolicySetting(ctx, setting); err != nil {
 		return 0, nil, err
 	}
 	p.networkPolicySetting.Store(&setting)
 	p.networkPolicyInitialized.Store(true)
-	if setting.AgentEgress == "restricted" && (previous == nil || previous.AgentEgress != "restricted") && p.store != nil {
-		if agents, err := p.store.List(ctx); err == nil {
-			for _, agent := range skipRestored(agents) {
-				defaults, err := p.defaultEgressPresetNamesForAgent(ctx, agent, attach)
-				if err != nil {
-					return 0, nil, fmt.Errorf("selecting default egress presets for %s: %w", agent.Name, err)
-				}
-				if len(agent.EgressPresets) == 0 && len(defaults) > 0 {
-					agent.EgressPresets = append([]string(nil), defaults...)
-					if err := p.store.SaveSpec(ctx, agent, ""); err != nil {
-						log.Printf("egress defaults: instance %q: %v", agent.Name, err)
-					}
-				}
-			}
+	for _, defaults := range defaultsToSave {
+		defaults.agent.EgressPresets = append([]string(nil), defaults.names...)
+		if err := p.store.SaveSpec(ctx, defaults.agent, ""); err != nil {
+			log.Printf("egress defaults: instance %q: %v", defaults.agent.Name, err)
 		}
 	}
 	return p.reconcileNetworkPolicies(ctx)

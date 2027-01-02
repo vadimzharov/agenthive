@@ -216,17 +216,17 @@ func (p *Provisioner) RefreshEgressPresetValidity(ctx context.Context) {
 	}
 }
 
-func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) []string {
+func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) ([]string, error) {
 	return p.defaultEgressPresetNamesWithAttach(ctx, nil)
 }
 
-func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) []string {
+func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, overrides map[string]string) ([]string, error) {
 	if p.definitionClient == nil {
-		return nil
+		return nil, nil
 	}
 	var list v1alpha1.EgressPresetList
 	if err := p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)); err != nil {
-		return nil
+		return nil, fmt.Errorf("listing default egress presets: %w", err)
 	}
 	var names []string
 	for _, item := range list.Items {
@@ -239,15 +239,13 @@ func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, ov
 		}
 	}
 	sort.Strings(names)
-	return names
+	return names, nil
 }
 
-func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string) ([]string, error) {
-	names := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
-	setting := p.networkPolicySetting.Load()
-	mode := "off"
-	if setting != nil {
-		mode = setting.EgressProxyMode
+func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) ([]string, error) {
+	names, err := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
+	if err != nil {
+		return nil, err
 	}
 	if !EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied {
 		return names, nil

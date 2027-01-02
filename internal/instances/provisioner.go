@@ -948,7 +948,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 	}
 	if setting := p.networkPolicySetting.Load(); setting != nil && req.EgressPresets == nil && (setting.AgentEgress == "restricted" || EffectiveEgressProxy(setting.EgressProxyMode, spec.EgressProxy) || req.EgressProxyInherited) {
-		defaults, err := p.defaultEgressPresetNamesForAgent(ctx, spec, nil)
+		defaults, err := p.defaultEgressPresetNamesForAgent(ctx, spec, nil, setting.EgressProxyMode)
 		if err != nil {
 			return nil, err
 		}
@@ -1783,7 +1783,7 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 		if req.EgressPresets != nil {
 			proxySpec.EgressPresets = append([]string(nil), (*req.EgressPresets)...)
 		} else {
-			proxySpec.EgressPresets, err = p.defaultEgressPresetNamesForAgent(ctx, proxySpec, nil)
+			proxySpec.EgressPresets, err = p.defaultEgressPresetNamesForAgent(ctx, proxySpec, nil, proxyMode)
 			if err != nil {
 				return checkCreateWarnings{}, err
 			}

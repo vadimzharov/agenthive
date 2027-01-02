@@ -132,7 +132,7 @@ func TestProxyPresetSelectionAndDefaults(t *testing.T) {
 		{name: "applied", spec: StoredSpec{EgressProxyApplied: true}, want: []string{"private"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := p.defaultEgressPresetNamesForAgent(context.Background(), tc.spec, nil)
+			got, err := p.defaultEgressPresetNamesForAgent(context.Background(), tc.spec, nil, "default")
 			if err != nil {
 				t.Fatal(err)
 			}
