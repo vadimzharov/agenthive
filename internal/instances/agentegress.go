@@ -266,6 +266,9 @@ func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []str
 	for _, name := range names {
 		var preset v1alpha1.EgressPreset
 		if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: name}, &preset); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
 			return nil, fmt.Errorf("reading egress preset %q: %w", name, err)
 		}
 		if netdiagram.PresetOpensInternetDirectly(&preset) {
