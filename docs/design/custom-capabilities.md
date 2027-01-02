@@ -229,7 +229,7 @@ confirmed by rendering a sample definition.
 | Dry run | Checks the schema only. It doesn't render anything |
 | Sidecars, persistent volumes, web pages, environment, skills, egress | Work. The built-in capabilities use them |
 | Sidecar access to the agent's Secrets and volumes | Refused, except `/workspace` *(tested)* |
-| `agent.files` | Doesn't work: the ConfigMap gets the full path as key, which Kubernetes refuses *(tested)* |
+| `agent.files` | Doesn't work: the ConfigMap gets the full path as key, which Kubernetes refuses *(tested)*, #1452 |
 | `resources` of an init container | Ignored *(tested)*, #1450 |
 | `resources` that can't be parsed | Ignored without an error, also for code-server and Web share *(tested)*, #1450 |
 | `securityContext` that can't be parsed | Ignored. The pod is then refused, with a misleading message *(tested)*, #1450 |
@@ -246,7 +246,7 @@ confirmed by rendering a sample definition.
 | `settings`, `fleetSettings` | Yes. `ui.component` is refused: only AgentHive ships such components |
 | `secrets` | Yes, for the environment of the agent and the sidecars |
 | `agent.env`, `agent.initContainers`, `agent.sidecars`, `agent.volumes` | Yes |
-| `agent.files` | Yes, once it's fixed |
+| `agent.files` | Yes, once it's fixed (#1452) |
 | `agent.surfaces` (web pages), `agent.egress` | Yes |
 | `skill` | Yes. Its name can't be used by another capability or a custom skill |
 | `agent.podSecurity` | `restricted` or not set |
@@ -373,7 +373,7 @@ problems next to their fields, and leave out the chart.
 
 | Step | Issue | Release |
 |---|---|---|
-| 1. Fix `resources` and `securityContext` (#1450), scratch volumes (#1451) and `files`, and add the rendering dry run | #1444, #1450, #1451 | v0.11.2 |
+| 1. Fix `resources` and `securityContext` (#1450), scratch volumes (#1451) and `files` (#1452), and add the rendering dry run | #1444, #1450, #1451, #1452 | v0.11.2 |
 | 2. Accept custom definitions: the limits above, create and delete, `kubectl` | #1444 | v0.11.2 |
 | 3. Credentials for a sidecar | #1445 | v0.11.2 |
 | 4. Mockups, then the UI | #1446 | v0.11.2 |
