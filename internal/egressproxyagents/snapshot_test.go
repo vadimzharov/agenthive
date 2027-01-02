@@ -100,3 +100,18 @@ func TestSnapshotCollisionPrefersRunningNonDeletingPodAndOmitsAmbiguity(t *testi
 		t.Fatalf("snapshot did not prefer the running owner and omit ambiguity: %#v", got.Agents)
 	}
 }
+
+func TestSnapshotCollisionPrefersAgentOverSandbox(t *testing.T) {
+	ns := map[string]map[string]string{
+		"hive-agent":           {instanceIDLabel: "agent"},
+		"hive-sandbox-sandbox": {instanceIDLabel: "sandbox", capabilityLabel: "k8s-sandbox"},
+	}
+	pods := []*corev1.Pod{
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-agent"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "192.0.2.12"}}}},
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-sandbox-sandbox"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "192.0.2.12"}}}},
+	}
+	got := SnapshotFromPods(pods, ns, nil)
+	if len(got.Agents) != 1 || got.Agents[0].AgentID != "agent" || got.Agents[0].Part != egressproxyapi.PartAgent {
+		t.Fatalf("sandbox address claim displaced the agent: %#v", got.Agents)
+	}
+}
