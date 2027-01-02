@@ -695,6 +695,9 @@ type CreateRequest struct {
 	// EgressProxyInherited is set only by the API for child creates through
 	// an instance key. It preserves the parent's effective/applied state.
 	EgressProxyInherited bool `json:"-"`
+	// SkipEgressProxyPreferenceValidation is set only when the preference came
+	// from a saved template or backup rather than the current create request.
+	SkipEgressProxyPreferenceValidation bool `json:"-"`
 	// TemplateOpenSSH and TemplateOpenEnvKeys are set only by template save validation.
 	// They are excluded from JSON so API callers cannot bypass setup checks.
 	TemplateOpenSSH     bool     `json:"-"`

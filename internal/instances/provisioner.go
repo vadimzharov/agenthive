@@ -922,7 +922,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 			}
 			setting = &current
 		}
-		if !req.EgressProxyInherited {
+		if !req.EgressProxyInherited && !req.SkipEgressProxyPreferenceValidation {
 			if err := validateEgressProxyPreference(setting.EgressProxyMode, req.EgressProxy); err != nil {
 				return nil, err
 			}

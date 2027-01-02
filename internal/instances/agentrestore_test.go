@@ -410,7 +410,7 @@ func TestPlanAgentRestore(t *testing.T) {
 	}
 
 	req, err := restoreCreateRequest(CreateRequest{
-		Name: "api-dev", SSHCredentialID: "sshgone", EnvCredentialIDs: []string{"envmine", "envgone"},
+		Name: "api-dev", SSHCredentialID: "sshgone", EnvCredentialIDs: []string{"envmine", "envgone"}, EgressProxy: boolPtr(true),
 		Capabilities:        map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "no-such-capability": json.RawMessage(`{}`)},
 		RestoreConfigFromID: "cfg1",
 	}, plan2)
@@ -419,6 +419,9 @@ func TestPlanAgentRestore(t *testing.T) {
 	}
 	if req.Name != "api-dev-2" || req.SSHCredentialID != "sshmine" || len(req.EnvCredentialIDs) != 1 || req.EnvCredentialIDs[0] != "envmine" {
 		t.Errorf("request credentials = %q %v", req.SSHCredentialID, req.EnvCredentialIDs)
+	}
+	if !req.SkipEgressProxyPreferenceValidation {
+		t.Fatal("restored proxy preference should follow the current fleet mode without request validation")
 	}
 	if _, ok := req.Capabilities["no-such-capability"]; ok || req.RestoreConfigFromID != "" || req.StorageWorkspaceSize != "8Gi" {
 		t.Errorf("request = %+v", req)

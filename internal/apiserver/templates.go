@@ -271,11 +271,6 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusBadRequest, err)
 		return false
 	}
-	identity := identityFromContext(r.Context())
-	if identity.Via == "api-key" && identity.APIKeyScope == "instance" && create.EgressProxy != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "an instance key cannot change egressProxy in a template"})
-		return false
-	}
 	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && requiredTemplateParam(req.Parameters, "taskInstructions") {
 		create.TaskInstructions = "template parameter supplied at deployment"
 	}
