@@ -14,6 +14,7 @@ import {
 } from "../ui/select";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { AskHelperControl } from "../helper/AskHelperControl.jsx";
+import { formatNoProxy, noProxyError, parseNoProxy } from "./egressProxyFields.js";
 import {
   summarizeEgressRules,
   summarizeHosts,
@@ -39,7 +40,8 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
   const [hostsText, setHostsText] = useState(
     YAML.stringify(source.hosts || []),
   );
-  const [noProxy, setNoProxy] = useState(Array.isArray(source.noProxy) ? source.noProxy.join(", ") : (source.noProxy || ""));
+  const [noProxy, setNoProxy] = useState(formatNoProxy(source.noProxy)); // the text as typed
+  const namesError = noProxyError(parseNoProxy(noProxy));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
@@ -103,7 +105,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
           attach: nextAttach,
           egress: rules,
           hosts,
-          noProxy: noProxy ? noProxy.split(/[\s,]+/).filter(Boolean) : [],
+          noProxy: parseNoProxy(noProxy),
         },
       };
       const saved = await onSave(initialName, payload);
@@ -272,21 +274,12 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
             </div>
           </div>
 
-          {/* NO_PROXY field */}
           <div className="space-y-2">
-            <div className="rounded-lg border border-border p-4">
-              <label className="text-sm font-medium">Skip the proxy for</label>
-              <p className="text-xs text-muted-foreground">(NO_PROXY, optional)</p>
-              <Input
-                value={noProxy}
-                onChange={(e) => setNoProxy(e.target.value)}
-                placeholder="git.corp.example, .internal.example"
-                className="mt-2 font-mono text-xs"
-              />
-              <p className="mt-2 text-xs text-muted-foreground">
-                Host names behind these addresses. Agents on the proxy connect to them directly when they have this preset. Agents that run already get a changed list at their next restart.
-              </p>
-            </div>
+            <label htmlFor="preset-no-proxy" className="block text-sm font-medium">Skip the proxy for <small className="font-normal text-muted-foreground">(NO_PROXY, optional)</small></label>
+            <Input id="preset-no-proxy" value={noProxy} onChange={(event) => setNoProxy(event.target.value)} placeholder="git.corp.example, .internal.example" spellCheck={false} autoCapitalize="off"
+              aria-describedby="preset-no-proxy-help" aria-invalid={namesError ? true : undefined} className="font-mono text-xs" />
+            {namesError && <p role="alert" className="break-words text-xs text-orange-400">{namesError}</p>}
+            <p id="preset-no-proxy-help" className="text-xs text-muted-foreground">Names behind these addresses. Agents on the proxy connect to them directly when they have this preset. Agents that run already get a changed list at their next restart.</p>
           </div>
 
           <div className="min-h-5 text-sm">
@@ -325,7 +318,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
             </Button>
             <Button
               onClick={() => setSaveConfirm(true)}
-              disabled={saving || !name.trim() || !displayName.trim() || hostErrors.length > 0}
+              disabled={saving || !name.trim() || !displayName.trim() || hostErrors.length > 0 || !!namesError}
             >
               {saving ? "Saving…" : "Save preset"}
             </Button>

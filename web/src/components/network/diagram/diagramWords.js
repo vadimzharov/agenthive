@@ -9,6 +9,12 @@ const NAMES = {
   },
 };
 
+// The lines of each side, from top to bottom.
+export const ORDER = {
+  in: ["agenthive", "public", "agents", "cluster"],
+  out: ["internet", "internet-direct", "private", "metadata", "cluster", "own", "kubernetes", "agenthive", "dns"],
+};
+
 const ABOUT = {
   in: {
     agenthive: "AgentHive shows the agent’s terminal, browser and other pages through this connection.",
@@ -18,7 +24,7 @@ const ABOUT = {
   },
   out: {
     internet: "Websites, GitHub, package registries and LLM providers.",
-    "internet-direct": "Connections that go around the proxy, directly to the internet.",
+    "internet-direct": "",
     private: "Addresses in private ranges, such as an office network, a NAS or an internal Git server.",
     metadata: "169.254.169.254, where cloud providers hand out a node’s credentials.",
     cluster: "Services of other apps in this cluster, and other agents.",
@@ -30,8 +36,6 @@ const ABOUT = {
 };
 
 const NEEDED = ["own", "kubernetes", "agenthive", "dns"];
-
-// Diagram line ordering (in diagramWords.js for the isShown export).
 const STATES = { allowed: "Allowed", partly: "Partly allowed", blocked: "Blocked", problem: "Not reachable", ownerCanAdd: "Owner can add" };
 
 // Reasons with their own text. "policy" and "presets" are explained by the state.
@@ -45,9 +49,9 @@ export const REASONS = {
   buildkit: "The agent sends its image builds here.",
   "no-ports": "Nothing here accepts connections.",
   "no-ingress-peer": "Ingress is restricted, but no ingress peer is set, so public hostnames stop answering.",
-  proxy: "The agent uses the egress proxy for web traffic and Git.",
-  "proxy-down": "The egress proxy isn’t running.",
-  "around-proxy": "A preset opens the internet directly, bypassing the proxy.",
+  proxy: "Web traffic and Git, also over SSH, go out through the proxy. It logs each host and refuses private addresses.",
+  "proxy-down": "Agents that use the proxy have no internet access until it runs again. That usually includes their model.",
+  "around-proxy": "A preset lets the agent connect to the internet directly. Those connections aren’t logged, and programs that ignore the proxy settings use them.",
 };
 
 const list = (items, word) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`;
@@ -56,21 +60,17 @@ const quoted = (names, presetNames, word) => list(names.map((name) => `“${pres
 export const lineName = (side, id, reason) => reason === "buildkit" ? "Its agent" : NAMES[side]?.[id] || "Other connection";
 export const stateText = (state) => STATES[state] || "Unknown";
 
-// The "was …" label for a line whose state changed between saved and preview.
-// Uses the line's via to distinguish proxy from direct.
-export function savedStateLabel(state, via) {
-  if (via === "proxy") return "through the proxy";
-  if (state === "allowed") return "direct";
-  if (state === "partly") return "partly";
-  if (state === "blocked" || state === "ownerCanAdd" || state === "problem") return "blocked";
-  return stateText(state).toLowerCase();
-}
-
-export function isLineChanged(state, via, savedState, savedVia) {
-  return state !== savedState || !!via !== !!savedVia;
-}
 export const isShown = (side, id) => side === "out" || Object.hasOwn(NAMES.in, id);
-export const isInternetDirect = (id) => id === "internet-direct";
+
+// What an unsaved change does to a line: "was …", "new", or "" if nothing
+// changes. saved is the line before the change.
+export function changeText(line, saved) {
+  if (!saved) return "new";
+  if (saved.state === line.state && (saved.via || "") === (line.via || "")) return "";
+  if (saved.via === "proxy") return "was through the proxy";
+  if (line.via === "proxy" && saved.state === "allowed") return "was direct";
+  return `was ${stateText(saved.state).toLowerCase()}`;
+}
 
 export function placeText(place) {
   const labels = [...(place.namespaceLabels || []).map((label) => `namespaces with ${label}`), ...(place.podLabels || []).map((label) => `pods with ${label}`)];
@@ -89,33 +89,51 @@ export function lineDetail(side, line, presetNames = {}) {
     return side === "in" ? `Only from ${shown}` : `Only ${shown}`;
   }
   if (line.state === "allowed" && side === "out" && NEEDED.includes(line.id) && line.reason !== "open") return "Always allowed";
-  if (line.via === "proxy") return "Through the proxy";
+  if (line.reason === "proxy-down") return "The proxy isn’t running";
+  if (line.reason === "around-proxy") return line.presets?.length ? `Open because of ${quoted(line.presets, presetNames, "and")}` : "Open";
+  if (line.via === "proxy" && line.state === "allowed") return "Any public host, through the proxy";
   return stateText(line.state);
 }
 
-// Why the line has its state.
-export function lineExplanation(side, line, presetNames = {}) {
+// The heading above a line's explanation.
+export const lineTitle = (side, line, presetNames = {}) => `${lineName(side, line.id, line.reason)}: ${["proxy-down", "around-proxy"].includes(line.reason) || line.via === "proxy" ? lineDetail(side, line, presetNames) : stateText(line.state)}`;
+
+const PROXY_PART = {
+  sandbox: "Apps in the sandbox use the proxy if the agent gives them the proxy variables. Without those, they have no internet access.",
+  build: "Base images and RUN steps go out through the proxy.",
+};
+
+// Why the line has its state. proxied and part (agent, sandbox or build) say
+// whose lines these are.
+export function lineExplanation(side, line, presetNames = {}, { proxied = false, part = "agent" } = {}) {
   const special = REASONS[line.reason] || "";
   const presets = line.presets?.length ? quoted(line.presets, presetNames, "and") : "";
   let why = "";
   if (line.state === "allowed") {
-    if (special) why = special;
+    if (line.reason === "proxy") why = PROXY_PART[part] || special;
+    else if (special) why = special;
     else if (side === "out" && NEEDED.includes(line.id) && line.reason !== "open") why = "Always open: the agent or one of its capabilities needs it.";
     else if (presets) why = `Opened by ${presets}.`;
   } else if (line.state === "partly") why = `${presets ? `Only what ${presets} ${line.presets.length === 1 ? "lists" : "list"} is open.` : "Only the listed places are open."} Everything else here is blocked.`;
   else if (line.state === "ownerCanAdd") why = "Blocked, until the agent’s owner adds one of these presets.";
-  else if (line.state === "problem") {
-    if (line.reason === "proxy-down") why = "The egress proxy isn’t running. Agents that use the proxy have no internet access until it runs again.";
-    else if (line.reason === "around-proxy") why = `Open because of ${presets}. Those connections aren’t logged, and programs that ignore the proxy settings use them.`;
-    else why = special || "This connection doesn’t work with the current rules.";
-  } else if (line.state === "blocked") why = special || (side === "in" ? "No rule lets it in." : "No egress preset of the agent opens it.");
-  else why = "This AgentHive version doesn\u2019t explain this state.";
+  else if (line.state === "problem") why = special || "This connection doesn’t work with the current rules.";
+  else if (line.state === "blocked") why = special || (side === "in" ? "No rule lets it in." : "No egress preset of the agent opens it.");
+  else why = "This AgentHive version doesn’t explain this state.";
+  if (proxied && side === "out" && ["private", "cluster"].includes(line.id)) {
+    if (line.state === "partly") why += " These connections are direct, because the proxy refuses private addresses.";
+    else if (line.state !== "allowed") why += " The proxy refuses these addresses too.";
+  }
+  if (line.notApplied?.length) {
+    const one = line.notApplied.length === 1;
+    why += ` ${quoted(line.notApplied, presetNames, "and")} ${one ? "doesn’t" : "don’t"} apply here, because ${one ? "it opens" : "they open"} the internet directly.`;
+  }
   return [why, line.reason === "buildkit" ? "" : ABOUT[side]?.[line.id]].filter(Boolean).join(" ");
 }
 
 export function howToChange(side, line) {
   if (["build-ingress", "buildkit", "no-ports"].includes(line.reason)) return "";
-  if (line.reason === "proxy-down") return "Check the agenthive-egress-proxy pods.";
+  if (line.reason === "proxy-down") return "An admin checks the agenthive-egress-proxy pods.";
+  if (line.reason === "proxy") return "Any public host is allowed, so the proxy doesn’t stop an agent from sending data out.";
   if (line.reason === "around-proxy") return "To close it, remove the preset.";
   if (side === "in") {
     if (line.id === "agenthive") return "";
@@ -125,15 +143,18 @@ export function howToChange(side, line) {
   if (line.state === "allowed" && line.reason === "open") return "To limit it, an admin sets Agent egress to Restricted on the Network page.";
   if (NEEDED.includes(line.id)) return "";
   if (line.state === "allowed" || line.state === "partly") return "To change it, edit the agent’s egress presets. Presets marked Required can only be changed by an admin.";
-  if (line.state === "ownerCanAdd") return "To add one, choose Edit presets on the agent’s Network tab.";
+  if (line.state === "ownerCanAdd") return "To add one, choose Edit access on the agent’s Network tab.";
   return "To open it, add an egress preset that allows it. Admins create presets on the Network page.";
 }
 
 export function summarySentence(diagram, subject = "This agent") {
-  const labels = { internet: "the internet", private: "your private network", cluster: "other apps in the cluster" };
-  const allOut = diagram?.out || [];
-  const lines = Object.keys(labels).map((id) => allOut.find((line) => line.id === id)).filter(Boolean);
-  const partly = { internet: "parts of the internet", private: "parts of your private network", cluster: "some other apps in the cluster" };
+  const internet = diagram?.out?.find((line) => line.id === "internet");
+  const proxied = internet?.via === "proxy";
+  const broken = diagram?.in?.some((line) => line.id === "public" && line.state === "problem") ? " Public hostnames stop answering." : "";
+  if (proxied && internet.state === "problem") return `${subject} can’t reach the internet, because the proxy isn’t running.${broken}`;
+  const labels = { internet: proxied ? "any public host through the proxy" : "the internet", private: "your private network", cluster: "other apps in the cluster" };
+  const lines = Object.keys(labels).map((id) => diagram?.out?.find((line) => line.id === id)).filter(Boolean);
+  const partly = { internet: proxied ? "some public hosts through the proxy" : "parts of the internet", private: "parts of your private network", cluster: "some other apps in the cluster" };
   const names = (states) => lines.filter((line) => states.includes(line.state)).map((line) => labels[line.id]);
   const open = names(["allowed"]);
   const some = lines.filter((line) => line.state === "partly").map((line) => partly[line.id]);
@@ -146,30 +167,11 @@ export function summarySentence(diagram, subject = "This agent") {
     const reach = [open.length ? list(open, "and") : "", some.length ? `${open.length ? "" : "only "}${list(some, "and")}` : ""].filter(Boolean).join(" and ");
     sentence = `${subject} can reach ${reach}${closed.length ? `, but not ${list(closed, "or")}` : ""}.`;
   }
-  // Proxy-specific summary adjustments
-  const internetLine = allOut.find((line) => line.id === "internet");
-  const aroundLine = allOut.find((line) => line.id === "internet-direct");
-  if (internetLine?.via === "proxy") {
-    // Build the proxy text before assembling the sentence, so the words
-    // fit naturally.
-    if (internetLine.state === "problem") {
-      // Proxy isn’t running — agent can’t reach the internet
-      if (sentence.includes("can’t reach the internet")) {
-        sentence = sentence.replace("can’t reach the internet", "can’t reach any public host, because the proxy isn’t running");
-      }
-    } else {
-      // Agent reaches public hosts through the proxy
-      if (sentence.includes("can reach the internet")) {
-        sentence = sentence.replace("can reach the internet", "can reach any public host through the proxy");
-      } else if (sentence.includes("parts of the internet")) {
-        sentence = sentence.replace("parts of the internet", "some public hosts through the proxy");
-      }
-    }
-  }
-  // "It can also go around the proxy" when there’s an internet-direct line
-  if (aroundLine) {
-    sentence += ` It can also go around the proxy.`;
-  }
-  const broken = diagram?.in?.some((line) => line.id === "public" && line.state === "problem");
-  return broken ? `${sentence} Public hostnames stop answering.` : sentence;
+  return sentence + broken;
+}
+
+// A second sentence for an agent on the proxy that can also go around it.
+export function aroundSentence(diagram, subject = "This agent") {
+  if (!diagram?.out?.some((line) => line.id === "internet-direct")) return "";
+  return `${subject.endsWith("agents") ? "They" : "It"} can also go around the proxy.`;
 }

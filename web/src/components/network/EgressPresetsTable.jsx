@@ -10,8 +10,9 @@ import {
   presetUsers,
 } from "./egressPresetHelpers";
 import { EgressPresetBadge } from "./EgressPresetBadge";
+import { opensInternetDirectly } from "./egressProxyFields.js";
 
-export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachDraft, onAttachChange, proxyMode }) {
+export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachDraft, onAttachChange, proxyMode = "off" }) {
   if (!presets.length) {
     return (
       <div className="rounded-lg border border-dashed border-border p-8 text-center">
@@ -30,7 +31,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
             <Th>Preset</Th>
             <Th>Attach</Th>
             <Th className="hidden md:table-cell">Allows</Th>
-            {proxyMode && proxyMode !== "off" && <Th className="hidden md:table-cell">Skips the proxy for</Th>}
+            {proxyMode !== "off" && <Th className="hidden md:table-cell">Skips the proxy for</Th>}
             <Th className="hidden md:table-cell">Used by</Th>
             <Th aria-label="Actions" />
           </Tr>
@@ -42,8 +43,8 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
             const invalid = presetIsInvalid(preset);
             const condition = presetCondition(preset);
             const hasHosts = presetHasHosts(preset);
-            const opensInternetDirectly = preset.opensInternetDirectly || spec.opensInternetDirectly;
-            const noProxyNames = preset.noProxy || spec.noProxy || [];
+            const direct = opensInternetDirectly(preset);
+            const noProxyNames = spec.noProxy || preset.noProxy || [];
             const users = presetUsers(preset);
             const summaries = presetRuleSummaries(preset);
 
@@ -64,8 +65,8 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                         Newer built-in available
                       </span>
                     )}
-                    {proxyMode && proxyMode !== "off" && opensInternetDirectly && (
-                      <span className={`ml-1 rounded border px-1.5 py-0.5 text-[10px] uppercase ${proxyMode === "required" ? "border-orange-500/40 text-orange-400" : "border-orange-500/40 text-orange-400"}`}>
+                    {proxyMode !== "off" && direct && (
+                      <span className="ml-1 rounded border border-orange-500/40 px-1.5 py-0.5 text-[10px] uppercase text-orange-400">
                         {proxyMode === "required" ? "Not with the proxy" : "Around the proxy"}
                       </span>
                     )}
@@ -84,7 +85,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                   </div>
                 </Td>
                 <Td>
-                  {onAttachChange ? <select aria-label={`Attach mode for ${name}`} className="rounded-md border border-border bg-background px-2 py-1 text-xs" value={attachDraft?.[name] || spec.attach || "optional"} onChange={(event) => onAttachChange(name, event.target.value)}><option value="required">Required</option><option value="default">Default</option><option value="optional">Optional</option></select> : <EgressPresetBadge attach={spec.attach} />}
+                  {onAttachChange ? <select disabled={proxyMode === "required" && direct} aria-label={`Attach mode for ${name}`} className="rounded-md border border-border bg-background px-2 py-1 text-xs disabled:opacity-50" value={attachDraft?.[name] || spec.attach || "optional"} onChange={(event) => onAttachChange(name, event.target.value)}><option value="required">Required</option><option value="default">Default</option><option value="optional">Optional</option></select> : <EgressPresetBadge attach={spec.attach} />}
                 </Td>
                 <Td className="hidden md:table-cell">
                   <div className="max-w-lg space-y-1 text-xs">
@@ -106,7 +107,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                     )}
                   </div>
                 </Td>
-                {proxyMode && proxyMode !== "off" && (
+                {proxyMode !== "off" && (
                   <Td className="hidden text-sm text-muted-foreground md:table-cell">
                     {noProxyNames.length ? noProxyNames.map((n, i) => <React.Fragment key={n}>{i > 0 && " "}<code className="rounded bg-muted px-1 py-0.5 text-[11px]">{n}</code></React.Fragment>) : "—"}
                   </Td>
