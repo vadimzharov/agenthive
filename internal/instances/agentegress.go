@@ -790,14 +790,7 @@ func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredS
 		return nil, nil, err
 	}
 	if proxied(spec) {
-		filtered := requirements[:0]
-		for _, req := range requirements {
-			if req.Target.Kind == egressrequirements.HostTarget || (req.Target.Kind == egressrequirements.CIDRTarget && publicCIDR(req.Target.CIDR)) {
-				continue
-			}
-			filtered = append(filtered, req)
-		}
-		requirements = filtered
+		requirements = proxiedEgressRequirements(requirements)
 	}
 	if _, buildkit := spec.Capabilities["buildkit"]; buildkit {
 		if _, registry := spec.Capabilities["registry"]; registry {
@@ -858,4 +851,15 @@ func (p *Provisioner) proxyRequired() bool {
 
 func publicCIDR(prefix *netip.Prefix) bool {
 	return prefix != nil && netdiagram.ContainsPublicAddresses(*prefix)
+}
+
+func proxiedEgressRequirements(requirements []egressrequirements.Requirement) []egressrequirements.Requirement {
+	filtered := make([]egressrequirements.Requirement, 0, len(requirements))
+	for _, req := range requirements {
+		if req.Target.Kind == egressrequirements.HostTarget || (req.Target.Kind == egressrequirements.CIDRTarget && publicCIDR(req.Target.CIDR)) {
+			continue
+		}
+		filtered = append(filtered, req)
+	}
+	return filtered
 }
