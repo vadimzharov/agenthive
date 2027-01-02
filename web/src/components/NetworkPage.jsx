@@ -406,7 +406,7 @@ function EgressProxyCard({ proxy, mode, draftMode, onModeChange, loading, agents
     off: "No agent uses the proxy.",
     optional: "Owners can turn the proxy on for an agent. New agents start without it.",
     default: "New agents start with the proxy on, and without presets that open the internet directly. Owners can change both.",
-    required: "Every agent uses the proxy. Presets that open the internet directly can't be used.",
+    required: "Every agent uses the proxy. Presets that open the internet directly can’t be used.",
   };
   const using = agents?.using || 0;
   const total = agents?.total || 0;
@@ -418,9 +418,9 @@ function EgressProxyCard({ proxy, mode, draftMode, onModeChange, loading, agents
         <div className="px-5 py-4">
           <h3 className="text-sm font-semibold">Egress proxy</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            One way out for web traffic and Git. Agents on the proxy can't connect to the internet directly, with egress Open or Restricted.
+            One way out for web traffic and Git. Agents on the proxy can’t connect to the internet directly, with egress Open or Restricted.
           </p>
-          <div className="mt-3 text-xs text-muted-foreground">The proxy isn't installed.</div>
+          <div className="mt-3 text-xs text-muted-foreground">The proxy isn’t installed.</div>
           <div className="mt-3 flex items-start gap-2.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2.5 text-xs text-sky-300">
             <Info className="mt-0.5 h-4 w-4 shrink-0" />
             <p>To install it, set <code className="rounded bg-muted px-1 py-0.5">egressProxy.enabled</code> in AgentHive's Helm values. Installing it changes nothing for agents until you choose a mode here.</p>
@@ -437,7 +437,7 @@ function EgressProxyCard({ proxy, mode, draftMode, onModeChange, loading, agents
           <div>
             <h3 className="text-sm font-semibold">Egress proxy</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              One way out for web traffic and Git. Agents on the proxy can't connect to the internet directly, with egress Open or Restricted.
+              One way out for web traffic and Git. Agents on the proxy can’t connect to the internet directly, with egress Open or Restricted.
             </p>
           </div>
         </div>
@@ -483,7 +483,7 @@ function EgressProxyCard({ proxy, mode, draftMode, onModeChange, loading, agents
         {active !== "off" && isInstalled && (
           <div className="mt-3 flex items-start gap-2.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2.5 text-xs text-sky-300">
             <Info className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>The proxy allows <strong>any public host</strong> and logs it. It refuses private addresses, but it doesn't stop an agent from sending data out.</p>
+            <p>The proxy allows <strong>any public host</strong> and logs it. It refuses private addresses, but it doesn’t stop an agent from sending data out.</p>
           </div>
         )}
       </div>

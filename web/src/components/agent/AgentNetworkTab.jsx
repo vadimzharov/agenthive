@@ -158,7 +158,7 @@ function RestrictedContent({ network, presets, capabilities, onEdit }) {
 
   // Children list rows.
   function childrenRows() {
-    if (!childrenList.length) return <RuleRow what="Same as this agent's presets" />;
+    if (!childrenList.length) return <RuleRow what="Same as this agent’s presets" />;
     return childrenList.map((name) => (
       <RuleRow key={name} what={<strong>{name}</strong>} />
     ));
@@ -211,7 +211,7 @@ function RestrictedContent({ network, presets, capabilities, onEdit }) {
           <RuleRow what="pods in this namespace" source="same namespace" />
           <RuleRow what="cluster DNS · UDP/TCP 53" source="every agent" />
         </RuleGroup>
-        <RuleGroup title="Presets" description="The same as the agent's.">
+        <RuleGroup title="Presets" description="The same as the agent’s.">
           {presetRows([...requiredPresets, ...chosenPresets], false)}
         </RuleGroup>
       </NamespaceBlock>
@@ -243,7 +243,7 @@ function RestrictedContent({ network, presets, capabilities, onEdit }) {
   );
 }
 
-// Inline proxy + presets editor for the agent's Network tab.
+// Inline proxy + presets editor for the agent’s Network tab.
 function ProxyEditor({ proxy, proxyData, presets, effectivePresets, mode, modelWarning, onCancel, onSave, editChangesProxy }) {
   const isRequired = mode === "required";
   const [changes, setChanges] = useState(proxy);
@@ -412,7 +412,7 @@ export function AgentNetworkTab({ instance, onEdit }) {
   const failed = network.applied?.status === "False";
   const applying = !!savedPresets || (network.mode === "restricted" && !network.applied);
   const status = preview ? "Preview, not saved" : applying ? "Rules being applied" : failed ? "Rules not applied" : "Rules applied";
-  const subject = { sandbox: "This agent's sandbox", build: "This agent's build service" }[currentPart] || "This agent";
+  const subject = { sandbox: "This agent’s sandbox", build: "This agent’s build service" }[currentPart] || "This agent";
 
   // Proxy data from the API
   const proxy = network.egressProxy;
@@ -425,7 +425,7 @@ export function AgentNetworkTab({ instance, onEdit }) {
   const modelWarning = proxy?.model;
   const effectivePresets = network.effectivePresets || [];
 
-  // Whether the tab can be edited (Restricted OR proxy mode isn't Off)
+  // Whether the tab can be edited (Restricted OR proxy mode isn’t Off)
   const canEdit = network.mode === "restricted" || proxyMode !== "off";
   // Whether the edit changes proxy (needs restart) vs only presets
   const editChangesProxy = proxyEdit && (proxyEdit.proxyOn !== proxyEffective || proxyEdit.noProxy !== (proxy?.noProxy || []).map((n) => n.value).join(", "));
@@ -436,7 +436,7 @@ export function AgentNetworkTab({ instance, onEdit }) {
       <div className="flex items-start gap-2.5 rounded-lg border border-orange-500/40 bg-orange-500/5 px-3 py-2.5 text-xs text-orange-300">
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
         <div className="min-w-0 flex-1">
-          <p><strong>This agent doesn't use the proxy yet.</strong> Your admin requires it. The agent switches at its next restart; until then it keeps the access shown here.</p>
+          <p><strong>This agent doesn’t use the proxy yet.</strong> Your admin requires it. The agent switches at its next restart; until then it keeps the access shown here.</p>
         </div>
         <button type="button" onClick={onEdit} className="shrink-0 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium hover:bg-muted">Restart agent</button>
       </div>
@@ -475,6 +475,6 @@ export function AgentNetworkTab({ instance, onEdit }) {
       <ProxyInfoSection proxy={proxy} presets={presets} />
     )}
     {network.mode === "restricted" && <details className="rounded-lg border border-border bg-card"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Show rules</summary><div className="border-t border-border p-4"><RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} onEdit={onEdit} /></div></details>}
-    {usesNpm && network.mode === "restricted" && <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent's CLI is installed from npm at startup. If no allowed registry route is available, an administrator can use a digest-pinned agent image from the <a href="/images" className="underline">Images page</a>.</p>}
+    {usesNpm && network.mode === "restricted" && <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent’s CLI is installed from npm at startup. If no allowed registry route is available, an administrator can use a digest-pinned agent image from the <a href="/images" className="underline">Images page</a>.</p>}
   </div>;
 }
