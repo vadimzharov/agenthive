@@ -39,6 +39,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
   const [hostsText, setHostsText] = useState(
     YAML.stringify(source.hosts || []),
   );
+  const [noProxy, setNoProxy] = useState(source.noProxy || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
@@ -102,6 +103,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
           attach: nextAttach,
           egress: rules,
           hosts,
+          noProxy: noProxy ? noProxy.split(/[\s,]+/).filter(Boolean) : [],
         },
       };
       const saved = await onSave(initialName, payload);
@@ -267,6 +269,23 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
                   <code className="text-[10px]">*.example.com</code> matches one label (<code className="text-[10px]">api.example.com</code>), not <code className="text-[10px]">a.b.example.com</code> or <code className="text-[10px]">example.com</code>.
                 </p>
               )}
+            </div>
+          </div>
+
+          {/* NO_PROXY field */}
+          <div className="space-y-2">
+            <div className="rounded-lg border border-border p-4">
+              <label className="text-sm font-medium">Skip the proxy for</label>
+              <p className="text-xs text-muted-foreground">(NO_PROXY, optional)</p>
+              <Input
+                value={noProxy}
+                onChange={(e) => setNoProxy(e.target.value)}
+                placeholder="git.corp.example, .internal.example"
+                className="mt-2 font-mono text-xs"
+              />
+              <p className="mt-2 text-xs text-muted-foreground">
+                Host names behind these addresses. Agents on the proxy connect to them directly when they have this preset. Agents that run already get a changed list at their next restart.
+              </p>
             </div>
           </div>
 
