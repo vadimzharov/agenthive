@@ -18,3 +18,16 @@ export function proxyModeLabel(mode) {
 export function modelProxyWarning(model) {
   return model?.result === "refused" ? model : null;
 }
+
+/**
+ * Format the always-skipped names. When the API provides them (source: "agenthive"),
+ * render as elements. Otherwise return the default sentence.
+ */
+export function formatAlwaysSkipped(alwaysSkipped) {
+  if (alwaysSkipped && alwaysSkipped.length > 0) {
+    return alwaysSkipped.map((n) =>
+      typeof n === "string" ? n : n.name
+    ).join(", ");
+  }
+  return "this agent's own services, the Kubernetes API";
+}
