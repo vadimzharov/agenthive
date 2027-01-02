@@ -2,8 +2,18 @@ package apiserver
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestCheckProxyReachability(t *testing.T) {
@@ -35,5 +45,37 @@ func TestCheckProxyReachability(t *testing.T) {
 	blocked := checkProxyReachability(context.Background(), "https://public.example/", []netip.Prefix{netip.MustParsePrefix("8.8.8.0/24")}, lookup)
 	if blocked.Result != "refused" {
 		t.Fatalf("blocked result = %q", blocked.Result)
+	}
+}
+
+func TestPresetOpensTargetHonorsHostAndPort(t *testing.T) {
+	preset := v1alpha1.EgressPreset{Spec: v1alpha1.EgressPresetSpec{
+		Hosts:  []v1alpha1.EgressPresetHost{{Names: []string{"*.example.com"}, Ports: []networkingv1.NetworkPolicyPort{{Port: portValue(443)}}}},
+		Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}}},
+	}}
+	if !presetOpensTarget(preset, "api.example.com", 443, nil) || presetOpensTarget(preset, "api.example.com", 80, nil) {
+		t.Fatal("host rule did not match only its configured port")
+	}
+	if !presetOpensTarget(preset, "10.1.2.3", 443, []netip.Addr{netip.MustParseAddr("10.1.2.3")}) {
+		t.Fatal("CIDR rule did not match target address")
+	}
+}
+
+func portValue(port int) *intstr.IntOrString { value := intstr.FromInt(port); return &value }
+
+func TestCheckEgressProxyReturnsMatchingPreset(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	preset := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "private-model", Namespace: "agenthive"}, Spec: v1alpha1.EgressPresetSpec{
+		Attach: "optional", Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}}},
+	}}
+	s := &Server{definitionClient: fake.NewClientBuilder().WithScheme(scheme).WithObjects(preset).Build(), definitionNS: "agenthive"}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/egress-proxy/check", strings.NewReader(`{"url":"https://10.2.3.4/model","egressPresets":[]}`))
+	s.handleCheckEgressProxy(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"result":"opened"`) || !strings.Contains(rec.Body.String(), `"private-model"`) {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

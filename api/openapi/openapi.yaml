@@ -40,6 +40,42 @@ info:
     excluded.
 
 paths:
+  /api/egress-proxy/check:
+    post:
+      operationId: checkEgressProxyTarget
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Check whether a model URL can use the egress proxy
+      tags: [Egress proxy]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, egressPresets]
+              properties:
+                url: {type: string, format: uri}
+                egressPresets: {type: array, items: {type: string}}
+      responses:
+        "200":
+          description: Proxy reachability and matching selectable presets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result, host, presets]
+                properties:
+                  result: {type: string, enum: [ok, refused, opened, unknown]}
+                  host: {type: string}
+                  presets: {type: array, items: {type: string}}
+        "400": {description: Invalid request}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "415": {description: Unsupported media type}
+        "429": {description: Too many requests}
+        "500": {description: Request failed}
+        "503": {description: Request failed}
   /api/egress-presets:
     get:
       operationId: listEgressPresets
