@@ -540,6 +540,7 @@ func copyTunnel(remote net.Conn, buffered *bufio.Reader, client net.Conn, client
 			_ = remote.Close()
 			return
 		}
+		_ = client.SetReadDeadline(time.Now().Add(time.Minute))
 		if c, ok := client.(interface{ CloseWrite() error }); ok {
 			_ = c.CloseWrite()
 		}
