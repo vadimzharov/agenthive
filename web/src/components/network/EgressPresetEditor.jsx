@@ -176,7 +176,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, onCreateHelper, c
                 <Button key={mode} type="button" size="sm" variant={attach === mode ? "default" : "ghost"} onClick={() => changeAttach(mode)}>{mode[0].toUpperCase() + mode.slice(1)}</Button>
               ))}
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">{attach === "required" ? "Every agent receives this preset; owners can't remove it." : attach === "default" ? "New agents start with this preset selected; owners can remove it." : "Owners can choose whether to add this preset."}</p>
+            <p className="mt-2 text-xs text-muted-foreground">{attach === "required" ? "Every agent receives this preset; owners can’t remove it." : attach === "default" ? "New agents start with this preset selected; owners can remove it." : "Owners can choose whether to add this preset."}</p>
           </Field>
 
           <div className="space-y-2">

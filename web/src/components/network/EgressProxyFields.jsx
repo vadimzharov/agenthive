@@ -7,7 +7,7 @@ import {
 } from "./egressProxyFields.js";
 
 /**
- * Shared egress proxy form fields used by the Network page, agent's Network tab,
+ * Shared egress proxy form fields used by the Network page, agent’s Network tab,
  * and (by part U2) the create/edit dialogs and templates.
  *
  * Props come in, changes go out via onChange — no API requests inside.
@@ -94,10 +94,10 @@ export function EgressProxyFields({
               The proxy refuses{" "}
               <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{warning.host}</code>
               {warning.needsNoProxy
-                ? ", because it's a private address. Add the name to Skip the proxy for."
+                ? ", because it’s a private address. Add the name to Skip the proxy for."
                 : warning.presets?.length
-                  ? `, because it's a private address. The preset "${warning.presets[0].displayName || warning.presets[0].name}" opens it.`
-                  : `, because it's a private address. Add a preset that opens it.`}
+                  ? `, because it’s a private address. The preset "${warning.presets[0].displayName || warning.presets[0].name}" opens it.`
+                  : `, because it’s a private address. Add a preset that opens it.`}
             </p>
           </div>
           {onAddPreset && (
@@ -160,7 +160,7 @@ export function EgressProxyFields({
                 {missingPresets.map((n) => (
                   <code key={n} className="rounded bg-muted px-1 py-0.5 text-[11px]">{n}</code>
                 ))}.
-                {" "}AgentHive can't tell from a name, and without a preset the connection fails.
+                {" "}AgentHive can’t tell from a name, and without a preset the connection fails.
               </p>
             </div>
           )}
@@ -174,8 +174,8 @@ export function EgressProxyFields({
         </div>
         {proxyEnabled && (
           <p className="mt-1 text-xs text-muted-foreground">
-            These go around the proxy and aren't logged. Use them for private addresses,
-            and for traffic that isn't web or Git, such as databases.
+            These go around the proxy and aren’t logged. Use them for private addresses,
+            and for traffic that isn’t web or Git, such as databases.
           </p>
         )}
       </div>
