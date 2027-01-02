@@ -27,7 +27,7 @@ func SnapshotFromPods(pods []*corev1.Pod, namespaceLabels map[string]map[string]
 			continue
 		}
 		id, part, ok := identifyPod(pod.Namespace, namespaceLabels[pod.Namespace])
-		if !ok || part == egressproxyapi.PartSandbox && pod.Labels[capabilityLabel] != "k8s-sandbox" {
+		if !ok || part == egressproxyapi.PartSandbox && namespaceLabels[pod.Namespace][capabilityLabel] != "k8s-sandbox" {
 			continue
 		}
 		for _, status := range pod.Status.PodIPs {
@@ -53,7 +53,7 @@ func SnapshotFromPods(pods []*corev1.Pod, namespaceLabels map[string]map[string]
 					continue
 				}
 				id, part, ok := identifyPod(pod.Namespace, namespaceLabels[pod.Namespace])
-				if !ok || id != candidate.AgentID || part != candidate.Part || part == egressproxyapi.PartSandbox && pod.Labels[capabilityLabel] != "k8s-sandbox" {
+				if !ok || id != candidate.AgentID || part != candidate.Part || part == egressproxyapi.PartSandbox && namespaceLabels[pod.Namespace][capabilityLabel] != "k8s-sandbox" {
 					continue
 				}
 				contains := false

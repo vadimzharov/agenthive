@@ -11,12 +11,13 @@ import (
 
 func TestSnapshotFromPods(t *testing.T) {
 	ns := map[string]map[string]string{
-		"hive-a":           {instanceIDLabel: "a"},
-		"hive-a-build":     {instanceIDLabel: "a"},
-		"hive-a-sandbox":   {instanceIDLabel: "a"},
-		"hive-other-tools": {instanceIDLabel: "other"},
-		"hive-wrong":       {instanceIDLabel: "different"},
-		"hive-foo-build":   {instanceIDLabel: "foo-build"},
+		"hive-a":               {instanceIDLabel: "a"},
+		"hive-a-build":         {instanceIDLabel: "a"},
+		"hive-a-sandbox":       {instanceIDLabel: "a", capabilityLabel: "k8s-sandbox"},
+		"hive-a-sandbox-other": {instanceIDLabel: "a", capabilityLabel: "other"},
+		"hive-other-tools":     {instanceIDLabel: "other"},
+		"hive-wrong":           {instanceIDLabel: "different"},
+		"hive-foo-build":       {instanceIDLabel: "foo-build"},
 	}
 	pod := func(namespace, ip string, phase corev1.PodPhase, labels map[string]string) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Labels: labels}, Status: corev1.PodStatus{Phase: phase, PodIPs: []corev1.PodIP{{IP: ip}}}}
@@ -24,8 +25,8 @@ func TestSnapshotFromPods(t *testing.T) {
 	pods := []*corev1.Pod{
 		pod("hive-a", "10.0.0.1", corev1.PodRunning, nil),
 		pod("hive-a-build", "10.0.0.2", corev1.PodRunning, nil),
-		pod("hive-a-sandbox", "10.0.0.3", corev1.PodRunning, map[string]string{capabilityLabel: "k8s-sandbox"}),
-		pod("hive-a-sandbox", "10.0.0.4", corev1.PodRunning, map[string]string{capabilityLabel: "other"}),
+		pod("hive-a-sandbox", "10.0.0.3", corev1.PodRunning, nil),
+		pod("hive-a-sandbox-other", "10.0.0.4", corev1.PodRunning, nil),
 		pod("hive-other-tools", "10.0.0.5", corev1.PodRunning, nil),
 		pod("hive-wrong", "10.0.0.6", corev1.PodRunning, nil),
 		pod("hive-foo-build", "10.0.0.9", corev1.PodRunning, nil),
@@ -55,6 +56,15 @@ func TestSnapshotFromPods(t *testing.T) {
 func TestSnapshotFromPodsWithNoAgentsIsValid(t *testing.T) {
 	if err := SnapshotFromPods(nil, nil, nil).Validate(); err != nil {
 		t.Fatalf("empty proxy snapshot should be valid: %v", err)
+	}
+}
+
+func TestSandboxPodUsesNamespaceCapabilityLabel(t *testing.T) {
+	ns := map[string]map[string]string{"hive-a-sandbox": {instanceIDLabel: "a", capabilityLabel: "k8s-sandbox"}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-a-sandbox", Name: "web"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "10.0.0.9"}}}}
+	snapshot := SnapshotFromPods([]*corev1.Pod{pod}, ns, nil)
+	if len(snapshot.Agents) != 1 || snapshot.Agents[0].Part != egressproxyapi.PartSandbox {
+		t.Fatalf("sandbox pod was not selected from its namespace label: %#v", snapshot.Agents)
 	}
 }
 
