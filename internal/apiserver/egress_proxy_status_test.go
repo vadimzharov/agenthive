@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/internal/instances"
+
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -22,6 +24,18 @@ func TestEgressProxyStatusReadsDeployment(t *testing.T) {
 	}
 	if !got.Installed || got.DesiredPods != 2 || got.ReadyPods != 1 {
 		t.Fatalf("unexpected proxy status: %#v", got)
+	}
+}
+
+func TestProxyAgentCountsExcludesFinishedTasksAndListsPending(t *testing.T) {
+	yes := true
+	got := proxyAgentCounts([]instances.StoredSpec{
+		{ID: "one", Name: "using", EgressProxyApplied: true, EgressProxy: &yes},
+		{ID: "two", Name: "pending", EgressProxy: &yes},
+		{ID: "three", Name: "done", Mode: "task", TaskStatus: "Succeeded"},
+	}, "optional")
+	if got.Using != 1 || got.Total != 2 || len(got.Pending) != 1 || got.Pending[0].ID != "two" {
+		t.Fatalf("unexpected agent proxy counts: %+v", got)
 	}
 }
 

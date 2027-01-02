@@ -14987,6 +14987,20 @@ components:
                 desiredPods: { type: integer, format: int32 }
                 readyPods: { type: integer, format: int32 }
               required: [installed, desiredPods, readyPods]
+            egressProxyAgents:
+              type: object
+              required: [using, total, pending]
+              properties:
+                using: { type: integer }
+                total: { type: integer }
+                pending:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, name]
+                    properties:
+                      id: { type: string }
+                      name: { type: string }
             applied:
               type: object
               properties:

@@ -2513,10 +2513,39 @@ type networkPolicySettingsResponse struct {
 	CiliumAvailable            bool                       `json:"ciliumAvailable"`
 	AuthModeIgnoresRestriction bool                       `json:"authModeIgnoresRestriction"`
 	EgressProxy                *egressProxyStatusResponse `json:"egressProxy,omitempty"`
+	EgressProxyAgents          egressProxyAgentsResponse  `json:"egressProxyAgents"`
 	Applied                    *struct {
 		Namespaces int                              `json:"namespaces"`
 		Failed     []instances.NetworkPolicyFailure `json:"failed"`
 	} `json:"applied,omitempty"`
+}
+
+type egressProxyAgentsResponse struct {
+	Using   int                       `json:"using"`
+	Total   int                       `json:"total"`
+	Pending []egressProxyPendingAgent `json:"pending"`
+}
+
+type egressProxyPendingAgent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func proxyAgentCounts(specs []instances.StoredSpec, mode string) egressProxyAgentsResponse {
+	result := egressProxyAgentsResponse{Pending: []egressProxyPendingAgent{}}
+	for _, spec := range specs {
+		if spec.Mode == "task" && (spec.TaskStatus == "Succeeded" || spec.TaskStatus == "Failed") {
+			continue
+		}
+		result.Total++
+		if spec.EgressProxyApplied {
+			result.Using++
+		}
+		if instances.EffectiveEgressProxy(mode, spec.EgressProxy) != spec.EgressProxyApplied {
+			result.Pending = append(result.Pending, egressProxyPendingAgent{ID: spec.ID, Name: spec.Name})
+		}
+	}
+	return result
 }
 
 type egressProxyStatusResponse struct {
@@ -2558,6 +2587,12 @@ func (s *Server) handleGetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 		effective = "open"
 	}
 	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored}
+	if specs, listErr := s.provisioner.ListStoredSpecs(r.Context()); listErr != nil {
+		writeError(w, http.StatusInternalServerError, listErr)
+		return
+	} else {
+		response.EgressProxyAgents = proxyAgentCounts(specs, setting.EgressProxyMode)
+	}
 	proxyStatus, err := s.egressProxyStatus(r.Context())
 	if err != nil {
 		log.Printf("read egress proxy deployment status: %v", err)
