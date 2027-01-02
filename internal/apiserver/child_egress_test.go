@@ -112,6 +112,49 @@ func TestInstanceKeyChildInheritsParentAppliedProxy(t *testing.T) {
 	}
 }
 
+// The parent's own setting may not fit the fleet mode any more. The child didn't
+// ask for it, so the mode decides and creating the child is no error.
+func TestInstanceKeyChildOfParentWithOverriddenProxySetting(t *testing.T) {
+	yes, no := true, false
+	for _, tt := range []struct {
+		mode    string
+		parent  *bool
+		request *bool
+		skip    bool
+		proxied bool
+	}{
+		{"off", &yes, nil, true, false},
+		{"required", &no, nil, true, true},
+		{"off", &yes, &yes, false, false}, // asked for: Create refuses it
+	} {
+		ctx := context.Background()
+		kube := k8sfake.NewSimpleClientset()
+		dyn := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+		settings := instances.NewAgentSettingsStore(kube, testNS)
+		if err := settings.SetNetworkPolicySetting(ctx, instances.NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: tt.mode}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := instances.DefaultConfig()
+		cfg.AuthMode, cfg.AgentHiveNamespace = "local", testNS
+		store := instances.NewStore(kube, dyn, testNS)
+		parent := instances.StoredSpec{Name: "parent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", EgressProxy: tt.parent, Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"enabled":true}`)}}
+		if err := store.Reserve(ctx, parent, "req"); err != nil {
+			t.Fatal(err)
+		}
+		s := &Server{provisioner: instances.NewProvisioner(kube, dyn, nil, nil, store, nil, settings, nil, cfg, nil)}
+		r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(`{}`))
+		r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance", Instance: parent.ID}, "user"))
+		child := instances.CreateRequest{ParentID: parent.ID, EgressProxy: tt.request}
+		rec := httptest.NewRecorder()
+		if !s.applyChildEgressPolicy(rec, r, &child) {
+			t.Fatalf("%s: child refused: %s", tt.mode, rec.Body.String())
+		}
+		if child.SkipEgressProxyPreferenceValidation != tt.skip || child.EgressProxyInherited != tt.proxied || *child.EgressProxy != *tt.parent {
+			t.Errorf("%s, request %v: skip=%t inherited=%t value=%t", tt.mode, tt.request, child.SkipEgressProxyPreferenceValidation, child.EgressProxyInherited, *child.EgressProxy)
+		}
+	}
+}
+
 func TestInstanceKeyCannotUpdateOwnProxyPreference(t *testing.T) {
 	no := false
 	req := instances.UpdateRequest{EgressProxy: &no}
