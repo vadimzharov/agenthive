@@ -8,7 +8,7 @@ Set auth.oidc.allowedGroups and/or auth.oidc.allowedEmailDomains to restrict acc
 {{- end }}
 {{- end }}
 
-{{- if not .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" -}}
+{{- if not (.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy") -}}
 WARNING: This Kubernetes cluster does not support ValidatingAdmissionPolicy (requires v1.30+).
 Agents with the Kubernetes sandbox capability can bypass Restricted egress by creating
 egress NetworkPolicies in their sandbox namespace. Consider upgrading Kubernetes, or

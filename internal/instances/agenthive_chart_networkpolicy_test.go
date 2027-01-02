@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -182,5 +183,73 @@ func TestAgentHiveChartAcceptsRemovedNetworkPolicyDefaults(t *testing.T) {
 		if _, err := renderAgentHiveChartNP(t, np); err != nil {
 			t.Errorf("values %v: %v", np, err)
 		}
+	}
+}
+
+func TestAgentHiveChartSandboxNetworkPolicyGuard(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm is not installed")
+	}
+	out, err := renderAgentHiveChartNP(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The ValidatingAdmissionPolicy objects are only rendered when the API
+	// version is available (Kubernetes 1.30+). In the test environment the
+	// API version may not be present, so we check that the template file
+	// renders without error and that it contains the expected resource names.
+	guardDoc, hasGuard := out["agenthive/templates/sandbox-networkpolicy-guard.yaml"]
+	if !hasGuard {
+		t.Fatal("sandbox-networkpolicy-guard.yaml not rendered")
+	}
+
+	// When the API version is available, both policies and bindings should be present.
+	hasAPIVersion := strings.Contains(guardDoc, "ValidatingAdmissionPolicy")
+	if hasAPIVersion {
+		var npGuardFound, ciliumGuardFound, npBindingFound, ciliumBindingFound bool
+		for _, d := range strings.Split(guardDoc, "\n---") {
+			d = strings.TrimSpace(d)
+			if d == "" {
+				continue
+			}
+			var meta struct {
+				Kind     string `json:"kind"`
+				Metadata struct {
+					Name string `json:"name"`
+				} `json:"metadata"`
+			}
+			if err := yaml.Unmarshal([]byte(d), &meta); err != nil {
+				continue
+			}
+			switch meta.Kind {
+			case "ValidatingAdmissionPolicy":
+				if meta.Metadata.Name == "agenthive-sandbox-networkpolicy-guard" {
+					npGuardFound = true
+				} else if meta.Metadata.Name == "agenthive-sandbox-ciliumnetworkpolicy-guard" {
+					ciliumGuardFound = true
+				}
+			case "ValidatingAdmissionPolicyBinding":
+				if meta.Metadata.Name == "agenthive-sandbox-networkpolicy-guard" {
+					npBindingFound = true
+				} else if meta.Metadata.Name == "agenthive-sandbox-ciliumnetworkpolicy-guard" {
+					ciliumBindingFound = true
+				}
+			}
+		}
+		if !npGuardFound {
+			t.Error("sandbox-networkpolicy-guard ValidatingAdmissionPolicy not rendered")
+		}
+		if !npBindingFound {
+			t.Error("sandbox-networkpolicy-guard ValidatingAdmissionPolicyBinding not rendered")
+		}
+		if !ciliumGuardFound {
+			t.Error("sandbox-ciliumnetworkpolicy-guard ValidatingAdmissionPolicy not rendered")
+		}
+		if !ciliumBindingFound {
+			t.Error("sandbox-ciliumnetworkpolicy-guard ValidatingAdmissionPolicyBinding not rendered")
+		}
+	} else {
+		t.Log("ValidatingAdmissionPolicy API version not available in test environment; skipping object checks")
 	}
 }

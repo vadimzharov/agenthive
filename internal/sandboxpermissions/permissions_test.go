@@ -75,3 +75,33 @@ func TestStoreRejectsDuplicateNames(t *testing.T) {
 		t.Fatal("accepted duplicate names")
 	}
 }
+
+func TestValidateRefusesNetworkPolicyWrite(t *testing.T) {
+	// CiliumNetworkPolicies with write verbs must be refused.
+	for _, rule := range []rbacv1.PolicyRule{
+		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"create"}},
+		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"update"}},
+		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"delete"}},
+		{APIGroups: []string{"crd.projectcalico.org"}, Resources: []string{"felixnetworkpolicies"}, Verbs: []string{"create"}},
+	} {
+		if _, err := Validate(Set{Name: "netpol", Description: "netpol", Rules: []rbacv1.PolicyRule{rule}}, nil); err == nil {
+			t.Errorf("accepted network policy write rule: %#v", rule)
+		}
+	}
+
+	// Read-only access to CiliumNetworkPolicies is still allowed.
+	readOnly := Set{Name: "cilium-read", Description: "read cilium policies", Rules: []rbacv1.PolicyRule{
+		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies"}, Verbs: []string{"get", "list", "watch"}},
+	}}
+	if _, err := Validate(readOnly, nil); err != nil {
+		t.Errorf("rejected read-only cilium rule: %v", err)
+	}
+
+	// Read-only Calico network policies is still allowed.
+	calicoRead := Set{Name: "calico-read", Description: "read calico policies", Rules: []rbacv1.PolicyRule{
+		{APIGroups: []string{"crd.projectcalico.org"}, Resources: []string{"felixnetworkpolicies"}, Verbs: []string{"get", "list"}},
+	}}
+	if _, err := Validate(calicoRead, nil); err != nil {
+		t.Errorf("rejected read-only calico rule: %v", err)
+	}
+}
