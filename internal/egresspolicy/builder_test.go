@@ -1,6 +1,9 @@
 package egresspolicy
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"net/netip"
 	"testing"
 
@@ -53,6 +56,48 @@ func TestBuildRestrictedPolicies(t *testing.T) {
 	}
 	if got := byName["allow-egress-preset-internet"].Spec.Egress[0].To[0].IPBlock.Except; len(got) != 1 || got[0] != "10.0.0.0/8" {
 		t.Fatalf("preset rule lost: %#v", got)
+	}
+}
+
+func TestUnproxiedPoliciesMatchMainSnapshots(t *testing.T) {
+	protocol := corev1.ProtocolTCP
+	port := intstr.FromInt32(443)
+	hostPort := networkingv1.NetworkPolicyPort{Protocol: &protocol, Port: &port}
+	preset := []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0", Except: []string{"10.0.0.0/8"}}}}}}
+	want := map[bool]string{
+		false: "9014deef8d16e34b90e9715012b46571495a42a567be166489f49996690d1881",
+		true:  "0b679738d06f7a1c6fcde71786bd1358dd6c58f2c732afaa55bafb26fc33989f",
+	}
+	for _, cilium := range []bool{false, true} {
+		input := Input{
+			Namespace: "hive-test", SandboxNamespace: "hive-test-sandbox", BuildNamespace: "hive-test-build",
+			Presets:      map[string][]networkingv1.NetworkPolicyEgressRule{"internet": preset, "github": nil, "private": {{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}}}},
+			PresetHosts:  map[string][]v1alpha1.EgressPresetHost{"github": {{Names: []string{"github.com"}, Ports: []networkingv1.NetworkPolicyPort{hostPort}}}},
+			BuildPresets: map[string][]networkingv1.NetworkPolicyEgressRule{"registry": {{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.20.0.0/16"}}}}}},
+			Capabilities: []egressrequirements.Requirement{
+				{Capability: "github", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.HostTarget, Host: "github.com"}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 443}}},
+				{Capability: "registry", Workload: egressrequirements.BuildkitWorkload, Target: egressrequirements.Target{Kind: egressrequirements.CIDRTarget, CIDR: func() *netip.Prefix { p := netip.MustParsePrefix("10.30.0.0/16"); return &p }()}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 5000}}},
+			},
+			DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}},
+			DNSPodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}},
+			KubeAPIServerIPs:     []netip.Prefix{netip.MustParsePrefix("10.96.0.1/32")},
+			Cilium:               cilium, ProxyEnabled: false,
+		}
+		policies, cnps, err := BuildObjects(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(struct {
+			NP  any
+			CNP any
+		}{policies, cnps})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		if got := hex.EncodeToString(sum[:]); got != want[cilium] {
+			t.Errorf("cilium=%v policy snapshot %s differs from main snapshot %s", cilium, got, want[cilium])
+		}
 	}
 }
 

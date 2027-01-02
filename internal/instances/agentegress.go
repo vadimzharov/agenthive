@@ -425,9 +425,13 @@ func isAgentEgressLocked(setting *NetworkPolicySetting) bool {
 // operations may change EgressProxyApplied.
 func proxied(spec StoredSpec) bool { return spec.EgressProxyApplied }
 
+func shouldApplyRestrictedEgress(setting *NetworkPolicySetting, spec StoredSpec) bool {
+	return isAgentEgressLocked(setting) || proxied(spec)
+}
+
 func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	setting := p.networkPolicySetting.Load()
-	locked := isAgentEgressLocked(setting) || proxied(spec)
+	locked := shouldApplyRestrictedEgress(setting, spec)
 	wantedNP := map[string]*networkingv1.NetworkPolicy{}
 	wantedCNP := map[string]*unstructured.Unstructured{}
 	unappliedHostCapabilities := map[string]bool{}
@@ -461,7 +465,7 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			return err
 		}
 		for _, requirement := range requirements {
-			if requirement.Target.Kind == egressrequirements.HostTarget && !p.ciliumCRDExists.Load() {
+			if shouldWarnUnappliedHostRequirement(requirement, p.ciliumCRDExists.Load(), proxied(spec)) {
 				unappliedHostCapabilities[requirement.Capability] = true
 			}
 		}
@@ -561,6 +565,10 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		})
 	}
 	return nil
+}
+
+func shouldWarnUnappliedHostRequirement(requirement egressrequirements.Requirement, cilium, proxyApplied bool) bool {
+	return requirement.Target.Kind == egressrequirements.HostTarget && !cilium && !proxyApplied
 }
 
 // removeBuildkitdPolicyEgress removes the chart's legacy allow-all egress rule
@@ -755,7 +763,7 @@ func (p *Provisioner) PreviewEgressPolicyObjects(ctx context.Context, id string,
 		return nil, nil, err
 	}
 	setting := p.networkPolicySetting.Load()
-	if setting == nil || setting.AgentEgress != "restricted" {
+	if !shouldApplyRestrictedEgress(setting, *spec) {
 		return nil, nil, nil
 	}
 	return p.buildEgressPolicyObjects(ctx, *spec, names)

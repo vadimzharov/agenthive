@@ -23,8 +23,9 @@ type EgressInput struct {
 	Policies           []*networkingv1.NetworkPolicy
 	Cilium             []*unstructured.Unstructured
 	HasCilium          bool
-	ProxyEnabled       bool
-	IgnoredPresets     map[string]string
+	Proxied            bool
+	ProxyDown          bool
+	PresetsNotApplied  []string
 }
 
 // AnalyzeEgress reports broad destination classes from the applied policies.
@@ -288,40 +289,69 @@ func AnalyzeEgress(in EgressInput) []Line {
 }
 
 func proxyLines(lines []Line, in EgressInput, presets []*networkingv1.NetworkPolicy) []Line {
-	if !in.ProxyEnabled {
+	if !in.Proxied {
 		return lines
 	}
-	for i := range lines {
-		if lines[i].ID == "internet" {
-			lines[i].State = StateAllowed
-			lines[i].Reason = "egress-proxy"
-			lines[i].ViaProxy = true
-			lines[i].Places = nil
-		}
-	}
-	var direct []string
+	var direct, partial []string
+	var places []Place
 	for _, policy := range presets {
 		preset := policy.Labels[egresspolicy.PresetLabel]
 		if preset == "" {
 			continue
 		}
-		if PresetOpensInternetDirectly(&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: preset}, Spec: v1alpha1.EgressPresetSpec{Egress: policy.Spec.Egress}}) {
+		obj := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: preset}, Spec: v1alpha1.EgressPresetSpec{Egress: policy.Spec.Egress}}
+		if PresetOpensInternetDirectly(obj) {
 			direct = append(direct, preset)
+			continue
+		}
+		state, allowedPlaces := addressState(publicPrefixes(), []*networkingv1.NetworkPolicy{policy})
+		if state != StateBlocked {
+			partial = append(partial, preset)
+			places = append(places, allowedPlaces...)
+		}
+	}
+	for i := range lines {
+		if lines[i].ID == "internet" {
+			lines[i].State = StateAllowed
+			lines[i].Reason = "proxy"
+			lines[i].Via = "proxy"
+			if in.ProxyDown {
+				lines[i].State = StateProblem
+				lines[i].Reason = "proxy-down"
+			}
+			lines[i].NotApplied = append([]string(nil), in.PresetsNotApplied...)
+			lines[i].Places = nil
 		}
 	}
 	if len(direct) != 0 {
 		sort.Strings(direct)
-		lines = append(lines, Line{ID: "around", State: StateProblem, Reason: "direct-preset", Presets: direct})
+		directLine := Line{ID: "internet-direct", State: StateProblem, Reason: "around-proxy", Presets: direct}
+		lines = insertAfterInternet(lines, directLine)
+	} else if len(partial) != 0 {
+		sort.Strings(partial)
+		lines = insertAfterInternet(lines, Line{ID: "internet-direct", State: StatePartly, Reason: "presets", Presets: partial, Places: places})
 	}
-	ignored := make([]string, 0, len(in.IgnoredPresets))
-	for name := range in.IgnoredPresets {
-		ignored = append(ignored, name)
-	}
-	sort.Strings(ignored)
-	for _, name := range ignored {
-		lines = append(lines, Line{ID: "preset:" + name, State: StateBlocked, Reason: "preset-skipped", Presets: []string{name}, SkippedReason: in.IgnoredPresets[name]})
+	if len(in.PresetsNotApplied) != 0 {
+		for i := range lines {
+			if lines[i].ID == "internet" {
+				lines[i].NotApplied = append([]string(nil), in.PresetsNotApplied...)
+				break
+			}
+		}
 	}
 	return lines
+}
+
+func insertAfterInternet(lines []Line, line Line) []Line {
+	for i := range lines {
+		if lines[i].ID == "internet" {
+			lines = append(lines, Line{})
+			copy(lines[i+2:], lines[i+1:])
+			lines[i+1] = line
+			return lines
+		}
+	}
+	return append(lines, line)
 }
 
 func AddressFamiliesFromPodCIDRs(cidrs []netip.Prefix) []AddressFamily {

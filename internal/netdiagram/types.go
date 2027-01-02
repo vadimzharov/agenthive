@@ -24,15 +24,15 @@ type Place struct {
 
 // Line contains the server-computed access state and its policy provenance.
 type Line struct {
-	ID            string   `json:"id"`
-	State         State    `json:"state"`
-	Reason        string   `json:"reason"`
-	ViaProxy      bool     `json:"viaProxy,omitempty"`
-	SkippedReason string   `json:"skippedReason,omitempty"`
-	Places        []Place  `json:"places,omitempty"`
-	Presets       []string `json:"presets,omitempty"`
-	Rules         []string `json:"rules,omitempty"`
-	CanAdd        []string `json:"canAdd,omitempty"`
+	ID         string   `json:"id"`
+	State      State    `json:"state"`
+	Reason     string   `json:"reason"`
+	Via        string   `json:"via,omitempty"`
+	NotApplied []string `json:"notApplied,omitempty"`
+	Places     []Place  `json:"places,omitempty"`
+	Presets    []string `json:"presets,omitempty"`
+	Rules      []string `json:"rules,omitempty"`
+	CanAdd     []string `json:"canAdd,omitempty"`
 }
 
 // Diagram separates inbound sources from outbound destinations.

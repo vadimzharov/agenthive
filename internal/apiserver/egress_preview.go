@@ -674,7 +674,15 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 			includeDiagram = namespaceErr == nil
 		}
 		if includeDiagram {
-			diagrams[entry.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(ns, s.provisioner.AgentHiveNamespace(), effectiveMode, policyObjects, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: ns, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: policyObjects, Cilium: ciliumItems, HasCilium: available, ProxyEnabled: inst.Spec.EgressProxyApplied, IgnoredPresets: ignoredPresets})}
+			ignored := ignoredPresets
+			if entry.role == "build" && inst.Spec.EgressProxyApplied {
+				ignored, err = s.directPresetSkipReasons(r.Context(), build.BuildEgressPresets, true)
+				if err != nil {
+					writeError(w, 500, err)
+					return
+				}
+			}
+			diagrams[entry.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(ns, s.provisioner.AgentHiveNamespace(), effectiveMode, policyObjects, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: ns, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: policyObjects, Cilium: ciliumItems, HasCilium: available, Proxied: inst.Spec.EgressProxyApplied, PresetsNotApplied: mapKeys(ignored)})}
 		}
 	}
 	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effective, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available, "diagrams": diagrams, "egressProxy": proxyState})
@@ -790,6 +798,15 @@ func (s *Server) directPresetSkipReasons(ctx context.Context, presetNames []stri
 		}
 	}
 	return ignored, nil
+}
+
+func mapKeys(values map[string]string) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func networkRequirements(requirements []egressrequirements.Requirement) []map[string]any {
@@ -913,7 +930,7 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 		for i := range live.Items {
 			livePolicies = append(livePolicies, &live.Items[i])
 		}
-		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.AgentHiveNamespace(), s.provisioner.EffectiveIngressMode(setting.Mode), livePolicies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: item.namespace, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: byNS[item.namespace], Cilium: ciliumByNS[item.namespace], HasCilium: available, ProxyEnabled: instances.EffectiveEgressProxy(setting.EgressProxyMode, previewSpec.EgressProxy), IgnoredPresets: ignoredPresets})}
+		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.AgentHiveNamespace(), s.provisioner.EffectiveIngressMode(setting.Mode), livePolicies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: item.namespace, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: byNS[item.namespace], Cilium: ciliumByNS[item.namespace], HasCilium: available, Proxied: instances.EffectiveEgressProxy(setting.EgressProxyMode, previewSpec.EgressProxy), PresetsNotApplied: mapKeys(ignoredPresets)})}
 	}
 	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets, "egressProxy": proxyState})
 }
@@ -960,17 +977,14 @@ func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, podCIDRs 
 		ignored := map[string]string{}
 		selectedForNewAgent := []string{}
 		for _, preset := range presets.Items {
-			if preset.Spec.Attach == "default" {
+			if preset.Spec.Attach == "default" && !(egressProxyMode == "default" && netdiagram.PresetOpensInternetDirectly(&preset)) {
 				selectedForNewAgent = append(selectedForNewAgent, preset.Name)
 			}
 		}
 		for _, preset := range presets.Items {
 			if instances.EgressPresetApplies(preset, selectedForNewAgent) {
-				if proxyEnabled && netdiagram.PresetOpensInternetDirectly(&preset) && (egressProxyMode == "required" || preset.Spec.Attach == "default") {
-					ignored[preset.Name] = "This preset opens the internet directly and is not selected for a new proxied agent."
-					if egressProxyMode == "required" {
-						ignored[preset.Name] = "This preset opens the internet directly and does not apply while the proxy is required."
-					}
+				if egressProxyMode == "required" && netdiagram.PresetOpensInternetDirectly(&preset) {
+					ignored[preset.Name] = "required"
 					continue
 				}
 				selected[preset.Name] = preset.Spec.Egress
@@ -983,7 +997,7 @@ func networkSettingsPreviewDiagram(provisioner *instances.Provisioner, podCIDRs 
 		if err != nil {
 			return netdiagram.Diagram{}, err
 		}
-		out = netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: policies, Cilium: cnps, HasCilium: cilium, ProxyEnabled: proxyEnabled, IgnoredPresets: ignored})
+		out = netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: "network-preview", AgentHiveNamespace: provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: policies, Cilium: cnps, HasCilium: cilium, Proxied: proxyEnabled, PresetsNotApplied: mapKeys(ignored)})
 		for i := range out {
 			if out[i].State != netdiagram.StateBlocked {
 				continue
