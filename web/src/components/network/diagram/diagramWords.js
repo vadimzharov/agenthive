@@ -54,6 +54,7 @@ const list = (items, word) => items.length < 2 ? items.join("") : `${items.slice
 const quoted = (names, presetNames, word) => list(names.map((name) => `“${presetNames[name] || name}”`), word);
 
 export const lineName = (side, id, reason) => reason === "buildkit" ? "Its agent" : NAMES[side]?.[id] || "Other connection";
+export const stateText = (state) => STATES[state] || "Unknown";
 
 // The "was …" label for a line whose state changed between saved and preview.
 // Uses the line's via to distinguish proxy from direct.
@@ -70,7 +71,6 @@ export function isLineChanged(state, via, savedState, savedVia) {
 }
 export const isShown = (side, id) => side === "out" || Object.hasOwn(NAMES.in, id);
 export const isInternetDirect = (id) => id === "internet-direct";
-export const stateText = (state) => STATES[state] || "Unknown";
 
 export function placeText(place) {
   const labels = [...(place.namespaceLabels || []).map((label) => `namespaces with ${label}`), ...(place.podLabels || []).map((label) => `pods with ${label}`)];
