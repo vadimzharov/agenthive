@@ -407,6 +407,15 @@ The response also includes `egressProxy.installed`, `desiredPods`, and
 `readyPods`, read from the optional proxy Deployment. Installing the proxy
 does not by itself change agent egress.
 
+`egressProxyMode` sets which agents use the installed egress proxy: `off` none,
+`optional` those whose owner turns it on, `default` all unless the owner turns
+it off, and `required` all. Leave the field out to keep the current mode. A mode
+other than `off` returns `422` while the proxy isn't installed. Running agents
+switch at their next restart. The response's `egressProxyAgents` has the counts
+`using` and `total`, and in `pending` the agents that switch at their next
+restart. Deleted agents and finished task agents aren't counted.
+`PUT /api/settings/network` and the preview accept the same field.
+
 `GET /api/settings/internal-tls-status` reports the in-cluster HTTPS
 certificate source, readiness, transition phase, CA fingerprints and
 transition timestamps. It never returns certificate or private-key data.

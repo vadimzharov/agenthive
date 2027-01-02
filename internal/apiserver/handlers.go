@@ -536,19 +536,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit), errors.Is(err, instances.ErrOwnerQuotaLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
 	default:
-		var presetErr instances.EgressPresetSelectionError
-		if errors.As(err, &presetErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
-			return
-		}
-		var envProxyErr instances.ProxyEnvironmentConflictError
-		if errors.As(err, &envProxyErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
-			return
-		}
-		var proxyErr instances.EgressProxyPreferenceError
-		if errors.As(err, &proxyErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
+		if writeEgressProxyValidationError(w, err) {
 			return
 		}
 		var fgErr *instances.FieldGatedError
@@ -630,19 +618,7 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrAgentQuotaRead):
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		var presetErr instances.EgressPresetSelectionError
-		if errors.As(err, &presetErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
-			return
-		}
-		var envProxyErr instances.ProxyEnvironmentConflictError
-		if errors.As(err, &envProxyErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
-			return
-		}
-		var proxyErr instances.EgressProxyPreferenceError
-		if errors.As(err, &proxyErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
+		if writeEgressProxyValidationError(w, err) {
 			return
 		}
 		var fgErr *instances.FieldGatedError
@@ -694,14 +670,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
 	case err != nil:
-		var envProxyErr instances.ProxyEnvironmentConflictError
-		if errors.As(err, &envProxyErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
-			return
-		}
-		var proxyErr instances.EgressProxyPreferenceError
-		if errors.As(err, &proxyErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
+		if writeEgressProxyValidationError(w, err) {
 			return
 		}
 		var fgErr *instances.FieldGatedError
@@ -752,19 +721,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrSandboxNamespaceTerminating), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrBackupInProgress):
 		writeError(w, http.StatusConflict, err)
 	default:
-		var envProxyErr instances.ProxyEnvironmentConflictError
-		if errors.As(err, &envProxyErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
-			return
-		}
-		var presetErr instances.EgressPresetSelectionError
-		if errors.As(err, &presetErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
-			return
-		}
-		var proxyErr instances.EgressProxyPreferenceError
-		if errors.As(err, &proxyErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
+		if writeEgressProxyValidationError(w, err) {
 			return
 		}
 		var fgErr *instances.FieldGatedError
