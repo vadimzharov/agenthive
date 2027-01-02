@@ -113,6 +113,41 @@ func TestProxySwitchPolicyFailureRollsBackAppliedStateBeforePodChange(t *testing
 	}
 }
 
+func TestRestartDoesNotReplacePodAfterFailedProxyReconciliation(t *testing.T) {
+	ctx := context.Background()
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "optional"}); err != nil {
+		t.Fatal(err)
+	}
+	spec := StoredSpec{
+		ID: "proxyfailed1234", Name: "proxy-failed", Namespace: "hive-proxyfailed1234",
+		AgentType: AgentClaude, Mode: "persistent", EgressProxy: boolPtr(true),
+		EgressProxyApplied: true,
+	}
+	if err := p.store.Reserve(ctx, spec, "request-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.SaveSpec(ctx, spec, "request-failed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.EgressProxyApplied = true
+		status.ObservedRequest = "request-failed"
+		status.ReconcileError = "chart apply failed"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.Restart(ctx, spec.ID)
+	if err == nil || !strings.Contains(err.Error(), "waiting for the last proxy reconciliation") {
+		t.Fatalf("Restart error = %v, want failed proxy reconciliation", err)
+	}
+	for _, action := range p.k8s.(*fake.Clientset).Actions() {
+		if action.GetResource().Resource == "pods" && action.GetVerb() == "delete" {
+			t.Fatalf("Restart replaced a pod after failed proxy reconciliation: %#v", action)
+		}
+	}
+}
+
 func TestComputeRestartState(t *testing.T) {
 	const ns = "ah-test"
 	started := time.Date(2026, 11, 15, 4, 9, 0, 0, time.UTC)

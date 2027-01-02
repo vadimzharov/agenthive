@@ -654,6 +654,20 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 			return nil, fmt.Errorf("loading instance after egress proxy switch: %w", err)
 		}
 	}
+	if spec.EgressProxyApplied || desiredProxy {
+		cr, err := p.store.GetCR(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("loading last proxy reconciliation request: %w", err)
+		}
+		if requestID := cr.Annotations[requestAnnotation]; requestID != "" {
+			if _, err := p.store.WaitForRequest(ctx, id, requestID); err != nil {
+				return nil, fmt.Errorf("waiting for the last proxy reconciliation: %w", err)
+			}
+		}
+		if err := p.ensureNetworkPoliciesForSpec(ctx, *spec); err != nil {
+			return nil, fmt.Errorf("applying egress proxy policies before restart: %w", err)
+		}
+	}
 	releaseTaskLock, err := p.lockAgentTaskState(ctx, id)
 	if err != nil {
 		return nil, err
