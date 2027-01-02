@@ -194,45 +194,6 @@ namespace (`hive-<id>-sandbox`) receive the same egress rules: default-deny,
 DNS, same-namespace traffic, capability internal connections, and the agent's
 presets.
 
-### Egress proxy
-
-The optional egress proxy gives an agent a path to public web sites through
-AgentHive's proxy. It uses the agent's `HTTP_PROXY`, `HTTPS_PROXY`, and
-`NO_PROXY` settings. The proxy permits public destinations and rejects private
-addresses. It does not inspect encrypted HTTPS traffic.
-
-The fleet-wide **Egress proxy** mode is **Off**, **Optional**, **Default**, or
-**Required**. The proxy must be installed in the AgentHive chart before an
-admin can select any mode other than Off.
-
-- **Off** disables proxy use.
-- **Optional** lets an agent owner opt in. New agents start with proxy use off
-  unless they choose it.
-- **Default** enables it for new agents unless the owner opts out.
-- **Required** enables it for every agent. Owners cannot opt out.
-
-Changing the fleet mode or an agent's preference marks the agent **Restart
-needed**. The proxy variables and network rules change together when the agent
-pod is replaced by **Restart**, **Start**, or an update that restarts it. A
-process-only restart does not switch the setting. If the proxy is removed
-while an agent still uses it, the agent keeps the setting and loses internet
-access until the proxy is available again; AgentHive does not route that
-traffic directly.
-
-An agent that uses the proxy cannot add a preset that opens all public
-addresses directly while the fleet mode is **Required**. Under **Optional**
-and **Default**, those presets remain selectable and the preflight response
-warns about the direct path. New proxied agents do not receive direct Internet
-presets as defaults. Existing choices stay stored when they stop applying, so
-they can apply again if the fleet mode changes.
-
-Agents may add up to 32 host names or single IP addresses to `noProxy`; those
-destinations connect directly. Presets can add their own bypass names too.
-The proxy does not carry database protocols, UDP, or HTTP/3. Programs that do
-not use the proxy variables cannot reach the public internet while proxy
-policies are active. A cluster network plugin must enforce the NetworkPolicies
-for these restrictions to take effect.
-
 ### Capabilities keep their internal connections
 
 Whatever presets an agent has, every capability it has keeps working.
