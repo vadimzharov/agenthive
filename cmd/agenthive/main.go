@@ -517,6 +517,7 @@ func run() error {
 		return err
 	}
 	srv.SetChatEnabled(chatEnabled)
+	srv.SetEgressProxyStatusClient(clientset, storeNamespace)
 	srv.SetTelegramSecretClient(clientset, storeNamespace)
 	teamStore := srv.SetTeamsClient(mgr.GetClient(), mgr.GetAPIReader(), storeNamespace)
 	if chatEnabled {
