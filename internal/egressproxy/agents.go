@@ -2,6 +2,7 @@ package egressproxy
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"sync"
@@ -174,4 +175,4 @@ func (r *Registry) TrackAgent(agent egressproxyapi.Agent, ip netip.Addr, conn ne
 }
 
 var ErrUnknownAgent = &AddressError{"source address is not a known agent pod; retry after the pod registers"}
-var ErrWaiterLimit = &AddressError{"proxy is busy waiting for pod registration; try again later"}
+var ErrWaiterLimit = errors.New("proxy is busy waiting for pod registration; try again later")
