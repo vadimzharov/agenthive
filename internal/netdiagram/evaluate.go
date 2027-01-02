@@ -2,6 +2,7 @@ package netdiagram
 
 import (
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -288,70 +289,59 @@ func AnalyzeEgress(in EgressInput) []Line {
 	return proxyLines(orderedLines(base), in, presetPolicies)
 }
 
+// proxyLines adds the egress proxy to an agent's outbound lines. What the
+// policies open to the internet without the proxy becomes a line of its own.
 func proxyLines(lines []Line, in EgressInput, presets []*networkingv1.NetworkPolicy) []Line {
 	if !in.Proxied {
 		return lines
 	}
-	var direct, partial []string
-	var places []Place
-	for _, policy := range presets {
-		preset := policy.Labels[egresspolicy.PresetLabel]
-		if preset == "" {
-			continue
-		}
-		obj := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: preset}, Spec: v1alpha1.EgressPresetSpec{Egress: policy.Spec.Egress}}
-		if PresetOpensInternetDirectly(obj) {
-			direct = append(direct, preset)
-			continue
-		}
-		state, allowedPlaces := addressState(publicPrefixes(), []*networkingv1.NetworkPolicy{policy})
-		if state != StateBlocked {
-			partial = append(partial, preset)
-			places = append(places, allowedPlaces...)
-		}
+	index := slices.IndexFunc(lines, func(line Line) bool { return line.ID == "internet" })
+	if index < 0 {
+		return lines
 	}
-	for i := range lines {
-		if lines[i].ID == "internet" {
-			lines[i].State = StateAllowed
-			lines[i].Reason = "proxy"
-			lines[i].Via = "proxy"
-			if in.ProxyDown {
-				lines[i].State = StateProblem
-				lines[i].Reason = "proxy-down"
-			}
-			lines[i].NotApplied = append([]string(nil), in.PresetsNotApplied...)
-			lines[i].Places = nil
-		}
+	direct := lines[index]
+	lines[index] = Line{ID: "internet", State: StateAllowed, Reason: "proxy", Via: "proxy", NotApplied: append([]string(nil), in.PresetsNotApplied...)}
+	if in.ProxyDown {
+		lines[index].State, lines[index].Reason = StateProblem, "proxy-down"
 	}
-	if len(direct) != 0 {
-		sort.Strings(direct)
-		directLine := Line{ID: "internet-direct", State: StateProblem, Reason: "around-proxy", Presets: direct}
-		lines = insertAfterInternet(lines, directLine)
-	} else if len(partial) != 0 {
-		sort.Strings(partial)
-		lines = insertAfterInternet(lines, Line{ID: "internet-direct", State: StatePartly, Reason: "presets", Presets: partial, Places: places})
+	if direct.State == StateBlocked {
+		return lines
 	}
-	if len(in.PresetsNotApplied) != 0 {
-		for i := range lines {
-			if lines[i].ID == "internet" {
-				lines[i].NotApplied = append([]string(nil), in.PresetsNotApplied...)
-				break
-			}
-		}
+	direct.ID = "internet-direct"
+	direct.Presets = sortedUnique(direct.Presets)
+	if around := presetsAroundProxy(in.Cilium, presets); len(around) != 0 {
+		direct = Line{ID: direct.ID, State: StateProblem, Reason: "around-proxy", Presets: around}
+	} else if direct.State == StateAllowed {
+		direct.State, direct.Reason, direct.Places = StateProblem, "around-proxy", nil
 	}
-	return lines
+	return slices.Insert(lines, index+1, direct)
 }
 
-func insertAfterInternet(lines []Line, line Line) []Line {
-	for i := range lines {
-		if lines[i].ID == "internet" {
-			lines = append(lines, Line{})
-			copy(lines[i+2:], lines[i+1:])
-			lines[i+1] = line
-			return lines
+// presetsAroundProxy names the applied presets that open the internet directly.
+func presetsAroundProxy(cilium []*unstructured.Unstructured, presets []*networkingv1.NetworkPolicy) []string {
+	var names []string
+	for _, policy := range presets {
+		if PresetOpensInternetDirectly(&v1alpha1.EgressPreset{Spec: v1alpha1.EgressPresetSpec{Egress: policy.Spec.Egress}}) {
+			names = append(names, policy.Labels[egresspolicy.PresetLabel])
 		}
 	}
-	return append(lines, line)
+	for _, policy := range cilium {
+		if policy == nil || policy.GetLabels()[egresspolicy.PresetLabel] == "" {
+			continue
+		}
+		for _, place := range ciliumPlaces([]*unstructured.Unstructured{policy}) {
+			if opensMostHosts(place.Value) {
+				names = append(names, policy.GetLabels()[egresspolicy.PresetLabel])
+			}
+		}
+	}
+	return sortedUnique(names)
+}
+
+func sortedUnique(names []string) []string {
+	out := slices.Clone(names)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func AddressFamiliesFromPodCIDRs(cidrs []netip.Prefix) []AddressFamily {

@@ -790,7 +790,9 @@ func (s *Server) directPresetSkipReasons(ctx context.Context, presetNames []stri
 	ignored := map[string]string{}
 	for _, name := range presetNames {
 		var preset v1alpha1.EgressPreset
-		if err := s.definitionClient.Get(ctx, types.NamespacedName{Namespace: s.definitionNS, Name: name}, &preset); err != nil {
+		if err := s.definitionClient.Get(ctx, types.NamespacedName{Namespace: s.definitionNS, Name: name}, &preset); apierrors.IsNotFound(err) {
+			continue // A deleted preset opens nothing.
+		} else if err != nil {
 			return nil, err
 		}
 		if netdiagram.PresetOpensInternetDirectly(&preset) {

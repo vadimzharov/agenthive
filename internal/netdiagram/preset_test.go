@@ -1,6 +1,7 @@
 package netdiagram
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -9,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
@@ -45,7 +47,8 @@ func TestPresetOpensInternetDirectly(t *testing.T) {
 		{"narrow public ipv4", allow("8.0.0.0/8"), false},
 		{"telegram range", allow("149.154.160.0/20"), false},
 		{"narrow public ipv6", allow("2600:1f00::/24"), false},
-		{"wildcard host", &v1alpha1.EgressPreset{Spec: v1alpha1.EgressPresetSpec{Hosts: []v1alpha1.EgressPresetHost{{Names: []string{"*"}}}}}, true},
+		{"wildcard host", &v1alpha1.EgressPreset{Spec: v1alpha1.EgressPresetSpec{Hosts: []v1alpha1.EgressPresetHost{{Names: []string{"*.com"}}}}}, true},
+		{"wildcard below a domain", &v1alpha1.EgressPreset{Spec: v1alpha1.EgressPresetSpec{Hosts: []v1alpha1.EgressPresetHost{{Names: []string{"*.github.com", "github.com", "localhost"}}}}}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,5 +86,64 @@ func TestProxyDiagramMarksPathAndDirectPresetException(t *testing.T) {
 	}
 	if !viaProxy || !aroundProxy || !notApplied {
 		t.Fatalf("proxy diagram omitted a path: %+v", lines)
+	}
+}
+
+// Everything that the policies open to the internet without the proxy must be
+// visible, also what a Cilium host name rule opens.
+func TestProxiedDiagramShowsEveryDirectRoute(t *testing.T) {
+	preset := func(name string, cidrs ...string) *networkingv1.NetworkPolicy {
+		rule := networkingv1.NetworkPolicyEgressRule{}
+		for _, cidr := range cidrs {
+			rule.To = append(rule.To, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: cidr}})
+		}
+		return &networkingv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{Name: "allow-egress-preset-" + name, Namespace: "agent", Labels: map[string]string{egresspolicy.PresetLabel: name}},
+			Spec:       networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: []networkingv1.NetworkPolicyEgressRule{rule}},
+		}
+	}
+	hosts := func(name, field, value string) *unstructured.Unstructured {
+		policy := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"egress": []any{map[string]any{"toFQDNs": []any{map[string]any{field: value}}}}}}}
+		policy.SetName("allow-egress-preset-" + name)
+		policy.SetLabels(map[string]string{egresspolicy.PresetLabel: name})
+		return policy
+	}
+	tests := []struct {
+		name    string
+		in      EgressInput
+		state   State // of the line around the proxy; empty: no such line
+		presets []string
+		places  int
+	}{
+		{"nothing direct", EgressInput{Policies: []*networkingv1.NetworkPolicy{preset("lan", "10.20.0.0/16")}}, "", nil, 0},
+		{"a few public addresses", EgressInput{Policies: []*networkingv1.NetworkPolicy{preset("partner", "149.154.160.0/20")}}, StatePartly, []string{"partner"}, 1},
+		{"the whole internet", EgressInput{Policies: []*networkingv1.NetworkPolicy{preset("internet-only", "0.0.0.0/0"), preset("partner", "149.154.160.0/20")}}, StateProblem, []string{"internet-only"}, 0},
+		{"a host name", EgressInput{HasCilium: true, Policies: []*networkingv1.NetworkPolicy{preset("lan", "10.20.0.0/16")}, Cilium: []*unstructured.Unstructured{hosts("github", "matchName", "github.com")}}, StatePartly, []string{"github"}, 1},
+		{"a top-level domain", EgressInput{HasCilium: true, Policies: []*networkingv1.NetworkPolicy{preset("lan", "10.20.0.0/16")}, Cilium: []*unstructured.Unstructured{hosts("com", "matchPattern", "*.com")}}, StateProblem, []string{"com"}, 0},
+		{"no policies yet", EgressInput{}, StateProblem, nil, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.in.Namespace, tt.in.Proxied = "agent", true
+			lines := AnalyzeEgress(tt.in)
+			at := slices.IndexFunc(lines, func(line Line) bool { return line.ID == "internet" })
+			if at < 0 || lines[at].State != StateAllowed || lines[at].Via != "proxy" || len(lines[at].Places) != 0 || len(lines[at].Presets) != 0 {
+				t.Fatalf("internet line = %+v", lines)
+			}
+			direct := slices.IndexFunc(lines, func(line Line) bool { return line.ID == "internet-direct" })
+			if tt.state == "" {
+				if direct >= 0 {
+					t.Fatalf("unexpected direct line %+v", lines[direct])
+				}
+				return
+			}
+			if direct != at+1 {
+				t.Fatalf("direct line at %d, internet at %d", direct, at)
+			}
+			line := lines[direct]
+			if line.State != tt.state || !slices.Equal(line.Presets, tt.presets) || len(line.Places) != tt.places {
+				t.Errorf("direct line = %+v", line)
+			}
+		})
 	}
 }
