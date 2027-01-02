@@ -341,6 +341,10 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
+	p.agentSettings = NewAgentSettingsStore(client, "agenthive")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "off"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
@@ -420,6 +424,10 @@ func TestOnDeleteRestartNothingPending(t *testing.T) {
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
+	p.agentSettings = NewAgentSettingsStore(client, "agenthive")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "off"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}

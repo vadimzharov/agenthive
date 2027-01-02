@@ -21,10 +21,15 @@ func newTestProvisioner(t *testing.T, k8s *fake.Clientset) *Provisioner {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{agentInstanceGVR: "AgentInstanceList"})
 	store := NewStore(k8s, dyn, "agenthive")
-	return &Provisioner{
+	p := &Provisioner{
 		k8s:   k8s,
 		store: store,
 	}
+	p.agentSettings = NewAgentSettingsStore(k8s, "agenthive")
+	if err := p.agentSettings.SetNetworkPolicySetting(context.Background(), NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func TestStopTaskMode(t *testing.T) {

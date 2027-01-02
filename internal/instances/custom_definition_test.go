@@ -90,6 +90,7 @@ func TestCustomDefinitionRendersGenericPod(t *testing.T) {
 	}
 
 	spec := fullSpec()
+	spec.EgressProxyApplied = false
 	spec.AgentType = "my-agent"
 	spec.WorkloadName = "my-agent-dev"
 	spec.Mode = "persistent"

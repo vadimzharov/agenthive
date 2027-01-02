@@ -174,6 +174,7 @@ func TestResourceDefaultsRenderInStatefulSetAndTaskJob(t *testing.T) {
 				t.Fatal(err)
 			}
 			spec := fullSpec()
+			spec.EgressProxyApplied = false
 			spec.AgentType, spec.Mode = AgentOpenCode, mode
 			spec.WorkloadName = "opencode-01"
 			spec.ResourceRequestsMemory = "2Gi"
@@ -239,6 +240,7 @@ func TestResourceDefaultsRenderInStatefulSetAndTaskJob(t *testing.T) {
 	}
 	inputs.capResources = capResources
 	spec := fullSpec()
+	spec.EgressProxyApplied = false
 	spec.AgentType, spec.Mode, spec.BrowserEnabled, spec.BuildkitEnabled = AgentOpenCode, "persistent", false, false
 	spec.WorkloadName = "opencode-01"
 	values, err := p.buildValues(context.Background(), spec, inputs, "password", "browser-password", nil)

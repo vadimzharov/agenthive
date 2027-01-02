@@ -94,3 +94,21 @@ func TestCheckEgressProxyReturnsMatchingPreset(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestCheckEgressProxyReturns429AtConcurrencyLimit(t *testing.T) {
+	for range 10 {
+		egressProxyCheckSlots <- struct{}{}
+	}
+	defer func() {
+		for range 10 {
+			<-egressProxyCheckSlots
+		}
+	}()
+	s := &Server{}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/egress-proxy/check", strings.NewReader(`{"url":"https://8.8.8.8/","egressPresets":[]}`))
+	s.handleCheckEgressProxy(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
