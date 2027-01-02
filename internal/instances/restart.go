@@ -769,14 +769,11 @@ func (p *Provisioner) applyEgressProxySwitch(ctx context.Context, current Stored
 		}
 	}
 	renderer := configureEgressProxyRenderer(podadditions.NewPostRenderer(next.Namespace, psaLevel, extAdditions, p.k8s), values)
-	if err := p.runBeforeRenderHook(ctx, next); err != nil {
-		return fmt.Errorf("preparing routes before egress proxy switch: %w", err)
-	}
-	if _, err := p.helm.InstallOrUpgrade(ctx, next.Namespace, next.releaseName(), values, renderer); err != nil {
+	if _, err := p.helm.Render(ctx, next.Namespace, next.releaseName(), values, renderer); err != nil {
 		return fmt.Errorf("rendering egress proxy switch: %w", err)
 	}
-	if err := p.runAfterRenderHook(ctx, next); err != nil {
-		return fmt.Errorf("reconciling routes after egress proxy switch: %w", err)
+	if err := p.runBeforeRenderHook(ctx, next); err != nil {
+		return fmt.Errorf("preparing routes before egress proxy switch: %w", err)
 	}
 	reqID, err := newRequestID()
 	if err != nil {
@@ -785,8 +782,25 @@ func (p *Provisioner) applyEgressProxySwitch(ctx context.Context, current Stored
 	if err := p.store.SaveSpec(ctx, next, reqID); err != nil {
 		return fmt.Errorf("saving applied egress proxy setting: %w", err)
 	}
+	rollback := func(cause error) error {
+		rollbackID, idErr := newRequestID()
+		if idErr == nil {
+			idErr = p.store.SaveSpec(ctx, current, rollbackID)
+		}
+		policyErr := p.ensureNetworkPoliciesForSpec(ctx, current)
+		if idErr != nil || policyErr != nil {
+			return fmt.Errorf("%w (rollback applied state: save=%v, policies=%v)", cause, idErr, policyErr)
+		}
+		return cause
+	}
 	if err := p.ensureNetworkPoliciesForSpec(ctx, next); err != nil {
-		return fmt.Errorf("applying egress proxy network policies: %w", err)
+		return rollback(fmt.Errorf("applying egress proxy network policies: %w", err))
+	}
+	if _, err := p.helm.InstallOrUpgrade(ctx, next.Namespace, next.releaseName(), values, renderer); err != nil {
+		return rollback(fmt.Errorf("installing egress proxy switch: %w", err))
+	}
+	if err := p.runAfterRenderHook(ctx, next); err != nil {
+		return fmt.Errorf("reconciling routes after egress proxy switch: %w", err)
 	}
 	if _, err := p.finishRequest(ctx, next, reqID, true); err != nil {
 		return fmt.Errorf("applying egress proxy chart settings: %w", err)

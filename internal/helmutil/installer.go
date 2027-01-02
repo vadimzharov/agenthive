@@ -149,6 +149,12 @@ func (in *Installer) InstallOrUpgradeChart(ctx context.Context, namespace, name 
 
 // RenderChart renders the supplied chart locally without contacting Kubernetes.
 func (in *Installer) RenderChart(ctx context.Context, namespace, name string, chrt *chart.Chart, values map[string]interface{}) (*release.Release, error) {
+	return in.RenderChartWithPostRenderer(ctx, namespace, name, chrt, values, nil)
+}
+
+// RenderChartWithPostRenderer renders locally, applying the same post-renderer
+// as an install or upgrade without changing the release or its pods.
+func (in *Installer) RenderChartWithPostRenderer(ctx context.Context, namespace, name string, chrt *chart.Chart, values map[string]interface{}, postRenderer postrender.PostRenderer) (*release.Release, error) {
 	cfg, err := in.newConfiguration(namespace)
 	if err != nil {
 		return nil, fmt.Errorf("initializing helm: %w", err)
@@ -160,7 +166,18 @@ func (in *Installer) RenderChart(ctx context.Context, namespace, name string, ch
 	install.Namespace = namespace
 	install.ReleaseName = name
 	install.IncludeCRDs = false
+	install.PostRenderer = postRenderer
 	return install.RunWithContext(ctx, chrt, values)
+}
+
+// Render validates the embedded chart and post-renderer locally without
+// contacting Kubernetes or changing a release.
+func (in *Installer) Render(ctx context.Context, namespace, name string, values map[string]interface{}, postRenderer postrender.PostRenderer) (*release.Release, error) {
+	chrt, err := in.loadChart()
+	if err != nil {
+		return nil, fmt.Errorf("loading chart: %w", err)
+	}
+	return in.RenderChartWithPostRenderer(ctx, namespace, name, chrt, values, postRenderer)
 }
 
 // Uninstall removes the Helm release. It does not touch the namespace or
