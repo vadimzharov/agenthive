@@ -83,7 +83,7 @@ func (p *Proxy) Handler() http.Handler {
 				conn = &releaseConn{Conn: conn, release: release}
 			}
 			if event != nil {
-				bc := &byteConn{Conn: conn}
+				bc := &byteConn{Conn: newActivityConn(conn)}
 				event.Address, event.Bytes, event.Opened = resolved, bc, true
 				event.Logger.write(logEntry{Event: "open", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Address: resolved.String(), Result: "allowed"})
 				conn = bc
@@ -231,10 +231,10 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	defer client.Close()
 	defer remote.Close()
-	client = &idleConn{Conn: client}
-	remote = &idleConn{Conn: remote}
-	client.(*idleConn).touch()
-	remote.(*idleConn).touch()
+	activity := &tunnelActivity{conns: []net.Conn{client, remote}}
+	client = &idleConn{Conn: client, activity: activity}
+	remote = &idleConn{Conn: remote, activity: activity}
+	activity.touch()
 	copyTunnel(remote, rw.Reader, client, true)
 	logger.write(logEntry{Event: "close", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Address: address.String(), Result: "closed", SentBytes: tracked.sent.Load(), ReceivedBytes: tracked.received.Load(), Seconds: time.Since(start).Seconds()})
 }
@@ -363,7 +363,7 @@ func (p *Proxy) agent(r *http.Request) (string, string) {
 
 type idleConn struct {
 	net.Conn
-	mu sync.Mutex
+	activity *tunnelActivity
 }
 
 func (c *idleConn) CloseWrite() error {
@@ -386,18 +386,53 @@ type releaseConn struct {
 
 func (c *releaseConn) Close() error { err := c.Conn.Close(); c.release(); return err }
 
-func (c *idleConn) touch() { c.mu.Lock(); _ = c.SetDeadline(time.Now().Add(time.Hour)); c.mu.Unlock() }
 func (c *idleConn) Read(b []byte) (int, error) {
 	n, e := c.Conn.Read(b)
 	if n > 0 {
-		c.touch()
+		c.activity.touch()
 	}
 	return n, e
 }
 func (c *idleConn) Write(b []byte) (int, error) {
 	n, e := c.Conn.Write(b)
 	if n > 0 {
-		c.touch()
+		c.activity.touch()
+	}
+	return n, e
+}
+
+type tunnelActivity struct {
+	mu    sync.Mutex
+	conns []net.Conn
+}
+
+func (a *tunnelActivity) touch() {
+	a.mu.Lock()
+	deadline := time.Now().Add(time.Hour)
+	for _, c := range a.conns {
+		_ = c.SetDeadline(deadline)
+	}
+	a.mu.Unlock()
+}
+
+type activityConn struct{ net.Conn }
+
+func newActivityConn(c net.Conn) net.Conn {
+	wrapped := &activityConn{Conn: c}
+	_ = wrapped.SetDeadline(time.Now().Add(time.Hour))
+	return wrapped
+}
+func (c *activityConn) Read(b []byte) (int, error) {
+	n, e := c.Conn.Read(b)
+	if n > 0 {
+		_ = c.SetDeadline(time.Now().Add(time.Hour))
+	}
+	return n, e
+}
+func (c *activityConn) Write(b []byte) (int, error) {
+	n, e := c.Conn.Write(b)
+	if n > 0 {
+		_ = c.SetDeadline(time.Now().Add(time.Hour))
 	}
 	return n, e
 }
