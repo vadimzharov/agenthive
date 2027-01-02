@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 )
 
 func testProxyTo(t *testing.T, addr string) *httptest.Server {
@@ -266,5 +267,85 @@ func TestWaitTunnelsClosesHijackedTunnelAtDeadline(t *testing.T) {
 	_ = client.SetDeadline(time.Now().Add(time.Second))
 	if _, err := client.Read(make([]byte, 1)); err == nil {
 		t.Fatal("hijacked tunnel remained open after drain deadline")
+	}
+}
+
+func TestHalfCloseThroughSourceLimitListener(t *testing.T) {
+	for _, serverFirst := range []bool{true, false} {
+		up, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(chan string, 1)
+		go func() {
+			c, e := up.Accept()
+			if e != nil {
+				return
+			}
+			defer c.Close()
+			if serverFirst {
+				_, _ = io.WriteString(c, "bye")
+				_ = c.(*net.TCPConn).CloseWrite()
+				b, _ := io.ReadAll(c)
+				got <- string(b)
+				return
+			}
+			b, _ := io.ReadAll(c)
+			_, _ = io.WriteString(c, "bye")
+			got <- string(b)
+		}()
+		reg := NewRegistry()
+		lo := netip.MustParseAddr("127.0.0.1")
+		reg.agents[lo] = egressproxyapi.Agent{IP: lo, AgentID: "a", Part: egressproxyapi.PartAgent}
+		reg.ready = true
+		p, err := NewProxy(Dialer{dialIP: func(context.Context, netip.Addr, uint16) (net.Conn, error) {
+			return net.Dial("tcp", up.Addr().String())
+		}}, "cluster.local", reg, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		base, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := &http.Server{Handler: p.Handler()}
+		go func() { _ = srv.Serve(NewSourceLimitListener(base, 1100)) }()
+		client, err := net.Dial("tcp", base.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+		_, _ = io.WriteString(client, "CONNECT 8.8.8.8:443 HTTP/1.1\r\nHost: 8.8.8.8:443\r\n\r\n")
+		br := bufio.NewReader(client)
+		if _, err = http.ReadResponse(br, &http.Request{Method: "CONNECT"}); err != nil {
+			t.Fatal(err)
+		}
+		if serverFirst {
+			b, err := io.ReadAll(br)
+			if err != nil || string(b) != "bye" {
+				t.Errorf("server first: %q %v", b, err)
+			}
+			time.Sleep(50 * time.Millisecond)
+			_, _ = io.WriteString(client, "late")
+			_ = client.(*net.TCPConn).CloseWrite()
+		} else {
+			_, _ = io.WriteString(client, "late")
+			_ = client.(*net.TCPConn).CloseWrite()
+			b, err := io.ReadAll(br)
+			if err != nil || string(b) != "bye" {
+				t.Errorf("client first: %q %v", b, err)
+			}
+		}
+		select {
+		case s := <-got:
+			if s != "late" {
+				t.Errorf("serverFirst=%v got %q", serverFirst, s)
+			}
+		case <-time.After(3 * time.Second):
+			t.Errorf("serverFirst=%v: server saw no end", serverFirst)
+		}
+		_ = client.Close()
+		_ = srv.Close()
+		_ = up.Close()
 	}
 }
