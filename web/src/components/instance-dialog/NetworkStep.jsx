@@ -138,6 +138,7 @@ export function NetworkStep({
       </div>
 
       {/* Build egress section */}
+      {proxyOn && hasBuildkit && <div className="rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300"><p className="font-semibold">Build egress</p><p className="mt-0.5">Base images and <code>RUN</code> steps go through the proxy. Presets that open the internet directly do not apply to builds.</p></div>}
       {hasBuildkit && buildEgressPresets && buildEgressPresets.length > 0 && (
         <div>
           <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
@@ -192,6 +193,7 @@ export function NetworkStep({
       )}
 
       {/* Children egress section */}
+      {proxyOn && hasAgenthiveAccess && <div className="rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300"><p className="font-semibold">Child agents</p><p className="mt-0.5">Agents this agent creates use the egress proxy too.</p></div>}
       {hasAgenthiveAccess && childEgressPresets && childEgressPresets.length > 0 && (
         <div>
           <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
