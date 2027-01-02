@@ -3443,6 +3443,7 @@ func cloneInstances(in []*Instance) []*Instance {
 }
 
 func (p *Provisioner) listUncached(ctx context.Context) ([]*Instance, error) {
+	ctx = withEgressPresetListCache(ctx)
 	specs, err := p.store.List(ctx)
 	if err != nil {
 		return nil, err

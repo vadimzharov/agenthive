@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -18,6 +19,38 @@ import (
 	"github.com/vadimzharov/agenthive/internal/egressproxy"
 	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 )
+
+type egressPresetListCacheKey struct{}
+
+type egressPresetListCache struct {
+	mu      sync.Mutex
+	loaded  bool
+	presets []v1alpha1.EgressPreset
+	err     error
+}
+
+func withEgressPresetListCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, egressPresetListCacheKey{}, &egressPresetListCache{})
+}
+
+func (p *Provisioner) egressPresetList(ctx context.Context) ([]v1alpha1.EgressPreset, error) {
+	cache, _ := ctx.Value(egressPresetListCacheKey{}).(*egressPresetListCache)
+	if cache == nil {
+		cache = &egressPresetListCache{}
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if !cache.loaded {
+		cache.loaded = true
+		if p.definitionClient == nil {
+			return nil, nil
+		}
+		var list v1alpha1.EgressPresetList
+		cache.err = p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS))
+		cache.presets = list.Items
+	}
+	return cache.presets, cache.err
+}
 
 var proxyManagedEnvNames = map[string]bool{
 	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true,
@@ -123,8 +156,8 @@ func (p *Provisioner) EffectiveNoProxy(ctx context.Context, spec StoredSpec) ([]
 	}
 	entries = append(entries, spec.NoProxy...)
 	if p.definitionClient != nil {
-		var presets v1alpha1.EgressPresetList
-		if err := p.definitionClient.List(ctx, &presets, client.InNamespace(p.definitionNS)); err != nil {
+		presets, err := p.egressPresetList(ctx)
+		if err != nil {
 			return nil, err
 		}
 		agentNames := p.effectiveEgressPresetNames(ctx, spec)
@@ -151,7 +184,7 @@ func (p *Provisioner) EffectiveNoProxy(ctx context.Context, spec StoredSpec) ([]
 		for _, name := range buildNames {
 			selected[name] = true
 		}
-		for _, preset := range presets.Items {
+		for _, preset := range presets {
 			if egressPresetApplies(preset, selected) {
 				entries = append(entries, preset.Spec.NoProxy...)
 			}

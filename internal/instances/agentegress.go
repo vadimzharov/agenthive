@@ -260,14 +260,19 @@ func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []str
 		}
 		return nil, EgressPresetSelectionError{Message: "egress preset storage is unavailable"}
 	}
+	presets, err := p.egressPresetList(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing egress presets: %w", err)
+	}
+	byName := make(map[string]v1alpha1.EgressPreset, len(presets))
+	for _, preset := range presets {
+		byName[preset.Name] = preset
+	}
 	var direct []string
 	for _, name := range names {
-		var preset v1alpha1.EgressPreset
-		if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: name}, &preset); err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
-			return nil, fmt.Errorf("reading egress preset %q: %w", name, err)
+		preset, exists := byName[name]
+		if !exists {
+			continue
 		}
 		if netdiagram.PresetOpensInternetDirectly(&preset) {
 			direct = append(direct, name)
