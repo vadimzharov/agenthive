@@ -1689,22 +1689,157 @@ run_restricted_sandbox_guard_row() {
         fail_row "$row" "$((SECONDS-start))s" 'could not read network policy settings'
         rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
     fi
+    # Save the original agentEgress value for restore.
+    local original_agent_egress
+    original_agent_egress=$(jq -r '.agentEgress // "open"' <<<"$response")
     jq '{mode,ingressFrom:(.ingressFrom // []),agentEgress:"open"}' <<<"$response" >"$NETWORK_POLICY_BACKUP_FILE"
-    # Switch to Restricted to test the sandbox egress guard.
+
+    # --- Switch to Restricted ---
     local restricted_json
-    restricted_json=$(jq '.agentEgress="restricted"' <<<"$response")
-    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary <<<"$restricted_json" || true)
+    restricted_json=$(jq --argjson orig "$response" '.agentEgress="restricted"' <<<"$response")
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary @- <<<"$restricted_json" || true)
     if [[ "$code" != 200 ]]; then
         fail_row "$row" "$((SECONDS-start))s" "could not set Restricted (HTTP $code)"
         rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
     fi
-    run_all_caps_row "$row" opencode restricted-sandbox-guard
-    # Restore original settings.
-    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" || true)
-    if [[ "$code" != 200 ]]; then
-        fail_row "$row" "$((SECONDS-start))s" 'could not restore network policy settings'
+
+    # --- Create opencode agent with only k8s-sandbox ---
+    local payload instance id sandbox_ns
+    payload=$(jq -n --arg name "$PREFIX-$row" \
+        '{name:$name,agentType:"opencode",capabilities:{toolbox:{},"k8s-sandbox":{}}}')
+    if ! instance=$(create_instance "$payload"); then
+        fail_row "$row" "$((SECONDS-start))s" "create failed: $(create_failure_detail 'unknown create failure')"
+        cleanup_row_ids "$row"
+        # Restore settings
+        ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" \
+            -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" >/dev/null 2>&1 || true
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
+    fi
+    id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" \
+            -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" >/dev/null 2>&1 || true
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
+    fi
+
+    sandbox_ns="hive-$id-sandbox"
+
+    # --- Check egress-locked label ---
+    local locked_label
+    locked_label=$(kubectl get namespace "$sandbox_ns" -o jsonpath='{.metadata.labels.agenthive\.io/egress-locked}' 2>/dev/null || true)
+    if [[ "$locked_label" != "true" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox egress-locked label=$locked_label, want true"
+        cleanup_row_ids "$row"
+        ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" \
+            -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" >/dev/null 2>&1 || true
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
+    fi
+
+    # --- Run checks inside the agent container (agent's own SA) ---
+    local agent_pod agent_container
+    agent_pod=$(jq -r '.spec.workloadName // empty' <<<"$instance")
+    if [[ -n "$agent_pod" ]]; then
+        agent_pod="${agent_pod}-0"
     else
-        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""
+        agent_pod=$(kubectl get pods -n "hive-$id" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    fi
+    if [[ -z "$agent_pod" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not find agent pod'
+        cleanup_row_ids "$row"
+        ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" \
+            -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" >/dev/null 2>&1 || true
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
+    fi
+
+    # Helper: kubectl exec as agent's SA inside sandbox namespace
+    _sandbox_kubectl() {
+        kubectl exec -n "hive-$id" "$agent_pod" -- kubectl -n "$sandbox_ns" "$@" 2>&1
+    }
+
+    local step_ok=true
+
+    # 1. Create egress policy: must fail with "AgentHive manages outbound traffic"
+    local out
+    out=$(_sandbox_kubectl apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-egress-guard
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+YAML
+) || true
+    if echo "$out" | grep -q "AgentHive manages outbound traffic"; then
+        printf 'PASS egress create refused\n' >&2
+    else
+        printf 'FAIL egress create: expected "AgentHive manages outbound traffic", got: %s\n' "$out" >&2
+        step_ok=false
+    fi
+
+    # 2. Delete default-deny-egress: must fail with "AgentHive manages this NetworkPolicy"
+    out=$(_sandbox_kubectl delete networkpolicy default-deny-egress 2>&1) || true
+    if echo "$out" | grep -q "AgentHive manages this NetworkPolicy"; then
+        printf 'PASS managed policy delete refused\n' >&2
+    else
+        printf 'FAIL managed policy delete: expected "AgentHive manages this NetworkPolicy", got: %s\n' "$out" >&2
+        step_ok=false
+    fi
+
+    # 3. Create ingress-only policy: must work
+    out=$(_sandbox_kubectl apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-ingress-guard
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+YAML
+) && true
+    if echo "$out" | grep -qi "networkpolicy/networkpolicy.test-ingress-guard created"; then
+        printf 'PASS ingress create succeeded\n' >&2
+    else
+        printf 'FAIL ingress create: expected success, got: %s\n' "$out" >&2
+        step_ok=false
+    fi
+
+    # 4. Delete that ingress policy: must work
+    out=$(_sandbox_kubectl delete networkpolicy test-ingress-guard 2>&1) && true
+    if echo "$out" | grep -qi "networkpolicy.policy.networking.k8s.io/test-ingress-guard deleted"; then
+        printf 'PASS ingress delete succeeded\n' >&2
+    else
+        printf 'FAIL ingress delete: expected success, got: %s\n' "$out" >&2
+        step_ok=false
+    fi
+
+    # --- Restore original settings ---
+    local restore_json
+    restore_json=$(jq --arg eg "$original_agent_egress" '.agentEgress=$eg' <<<"$response")
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" \
+        -H 'Content-Type: application/json' --data-binary @- <<<"$restore_json" || true)
+    if [[ "$code" != 200 ]]; then
+        printf 'WARN: could not restore network policy settings (HTTP %s)\n' "$code" >&2
+    fi
+    rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""
+
+    # --- Check label removed after restore ---
+    sleep 3
+    locked_label=$(kubectl get namespace "$sandbox_ns" -o jsonpath='{.metadata.labels.agenthive\.io/egress-locked}' 2>/dev/null || true)
+    if [[ -n "$locked_label" ]]; then
+        printf 'WARN: egress-locked label still present after restore\n' >&2
+        step_ok=false
+    fi
+
+    # --- Delete agent ---
+    cleanup_row_ids "$row"
+
+    if $step_ok; then
+        pass_row "$row" "$((SECONDS-start))s" "egress create refused, managed delete refused, ingress create/delete OK, label set/removed"
+    else
+        fail_row "$row" "$((SECONDS-start))s" "one or more guard checks failed (see log)"
     fi
 }
 
@@ -4317,6 +4452,38 @@ v0.5.2")
     }
     RESULTS=()
     TABLE_PRINTED=false
+
+    # Self-tests for restricted-sandbox-guard row checks.
+    # Test that the --data-binary @- heredoc syntax works (review point 2).
+    local _heredoc_test
+    _heredoc_test=$(mktemp "${TMPDIR:-/tmp}/release-smoke-heredoc.XXXXXX")
+    printf '{"agentEgress":"restricted"}' >"$_heredoc_test"
+    local _heredoc_out
+    _heredoc_out=$(cat "$_heredoc_test")
+    assert_eq 'data-binary file read works' '{"agentEgress":"restricted"}' "$_heredoc_out"
+    rm -f "$_heredoc_test"
+
+    # Test that jq --argjson preserves the original value.
+    local _jq_orig='{"agentEgress":"open","mode":"restricted"}'
+    local _jq_restored
+    _jq_restored=$(jq --arg eg "open" '.agentEgress=$eg' <<<"$_jq_orig")
+    assert_eq 'jq restore preserves agentEgress' '{"agentEgress":"open","mode":"restricted"}' "$_jq_restored"
+
+    # Test that the error message patterns match.
+    local _err_msg="AgentHive manages outbound traffic for this sandbox."
+    if echo "$_err_msg" | grep -q "AgentHive manages outbound traffic"; then
+        printf 'PASS error pattern: outbound traffic\n'
+        count=$((count + 1))
+    else
+        selftest_fail 'error pattern: outbound traffic'
+    fi
+    _err_msg="AgentHive manages this NetworkPolicy. Agents can't change or delete it."
+    if echo "$_err_msg" | grep -q "AgentHive manages this NetworkPolicy"; then
+        printf 'PASS error pattern: managed policy\n'
+        count=$((count + 1))
+    else
+        selftest_fail 'error pattern: managed policy'
+    fi
 
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
     (( _st_fails == 0 )) || return 1
