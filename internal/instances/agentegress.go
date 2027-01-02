@@ -14,6 +14,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -419,9 +420,14 @@ func isAgentEgressLocked(setting *NetworkPolicySetting) bool {
 	return setting != nil && setting.AgentEgress == "restricted"
 }
 
+// proxied reports whether the running workload was rendered with the proxy.
+// Desired settings are deliberately not consulted here; only pod replacement
+// operations may change EgressProxyApplied.
+func proxied(spec StoredSpec) bool { return spec.EgressProxyApplied }
+
 func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	setting := p.networkPolicySetting.Load()
-	locked := isAgentEgressLocked(setting)
+	locked := isAgentEgressLocked(setting) || proxied(spec)
 	wantedNP := map[string]*networkingv1.NetworkPolicy{}
 	wantedCNP := map[string]*unstructured.Unstructured{}
 	unappliedHostCapabilities := map[string]bool{}
@@ -769,6 +775,9 @@ func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredS
 		}
 		for _, item := range all.Items {
 			if egressPresetApplies(item, selected) {
+				if proxied(spec) && p.proxyRequired() && netdiagram.PresetOpensInternetDirectly(&item) {
+					continue
+				}
 				presetRules[item.Name] = item.Spec.Egress
 				if p.ciliumCRDExists.Load() {
 					presetHosts[item.Name] = item.Spec.Hosts
@@ -779,6 +788,16 @@ func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredS
 	requirements, err := p.egressRequirementsForSpec(ctx, spec)
 	if err != nil {
 		return nil, nil, err
+	}
+	if proxied(spec) {
+		filtered := requirements[:0]
+		for _, req := range requirements {
+			if req.Target.Kind == egressrequirements.HostTarget || (req.Target.Kind == egressrequirements.CIDRTarget && publicCIDR(req.Target.CIDR)) {
+				continue
+			}
+			filtered = append(filtered, req)
+		}
+		requirements = filtered
 	}
 	if _, buildkit := spec.Capabilities["buildkit"]; buildkit {
 		if _, registry := spec.Capabilities["registry"]; registry {
@@ -810,13 +829,37 @@ func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredS
 		buildNames = cfg.BuildEgressPresets
 	}
 	buildRules, buildHosts := selectedBuildEgressPresets(buildNames, all.Items, p.ciliumCRDExists.Load())
+	if proxied(spec) {
+		for name := range buildRules {
+			for _, preset := range all.Items {
+				if preset.Name == name && netdiagram.PresetOpensInternetDirectly(&preset) {
+					delete(buildRules, name)
+					delete(buildHosts, name)
+					break
+				}
+			}
+		}
+	}
 	buildNS := ""
 	if raw := spec.Capabilities["buildkit"]; len(raw) > 0 && string(raw) != "null" {
 		buildNS = spec.Namespace + "-build"
 	}
-	input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presetRules, PresetHosts: presetHosts, BuildNamespace: buildNS, BuildPresets: buildRules, BuildPresetHosts: buildHosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Capabilities: requirements, KubeAPIServerIPs: apiIPs, Cilium: p.ciliumCRDExists.Load()}
+	input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presetRules, PresetHosts: presetHosts, BuildNamespace: buildNS, BuildPresets: buildRules, BuildPresetHosts: buildHosts, DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, DNSPodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}, Capabilities: requirements, KubeAPIServerIPs: apiIPs, Cilium: p.ciliumCRDExists.Load(), ProxyEnabled: proxied(spec), ProxyNamespace: p.definitionNS}
 	if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
 		input.SandboxNamespace = spec.Namespace + "-sandbox"
 	}
 	return egresspolicy.BuildObjects(input)
+}
+
+func (p *Provisioner) proxyRequired() bool {
+	setting := p.networkPolicySetting.Load()
+	return setting != nil && setting.EgressProxyMode == "required"
+}
+
+func publicCIDR(prefix *netip.Prefix) bool {
+	if prefix == nil {
+		return false
+	}
+	addr := prefix.Masked().Addr()
+	return addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast() && !addr.IsMulticast() && !addr.IsUnspecified()
 }

@@ -148,6 +148,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			TaskHandoff:                 taskModeHandoffRequestToCR(spec.TaskHandoff),
 		},
 		Status: v1alpha1.AgentInstanceStatus{
+			EgressProxyApplied:  spec.EgressProxyApplied,
 			Phase:               spec.StatusPhase,
 			Tasks:               taskRecordsToCR(spec.TaskRecords),
 			Provisioning:        spec.Provisioning,
