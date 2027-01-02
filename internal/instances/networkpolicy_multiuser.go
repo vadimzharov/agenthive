@@ -289,10 +289,8 @@ func (p *Provisioner) ValidateNetworkPolicySetting(ctx context.Context, setting 
 	if setting.EgressProxyMode != "off" && setting.EgressProxyMode != "optional" && setting.EgressProxyMode != "default" && setting.EgressProxyMode != "required" {
 		return NetworkPolicyValidationError{fmt.Errorf("egressProxyMode must be off, optional, default, or required")}
 	}
-	if setting.EgressProxyMode != "off" {
-		if _, err := p.k8s.AppsV1().Deployments(p.cfg.AgentHiveNamespace).Get(ctx, egressproxyapi.Name, metav1.GetOptions{}); err != nil {
-			return NetworkPolicyValidationError{fmt.Errorf("egress proxy must be installed before enabling egressProxyMode")}
-		}
+	if err := p.validateEgressProxyMode(ctx, setting.EgressProxyMode); err != nil {
+		return err
 	}
 	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {
 		return NetworkPolicyValidationError{fmt.Errorf("mode must be open, restricted, or restricted-cilium")}
@@ -309,6 +307,27 @@ func (p *Provisioner) ValidateNetworkPolicySetting(ctx context.Context, setting 
 	return nil
 }
 
+func (p *Provisioner) validateEgressProxyMode(ctx context.Context, mode string) error {
+	if mode != "off" && mode != "optional" && mode != "default" && mode != "required" {
+		return NetworkPolicyValidationError{fmt.Errorf("egressProxyMode must be off, optional, default, or required")}
+	}
+	if mode == "off" {
+		return nil
+	}
+	current, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		return err
+	}
+	if current.EgressProxyMode == mode {
+		return nil
+	}
+	_, err = p.k8s.AppsV1().Deployments(p.cfg.AgentHiveNamespace).Get(ctx, egressproxyapi.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return NetworkPolicyValidationError{fmt.Errorf("egress proxy must be installed before enabling egressProxyMode")}
+	}
+	return err
+}
+
 func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting) (int, []NetworkPolicyFailure, error) {
 	return p.setNetworkPolicySettings(ctx, setting, nil)
 }
@@ -319,34 +338,14 @@ func (p *Provisioner) SetNetworkPolicySettingsWithAttach(ctx context.Context, se
 }
 
 func (p *Provisioner) setNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting, attach map[string]string) (int, []NetworkPolicyFailure, error) {
-	p.CheckCiliumCRD(ctx)
 	if setting.EgressProxyMode == "" {
 		setting.EgressProxyMode = "off"
-	}
-	if setting.EgressProxyMode != "off" && setting.EgressProxyMode != "optional" && setting.EgressProxyMode != "default" && setting.EgressProxyMode != "required" {
-		return 0, nil, NetworkPolicyValidationError{fmt.Errorf("egressProxyMode must be off, optional, default, or required")}
-	}
-	if setting.EgressProxyMode != "off" {
-		if _, err := p.k8s.AppsV1().Deployments(p.cfg.AgentHiveNamespace).Get(ctx, egressproxyapi.Name, metav1.GetOptions{}); err != nil {
-			return 0, nil, NetworkPolicyValidationError{fmt.Errorf("egress proxy must be installed before enabling egressProxyMode")}
-		}
-	}
-	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {
-		return 0, nil, NetworkPolicyValidationError{fmt.Errorf("mode must be open, restricted, or restricted-cilium")}
 	}
 	if setting.AgentEgress == "" {
 		setting.AgentEgress = "open"
 	}
-	if setting.AgentEgress != "open" && setting.AgentEgress != "restricted" {
-		return 0, nil, NetworkPolicyValidationError{fmt.Errorf("agentEgress must be open or restricted")}
-	}
-	if setting.Mode == "restricted-cilium" {
-		if !p.ciliumCRDExists.Load() {
-			return 0, nil, NetworkPolicyValidationError{fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD")}
-		}
-	}
-	if err := p.validateNetworkPolicyPeers(ctx, setting.IngressFrom); err != nil {
-		return 0, nil, NetworkPolicyValidationError{err}
+	if err := p.ValidateNetworkPolicySetting(ctx, setting); err != nil {
+		return 0, nil, err
 	}
 	p.networkPolicyMu.Lock()
 	defer p.networkPolicyMu.Unlock()

@@ -2579,7 +2579,12 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	if body.AgentEgress != nil {
 		agentEgress = *body.AgentEgress
 	}
-	if current, _, err := s.provisioner.NetworkPolicySettings(r.Context()); err == nil {
+	if body.AgentEgress == nil || body.EgressProxyMode == nil {
+		current, _, err := s.provisioner.NetworkPolicySettings(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
 		if body.AgentEgress == nil {
 			agentEgress = current.AgentEgress
 		}
@@ -3702,7 +3707,12 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 		return
 	}
 	egressProxyMode := "off"
-	if current, _, err := s.provisioner.NetworkPolicySettings(r.Context()); err == nil {
+	if req.EgressProxyMode == nil {
+		current, _, err := s.provisioner.NetworkPolicySettings(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
 		egressProxyMode = current.EgressProxyMode
 	}
 	if req.EgressProxyMode != nil {

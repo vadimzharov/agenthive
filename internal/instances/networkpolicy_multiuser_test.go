@@ -277,6 +277,30 @@ func TestNetworkPolicySettingDefaultsEgressProxyModeOff(t *testing.T) {
 	}
 }
 
+func TestNetworkPolicySettingChecksProxyDeploymentOnlyWhenEnablingOrChangingMode(t *testing.T) {
+	ctx := context.Background()
+	p, kube := newTestProvisionerNP(t, "local", "open", "", false)
+	setting := NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "optional"}
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, setting); err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&setting)
+	p.networkPolicyInitialized.Store(true)
+	if err := p.ValidateNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "restricted", AgentEgress: "open", EgressProxyMode: "optional"}); err != nil {
+		t.Fatalf("same mode should remain editable after proxy removal: %v", err)
+	}
+	for _, action := range kube.Actions() {
+		if action.GetResource().Resource == "deployments" {
+			t.Fatalf("checked proxy deployment without changing the mode: %#v", action)
+		}
+	}
+	err := p.ValidateNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "default"})
+	var validation NetworkPolicyValidationError
+	if !errors.As(err, &validation) || !strings.Contains(err.Error(), "proxy must be installed") {
+		t.Fatalf("transition to another proxy mode without deployment = %v", err)
+	}
+}
+
 func TestCapabilityFleetPeerPolicyTracksLivePeersAndDeletesWhenEmpty(t *testing.T) {
 	p, client := newTestProvisionerNP(t, "local", "restricted", "", false)
 	ctx := context.Background()
