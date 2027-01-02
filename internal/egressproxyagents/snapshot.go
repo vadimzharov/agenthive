@@ -53,11 +53,11 @@ func SnapshotFromPods(pods []*corev1.Pod, namespaceLabels map[string]map[string]
 		}
 		// Same-IP candidates are resolved using pod state, not map order.
 		var selected *egressproxyapi.Agent
-		var selectedSandbox *egressproxyapi.Agent
-		ambiguous, sandboxAmbiguous := false, false
+		selectedRank := 0
+		ambiguous := false
 		for _, candidate := range candidates {
 			for _, pod := range pods {
-				if pod == nil || pod.Status.Phase != corev1.PodRunning || pod.DeletionTimestamp != nil {
+				if pod == nil || pod.Status.Phase != corev1.PodRunning && pod.Status.Phase != corev1.PodPending || pod.DeletionTimestamp != nil {
 					continue
 				}
 				id, part, ok := identifyPod(pod.Namespace, namespaceLabels[pod.Namespace])
@@ -70,26 +70,24 @@ func SnapshotFromPods(pods []*corev1.Pod, namespaceLabels map[string]map[string]
 					contains = contains || err == nil && invalidAddressReason(parsed.Unmap()) == "" && parsed.Unmap() == ip
 				}
 				if contains {
+					rank := 2
+					if pod.Status.Phase == corev1.PodRunning {
+						rank = 4
+					}
 					if candidate.Part == egressproxyapi.PartSandbox {
-						if selectedSandbox != nil && *selectedSandbox != candidate {
-							sandboxAmbiguous = true
-						}
+						rank--
+					}
+					if rank > selectedRank {
 						copy := candidate
-						selectedSandbox = &copy
-					} else {
-						if selected != nil && *selected != candidate {
-							ambiguous = true
-						}
-						copy := candidate
-						selected = &copy
+						selected, selectedRank, ambiguous = &copy, rank, false
+					} else if rank == selectedRank && selected != nil && *selected != candidate {
+						ambiguous = true
 					}
 				}
 			}
 		}
 		if selected != nil && !ambiguous {
 			agents = append(agents, *selected)
-		} else if selected == nil && selectedSandbox != nil && !sandboxAmbiguous {
-			agents = append(agents, *selectedSandbox)
 		} else if logger != nil {
 			logger.Warn("omitting ambiguous egress proxy pod address", "address", ip.String())
 		}

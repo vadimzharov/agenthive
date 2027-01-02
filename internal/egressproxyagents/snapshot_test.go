@@ -115,3 +115,18 @@ func TestSnapshotCollisionPrefersAgentOverSandbox(t *testing.T) {
 		t.Fatalf("sandbox address claim displaced the agent: %#v", got.Agents)
 	}
 }
+
+func TestSnapshotCollisionConsidersPendingPods(t *testing.T) {
+	ns := map[string]map[string]string{
+		"hive-agent":           {instanceIDLabel: "agent"},
+		"hive-sandbox-sandbox": {instanceIDLabel: "sandbox", capabilityLabel: "k8s-sandbox"},
+	}
+	pods := []*corev1.Pod{
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-agent"}, Status: corev1.PodStatus{Phase: corev1.PodPending, PodIPs: []corev1.PodIP{{IP: "192.0.2.14"}}}},
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "hive-sandbox-sandbox"}, Status: corev1.PodStatus{Phase: corev1.PodPending, PodIPs: []corev1.PodIP{{IP: "192.0.2.14"}}}},
+	}
+	got := SnapshotFromPods(pods, ns, nil)
+	if len(got.Agents) != 1 || got.Agents[0].AgentID != "agent" {
+		t.Fatalf("pending agent should win over a sandbox address claim: %#v", got.Agents)
+	}
+}
