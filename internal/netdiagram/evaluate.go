@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -481,6 +482,12 @@ func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in Egr
 		}
 		state, _ := addressState(filterAddressFamilies(privatePrefixes(), addressFamilies(in)), []*networkingv1.NetworkPolicy{policy})
 		return state == StateAllowed
+	}
+	if id == "internet" && PresetOpensInternetDirectly(&v1alpha1.EgressPreset{
+		ObjectMeta: metav1.ObjectMeta{Name: preset},
+		Spec:       v1alpha1.EgressPresetSpec{Egress: policy.Spec.Egress},
+	}) {
+		return true
 	}
 	var targets []netip.Prefix
 	families := addressFamilies(in)

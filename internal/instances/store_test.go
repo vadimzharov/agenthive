@@ -47,6 +47,7 @@ func fullSpec() StoredSpec {
 	restartExitCode := 137
 	egressProxy := true
 	spec := StoredSpec{
+		EgressProxyApplied: true,
 		EgressPresets:      []string{"internet-only"},
 		EgressProxy:        &egressProxy,
 		NoProxy:            []string{"internal.example"},

@@ -606,6 +606,12 @@ spec:
                   keep their original time.
                 format: date-time
                 type: string
+              egressProxyApplied:
+                description: |-
+                  EgressProxyApplied records whether the running workload was rendered
+                  with the egress proxy enabled. It changes only when the workload is
+                  replaced, so policy reconciliation can follow the running pod.
+                type: boolean
               hostConflicts:
                 description: |-
                   HostConflicts lists every hostname from this instance's spec that
