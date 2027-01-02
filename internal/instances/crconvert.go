@@ -297,6 +297,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Deleting:                    cr.DeletionTimestamp != nil,
 		RequestID:                   cr.Annotations[requestAnnotation],
 		ObservedRequest:             st.ObservedRequest,
+		EgressProxyApplied:          st.EgressProxyApplied,
 		WorkloadPhase:               st.WorkloadPhase,
 		StatusPhase:                 st.Phase,
 		WorkloadMessage:             st.WorkloadMessage,
