@@ -162,3 +162,34 @@ func waitFor(t *testing.T, ready func() bool) {
 	}
 	t.Fatal("condition did not become true")
 }
+
+// Sending fails because the secret was renewed. The list stays the same, so
+// the retry must use the credentials of the newest update, after the wait.
+func TestProxyWorkerRetriesWithRenewedCredentials(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	updates := make(chan proxyUpdate, 1)
+	var attempts atomic.Int32
+	accepted := make(chan struct{})
+	go runProxyWorker(ctx, "proxy-a", updates, slog.New(slog.NewTextHandler(io.Discard, nil)), func(_ context.Context, update proxyUpdate) error {
+		attempts.Add(1)
+		if string(update.secret) != "new" {
+			return errors.New("401")
+		}
+		close(accepted)
+		return nil
+	})
+	updates <- proxyUpdate{secret: []byte("old")}
+	waitFor(t, func() bool { return attempts.Load() == 1 })
+	for range 5 {
+		updates <- proxyUpdate{secret: []byte("new")}
+	}
+	select {
+	case <-accepted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the renewed secret was never used")
+	}
+	if got := attempts.Load(); got != 2 {
+		t.Fatalf("attempts = %d, want 2: unchanged updates must not skip the wait", got)
+	}
+}

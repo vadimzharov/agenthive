@@ -193,23 +193,26 @@ func runProxyWorker(ctx context.Context, name string, updates <-chan proxyUpdate
 					logger.Error("failed to update egress proxy agent snapshot", "pod", name, "error", err)
 					loggedFailure = true
 				}
+				// A new list is sent right away. An update with the same list only
+				// replaces the credentials, and the wait goes on.
 				timer := time.NewTimer(delay)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return
-				case newer := <-updates:
-					timer.Stop()
-					newEncoded, _ := json.Marshal(newer.snapshot)
-					if string(newEncoded) != key {
-						request = newer
-						key = string(newEncoded)
-						delay = time.Second
-					}
-				case <-timer.C:
-					delay *= 2
-					if delay > 10*time.Second {
-						delay = 10 * time.Second
+				waiting := true
+				for waiting {
+					select {
+					case <-ctx.Done():
+						timer.Stop()
+						return
+					case request = <-updates:
+						encoded, _ = json.Marshal(request.snapshot)
+						if string(encoded) != key {
+							timer.Stop()
+							key = string(encoded)
+							delay = time.Second
+							waiting = false
+						}
+					case <-timer.C:
+						delay = min(2*delay, 10*time.Second)
+						waiting = false
 					}
 				}
 			}
