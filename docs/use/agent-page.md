@@ -339,6 +339,8 @@ proxy** section below the diagram lists what goes through the proxy, what
 connects directly, and the names that skip the proxy, with where each one
 comes from.
 
+![The Network tab of an agent on the proxy: the line to the internet goes through Proxy, and the private network is blocked](../images/agent-network-proxy.png)
+
 **Edit access** changes the agent's egress presets and, unless your admin has
 set the proxy to Off, whether the agent uses the proxy and which names skip
 it. Without the proxy and under Open egress there's nothing to choose, so the

@@ -207,6 +207,8 @@ details.
 You see this step if your admin restricts where agents can connect, or offers
 the [egress proxy](../admin/network.md#egress-proxy).
 
+![Network step with the egress proxy turned on, the names that skip it, and two presets marked Around the proxy](../images/new-instance-proxy.png)
+
 **Use the egress proxy** sends the agent's web traffic, Git and Docker builds
 through AgentHive's proxy. The agent can still reach any public host, but no
 private addresses. Your admin decides how a new agent starts: with the proxy on

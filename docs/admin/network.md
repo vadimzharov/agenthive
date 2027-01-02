@@ -348,6 +348,8 @@ The proxy must be [installed](install.md#optional-egress-proxy) first.
 Installing it changes nothing for agents until you choose a mode in the
 **Egress proxy** card on the **Network** page:
 
+![The Egress proxy card with Default selected, two running pods and one agent on the proxy](../images/network-egress-proxy.png)
+
 | Mode | What it does |
 |---|---|
 | **Off** | No agent uses the proxy. This is the default. |

@@ -66,6 +66,10 @@ $S/seed.sh templates && node $S/capture.mjs templates           # 8. Agent Templ
 
 helm upgrade ... --reuse-values --set auth.mode=none             # 9. back to none mode
 node $S/capture.mjs none 10-none-mode                            # 10.
+
+# Egress proxy, separate from the steps above: auth.mode=none, the Helm value
+# egressProxy.enabled=true, the proxy set to Default, and an agent web-app on it
+node $S/capture.mjs proxy
 ```
 
 `node capture.mjs <phase> <shot> ...` retakes single shots. `seed.sh call
