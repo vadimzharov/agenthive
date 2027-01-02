@@ -3,6 +3,7 @@ package instances
 import (
 	"bufio"
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 
@@ -58,8 +59,11 @@ func TestEgressProxyEnvCoversRenderedPodsAndCapabilityAdditions(t *testing.T) {
 	checked := 0
 	for {
 		doc, readErr := reader.Read()
-		if readErr != nil {
+		if readErr == io.EOF {
 			break
+		}
+		if readErr != nil {
+			t.Fatal(readErr)
 		}
 		var object unstructured.Unstructured
 		jsonDoc, convErr := yaml.YAMLToJSON(doc)
@@ -79,6 +83,7 @@ func TestEgressProxyEnvCoversRenderedPodsAndCapabilityAdditions(t *testing.T) {
 		}
 		for _, field := range []string{"initContainers", "containers"} {
 			items, _, _ := unstructured.NestedSlice(pod, field)
+			// Intentional exceptions: none. Even file-copy and CLI-install init containers receive the same proxy environment.
 			for _, raw := range items {
 				container, ok := raw.(map[string]any)
 				if !ok {
@@ -111,5 +116,67 @@ func TestEgressProxyEnvCoversRenderedPodsAndCapabilityAdditions(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), "capability-sidecar") {
 		t.Fatal("test capability sidecar was not rendered")
+	}
+}
+
+func TestEgressProxyEnabledRequiresURL(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := chartutil.ToRenderValues(chart, map[string]any{
+		"runtimeImage": map[string]any{"repository": "example/runtime", "tag": "test"},
+		"buildkit":     map[string]any{"enabled": false},
+		"egressProxy":  map[string]any{"enabled": true},
+	}, chartutil.ReleaseOptions{Name: "proxy-invalid", Namespace: "hive-test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = engine.Render(chart, values)
+	if err == nil || !strings.Contains(err.Error(), "egressProxy.url is required when egressProxy.enabled=true") {
+		t.Fatalf("render error = %v", err)
+	}
+}
+
+func TestEgressProxySkillNotesRenderOnlyWhenEnabled(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	render := func(enabled bool) string {
+		t.Helper()
+		values, err := chartutil.ToRenderValues(chart, map[string]any{
+			"runtimeImage": map[string]any{"repository": "example/runtime", "tag": "test"},
+			"buildkit":     map[string]any{"enabled": false},
+			"skills":       map[string]any{"k8s-sandbox": map[string]any{"enabled": true}},
+			"egressProxy":  map[string]any{"enabled": enabled, "url": "http://proxy:3128"},
+		}, chartutil.ReleaseOptions{Name: "proxy-skills", Namespace: "hive-test"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs, err := engine.Render(chart, values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, doc := range docs {
+			if strings.HasSuffix(name, "templates/skill-configmaps.yaml") {
+				return doc
+			}
+		}
+		t.Fatal("skill ConfigMap not rendered")
+		return ""
+	}
+	off := render(false)
+	on := render(true)
+	if strings.Contains(off, "Optional egress proxy") {
+		t.Fatal("disabled proxy note appeared in k8s-sandbox skill")
+	}
+	for _, want := range []string{"Optional egress proxy", "Database connections and UDP", "NODE_USE_ENV_PROXY=1"} {
+		if !strings.Contains(on, want) {
+			t.Errorf("enabled skill missing %q", want)
+		}
+	}
+	if !strings.Contains(on, "BusyBox `wget`") {
+		t.Fatal("buildkitd skill lacks the HTTPS wget guidance")
 	}
 }
