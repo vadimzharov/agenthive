@@ -38,7 +38,7 @@ func SnapshotFromPods(pods []*corev1.Pod, namespaceLabels map[string]map[string]
 		}
 	}
 
-	var agents []egressproxyapi.Agent
+	agents := make([]egressproxyapi.Agent, 0, len(byIP))
 	for ip, candidates := range byIP {
 		if len(candidates) == 1 {
 			agents = append(agents, candidates[0])

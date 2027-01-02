@@ -52,6 +52,12 @@ func TestSnapshotFromPods(t *testing.T) {
 	}
 }
 
+func TestSnapshotFromPodsWithNoAgentsIsValid(t *testing.T) {
+	if err := SnapshotFromPods(nil, nil, nil).Validate(); err != nil {
+		t.Fatalf("empty proxy snapshot should be valid: %v", err)
+	}
+}
+
 func TestSnapshotCollisionPrefersRunningNonDeletingPodAndOmitsAmbiguity(t *testing.T) {
 	ns := map[string]map[string]string{
 		"hive-old":   {instanceIDLabel: "old"},
