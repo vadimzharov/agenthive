@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -78,6 +79,19 @@ func TestProxyModelNoProxyCoverageAndRequiredPreset(t *testing.T) {
 	preview := server.proxyModelUnreachable(context.Background(), list, "optional", []v1alpha1.EgressPreset{preset}, nil)
 	if len(preview) != 1 || !preview[0].NeedsNoProxy {
 		t.Fatalf("preview=%+v", preview)
+	}
+}
+
+func TestProxyTargetForPrivateAddressNeedsNoProxyEntry(t *testing.T) {
+	preset := v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "private-model"}, Spec: v1alpha1.EgressPresetSpec{Hosts: []v1alpha1.EgressPresetHost{{Names: []string{"model.example"}, Ports: []networkingv1.NetworkPolicyPort{{Port: portValue(443)}}}}}}
+	lookup := func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("10.2.3.4")}, nil
+	}
+	server := &Server{}
+	without := server.checkProxyTarget(context.Background(), "https://model.example/v1", nil, []v1alpha1.EgressPreset{preset}, []string{"private-model"}, nil, false, lookup)
+	with := server.checkProxyTarget(context.Background(), "https://model.example/v1", nil, []v1alpha1.EgressPreset{preset}, []string{"private-model"}, []string{"model.example"}, false, lookup)
+	if without.Result != "opened" || !without.NeedsNoProxy || with.Result != "opened" || with.NeedsNoProxy {
+		t.Fatalf("without NO_PROXY=%+v with NO_PROXY=%+v", without, with)
 	}
 }
 
@@ -162,5 +176,50 @@ func TestCheckEgressProxyReadsBodyBeforeSlot(t *testing.T) {
 	(&Server{}).handleCheckEgressProxy(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCheckEgressProxyTenSlowRequestsTakeSlots(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 10)
+	release := make(chan struct{})
+	s := &Server{definitionClient: fake.NewClientBuilder().WithScheme(scheme).Build(), definitionNS: "agenthive", egressProxyLookup: func(context.Context, string) ([]netip.Addr, error) {
+		started <- struct{}{}
+		<-release
+		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+	}}
+	body := `{"url":"https://model.example/v1","egressPresets":[]}`
+	responses := make(chan int, 10)
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/api/egress-proxy/check", strings.NewReader(body))
+			s.handleCheckEgressProxy(rec, request)
+			responses <- rec.Code
+		}()
+	}
+	for range 10 {
+		<-started
+	}
+	rec := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/egress-proxy/check", strings.NewReader(body))
+	s.handleCheckEgressProxy(rec, request)
+	if rec.Code != http.StatusTooManyRequests {
+		close(release)
+		wg.Wait()
+		t.Fatalf("11th request status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	close(release)
+	wg.Wait()
+	for range 10 {
+		if code := <-responses; code != http.StatusOK {
+			t.Fatalf("slow request status=%d, want %d", code, http.StatusOK)
+		}
 	}
 }

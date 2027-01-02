@@ -34,6 +34,8 @@ type proxyReachability struct {
 	addresses    []netip.Addr
 }
 
+type proxyTargetLookup func(context.Context, string) ([]netip.Addr, error)
+
 type egressProxyCheckRequest struct {
 	URL           string   `json:"url"`
 	EgressPresets []string `json:"egressPresets"`
@@ -149,7 +151,7 @@ func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) 
 		}
 		fleetRequired = setting.EgressProxyMode == "required"
 	}
-	checked := s.checkProxyTarget(r.Context(), req.URL, blocked, all.Items, req.EgressPresets, req.NoProxy, fleetRequired, nil)
+	checked := s.checkProxyTarget(r.Context(), req.URL, blocked, all.Items, req.EgressPresets, req.NoProxy, fleetRequired, s.egressProxyLookup)
 	if !checked.valid {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid URL"))
 		return

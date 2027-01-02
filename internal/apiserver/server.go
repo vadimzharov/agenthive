@@ -46,6 +46,7 @@ type Server struct {
 	chatEnabled       bool
 	egressProxyClient kubernetes.Interface
 	egressProxyNS     string
+	egressProxyLookup proxyTargetLookup
 	telegramSecrets   kubernetes.Interface
 	telegramNamespace string
 
