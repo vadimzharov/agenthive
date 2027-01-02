@@ -2,13 +2,17 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestSetSandboxEgressLocked(t *testing.T) {
@@ -203,3 +207,71 @@ func TestCleanupSandboxUnmanagedEgressForgedLabels(t *testing.T) {
 }
 
 func ptrProtocol(p corev1.Protocol) *corev1.Protocol { return &p }
+
+// Before the upgrade to the admission rule, an agent could put AgentHive's own
+// label on its policies. Switching to Restricted must remove these as well,
+// and must lock the sandbox before it cleans up.
+func TestApplyEgressRestrictedRemovesEverythingTheAgentOpened(t *testing.T) {
+	ctx := context.Background()
+	ns := func(name string) *corev1.Namespace {
+		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	}
+	policy := func(name string, labels map[string]string, types ...networkingv1.PolicyType) *networkingv1.NetworkPolicy {
+		return &networkingv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "hive-g1-sandbox", Name: name, Labels: labels},
+			Spec:       networkingv1.NetworkPolicySpec{PolicyTypes: types, Egress: []networkingv1.NetworkPolicyEgressRule{{}}},
+		}
+	}
+	forged := map[string]string{egresspolicy.ManagedLabel: egresspolicy.ManagedValue, "app.kubernetes.io/managed-by": "agenthive"}
+	kube := k8sfake.NewSimpleClientset(ns("hive-g1"), ns("hive-g1-sandbox"),
+		policy("plain", nil, networkingv1.PolicyTypeEgress),
+		policy("both", nil, networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress),
+		policy("forged", forged, networkingv1.PolicyTypeEgress),
+		policy("default-deny-egress", forged, networkingv1.PolicyTypeEgress))
+	lockedAtDelete := true
+	kube.PrependReactor("delete", "networkpolicies", func(k8stesting.Action) (bool, runtime.Object, error) {
+		obj, err := kube.Tracker().Get(corev1.SchemeGroupVersion.WithResource("namespaces"), "", "hive-g1-sandbox")
+		if err != nil || obj.(*corev1.Namespace).Labels["agenthive.io/egress-locked"] != "true" {
+			lockedAtDelete = false
+		}
+		return false, nil, nil
+	})
+	p := NewProvisioner(kube, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	p.restConfig = &rest.Config{Host: "https://192.0.2.1"}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "open", AgentEgress: "restricted"})
+	spec := StoredSpec{ID: "g1", Namespace: "hive-g1", Capabilities: map[string]json.RawMessage{"k8s-sandbox": json.RawMessage(`{}`)}}
+	if err := p.applyEgress(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	if !lockedAtDelete {
+		t.Error("policies were cleaned up before the sandbox was locked")
+	}
+	list, err := kube.NetworkingV1().NetworkPolicies("hive-g1-sandbox").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, item := range list.Items {
+		found[item.Name] = true
+		for _, rule := range item.Spec.Egress {
+			if len(rule.To) == 0 {
+				t.Errorf("%s still allows every destination", item.Name)
+			}
+		}
+	}
+	if found["plain"] || found["forged"] || !found["both"] || !found["default-deny-egress"] {
+		t.Errorf("policies after the switch: %v", found)
+	}
+
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "open", AgentEgress: "open"})
+	if err := p.applyEgress(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	sandbox, err := kube.CoreV1().Namespaces().Get(ctx, "hive-g1-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sandbox.Labels["agenthive.io/egress-locked"]; ok {
+		t.Error("sandbox is still locked after switching back to Open")
+	}
+}

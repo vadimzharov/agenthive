@@ -64,7 +64,7 @@ change the agent's own status.
   policies cannot be modified or deleted. CiliumNetworkPolicies and
   Calico network policies are also blocked. On Kubernetes 1.30+, this is
   enforced by a `ValidatingAdmissionPolicy` that applies to all service
-  accounts in `hive-*` namespaces. See the [security reference](../../reference/security.md#sandbox-egress-guard)
+  accounts in `hive-*` namespaces. See the [security reference](../../reference/security.md#network-policies)
   for details. If a Helm chart ships an egress NetworkPolicy, disable it
   in the chart's values (many use `networkPolicy.enabled`).
 - When AgentHive metrics are enabled, CPU and memory usage from all sandbox

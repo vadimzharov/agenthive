@@ -364,7 +364,7 @@ namespaces. The policy applies to all service accounts in `hive-*`
 namespaces, so agents cannot bypass it by creating additional service
 accounts. On clusters older than 1.30, a warning appears during
 `helm upgrade`; avoid giving the Kubernetes sandbox capability to agents
-that need Restricted egress. See the [security reference](../reference/security.md#sandbox-egress-guard)
+that need Restricted egress. See the [security reference](../reference/security.md#network-policies)
 for the full admission rule details.
 
 When AgentHive switches an agent to Restricted, it also removes egress
