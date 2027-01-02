@@ -25,9 +25,10 @@ import (
 )
 
 type proxyReachability struct {
-	Result  string   `json:"result"`
-	Host    string   `json:"host"`
-	Presets []string `json:"presets,omitempty"`
+	Result    string   `json:"result"`
+	Host      string   `json:"host"`
+	Presets   []string `json:"presets,omitempty"`
+	addresses []netip.Addr
 }
 
 type egressProxyCheckRequest struct {
@@ -114,6 +115,10 @@ func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if req.EgressPresets == nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("egressPresets is required"))
+		return
+	}
 	if s.definitionClient == nil {
 		writeError(w, http.StatusServiceUnavailable, fmt.Errorf("egress preset storage is unavailable"))
 		return
@@ -138,15 +143,7 @@ func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	// Resolve again only to compare the refused host with selected preset ranges.
-	var ips []netip.Addr
-	if addr, err := netip.ParseAddr(checked.Host); err == nil {
-		ips = []netip.Addr{addr}
-	} else {
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-		ips, _ = net.DefaultResolver.LookupNetIP(ctx, "ip", checked.Host+".")
-		cancel()
-	}
+	ips := checked.addresses
 	port := uint16(443)
 	if u, err := url.Parse(req.URL); err == nil && u.Port() != "" {
 		if n, err := strconv.Atoi(u.Port()); err == nil && n > 0 && n <= 65535 {
@@ -270,6 +267,7 @@ func checkProxyReachability(ctx context.Context, raw string, blocked []netip.Pre
 	}
 	result.Host = target.Host
 	if target.IP.IsValid() {
+		result.addresses = []netip.Addr{target.IP}
 		if egressproxy.Check(target.IP, blocked) == nil {
 			result.Result = "ok"
 		}
@@ -288,6 +286,7 @@ func checkProxyReachability(ctx context.Context, raw string, blocked []netip.Pre
 		result.Result = "unknown"
 		return result
 	}
+	result.addresses = ips
 	for _, ip := range ips {
 		if egressproxy.Check(ip, blocked) != nil {
 			return result

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -138,8 +137,9 @@ func proxyModelUnreachable(ctx context.Context, list []*instances.Instance, mode
 	URL  string `json:"url"`
 } {
 	type modelResult struct {
-		result  string
-		safeURL string
+		result    string
+		safeURL   string
+		addresses []netip.Addr
 	}
 	unique := map[string]bool{}
 	for _, inst := range list {
@@ -164,7 +164,7 @@ func proxyModelUnreachable(ctx context.Context, list []*instances.Instance, mode
 			safe := u.String()
 			check := checkProxyReachability(ctx, raw, nil, nil)
 			mu.Lock()
-			results[raw] = modelResult{result: check.Result, safeURL: safe}
+			results[raw] = modelResult{result: check.Result, safeURL: safe, addresses: check.addresses}
 			mu.Unlock()
 		}(raw)
 	}
@@ -198,12 +198,7 @@ func proxyModelUnreachable(ctx context.Context, list []*instances.Instance, mode
 				port = uint16(n)
 			}
 		}
-		ips := []netip.Addr{}
-		if ip, err := netip.ParseAddr(u.Hostname()); err == nil {
-			ips = append(ips, ip)
-		} else {
-			ips, _ = net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname()+".")
-		}
+		ips := check.addresses
 		opened := false
 		for _, preset := range targetPresets {
 			if presetOpensTarget(preset, strings.ToLower(strings.TrimSuffix(u.Hostname(), ".")), port, ips) {
@@ -752,12 +747,7 @@ func (s *Server) instanceProxyState(ctx context.Context, inst *instances.Instanc
 					port = uint16(p)
 				}
 			}
-			var ips []netip.Addr
-			if ip, e := netip.ParseAddr(u.Hostname()); e == nil {
-				ips = []netip.Addr{ip}
-			} else {
-				ips, _ = net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname()+".")
-			}
+			ips := check.addresses
 			for _, preset := range effectivePresets {
 				if presetOpensTarget(preset, check.Host, port, ips) {
 					names = append(names, preset.Name)
