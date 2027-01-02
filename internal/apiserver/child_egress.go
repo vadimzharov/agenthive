@@ -75,10 +75,19 @@ func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, 
 	if allowed == nil {
 		allowed = parent.EgressPresets
 	}
+	automatic := req.EgressPresets == nil
 	selected, rejected := childEgressSelection(req.EgressPresets, allowed)
 	if len(rejected) != 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "child egress presets are outside the parent's allowed list", "presets": rejected})
 		return false
+	}
+	if automatic && proxyChild && instances.EgressProxyModeOrOff(setting.EgressProxyMode) == "required" {
+		filtered, err := s.provisioner.FilterDirectInternetEgressPresets(r.Context(), *selected)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return false
+		}
+		selected = &filtered
 	}
 	req.EgressPresets = selected
 	return true

@@ -65,6 +65,18 @@ func TestInstanceKeyChildInheritsParentAppliedProxy(t *testing.T) {
 	if s.applyChildEgressPolicy(rec, r, &child) || rec.Code != 422 {
 		t.Fatalf("child proxy override accepted: status=%d body=%s", rec.Code, rec.Body.String())
 	}
+
+	plainParent := instances.StoredSpec{Name: "plain-parent", ID: "cdefghjklmnp", Namespace: "hive-cdefghjklmnp", Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"enabled":true}`)}}
+	if err := store.Reserve(context.Background(), plainParent, "req-plain"); err != nil {
+		t.Fatal(err)
+	}
+	child = instances.CreateRequest{ParentID: plainParent.ID}
+	if !s.applyChildEgressPolicy(httptest.NewRecorder(), r, &child) {
+		t.Fatal("non-proxied parent child inheritance rejected")
+	}
+	if child.EgressProxy != nil || child.EgressProxyInherited {
+		t.Fatalf("non-proxied parent forced child proxy state: preference=%v inherited=%t", child.EgressProxy, child.EgressProxyInherited)
+	}
 }
 
 func TestInstanceKeyCannotUpdateOwnProxyPreference(t *testing.T) {

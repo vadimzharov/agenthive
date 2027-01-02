@@ -570,12 +570,16 @@ func createPendingStatus(err *instances.CreatePendingError) int {
 	return http.StatusInternalServerError
 }
 
-func writeEgressProxyValidationError(w http.ResponseWriter, err error) bool {
+func isEgressProxyValidationError(err error) bool {
 	var presetErr instances.EgressPresetSelectionError
 	var envErr instances.ProxyEnvironmentConflictError
 	var preferenceErr instances.EgressProxyPreferenceError
 	var missingErr instances.EgressProxyNotInstalledError
-	if !errors.As(err, &presetErr) && !errors.As(err, &envErr) && !errors.As(err, &preferenceErr) && !errors.As(err, &missingErr) {
+	return errors.As(err, &presetErr) || errors.As(err, &envErr) || errors.As(err, &preferenceErr) || errors.As(err, &missingErr)
+}
+
+func writeEgressProxyValidationError(w http.ResponseWriter, err error) bool {
+	if !isEgressProxyValidationError(err) {
 		return false
 	}
 	writeError(w, http.StatusUnprocessableEntity, err)

@@ -294,6 +294,12 @@ func (p *Provisioner) withoutDirectInternetPresets(ctx context.Context, names []
 	return out, nil
 }
 
+// FilterDirectInternetEgressPresets removes presets that open direct internet
+// access, for automatically inherited selections while the proxy is required.
+func (p *Provisioner) FilterDirectInternetEgressPresets(ctx context.Context, names []string) ([]string, error) {
+	return p.withoutDirectInternetPresets(ctx, names)
+}
+
 func (p *Provisioner) validateProxyPresetSelection(ctx context.Context, names []string, mode string) error {
 	if mode != "required" {
 		return nil
