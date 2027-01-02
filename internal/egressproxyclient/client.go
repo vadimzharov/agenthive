@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
@@ -19,7 +20,7 @@ import (
 // Send replaces one proxy pod's complete agent snapshot. TLS is verified
 // against caPEM using serviceName even though the TCP connection targets podIP.
 func Send(ctx context.Context, podIP netip.Addr, serviceName string, caPEM, secret []byte, snapshot egressproxyapi.Snapshot) error {
-	return sendTo(ctx, net.JoinHostPort(podIP.String(), "8444"), serviceName, caPEM, secret, snapshot)
+	return sendTo(ctx, net.JoinHostPort(podIP.String(), strconv.Itoa(egressproxyapi.ControlPort)), serviceName, caPEM, secret, snapshot)
 }
 
 func sendTo(ctx context.Context, dialAddress, serviceName string, caPEM, secret []byte, snapshot egressproxyapi.Snapshot) error {

@@ -180,6 +180,22 @@ func TestNetworkPolicySettingsAuthNoneReportsEffectiveOpen(t *testing.T) {
 	if got.Mode != "restricted" || got.EffectiveMode != "open" || !got.AuthModeIgnoresRestriction {
 		t.Fatalf("unexpected auth-none response: %+v", got)
 	}
+	k8s.PrependReactor("get", "deployments", func(ktesting.Action) (bool, runtime.Object, error) {
+		return true, nil, fmt.Errorf("status read unavailable")
+	})
+	s.SetEgressProxyStatusClient(k8s, testNS)
+	w = httptest.NewRecorder()
+	s.handleGetNetworkPolicySettings(w, httptest.NewRequest(http.MethodGet, "/api/settings/network-policy", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("proxy status read changed network settings response status to %d", w.Code)
+	}
+	var degraded networkPolicySettingsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &degraded); err != nil {
+		t.Fatal(err)
+	}
+	if degraded.EgressProxy != nil {
+		t.Fatalf("unavailable proxy status should be omitted: %+v", degraded.EgressProxy)
+	}
 }
 
 func TestCredentialListExposesNeedsValueWithoutReturningSecretValues(t *testing.T) {

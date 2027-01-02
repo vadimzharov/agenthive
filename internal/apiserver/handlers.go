@@ -2501,10 +2501,10 @@ func (s *Server) handleSetRoutingSettings(w http.ResponseWriter, r *http.Request
 
 type networkPolicySettingsResponse struct {
 	instances.NetworkPolicySetting
-	EffectiveMode              string                    `json:"effectiveMode"`
-	CiliumAvailable            bool                      `json:"ciliumAvailable"`
-	AuthModeIgnoresRestriction bool                      `json:"authModeIgnoresRestriction"`
-	EgressProxy                egressProxyStatusResponse `json:"egressProxy"`
+	EffectiveMode              string                     `json:"effectiveMode"`
+	CiliumAvailable            bool                       `json:"ciliumAvailable"`
+	AuthModeIgnoresRestriction bool                       `json:"authModeIgnoresRestriction"`
+	EgressProxy                *egressProxyStatusResponse `json:"egressProxy,omitempty"`
 	Applied                    *struct {
 		Namespaces int                              `json:"namespaces"`
 		Failed     []instances.NetworkPolicyFailure `json:"failed"`
@@ -2549,12 +2549,14 @@ func (s *Server) handleGetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	if ignored {
 		effective = "open"
 	}
+	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored}
 	proxyStatus, err := s.egressProxyStatus(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
+		log.Printf("read egress proxy deployment status: %v", err)
+	} else if s.egressProxyClient != nil {
+		response.EgressProxy = &proxyStatus
 	}
-	writeJSON(w, http.StatusOK, networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, EgressProxy: proxyStatus})
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.Request) {
@@ -2602,13 +2604,16 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	}
 	proxyStatus, err := s.egressProxyStatus(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
+		log.Printf("read egress proxy deployment status: %v", err)
 	}
-	writeJSON(w, http.StatusOK, networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, EgressProxy: proxyStatus, Applied: &struct {
+	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, Applied: &struct {
 		Namespaces int                              `json:"namespaces"`
 		Failed     []instances.NetworkPolicyFailure `json:"failed"`
-	}{Namespaces: count, Failed: failed}})
+	}{Namespaces: count, Failed: failed}}
+	if err == nil && s.egressProxyClient != nil {
+		response.EgressProxy = &proxyStatus
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) handleGetK8sSandboxSettings(w http.ResponseWriter, r *http.Request) {
