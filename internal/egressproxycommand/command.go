@@ -76,14 +76,9 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 	return drainServers(ctx, proxyServer, controlServer, registry, 5*time.Second, *drain, proxy.WaitTunnels)
 }
 
-func drainServers(ctx context.Context, proxyServer, controlServer *http.Server, registry *egressproxy.Registry, grace, limit time.Duration, waitTunnels func(context.Context)) error {
+func drainServers(_ context.Context, proxyServer, controlServer *http.Server, registry *egressproxy.Registry, grace, limit time.Duration, waitTunnels func(context.Context)) error {
 	registry.Drain()
-	timer := time.NewTimer(grace)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-	case <-timer.C:
-	}
+	time.Sleep(grace)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	if err := proxyServer.Shutdown(shutdownCtx); err != nil {
