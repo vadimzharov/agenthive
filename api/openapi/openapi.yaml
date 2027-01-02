@@ -2083,6 +2083,8 @@ paths:
               type: object
               properties:
                 egressPresets: {type: array, items: {type: string}}
+                egressProxy: {type: boolean}
+                noProxy: {type: array, items: {type: string}}
               required: [egressPresets]
               additionalProperties: false
       responses:
@@ -2101,7 +2103,8 @@ paths:
                       build: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
                     required: [agent, sandbox, build]
                   egressPresets: {type: array, items: {type: string}}
-                required: [diagrams, egressPresets]
+                  egressProxy: {$ref: "#/components/schemas/InstanceEgressProxy"}
+                required: [diagrams, egressPresets, egressProxy]
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -15080,6 +15083,8 @@ components:
     InstanceNetwork:
       type: object
       properties:
+        egressProxy:
+          $ref: "#/components/schemas/InstanceEgressProxy"
         mode: {type: string, enum: [open, restricted]}
         effectivePresets:
           type: array
@@ -15147,7 +15152,33 @@ components:
             sandbox: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
             build: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
           required: [agent, sandbox, build]
-      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, applied, ciliumAvailable, diagrams]
+      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, applied, ciliumAvailable, diagrams, egressProxy]
+
+    InstanceEgressProxy:
+      type: object
+      required: [mode, effective, applied, pending, running, noProxy, model]
+      properties:
+        mode: {type: string, enum: [off, optional, default, required]}
+        effective: {type: boolean}
+        applied: {type: boolean}
+        pending: {type: boolean}
+        running: {type: boolean}
+        noProxy:
+          type: array
+          items:
+            type: object
+            required: [value, source]
+            properties:
+              value: {type: string}
+              source: {type: string, enum: [agenthive, preset, agent]}
+              preset: {type: string}
+        model:
+          type: object
+          required: [result, host, presets]
+          properties:
+            result: {type: string, enum: [ok, refused, opened, unknown]}
+            host: {type: string}
+            presets: {type: array, items: {type: string}}
 
     NetworkDiagram:
       type: object

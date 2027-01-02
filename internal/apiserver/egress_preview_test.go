@@ -192,6 +192,9 @@ func TestInstanceNetworkResponseShape(t *testing.T) {
 	if _, ok := response["applied"]; !ok {
 		t.Fatal("top-level applied condition missing")
 	}
+	if _, ok := response["egressProxy"]; !ok {
+		t.Fatal("egress proxy state missing")
+	}
 	var namespaces []struct {
 		Role     string           `json:"role"`
 		Name     string           `json:"name"`

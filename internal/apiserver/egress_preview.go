@@ -534,6 +534,11 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, err)
 		return
 	}
+	proxyState, err := s.instanceProxyState(r.Context(), inst, setting.EgressProxyMode)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
 	var access, build struct {
 		ChildEgressPresets []string `json:"childEgressPresets"`
 		BuildEgressPresets []string `json:"buildEgressPresets"`
@@ -626,7 +631,104 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 			diagrams[entry.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(ns, s.provisioner.AgentHiveNamespace(), effectiveMode, policyObjects, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: ns, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: policyObjects, Cilium: ciliumItems, HasCilium: available, ProxyEnabled: inst.Spec.EgressProxyApplied, IgnoredPresets: ignoredPresets})}
 		}
 	}
-	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effective, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available, "diagrams": diagrams})
+	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effective, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available, "diagrams": diagrams, "egressProxy": proxyState})
+}
+
+type proxyNoProxyEntry struct {
+	Value  string `json:"value"`
+	Source string `json:"source"`
+	Preset string `json:"preset,omitempty"`
+}
+
+func (s *Server) instanceProxyState(ctx context.Context, inst *instances.Instance, mode string) (map[string]any, error) {
+	effective := instances.EffectiveEgressProxy(mode, inst.Spec.EgressProxy)
+	status, err := s.egressProxyStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := s.provisioner.EffectiveNoProxy(ctx, inst.Spec)
+	if err != nil {
+		return nil, err
+	}
+	base := map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true, ".svc": true, ".cluster.local": true}
+	if host := s.provisioner.KubernetesAPIHost(); host != "" {
+		base[host] = true
+	}
+	sources := map[string]proxyNoProxyEntry{}
+	for _, value := range inst.Spec.NoProxy {
+		sources[value] = proxyNoProxyEntry{Value: value, Source: "agent"}
+	}
+	if s.definitionClient != nil {
+		var all v1alpha1.EgressPresetList
+		if err := s.definitionClient.List(ctx, &all, client.InNamespace(s.definitionNS)); err != nil {
+			return nil, err
+		}
+		for _, preset := range all.Items {
+			if instances.EgressPresetApplies(preset, inst.Spec.EgressPresets) {
+				for _, value := range preset.Spec.NoProxy {
+					sources[value] = proxyNoProxyEntry{Value: value, Source: "preset", Preset: preset.Name}
+				}
+			}
+		}
+	}
+	entriesWithSource := make([]proxyNoProxyEntry, 0, len(entries))
+	for _, value := range entries {
+		entry, ok := sources[value]
+		if !ok {
+			entry = proxyNoProxyEntry{Value: value, Source: "agenthive"}
+			if !base[value] && !base[strings.TrimPrefix(value, ".")] {
+				entry.Source = "agenthive"
+			}
+		}
+		entriesWithSource = append(entriesWithSource, entry)
+	}
+	model := map[string]any{"result": "unknown", "host": "", "presets": []string{}}
+	if inst.Spec.LLMBaseURL != "" {
+		check := checkProxyReachability(ctx, inst.Spec.LLMBaseURL, nil, nil)
+		model["result"], model["host"] = check.Result, check.Host
+		if check.Result == "refused" {
+			effectivePresets := []v1alpha1.EgressPreset{}
+			if s.definitionClient != nil {
+				var all v1alpha1.EgressPresetList
+				if e := s.definitionClient.List(ctx, &all, client.InNamespace(s.definitionNS)); e != nil {
+					return nil, e
+				}
+				for _, preset := range all.Items {
+					if instances.EgressPresetApplies(preset, inst.Spec.EgressPresets) {
+						effectivePresets = append(effectivePresets, preset)
+					}
+				}
+			}
+			var names []string
+			u, _ := url.Parse(inst.Spec.LLMBaseURL)
+			port := uint16(443)
+			if u.Scheme == "http" {
+				port = 80
+			}
+			if u.Port() != "" {
+				if p, e := strconv.Atoi(u.Port()); e == nil && p > 0 && p <= 65535 {
+					port = uint16(p)
+				}
+			}
+			var ips []netip.Addr
+			if ip, e := netip.ParseAddr(u.Hostname()); e == nil {
+				ips = []netip.Addr{ip}
+			} else {
+				ips, _ = net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname()+".")
+			}
+			for _, preset := range effectivePresets {
+				if presetOpensTarget(preset, check.Host, port, ips) {
+					names = append(names, preset.Name)
+				}
+			}
+			sort.Strings(names)
+			if len(names) > 0 {
+				model["result"] = "opened"
+			}
+			model["presets"] = names
+		}
+	}
+	return map[string]any{"mode": mode, "effective": effective, "applied": inst.Spec.EgressProxyApplied, "pending": effective != inst.Spec.EgressProxyApplied, "running": status.Installed && status.ReadyPods > 0, "noProxy": entriesWithSource, "model": model}, nil
 }
 
 func (s *Server) directPresetSkipReasons(ctx context.Context, presetNames []string, required bool) (map[string]string, error) {
@@ -691,6 +793,8 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 	}
 	var req struct {
 		EgressPresets []string `json:"egressPresets"`
+		EgressProxy   *bool    `json:"egressProxy"`
+		NoProxy       []string `json:"noProxy"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, 400, err)
@@ -707,6 +811,19 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 		return
 	}
 	setting, available, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	previewSpec := *spec
+	previewSpec.EgressPresets = req.EgressPresets
+	if req.EgressProxy != nil {
+		previewSpec.EgressProxy = req.EgressProxy
+	}
+	if req.NoProxy != nil {
+		previewSpec.NoProxy = req.NoProxy
+	}
+	proxyState, err := s.instanceProxyState(r.Context(), &instances.Instance{Spec: previewSpec}, setting.EgressProxyMode)
 	if err != nil {
 		writeError(w, 500, err)
 		return
@@ -755,9 +872,9 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 		for i := range live.Items {
 			livePolicies = append(livePolicies, &live.Items[i])
 		}
-		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.AgentHiveNamespace(), s.provisioner.EffectiveIngressMode(setting.Mode), livePolicies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: item.namespace, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: byNS[item.namespace], Cilium: ciliumByNS[item.namespace], HasCilium: available, ProxyEnabled: spec.EgressProxyApplied, IgnoredPresets: ignoredPresets})}
+		diagrams[item.role] = netdiagram.Diagram{In: netdiagram.AnalyzeIngress(item.namespace, s.provisioner.AgentHiveNamespace(), s.provisioner.EffectiveIngressMode(setting.Mode), livePolicies, setting.Mode == "restricted-cilium" && available, len(ports) > 0), Out: netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: item.namespace, AgentHiveNamespace: s.provisioner.AgentHiveNamespace(), PodCIDRs: podCIDRs, AddressFamilies: netdiagram.AddressFamiliesFromPodCIDRs(podCIDRs), Policies: byNS[item.namespace], Cilium: ciliumByNS[item.namespace], HasCilium: available, ProxyEnabled: instances.EffectiveEgressProxy(setting.EgressProxyMode, previewSpec.EgressProxy), IgnoredPresets: ignoredPresets})}
 	}
-	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets})
+	writeJSON(w, 200, map[string]any{"diagrams": diagrams, "egressPresets": req.EgressPresets, "egressProxy": proxyState})
 }
 
 func instanceAttachChanged(ctx context.Context, provisioner *instances.Provisioner, agent *instances.Instance, proposed, saved map[string]string) (bool, error) {

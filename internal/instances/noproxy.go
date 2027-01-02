@@ -86,3 +86,16 @@ func (p *Provisioner) EffectiveNoProxy(ctx context.Context, spec StoredSpec) ([]
 	sort.Strings(out)
 	return out, nil
 }
+
+// KubernetesAPIHost returns the hostname or address used by this provisioner
+// for Kubernetes API requests, for display alongside effective NO_PROXY data.
+func (p *Provisioner) KubernetesAPIHost() string {
+	if p.restConfig == nil {
+		return ""
+	}
+	parsed, err := url.Parse(p.restConfig.Host)
+	if err != nil {
+		return ""
+	}
+	return parsed.Hostname()
+}
