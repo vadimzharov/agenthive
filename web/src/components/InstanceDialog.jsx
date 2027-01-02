@@ -75,6 +75,7 @@ import { customiseTemplate } from "./templates/templateCustomise.js";
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 import { NetworkStep } from "./instance-dialog/NetworkStep";
 import { shouldShowNetworkStep } from "./instance-dialog/networkVisibility.js";
+import { defaultProxyChoice, presetNamesForProxy, proxyChoiceChangedPresets } from "./instance-dialog/egressProxyDialog.js";
 import { AskHelperPanel, HelperPanelBoundary } from "./helper/AskHelperPanel.jsx";
 import { buildHelperPlaceValues } from "../lib/helper/context.js";
 
@@ -421,6 +422,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Default presets are only pre-filled on create when the user hasn't
   // touched the step yet.
   const networkStepTouched = useRef(false);
+  const networkPresetsTouched = useRef(false);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
     if (open) {
@@ -687,6 +689,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         const hasProxyFields = Object.hasOwn(s, "egressProxyMode") || Object.hasOwn(s, "egressProxyInstalled");
         setEgressProxyMode(s.egressProxyMode || "off");
         setEgressProxyAvailable(hasProxyFields);
+        if (!instance && !templateMode && hasProxyFields) {
+          setForm((f) => ({ ...f, egressProxy: defaultProxyChoice(s.egressProxyMode) }));
+        }
         setBuildkitFleetSettings({ values: { defaultBuildEgressPresets: s.defaultBuildEgressPresets || [], ownersMayChangeBuildEgress: s.ownersMayChangeBuildEgress === true } });
       })
       .catch(() => {
@@ -742,9 +747,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Network step yet.
   useEffect(() => {
     if (instance || egressPresets.length === 0 || networkStepTouched.current) return;
-    const defaults = egressPresets
-      .filter((p) => (p.spec?.attach || p.attach) === "default")
-      .map((p) => p.metadata?.name || p.name);
+    const defaults = presetNamesForProxy(egressPresets, form.egressProxy);
     if (defaults.length > 0) {
       setForm((f) => ({ ...f, egressPresets: defaults }));
     }
@@ -753,7 +756,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       setForm((f) => ({ ...f, buildEgressPresets: buildkitFleetSettings.values.defaultBuildEgressPresets }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [egressPresets, buildkitFleetSettings, !!instance]);
+  }, [egressPresets, buildkitFleetSettings, !!instance, form.egressProxy]);
 
   // The image the dialog filled in from the definition/defaults. Sent on
   // create only if the user changed it: an unchanged default isn't an
@@ -2326,7 +2329,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     proxyMode={egressProxyMode}
                     proxyOn={form.egressProxy}
                     noProxy={form.noProxy}
-                    onProxyChange={(change) => setForm((f) => ({ ...f, ...(Object.hasOwn(change, "proxyOn") ? { egressProxy: change.proxyOn } : {}), ...(Object.hasOwn(change, "noProxy") ? { noProxy: change.noProxy } : {}) }))}
+                    onProxyChange={(change) => {
+                      if (Object.hasOwn(change, "proxyOn")) {
+                        const nextProxyOn = change.proxyOn;
+                        setForm((f) => ({ ...f, egressProxy: nextProxyOn, egressPresets: proxyChoiceChangedPresets(f.egressPresets, egressPresets, nextProxyOn, networkPresetsTouched.current) }));
+                      }
+                      if (Object.hasOwn(change, "noProxy")) setForm((f) => ({ ...f, noProxy: change.noProxy }));
+                      if (Object.hasOwn(change, "presets")) { networkStepTouched.current = true; networkPresetsTouched.current = true; setForm((f) => ({ ...f, egressPresets: change.presets })); }
+                    }}
                     selected={form.egressPresets}
                     onChange={(presets) => { networkStepTouched.current = true; setForm((f) => ({ ...f, egressPresets: presets })); }}
                     buildEgressPresets={egressPresets}
