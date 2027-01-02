@@ -1,12 +1,11 @@
 # Design note: the egress proxy
 
-Status: **draft for approval** (2027-01-02). Tracking issue:
+Status: **agreed** with the maintainer on 2027-01-02. Tracking issue:
 [#1007](https://github.com/vadimzharov/agenthive/issues/1007), which has the
 problem, the decisions so far and the spike results. Mockups:
 [`1007/`](1007/README.md). No code exists yet.
 
-This note says how v0.11.1 works. [To confirm](#to-confirm) lists what the
-maintainer hasn't decided yet. Host rules and the log in the UI follow in
+This note says how v0.11.1 works. Host rules and the log in the UI follow in
 v0.11.2 (#1428), tokens added by the proxy in v0.11.3 (#1426).
 
 ## In short
@@ -156,9 +155,9 @@ itself or for a child.
 - **It depends on the network plugin.** Without one that enforces network
   policies, the proxy is only a suggestion.
 
-## To confirm
+## Decided with this note
 
-| # | Question | Proposal |
+| # | Question | Decision |
 |---|---|---|
 | C1 | Who decides that an agent uses the proxy (Q1 in #1007)? | The four modes above |
 | C2 | When do running agents switch? | At their next restart, also for **Required**. The alternative cuts running work at once |
@@ -177,7 +176,7 @@ Each part is one pull request with tests and docs.
    A separate security review before merging.
 3. **The agent side:** setting, API, variables, SSH, builds, policies, child
    agents and templates.
-4. **The UI** (#1429), once the mockups are approved and the API exists.
+4. **The UI** (#1429), once the API exists.
 
 **Verification on k8s-03**, in addition to the list in #1007: an AgentHive
 upgrade while an agent streams a model reply, a proxy pod that restarts while
