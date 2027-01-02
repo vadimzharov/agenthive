@@ -64,6 +64,7 @@ VALID_ROWS=(
     stop-start
     create-empty-settings
     restricted-no-presets
+    restricted-sandbox-guard
     upgrade-rerender
     update-all
     auth-none
@@ -1680,6 +1681,33 @@ run_restricted_no_presets_row() {
     fi
 }
 
+run_restricted_sandbox_guard_row() {
+    local start=$SECONDS row=restricted-sandbox-guard response code
+    NETWORK_POLICY_BACKUP_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-network.XXXXXX")
+    chmod 600 "$NETWORK_POLICY_BACKUP_FILE"
+    if ! response=$(ah_curl_short "$AH/api/settings/network-policy"); then
+        fail_row "$row" "$((SECONDS-start))s" 'could not read network policy settings'
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
+    fi
+    jq '{mode,ingressFrom:(.ingressFrom // []),agentEgress:"open"}' <<<"$response" >"$NETWORK_POLICY_BACKUP_FILE"
+    # Switch to Restricted to test the sandbox egress guard.
+    local restricted_json
+    restricted_json=$(jq '.agentEgress="restricted"' <<<"$response")
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary <<<"$restricted_json" || true)
+    if [[ "$code" != 200 ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "could not set Restricted (HTTP $code)"
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
+    fi
+    run_all_caps_row "$row" opencode restricted-sandbox-guard
+    # Restore original settings.
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" || true)
+    if [[ "$code" != 200 ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not restore network policy settings'
+    else
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""
+    fi
+}
+
 http_route_has_surface() {
     local route_json=$1 host=$2 parents_json=$3
     jq -e --arg host "$host" --argjson parents "$parents_json" '
@@ -2976,6 +3004,7 @@ run_row() {
         stop-start) run_stop_start ;;
         create-empty-settings) run_empty_settings_row ;;
         restricted-no-presets) run_restricted_no_presets_row ;;
+        restricted-sandbox-guard) run_restricted_sandbox_guard_row ;;
         upgrade-rerender) run_upgrade_rerender ;;
         update-all) run_update_all ;;
         auth-none) run_auth_rows none ;;
@@ -4621,7 +4650,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,restricted-no-presets,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,restricted-no-presets,restricted-sandbox-guard,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do
