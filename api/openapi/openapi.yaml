@@ -44,7 +44,7 @@ paths:
     post:
       operationId: checkEgressProxyTarget
       x-agenthive-access-level: user
-      x-agenthive-read-only-api-key-allowed: true
+      x-agenthive-read-only-api-key-allowed: false
       summary: Check whether a model URL can use the egress proxy
       tags: [Egress proxy]
       requestBody:

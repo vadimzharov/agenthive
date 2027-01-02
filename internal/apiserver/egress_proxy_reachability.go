@@ -19,6 +19,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -156,7 +157,7 @@ func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) 
 	}
 	opened := false
 	for _, preset := range all.Items {
-		if presetOpensTarget(preset, checked.Host, port, ips) {
+		if presetOpensTarget(preset, checked.Host, port, ips) || s.presetOpensService(r.Context(), preset, checked.Host, port) {
 			if preset.Spec.Attach != "required" {
 				result.Presets = append(result.Presets, preset.Name)
 			}
@@ -170,6 +171,48 @@ func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) 
 	}
 	sort.Strings(result.Presets)
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) presetOpensService(ctx context.Context, preset v1alpha1.EgressPreset, host string, port uint16) bool {
+	if s.provisioner == nil {
+		return false
+	}
+	parts := strings.Split(strings.TrimSuffix(strings.ToLower(host), "."), ".")
+	if len(parts) < 4 || parts[2] != "svc" {
+		return false
+	}
+	nsName, serviceName := parts[1], parts[0]
+	core := s.provisioner.KubernetesClient().CoreV1()
+	service, err := core.Services(nsName).Get(ctx, serviceName, metav1.GetOptions{})
+	if err != nil || service.Spec.Type == corev1.ServiceTypeExternalName {
+		return false
+	}
+	namespace, err := core.Namespaces().Get(ctx, nsName, metav1.GetOptions{})
+	if err != nil {
+		return false
+	}
+	for _, rule := range preset.Spec.Egress {
+		if !ruleAllowsPort(rule.Ports, port) {
+			continue
+		}
+		for _, peer := range rule.To {
+			if peer.NamespaceSelector == nil {
+				continue
+			}
+			nsSelector, err := metav1.LabelSelectorAsSelector(peer.NamespaceSelector)
+			if err != nil || !nsSelector.Matches(labels.Set(namespace.Labels)) {
+				continue
+			}
+			if peer.PodSelector == nil {
+				return true
+			}
+			podSelector, err := metav1.LabelSelectorAsSelector(peer.PodSelector)
+			if err == nil && podSelector.Matches(labels.Set(service.Spec.Selector)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *Server) egressProxyBlockedCIDRs(ctx context.Context) ([]netip.Prefix, error) {
@@ -209,7 +252,7 @@ func (s *Server) egressProxyBlockedCIDRs(ctx context.Context) ([]netip.Prefix, e
 func checkProxyReachability(ctx context.Context, raw string, blocked []netip.Prefix, lookup func(context.Context, string) ([]netip.Addr, error)) proxyReachability {
 	result := proxyReachability{Result: "refused"}
 	u, err := url.Parse(raw)
-	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return result
 	}
 	result.Host = strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
