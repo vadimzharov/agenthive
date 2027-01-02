@@ -442,6 +442,9 @@ export const api = {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
   listEgressPresets: () => request("/api/egress-presets"),
+  checkEgressProxy: (body) => request("/api/egress-proxy/check", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }),
   createEgressPreset: (payload) => request("/api/egress-presets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
   updateEgressPreset: (name, payload) => request(`/api/egress-presets/${encodeURIComponent(name)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
   deleteEgressPreset: (name) => request(`/api/egress-presets/${encodeURIComponent(name)}`, { method: "DELETE" }),

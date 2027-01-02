@@ -409,6 +409,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [agentEgress, setAgentEgress] = useState("open");
   const [egressProxyMode, setEgressProxyMode] = useState("off");
   const [egressProxyAvailable, setEgressProxyAvailable] = useState(false);
+  const [egressProxyModelCheck, setEgressProxyModelCheck] = useState(null);
   const [buildkitFleetSettings, setBuildkitFleetSettings] = useState(null);
   const [agentDefinitions, setAgentDefinitions] = useState([]);
   const [resourceDefaults, setResourceDefaults] = useState([]);
@@ -423,6 +424,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // touched the step yet.
   const networkStepTouched = useRef(false);
   const networkPresetsTouched = useRef(false);
+  const modelCheckSequence = useRef(0);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
     if (open) {
@@ -757,6 +759,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [egressPresets, buildkitFleetSettings, !!instance, form.egressProxy]);
+
+  useEffect(() => {
+    const sequence = ++modelCheckSequence.current;
+    setEgressProxyModelCheck(null);
+    const url = form.llmBaseUrl.trim();
+    if (!egressProxyAvailable || !form.egressProxy || !url) return undefined;
+    const timer = setTimeout(() => {
+      api.checkEgressProxy({ url, egressPresets: form.egressPresets, noProxy: form.noProxy })
+        .then((result) => { if (modelCheckSequence.current === sequence) setEgressProxyModelCheck(result); })
+        .catch(() => { if (modelCheckSequence.current === sequence) setEgressProxyModelCheck(null); });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [egressProxyAvailable, form.egressProxy, form.llmBaseUrl, form.egressPresets, form.noProxy]);
 
   // The image the dialog filled in from the definition/defaults. Sent on
   // create only if the user changed it: an unchanged default isn't an
@@ -1462,6 +1477,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           : stepStatuses.includes("error")
             ? "Fix the marked steps to create."
             : "Ready: every remaining step is optional.";
+  const modelProxyWarning = egressProxyModelCheck?.result === "refused" ? egressProxyModelCheck : null;
+  const dialogFooterMessage = modelProxyWarning ? "Check the Network step: this agent couldn't reach its model." : footerMessage;
+  const addModelResolution = () => {
+    if (!modelProxyWarning) return;
+    if (modelProxyWarning.needsNoProxy) {
+      const host = modelProxyWarning.host;
+      if (host && !form.noProxy.includes(host)) setForm((f) => ({ ...f, noProxy: [...f.noProxy, host] }));
+      return;
+    }
+    const preset = modelProxyWarning.presets?.[0];
+    if (preset && !form.egressPresets.includes(preset)) setForm((f) => ({ ...f, egressPresets: [...f.egressPresets, preset] }));
+  };
   const activeStepID = STEPS[activeStep]?.id || "agent";
   const helperPlaceID = helperPlaceForDialog({ activeStepID, createView, templateMode, editingName });
   // The form is filled with the default image, so compare with that one.
@@ -2323,6 +2350,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {STEPS[activeStep]?.id === "network" && (
                   <>
+                  {modelProxyWarning && <Callout><p><strong>This agent couldn&apos;t reach its model.</strong>{" "}{modelProxyWarning.needsNoProxy ? <>The proxy refuses <code>{modelProxyWarning.host}</code>. Add the name to <strong>Skip the proxy for</strong>.</> : <>The proxy refuses <code>{modelProxyWarning.host}</code>. Add a preset that opens it.</>}</p><Button type="button" variant="secondary" size="sm" className="mt-2" onClick={addModelResolution}>{modelProxyWarning.needsNoProxy ? "Add name" : "Add preset"}</Button></Callout>}
                   {activeDefinition?.install?.npm && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent installs its CLI from npm when it starts. Under Restricted egress, select a preset that reaches your npm registry, or ask an administrator to apply an agent image override from the <a className="underline" href="/images">Images page</a>.</p>}
                   <NetworkStep
                     presets={agentEgress === "restricted" || (form.egressProxy === true) ? egressPresets : []}
@@ -2537,7 +2565,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             {!templateMode && <Button type="button" variant="secondary" onClick={() => setSaveAsOpen(true)}>Save as template…</Button>}
             {error ? (
               <span role="alert" className="flex basis-full items-start gap-1 text-xs text-red-400 sm:mr-auto sm:basis-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}{/credentials need a value after a restore/i.test(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</span>
-            ) : footerMessage ? (
+            ) : dialogFooterMessage ? (
               <span className="basis-full text-xs text-muted-foreground sm:mr-auto sm:basis-auto">
                 {blocked && firstStep !== null ? (
                   <>
@@ -2549,7 +2577,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     }
                   </>
                 ) : (
-                  footerMessage
+                  dialogFooterMessage
                 )}
               </span>
             ) : (
