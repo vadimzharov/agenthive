@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -49,6 +50,24 @@ func TestEgressPoliciesFailed(t *testing.T) {
 				t.Fatalf("got %t, want %t", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProxiedHostCapabilityDoesNotWarnWithoutCilium(t *testing.T) {
+	requirement := egressrequirements.Requirement{Capability: "git", Target: egressrequirements.Target{Kind: egressrequirements.HostTarget, Host: "git.example"}}
+	if shouldWarnUnappliedHostRequirement(requirement, false, true) {
+		t.Fatal("proxied host capability should not be reported as unapplied without Cilium")
+	}
+	if !shouldWarnUnappliedHostRequirement(requirement, false, false) {
+		t.Fatal("unproxied host capability should retain the existing no-Cilium warning")
+	}
+}
+
+func TestPreviewUsesRestrictedPoliciesWhenEgressOpenAndProxyApplied(t *testing.T) {
+	setting := &NetworkPolicySetting{AgentEgress: "open"}
+	spec := StoredSpec{EgressProxyApplied: true}
+	if !shouldApplyRestrictedEgress(setting, spec) {
+		t.Fatal("proxied agent with Open egress must preview Restricted policies")
 	}
 }
 

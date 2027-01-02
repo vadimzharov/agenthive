@@ -8081,7 +8081,7 @@ paths:
                   type: array
                   items: {$ref: "#/components/schemas/NetworkPolicyPeer"}
                 agentEgress: {type: string, enum: [open, restricted]}
-                egressProxyMode: {type: string, enum: [off, optional, default, required], default: off}
+                egressProxyMode: {type: string, enum: [off, optional, default, required]}
                 attach: {type: object, additionalProperties: {type: string, enum: [required, default, optional]}}
       responses:
         "200":
@@ -15152,9 +15152,11 @@ components:
     NetworkDiagramLine:
       type: object
       properties:
-        id: {type: string, enum: [agenthive, public, agents, cluster, self, others, internet, private, metadata, own, kubernetes, dns]}
+        id: {type: string, description: "Stable diagram line ID, including internet-direct."}
         state: {type: string, enum: [allowed, partly, blocked, problem, ownerCanAdd]}
         reason: {type: string, description: Fixed reason code interpreted by the client.}
+        via: {type: string, enum: [proxy], description: Access on this line goes through the egress proxy.}
+        notApplied: {type: array, items: {type: string}, description: Presets stored for the agent that do not apply.}
         places: {type: array, items: {$ref: "#/components/schemas/NetworkDiagramPlace"}}
         presets: {type: array, items: {type: string}}
         rules: {type: array, items: {type: string}}
