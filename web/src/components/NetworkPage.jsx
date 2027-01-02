@@ -505,7 +505,20 @@ function NetworkReview({ items, preview, restricting, proxyChanges, presetNames 
         {proxyChanges.presetsNotApplied?.length > 0 && <p>Presets that stop applying: {proxyChanges.presetsNotApplied.map((p) => `"${p.preset}" for ${p.agents} agent${p.agents === 1 ? "" : "s"}`).join(", ")}.</p>}
         {proxyChanges.modelUnreachable?.length > 0 && <div className="flex items-start gap-2.5 rounded-md border border-orange-500/40 bg-orange-500/5 p-3 text-xs text-orange-300">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <p><strong>{proxyChanges.modelUnreachable.length} agents may lose their model.</strong> {proxyChanges.modelUnreachable.map((a) => a.name).join(", ")} use <code>{proxyChanges.modelUnreachable[0].url}</code>, a private address that the proxy refuses. Add a preset that opens it before you restart them.</p>
+          <p><strong>{proxyChanges.modelUnreachable.length} agents may lose their model.</strong>{" "}
+            {proxyChanges.modelUnreachable.map((a) => a.name).join(", ")} use{" "}
+            <code>{proxyChanges.modelUnreachable[0].url}</code>, a private address that the proxy refuses.{" "}
+            {proxyChanges.modelUnreachable[0]?.needsNoProxy
+              ? "Add the name to Skip the proxy for, or add a preset that opens it."
+              : "Add a preset that opens it."} before you restart them.
+          </p>
+        </div>}
+        {proxyChanges.noInternet?.length > 0 && <div className="flex items-start gap-2.5 rounded-md border border-orange-500/40 bg-orange-500/5 p-3 text-xs text-orange-300">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            <strong>{proxyChanges.noInternet.length} agent{proxyChanges.noInternet.length === 1 ? "" : "s"} will have no internet access.</strong>{" "}
+            {proxyChanges.noInternet.map((a) => a.name).join(", ")} have no preset that opens the internet. Add one before you restart them.
+          </p>
         </div>}
       </div>}
       {restricting && <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">

@@ -7,6 +7,7 @@ import { formatRequirement } from "./requirementFormat.js";
 import { NetworkDiagram } from "../network/diagram/NetworkDiagram.jsx";
 import { AgentPresetEditor } from "./AgentPresetEditor.jsx";
 import { EgressProxyFields } from "../network/EgressProxyFields.jsx";
+import { hasNoInternet } from "../network/egressProxyFields.js";
 
 // Source label for a preset's origin.
 function sourceLabel(source) {
@@ -243,33 +244,43 @@ function RestrictedContent({ network, presets, capabilities, onEdit }) {
   );
 }
 
-// Inline proxy + presets editor for the agent’s Network tab.
-function ProxyEditor({ proxy, proxyData, presets, effectivePresets, mode, modelWarning, onCancel, onSave, editChangesProxy }) {
+// Inline proxy + presets editor for the agent's Network tab.
+function ProxyEditor({ proxy, proxyData, presets, effectivePresets, mode, modelWarning, onCancel, onSave, editChangesProxy, networkMode }) {
   const isRequired = mode === "required";
-  const [changes, setChanges] = useState(proxy);
+  const [proxyOn, setProxyOn] = useState(proxy.proxyOn);
+  const [noProxy, setNoProxy] = useState(proxy.noProxy || []);
+  const [selected, setSelected] = useState(effectivePresets.map((p) => p.name || p.metadata?.name));
+
+  const noInternet = hasNoInternet({ restricted: networkMode === "restricted", proxyOn, presets, selected });
+
   return (
     <div className="rounded-lg border border-border bg-card p-5 space-y-4">
       <EgressProxyFields
         mode={mode}
-        proxyOn={changes.proxyOn}
-        noProxy={changes.noProxy}
+        proxyOn={proxyOn}
+        noProxy={noProxy}
         presets={presets}
-        effectivePresets={effectivePresets.filter((p) => changes.presets?.includes(p.name || p.metadata?.name))}
-        onChange={(c) => setChanges((prev) => ({ ...prev, ...c }))}
-        modelWarning={modelWarning}
+        selected={selected}
+        model={modelWarning}
+        noInternet={noInternet}
+        onChange={(c) => {
+          if (c.proxyOn !== undefined) setProxyOn(c.proxyOn);
+          if (c.noProxy !== undefined) setNoProxy(c.noProxy);
+          if (c.presets !== undefined) setSelected(c.presets);
+        }}
       />
       <div className="flex items-center justify-end gap-2 text-sm">
         <span className="text-muted-foreground">
-          {editChangesProxy ? "Turning the proxy on or off needs a restart, which stops running work. Until then the agent keeps its current access." : changes.presets ? "Applies at once, without a restart." : ""}
+          {editChangesProxy ? "Turning the proxy on or off needs a restart, which stops running work. Until then the agent keeps its current access." : ""}
         </span>
         <button type="button" className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted" onClick={onCancel}>Cancel</button>
         {editChangesProxy ? (
           <>
-            <button type="button" className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted" onClick={() => onSave(changes, false)}>Save, restart later</button>
-            <button type="button" className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-medium text-black" onClick={() => onSave(changes, true)}>Save and restart</button>
+            <button type="button" className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted" onClick={() => onSave({ proxyOn, noProxy, presets: selected }, false)}>Save, restart later</button>
+            <button type="button" className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-medium text-black" onClick={() => onSave({ proxyOn, noProxy, presets: selected }, true)}>Save and restart</button>
           </>
         ) : (
-          <button type="button" className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-medium text-black" disabled={!changes.presets} onClick={() => onSave(changes, false)}>Save</button>
+          <button type="button" className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-medium text-black" onClick={() => onSave({ proxyOn, noProxy, presets: selected }, false)}>Save</button>
         )}
       </div>
     </div>
@@ -302,20 +313,23 @@ function ProxyInfoSection({ proxy, presets }) {
         <div className="grid grid-cols-[170px_1fr] gap-3 border-t border-border py-2">
           <span className="text-muted-foreground">Direct, by preset</span>
           <span>
-            {effectivePresets.length ? effectivePresets.map((p) => {
-              const name = p.displayName || p.name;
-              const opensDirect = p.opensInternetDirectly;
-              return <span key={p.name}>{name}{opensDirect ? <span className="ml-1 rounded border border-orange-500/40 px-1 py-0.5 text-[10px] uppercase text-orange-400">Around the proxy</span> : ""}</span>;
-            }).join(", ") : "None"}
+            {effectivePresets.length ? (
+              <>
+                {effectivePresets.map((p, i) => {
+                  const name = p.displayName || p.name;
+                  const opensDirect = p.opensInternetDirectly;
+                  return <React.Fragment key={p.name}>{i > 0 && ", "}{name}{opensDirect ? <span className="ml-1 rounded border border-orange-500/40 px-1 py-0.5 text-[10px] uppercase text-orange-400">Around the proxy</span> : ""}</React.Fragment>;
+                })}
+              </>
+            ) : "None"}
           </span>
         </div>
         <div className="grid grid-cols-[170px_1fr] gap-3 border-t border-border py-2">
           <span className="text-muted-foreground">Skips the proxy for</span>
           <span>
-            <code className="rounded bg-muted px-1 py-0.5">localhost</code>{" "}
-            <code className="rounded bg-muted px-1 py-0.5">.svc</code>{" "}
-            <code className="rounded bg-muted px-1 py-0.5">.cluster.local</code>{" "}
-            {noProxyNames.map((n) => <code key={n.value} className="rounded bg-muted px-1 py-0.5">{n.value}</code>)}
+            {noProxyNames.length > 0
+              ? noProxyNames.map((n, i) => <React.Fragment key={n.value}>{i > 0 && " "}<code className="rounded bg-muted px-1 py-0.5">{n.value}</code></React.Fragment>)
+              : "this agent's own services, the Kubernetes API"}
           </span>
         </div>
       </div>
@@ -428,7 +442,8 @@ export function AgentNetworkTab({ instance, onEdit }) {
   // Whether the tab can be edited (Restricted OR proxy mode isn’t Off)
   const canEdit = network.mode === "restricted" || proxyMode !== "off";
   // Whether the edit changes proxy (needs restart) vs only presets
-  const editChangesProxy = proxyEdit && (proxyEdit.proxyOn !== proxyEffective || proxyEdit.noProxy !== (proxy?.noProxy || []).map((n) => n.value).join(", "));
+  const savedNoProxy = (proxy?.noProxy || []).map((n) => n.value);
+  const editChangesProxy = proxyEdit && (proxyEdit.proxyOn !== proxyEffective || JSON.stringify(proxyEdit.noProxy) !== JSON.stringify(savedNoProxy));
 
   return <div className="space-y-4 p-4 sm:p-6">
     {/* Restart pending banner */}
@@ -444,20 +459,18 @@ export function AgentNetworkTab({ instance, onEdit }) {
     <NetworkDiagram diagram={diagrams[currentPart]} savedDiagram={preview ? savedDiagrams[currentPart] : undefined} part={currentPart} parts={availableParts} onPartChange={setPart}
       subject={subject} centerLabel={instance.spec.name} ciliumAvailable={network.ciliumAvailable}
       presetNames={Object.fromEntries(presets.map((preset) => [preset.metadata?.name || preset.name, preset.spec?.displayName || preset.metadata?.name || preset.name]))}
-      actions={canEdit && !preview && !savedPresets && !proxyEdit && <button type="button" onClick={() => { if (proxyMode !== "off") setProxyEdit({ proxyOn: proxyEffective, noProxy: noProxyList.map((n) => n.value).join(", "), presets: effectivePresets.map((p) => p.name || p.metadata?.name) }); else setPreview({}); }} className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted">Edit access</button>}
+      actions={canEdit && !preview && !savedPresets && !proxyEdit && <button type="button" onClick={() => { if (proxyMode !== "off") setProxyEdit({ proxyOn: proxyEffective, noProxy: noProxyList.map((n) => n.value), presets: effectivePresets.map((p) => p.name || p.metadata?.name) }); else setPreview({}); }} className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted">Edit access</button>}
       preview={!!preview || !!proxyEdit} status={status} loading={!!preview?.loading}
       error={preview ? preview.error : failed && !applying ? `The current rules couldn't be applied. ${network.applied.message || ""}` : ""} />
     {saveResult && <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm">{saveResult}</p>}
     {preview && <AgentPresetEditor instance={instance} presets={presets} onPreview={updatePreview} onCancel={() => setPreview(null)} onSaved={(names) => { setPreview(null); setSavedPresets(names); }} />}
-    {proxyEdit && <ProxyEditor proxy={proxyEdit} proxyData={proxy} presets={presets} effectivePresets={effectivePresets} mode={proxyMode} modelWarning={modelWarning}
+    {proxyEdit && <ProxyEditor proxy={proxyEdit} proxyData={proxy} presets={presets} effectivePresets={effectivePresets} mode={proxyMode} modelWarning={modelWarning} networkMode={network.mode}
       onCancel={() => setProxyEdit(null)}
       onSave={async (changes, restart) => {
         try {
           const payload = { egressPresets: changes.presets };
           if (changes.proxyOn !== undefined) payload.egressProxy = changes.proxyOn;
-          if (changes.noProxy !== undefined) payload.noProxy = changes.noProxy.split(/[\s,]+/).filter(Boolean);
-          await api.previewInstanceNetwork(instance.spec.id, payload).catch(() => {});
-          // Save via the instance update API
+          if (changes.noProxy && changes.noProxy.length > 0) payload.noProxy = changes.noProxy;
           await api.updateInstance(instance.spec.id, payload);
           if (restart) {
             try { await api.restartInstance(instance.spec.id); setSaveResult("Saved and restarting."); }
