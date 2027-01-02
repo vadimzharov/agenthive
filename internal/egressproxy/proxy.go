@@ -404,6 +404,11 @@ func (p *Proxy) logger() *eventLogger {
 
 func (p *Proxy) logUnknown(ip netip.Addr) {
 	unknownLogMu.Lock()
+	for source, timestamp := range unknownLoggedAt {
+		if time.Since(timestamp) >= time.Minute {
+			delete(unknownLoggedAt, source)
+		}
+	}
 	if time.Since(unknownLoggedAt[ip]) < time.Minute {
 		unknownLogMu.Unlock()
 		return
