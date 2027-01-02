@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Info, Plus, Shield, ShieldCheck, CircleAlert } from "lucide-react";
+import { AlertCircle, Info, Plus, Shield, ShieldCheck, CircleAlert } from "lucide-react";
 import { PageHeader } from "./ui/PageHeader";
 import { api } from "../lib/api";
 import { Button } from "./ui/button";
