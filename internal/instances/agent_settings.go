@@ -55,9 +55,36 @@ type NetworkPolicySetting struct {
 	// AgentEgress controls outbound policy generation independently of ingress.
 	// Missing values retain the historical open behavior.
 	AgentEgress string `json:"agentEgress,omitempty"`
-	// EgressProxyMode is the fleet mode used when resolving direct-exception
-	// presets for an already-applied proxy workload.
+	// EgressProxyMode controls proxy use by newly created and restarted agents.
+	// Empty values from older saved settings mean off.
 	EgressProxyMode string `json:"egressProxyMode,omitempty"`
+}
+
+// EffectiveEgressProxy applies fleet policy to an optional owner preference.
+func EffectiveEgressProxy(mode string, requested *bool) bool {
+	switch mode {
+	case "required":
+		return true
+	case "off":
+		return false
+	case "default":
+		return requested == nil || *requested
+	default: // optional and legacy empty settings
+		return requested != nil && *requested
+	}
+}
+
+func validateEgressProxyPreference(mode string, requested *bool) error {
+	if requested == nil {
+		return nil
+	}
+	if mode == "off" && *requested {
+		return fmt.Errorf("egressProxy cannot be enabled while the fleet egress proxy mode is off")
+	}
+	if mode == "required" && !*requested {
+		return fmt.Errorf("egressProxy cannot be disabled while the fleet egress proxy mode is required")
+	}
+	return nil
 }
 
 func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*NetworkPolicySetting, error) {
@@ -72,6 +99,9 @@ func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*Netw
 		}
 		if setting.AgentEgress == "" {
 			setting.AgentEgress = "open"
+		}
+		if setting.EgressProxyMode == "" {
+			setting.EgressProxyMode = "off"
 		}
 		return &setting, nil
 	}

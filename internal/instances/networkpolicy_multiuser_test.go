@@ -115,6 +115,25 @@ func TestExposedPortsMode(t *testing.T) {
 	}
 }
 
+func TestEffectiveEgressProxy(t *testing.T) {
+	no, yes := false, true
+	tests := []struct {
+		mode      string
+		requested *bool
+		want      bool
+	}{
+		{"off", nil, false}, {"off", &yes, false},
+		{"optional", nil, false}, {"optional", &yes, true}, {"optional", &no, false},
+		{"default", nil, true}, {"default", &yes, true}, {"default", &no, false},
+		{"required", nil, true}, {"required", &yes, true}, {"required", &no, true},
+	}
+	for _, tt := range tests {
+		if got := EffectiveEgressProxy(tt.mode, tt.requested); got != tt.want {
+			t.Errorf("EffectiveEgressProxy(%q, %v) = %t, want %t", tt.mode, tt.requested, got, tt.want)
+		}
+	}
+}
+
 func TestNetworkPolicySettingsSeedOnceAndStoredWins(t *testing.T) {
 	ctx := context.Background()
 	p, _ := newTestProvisionerNP(t, "local", "restricted", "", false)
@@ -208,6 +227,22 @@ func TestNetworkPolicySettingValidationErrors(t *testing.T) {
 			t.Fatalf("expected typed validation error, got %v", err)
 		}
 	})
+	t.Run("unknown egress proxy mode", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "open", EgressProxyMode: "sometimes"})
+		var validation NetworkPolicyValidationError
+		if !errors.As(err, &validation) || !strings.Contains(err.Error(), "egressProxyMode") {
+			t.Fatalf("expected egressProxyMode validation error, got %v", err)
+		}
+	})
+	t.Run("proxy mode requires installed deployment", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "open", EgressProxyMode: "optional"})
+		var validation NetworkPolicyValidationError
+		if !errors.As(err, &validation) || !strings.Contains(err.Error(), "proxy must be installed") {
+			t.Fatalf("expected missing proxy validation error, got %v", err)
+		}
+	})
 	t.Run("missing Cilium CRD", func(t *testing.T) {
 		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
 		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "restricted-cilium"})
@@ -229,6 +264,17 @@ func TestNetworkPolicySettingValidationErrors(t *testing.T) {
 			t.Fatalf("error lacks ingressFrom[0]: %v", err)
 		}
 	})
+}
+
+func TestNetworkPolicySettingDefaultsEgressProxyModeOff(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	got, _, err := p.NetworkPolicySettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.EgressProxyMode != "off" {
+		t.Fatalf("egressProxyMode = %q, want off", got.EgressProxyMode)
+	}
 }
 
 func TestCapabilityFleetPeerPolicyTracksLivePeersAndDeletesWhenEmpty(t *testing.T) {

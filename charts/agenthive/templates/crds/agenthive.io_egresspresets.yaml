@@ -313,6 +313,14 @@ spec:
                 x-kubernetes-validations:
                 - message: hosts supports at most 128 names total
                   rule: self.map(h, size(h.names)).sum() <= 128
+              noProxy:
+                description: NoProxy contains hosts and single IPs that proxied agents
+                  bypass.
+                items:
+                  pattern: ^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$
+                  type: string
+                maxItems: 32
+                type: array
             required:
             - attach
             - displayName
