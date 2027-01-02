@@ -208,6 +208,22 @@ func TestNetworkPolicySettingValidationErrors(t *testing.T) {
 			t.Fatalf("expected typed validation error, got %v", err)
 		}
 	})
+	t.Run("unknown egress proxy mode", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "open", EgressProxyMode: "sometimes"})
+		var validation NetworkPolicyValidationError
+		if !errors.As(err, &validation) || !strings.Contains(err.Error(), "egressProxyMode") {
+			t.Fatalf("expected egressProxyMode validation error, got %v", err)
+		}
+	})
+	t.Run("proxy mode requires installed deployment", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "open", EgressProxyMode: "optional"})
+		var validation NetworkPolicyValidationError
+		if !errors.As(err, &validation) || !strings.Contains(err.Error(), "proxy must be installed") {
+			t.Fatalf("expected missing proxy validation error, got %v", err)
+		}
+	})
 	t.Run("missing Cilium CRD", func(t *testing.T) {
 		p, _ := newTestProvisionerNP(t, "local", "open", "", false)
 		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "restricted-cilium"})
@@ -229,6 +245,17 @@ func TestNetworkPolicySettingValidationErrors(t *testing.T) {
 			t.Fatalf("error lacks ingressFrom[0]: %v", err)
 		}
 	})
+}
+
+func TestNetworkPolicySettingDefaultsEgressProxyModeOff(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "", false)
+	got, _, err := p.NetworkPolicySettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.EgressProxyMode != "off" {
+		t.Fatalf("egressProxyMode = %q, want off", got.EgressProxyMode)
+	}
 }
 
 func TestCapabilityFleetPeerPolicyTracksLivePeersAndDeletesWhenEmpty(t *testing.T) {

@@ -55,6 +55,9 @@ type NetworkPolicySetting struct {
 	// AgentEgress controls outbound policy generation independently of ingress.
 	// Missing values retain the historical open behavior.
 	AgentEgress string `json:"agentEgress,omitempty"`
+	// EgressProxyMode controls proxy use by newly created and restarted agents.
+	// Empty values from older saved settings mean off.
+	EgressProxyMode string `json:"egressProxyMode,omitempty"`
 }
 
 func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*NetworkPolicySetting, error) {
@@ -69,6 +72,9 @@ func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*Netw
 		}
 		if setting.AgentEgress == "" {
 			setting.AgentEgress = "open"
+		}
+		if setting.EgressProxyMode == "" {
+			setting.EgressProxyMode = "off"
 		}
 		return &setting, nil
 	}

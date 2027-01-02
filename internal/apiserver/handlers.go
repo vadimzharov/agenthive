@@ -2528,9 +2528,10 @@ func (s *Server) handleGetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 
 func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Mode        *string                        `json:"mode"`
-		IngressFrom *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
-		AgentEgress *string                        `json:"agentEgress"`
+		Mode            *string                        `json:"mode"`
+		IngressFrom     *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
+		AgentEgress     *string                        `json:"agentEgress"`
+		EgressProxyMode *string                        `json:"egressProxyMode"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -2541,12 +2542,20 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 		return
 	}
 	agentEgress := "open"
+	egressProxyMode := "off"
 	if body.AgentEgress != nil {
 		agentEgress = *body.AgentEgress
-	} else if current, _, err := s.provisioner.NetworkPolicySettings(r.Context()); err == nil {
-		agentEgress = current.AgentEgress
 	}
-	req := instances.NetworkPolicySetting{Mode: *body.Mode, IngressFrom: *body.IngressFrom, AgentEgress: agentEgress}
+	if current, _, err := s.provisioner.NetworkPolicySettings(r.Context()); err == nil {
+		if body.AgentEgress == nil {
+			agentEgress = current.AgentEgress
+		}
+		egressProxyMode = current.EgressProxyMode
+	}
+	if body.EgressProxyMode != nil {
+		egressProxyMode = *body.EgressProxyMode
+	}
+	req := instances.NetworkPolicySetting{Mode: *body.Mode, IngressFrom: *body.IngressFrom, AgentEgress: agentEgress, EgressProxyMode: egressProxyMode}
 	count, failed, err := s.provisioner.SetNetworkPolicySettings(r.Context(), req)
 	if err != nil {
 		var validation instances.NetworkPolicyValidationError
@@ -3637,10 +3646,11 @@ type networkSavePart struct {
 // and performs one reconciliation through SetNetworkPolicySettings.
 func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Mode        *string                        `json:"mode"`
-		IngressFrom *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
-		AgentEgress *string                        `json:"agentEgress"`
-		Attach      map[string]string              `json:"attach"`
+		Mode            *string                        `json:"mode"`
+		IngressFrom     *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
+		AgentEgress     *string                        `json:"agentEgress"`
+		EgressProxyMode *string                        `json:"egressProxyMode"`
+		Attach          map[string]string              `json:"attach"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, 400, err)
@@ -3650,7 +3660,14 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 		writeError(w, 400, fmt.Errorf("mode, ingressFrom, and agentEgress are required"))
 		return
 	}
-	setting := instances.NetworkPolicySetting{Mode: *req.Mode, IngressFrom: *req.IngressFrom, AgentEgress: *req.AgentEgress}
+	egressProxyMode := "off"
+	if current, _, err := s.provisioner.NetworkPolicySettings(r.Context()); err == nil {
+		egressProxyMode = current.EgressProxyMode
+	}
+	if req.EgressProxyMode != nil {
+		egressProxyMode = *req.EgressProxyMode
+	}
+	setting := instances.NetworkPolicySetting{Mode: *req.Mode, IngressFrom: *req.IngressFrom, AgentEgress: *req.AgentEgress, EgressProxyMode: egressProxyMode}
 	if err := s.provisioner.ValidateNetworkPolicySetting(r.Context(), setting); err != nil {
 		writeError(w, 400, err)
 		return
@@ -3710,5 +3727,5 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 	}
 	parts["network"] = networkSavePart{Status: "saved"}
 	log.Printf("audit: network settings actor=%q mode=%q agentEgress=%q attachCount=%d", identityFromContext(r.Context()).Subject, setting.Mode, setting.AgentEgress, len(req.Attach))
-	writeJSON(w, 200, map[string]any{"parts": parts, "appliedFailures": failures})
+	writeJSON(w, 200, map[string]any{"parts": parts, "appliedFailures": failures, "egressProxyMode": setting.EgressProxyMode})
 }

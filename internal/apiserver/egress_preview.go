@@ -39,10 +39,11 @@ func previewAgent(i *instances.Instance) egressPreviewAgent {
 // mode/preset change without persisting settings or reconciling policies.
 func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Mode        string                         `json:"mode"`
-		IngressFrom *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
-		AgentEgress string                         `json:"agentEgress"`
-		Attach      map[string]string              `json:"attach"`
+		Mode            string                         `json:"mode"`
+		IngressFrom     *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
+		AgentEgress     string                         `json:"agentEgress"`
+		EgressProxyMode string                         `json:"egressProxyMode"`
+		Attach          map[string]string              `json:"attach"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, 400, err)
@@ -96,6 +97,17 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 	}
 	if req.AgentEgress == "" {
 		req.AgentEgress = current.AgentEgress
+	}
+	if req.EgressProxyMode == "" {
+		req.EgressProxyMode = current.EgressProxyMode
+	}
+	if req.EgressProxyMode != "off" && req.EgressProxyMode != "optional" && req.EgressProxyMode != "default" && req.EgressProxyMode != "required" {
+		writeError(w, 422, fmt.Errorf("egressProxyMode must be off, optional, default, or required"))
+		return
+	}
+	if err := s.provisioner.ValidateNetworkPolicySetting(r.Context(), instances.NetworkPolicySetting{Mode: req.Mode, IngressFrom: *req.IngressFrom, AgentEgress: req.AgentEgress, EgressProxyMode: req.EgressProxyMode}); err != nil {
+		writeError(w, 422, err)
+		return
 	}
 	if req.Mode == "restricted-cilium" && !available {
 		writeError(w, 422, fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD"))
@@ -211,7 +223,7 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		writeError(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram})
+	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram, "egressProxyMode": req.EgressProxyMode})
 }
 
 func presetAllowsIP(ip netip.Addr, names []string, presets map[string][]networkingv1.NetworkPolicyEgressRule) bool {
