@@ -35,6 +35,7 @@ type Proxy struct {
 
 type sourceIPKey struct{}
 type agentContextKey struct{}
+type reservationReleaseKey struct{}
 type proxyEventKey struct{}
 
 type proxyEvent struct {
@@ -76,7 +77,8 @@ func (p *Proxy) Handler() http.Handler {
 			}
 			if err == nil && p.Registry != nil {
 				ip, _ := ctx.Value(sourceIPKey{}).(netip.Addr)
-				_, release, trackErr := p.Registry.Track(ip, conn)
+				agent, _ := ctx.Value(agentContextKey{}).(egressproxyapi.Agent)
+				release, trackErr := p.Registry.TrackAgent(agent, ip, conn)
 				if trackErr != nil {
 					_ = conn.Close()
 					if event != nil {
@@ -130,15 +132,21 @@ func (p *Proxy) Handler() http.Handler {
 				writeLine(w, http.StatusForbidden, "source address is not a known agent pod; retry after the pod registers")
 				return
 			}
-			agent, err := p.Registry.Identify(r.Context(), ip)
+			agent, release, err := p.Registry.Reserve(r.Context(), ip)
 			if err != nil {
-				p.logUnknown(ip)
+				if errors.Is(err, ErrUnknownAgent) {
+					p.logUnknown(ip)
+				} else {
+					p.logger().write(logEntry{Event: "refused", Conn: nextConnection.Add(1), Address: ip.String(), Result: "refused", Reason: "proxy connection limit reached"})
+				}
 				writeProxyError(w, err)
 				return
 			}
 			ctx := context.WithValue(r.Context(), sourceIPKey{}, ip)
 			ctx = context.WithValue(ctx, agentContextKey{}, agent)
+			ctx = context.WithValue(ctx, reservationReleaseKey{}, release)
 			r = r.WithContext(ctx)
+			defer release()
 		}
 		if r.Method == http.MethodConnect {
 			p.connect(w, r)
@@ -209,7 +217,8 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	upstream := &tunnelConn{Conn: remote}
 	if p.Registry != nil {
 		ip, _ := r.Context().Value(sourceIPKey{}).(netip.Addr)
-		_, release, trackErr := p.Registry.Track(ip, upstream)
+		agent, _ := r.Context().Value(agentContextKey{}).(egressproxyapi.Agent)
+		release, trackErr := p.Registry.TrackAgent(agent, ip, upstream)
 		if trackErr != nil {
 			remote.Close()
 			writeProxyError(w, trackErr)

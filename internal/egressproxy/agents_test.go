@@ -115,19 +115,15 @@ func TestRegistryLimitsConnectionsPerAgentAcrossAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < maxAgentConnections; i++ {
-		left, right := net.Pipe()
-		defer right.Close()
 		ip := a
 		if i%2 != 0 {
 			ip = b
 		}
-		if _, _, err := r.Track(ip, left); err != nil {
-			t.Fatalf("track %d: %v", i, err)
+		if _, _, err := r.Reserve(context.Background(), ip); err != nil {
+			t.Fatalf("reserve %d: %v", i, err)
 		}
 	}
-	extra, _ := net.Pipe()
-	defer extra.Close()
-	if _, _, err := r.Track(a, extra); err != ErrTooManyConnections {
+	if _, _, err := r.Reserve(context.Background(), a); err != ErrTooManyConnections {
 		t.Fatalf("limit error = %v", err)
 	}
 }

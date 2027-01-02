@@ -47,7 +47,6 @@ func (r *Registry) Replace(snapshot egressproxyapi.Snapshot) error {
 		old, ok := next[owner.ip]
 		if !ok || old.AgentID != owner.agent {
 			delete(r.connections, conn)
-			r.counts[owner.agent]--
 			_ = conn.Close()
 		}
 	}
@@ -115,6 +114,31 @@ func (r *Registry) Identify(ctx context.Context, ip netip.Addr) (egressproxyapi.
 	}
 }
 
+// Reserve identifies a source and claims its per-agent capacity before DNS or
+// dialing begins. The returned release must be called at request completion.
+func (r *Registry) Reserve(ctx context.Context, ip netip.Addr) (egressproxyapi.Agent, func(), error) {
+	agent, err := r.Identify(ctx, ip)
+	if err != nil {
+		return egressproxyapi.Agent{}, nil, err
+	}
+	ip = ip.Unmap()
+	r.mu.Lock()
+	current, ok := r.agents[ip]
+	if !ok || current.AgentID != agent.AgentID {
+		r.mu.Unlock()
+		return egressproxyapi.Agent{}, nil, ErrUnknownAgent
+	}
+	if r.counts[agent.AgentID] >= maxAgentConnections {
+		r.mu.Unlock()
+		return egressproxyapi.Agent{}, nil, ErrTooManyConnections
+	}
+	r.counts[agent.AgentID]++
+	r.mu.Unlock()
+	var once sync.Once
+	release := func() { once.Do(func() { r.mu.Lock(); r.counts[agent.AgentID]--; r.mu.Unlock() }) }
+	return agent, release, nil
+}
+
 // Track reserves a connection slot and registers conn for revocation on updates.
 func (r *Registry) Track(ip netip.Addr, conn net.Conn) (egressproxyapi.Agent, func(), error) {
 	r.mu.Lock()
@@ -123,23 +147,30 @@ func (r *Registry) Track(ip netip.Addr, conn net.Conn) (egressproxyapi.Agent, fu
 	if !ok {
 		return egressproxyapi.Agent{}, nil, ErrUnknownAgent
 	}
-	if r.counts[agent.AgentID] >= maxAgentConnections {
-		return egressproxyapi.Agent{}, nil, ErrTooManyConnections
-	}
 	r.connections[conn] = connectionOwner{ip: ip.Unmap(), agent: agent.AgentID}
-	r.counts[agent.AgentID]++
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
 			r.mu.Lock()
-			if owner, ok := r.connections[conn]; ok {
+			if _, ok := r.connections[conn]; ok {
 				delete(r.connections, conn)
-				r.counts[owner.agent]--
 			}
 			r.mu.Unlock()
 		})
 	}
 	return agent, release, nil
+}
+
+func (r *Registry) TrackAgent(agent egressproxyapi.Agent, ip netip.Addr, conn net.Conn) (func(), error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, ok := r.agents[ip.Unmap()]
+	if !ok || current.AgentID != agent.AgentID {
+		return nil, ErrUnknownAgent
+	}
+	r.connections[conn] = connectionOwner{ip: ip.Unmap(), agent: agent.AgentID}
+	var once sync.Once
+	return func() { once.Do(func() { r.mu.Lock(); delete(r.connections, conn); r.mu.Unlock() }) }, nil
 }
 
 var ErrUnknownAgent = &AddressError{"source address is not a known agent pod; retry after the pod registers"}
