@@ -910,7 +910,7 @@ func (s *Server) handlePreviewInstanceNetwork(w http.ResponseWriter, r *http.Req
 		}
 		roleIgnored := ignoredPresets
 		if item.role == "build" {
-			roleIgnored, err = s.directPresetSkipReasons(r.Context(), build.BuildEgressPresets, instances.EffectiveEgressProxy(setting.EgressProxyMode, previewSpec.EgressProxy))
+			roleIgnored, err = s.directPresetSkipReasons(r.Context(), build.BuildEgressPresets, previewSpec.EgressProxyApplied)
 			if err != nil {
 				writeError(w, 500, err)
 				return
