@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { egressProxyPayload } from "./egressProxyPayload.js";
+import { egressProxyPayload, proxySettingsChanged } from "./egressProxyPayload.js";
 
 test("create sends proxy fields for every enabled fleet mode", () => {
   for (const mode of ["optional", "default", "required"]) {
@@ -29,4 +29,9 @@ test("edit sends only changed fields", () => {
     mode: "optional", proxyOn: true, noProxy: ["git.example"], presets: ["new"],
     original: { egressProxy: false, noProxy: [], egressPresets: ["old"] },
   }), { egressProxy: true, noProxy: ["git.example"], egressPresets: ["new"] });
+});
+
+test("network change detection includes proxy and sorted NO_PROXY values", () => {
+  assert.equal(proxySettingsChanged({ egressProxy: true, noProxy: ["b.example", "a.example"] }, { egressProxy: true, noProxy: ["a.example", "b.example"] }), false);
+  assert.equal(proxySettingsChanged({ egressProxy: false, noProxy: [] }, { egressProxy: true, noProxy: [] }), true);
 });

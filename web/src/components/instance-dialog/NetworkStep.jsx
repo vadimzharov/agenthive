@@ -36,6 +36,8 @@ export function NetworkStep({
   proxyOn = false,
   noProxy = [],
   onProxyChange,
+  proxyRestartPending = false,
+  templateMode = false,
 }) {
   const hasPresets = presets.length > 0;
 
@@ -108,6 +110,8 @@ export function NetworkStep({
   return (
     <div className="space-y-5">
       {proxyMode !== "off" && <EgressProxyFields mode={proxyMode} proxyOn={proxyOn} noProxy={noProxy} presets={presets} effectivePresets={presets.filter((p) => selected.includes(p.metadata?.name || p.name))} onChange={onProxyChange} />}
+      {templateMode && proxyMode !== "off" && <div className="rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300">The fleet setting takes precedence over this template&apos;s proxy choice when an agent is created.</div>}
+      {proxyRestartPending && <div className="rounded-md border border-amber-500/40 bg-amber-500/[0.06] px-2.5 py-2 text-xs text-amber-300">Changing the proxy or skipped names needs an agent restart. Until then, the agent keeps its current network access.</div>}
       {/* Egress presets section */}
       <div>
         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">

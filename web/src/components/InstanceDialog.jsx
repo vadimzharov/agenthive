@@ -76,7 +76,7 @@ import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 import { NetworkStep } from "./instance-dialog/NetworkStep";
 import { shouldShowNetworkStep } from "./instance-dialog/networkVisibility.js";
 import { defaultProxyChoice, presetNamesForProxy, proxyChoiceChangedPresets } from "./instance-dialog/egressProxyDialog.js";
-import { egressProxyPayload } from "./instance-dialog/egressProxyPayload.js";
+import { egressProxyPayload, proxySettingsChanged } from "./instance-dialog/egressProxyPayload.js";
 import { AskHelperPanel, HelperPanelBoundary } from "./helper/AskHelperPanel.jsx";
 import { buildHelperPlaceValues } from "../lib/helper/context.js";
 
@@ -1386,7 +1386,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "caps") return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (step.id === "skills") return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
     if (step.id === "creds") return JSON.stringify([...form.fileCredentialIds].sort()) !== JSON.stringify([...(spec.fileCredentialIds || spec.fileCredentialNames || [])].sort()) || form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify(form.customEnv || []) !== JSON.stringify((spec.env || []).map(({ name, value }) => ({ name, value }))) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.registryCredentialIds || [])].sort());
-    if (step.id === "network") return JSON.stringify([...form.egressPresets].sort()) !== JSON.stringify([...(spec.egressPresets || [])].sort()) || JSON.stringify([...form.buildEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.buildEgressPresets || [])].sort()) || JSON.stringify([...form.childEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.["agenthive-access"]?.childEgressPresets || [])].sort());
+    if (step.id === "network") return proxySettingsChanged(form, spec) || JSON.stringify([...form.egressPresets].sort()) !== JSON.stringify([...(spec.egressPresets || [])].sort()) || JSON.stringify([...form.buildEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.buildEgressPresets || [])].sort()) || JSON.stringify([...form.childEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.["agenthive-access"]?.childEgressPresets || [])].sort());
     return false;
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
@@ -1600,7 +1600,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       (form.sshCredentialId !== NONE ? 1 : 0) +
       form.envCredentialIds.length +
       registryCredentialIds.length + form.fileCredentialIds.length,
-    egressPresets: agentEgress === "restricted" ? form.egressPresets : undefined,
+    egressPresets: agentEgress === "restricted" || form.egressProxy ? form.egressPresets : undefined,
+    egressProxy: form.egressProxy,
+    noProxy: form.noProxy,
   };
 
   return (
@@ -1764,8 +1766,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           step: 4,
                         },
                         { label: `Environment variables · ${(form.customEnv || []).length}`, chips: (form.customEnv || []).map(({ name }) => name), step: 4 },
-                        ...(agentEgress === "restricted" ? [{
+                        ...(shouldShowNetworkStep(agentEgress, egressProxyAvailable, egressProxyMode) ? [{
                           label: "Network",
+                          value: `Egress proxy ${form.egressProxy ? "on" : "off"}${form.noProxy.length ? ` · skips ${form.noProxy.join(", ")}` : ""}`,
                           chips: form.egressPresets.map((name) => egressPresets.find((p) => (p.metadata?.name || p.name) === name)?.spec?.displayName || name),
                           step: STEPS.findIndex((s) => s.id === "network"),
                         }] : []),
@@ -1816,7 +1819,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             fileCredentialIds: instance.spec.fileCredentialNames || instance.spec.fileCredentialIds || [],
                             customEnv: (instance.spec.env || []).map(({ name, value }) => ({ name, value })),
                           },
-                          ...(agentEgress === "restricted" ? { network: { egressPresets: instance.spec.egressPresets || [], buildEgressPresets: instance.spec.capabilities?.buildkit?.buildEgressPresets || [], childEgressPresets: instance.spec.capabilities?.["agenthive-access"]?.childEgressPresets || [] } } : {}),
+                          ...(shouldShowNetworkStep(agentEgress, egressProxyAvailable, egressProxyMode) ? { network: { egressProxy: instance.spec.egressProxy === true, noProxy: instance.spec.noProxy || [], egressPresets: instance.spec.egressPresets || [], buildEgressPresets: instance.spec.capabilities?.buildkit?.buildEgressPresets || [], childEgressPresets: instance.spec.capabilities?.["agenthive-access"]?.childEgressPresets || [] } } : {}),
                         },
                         current: {
                           agent: {
@@ -1835,13 +1838,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             fileCredentialIds: form.fileCredentialNames,
                             customEnv: form.customEnv,
                           },
-                          ...(agentEgress === "restricted" ? { network: { egressPresets: form.egressPresets, buildEgressPresets: form.buildEgressPresets, childEgressPresets: form.childEgressPresets } } : {}),
+                          ...(shouldShowNetworkStep(agentEgress, egressProxyAvailable, egressProxyMode) ? { network: { egressProxy: form.egressProxy, noProxy: form.noProxy, egressPresets: form.egressPresets, buildEgressPresets: form.buildEgressPresets, childEgressPresets: form.childEgressPresets } } : {}),
                         },
                         labels: {
                           agent: { deletionProtection: "Deletion protection", runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password", nodeSelector: "Node selector", tolerations: "Tolerations" },
                           skills: { customSkills: "Custom skills" },
                           credentials: { sshCredentialId: "SSH key", envCredentialIds: "Env secrets", fileCredentialIds: "Files" },
-                          network: { egressPresets: "Egress presets", buildEgressPresets: "Build egress", childEgressPresets: "Children egress" },
+                          network: { egressProxy: "Egress proxy", noProxy: "Skip the proxy for", egressPresets: "Egress presets", buildEgressPresets: "Build egress", childEgressPresets: "Children egress" },
                         },
                         capabilityCatalog: catalog,
                       });
@@ -2363,6 +2366,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   {activeDefinition?.install?.npm && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent installs its CLI from npm when it starts. Under Restricted egress, select a preset that reaches your npm registry, or ask an administrator to apply an agent image override from the <a className="underline" href="/images">Images page</a>.</p>}
                   <NetworkStep
                     presets={agentEgress === "restricted" || (form.egressProxy === true) ? egressPresets : []}
+                    proxyRestartPending={!!editingName && proxySettingsChanged(form, instance?.spec)}
+                    templateMode={!!templateMode}
                     proxyMode={egressProxyMode}
                     proxyOn={form.egressProxy}
                     noProxy={form.noProxy}
