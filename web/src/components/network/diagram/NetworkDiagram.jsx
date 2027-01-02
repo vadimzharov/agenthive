@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { Bot, Boxes, Cloud, Cpu, Globe2, HelpCircle, Hexagon, House, Link2, ListTree, Package } from "lucide-react";
-import { howToChange, isShown, lineDetail, lineExplanation, lineName, placeText, stateText, summarySentence } from "./diagramWords.js";
+import { Bot, Boxes, Cloud, Cpu, Globe2, HelpCircle, Hexagon, House, Link2, ListTree, Package, Shield } from "lucide-react";
+import { aroundSentence, changeText, howToChange, isShown, lineDetail, lineExplanation, lineName, lineTitle, ORDER, placeText, summarySentence } from "./diagramWords.js";
 import "./diagram.css";
 
 const COLORS = {
@@ -11,8 +11,7 @@ const COLORS = {
   ownerCanAdd: "text-violet-400",
 };
 const SIGNS = { allowed: "✓", partly: "~", blocked: "×", ownerCanAdd: "+", problem: "!" };
-const ICONS = { public: Link2, internet: Globe2, private: House, metadata: Cloud, agents: Bot, cluster: Boxes, agenthive: Hexagon, own: Package, kubernetes: Cpu, dns: ListTree };
-const ORDER = { in: ["agenthive", "public", "agents", "cluster"], out: ["internet", "private", "metadata", "cluster", "own", "kubernetes", "agenthive", "dns"] };
+const ICONS = { public: Link2, internet: Globe2, "internet-direct": Globe2, private: House, metadata: Cloud, agents: Bot, cluster: Boxes, agenthive: Hexagon, own: Package, kubernetes: Cpu, dns: ListTree };
 
 function Sign({ state, className = "" }) {
   const solid = state === "allowed" || state === "partly" || state === "problem";
@@ -20,20 +19,27 @@ function Sign({ state, className = "" }) {
 }
 
 // The line between a place and the agent box. Both sides point to where the connection goes.
-function Connector({ state }) {
-  const cut = state === "blocked" || state === "problem";
+function Connector({ line, wide }) {
+  const { state } = line;
+  const around = line.id === "internet-direct"; // open, but shown as a problem
+  const cut = state === "blocked" || (state === "problem" && !around);
   const dots = cut || state === "ownerCanAdd";
   return (
-    <span aria-hidden="true" className="hidden w-20 shrink-0 items-center lg:flex xl:w-24">
-      <span className={`h-0.5 flex-1 ${cut ? "net-solid" : dots ? "net-dots" : "net-dash"}`} />
+    <span aria-hidden="true" className={`hidden shrink-0 items-center lg:flex ${wide ? "w-36 xl:w-52" : "w-20 xl:w-24"}`}>
+      <span className={`h-0.5 ${wide ? "w-7 shrink-0" : "flex-1"} ${cut ? "net-solid" : dots ? "net-dots" : "net-dash"}`} />
       <Sign state={state} />
+      {line.via === "proxy" && <>
+        <span className={`h-0.5 w-3 shrink-0 xl:w-6 ${cut ? "net-dots opacity-50" : "net-dash"}`} />
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-current px-1.5 py-1.5 text-xs font-semibold xl:px-4"><Shield className="hidden h-3 w-3 xl:block" /><span className="text-foreground">Proxy</span></span>
+      </>}
       <span className={`h-0.5 flex-1 ${cut ? "net-dots opacity-50" : dots ? "net-dots" : "net-dash"}`} />
       {!cut && <span className="net-arrow" />}
     </span>
   );
 }
 
-function DiagramLine({ side, line, selected, onSelect, savedState, presetNames }) {
+// change is "was …" or "new" for a line that an unsaved change affects.
+function DiagramLine({ side, line, selected, onSelect, change, presetNames, wide }) {
   const state = COLORS[line.state] ? line.state : "blocked";
   const Icon = ICONS[line.id] || HelpCircle;
   const detail = lineDetail(side, line, presetNames);
@@ -43,23 +49,23 @@ function DiagramLine({ side, line, selected, onSelect, savedState, presetNames }
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className={`block text-[13px] font-semibold ${state === "blocked" ? "" : "text-foreground"}`}>{lineName(side, line.id, line.reason)}</span>
-          <span className="block truncate text-xs" title={detail}>{detail}</span>
+          <span className={`block text-xs ${wide ? "break-words" : "truncate"}`} title={detail}>{detail}</span>
         </span>
-        {savedState && <span className="shrink-0 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10px] text-amber-400">was {stateText(savedState).toLowerCase()}</span>}
+        {change && <span className="shrink-0 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10px] text-amber-400">{change}</span>}
         <Sign state={line.state} className="lg:hidden" />
       </span>
-      <Connector state={line.state} />
+      <Connector line={line} wide={wide} />
     </button>
   );
 }
 
-function Explanation({ side, line, presetNames }) {
+function Explanation({ side, line, presetNames, proxied, part }) {
   const how = howToChange(side, line);
   const places = line.places || [];
   return (
     <div className="max-w-3xl space-y-1 text-sm">
-      <h4 className="font-semibold">{lineName(side, line.id, line.reason)}: {stateText(line.state)}</h4>
-      <p>{lineExplanation(side, line, presetNames)}</p>
+      <h4 className="font-semibold">{lineTitle(side, line, presetNames)}</h4>
+      <p>{lineExplanation(side, line, presetNames, { proxied, part })}</p>
       {how && <p className="text-muted-foreground">{how}</p>}
       {places.length > 0 && <ul className="flex flex-wrap gap-1.5 pt-1">{places.map((place, index) => <li key={index} className="break-all rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">{placeText(place)}</li>)}</ul>}
     </div>
@@ -68,17 +74,19 @@ function Explanation({ side, line, presetNames }) {
 
 export function NetworkDiagram({ diagram, savedDiagram, subject = "This agent", centerLabel, centerSubtitle, ciliumAvailable, status, preview = false, loading = false, error = "", actions, part = "agent", parts = [], onPartChange, presetNames = {} }) {
   const [selected, setSelected] = useState(null);
+  const proxied = !!diagram?.out?.some((line) => line.via === "proxy");
+  const around = aroundSentence(diagram, subject);
   const lines = (side) => ORDER[side].map((id) => diagram?.[side]?.find((line) => line.id === id)).filter((line) => line && isShown(side, line.id));
   const current = selected && lines(selected.side).find((line) => line.id === selected.id);
   const column = (side) => lines(side).map((line) => {
-    const saved = savedDiagram?.[side]?.find((item) => item.id === line.id);
+    const change = savedDiagram?.[side] ? changeText(line, savedDiagram[side].find((item) => item.id === line.id)) : "";
     const active = selected?.side === side && selected.id === line.id;
-    return <DiagramLine key={line.id} side={side} line={line} selected={active} presetNames={presetNames} savedState={saved && saved.state !== line.state ? saved.state : ""} onSelect={() => setSelected(active ? null : { side, id: line.id })} />;
+    return <DiagramLine key={line.id} side={side} line={line} selected={active} presetNames={presetNames} change={change} wide={proxied && side === "out"} onSelect={() => setSelected(active ? null : { side, id: line.id })} />;
   });
   return (
     <section className="rounded-lg border border-border bg-card p-4 sm:p-5" aria-label="Network access">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h3 className="min-w-0 flex-1 basis-72 text-base font-semibold" aria-live="polite">{summarySentence(diagram, subject)}</h3>
+        <h3 className="min-w-0 flex-1 basis-72 text-base font-semibold" aria-live="polite">{summarySentence(diagram, subject)}{around && <span className="text-orange-400"> {around}</span>}</h3>
         <div className="flex items-center gap-2">{status && <span className={`rounded-full border px-2.5 py-1 text-[11px] ${preview ? "border-amber-400 text-amber-400" : "border-border text-muted-foreground"}`}>{loading ? "Updating…" : status}</span>}{actions}</div>
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-orange-400">{error}</p>}
@@ -93,7 +101,7 @@ export function NetworkDiagram({ diagram, savedDiagram, subject = "This agent", 
         <div className="flex flex-col gap-2"><p className="text-xs text-muted-foreground lg:text-right">Where it can connect</p><div className="flex flex-1 flex-col justify-around gap-2">{column("out")}</div></div>
       </div>
       <div className="mt-4 min-h-16 border-t border-border pt-3" aria-live="polite">
-        {current ? <Explanation side={selected.side} line={current} presetNames={presetNames} /> : <p className="text-sm text-muted-foreground">Select any line to see why it’s allowed or blocked, and how to change it.</p>}
+        {current ? <Explanation side={selected.side} line={current} presetNames={presetNames} proxied={proxied} part={part} /> : <p className="text-sm text-muted-foreground">Select any line to see why it’s allowed or blocked, and how to change it.</p>}
       </div>
       <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">Shows what AgentHive’s rules allow, not a connection test. {ciliumAvailable ? "Cilium detected." : "The rules work only if your cluster’s network plugin enforces NetworkPolicies."}</p>
     </section>

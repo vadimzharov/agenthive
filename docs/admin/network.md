@@ -332,6 +332,59 @@ rules stop applying, and it cannot be newly attached.
 The **Network** page shows a Cilium detection status line next to the
 egress switch.
 
+### Egress proxy
+
+The egress proxy gives agents one way out to the internet: web traffic and
+Git, also over SSH, go through AgentHive's own proxy. The proxy logs every
+host an agent connects to and refuses private addresses, and the network rules
+block the direct way. It works with agent egress **Open** and **Restricted**.
+
+**What it doesn't do.** The proxy allows any public host and doesn't look into
+encrypted connections, so an agent can still send data out through it. It
+carries web traffic and Git only: databases and other programs that don't use
+proxy settings need an egress preset.
+
+The proxy must be [installed](install.md#optional-egress-proxy) first.
+Installing it changes nothing for agents until you choose a mode in the
+**Egress proxy** card on the **Network** page:
+
+| Mode | What it does |
+|---|---|
+| **Off** | No agent uses the proxy. This is the default. |
+| **Optional** | Owners can turn the proxy on for an agent. New agents start without it. |
+| **Default** | New agents start with the proxy on, and without presets that open the internet directly. Owners can change both. |
+| **Required** | Every agent uses the proxy. Presets that open the internet directly can't be used. |
+
+The card also shows whether the proxy is running and how many agents use it.
+
+**Existing agents switch when they restart.** Until then they keep their
+current access, and the card lists them. **Review and save** tells you before
+you save which agents will switch, and warns about agents that would lose
+their model or their internet access. Typical case: the model runs at a
+private address, which the proxy refuses. Add a preset that opens this address
+before you restart the agent.
+
+**If the proxy stops, agents that use it have no internet access**, usually
+including their model, until it runs again. AgentHive never falls back to
+direct connections.
+
+#### Presets for agents on the proxy
+
+For an agent on the proxy, an egress preset is an exception: its connections
+go around the proxy and aren't logged. Use presets for private addresses and
+for traffic that isn't web or Git.
+
+A preset that opens the internet directly, like **Internet only** or
+**Unrestricted**, lets the agent go around the proxy. Such presets are marked
+**Around the proxy**. Under **Required** they're marked **Not with the proxy**
+and don't apply, even if their attach mode is Required. Agents that have one
+keep it, and it applies again if you change the mode.
+
+Programs also need to know which names to connect to directly. Enter the host
+names behind a preset's addresses in **Skip the proxy for** in the preset
+editor (the `NO_PROXY` list). Agents with this preset then skip the proxy for
+these names. Agents that already run get a changed list at their next restart.
+
 ### What egress presets don't stop
 
 Egress presets control where the agent can initiate new connections. They

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { howToChange, lineDetail, lineExplanation, lineName, placeText, REASONS, stateText, summarySentence } from "./diagramWords.js";
+import { aroundSentence, changeText, lineTitle, howToChange, lineDetail, lineExplanation, lineName, ORDER, placeText, REASONS, stateText, summarySentence } from "./diagramWords.js";
 
 const out = (internet, privateNet, cluster) => ({ in: [], out: [{ id: "internet", state: internet }, { id: "private", state: privateNet }, { id: "cluster", state: cluster }] });
 const STATES = ["allowed", "partly", "blocked", "ownerCanAdd", "problem"];
@@ -62,4 +62,68 @@ test("every reason in the server code has a text", () => {
   const reasons = [...go.matchAll(/(?:\bReason|publicReason)\s*(?::|=|:=)\s*"([^"]+)"/g), ...go.matchAll(/publicReason\s*:?=\s*\w+,\s*"([^"]+)"/g), ...go.matchAll(/blockedIngress\("([^"]+)"\)/g)].map((match) => match[1]);
   assert.ok(reasons.includes("open") && reasons.includes("no-ports"));
   for (const reason of new Set(reasons)) assert.ok(Object.hasOwn(REASONS, reason), reason);
+});
+
+const proxied = (more = [], internet = {}) => ({ out: [
+  { id: "internet", state: "allowed", reason: "proxy", via: "proxy", ...internet }, ...more,
+  { id: "private", state: "blocked", reason: "policy" }, { id: "cluster", state: "blocked", reason: "policy" },
+] });
+const around = { id: "internet-direct", state: "problem", reason: "around-proxy", presets: ["internet-only"] };
+const names = { "internet-only": "Internet only" };
+
+test("the summary names the proxy", () => {
+  assert.equal(summarySentence(proxied()), "This agent can reach any public host through the proxy, but not your private network or other apps in the cluster.");
+  assert.equal(aroundSentence(proxied()), "");
+  assert.equal(aroundSentence(proxied([around])), "It can also go around the proxy.");
+  assert.equal(aroundSentence(proxied([around]), "New agents"), "They can also go around the proxy.");
+  assert.equal(summarySentence(proxied([], { state: "problem", reason: "proxy-down" })), "This agent can’t reach the internet, because the proxy isn’t running.");
+});
+
+test("lines with the proxy", () => {
+  const [internet] = proxied().out;
+  assert.equal(lineDetail("out", internet), "Any public host, through the proxy");
+  assert.equal(lineTitle("out", internet), "Internet: Any public host, through the proxy");
+  assert.match(lineExplanation("out", internet), /It logs each host and refuses private addresses\./);
+  assert.match(lineExplanation("out", internet, {}, { part: "sandbox" }), /^Apps in the sandbox use the proxy if/);
+  assert.match(lineExplanation("out", internet, {}, { part: "build" }), /^Base images and RUN steps/);
+  assert.match(howToChange("out", internet), /doesn’t stop an agent from sending data out/);
+  const down = { ...internet, state: "problem", reason: "proxy-down" };
+  assert.equal(lineTitle("out", down), "Internet: The proxy isn’t running");
+  assert.match(howToChange("out", down), /agenthive-egress-proxy pods/);
+});
+
+test("a preset that goes around the proxy is never called not reachable", () => {
+  assert.equal(lineTitle("out", around, names), "Internet, around the proxy: Open because of “Internet only”");
+  assert.match(lineExplanation("out", around, names), /aren’t logged/);
+  assert.equal(howToChange("out", around), "To close it, remove the preset.");
+});
+
+test("presets that don't apply because of the proxy are explained", () => {
+  const line = { ...proxied().out[0], notApplied: ["internet-only"] };
+  assert.match(lineExplanation("out", line, names), /“Internet only” doesn’t apply here, because it opens the internet directly\./);
+  assert.match(lineExplanation("out", { ...line, notApplied: ["internet-only", "b"] }, names), /“Internet only” and “b” don’t apply here, because they open/);
+});
+
+test("private places say what the proxy does", () => {
+  const blocked = { id: "private", state: "blocked", reason: "policy" };
+  assert.match(lineExplanation("out", blocked, {}, { proxied: true }), /The proxy refuses these addresses too\./);
+  assert.doesNotMatch(lineExplanation("out", blocked), /proxy/);
+  assert.match(lineExplanation("out", { ...blocked, state: "partly" }, {}, { proxied: true }), /are direct, because the proxy refuses private addresses/);
+});
+
+test("an unsaved change says what the line was", () => {
+  const direct = { id: "internet", state: "allowed" };
+  const through = { id: "internet", state: "allowed", via: "proxy" };
+  assert.equal(changeText(direct, { ...direct }), "");
+  assert.equal(changeText(through, direct), "was direct");
+  assert.equal(changeText(direct, through), "was through the proxy");
+  assert.equal(changeText(through, { id: "internet", state: "blocked" }), "was blocked");
+  assert.equal(changeText({ id: "private", state: "blocked" }, { id: "private", state: "allowed" }), "was allowed");
+  assert.equal(changeText(around, undefined), "new");
+});
+
+test("every line with a name is drawn", () => {
+  const source = readFileSync(new URL("./diagramWords.js", import.meta.url), "utf8");
+  const ids = source.match(/ {2}out: \{([\s\S]*?)\n {2}\},/)[1].match(/"?[a-z-]+"?(?=: ")/g).map((id) => id.replaceAll('"', ""));
+  assert.deepEqual([...ids].sort(), [...ORDER.out].sort());
 });

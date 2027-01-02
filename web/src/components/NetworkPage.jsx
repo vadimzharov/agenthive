@@ -8,6 +8,8 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { IngressCard } from "./network/IngressCard";
 import { EgressPresetsTable } from "./network/EgressPresetsTable";
 import { EgressPresetEditor } from "./network/EgressPresetEditor";
+import { EgressProxyCard, EgressProxyReview } from "./network/EgressProxyCard.jsx";
+import { proxyReview } from "./network/egressProxyCard.js";
 import { NetworkDiagram } from "./network/diagram/NetworkDiagram.jsx";
 import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { attachWithEdits, canReviewNetworkDraft, EMPTY_NETWORK_PEERS, networkDraftChanged, networkPreviewKey, networkReviewItems, networkSaveResultText } from "./network/networkDraft.js";
@@ -34,6 +36,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
   const [previewKey, setPreviewKey] = useState("");
   const [reviewOpen, setReviewOpen] = useState(false);
   const [ingressKey, setIngressKey] = useState(0);
+  const [proxyModeDraft, setProxyModeDraft] = useState(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -65,10 +68,12 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
   const draftMode = ingressDraft?.mode || network?.mode || "open";
   const draftPeers = ingressDraft?.ingressFrom || network?.ingressFrom || EMPTY_NETWORK_PEERS;
   const draftEgress = egressDraft || network?.agentEgress || "open";
+  const proxyMode = network?.egressProxyMode || "off";
+  const draftProxyMode = proxyModeDraft || proxyMode;
   const attachDraft = useMemo(() => attachWithEdits(presets, attachEdits, presetName), [presets, attachEdits]);
-  const draft = { mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft };
+  const draft = { mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft, egressProxyMode: draftProxyMode };
   const changed = !!ingressDraft?.invalid || networkDraftChanged(network, draft, presets, presetName);
-  const discard = () => { setIngressDraft(null); setEgressDraft(null); setAttachEdits({}); setSaveResult(""); setIngressKey((key) => key + 1); };
+  const discard = () => { setIngressDraft(null); setEgressDraft(null); setAttachEdits({}); setProxyModeDraft(null); setSaveResult(""); setIngressKey((key) => key + 1); };
   useEffect(() => {
     if (!changed) return undefined;
     const warn = (event) => { event.preventDefault(); event.returnValue = ""; };
@@ -84,7 +89,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
     if (!network || loading) return undefined;
     if (ingressDraft?.invalid) { setPreviewLoading(false); setPreviewError("Fix the ingress peer YAML to preview these changes."); return undefined; }
     let active = true;
-    const request = { mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress };
+    const request = { mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, egressProxyMode: draftProxyMode };
     if (Object.keys(attachDraft).length) request.attach = attachDraft;
     const requestKey = networkPreviewKey(request);
     setPreviewLoading(true);
@@ -95,8 +100,8 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
         .finally(() => { if (active) setPreviewLoading(false); });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
-  }, [network, loading, draftMode, draftEgress, draftPeers, attachDraft, ingressDraft?.invalid]);
-  const currentPreviewKey = networkPreviewKey({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft });
+  }, [network, loading, draftMode, draftEgress, draftPeers, draftProxyMode, attachDraft, ingressDraft?.invalid]);
+  const currentPreviewKey = networkPreviewKey({ mode: draftMode, ingressFrom: draftPeers, agentEgress: draftEgress, attach: attachDraft, egressProxyMode: draftProxyMode });
   const previewCurrent = previewKey === currentPreviewKey;
   const canReview = canReviewNetworkDraft({ changed, previewCurrent, previewLoading, previewError, invalid: ingressDraft?.invalid });
 
@@ -109,6 +114,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
       if (parts.network?.status === "saved") {
         setIngressDraft(null);
         setEgressDraft(null);
+        setProxyModeDraft(null);
         setIngressKey((key) => key + 1);
       }
       setAttachEdits((edits) => Object.fromEntries(Object.entries(edits).filter(([name]) => parts[`attach:${name}`]?.status !== "saved")));
@@ -238,7 +244,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
           <div>
             <h3 className="text-sm font-semibold">Agent egress</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Where agents may connect to. Applies to every agent’s namespace, its sandbox and its build namespace.
+              {draftProxyMode === "off" ? "Where agents may connect to." : "Where agents that don’t use the proxy may connect to."} Applies to every agent’s namespace, its sandbox and its build namespace.
             </p>
           </div>
         </div>
@@ -266,7 +272,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
             ))}
           </div>
         <div className="mt-3 text-xs text-muted-foreground">
-          {(egressDraft || egressMode) === "open" ? "Agents can connect anywhere their cluster network allows. Presets below are kept but not applied, and owners don’t see the preset picker." : "Agents can connect only to internal services and destinations allowed by their presets."}
+          {(egressDraft || egressMode) === "open" ? `${draftProxyMode === "off" ? "Agents" : "These agents"} can connect anywhere their cluster network allows. ${draftProxyMode === "off" ? "Presets below are kept but not applied, and owners don’t see the preset picker." : "Presets below apply only to agents on the proxy."}` : "Agents can connect only to internal services and destinations allowed by their presets."}
         </div>
         <div className="mt-4 space-y-2 text-xs text-muted-foreground">
           {loading ? (
@@ -295,12 +301,18 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
       </Card>
       </div>
 
+      {network?.egressProxy && (
+        <EgressProxyCard proxy={network.egressProxy} agents={network.egressProxyAgents} saved={proxyMode} draft={draftProxyMode} disabled={loading}
+          onChange={(mode) => { setSaveResult(""); setProxyModeDraft(mode); }} />
+      )}
+
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold">Egress presets ({sortedPresets.length} presets)</h3>
             <p className="mt-1 text-xs text-muted-foreground">
               Required presets apply to every agent; new agents start with the Default presets, and owners can remove them; Optional presets are chosen by owners. Switching egress to Restricted adds the Default presets to agents that have none.
+              {draftProxyMode !== "off" && " For an agent on the proxy, a preset is an exception that goes around it."}
             </p>
           </div>
           <Button
@@ -327,6 +339,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
             onReset={resetPreset}
             attachDraft={attachDraft}
             onAttachChange={(name, mode) => { setSaveResult(""); setAttachEdits((current) => ({ ...current, [name]: mode })); }}
+            proxyMode={draftProxyMode}
           />
         )}
       </section>
@@ -335,7 +348,7 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
         open={reviewOpen}
         onOpenChange={setReviewOpen}
         title="Save network settings?"
-        description={network && <NetworkReview items={networkReviewItems({ network, draft, presets, nameOf: presetName })} preview={preview} restricting={draftEgress === "restricted" && egressMode !== "restricted"} presetNames={presetNames} />}
+        description={network && <NetworkReview items={networkReviewItems({ network, draft, presets, nameOf: presetName })} preview={preview} restricting={draftEgress === "restricted" && egressMode !== "restricted"} proxyChanges={preview?.egressProxyChanges} presetNames={presetNames} />}
         confirmLabel="Save"
         confirmDisabled={!canReview}
         destructive={false}
@@ -373,14 +386,15 @@ export function NetworkPage({ authMode, onCreateHelper, setLeaveGuard }) {
   );
 }
 
-function NetworkReview({ items, preview, restricting, presetNames }) {
+function NetworkReview({ items, preview, restricting, proxyChanges, presetNames }) {
   const agents = preview?.changedAgents || [];
   const added = preview?.defaultPresetsAdded || [];
   return (
     <div className="space-y-3 text-sm">
       <ul className="list-inside list-disc space-y-1 text-foreground">{items.map((item) => <li key={item}>{item}</li>)}</ul>
-      <p>{agents.length ? `Affects ${agents.length} ${agents.length === 1 ? "agent" : "agents"}: ${agents.slice(0, 10).map((agent) => agent.name).join(", ")}${agents.length > 10 ? ` and ${agents.length - 10} more` : ""}.` : "No existing agent is affected."}</p>
+      {(agents.length > 0 || !proxyReview(proxyChanges).length) && <p>{agents.length ? `Affects ${agents.length} ${agents.length === 1 ? "agent" : "agents"}: ${agents.slice(0, 10).map((agent) => agent.name).join(", ")}${agents.length > 10 ? ` and ${agents.length - 10} more` : ""}.` : "No existing agent is affected."}</p>}
       {added.length > 0 && <p>Agents without presets get {added.map((name) => presetNames[name] || name).join(", ")}.</p>}
+      <EgressProxyReview changes={proxyChanges} presetNames={presetNames} />
       {restricting && <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
         <p>With Cilium, open connections that the new rules don’t allow are cut within seconds. With other network plugins, they may continue until they close.</p>
         <p>Agents installed from npm need a route to the package registry when they start. An admin can avoid that with an agent image from the <a className="underline" href="/images">Images page</a>.</p>
