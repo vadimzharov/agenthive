@@ -405,7 +405,14 @@ reconciles managed namespaces; under `auth.mode: none`, restricted settings
 are retained but the effective mode is open.
 The response also includes `egressProxy.installed`, `desiredPods`, and
 `readyPods`, read from the optional proxy Deployment. Installing the proxy
-does not by itself change agent egress.
+does not by itself change agent egress. `egressProxyMode` accepts `off`,
+`optional`, `default`, or `required`; changing it requires an installed proxy.
+The response's `egressProxyAgents` object gives `using` and `total` counts and
+a `pending` list of each agent whose effective setting differs from the value
+applied to its current pod. Deleted agents and finished task agents are not
+counted. Existing agents switch at their next pod replacement.
+`PUT /api/settings/network` and the network preview accept the same mode. The
+preview returns the same `egressProxyAgents` counts and pending list.
 
 `GET /api/settings/internal-tls-status` reports the in-cluster HTTPS
 certificate source, readiness, transition phase, CA fingerprints and
@@ -453,6 +460,12 @@ and presets as the only allowed destinations. See the
 presets work, and [Network isolation](../../admin/network.md) for
 the admin-facing Network page.
 
+The `egressProxyMode` setting controls which agents use the installed egress
+proxy. `off` disables it; `optional` permits owner opt-in; `default` enables it
+for new agents unless they opt out; `required` enables it for every agent and
+rejects explicit opt-outs. A request to enable a mode without the proxy
+Deployment returns `422`.
+
 ## Egress presets
 
 Egress presets are reusable lists of egress rules. Only administrators can
@@ -464,7 +477,8 @@ Kubernetes CRD fields and `kubectl` examples.
 **List presets:** `GET /api/egress-presets` returns an array of
 `EgressPreset` objects in their Kubernetes shape: `metadata.name`, `spec`
 (`displayName`, `description`, `attach` (`required`, `default` or
-`optional`), the `egress` rules and the optional, Cilium-only `hosts`), and
+`optional`), the `egress` rules, optional `noProxy` bypass names, and the
+optional, Cilium-only `hosts`), and
 `status.conditions`. Each preset also carries the usage fields `usedBy`,
 `usedByBuildEgress`, `usedByChildrenLists` and `usedBySettings` (lists, left
 out when empty). Read-only API keys may list presets.

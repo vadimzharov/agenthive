@@ -36,6 +36,10 @@ key digests and webhook signing values are included only when selected and
 allowed by the UI settings. Saved configs are optional and may contain logins
 or session history.
 
+The fleet egress proxy mode is part of the backed-up network settings and is
+restored with them. Restoring that mode does not itself replace existing agent
+pods; those agents switch at their next pod replacement.
+
 Chat history is an optional backup part. Select **Include chat history** to include questions, notes, answers and linked Telegram accounts. The Telegram bot's token is included only with **Include secret values**; without it, enter the token again after a restore. If a backup containing chat is restored where the chat service is disabled, the restore report says the chat data was skipped.
 
 It omits agents' own access keys, signing keys, internal TLS keys, chat service credentials, task output,
