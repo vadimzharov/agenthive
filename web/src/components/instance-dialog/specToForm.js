@@ -49,7 +49,7 @@ export function specToForm(s, emptyForm, none = "__none__") {
     tolerations: (s.tolerations || []).map((t) => ({ key: t.key || "", operator: t.operator || "Equal", value: t.value || "", effect: t.effect || "", tolerationSeconds: t.tolerationSeconds == null ? "" : String(t.tolerationSeconds) })),
     customSkills: s.customSkills || [],
     egressPresets: s.egressPresets || [],
-    egressProxy: s.egressProxy === true,
+    egressProxy: s.egressProxy,
     noProxy: s.noProxy || [],
     buildEgressPresets: s.capabilities?.buildkit?.buildEgressPresets || [],
     childEgressPresets: s.capabilities?.["agenthive-access"]?.childEgressPresets || [],

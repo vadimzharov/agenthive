@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { egressProxyPayload, proxySettingsChanged } from "./egressProxyPayload.js";
+import { effectiveEgressProxy } from "./egressProxyDialog.js";
 
 test("create sends proxy fields for every enabled fleet mode", () => {
   for (const mode of ["optional", "default", "required"]) {
@@ -34,4 +35,22 @@ test("edit sends only changed fields", () => {
 test("network change detection includes proxy and sorted NO_PROXY values", () => {
   assert.equal(proxySettingsChanged({ egressProxy: true, noProxy: ["b.example", "a.example"] }, { egressProxy: true, noProxy: ["a.example", "b.example"] }), false);
   assert.equal(proxySettingsChanged({ egressProxy: false, noProxy: [] }, { egressProxy: true, noProxy: [] }), true);
+});
+
+test("all fleet modes preserve empty, true, and false agent choices across checkbox and payloads", () => {
+  const cases = [
+    ["off", undefined, false], ["off", true, false], ["off", false, false],
+    ["optional", undefined, false], ["optional", true, true], ["optional", false, false],
+    ["default", undefined, true], ["default", true, true], ["default", false, false],
+    ["required", undefined, true], ["required", true, true], ["required", false, true],
+  ];
+  for (const [mode, value, checkbox] of cases) {
+    assert.equal(effectiveEgressProxy(mode, value), checkbox, `${mode}/${value}`);
+    const create = egressProxyPayload({ mode, proxyOn: value, noProxy: [], presets: [], forCreate: true });
+    assert.equal(create.egressProxy, mode === "off" || value === undefined ? undefined : value, `create ${mode}/${value}`);
+    const unchangedEdit = egressProxyPayload({ mode, proxyOn: value, noProxy: [], presets: [], original: { egressProxy: value, noProxy: [], egressPresets: [] } });
+    assert.deepEqual(unchangedEdit, {}, `edit ${mode}/${value}`);
+    const templateDeploy = egressProxyPayload({ mode, proxyOn: value, noProxy: [], presets: [], forCreate: true });
+    assert.equal(templateDeploy.egressProxy, create.egressProxy, `template ${mode}/${value}`);
+  }
 });

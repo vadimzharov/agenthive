@@ -589,10 +589,7 @@ you want those tools to use the sandbox account.
 
 ![The Network step under Restricted egress: egress presets with rule summaries, the Always allowed box, and Build egress with Internet only preselected](../images/new-instance-network.png)
 
-The **Network** step appears between Credentials and Review when an admin has
-switched **Agent egress** to **Restricted** or enabled the egress proxy on the
-[Network page](../admin/network.md#agent-egress-presets). Under **Open** egress,
-the step appears only when the proxy is available.
+For when the **Network** step appears, see [Create an agent](../use/create-agent.md#network-step).
 
 - **Use the egress proxy** sends web traffic, Git, and Docker builds through
   AgentHive's proxy. It can reach any public host and refuses private

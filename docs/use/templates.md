@@ -141,8 +141,8 @@ settings before creating. When egress is **Open**, presets are not applied, so
 the saved values have no effect.
 
 When the egress proxy is available, templates also save whether the proxy is
-enabled and the names in **Skip the proxy for**. The fleet mode takes
-precedence over the template's proxy choice when an agent is created. Child
+enabled and the names in **Skip the proxy for**. If your admin sets the proxy
+to Off or Required, that wins over this template. Child
 agents created by an agent that uses the proxy use it too.
 
 ## Create or edit a template
@@ -154,7 +154,7 @@ The **Access** setting controls whether the template is personal or shared with 
 When the fleet's agent egress is **Restricted**, the preset picker in the
 **Network** step saves the chosen presets with the template. When the egress
 proxy is available, this step also saves the proxy choice and skipped names;
-the fleet mode takes precedence when an agent is created. See [Network
+if your admin sets the proxy to Off or Required, that wins. See [Network
 presets](#save-an-agent-as-a-template) above for how they work.
 
 ## Set open fields

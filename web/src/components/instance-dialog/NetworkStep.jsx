@@ -38,6 +38,7 @@ export function NetworkStep({
   onProxyChange,
   proxyRestartPending = false,
   templateMode = false,
+  modelWarning,
 }) {
   const hasPresets = presets.length > 0;
 
@@ -109,8 +110,12 @@ export function NetworkStep({
 
   return (
     <div className="space-y-5">
-      {proxyMode !== "off" && <EgressProxyFields mode={proxyMode} proxyOn={proxyOn} noProxy={noProxy} presets={presets} effectivePresets={presets.filter((p) => selected.includes(p.metadata?.name || p.name))} onChange={onProxyChange} />}
-      {templateMode && proxyMode !== "off" && <div className="rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300">The fleet setting takes precedence over this template&apos;s proxy choice when an agent is created.</div>}
+      {proxyMode !== "off" && <EgressProxyFields mode={proxyMode} proxyOn={proxyOn} noProxy={noProxy} presets={presets} selected={selected} model={modelWarning} onChange={onProxyChange} />}
+      <div className="mt-2 flex items-start gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300">
+        <Info className="mt-px h-3.5 w-3.5 shrink-0" />
+        <div><p className="font-semibold">Always allowed</p><p>DNS, the agent&apos;s own namespace, and the internal connections its capabilities need.</p>{capabilityNames.length > 0 && <p className="mt-0.5 text-muted-foreground">{capabilityNames.join(", ")}</p>}</div>
+      </div>
+      {templateMode && proxyMode !== "off" && <div className="rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300">If your admin sets the proxy to Off or Required, that wins over this template.</div>}
       {proxyRestartPending && <div className="rounded-md border border-amber-500/40 bg-amber-500/[0.06] px-2.5 py-2 text-xs text-amber-300">Changing the proxy or skipped names needs an agent restart. Until then, the agent keeps its current network access.</div>}
       {/* Egress presets section */}
       {proxyMode === "off" && <div>
@@ -129,16 +134,6 @@ export function NetworkStep({
             No egress presets configured. Your admin can create them on the Network page.
           </p>
         )}
-        <div className="mt-2 flex items-start gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300">
-          <Info className="mt-px h-3.5 w-3.5 shrink-0" />
-          <div>
-            <p className="font-semibold">Always allowed</p>
-            <p>DNS, the agent&apos;s own namespace, and the internal connections its capabilities need.</p>
-            {capabilityNames.length > 0 && (
-              <p className="mt-0.5 text-muted-foreground">{capabilityNames.join(", ")}</p>
-            )}
-          </div>
-        </div>
       </div>}
 
       {/* Build egress section */}
@@ -162,6 +157,8 @@ export function NetworkStep({
               const displayName = preset.spec?.displayName || preset.displayName || name;
               const isSelected = buildEgressSelected?.includes(name) ?? false;
               const isDefault = defaultBuildEgressPresets?.includes(name) ?? false;
+              const opensInternetDirectly = preset.opensInternetDirectly || preset.spec?.opensInternetDirectly;
+              const notWithProxy = proxyOn && opensInternetDirectly;
               const summaries = summarizeEgressRules(preset.spec?.egress || preset.egress || []);
 
               return (
@@ -172,13 +169,14 @@ export function NetworkStep({
                   <div className="mt-0.5">
                     <Checkbox
                       checked={isSelected}
-                      onCheckedChange={(checked) => !buildEgressDisabled && buildEgressOnChange?.(checked ? [...buildEgressSelected, name] : buildEgressSelected.filter((n) => n !== name))}
-                      disabled={buildEgressDisabled}
+                      onCheckedChange={(checked) => !buildEgressDisabled && !notWithProxy && buildEgressOnChange?.(checked ? [...buildEgressSelected, name] : buildEgressSelected.filter((n) => n !== name))}
+                      disabled={buildEgressDisabled || notWithProxy}
                     />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[13px] font-semibold">{displayName}</span>
+                      {notWithProxy && <Pill className="border-orange-500/50 text-orange-400">Not with the proxy</Pill>}
                       {isDefault && <Pill className="border-accent/50 text-accent">fleet default</Pill>}
                     </div>
                     {summaries.length > 0 && (

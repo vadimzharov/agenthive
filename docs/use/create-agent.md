@@ -204,8 +204,9 @@ details.
 
 ## Network, if you see that step {#network-step}
 
-This step appears when your admin restricts agent egress or enables the egress
-proxy. Under **Open** egress, it appears only when the proxy is available.
+This step appears when your admin restricts agent egress or has turned the
+egress proxy on. Under **Open** egress, it appears if your admin turned the
+egress proxy on.
 
 When the proxy is available, **Use the egress proxy** starts on under the
 **Default** and **Required** fleet modes. **Required** locks the switch. Web
@@ -220,8 +221,8 @@ If the model check says the agent cannot reach its model, use **Add preset** or
 you from creating the agent. Build steps use the proxy, and child agents use it
 too.
 
-When the proxy is unavailable, the step keeps its existing behavior: choose
-egress presets. Presets marked **Required** are always on. The built-in
+An agent without its own proxy choice follows the fleet mode. The step lets you
+choose egress presets. Presets marked **Required** are always on. The built-in
 **Internet only** preset allows the public internet, but not private addresses
 or the cloud metadata service. Without any preset, the agent keeps only the
 connections its own features need. Only an admin can create presets; ask one if
