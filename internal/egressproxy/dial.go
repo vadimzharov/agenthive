@@ -26,6 +26,8 @@ type Dialer struct {
 }
 
 func (d Dialer) Connect(ctx context.Context, target Target) (net.Conn, netip.Addr, error) {
+	ctx, totalCancel := context.WithTimeout(ctx, 30*time.Second)
+	defer totalCancel()
 	addresses := []netip.Addr{target.IP}
 	if !target.IP.IsValid() {
 		resolver := d.Resolver
@@ -37,6 +39,9 @@ func (d Dialer) Connect(ctx context.Context, target Target) (net.Conn, netip.Add
 		if err != nil {
 			return nil, netip.Addr{}, fmt.Errorf("resolve destination: %w", err)
 		}
+	}
+	if len(addresses) > 8 {
+		addresses = addresses[:8]
 	}
 	checked := make([]netip.Addr, 0, len(addresses))
 	for _, addr := range addresses {

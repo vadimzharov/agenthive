@@ -69,3 +69,20 @@ func TestDialerMixedAddressesUsesPublicOnly(t *testing.T) {
 		t.Fatalf("dial attempts = %v", attempted)
 	}
 }
+
+func TestDialerTriesAtMostEightAnswers(t *testing.T) {
+	answers := make([]netip.Addr, 10)
+	for i := range answers {
+		answers[i] = netip.MustParseAddr("8.8.8.8")
+	}
+	r := &fakeResolver{answers: answers}
+	target, _ := ParseTarget("example.com:443", "cluster.local")
+	attempts := 0
+	_, _, _ = (Dialer{Resolver: r, dialIP: func(context.Context, netip.Addr, uint16) (net.Conn, error) {
+		attempts++
+		return nil, errors.New("dead")
+	}}).Connect(context.Background(), target)
+	if attempts != 8 {
+		t.Fatalf("attempts=%d", attempts)
+	}
+}
