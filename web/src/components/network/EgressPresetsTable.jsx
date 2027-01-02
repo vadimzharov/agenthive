@@ -108,7 +108,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                 </Td>
                 {proxyMode && proxyMode !== "off" && (
                   <Td className="hidden text-sm text-muted-foreground md:table-cell">
-                    {noProxyNames.length ? noProxyNames.map((n) => <code key={n} className="rounded bg-muted px-1 py-0.5 text-[11px]">{n}</code>).join(" ") : "—"}
+                    {noProxyNames.length ? noProxyNames.map((n, i) => <React.Fragment key={n}>{i > 0 && " "}<code className="rounded bg-muted px-1 py-0.5 text-[11px]">{n}</code></React.Fragment>) : "—"}
                   </Td>
                 )}
                 <Td className="hidden text-sm text-muted-foreground md:table-cell">
