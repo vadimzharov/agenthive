@@ -57,6 +57,9 @@ func previewProxySwitches(list []*instances.Instance, oldMode, newMode string, p
 		URL  string `json:"url"`
 	}{}}
 	for _, inst := range list {
+		if inst.Spec.Mode == "task" && (inst.Spec.TaskStatus == "Succeeded" || inst.Spec.TaskStatus == "Failed") {
+			continue
+		}
 		oldValue := instances.EffectiveEgressProxy(oldMode, inst.Spec.EgressProxy)
 		newValue := instances.EffectiveEgressProxy(newMode, inst.Spec.EgressProxy)
 		if oldValue == newValue {
@@ -107,6 +110,9 @@ func (s *Server) previewNoInternet(ctx context.Context, list []*instances.Instan
 		}
 	}
 	for _, inst := range list {
+		if inst.Spec.Mode == "task" && (inst.Spec.TaskStatus == "Succeeded" || inst.Spec.TaskStatus == "Failed") {
+			continue
+		}
 		oldProxy := instances.EffectiveEgressProxy(current.EgressProxyMode, inst.Spec.EgressProxy)
 		newProxy := instances.EffectiveEgressProxy(proposed.EgressProxyMode, inst.Spec.EgressProxy)
 		if newProxy || !(oldProxy || current.AgentEgress == "open") {
@@ -143,6 +149,9 @@ func proxyModelUnreachable(ctx context.Context, list []*instances.Instance, mode
 	}
 	unique := map[string]bool{}
 	for _, inst := range list {
+		if inst.Spec.Mode == "task" && (inst.Spec.TaskStatus == "Succeeded" || inst.Spec.TaskStatus == "Failed") {
+			continue
+		}
 		if instances.EffectiveEgressProxy(mode, inst.Spec.EgressProxy) && inst.Spec.LLMBaseURL != "" {
 			unique[inst.Spec.LLMBaseURL] = true
 		}

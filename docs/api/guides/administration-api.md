@@ -474,8 +474,10 @@ Kubernetes CRD fields and `kubectl` examples.
 **List presets:** `GET /api/egress-presets` returns an array of
 `EgressPreset` objects in their Kubernetes shape: `metadata.name`, `spec`
 (`displayName`, `description`, `attach` (`required`, `default` or
-`optional`), the `egress` rules and the optional, Cilium-only `hosts`), and
-`status.conditions`. Each preset also carries the usage fields `usedBy`,
+`optional`), the `egress` rules, optional, Cilium-only `hosts`, and optional
+`noProxy` entries), and `status.conditions`. Each preset also carries
+`opensInternetDirectly`, which says whether it permits direct access to all
+public addresses on any port, and the usage fields `usedBy`,
 `usedByBuildEgress`, `usedByChildrenLists` and `usedBySettings` (lists, left
 out when empty). Read-only API keys may list presets.
 
