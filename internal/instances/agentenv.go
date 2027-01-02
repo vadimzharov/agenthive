@@ -122,7 +122,7 @@ func (p *Provisioner) AgentEnvNames(ctx context.Context, spec StoredSpec) (map[s
 			}
 		}
 		psa, _ := podSecurityFor(spec)
-		names, err := renderAgentEnvNames(ctx, chart, values, podadditions.NewPostRenderer(spec.Namespace, psa, ext, p.k8s), p.k8s, spec.Namespace, values["envSecretName"])
+		names, err := renderAgentEnvNames(ctx, chart, values, configureEgressProxyRenderer(podadditions.NewPostRenderer(spec.Namespace, psa, ext, p.k8s), values), p.k8s, spec.Namespace, values["envSecretName"])
 		if err != nil {
 			return nil, err
 		}
