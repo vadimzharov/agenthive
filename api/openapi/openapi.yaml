@@ -14902,6 +14902,14 @@ components:
             effectiveMode: { type: string, enum: [open, restricted, restricted-cilium] }
             ciliumAvailable: { type: boolean }
             authModeIgnoresRestriction: { type: boolean }
+            egressProxy:
+              type: object
+              description: Installation and rollout status of the optional egress proxy Deployment.
+              properties:
+                installed: { type: boolean }
+                desiredPods: { type: integer, format: int32 }
+                readyPods: { type: integer, format: int32 }
+              required: [installed, desiredPods, readyPods]
             applied:
               type: object
               properties:

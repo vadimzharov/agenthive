@@ -218,6 +218,12 @@ The chart creates the service and restricts incoming connections to AgentHive. A
 
 **[Teams](../use/teams.md) needs Chat.** To let agents ask each other, set `chat.enabled: true` and turn on [sign-in](sign-in.md). Teams has no switch of its own: without Chat, the **Teams** page isn't shown.
 
+## Optional egress proxy
+
+Set `egressProxy.enabled: true` to install the forward proxy alongside AgentHive. It uses the AgentHive image and defaults to two replicas, with `egressProxy.drainSeconds: 600` controlling how long old pods keep existing connections during an upgrade. `egressProxy.blockedCIDRs` lists public address ranges used by your cluster (for example, pod, Service, or node ranges); the proxy refuses those destinations. `egressProxy.resources` overrides the default resource requests and limits.
+
+Installing the proxy alone does not change any agent. The Network page setting controls whether agents use it.
+
 ## In-cluster HTTPS
 
 The chart enables AgentHive's internal HTTPS listener by default. Its Kubernetes Service

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -55,6 +56,8 @@ import (
 	"github.com/vadimzharov/agenthive/internal/chatcommand"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
+	"github.com/vadimzharov/agenthive/internal/egressproxyclient"
 	"github.com/vadimzharov/agenthive/internal/egressproxycommand"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
@@ -398,6 +401,32 @@ func run() error {
 	}); err != nil {
 		return err
 	}
+	if strings.EqualFold(os.Getenv("AGENTHIVE_EGRESS_PROXY_ENABLED"), "true") {
+		proxyService, domain := egressproxyapi.Name, envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local")
+		if err := startupRetry(ctx, "ensuring egress proxy credentials", func(context.Context) error {
+			_, ensureErr := agenthivetls.EnsureEgressProxySecret(ctx, clientset, storeNamespace, proxyService, domain, time.Now())
+			return ensureErr
+		}); err != nil {
+			return fmt.Errorf("ensuring egress proxy credentials: %w", err)
+		}
+		if err := mgr.Add(egressproxyclient.Runnable{Kubernetes: clientset, Namespace: storeNamespace, Domain: domain, Logger: slog.Default()}); err != nil {
+			return fmt.Errorf("adding egress proxy snapshot publisher: %w", err)
+		}
+		go func() {
+			ticker := time.NewTicker(5 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if _, err := agenthivetls.EnsureEgressProxySecret(ctx, clientset, storeNamespace, proxyService, domain, time.Now()); err != nil {
+						log.Printf("egress proxy credential renewal failed: %v", err)
+					}
+				}
+			}
+		}()
+	}
 	var liveStateCache cache.Cache
 	if err := startupRetry(ctx, "creating live-state cache", func(context.Context) error {
 		liveStateCache, err = addLiveStateCache(mgr, provisioner)
@@ -496,6 +525,7 @@ func run() error {
 		return err
 	}
 	srv.SetChatEnabled(chatEnabled)
+	srv.SetEgressProxyStatusClient(clientset, storeNamespace)
 	srv.SetTelegramSecretClient(clientset, storeNamespace)
 	teamStore := srv.SetTeamsClient(mgr.GetClient(), mgr.GetAPIReader(), storeNamespace)
 	if chatEnabled {
