@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -123,6 +124,29 @@ func TestProxyPresetSelectionAndDefaults(t *testing.T) {
 				t.Fatalf("defaults = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestTemplatePreflightRejectsDirectPresetWhenFleetModeWasNotLoaded(t *testing.T) {
+	ctx := context.Background()
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "required"}); err != nil {
+		t.Fatal(err)
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	direct := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "direct"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", Egress: []networkingv1.NetworkPolicyEgressRule{
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}}}},
+		{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "::/0"}}}},
+	}}}
+	p.SetDefinitionClient(fake.NewClientBuilder().WithScheme(scheme).WithObjects(direct).Build(), "agenthive")
+	selected := []string{"direct"}
+	_, err := p.CheckCreateAvailableForTemplate(ctx, CreateRequest{Name: "template-check", AgentType: "opencode", Mode: "persistent", EgressPresets: &selected})
+	var presetErr EgressPresetSelectionError
+	if !errors.As(err, &presetErr) {
+		t.Fatalf("template preflight error = %v, want direct preset rejection", err)
 	}
 }
 
