@@ -1,6 +1,7 @@
 {{- if and .Values.opencodeTerminal.enabled (ne .Values.agent.interactive.kind "web") }}
 {{- fail (printf "opencodeTerminal.enabled has no effect for agentType: %s, which already runs its own terminal as the pod's only UI -- leave this false for that agent type." .Values.agentType) }}
 {{- end }}
+{{- include "agenthive-instance.validateEgressProxy" . -}}
 {{- if ne .Values.mode "task" }}
 # StatefulSet (not Deployment) on purpose: opencode is inherently a single
 # stateful instance (one set of sessions/history/local db) backed by
@@ -148,6 +149,7 @@ spec:
             - name: ssh-staging
               mountPath: /tmp/ssh-staging
         {{- end }}
+        {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.proxySSHConfigInitContainer" . | nindent 8 }}{{- end }}
       {{- include "agenthive-instance.imagePullSecrets" . | nindent 6 }}
       containers:
         {{- $agent := .Values.agent }}
@@ -195,6 +197,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENTHIVE_UPLOADS_DIR
               value: {{ $agent.paths.uploads | quote }}
@@ -292,7 +295,7 @@ spec:
               mountPath: /etc/group
               subPath: group
               readOnly: true
-            {{- if .Values.sshSecretName }}
+            {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
             # Staged by the ssh-stage init container (subPath ssh: the
             # pre-created 0700 directory owned by UID 1000).
             - name: ssh-staging
@@ -393,6 +396,7 @@ spec:
             - secretRef:
                 name: browser-auth
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
           volumeMounts:
@@ -430,6 +434,7 @@ spec:
             - name: browser-cdp
               containerPort: 9222
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
           volumeMounts:
@@ -550,6 +555,8 @@ spec:
         - name: ssh-secret
           secret:
             secretName: {{ .Values.sshSecretName }}
+        {{- end }}
+        {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
         - name: ssh-staging
           emptyDir: {}
         {{- end }}

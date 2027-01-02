@@ -15,6 +15,13 @@ if [ -d /etc/opencode-secrets/ssh ]; then
   find /tmp/ssh -type f -exec chmod 600 {} \;
   export GIT_SSH_COMMAND="ssh -i /tmp/ssh/id_ed25519 -o UserKnownHostsFile=/tmp/ssh/known_hosts"
 fi
+{{- if .Values.egressProxy.enabled }}
+if [ -n "${GIT_SSH_COMMAND:-}" ]; then
+  export GIT_SSH_COMMAND="$GIT_SSH_COMMAND -o ProxyCommand='/opt/agenthive/cli/ah proxy-connect %h %p'"
+else
+  export GIT_SSH_COMMAND="ssh -o ProxyCommand='/opt/agenthive/cli/ah proxy-connect %h %p'"
+fi
+{{- end }}
 # One iteration per entry of cloneRepo.repos (issue #22).
 # The list arrives as indexed env vars (REPO_COUNT,
 # REPO_<n>_URL/_REF/_DIR -- see env below), never

@@ -127,6 +127,11 @@ func run(args []string) int {
 		return install(subArgs, os.Stdout)
 	}
 
+	// proxy-connect is used by OpenSSH ProxyCommand and needs no AgentHive config.
+	if cmd == "proxy-connect" {
+		return cmdProxyConnect(subArgs, os.Stdin, os.Stdout, os.Stderr)
+	}
+
 	// version can run without auth
 	if cmd == "version" {
 		return runVersion(gf.asJSON, gf.url, gf.keyFile, gf.caFile)

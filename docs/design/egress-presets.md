@@ -310,7 +310,7 @@ A restricted agent must not be able to step around its own presets:
 
 | Path | Example | Closed by |
 |---|---|---|
-| Sandbox | `kubectl run curl --image=curlimages/curl -- curl 169.254.169.254` in `hive-<id>-sandbox` | Presets apply to the sandbox namespace |
+| Sandbox | `kubectl run curl --image=curlimages/curl -- curl 169.254.169.254` in `hive-<id>-sandbox` | Presets apply to the sandbox namespace; additionally, a `ValidatingAdmissionPolicy` (Kubernetes 1.30+) prevents agents from creating egress NetworkPolicies in locked sandbox namespaces |
 | Docker build | `RUN curl http://169.254.169.254/...` in a Dockerfile | The build namespace is limited to the **build egress** presets; what they allow is, by design, reachable by the agent through `RUN` (see [Build egress](#build-egress-d8)) |
 | Child agents | an agent with agenthive-access creates a child with Unrestricted | Children are limited to the parent's **Egress presets children may use** (see [Child agents](#child-agents-d8)) |
 | Same pod | the browser sidecar visits an internal address | Same pod, same policy: nothing extra needed |

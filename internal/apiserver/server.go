@@ -44,6 +44,8 @@ import (
 
 type Server struct {
 	chatEnabled       bool
+	egressProxyClient kubernetes.Interface
+	egressProxyNS     string
 	telegramSecrets   kubernetes.Interface
 	telegramNamespace string
 
@@ -159,6 +161,11 @@ type Server struct {
 	sessionsLocks          map[string]*sync.Mutex
 	readWaits              waitLimiter
 	instanceWaitHub        instanceWaitHub
+}
+
+// SetEgressProxyStatusClient configures reads of the optional proxy Deployment.
+func (s *Server) SetEgressProxyStatusClient(k kubernetes.Interface, namespace string) {
+	s.egressProxyClient, s.egressProxyNS = k, namespace
 }
 
 var openAPISpecOnce sync.Once

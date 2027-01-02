@@ -704,7 +704,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 				}
 			}
 		}
-		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions, p.k8s)
+		renderer := configureEgressProxyRenderer(podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions, p.k8s), values)
 		if err := p.runBeforeRenderHook(ctx, spec); err != nil {
 			return fmt.Errorf("preparing routes before agent install: %w", err)
 		}
@@ -1017,7 +1017,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 				}
 			}
 		}
-		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions, p.k8s)
+		renderer := configureEgressProxyRenderer(podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions, p.k8s), values)
 		if err := p.runBeforeRenderHook(ctx, spec); err != nil {
 			return fmt.Errorf("preparing routes before agent upgrade: %w", err)
 		}

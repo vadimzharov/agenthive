@@ -251,4 +251,14 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | `chat.storage.storageClassName` | *(empty)* |
 | `chat.resources` | `{}` |
 
+### `egressProxy`
+
+| Value | Default |
+|---|---|
+| `egressProxy.enabled` | `false` |
+| `egressProxy.replicas` | `2` |
+| `egressProxy.blockedCIDRs` | `[]` |
+| `egressProxy.drainSeconds` | `600` |
+| `egressProxy.resources` | `{}` |
+
 <!-- generated-values:end -->

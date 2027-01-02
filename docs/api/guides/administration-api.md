@@ -403,6 +403,9 @@ Validation errors, including invalid peers or selecting `restricted-cilium`
 without the CiliumNetworkPolicy CRD, return `400`. The save synchronously
 reconciles managed namespaces; under `auth.mode: none`, restricted settings
 are retained but the effective mode is open.
+The response also includes `egressProxy.installed`, `desiredPods`, and
+`readyPods`, read from the optional proxy Deployment. Installing the proxy
+does not by itself change agent egress.
 
 `GET /api/settings/internal-tls-status` reports the in-cluster HTTPS
 certificate source, readiness, transition phase, CA fingerprints and

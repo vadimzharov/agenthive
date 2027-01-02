@@ -144,6 +144,8 @@ spec:
             # whatever namespace this release is actually installed into.
             - name: AGENTHIVE_CHAT_ENABLED
               value: {{ ((.Values.chat | default dict).enabled | default false) | quote }}
+            - name: AGENTHIVE_EGRESS_PROXY_ENABLED
+              value: {{ ((.Values.egressProxy | default dict).enabled | default false) | quote }}
             - name: AGENTHIVE_INTERNAL_TLS_ENABLED
               value: {{ include "agenthive.internalTLSEnabled" . | quote }}
             - name: AGENTHIVE_SERVICE_NAME
