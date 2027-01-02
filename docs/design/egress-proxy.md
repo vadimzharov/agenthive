@@ -21,7 +21,7 @@ v0.11.2 (#1428), tokens added by the proxy in v0.11.3 (#1426).
 
 ## The proxy
 
-**Deployment.** `agenthive proxy` is a subcommand of the AgentHive binary and
+**Deployment.** `agenthive egress-proxy` is a subcommand of the AgentHive binary and
 runs as its own Kubernetes Deployment from the same image, as Chat does. The
 Helm value `egressProxy.enabled` installs it (default `false`), with two
 replicas on different nodes where possible. The mode is a setting on the
@@ -58,7 +58,8 @@ permissions and can't reach AgentHive.
   gets a new address in that time has no internet access until AgentHive is
   back.
 
-v0.11.2 and v0.11.3 use the same channel for host rules and tokens.
+The format is in `internal/egressproxyapi`. v0.11.2 and v0.11.3 use the same
+channel for host rules and tokens.
 
 **Log.** One JSON line to stdout when a connection opens or is refused, and
 one when it closes: time, agent ID, part (agent, build or sandbox), host,
