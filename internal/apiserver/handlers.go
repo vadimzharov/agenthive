@@ -2441,8 +2441,8 @@ type agentEgressSettingsResponse struct {
 	DefaultBuildEgressPresets  []string `json:"defaultBuildEgressPresets"`
 	OwnersMayChangeBuildEgress bool     `json:"ownersMayChangeBuildEgress"`
 	EgressProxyMode            string   `json:"egressProxyMode"`
-	EgressProxyInstalled       bool     `json:"egressProxyInstalled"`
-	EgressProxyRunning         bool     `json:"egressProxyRunning"`
+	EgressProxyInstalled       *bool    `json:"egressProxyInstalled,omitempty"`
+	EgressProxyRunning         *bool    `json:"egressProxyRunning,omitempty"`
 }
 
 func (s *Server) handleGetAgentEgressSettings(w http.ResponseWriter, r *http.Request) {
@@ -2458,10 +2458,14 @@ func (s *Server) handleGetAgentEgressSettings(w http.ResponseWriter, r *http.Req
 	}
 	proxyStatus, err := s.egressProxyStatus(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
+		log.Printf("read egress proxy deployment status: %v", err)
 	}
-	writeJSON(w, http.StatusOK, agentEgressSettingsResponse{AgentEgress: setting.AgentEgress, Cilium: cilium, DefaultBuildEgressPresets: defaults, OwnersMayChangeBuildEgress: ownersMayChange, EgressProxyMode: setting.EgressProxyMode, EgressProxyInstalled: proxyStatus.Installed, EgressProxyRunning: proxyStatus.Installed && proxyStatus.ReadyPods > 0})
+	response := agentEgressSettingsResponse{AgentEgress: setting.AgentEgress, Cilium: cilium, DefaultBuildEgressPresets: defaults, OwnersMayChangeBuildEgress: ownersMayChange, EgressProxyMode: setting.EgressProxyMode}
+	if err == nil {
+		installed, running := proxyStatus.Installed, proxyStatus.Installed && proxyStatus.ReadyPods > 0
+		response.EgressProxyInstalled, response.EgressProxyRunning = &installed, &running
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 type nodeSchedulingSettings struct {
@@ -2582,10 +2586,14 @@ type egressProxyPendingAgent struct {
 	Name string `json:"name"`
 }
 
+func proxyAgentCountable(spec instances.StoredSpec) bool {
+	return !spec.Deleting && (spec.Mode != "task" || !instances.TaskStatusFinished(spec.TaskStatus))
+}
+
 func proxyAgentCounts(specs []instances.StoredSpec, mode string) egressProxyAgentsResponse {
 	result := egressProxyAgentsResponse{Pending: []egressProxyPendingAgent{}}
 	for _, spec := range specs {
-		if spec.Mode == "task" && (spec.TaskStatus == "Succeeded" || spec.TaskStatus == "Failed") {
+		if !proxyAgentCountable(spec) {
 			continue
 		}
 		result.Total++

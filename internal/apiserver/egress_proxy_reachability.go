@@ -15,6 +15,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egressproxy"
 	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
+	"github.com/vadimzharov/agenthive/internal/netdiagram"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -25,15 +26,18 @@ import (
 )
 
 type proxyReachability struct {
-	Result    string   `json:"result"`
-	Host      string   `json:"host"`
-	Presets   []string `json:"presets,omitempty"`
-	addresses []netip.Addr
+	Result       string   `json:"result"`
+	Host         string   `json:"host"`
+	Presets      []string `json:"presets,omitempty"`
+	NeedsNoProxy bool     `json:"needsNoProxy,omitempty"`
+	valid        bool
+	addresses    []netip.Addr
 }
 
 type egressProxyCheckRequest struct {
 	URL           string   `json:"url"`
 	EgressPresets []string `json:"egressPresets"`
+	NoProxy       []string `json:"noProxy"`
 }
 
 var egressProxyCheckSlots = make(chan struct{}, 10)
@@ -51,6 +55,9 @@ func presetOpensTarget(preset v1alpha1.EgressPreset, host string, port uint16, i
 	for _, rule := range preset.Spec.Egress {
 		if !ruleAllowsPort(rule.Ports, port) {
 			continue
+		}
+		if len(rule.To) == 0 {
+			return true
 		}
 		for _, peer := range rule.To {
 			if peer.IPBlock == nil {
@@ -103,13 +110,6 @@ func ruleAllowsPort(ports []networkingv1.NetworkPolicyPort, port uint16) bool {
 }
 
 func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) {
-	select {
-	case egressProxyCheckSlots <- struct{}{}:
-		defer func() { <-egressProxyCheckSlots }()
-	default:
-		writeError(w, http.StatusTooManyRequests, fmt.Errorf("too many proxy checks; retry shortly"))
-		return
-	}
 	var req egressProxyCheckRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -117,6 +117,13 @@ func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) 
 	}
 	if req.EgressPresets == nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("egressPresets is required"))
+		return
+	}
+	select {
+	case egressProxyCheckSlots <- struct{}{}:
+		defer func() { <-egressProxyCheckSlots }()
+	default:
+		writeError(w, http.StatusTooManyRequests, fmt.Errorf("too many proxy checks; retry shortly"))
 		return
 	}
 	if s.definitionClient == nil {
@@ -128,45 +135,31 @@ func (s *Server) handleCheckEgressProxy(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	checked := checkProxyReachability(r.Context(), req.URL, blocked, nil)
-	result := struct {
-		Result  string   `json:"result"`
-		Host    string   `json:"host"`
-		Presets []string `json:"presets"`
-	}{Result: checked.Result, Host: checked.Host, Presets: []string{}}
-	if checked.Result != "refused" {
-		writeJSON(w, http.StatusOK, result)
-		return
-	}
 	var all v1alpha1.EgressPresetList
 	if err := s.definitionClient.List(r.Context(), &all, client.InNamespace(s.definitionNS)); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	ips := checked.addresses
-	port := uint16(443)
-	if u, err := url.Parse(req.URL); err == nil && u.Port() != "" {
-		if n, err := strconv.Atoi(u.Port()); err == nil && n > 0 && n <= 65535 {
-			port = uint16(n)
+	fleetRequired := false
+	if s.agentSettings != nil {
+		setting, settingErr := s.agentSettings.GetNetworkPolicySetting(r.Context())
+		if settingErr != nil {
+			writeError(w, http.StatusInternalServerError, settingErr)
+			return
 		}
-	} else if u != nil && u.Scheme == "http" {
-		port = 80
+		fleetRequired = setting.EgressProxyMode == "required"
 	}
-	opened := false
-	for _, preset := range all.Items {
-		if presetOpensTarget(preset, checked.Host, port, ips) || s.presetOpensService(r.Context(), preset, checked.Host, port) {
-			if preset.Spec.Attach != "required" {
-				result.Presets = append(result.Presets, preset.Name)
-			}
-			if containsString(req.EgressPresets, preset.Name) || preset.Spec.Attach == "required" {
-				opened = true
-			}
-		}
+	checked := s.checkProxyTarget(r.Context(), req.URL, blocked, all.Items, req.EgressPresets, req.NoProxy, fleetRequired, nil)
+	if !checked.valid {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid URL"))
+		return
 	}
-	if opened {
-		result.Result = "opened"
-	}
-	sort.Strings(result.Presets)
+	result := struct {
+		Result       string   `json:"result"`
+		Host         string   `json:"host"`
+		Presets      []string `json:"presets"`
+		NeedsNoProxy bool     `json:"needsNoProxy"`
+	}{checked.Result, checked.Host, checked.Presets, checked.NeedsNoProxy}
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -175,24 +168,48 @@ func (s *Server) presetOpensService(ctx context.Context, preset v1alpha1.EgressP
 		return false
 	}
 	parts := strings.Split(strings.TrimSuffix(strings.ToLower(host), "."), ".")
-	if len(parts) < 4 || parts[2] != "svc" {
+	if len(parts) < 3 || parts[2] != "svc" {
 		return false
 	}
 	nsName, serviceName := parts[1], parts[0]
 	core := s.provisioner.KubernetesClient().CoreV1()
 	service, err := core.Services(nsName).Get(ctx, serviceName, metav1.GetOptions{})
-	if err != nil || service.Spec.Type == corev1.ServiceTypeExternalName {
+	serviceReadable := err == nil && service.Spec.Type != corev1.ServiceTypeExternalName
+	if err == nil && !serviceReadable {
 		return false
+	}
+	var policyPort intstr.IntOrString = intstr.FromInt32(int32(port))
+	if serviceReadable {
+		foundPort := false
+		for _, servicePort := range service.Spec.Ports {
+			if servicePort.Port == int32(port) {
+				foundPort = true
+				policyPort = servicePort.TargetPort
+				if policyPort.Type == intstr.Int && policyPort.IntVal == 0 {
+					policyPort = intstr.FromInt32(servicePort.Port)
+				}
+				break
+			}
+		}
+		if !foundPort {
+			return false
+		}
 	}
 	namespace, err := core.Namespaces().Get(ctx, nsName, metav1.GetOptions{})
 	if err != nil {
 		return false
 	}
 	for _, rule := range preset.Spec.Egress {
-		if !ruleAllowsPort(rule.Ports, port) {
+		if !ruleAllowsServicePort(rule.Ports, policyPort) {
 			continue
 		}
+		if len(rule.To) == 0 {
+			return true
+		}
 		for _, peer := range rule.To {
+			if peer.NamespaceSelector == nil && peer.PodSelector == nil {
+				return true
+			}
 			if peer.NamespaceSelector == nil {
 				continue
 			}
@@ -203,10 +220,104 @@ func (s *Server) presetOpensService(ctx context.Context, preset v1alpha1.EgressP
 			if peer.PodSelector == nil {
 				return true
 			}
+			if !serviceReadable {
+				continue
+			}
 			podSelector, err := metav1.LabelSelectorAsSelector(peer.PodSelector)
 			if err == nil && podSelector.Matches(labels.Set(service.Spec.Selector)) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func ruleAllowsServicePort(ports []networkingv1.NetworkPolicyPort, port intstr.IntOrString) bool {
+	if len(ports) == 0 {
+		return true
+	}
+	for _, candidate := range ports {
+		if candidate.Protocol != nil && *candidate.Protocol != corev1.ProtocolTCP {
+			continue
+		}
+		if candidate.Port == nil || candidate.Port.Type == intstr.Int && port.Type == intstr.Int && candidate.Port.IntVal == port.IntVal || candidate.Port.Type == intstr.String && port.Type == intstr.String && candidate.Port.StrVal == port.StrVal {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) checkProxyTarget(ctx context.Context, raw string, blocked []netip.Prefix, all []v1alpha1.EgressPreset, selectedNames, ownNoProxy []string, fleetRequired bool, lookup func(context.Context, string) ([]netip.Addr, error)) proxyReachability {
+	domain := "cluster.local"
+	if s.provisioner != nil && s.provisioner.ClusterDomain() != "" {
+		domain = s.provisioner.ClusterDomain()
+	}
+	checked := checkProxyReachabilityDomain(ctx, raw, blocked, lookup, domain)
+	checked.Presets = []string{}
+	if !checked.valid {
+		return checked
+	}
+	urlValue, _ := url.Parse(raw)
+	port := uint16(443)
+	if urlValue.Scheme == "http" {
+		port = 80
+	}
+	if rawPort := urlValue.Port(); rawPort != "" {
+		if n, err := strconv.Atoi(rawPort); err == nil && n > 0 && n <= 65535 {
+			port = uint16(n)
+		}
+	}
+	selected := map[string]bool{}
+	for _, name := range selectedNames {
+		selected[name] = true
+	}
+	noProxy := []string{"localhost", "127.0.0.1", "::1", ".svc", ".cluster.local"}
+	if domain != "" {
+		noProxy = append(noProxy, "."+domain, ".svc."+domain)
+	}
+	if s.provisioner != nil {
+		if host := s.provisioner.KubernetesAPIHost(); host != "" {
+			noProxy = append(noProxy, host)
+		}
+	}
+	if addr, err := netip.ParseAddr(checked.Host); err == nil && egressproxy.Check(addr, blocked) != nil {
+		noProxy = append(noProxy, checked.Host)
+	}
+	noProxy = append(noProxy, ownNoProxy...)
+	opened := false
+	for _, preset := range all {
+		applies := selected[preset.Name] || preset.Spec.Attach == "required"
+		if fleetRequired && netdiagram.PresetOpensInternetDirectly(&preset) {
+			applies = false
+		}
+		if applies {
+			noProxy = append(noProxy, preset.Spec.NoProxy...)
+		}
+		matches := presetOpensTarget(preset, checked.Host, port, checked.addresses) || s.presetOpensService(ctx, preset, checked.Host, port)
+		if !matches {
+			continue
+		}
+		if preset.Spec.Attach != "required" && !(fleetRequired && netdiagram.PresetOpensInternetDirectly(&preset)) {
+			checked.Presets = append(checked.Presets, preset.Name)
+		}
+		if applies {
+			opened = true
+		}
+	}
+	sort.Strings(checked.Presets)
+	checked.NeedsNoProxy = !hostCoveredByNoProxy(checked.Host, noProxy)
+	if checked.Result == "refused" && opened {
+		checked.Result = "opened"
+	}
+	return checked
+}
+
+func hostCoveredByNoProxy(host string, entries []string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, entry := range entries {
+		entry = strings.ToLower(strings.TrimSuffix(entry, "."))
+		if host == strings.TrimPrefix(entry, ".") || strings.HasPrefix(entry, ".") && strings.HasSuffix(host, entry) {
+			return true
 		}
 	}
 	return false
@@ -247,12 +358,19 @@ func (s *Server) egressProxyBlockedCIDRs(ctx context.Context) ([]netip.Prefix, e
 // checkProxyReachability mirrors the proxy's destination checks. A DNS failure
 // is deliberately unknown: it does not establish that the proxy would refuse.
 func checkProxyReachability(ctx context.Context, raw string, blocked []netip.Prefix, lookup func(context.Context, string) ([]netip.Addr, error)) proxyReachability {
+	return checkProxyReachabilityDomain(ctx, raw, blocked, lookup, "cluster.local")
+}
+
+func checkProxyReachabilityDomain(ctx context.Context, raw string, blocked []netip.Prefix, lookup func(context.Context, string) ([]netip.Addr, error), clusterDomain string) proxyReachability {
 	result := proxyReachability{Result: "refused"}
 	u, err := url.Parse(raw)
 	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return result
 	}
 	result.Host = strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if result.Host == "" || strings.ContainsAny(result.Host, " /\\?#") {
+		return result
+	}
 	port := u.Port()
 	if port == "" {
 		if u.Scheme == "https" {
@@ -261,8 +379,17 @@ func checkProxyReachability(ctx context.Context, raw string, blocked []netip.Pre
 			port = "80"
 		}
 	}
-	target, err := egressproxy.ParseTarget(net.JoinHostPort(u.Hostname(), port), "cluster.local")
+	portNumber, err := strconv.Atoi(port)
+	if err != nil || portNumber < 1 || portNumber > 65535 {
+		return result
+	}
+	result.valid = true
+	target, err := egressproxy.ParseTarget(net.JoinHostPort(u.Hostname(), port), clusterDomain)
 	if err != nil {
+		message := err.Error()
+		if !strings.Contains(message, "is internal") && !strings.Contains(message, "port 25 is refused") {
+			result.valid = false
+		}
 		return result
 	}
 	result.Host = target.Host

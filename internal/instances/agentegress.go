@@ -243,16 +243,28 @@ func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, ov
 }
 
 func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string) []string {
-	names := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
 	setting := p.networkPolicySetting.Load()
 	mode := "off"
 	if setting != nil {
 		mode = setting.EgressProxyMode
 	}
+	return p.DefaultEgressPresetNamesForProxyMode(ctx, spec, overrides, mode)
+}
+
+// DefaultEgressPresetNamesForProxyMode applies the same default-preset and
+// direct-internet filtering rule for a proposed proxy mode.
+func (p *Provisioner) DefaultEgressPresetNamesForProxyMode(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) []string {
+	names := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
 	if !EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied {
 		return names
 	}
 	return p.withoutDirectInternetPresets(ctx, names)
+}
+
+// DefaultEgressPresetNamesForAgent returns the same default presets selected
+// when an agent enters restricted egress, including proxy-mode filtering.
+func (p *Provisioner) DefaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string) []string {
+	return p.defaultEgressPresetNamesForAgent(ctx, spec, overrides)
 }
 
 func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []string) []string {
@@ -831,6 +843,19 @@ func (p *Provisioner) PreviewEgressPolicyObjects(ctx context.Context, id string,
 		return nil, nil, nil
 	}
 	return p.buildEgressPolicyObjects(ctx, *spec, names)
+}
+
+// PreviewEgressPolicyObjectsForSpec builds policies for a complete proposed
+// agent spec, including its post-restart proxy state.
+func (p *Provisioner) PreviewEgressPolicyObjectsForSpec(ctx context.Context, spec StoredSpec, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
+	if err := p.validateEgressPresetSelection(ctx, names); err != nil {
+		return nil, nil, err
+	}
+	spec.EgressPresets = append([]string(nil), names...)
+	if !shouldApplyRestrictedEgress(p.networkPolicySetting.Load(), spec) {
+		return nil, nil, nil
+	}
+	return p.buildEgressPolicyObjects(ctx, spec, names)
 }
 
 func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredSpec, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {

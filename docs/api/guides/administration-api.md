@@ -443,16 +443,19 @@ See the [API reference](../index.md) for complete schemas and responses.
 `defaultBuildEgressPresets` (preset names for build namespaces), and
 `ownersMayChangeBuildEgress` (whether owners can override build egress),
 `egressProxyMode` (`off`, `optional`, `default`, or `required`),
-`egressProxyInstalled`, and `egressProxyRunning`. This endpoint is available
-to all signed-in users.
+`egressProxyInstalled`, and `egressProxyRunning` when the proxy Deployment can
+be read. This endpoint is available to all signed-in users.
 
 `POST /api/egress-proxy/check` checks a model URL before an agent is created.
-Send `url` and the currently selected `egressPresets`. The response's `result`
+Send `url`, the currently selected `egressPresets`, and optionally the agent's
+own `noProxy` entries. The response's `result`
 is `ok` when the proxy can reach the host, `refused` when it cannot,
 `opened` when a required or selected preset permits a direct connection, and
 `unknown` when DNS could not be checked. A refused response lists selectable
-presets that would permit the connection. The endpoint limits concurrent
-lookups and returns `429` when busy. It never returns resolved IP addresses.
+presets that would permit the connection. `needsNoProxy` indicates that the
+host is not covered by the complete bypass list, including the supplied names
+and active presets. The endpoint limits concurrent lookups and returns `429`
+when busy. It never returns resolved IP addresses.
 
 The agent egress switch is also part of the network policy settings.
 `PUT /api/settings/network-policy` accepts `agentEgress` alongside `mode`
@@ -586,7 +589,9 @@ agents switching on or off at their next restart, presets ignored under
 Required, and model URLs that the proxy refuses without a matching preset.
 `noInternet` lists agents that will lose internet access when the change turns
 off their proxy while restricted egress applies and no effective preset opens
-the internet. Credentials are removed from model URLs in that list. Returns
+the internet. `modelUnreachable` also includes agents whose matching preset
+opens the host but whose `noProxy` list does not bypass the proxy. Credentials
+are removed from model URLs in that list. Returns
 `503` when the controller is not ready.
 
 ## Credentials and ownership

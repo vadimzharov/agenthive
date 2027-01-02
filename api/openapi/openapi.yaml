@@ -57,6 +57,7 @@ paths:
               properties:
                 url: {type: string, format: uri}
                 egressPresets: {type: array, items: {type: string}}
+                noProxy: {type: array, items: {type: string}}
       responses:
         "200":
           description: Proxy reachability and matching selectable presets
@@ -64,11 +65,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [result, host, presets]
+                required: [result, host, presets, needsNoProxy]
                 properties:
                   result: {type: string, enum: [ok, refused, opened, unknown]}
                   host: {type: string}
                   presets: {type: array, items: {type: string}}
+                  needsNoProxy: {type: boolean}
         "400": {description: Invalid request}
         "401": {description: Request failed}
         "403": {description: Request failed}
@@ -10463,7 +10465,7 @@ components:
           example: https://registry.npmjs.org/
     AgentEgressSettings:
       type: object
-      required: [agentEgress, cilium, defaultBuildEgressPresets, ownersMayChangeBuildEgress, egressProxyMode, egressProxyInstalled, egressProxyRunning]
+      required: [agentEgress, cilium, defaultBuildEgressPresets, ownersMayChangeBuildEgress, egressProxyMode]
       properties:
         agentEgress:
           type: string
@@ -15065,6 +15067,7 @@ components:
                   id: {type: string}
                   name: {type: string}
                   url: {type: string}
+                  needsNoProxy: {type: boolean}
             noInternet: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
       required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram, egressProxyChanges]
     EgressPresetPreview:
@@ -15157,7 +15160,7 @@ components:
 
     InstanceEgressProxy:
       type: object
-      required: [mode, effective, applied, pending, running, noProxy, model]
+      required: [mode, effective, applied, pending, noProxy, model]
       properties:
         mode: {type: string, enum: [off, optional, default, required]}
         effective: {type: boolean}
@@ -15180,6 +15183,7 @@ components:
             result: {type: string, enum: [ok, refused, opened, unknown]}
             host: {type: string}
             presets: {type: array, items: {type: string}}
+            needsNoProxy: {type: boolean}
 
     NetworkDiagram:
       type: object
