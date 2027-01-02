@@ -48,6 +48,14 @@ func TestProxiedHostCapabilityDoesNotWarnWithoutCilium(t *testing.T) {
 	}
 }
 
+func TestPreviewUsesRestrictedPoliciesWhenEgressOpenAndProxyApplied(t *testing.T) {
+	setting := &NetworkPolicySetting{AgentEgress: "open"}
+	spec := StoredSpec{EgressProxyApplied: true}
+	if !shouldApplyRestrictedEgress(setting, spec) {
+		t.Fatal("proxied agent with Open egress must preview Restricted policies")
+	}
+}
+
 func TestRemoveBuildkitdPolicyEgress(t *testing.T) {
 	policy := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "hive-test-build", Name: "hive-test-buildkitd-network-policy"},
