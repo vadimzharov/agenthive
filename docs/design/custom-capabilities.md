@@ -246,7 +246,7 @@ confirmed by rendering a sample definition.
 | `settings`, `fleetSettings` | Yes. `ui.component` is refused: only AgentHive ships such components |
 | `secrets` | Yes, for the environment of the agent and the sidecars |
 | `agent.env`, `agent.initContainers`, `agent.sidecars`, `agent.volumes` | Yes |
-| `agent.files` | Yes, once it's fixed (#1452) |
+| `agent.files` | Yes, with `content`, once it's fixed (#1452). `secret` is refused |
 | `agent.surfaces` (web pages), `agent.egress` | Yes |
 | `skill` | Yes. Its name can't be used by another capability or a custom skill |
 | `agent.podSecurity` | `restricted` or not set |
