@@ -764,7 +764,7 @@ need it in the environment; `ah` reads the mounted key file.
 */}}
 {{- define "agenthive-instance.ahEnabled" -}}
 {{- $access := .Values.agenthiveAccess | default dict -}}
-{{- if and $access.enabled ($access.cliImage | default dict).repository -}}true{{- end -}}
+{{- if and (or $access.enabled $.Values.egressProxy.enabled) ($access.cliImage | default dict).repository -}}true{{- end -}}
 {{- end -}}
 
 {{- define "agenthive-instance.ahInstallInitContainer" -}}
@@ -854,3 +854,38 @@ Validate the opt-in proxy inputs without changing disabled chart output.
   value: "1"
 {{- end }}
 {{- end -}}
+
+
+{{- define "agenthive-instance.ahProxyInstallInitContainer" -}}
+{{- if and .Values.egressProxy.enabled (.Values.agenthiveAccess.cliImage.repository | default "") }}
+- name: ah-proxy-install
+  image: {{ printf "%s:%s" .Values.agenthiveAccess.cliImage.repository (.Values.agenthiveAccess.cliImage.tag | default "latest") | quote }}
+  command: ["/app/cli/ah-linux-amd64", "install", "--to", "/mnt/agenthive-cli"]
+  securityContext:
+    readOnlyRootFilesystem: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  volumeMounts:
+    - name: agenthive-cli
+      mountPath: /mnt/agenthive-cli
+{{- end }}
+{{- end }}
+
+
+{{- define "agenthive-instance.proxySSHSetup" -}}
+# Add a default SSH ProxyCommand without replacing the user's existing config.
+if [ -n "${HTTPS_PROXY:-}" ] && [ -x /opt/agenthive/cli/ah ]; then
+    mkdir -p "$HOME/.ssh"
+    chmod 700 "$HOME/.ssh"
+    ssh_config="$HOME/.ssh/config"
+    touch "$ssh_config"
+    if ! grep -Fq 'ProxyCommand /opt/agenthive/cli/ah proxy-connect %h %p' "$ssh_config"; then
+        printf '\nHost *\n    ProxyCommand /opt/agenthive/cli/ah proxy-connect %%h %%p\n' >> "$ssh_config"
+    fi
+    chmod 600 "$ssh_config"
+fi
+{{- end }}

@@ -25,6 +25,9 @@ data:
   {{- end }}
   agent-entrypoint.sh: |
     {{- .Files.Get "files/agent-entrypoint.sh" | nindent 4 }}
+    {{- if .Values.egressProxy.enabled }}
+    {{- include "agenthive-instance.proxySSHSetup" . | nindent 4 }}
+    {{- end }}
   agent-files.sh: |
     {{- .Files.Get "files/agent-files.sh" | nindent 4 }}
   agent-cli-install.sh: |

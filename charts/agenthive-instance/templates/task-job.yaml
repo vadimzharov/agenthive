@@ -196,6 +196,11 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if and .Values.egressProxy.enabled .Values.agenthiveAccess.cliImage.repository }}
+            - name: agenthive-cli
+              mountPath: /opt/agenthive/cli
+              readOnly: true
+            {{- end }}
             {{- if .Values.readOnlyRootFilesystem }}
             - name: tmp
               mountPath: /tmp
