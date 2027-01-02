@@ -23,7 +23,7 @@ func TestProxyWorkersAreIndependentAndSkipUnchangedSnapshots(t *testing.T) {
 	defer cancel()
 	var slowCalls, fastCalls atomic.Int32
 	slowUpdates, fastUpdates := make(chan proxyUpdate, 1), make(chan proxyUpdate, 1)
-	go runProxyWorker(ctx, "slow", "", slowUpdates, logger, func(ctx context.Context, _ proxyUpdate) error {
+	go runProxyWorker(ctx, "slow", slowUpdates, logger, func(ctx context.Context, _ proxyUpdate) error {
 		if slowCalls.Add(1) == 1 {
 			select {
 			case <-ctx.Done():
@@ -33,7 +33,7 @@ func TestProxyWorkersAreIndependentAndSkipUnchangedSnapshots(t *testing.T) {
 		}
 		return nil
 	})
-	go runProxyWorker(ctx, "fast", "", fastUpdates, logger, func(context.Context, proxyUpdate) error {
+	go runProxyWorker(ctx, "fast", fastUpdates, logger, func(context.Context, proxyUpdate) error {
 		fastCalls.Add(1)
 		return nil
 	})
@@ -60,7 +60,7 @@ func TestUnchangedSnapshotsDoNotCancelRunningSend(t *testing.T) {
 	var started, finished atomic.Int32
 	updates := make(chan proxyUpdate, 1)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	go runProxyWorker(ctx, "p", "", updates, logger, func(ctx context.Context, _ proxyUpdate) error {
+	go runProxyWorker(ctx, "p", updates, logger, func(ctx context.Context, _ proxyUpdate) error {
 		started.Add(1)
 		select {
 		case <-ctx.Done():
@@ -136,7 +136,7 @@ func TestProxyWorkerRetriesAfterFailure(t *testing.T) {
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go runProxyWorker(ctx, "proxy", "", updates, logger, func(context.Context, proxyUpdate) error {
+	go runProxyWorker(ctx, "proxy", updates, logger, func(context.Context, proxyUpdate) error {
 		if calls.Add(1) == 1 {
 			return errors.New("temporary failure")
 		}

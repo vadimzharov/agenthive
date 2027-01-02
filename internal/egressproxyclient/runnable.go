@@ -149,7 +149,7 @@ func (r Runnable) publish(ctx context.Context, workers map[string]*proxyWorker, 
 			worker = &proxyWorker{ip: current.ip, uid: current.uid, restartCount: current.restartCount, cancel: cancel, update: make(chan proxyUpdate, 1)}
 			workers[name] = worker
 			service := egressproxyapi.Name + "." + r.Namespace + ".svc." + r.Domain
-			go runProxyWorker(workerCtx, name, service, worker.update, r.Logger, func(sendCtx context.Context, update proxyUpdate) error {
+			go runProxyWorker(workerCtx, name, worker.update, r.Logger, func(sendCtx context.Context, update proxyUpdate) error {
 				return Send(sendCtx, current.ip, service, update.ca, update.secret, update.snapshot)
 			})
 		}
@@ -166,7 +166,7 @@ func (r Runnable) publish(ctx context.Context, workers map[string]*proxyWorker, 
 	return nil
 }
 
-func runProxyWorker(ctx context.Context, name, _ string, updates <-chan proxyUpdate, logger *slog.Logger, send func(context.Context, proxyUpdate) error) {
+func runProxyWorker(ctx context.Context, name string, updates <-chan proxyUpdate, logger *slog.Logger, send func(context.Context, proxyUpdate) error) {
 	var last string
 	loggedFailure := false
 	for {
