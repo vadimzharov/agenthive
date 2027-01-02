@@ -692,7 +692,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         const hasProxyFields = Object.hasOwn(s, "egressProxyMode") || Object.hasOwn(s, "egressProxyInstalled");
         setEgressProxyMode(s.egressProxyMode || "off");
         setEgressProxyAvailable(hasProxyFields);
-        if (!instance && !templateMode && hasProxyFields) {
+        if (!instance && hasProxyFields) {
           setForm((f) => ({ ...f, egressProxy: defaultProxyChoice(s.egressProxyMode) }));
         }
         setBuildkitFleetSettings({ values: { defaultBuildEgressPresets: s.defaultBuildEgressPresets || [], ownersMayChangeBuildEgress: s.ownersMayChangeBuildEgress === true } });
