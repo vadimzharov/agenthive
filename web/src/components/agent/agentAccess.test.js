@@ -75,11 +75,11 @@ test("the banner says why the agent switches", () => {
 });
 
 test("only the agent's own capabilities are listed", () => {
-  assert.deepEqual(proxyRoutes({}), { proxied: "Agent, Terminal", app: "", internal: "Its own services, AgentHive, Kubernetes API" });
-  const all = proxyRoutes({ toolbox: {}, "browser-headless": {}, buildkit: {}, "k8s-sandbox": {} });
+  assert.deepEqual(proxyRoutes({}), { proxied: "Agent, Terminal", app: "", internal: "Its own services" });
+  const all = proxyRoutes({ toolbox: {}, "browser-headless": {}, buildkit: {}, "k8s-sandbox": {}, "agenthive-access": {} });
   assert.equal(all.proxied, "Agent, Terminal, Toolbox, Browser, Docker builds");
   assert.match(all.app, /^Kubernetes sandbox/);
-  assert.equal(all.internal, "Its own services, build service, AgentHive, Kubernetes API");
+  assert.equal(all.internal, "Its own services, build service, AgentHive API, Kubernetes API");
 });
 
 test("each skipped name is listed once, with where it comes from", () => {

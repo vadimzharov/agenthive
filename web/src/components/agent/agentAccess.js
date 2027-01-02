@@ -72,7 +72,7 @@ export function proxyRoutes(capabilities = {}) {
   return {
     proxied: list([[true, "Agent, Terminal"], [has("toolbox"), "Toolbox"], [has("browser", "browser-headless"), "Browser"], [has("buildkit"), "Docker builds"]]),
     app: has("k8s-sandbox") ? "Kubernetes sandbox. Its apps need the proxy variables, which the agent sets on them." : "",
-    internal: list([[true, "Its own services"], [has("buildkit"), "build service"], [true, "AgentHive, Kubernetes API"]]),
+    internal: list([[true, "Its own services"], [has("buildkit"), "build service"], [has("agenthive-access", "chat"), "AgentHive API"], [has("k8s-sandbox"), "Kubernetes API"]]),
   };
 }
 
