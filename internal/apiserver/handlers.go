@@ -2586,6 +2586,22 @@ type egressProxyPendingAgent struct {
 	Name string `json:"name"`
 }
 
+func isEgressProxyValidationError(err error) bool {
+	var presetErr instances.EgressPresetSelectionError
+	var envErr instances.ProxyEnvironmentConflictError
+	var preferenceErr instances.EgressProxyPreferenceError
+	var missingErr instances.EgressProxyNotInstalledError
+	return errors.As(err, &presetErr) || errors.As(err, &envErr) || errors.As(err, &preferenceErr) || errors.As(err, &missingErr)
+}
+
+func writeEgressProxyValidationError(w http.ResponseWriter, err error) bool {
+	if !isEgressProxyValidationError(err) {
+		return false
+	}
+	writeError(w, http.StatusUnprocessableEntity, err)
+	return true
+}
+
 func proxyAgentCountable(spec instances.StoredSpec) bool {
 	return !spec.Deleting && (spec.Mode != "task" || !instances.TaskStatusFinished(spec.TaskStatus))
 }
@@ -2605,6 +2621,16 @@ func proxyAgentCounts(specs []instances.StoredSpec, mode string) egressProxyAgen
 		}
 	}
 	return result
+}
+
+func (s *Server) egressProxyAgents(ctx context.Context, mode string) (egressProxyAgentsResponse, error) {
+	specs, err := s.provisioner.ListStoredSpecs(ctx)
+	if err != nil {
+		return egressProxyAgentsResponse{}, err
+	}
+	result := proxyAgentCounts(specs, mode)
+	sort.Slice(result.Pending, func(i, j int) bool { return result.Pending[i].ID < result.Pending[j].ID })
+	return result, nil
 }
 
 type egressProxyStatusResponse struct {

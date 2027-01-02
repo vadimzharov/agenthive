@@ -358,9 +358,7 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 	create.TemplateOpenSSH = templateHasCredentialNeed(req.Parameters, "ssh") && create.SSHCredentialID == ""
 	create.TemplateOpenEnvKeys = templateOpenEnvKeys(req.Parameters)
 	if _, err := s.provisioner.CheckCreateAvailableForTemplate(r.Context(), create); err != nil {
-		var presetErr instances.EgressPresetSelectionError
-		if errors.As(err, &presetErr) {
-			writeError(w, http.StatusUnprocessableEntity, err)
+		if writeEgressProxyValidationError(w, err) {
 			return false
 		}
 		var fg *instances.FieldGatedError

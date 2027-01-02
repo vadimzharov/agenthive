@@ -56,12 +56,17 @@ func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, 
 		return false
 	}
 	proxyChild := instances.EffectiveEgressProxy(setting.EgressProxyMode, parent.EgressProxy) || parent.EgressProxyApplied
-	if req.EgressProxy != nil && *req.EgressProxy != proxyChild {
+	if req.EgressProxy != nil && (parent.EgressProxy == nil || *req.EgressProxy != *parent.EgressProxy) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "an instance key cannot change egressProxy for a child"})
 		return false
 	}
-	req.EgressProxy = &proxyChild
-	req.EgressProxyInherited = true
+	if parent.EgressProxy == nil {
+		req.EgressProxy = nil
+	} else {
+		value := *parent.EgressProxy
+		req.EgressProxy = &value
+	}
+	req.EgressProxyInherited = proxyChild
 	var config struct {
 		ChildEgressPresets []string `json:"childEgressPresets"`
 	}
@@ -70,10 +75,19 @@ func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, 
 	if allowed == nil {
 		allowed = parent.EgressPresets
 	}
+	automatic := req.EgressPresets == nil
 	selected, rejected := childEgressSelection(req.EgressPresets, allowed)
 	if len(rejected) != 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "child egress presets are outside the parent's allowed list", "presets": rejected})
 		return false
+	}
+	if automatic && proxyChild && instances.EgressProxyModeOrOff(setting.EgressProxyMode) == "required" {
+		filtered, err := s.provisioner.FilterDirectInternetEgressPresets(r.Context(), *selected)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return false
+		}
+		selected = &filtered
 	}
 	req.EgressPresets = selected
 	return true

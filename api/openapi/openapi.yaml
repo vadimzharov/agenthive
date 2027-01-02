@@ -8084,7 +8084,7 @@ paths:
                   type: array
                   items: {$ref: "#/components/schemas/NetworkPolicyPeer"}
                 agentEgress: {type: string, enum: [open, restricted]}
-                egressProxyMode: {type: string, enum: [off, optional, default, required]}
+                egressProxyMode: {type: string, enum: [off, optional, default, required], default: off}
                 attach: {type: object, additionalProperties: {type: string, enum: [required, default, optional]}}
       responses:
         "200":
@@ -12095,8 +12095,8 @@ components:
         noProxy:
           type: array
           maxItems: 32
+          description: Up to 32 host names, leading-dot host names, or single IP addresses to bypass the proxy. These names are merged with preset bypass names.
           items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
-          description: Owner supplied proxy bypass hosts.
         name:
           type: string
         id:
@@ -15020,6 +15020,20 @@ components:
                     required: [namespace, error]
               required: [namespaces, failed]
 
+    EgressProxyAgents:
+      type: object
+      required: [using, total, pending]
+      properties:
+        using: {type: integer}
+        total: {type: integer}
+        pending:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string}
+              name: {type: string}
     EgressPreviewAgent:
       type: object
       properties:
@@ -15044,6 +15058,8 @@ components:
             required: [agent, reason]
         diagram: {$ref: "#/components/schemas/NetworkDiagram"}
         savedDiagram: {$ref: "#/components/schemas/NetworkDiagram"}
+        egressProxyMode: {type: string, enum: [off, optional, default, required]}
+        egressProxyAgents: {$ref: "#/components/schemas/EgressProxyAgents"}
         egressProxyChanges:
           type: object
           required: [switchOn, switchOff, presetsNotApplied, modelUnreachable, noInternet]
@@ -15069,7 +15085,7 @@ components:
                   url: {type: string}
                   needsNoProxy: {type: boolean}
             noInternet: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
-      required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram, egressProxyChanges]
+      required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram, egressProxyMode, egressProxyAgents, egressProxyChanges]
     EgressPresetPreview:
       type: object
       properties:

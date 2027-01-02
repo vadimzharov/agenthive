@@ -57,6 +57,14 @@ func TestCheckCreateRejectsProxyManagedEnvironmentNames(t *testing.T) {
 	}
 }
 
+func TestProxyManagedCredentialEnvKeysAreRejected(t *testing.T) {
+	p := &Provisioner{creds: requiredEnvMetadata{items: []CredentialMetadata{{ID: "proxy-key", Kind: "env", EnvKeys: []string{"NO_PROXY", "TOKEN"}}}}}
+	got := p.proxyEnvOverrideNames(context.Background(), StoredSpec{EnvCredentialIDs: []string{"proxy-key"}})
+	if len(got) != 1 || got[0] != "NO_PROXY" {
+		t.Fatalf("proxy-managed credential keys = %v, want [NO_PROXY]", got)
+	}
+}
+
 func TestProxyEnvUpdatePreservesExistingValuesAndReportsNames(t *testing.T) {
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
 	existing := StoredSpec{Env: []EnvVar{{Name: "https_proxy", Value: "old-value"}}}

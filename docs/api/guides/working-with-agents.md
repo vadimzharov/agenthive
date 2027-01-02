@@ -268,14 +268,35 @@ the agent. The instance response includes `effectiveEgressPresets`,
 which is the union of the agent's chosen presets and all currently
 Required presets.
 
-On create, omit `egressPresets` to use only the Required presets (the
-Default presets are preselected in the UI but not sent by the API unless
-explicitly requested). On update, omit the field to keep the current
-selection, or send an empty array to clear it.
+Create and update requests also accept `egressProxy` (an optional boolean)
+and `noProxy` (up to 32 host names, leading-dot host names, or single IP
+addresses). The effective proxy setting follows the fleet mode: Off disables
+it, Required enables it, Default enables it unless explicitly false, and
+Optional enables it only when true. An explicit value that contradicts Off or
+Required returns `422`. Templates use the fleet mode even when their stored
+preference differs. `noProxy` bypass entries and the `noProxy` entries from
+effective presets are combined with AgentHive's internal names.
+
+Proxy variables, credentials that define a proxy variable, and policy rules
+switch together at the agent's next pod replacement. A normal edit does not
+switch a running pod. `POST /api/instances/check` and
+`POST /api/instances/{id}/check` return `proxyVariables` and
+`proxyPresetWarnings` when relevant. The first field contains variable names
+only; environment values are never returned. Direct-Internet preset warnings
+identify preset names. Under Required, adding a direct-Internet preset returns
+`422`.
+
+On create, omit `egressPresets` to use Required presets and any safe Default
+presets selected for the agent. Default presets that open direct internet
+access are omitted for proxied agents. On update, omit the field to keep the
+current selection, or send an empty array to clear it.
 
 For an instance-key child, omitting `egressPresets` inherits the parent's
 `childEgressPresets` list. Supplied names must be within that list;
 presets outside it return `422`. Required presets still apply separately.
+An instance key cannot set `egressProxy` for its own agent or a child. A child
+uses the proxy when the parent is effectively using it or its current pod has
+it applied; a request that would create an unproxied child returns `422`.
 
 The `buildkit` capability accepts `buildEgressPresets` under its settings
 to select presets for the build namespace only. The buildkit fleet settings

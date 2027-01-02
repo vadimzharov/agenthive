@@ -259,6 +259,11 @@ func TestPreviewNoInternetReportsProxyRemovalCause(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].ID != inst.Spec.ID {
 		t.Fatalf("noInternet=%+v err=%v", got, err)
 	}
+	pending := &instances.Instance{Spec: instances.StoredSpec{ID: "pending", Name: "not-using-proxy", EgressProxy: &yes, EgressProxyApplied: false}}
+	got, err = ts.previewNoInternet(context.Background(), []*instances.Instance{pending}, instances.NetworkPolicySetting{AgentEgress: "restricted", EgressProxyMode: "optional"}, instances.NetworkPolicySetting{AgentEgress: "restricted", EgressProxyMode: "off"}, map[string]string{}, nil)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("pending agent should not be listed as losing current proxy access: %+v err=%v", got, err)
+	}
 }
 
 func TestNetworkPolicyPreviewRejectsRestrictedCiliumWithoutCRD(t *testing.T) {

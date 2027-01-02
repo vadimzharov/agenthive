@@ -153,8 +153,7 @@ func toolboxUpdateErrorStatus(err error) int {
 	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrSandboxNamespaceTerminating), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrBackupInProgress):
 		return http.StatusConflict
 	default:
-		var presetErr instances.EgressPresetSelectionError
-		if errors.As(err, &presetErr) {
+		if isEgressProxyValidationError(err) {
 			return http.StatusUnprocessableEntity
 		}
 		var fieldError *instances.FieldGatedError

@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 )
 
@@ -368,6 +369,7 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	// Restart() on an OnDelete StatefulSet should delete the pod, not
 	// patch the StatefulSet annotation.
 	const ns = "ah-restart"
+	proxyPreference := true
 	spec := StoredSpec{
 		Name:         ns,
 		ID:           "testid01",
@@ -375,6 +377,7 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 		WorkloadName: "claude-01",
 		AgentType:    AgentClaude,
 		Mode:         "persistent",
+		EgressProxy:  &proxyPreference,
 	}
 	sel := map[string]string{"app": "claude-01"}
 
@@ -411,14 +414,36 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 
 	p := &Provisioner{k8s: client, store: store}
 	p.agentSettings = NewAgentSettingsStore(client, "agenthive")
-	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "off"}); err != nil {
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "optional"}); err != nil {
 		t.Fatal(err)
 	}
+	p.agentSettings.SetDefaultRuntimeImage("example.com/agent-runtime", "test")
+	p.agentSettings.SetDefaultToolsImage("example.com/agent-tools", "test")
+	p.cfg.AgentHiveCLIImage = AgentHiveCLIImage{Repository: "example.com/agenthive", Tag: "test", PullPolicy: "IfNotPresent"}
+	installer, err := helmutil.New(&rest.Config{Host: "https://127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.helm = installer
 	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := p.Restart(ctx, spec.ID)
+	go func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			cr, getErr := store.GetCR(ctx, spec.ID)
+			if getErr == nil && cr.Annotations[requestAnnotation] != "r1" {
+				requestID := cr.Annotations[requestAnnotation]
+				_ = store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+					status.ObservedRequest = requestID
+				})
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	_, err = p.Restart(ctx, spec.ID)
 	if err != nil {
 		t.Fatalf("Restart: %v", err)
 	}
@@ -427,6 +452,13 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	_, err = client.CoreV1().Pods(ns).Get(ctx, "claude-01-0", metav1.GetOptions{})
 	if !apierrors.IsNotFound(err) {
 		t.Fatalf("pod should be deleted, got: %v", err)
+	}
+	updated, err := store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.EgressProxyApplied {
+		t.Fatal("Restart should persist the applied proxy state in status")
 	}
 
 	// No patch on StatefulSet.

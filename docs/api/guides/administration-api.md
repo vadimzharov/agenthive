@@ -478,7 +478,8 @@ Kubernetes CRD fields and `kubectl` examples.
 `EgressPreset` objects in their Kubernetes shape: `metadata.name`, `spec`
 (`displayName`, `description`, `attach` (`required`, `default` or
 `optional`), the `egress` rules, optional, Cilium-only `hosts`, and optional
-`noProxy` entries), and `status.conditions`. Each preset also carries
+`noProxy` entries, which bypass the proxy for up to 32 host names or IP
+addresses), and `status.conditions`. Each preset also carries
 `opensInternetDirectly`, which says whether it permits direct access to all
 public addresses on any port, and the usage fields `usedBy`,
 `usedByBuildEgress`, `usedByChildrenLists` and `usedBySettings` (lists, left
@@ -587,6 +588,8 @@ Cilium is available, and an optional `attach` map of preset names to attach
 modes. It also accepts `egressProxyMode` and reports `egressProxyChanges`:
 agents switching on or off at their next restart, presets ignored under
 Required, and model URLs that the proxy refuses without a matching preset.
+The response's `egressProxyAgents` includes the applied proxy count and agents
+pending a restart.
 `noInternet` lists agents that will lose internet access when the change turns
 off their proxy while restricted egress applies and no effective preset opens
 the internet. `modelUnreachable` also includes agents whose matching preset

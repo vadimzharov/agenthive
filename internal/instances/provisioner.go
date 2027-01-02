@@ -936,9 +936,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateEgressPresetSelection(ctx, spec.EgressPresets); err != nil {
 		return nil, err
 	}
-	proxyMode := "off"
-	if setting := p.networkPolicySetting.Load(); setting != nil {
-		proxyMode = setting.EgressProxyMode
+	proxyMode, err := p.currentEgressProxyMode(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if req.EgressPresets != nil {
 		if err := p.validateProxyPresetSelection(ctx, spec.EgressPresets, proxyMode); err != nil {
@@ -946,7 +946,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 	}
 	if setting := p.networkPolicySetting.Load(); setting != nil && req.EgressPresets == nil && (setting.AgentEgress == "restricted" || EffectiveEgressProxy(setting.EgressProxyMode, spec.EgressProxy) || req.EgressProxyInherited) {
-		spec.EgressPresets = p.defaultEgressPresetNamesForAgent(ctx, spec, nil)
+		defaults, err := p.defaultEgressPresetNamesForAgent(ctx, spec, nil)
+		if err != nil {
+			return nil, err
+		}
+		spec.EgressPresets = defaults
 	}
 	spec.EgressPresets = p.optionalEgressPresetNames(ctx, spec.EgressPresets)
 	proxyOn, err := p.effectiveEgressProxy(ctx, spec)
@@ -1612,9 +1616,9 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 	proxyOn = proxyOn || req.EgressProxyInherited
-	proxyMode := "off"
-	if setting := p.networkPolicySetting.Load(); setting != nil {
-		proxyMode = setting.EgressProxyMode
+	proxyMode, err := p.currentEgressProxyMode(ctx)
+	if err != nil {
+		return checkCreateWarnings{}, err
 	}
 	if req.EgressPresets != nil {
 		if err := p.validateProxyPresetSelection(ctx, *req.EgressPresets, proxyMode); err != nil {
@@ -1777,9 +1781,15 @@ func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateReques
 		if req.EgressPresets != nil {
 			proxySpec.EgressPresets = append([]string(nil), (*req.EgressPresets)...)
 		} else {
-			proxySpec.EgressPresets = p.defaultEgressPresetNamesForAgent(ctx, proxySpec, nil)
+			proxySpec.EgressPresets, err = p.defaultEgressPresetNamesForAgent(ctx, proxySpec, nil)
+			if err != nil {
+				return checkCreateWarnings{}, err
+			}
 		}
-		warnings.ProxyPresetWarnings = p.proxyPresetWarnings(ctx, proxySpec)
+		warnings.ProxyPresetWarnings, err = p.proxyPresetWarnings(ctx, proxySpec)
+		if err != nil {
+			return checkCreateWarnings{}, err
+		}
 	}
 
 	// Intra-request duplicates.
@@ -1953,10 +1963,12 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 		if err := p.validateEgressPresetSelection(ctx, selected); err != nil {
 			return checkCreateWarnings{}, err
 		}
-		if setting := p.networkPolicySetting.Load(); setting != nil {
-			if err := p.validateProxyPresetSelection(ctx, selected, setting.EgressProxyMode); err != nil {
-				return checkCreateWarnings{}, err
-			}
+		proxyMode, modeErr := p.currentEgressProxyMode(ctx)
+		if modeErr != nil {
+			return checkCreateWarnings{}, modeErr
+		}
+		if err := p.validateProxyPresetSelection(ctx, selected, proxyMode); err != nil {
+			return checkCreateWarnings{}, err
 		}
 		proposed.EgressPresets = p.optionalEgressPresetNames(ctx, selected)
 	}
@@ -1989,14 +2001,6 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if req.EgressPresets != nil {
-		setting := p.networkPolicySetting.Load()
-		if setting != nil {
-			if err := p.validateProxyPresetSelection(ctx, proposed.EgressPresets, setting.EgressProxyMode); err != nil {
-				return checkCreateWarnings{}, err
-			}
-		}
-	}
 	if proxyOn {
 		if err := p.validateProxyEnvChanges(ctx, *existing, proposed, req); err != nil {
 			return checkCreateWarnings{}, err
@@ -2019,7 +2023,10 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	warnings := newCheckCreateWarnings()
 	if proxyOn {
 		warnings.ProxyVariables = p.proxyEnvOverrideNames(ctx, proposed)
-		warnings.ProxyPresetWarnings = p.proxyPresetWarnings(ctx, proposed)
+		warnings.ProxyPresetWarnings, err = p.proxyPresetWarnings(ctx, proposed)
+		if err != nil {
+			return checkCreateWarnings{}, err
+		}
 	}
 	conflicts := p.checkHostConflicts(ctx, proposed)
 	for _, c := range conflicts {
@@ -2389,10 +2396,12 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		if err := p.validateEgressPresetSelection(ctx, selected); err != nil {
 			return nil, err
 		}
-		if setting := p.networkPolicySetting.Load(); setting != nil {
-			if err := p.validateProxyPresetSelection(ctx, selected, setting.EgressProxyMode); err != nil {
-				return nil, err
-			}
+		proxyMode, modeErr := p.currentEgressProxyMode(ctx)
+		if modeErr != nil {
+			return nil, modeErr
+		}
+		if err := p.validateProxyPresetSelection(ctx, selected, proxyMode); err != nil {
+			return nil, err
 		}
 		spec.EgressPresets = p.optionalEgressPresetNames(ctx, selected)
 	}

@@ -193,6 +193,37 @@ func TestNetworkPolicySettingsAdminOnly(t *testing.T) {
 	}
 }
 
+func TestEgressProxyAgentCountsExcludeDeletedAndFinishedTasks(t *testing.T) {
+	ts := newTestServer(t)
+	ctx := context.Background()
+	requestedOn, requestedOff := true, false
+	for _, spec := range []instances.StoredSpec{
+		{ID: "usingagent123", Name: "using", Namespace: "hive-usingagent123", Mode: "persistent", EgressProxyApplied: true},
+		{ID: "pendingagent12", Name: "pending", Namespace: "hive-pendingagent12", Mode: "persistent", EgressProxy: &requestedOn},
+		{ID: "normalagent123", Name: "normal", Namespace: "hive-normalagent123", Mode: "persistent", EgressProxy: &requestedOff},
+		{ID: "deletedagent12", Name: "deleted", Namespace: "hive-deletedagent12", Mode: "persistent"},
+		{ID: "finishedtask12", Name: "finished", Namespace: "hive-finishedtask12", Mode: "task", TaskStatus: "Succeeded"},
+	} {
+		if err := ts.store.Reserve(ctx, spec, "request"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deleted, err := ts.store.GetCR(ctx, "deletedagent12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.store.RequestDelete(ctx, deleted, "delete-request"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ts.egressProxyAgents(ctx, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Total != 3 || got.Using != 1 || len(got.Pending) != 1 || got.Pending[0].ID != "pendingagent12" {
+		t.Fatalf("egress proxy agent counts = %+v", got)
+	}
+}
+
 func TestNetworkPolicySettingsAuthNoneReportsEffectiveOpen(t *testing.T) {
 	k8s := fake.NewSimpleClientset()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})

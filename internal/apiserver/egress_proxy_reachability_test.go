@@ -82,6 +82,22 @@ func TestProxyModelNoProxyCoverageAndRequiredPreset(t *testing.T) {
 	}
 }
 
+func TestProxyModelPreviewUsesPresetNoProxyNames(t *testing.T) {
+	selected := true
+	list := []*instances.Instance{{
+		Spec:                   instances.StoredSpec{ID: "agent", Name: "model", EgressProxy: &selected, LLMBaseURL: "https://model.private.example/v1"},
+		EffectiveEgressPresets: []string{"model-gateway"},
+	}}
+	preset := v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "model-gateway"}, Spec: v1alpha1.EgressPresetSpec{
+		NoProxy: []string{"model.private.example"},
+		Hosts:   []v1alpha1.EgressPresetHost{{Names: []string{"model.private.example"}, Ports: []networkingv1.NetworkPolicyPort{{Port: portValue(443)}}}},
+	}}
+	got := (&Server{}).proxyModelUnreachable(context.Background(), list, "optional", []v1alpha1.EgressPreset{preset}, nil)
+	if len(got) != 0 {
+		t.Fatalf("model reachable through its preset NO_PROXY name was reported: %+v", got)
+	}
+}
+
 func TestProxyTargetForPrivateAddressNeedsNoProxyEntry(t *testing.T) {
 	preset := v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "private-model"}, Spec: v1alpha1.EgressPresetSpec{Hosts: []v1alpha1.EgressPresetHost{{Names: []string{"model.example"}, Ports: []networkingv1.NetworkPolicyPort{{Port: portValue(443)}}}}}}
 	lookup := func(context.Context, string) ([]netip.Addr, error) {

@@ -242,7 +242,7 @@ func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, ov
 	return names
 }
 
-func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string) []string {
+func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string) ([]string, error) {
 	setting := p.networkPolicySetting.Load()
 	mode := "off"
 	if setting != nil {
@@ -251,40 +251,44 @@ func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec
 	return p.DefaultEgressPresetNamesForProxyMode(ctx, spec, overrides, mode)
 }
 
-// DefaultEgressPresetNamesForProxyMode applies the same default-preset and
-// direct-internet filtering rule for a proposed proxy mode.
-func (p *Provisioner) DefaultEgressPresetNamesForProxyMode(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) []string {
+// DefaultEgressPresetNamesForProxyMode previews the same defaults used when an
+// agent enters restricted egress, including proxy-mode filtering.
+func (p *Provisioner) DefaultEgressPresetNamesForProxyMode(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) ([]string, error) {
 	names := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
 	if !EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied {
-		return names
+		return names, nil
 	}
 	return p.withoutDirectInternetPresets(ctx, names)
 }
 
-// DefaultEgressPresetNamesForAgent returns the same default presets selected
-// when an agent enters restricted egress, including proxy-mode filtering.
-func (p *Provisioner) DefaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string) []string {
-	return p.defaultEgressPresetNamesForAgent(ctx, spec, overrides)
-}
-
-func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []string) []string {
+func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []string) ([]string, error) {
 	if p.definitionClient == nil {
-		return nil
+		if len(names) == 0 {
+			return nil, nil
+		}
+		return nil, EgressPresetSelectionError{Message: "egress preset storage is unavailable"}
 	}
 	var direct []string
 	for _, name := range names {
 		var preset v1alpha1.EgressPreset
-		if p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: name}, &preset) == nil && netdiagram.PresetOpensInternetDirectly(&preset) {
+		if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: name}, &preset); err != nil {
+			return nil, fmt.Errorf("reading egress preset %q: %w", name, err)
+		}
+		if netdiagram.PresetOpensInternetDirectly(&preset) {
 			direct = append(direct, name)
 		}
 	}
 	sort.Strings(direct)
-	return direct
+	return direct, nil
 }
 
-func (p *Provisioner) withoutDirectInternetPresets(ctx context.Context, names []string) []string {
+func (p *Provisioner) withoutDirectInternetPresets(ctx context.Context, names []string) ([]string, error) {
 	direct := map[string]bool{}
-	for _, name := range p.directInternetPresetNames(ctx, names) {
+	directNames, err := p.directInternetPresetNames(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range directNames {
 		direct[name] = true
 	}
 	out := make([]string, 0, len(names))
@@ -293,27 +297,37 @@ func (p *Provisioner) withoutDirectInternetPresets(ctx context.Context, names []
 			out = append(out, name)
 		}
 	}
-	return out
+	return out, nil
+}
+
+// FilterDirectInternetEgressPresets removes presets that open direct internet
+// access, for automatically inherited selections while the proxy is required.
+func (p *Provisioner) FilterDirectInternetEgressPresets(ctx context.Context, names []string) ([]string, error) {
+	return p.withoutDirectInternetPresets(ctx, names)
 }
 
 func (p *Provisioner) validateProxyPresetSelection(ctx context.Context, names []string, mode string) error {
 	if mode != "required" {
 		return nil
 	}
-	if direct := p.directInternetPresetNames(ctx, names); len(direct) > 0 {
+	direct, err := p.directInternetPresetNames(ctx, names)
+	if err != nil {
+		return err
+	}
+	if len(direct) > 0 {
 		return EgressPresetSelectionError{Message: fmt.Sprintf("egress presets that open the internet directly cannot be selected while the egress proxy mode is required: %s", strings.Join(direct, ", "))}
 	}
 	return nil
 }
 
-func (p *Provisioner) proxyPresetWarnings(ctx context.Context, spec StoredSpec) []string {
+func (p *Provisioner) proxyPresetWarnings(ctx context.Context, spec StoredSpec) ([]string, error) {
 	setting := p.networkPolicySetting.Load()
 	mode := "off"
 	if setting != nil {
 		mode = setting.EgressProxyMode
 	}
 	if mode == "required" || (!EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied) {
-		return nil
+		return nil, nil
 	}
 	return p.directInternetPresetNames(ctx, spec.EgressPresets)
 }
@@ -496,18 +510,22 @@ func isAgentEgressLocked(setting *NetworkPolicySetting) bool {
 	return setting != nil && setting.AgentEgress == "restricted"
 }
 
+func shouldApplyRestrictedEgress(setting *NetworkPolicySetting, spec StoredSpec) bool {
+	return isAgentEgressLocked(setting) || proxied(spec)
+}
+
+func shouldWarnUnappliedHostRequirement(requirement egressrequirements.Requirement, cilium, proxyApplied bool) bool {
+	return requirement.Target.Kind == egressrequirements.HostTarget && !cilium && !proxyApplied
+}
+
 // proxied reports whether the running workload was rendered with the proxy.
 // Desired settings are deliberately not consulted here; only pod replacement
 // operations may change EgressProxyApplied.
 func proxied(spec StoredSpec) bool { return spec.EgressProxyApplied }
 
-func shouldApplyRestrictedEgress(setting *NetworkPolicySetting, spec StoredSpec) bool {
-	return isAgentEgressLocked(setting) || proxied(spec)
-}
-
 func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	setting := p.networkPolicySetting.Load()
-	locked := shouldApplyRestrictedEgress(setting, spec)
+	locked := isAgentEgressLocked(setting) || proxied(spec)
 	wantedNP := map[string]*networkingv1.NetworkPolicy{}
 	wantedCNP := map[string]*unstructured.Unstructured{}
 	unappliedHostCapabilities := map[string]bool{}
@@ -641,10 +659,6 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		})
 	}
 	return nil
-}
-
-func shouldWarnUnappliedHostRequirement(requirement egressrequirements.Requirement, cilium, proxyApplied bool) bool {
-	return requirement.Target.Kind == egressrequirements.HostTarget && !cilium && !proxyApplied
 }
 
 // removeBuildkitdPolicyEgress removes the chart's legacy allow-all egress rule
@@ -839,20 +853,21 @@ func (p *Provisioner) PreviewEgressPolicyObjects(ctx context.Context, id string,
 		return nil, nil, err
 	}
 	setting := p.networkPolicySetting.Load()
-	if !shouldApplyRestrictedEgress(setting, *spec) {
+	if setting == nil || setting.AgentEgress != "restricted" {
 		return nil, nil, nil
 	}
 	return p.buildEgressPolicyObjects(ctx, *spec, names)
 }
 
-// PreviewEgressPolicyObjectsForSpec builds policies for a complete proposed
-// agent spec, including its post-restart proxy state.
+// PreviewEgressPolicyObjectsForSpec builds policies for a proposed instance
+// spec without requiring that the instance already exists in the store.
 func (p *Provisioner) PreviewEgressPolicyObjectsForSpec(ctx context.Context, spec StoredSpec, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
 	if err := p.validateEgressPresetSelection(ctx, names); err != nil {
 		return nil, nil, err
 	}
 	spec.EgressPresets = append([]string(nil), names...)
-	if !shouldApplyRestrictedEgress(p.networkPolicySetting.Load(), spec) {
+	setting := p.networkPolicySetting.Load()
+	if !shouldApplyRestrictedEgress(setting, spec) {
 		return nil, nil, nil
 	}
 	return p.buildEgressPolicyObjects(ctx, spec, names)

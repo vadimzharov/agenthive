@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 )
 
@@ -628,20 +629,26 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 		return nil, err
 	}
 	defer releaseTaskLock()
-	if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
-		return nil, fmt.Errorf("cancelling agent task before restart: %w", err)
-	}
 	desiredProxy, err := p.effectiveEgressProxy(ctx, *spec)
 	if err != nil {
 		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
 	}
-	if desiredProxy != spec.EgressProxyApplied {
-		if err := p.applyEgressProxySwitch(ctx, *spec, desiredProxy); err != nil {
+	proxyChanged := desiredProxy != spec.EgressProxyApplied
+	if proxyChanged {
+		cancel := func() error {
+			return p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user"))
+		}
+		if err := p.applyEgressProxySwitchAfterRender(ctx, *spec, desiredProxy, cancel); err != nil {
 			return nil, err
 		}
 		spec, err = p.store.GetByID(ctx, id)
 		if err != nil {
 			return nil, fmt.Errorf("loading instance after egress proxy switch: %w", err)
+		}
+	}
+	if !proxyChanged {
+		if err := p.cancelActiveTaskUnlocked(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+			return nil, fmt.Errorf("cancelling agent task before restart: %w", err)
 		}
 	}
 
@@ -724,6 +731,10 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 }
 
 func (p *Provisioner) applyEgressProxySwitch(ctx context.Context, current StoredSpec, enabled bool) error {
+	return p.applyEgressProxySwitchAfterRender(ctx, current, enabled, nil)
+}
+
+func (p *Provisioner) applyEgressProxySwitchAfterRender(ctx context.Context, current StoredSpec, enabled bool, afterRender func() error) error {
 	if p.helm == nil {
 		return fmt.Errorf("rendering egress proxy switch: Helm installer is unavailable")
 	}
@@ -772,38 +783,49 @@ func (p *Provisioner) applyEgressProxySwitch(ctx context.Context, current Stored
 	if _, err := p.helm.Render(ctx, next.Namespace, next.releaseName(), values, renderer); err != nil {
 		return fmt.Errorf("rendering egress proxy switch: %w", err)
 	}
-	if err := p.runBeforeRenderHook(ctx, next); err != nil {
-		return fmt.Errorf("preparing routes before egress proxy switch: %w", err)
+	if afterRender != nil {
+		if err := afterRender(); err != nil {
+			return fmt.Errorf("cancelling agent task before proxy switch: %w", err)
+		}
 	}
 	reqID, err := newRequestID()
 	if err != nil {
 		return err
 	}
-	if err := p.store.SaveSpec(ctx, next, reqID); err != nil {
+	if err := p.store.UpdateStatus(ctx, next.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.EgressProxyApplied = enabled
+	}); err != nil {
 		return fmt.Errorf("saving applied egress proxy setting: %w", err)
 	}
+	if err := p.store.SaveSpec(ctx, current, reqID); err != nil {
+		return fmt.Errorf("requesting egress proxy reconciliation: %w", err)
+	}
 	rollback := func(cause error) error {
-		rollbackID, idErr := newRequestID()
-		if idErr == nil {
-			idErr = p.store.SaveSpec(ctx, current, rollbackID)
-		}
+		idErr := p.store.UpdateStatus(ctx, current.ID, func(status *v1alpha1.AgentInstanceStatus) {
+			status.EgressProxyApplied = current.EgressProxyApplied
+		})
 		policyErr := p.ensureNetworkPoliciesForSpec(ctx, current)
-		if idErr != nil || policyErr != nil {
-			return fmt.Errorf("%w (rollback applied state: save=%v, policies=%v)", cause, idErr, policyErr)
+		requestErr := error(nil)
+		if idErr == nil && policyErr == nil {
+			rollbackID, newErr := newRequestID()
+			if newErr == nil {
+				newErr = p.store.SaveSpec(ctx, current, rollbackID)
+			}
+			if newErr == nil {
+				_, newErr = p.finishRequest(ctx, current, rollbackID, true)
+			}
+			requestErr = newErr
+		}
+		if idErr != nil || policyErr != nil || requestErr != nil {
+			return fmt.Errorf("%w (rollback applied state: save=%v, policies=%v, request=%v)", cause, idErr, policyErr, requestErr)
 		}
 		return cause
 	}
 	if err := p.ensureNetworkPoliciesForSpec(ctx, next); err != nil {
 		return rollback(fmt.Errorf("applying egress proxy network policies: %w", err))
 	}
-	if _, err := p.helm.InstallOrUpgrade(ctx, next.Namespace, next.releaseName(), values, renderer); err != nil {
-		return rollback(fmt.Errorf("installing egress proxy switch: %w", err))
-	}
-	if err := p.runAfterRenderHook(ctx, next); err != nil {
-		return fmt.Errorf("reconciling routes after egress proxy switch: %w", err)
-	}
 	if _, err := p.finishRequest(ctx, next, reqID, true); err != nil {
-		return fmt.Errorf("applying egress proxy chart settings: %w", err)
+		return rollback(fmt.Errorf("applying egress proxy chart settings: %w", err))
 	}
 	return nil
 }
