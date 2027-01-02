@@ -46,6 +46,7 @@ type reservationReleaseKey struct{}
 type proxyEventKey struct{}
 
 type proxyEvent struct {
+	mu      sync.Mutex
 	ID      uint64
 	Started time.Time
 	Target  Target
@@ -55,6 +56,7 @@ type proxyEvent struct {
 	Address netip.Addr
 	Bytes   *byteConn
 	Opened  bool
+	done    bool
 }
 
 var nextConnection atomic.Uint64
@@ -97,8 +99,15 @@ func (p *Proxy) Handler() http.Handler {
 			}
 			if event != nil {
 				bc := &byteConn{Conn: newActivityConn(conn)}
+				event.mu.Lock()
+				if event.done {
+					event.mu.Unlock()
+					_ = bc.Close()
+					return nil, context.Canceled
+				}
 				event.Address, event.Bytes, event.Opened = resolved, bc, true
 				event.Logger.write(logEntry{Event: "open", Conn: event.ID, Agent: event.Agent, Part: event.Part, Method: "HTTP", Host: target.Host, Port: target.Port, Address: resolved.String(), Result: "allowed"})
+				event.mu.Unlock()
 				conn = bc
 			}
 			return conn, err
@@ -190,9 +199,12 @@ func (p *Proxy) Handler() http.Handler {
 		event := &proxyEvent{ID: id, Started: time.Now(), Target: target, Agent: agent, Part: part, Logger: logger}
 		r = r.WithContext(context.WithValue(r.Context(), proxyEventKey{}, event))
 		reverse.ServeHTTP(w, r)
+		event.mu.Lock()
+		event.done = true
 		if event.Opened {
 			logger.write(logEntry{Event: "close", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: target.Host, Port: target.Port, Address: event.Address.String(), Result: "closed", SentBytes: event.Bytes.sent.Load(), ReceivedBytes: event.Bytes.received.Load(), Seconds: time.Since(event.Started).Seconds()})
 		}
+		event.mu.Unlock()
 	})
 }
 
