@@ -9,7 +9,7 @@ func TestCheckRefusedRangeBoundaries(t *testing.T) {
 	ranges := []string{
 		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
 		"169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
-		"192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
+		"192.168.0.0/16", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
 		"224.0.0.0/4", "240.0.0.0/4", "::/96", "64:ff9b::/96", "64:ff9b:1::/48",
 		"100::/64", "2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20",
 		"fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
@@ -100,8 +100,41 @@ func FuzzCheckNeverAcceptsRefused(f *testing.F) {
 				t.Fatalf("accepted %s in %s", a, p)
 			}
 		}
+		// This independent list prevents the fuzz oracle from simply reusing
+		// the production prefixes. Wrapped IPv4 extraction is checked too.
+		for _, cidr := range []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8", "2001::/23", "2001:db8::/32", "2002::/16", "64:ff9b::/96", "64:ff9b:1::/48"} {
+			p := netip.MustParsePrefix(cidr)
+			if p.Contains(a) {
+				t.Fatalf("accepted independently refused %s in %s", a, p)
+			}
+		}
+		if a.Is6() {
+			if v4, ok := extractWrappedIPv4(a); ok && Check(v4, nil) != nil {
+				t.Fatalf("accepted address whose wrapped IPv4 is refused: %s -> %s", a, v4)
+			}
+		}
 		if a.Is6() && !globalIPv6.Contains(a) {
 			t.Fatalf("accepted non-global IPv6 %s", a)
 		}
 	})
+}
+
+func extractWrappedIPv4(a netip.Addr) (netip.Addr, bool) {
+	if !a.Is6() {
+		return netip.Addr{}, false
+	}
+	b := a.As16()
+	for _, raw := range []string{"::/96", "64:ff9b::/96", "64:ff9b:1::/48"} {
+		p := netip.MustParsePrefix(raw)
+		if p.Contains(a) {
+			return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true
+		}
+	}
+	if netip.MustParsePrefix("2002::/16").Contains(a) {
+		return netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}), true
+	}
+	if netip.MustParsePrefix("2001::/32").Contains(a) {
+		return netip.AddrFrom4([4]byte{^b[12], ^b[13], ^b[14], ^b[15]}), true
+	}
+	return netip.Addr{}, false
 }
