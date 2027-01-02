@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Bot, Boxes, Cloud, Cpu, Globe2, HelpCircle, Hexagon, House, Link2, ListTree, Package, Shield } from "lucide-react";
-import { howToChange, isInternetDirect, isShown, lineDetail, lineExplanation, lineName, placeText, savedStateLabel, stateText, summarySentence } from "./diagramWords.js";
+import { howToChange, isInternetDirect, isLineChanged, isShown, lineDetail, lineExplanation, lineName, placeText, savedStateLabel, stateText, summarySentence } from "./diagramWords.js";
 import "./diagram.css";
 
 const COLORS = {
@@ -20,10 +20,11 @@ function Sign({ state, className = "" }) {
 }
 
 // The line between a place and the agent box. Both sides point to where the connection goes.
-function Connector({ state, hasProxy, isWide }) {
+function Connector({ state, hasProxy, lineId, isWide }) {
   const cut = state === "blocked" || state === "problem";
   const dots = cut || state === "ownerCanAdd";
-  const around = state === "problem" && isWide;
+  // The wider "around the proxy" lines are only for the internet-direct line on the right side
+  const around = state === "problem" && isWide && lineId === "internet-direct";
   return (
     <span aria-hidden="true" className={`hidden items-center lg:flex ${isWide ? "w-52" : "w-20"} xl:w-56`}>
       <span className={`h-0.5 flex-1 ${cut ? "net-solid" : dots ? "net-dots" : "net-dash"} ${around ? "net-around-line" : ""}`} />
@@ -43,8 +44,8 @@ function DiagramLine({ side, line, selected, onSelect, savedState, savedVia, pre
   const isAround = isInternetDirect(line.id);
   // Compute saved state label for changes
   let changeLabel = null;
-  if (savedState && isLineStateChanged(line, savedState, hasProxy)) {
-    changeLabel = savedStateLabel(savedState);
+  if (savedState && isLineChanged(line.state, line.via, savedState, savedVia)) {
+    changeLabel = savedStateLabel(savedState, savedVia);
   }
   return (
     <button type="button" aria-expanded={selected} onClick={onSelect} className={`group flex w-full items-center text-left focus-visible:outline-none ${side === "out" ? "lg:flex-row-reverse" : ""} ${COLORS[state]} ${isAround ? "net-around" : ""}`}>
@@ -57,13 +58,9 @@ function DiagramLine({ side, line, selected, onSelect, savedState, savedVia, pre
         {changeLabel && <span className="shrink-0 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10px] text-amber-400">was {changeLabel}</span>}
         <Sign state={line.state} className="lg:hidden" />
       </span>
-      <Connector state={line.state} hasProxy={hasProxy} isWide={isWide} />
+      <Connector state={line.state} hasProxy={hasProxy} lineId={line.id} isWide={isWide} />
     </button>
   );
-}
-
-function isLineStateChanged(line, savedState, hasProxy) {
-  return line.state !== savedState || hasProxy !== (savedState === "allowed" && line.reason === "proxy");
 }
 
 function Explanation({ side, line, presetNames }) {
