@@ -434,10 +434,15 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 		for time.Now().Before(deadline) {
 			cr, getErr := store.GetCR(ctx, spec.ID)
 			if getErr == nil && cr.Annotations[requestAnnotation] != "r1" {
+				release, lockErr := p.lockAgentTaskState(ctx, spec.ID)
+				if lockErr != nil {
+					return
+				}
 				requestID := cr.Annotations[requestAnnotation]
 				_ = store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
 					status.ObservedRequest = requestID
 				})
+				release()
 				return
 			}
 			time.Sleep(5 * time.Millisecond)

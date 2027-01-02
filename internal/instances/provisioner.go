@@ -79,6 +79,8 @@ type Provisioner struct {
 	taskLocks                map[string]*agentTaskLock
 	taskStateLocksMu         sync.Mutex
 	taskStateLocks           map[string]*agentTaskStateLock
+	proxySwitchLocksMu       sync.Mutex
+	proxySwitchLocks         map[string]*agentTaskStateLock
 	taskReadTimeoutsMu       sync.Mutex
 	taskReadTimeouts         map[string]time.Time
 	ownerQuotaLocks          sync.Map
