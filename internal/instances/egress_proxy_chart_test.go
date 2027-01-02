@@ -51,7 +51,7 @@ func TestEgressProxyEnvCoversRenderedPodsAndCapabilityAdditions(t *testing.T) {
 		InitContainers: []corev1.Container{{Name: "capability-init", Image: "example/init", SecurityContext: security, Env: []corev1.EnvVar{{Name: "HTTPS_PROXY", Value: "wrong"}}}},
 		Sidecars:       []corev1.Container{{Name: "capability-sidecar", Image: "example/sidecar", SecurityContext: security, Env: []corev1.EnvVar{{Name: "NO_PROXY", Value: "wrong"}}}},
 	}}}
-	output, err := podadditions.NewPostRenderer("hive-test", "restricted", additions).Run(&input)
+	output, err := configureEgressProxyRenderer(podadditions.NewPostRenderer("hive-test", "restricted", additions), map[string]interface{}(values["Values"].(chartutil.Values))).Run(&input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +103,9 @@ func TestEgressProxyEnvCoversRenderedPodsAndCapabilityAdditions(t *testing.T) {
 					if got[key] == "" {
 						t.Errorf("%s/%s container %s missing %s", kind, object.GetName(), name, key)
 					}
+				}
+				if got["HTTPS_PROXY"] != "http://proxy:3128" {
+					t.Errorf("%s/%s container %s used custom proxy %q", kind, object.GetName(), name, got["HTTPS_PROXY"])
 				}
 				if _, exists := got["ALL_PROXY"]; exists {
 					t.Errorf("%s/%s container %s unexpectedly has ALL_PROXY", kind, object.GetName(), name)
@@ -178,5 +181,158 @@ func TestEgressProxySkillNotesRenderOnlyWhenEnabled(t *testing.T) {
 	}
 	if !strings.Contains(on, "BusyBox `wget`") {
 		t.Fatal("buildkitd skill lacks the HTTPS wget guidance")
+	}
+}
+
+func TestCustomProxyEnvIsNotPropagatedWhenProxyDisabled(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := chartutil.ToRenderValues(chart, map[string]any{
+		"runtimeImage": map[string]any{"repository": "example/runtime", "tag": "test"},
+		"buildkit":     map[string]any{"enabled": false},
+		"customEnv":    []any{map[string]any{"name": "HTTPS_PROXY", "value": "http://company-proxy:8080"}},
+		"egressProxy":  map[string]any{"enabled": false},
+	}, chartutil.ReleaseOptions{Name: "proxy-off-custom-env", Namespace: "hive-test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := engine.Render(chart, values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input bytes.Buffer
+	for _, doc := range rendered {
+		input.WriteString(doc)
+		input.WriteString("\n---\n")
+	}
+	chartValues := map[string]interface{}(values["Values"].(chartutil.Values))
+	output, err := configureEgressProxyRenderer(podadditions.NewPostRenderer("hive-test", "restricted", nil), chartValues).Run(&input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count := strings.Count(output.String(), "HTTPS_PROXY"); count != 1 {
+		t.Fatalf("custom HTTPS_PROXY rendered %d times, want only in the agent container", count)
+	}
+	if !strings.Contains(output.String(), "http://company-proxy:8080") {
+		t.Fatal("agent custom proxy env was removed while proxy was disabled")
+	}
+}
+
+func TestEgressProxyTaskPodEnvCoversTaskCloneAndBrowserContainers(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := chartutil.ToRenderValues(chart, map[string]any{
+		"mode": "task", "workspaceVolume": "ephemeral",
+		"runtimeImage": map[string]any{"repository": "example/runtime", "tag": "test"},
+		"toolsImage":   map[string]any{"repository": "example/tools", "tag": "test"},
+		"buildkit":     map[string]any{"enabled": true, "namespace": "hive-test"},
+		"browser":      map[string]any{"enabled": true}, "browserHeadless": map[string]any{"enabled": true},
+		"cloneRepo":       map[string]any{"enabled": true, "repos": []any{map[string]any{"url": "ssh://git@example.org/repo"}}},
+		"agenthiveAccess": map[string]any{"cliImage": map[string]any{"repository": "example/agenthive", "tag": "test"}},
+		"egressProxy":     map[string]any{"enabled": true, "url": "http://proxy:3128", "noProxy": []any{".svc"}},
+		"customEnv":       []any{map[string]any{"name": "HTTPS_PROXY", "value": "http://company-proxy:8080"}},
+	}, chartutil.ReleaseOptions{Name: "proxy-task-test", Namespace: "hive-test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := engine.Render(chart, values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input bytes.Buffer
+	for _, doc := range rendered {
+		input.WriteString(doc)
+		input.WriteString("\n---\n")
+	}
+	runAsNonRoot, allowEscalation := true, false
+	security := &corev1.SecurityContext{RunAsNonRoot: &runAsNonRoot, AllowPrivilegeEscalation: &allowEscalation, Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
+	adds := []podadditions.Addition{{Name: "task-extension", PodAdditions: podadditions.PodAdditions{
+		InitContainers: []corev1.Container{{Name: "extension-init", Image: "example/init", SecurityContext: security}},
+		Sidecars:       []corev1.Container{{Name: "extension-sidecar", Image: "example/sidecar", SecurityContext: security}},
+	}}}
+	renderer := podadditions.NewPostRenderer("hive-test", "restricted", adds).WithEgressProxy("http://proxy:3128", []string{".svc"})
+	output, err := renderer.Run(&input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"clone-repo", "browser", "agent"} {
+		if !strings.Contains(output.String(), "name: "+name) {
+			t.Errorf("task render missing %s container", name)
+		}
+	}
+	// Intentional exceptions: none; task clone, browser, agent, and capability init/sidecars all receive the proxy values.
+	for _, required := range []string{"name: HTTP_PROXY", "name: HTTPS_PROXY", "name: NO_PROXY", "name: http_proxy", "name: https_proxy", "name: no_proxy", "name: NODE_USE_ENV_PROXY"} {
+		if !strings.Contains(output.String(), required) {
+			t.Errorf("task output missing %q", required)
+		}
+	}
+	if strings.Contains(output.String(), "http://company-proxy:8080") {
+		t.Fatal("customEnv overrode the task proxy")
+	}
+	assertProxyEnvOnEveryPodContainer(t, output.String(), "http://proxy:3128")
+}
+
+func assertProxyEnvOnEveryPodContainer(t *testing.T, rendered, expectedProxy string) {
+	t.Helper()
+	reader := utilyaml.NewYAMLReader(bufio.NewReader(strings.NewReader(rendered)))
+	checked := 0
+	for {
+		doc, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		jsonDoc, err := yaml.YAMLToJSON(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var object unstructured.Unstructured
+		if err := yaml.Unmarshal(jsonDoc, &object.Object); err != nil {
+			t.Fatal(err)
+		}
+		pod, found, _ := unstructured.NestedMap(object.Object, "spec", "template", "spec")
+		if !found {
+			continue
+		}
+		for _, field := range []string{"initContainers", "containers"} {
+			items, _, _ := unstructured.NestedSlice(pod, field)
+			for _, raw := range items {
+				container, ok := raw.(map[string]any)
+				if !ok {
+					continue
+				}
+				name, _ := container["name"].(string)
+				env, _, _ := unstructured.NestedSlice(container, "env")
+				got := map[string]string{}
+				for _, item := range env {
+					if row, ok := item.(map[string]any); ok {
+						key, _ := row["name"].(string)
+						value, _ := row["value"].(string)
+						got[key] = value
+					}
+				}
+				for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "NODE_USE_ENV_PROXY"} {
+					if got[key] == "" {
+						t.Errorf("%s/%s container %s missing %s", object.GetKind(), object.GetName(), name, key)
+					}
+				}
+				if got["HTTPS_PROXY"] != expectedProxy {
+					t.Errorf("%s/%s container %s HTTPS_PROXY=%q, want %q", object.GetKind(), object.GetName(), name, got["HTTPS_PROXY"], expectedProxy)
+				}
+				if _, exists := got["ALL_PROXY"]; exists {
+					t.Errorf("%s/%s container %s unexpectedly has ALL_PROXY", object.GetKind(), object.GetName(), name)
+				}
+				checked++
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no pod containers were checked")
 	}
 }

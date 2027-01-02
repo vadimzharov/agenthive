@@ -76,10 +76,11 @@ type Addition struct {
 
 // PostRenderer applies extension additions to the single marked agent workload.
 type PostRenderer struct {
-	namespace string
-	psaLevel  string
-	adds      []Addition
-	k8s       kubernetes.Interface
+	namespace      string
+	psaLevel       string
+	adds           []Addition
+	egressProxyEnv []corev1.EnvVar
+	k8s            kubernetes.Interface
 }
 
 var _ postrender.PostRenderer = (*PostRenderer)(nil)
@@ -90,6 +91,20 @@ func NewPostRenderer(namespace, psaLevel string, adds []Addition, clients ...kub
 		renderer.k8s = clients[0]
 	}
 	return renderer
+}
+
+// WithEgressProxy applies the chart's resolved proxy settings to every
+// container after capability additions have been merged.
+func (r *PostRenderer) WithEgressProxy(url string, noProxy []string) *PostRenderer {
+	if url == "" {
+		return r
+	}
+	noProxyValue := strings.Join(noProxy, ",")
+	r.egressProxyEnv = []corev1.EnvVar{
+		{Name: "HTTP_PROXY", Value: url}, {Name: "HTTPS_PROXY", Value: url}, {Name: "NO_PROXY", Value: noProxyValue},
+		{Name: "http_proxy", Value: url}, {Name: "https_proxy", Value: url}, {Name: "no_proxy", Value: noProxyValue}, {Name: "NODE_USE_ENV_PROXY", Value: "1"},
+	}
+	return r
 }
 
 func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
@@ -181,7 +196,7 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 		return nil, fmt.Errorf("marked %s has no container named agent", targetKind)
 	}
 	agent := &podSpec.Containers[agentIndex]
-	if len(r.adds) == 0 && !hasEgressProxyEnv(agent.Env) {
+	if len(r.adds) == 0 && len(r.egressProxyEnv) == 0 {
 		return input, nil
 	}
 	originalAgent := *agent.DeepCopy()
@@ -487,7 +502,7 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 		return nil, err
 	}
 
-	applyEgressProxyEnv(podSpec, agentIndex)
+	applyEgressProxyEnv(podSpec, agentIndex, r.egressProxyEnv)
 	if stateful != nil {
 		modified, err := yaml.Marshal(stateful)
 		if err != nil {
@@ -816,39 +831,20 @@ func replaceCodeServerWorkspaceArg(args []string, workdir string) []string {
 
 var egressProxyEnvNames = []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "NODE_USE_ENV_PROXY"}
 
-func hasEgressProxyEnv(env []corev1.EnvVar) bool {
-	for _, item := range env {
-		if item.Name == "HTTP_PROXY" {
-			return true
-		}
-	}
-	return false
-}
-
-// applyEgressProxyEnv copies the chart-owned proxy settings to every container
-// in the agent pod. It also removes extension-provided duplicates so they
-// cannot bypass the proxy by setting one of these names themselves.
-func applyEgressProxyEnv(spec *corev1.PodSpec, agentIndex int) {
-	agent := &spec.Containers[agentIndex]
-	values := make(map[string]corev1.EnvVar, len(egressProxyEnvNames))
-	for _, item := range agent.Env {
-		for _, name := range egressProxyEnvNames {
-			if item.Name == name {
-				values[name] = item
-			}
-		}
-	}
-	if len(values) == 0 {
+// applyEgressProxyEnv enforces only settings passed from AgentHive's chart
+// values. It never infers proxy use from an arbitrary agent environment.
+func applyEgressProxyEnv(spec *corev1.PodSpec, agentIndex int, required []corev1.EnvVar) {
+	if len(required) == 0 {
 		return
+	}
+	values := make(map[string]corev1.EnvVar, len(required))
+	for _, item := range required {
+		values[item.Name] = item
 	}
 	for i := range spec.InitContainers {
 		spec.InitContainers[i].Env = forceEgressProxyEnv(spec.InitContainers[i].Env, values)
 	}
 	for i := range spec.Containers {
-		if i == agentIndex {
-			spec.Containers[i].Env = forceEgressProxyEnv(spec.Containers[i].Env, values)
-			continue
-		}
 		spec.Containers[i].Env = forceEgressProxyEnv(spec.Containers[i].Env, values)
 	}
 }

@@ -97,8 +97,10 @@ spec:
         # custom image, which still has git built in.
         - name: agent-tools-copy
           image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+          {{- if .Values.egressProxy.enabled }}
           env:
-            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
+            {{- include "agenthive-instance.egressProxyEnv" . | nindent 12 }}
+          {{- end }}
           securityContext:
             {{- if .Values.readOnlyRootFilesystem }}
             readOnlyRootFilesystem: true
@@ -124,7 +126,7 @@ spec:
             {{- end }}
             - name: agent-tools
               mountPath: /mnt/agent-tools
-        {{- include "agenthive-instance.ahProxyInstallInitContainer" . | nindent 8 }}
+        {{- if and .Values.egressProxy.enabled .Values.agenthiveAccess.cliImage.repository }}{{ include "agenthive-instance.ahProxyInstallInitContainer" . | nindent 8 }}{{- end }}
       {{- include "agenthive-instance.imagePullSecrets" . | nindent 6 }}
       containers:
         - name: clone

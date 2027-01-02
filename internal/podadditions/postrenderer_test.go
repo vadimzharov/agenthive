@@ -1190,7 +1190,7 @@ func TestApplyEgressProxyEnvForcesValuesAcrossAgentPod(t *testing.T) {
 			{Name: "extension", Env: []corev1.EnvVar{{Name: "HTTP_PROXY", Value: "wrong"}, {Name: "EXTRA", Value: "kept"}}},
 		},
 	}
-	applyEgressProxyEnv(spec, 0)
+	applyEgressProxyEnv(spec, 0, []corev1.EnvVar{{Name: "HTTP_PROXY", Value: "http://proxy:3128"}, {Name: "HTTPS_PROXY", Value: "http://proxy:3128"}, {Name: "NO_PROXY", Value: ".svc"}, {Name: "http_proxy", Value: "http://proxy:3128"}, {Name: "https_proxy", Value: "http://proxy:3128"}, {Name: "no_proxy", Value: ".svc"}, {Name: "NODE_USE_ENV_PROXY", Value: "1"}})
 	for _, container := range append(spec.InitContainers, spec.Containers...) {
 		got := map[string]string{}
 		for _, item := range container.Env {
