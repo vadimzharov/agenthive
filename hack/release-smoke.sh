@@ -66,6 +66,7 @@ VALID_ROWS=(
     create-empty-settings
     restricted-no-presets
     restricted-sandbox-guard
+    egress-proxy
     upgrade-rerender
     update-all
     auth-none
@@ -1778,6 +1779,99 @@ run_restricted_sandbox_guard_row() {
     fi
 }
 
+# Runs in the agent container of $1: one result per line, "variable web direct private".
+egress_proxy_probe() {
+    local id=$1 pod
+    pod=$(kubectl get pods -n "hive-$id" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null) || pod=""
+    [[ -n "$pod" ]] || { printf 'agent pod not found'; return 1; }
+    kubectl exec -n "hive-$id" "$pod" -c agent -- sh -lc '
+        code() { curl -s -m 10 -o /dev/null -w "%{http_code}" "$@" || true; }
+        printf "%s %s %s %s" "$([ -n "$HTTPS_PROXY" ] && echo set || echo unset)" \
+            "$(code https://github.com)" "$(code --noproxy "*" https://github.com)" "$(code http://10.255.255.1/)"' 2>&1
+}
+
+# Checks agent $1 on the proxy (on) or after it left the proxy (off). Prints
+# nothing and returns 0 when everything is as expected, else what is wrong.
+check_egress_proxy() {
+    local id=$1 want=$2 got applied variable web direct private
+    applied=$(ah_curl_short "$AH/api/instances/$id/network" | jq -r '.egressProxy.applied') || applied=unreadable
+    [[ "$applied" == "$([[ "$want" == on ]] && echo true || echo false)" ]] || { printf '%s: egressProxy.applied is %s' "$want" "$applied"; return 1; }
+    got=$(egress_proxy_probe "$id") || { printf '%s: %.200s' "$want" "${got//$'\n'/ }"; return 1; }
+    read -r variable web direct private <<<"$got"
+    if [[ "$want" == on ]]; then
+        [[ "$variable" == set ]] || { printf 'on: HTTPS_PROXY is not set'; return 1; }
+        [[ "$web" == 200 ]] || { printf 'on: web through the proxy: HTTP %s' "$web"; return 1; }
+        [[ "$direct" == 000 ]] || { printf 'on: web without the proxy: HTTP %s, must be blocked' "$direct"; return 1; }
+        [[ "$private" == 403 ]] || { printf 'on: private address: HTTP %s, want 403 from the proxy' "$private"; return 1; }
+    else
+        [[ "$variable" == unset ]] || { printf 'off: HTTPS_PROXY is still set'; return 1; }
+        [[ "$direct" == 200 ]] || { printf 'off: web without the proxy: HTTP %s' "$direct"; return 1; }
+    fi
+}
+
+run_egress_proxy_row() {
+    local start=$SECONDS row=egress-proxy response code payload instance id="" problem=""
+    if ! response=$(ah_curl_short "$AH/api/settings/network-policy"); then
+        fail_row "$row" "$((SECONDS-start))s" 'could not read network policy settings'; return 0
+    fi
+    if [[ "$(jq -r '.egressProxy.installed // false' <<<"$response")" != true ]]; then
+        skip_row "$row" 'the proxy is not installed (Helm value egressProxy.enabled)'; return 0
+    fi
+    NETWORK_POLICY_BACKUP_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-network.XXXXXX")
+    chmod 600 "$NETWORK_POLICY_BACKUP_FILE"
+    jq '{mode,ingressFrom:(.ingressFrom // []),agentEgress,egressProxyMode}' <<<"$response" >"$NETWORK_POLICY_BACKUP_FILE"
+    # Optional: only the agent of this row uses the proxy. Open: the direct
+    # check after the switch back needs no preset.
+    code=$(jq '.egressProxyMode="optional" | .agentEgress="open"' "$NETWORK_POLICY_BACKUP_FILE" |
+        ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary @- || true)
+    if [[ "$code" != 200 ]]; then
+        problem="could not set the proxy mode Optional (HTTP $code)"
+    else
+        payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",capabilities:{toolbox:{}},egressProxy:true}')
+        if ! instance=$(create_instance "$payload"); then
+            problem="create failed: $(create_failure_detail 'unknown create failure')"
+        else
+            id=$(jq -r '.spec.id' <<<"$instance")
+            if ! check_health "$id"; then
+                problem='health check failed'
+            elif problem=$(check_egress_proxy "$id" on); then
+                problem=$(egress_proxy_leave "$id") || true
+            fi
+        fi
+    fi
+
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" || true)
+    if [[ "$code" != 200 ]]; then
+        # Keep the backup: cleanup() tries again and reports the file.
+        problem="${problem:+$problem; }could not restore network policy settings (HTTP $code)"
+    else
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""
+    fi
+
+    cleanup_row_ids "$row" || true
+    if [[ -n "$problem" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "$problem"
+    else
+        pass_row "$row" "$((SECONDS-start))s" 'web through the proxy, direct access blocked, private address refused, direct again after the switch back'
+    fi
+}
+
+# Takes agent $1 off the proxy with a restart and checks it.
+egress_proxy_leave() {
+    local id=$1 code i
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/instances/$id" -H 'Content-Type: application/json' --data-binary '{"egressProxy":false}' || true)
+    [[ "$code" == 202 || "$code" == 200 ]] || { printf 'off: could not change the agent (HTTP %s)' "$code"; return 1; }
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X POST "$AH/api/instances/$id/restart" || true)
+    [[ "$code" == 200 || "$code" == 202 ]] || { printf 'off: restart: HTTP %s' "$code"; return 1; }
+    for ((i = 0; i < ${EGRESS_PROXY_TRIES:-60}; i++)); do
+        kubectl get pods -n "hive-$id" -o json 2>/dev/null | jq -e '[.items[] | select(.metadata.deletionTimestamp == null) |
+            select([.spec.containers[] | select(.name == "agent") | .env[]? | .name] | index("HTTPS_PROXY") | not) |
+            select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))] | length == 1' >/dev/null && break
+        sleep 3
+    done
+    check_egress_proxy "$id" off
+}
+
 http_route_has_surface() {
     local route_json=$1 host=$2 parents_json=$3
     jq -e --arg host "$host" --argjson parents "$parents_json" '
@@ -3075,6 +3169,7 @@ run_row() {
         create-empty-settings) run_empty_settings_row ;;
         restricted-no-presets) run_restricted_no_presets_row ;;
         restricted-sandbox-guard) run_restricted_sandbox_guard_row ;;
+        egress-proxy) run_egress_proxy_row ;;
         upgrade-rerender) run_upgrade_rerender ;;
         update-all) run_update_all ;;
         auth-none) run_auth_rows none ;;
@@ -4460,6 +4555,88 @@ v0.5.2")
     _guard_case ingressdelete 'ingress delete:'
     _guard_case restore 'could not restore network policy settings'
     _guard_case staylabel 'is still "true" after the restore'
+
+    # ---- egress-proxy: one good run, a cluster without the proxy, and one bad run per check ----
+    _proxy_case() {
+        # $1: fault to inject; $2: text the result row must contain
+        local fault=$1 want=$2 got
+        got=$(
+            RESULTS=(); FAILURES=0; PREFIX=st; AH=http://unused; EGRESS_PROXY_TRIES=1; NETWORK_POLICY_BACKUP_FILE=""
+            _proxied=$(mktemp "${TMPDIR:-/tmp}/release-smoke-proxy.XXXXXX"); printf true >"$_proxied"
+            sleep() { :; }
+            ah_curl_short() {
+                case "$1" in
+                    */network-policy) printf '{"mode":"open","ingressFrom":["a"],"agentEgress":"restricted","egressProxyMode":"off","egressProxy":{"installed":%s}}' "$([[ "$fault" == absent ]] && echo false || echo true)" ;;
+                    */network) [[ "$fault" == applied ]] && printf '{"egressProxy":{"applied":false}}' || printf '{"egressProxy":{"applied":%s}}' "$(cat "$_proxied")" ;;
+                esac
+            }
+            ah_curl_wait() {
+                local body="" mode
+                case "$*" in
+                    */restart*) [[ "$fault" == restart ]] && { printf 500; return; }; [[ "$fault" == stays ]] || printf false >"$_proxied"; printf 200; return ;;
+                    */api/instances/*) [[ "$*" == *'{"egressProxy":false}'* ]] && printf 202 || printf 400; return ;;
+                esac
+                if [[ "${*: -1}" == '@-' ]]; then body=$(cat); else body=$(cat "$NETWORK_POLICY_BACKUP_FILE"); fi
+                mode=$(jq -r '"\(.egressProxyMode) \(.agentEgress) \(.ingressFrom[0])"' <<<"$body")
+                case "$mode" in
+                    'optional open a') [[ "$fault" == set ]] && printf 500 || printf 200 ;;
+                    'off restricted a') [[ "$fault" == restore ]] && printf 500 || printf 200 ;;
+                    *) printf 400 ;;
+                esac
+            }
+            create_instance() { [[ "$fault" != create && "$1" == *'"egressProxy": true'* ]] && printf '{"spec":{"id":"p1"}}'; }
+            create_failure_detail() { printf 'boom'; }
+            check_health() { [[ "$fault" != health ]]; }
+            cleanup_row_ids() { return 0; }
+            kubectl() {
+                case "$*" in
+                    'get pods '*jsonpath*) printf 'p1-0'; return 0 ;;
+                    'get pods '*) printf '{"items":[]}'; return 0 ;;
+                esac
+                if [[ "$(cat "$_proxied")" == true ]]; then
+                    case "$fault" in
+                        exec) printf 'error: unable to upgrade connection' >&2; return 1 ;;
+                        variable) printf 'unset 200 000 403' ;;
+                        web) printf 'set 502 000 403' ;;
+                        direct) printf 'set 200 200 403' ;;
+                        private) printf 'set 200 000 200' ;;
+                        *) printf 'set 200 000 403' ;;
+                    esac
+                else
+                    case "$fault" in
+                        leftover) printf 'set 200 200 000' ;;
+                        locked) printf 'unset 000 000 000' ;;
+                        *) printf 'unset 200 200 000' ;;
+                    esac
+                fi
+            }
+            run_egress_proxy_row
+            rm -f "$_proxied" "$NETWORK_POLICY_BACKUP_FILE"
+            printf '%s\n' "${RESULTS[@]}"
+        )
+        if [[ "$got" == "| egress-proxy | "*"$want"* && "$got" != *$'\n'* ]]; then
+            printf 'PASS egress proxy row: %s\n' "${fault:-good case}"
+            count=$((count + 1))
+        else
+            selftest_fail "egress proxy row (${fault:-good case}): want '$want', got: $got"
+        fi
+    }
+    _proxy_case '' 'PASS |'
+    _proxy_case absent 'SKIP'
+    _proxy_case set 'could not set the proxy mode Optional'
+    _proxy_case create 'create failed: boom'
+    _proxy_case health 'health check failed'
+    _proxy_case applied 'on: egressProxy.applied is false'
+    _proxy_case exec 'on: error: unable'
+    _proxy_case variable 'on: HTTPS_PROXY is not set'
+    _proxy_case web 'on: web through the proxy: HTTP 502'
+    _proxy_case direct 'on: web without the proxy: HTTP 200'
+    _proxy_case private 'on: private address: HTTP 200'
+    _proxy_case restart 'off: restart: HTTP 500'
+    _proxy_case stays 'off: egressProxy.applied is true'
+    _proxy_case leftover 'off: HTTPS_PROXY is still set'
+    _proxy_case locked 'off: web without the proxy: HTTP 000'
+    _proxy_case restore 'could not restore network policy settings'
     unset -f _guard_case
 
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
@@ -4794,7 +4971,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,restricted-no-presets,restricted-sandbox-guard,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,restricted-no-presets,restricted-sandbox-guard,egress-proxy,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do
