@@ -214,8 +214,21 @@ have to distribute and update Bambu Studio, which is under AGPL-3.0.
 ### P8: a volume without a size is scratch space
 
 `volumes: [{ name: tmp }]` is refused today. It should give an empty
-volume that lasts as long as the pod (#1451). Desktop programs need it, for
-example for `/tmp` or `/dev/shm`.
+volume (an `emptyDir`) that lasts as long as the pod (#1451). Desktop
+programs need it, for example for `/tmp` or `/dev/shm`.
+
+```yaml
+volumes:
+  - { name: tmp }                                    # 10Gi limit
+  - { name: cache, sizeLimit: 20Gi }                 # own limit
+  - { name: shm, medium: Memory, sizeLimit: 1Gi }    # in memory, for /dev/shm
+```
+
+The default limit is 10 GiB, like the agent's temporary home folder. It
+protects the node's disk and reserves nothing. Kubernetes evicts the whole
+pod when a volume passes its limit: a persistent agent gets a new pod, and a
+task fails. A volume in memory counts toward the container's memory limit,
+and must set `sizeLimit` itself.
 
 ## Where things stand today
 
