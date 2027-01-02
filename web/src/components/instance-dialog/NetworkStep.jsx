@@ -6,6 +6,7 @@ import { summarizeEgressRules } from "../network/egressRuleSummary";
 import { presetIsInvalid, presetCondition } from "../network/egressPresetHelpers";
 import { EgressPresetBadge } from "../network/EgressPresetBadge";
 import { EgressProxyFields } from "../network/EgressProxyFields.jsx";
+import { EgressPresetRows } from "../network/EgressPresetRows.jsx";
 
 function presetAttachLabel(attach) {
   switch (attach) {
@@ -39,6 +40,9 @@ export function NetworkStep({
   proxyRestartPending = false,
   templateMode = false,
   modelWarning,
+  showPresets = true,
+  restricted = false,
+  noInternet = false,
 }) {
   const hasPresets = presets.length > 0;
 
@@ -110,30 +114,20 @@ export function NetworkStep({
 
   return (
     <div className="space-y-5">
-      {proxyMode !== "off" && <EgressProxyFields mode={proxyMode} proxyOn={proxyOn} noProxy={noProxy} presets={presets} selected={selected} model={modelWarning} onChange={onProxyChange} />}
-      <div className="mt-2 flex items-start gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300">
-        <Info className="mt-px h-3.5 w-3.5 shrink-0" />
-        <div><p className="font-semibold">Always allowed</p><p>DNS, the agent&apos;s own namespace, and the internal connections its capabilities need.</p>{capabilityNames.length > 0 && <p className="mt-0.5 text-muted-foreground">{capabilityNames.join(", ")}</p>}</div>
-      </div>
+      {proxyMode !== "off" && <EgressProxyFields mode={proxyMode} proxyOn={proxyOn} noProxy={noProxy} presets={presets} selected={selected} model={modelWarning} noInternet={noInternet} showPresets={showPresets} onChange={onProxyChange} />}
       {templateMode && proxyMode !== "off" && <div className="rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300">If your admin sets the proxy to Off or Required, that wins over this template.</div>}
       {proxyRestartPending && <div className="rounded-md border border-amber-500/40 bg-amber-500/[0.06] px-2.5 py-2 text-xs text-amber-300">Changing the proxy or skipped names needs an agent restart. Until then, the agent keeps its current network access.</div>}
       {/* Egress presets section */}
-      {proxyMode === "off" && <div>
+      {proxyMode === "off" && showPresets && <div>
         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
           Egress presets
           {!hasPresets && <span className="font-normal normal-case tracking-normal text-muted-foreground/70">(none available)</span>}
         </div>
-        {hasPresets ? (
-          <div className="space-y-2">
-            {requiredPresets.map(renderPresetRow)}
-            {defaultPresets.map(renderPresetRow)}
-            {optionalPresets.map(renderPresetRow)}
-          </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            No egress presets configured. Your admin can create them on the Network page.
-          </p>
-        )}
+        <EgressPresetRows presets={presets} selected={selected} mode={proxyMode} proxyOn={proxyOn} onChange={onChange} />
+      </div>}
+      {(restricted || proxyOn) && <div className="mt-2 flex items-start gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-2 text-xs text-sky-300">
+        <Info className="mt-px h-3.5 w-3.5 shrink-0" />
+        <div><p className="font-semibold">Always allowed</p><p>DNS, the agent&apos;s own namespace, and the internal connections its capabilities need.</p>{capabilityNames.length > 0 && <p className="mt-0.5 text-muted-foreground">{capabilityNames.join(", ")}</p>}</div>
       </div>}
 
       {/* Build egress section */}
