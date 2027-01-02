@@ -6,9 +6,8 @@ metadata:
 data:
   buildctl: |
     #!/bin/sh
-    # buildctl wrapper: adds --tlsdir when BUILDKIT_TLS_DIR is set and
-    # the caller didn't pass --tls* flags. The real buildctl is found on
-    # PATH excluding this wrapper's own directory (/opt/agenthive/bin).
+    # Adds --tlsdir when configured, and forwards proxy variables to Dockerfile
+    # RUN steps. buildkitd itself receives the same variables from its pod env.
     REAL_PATH=$(echo "$PATH" | tr ':' '\n' | grep -v '^/opt/agenthive/bin$' | tr '\n' ':')
     REAL_PATH=${REAL_PATH%:}
     REAL_BUILDCTL=$(PATH="$REAL_PATH" command -v buildctl 2>/dev/null)
@@ -16,15 +15,36 @@ data:
       echo "buildctl-wrapper: real buildctl not found on PATH" >&2
       exit 127
     fi
-    if [ -n "$BUILDKIT_TLS_DIR" ]; then
-      case "$*" in
-        *--tls*)
-          exec "$REAL_BUILDCTL" "$@"
-          ;;
-        *)
-          exec "$REAL_BUILDCTL" --tlsdir "$BUILDKIT_TLS_DIR" "$@"
-          ;;
+    is_build=false
+    has_tls=false
+    has_http_proxy=false
+    has_https_proxy=false
+    has_no_proxy=false
+    has_http_proxy_lower=false
+    has_https_proxy_lower=false
+    has_no_proxy_lower=false
+    for arg in "$@"; do
+      [ "$arg" = build ] && is_build=true
+      case "$arg" in
+        --tls*) has_tls=true ;;
+        --opt=build-arg:HTTP_PROXY=*|build-arg:HTTP_PROXY=*) has_http_proxy=true ;;
+        --opt=build-arg:HTTPS_PROXY=*|build-arg:HTTPS_PROXY=*) has_https_proxy=true ;;
+        --opt=build-arg:NO_PROXY=*|build-arg:NO_PROXY=*) has_no_proxy=true ;;
+        --opt=build-arg:http_proxy=*|build-arg:http_proxy=*) has_http_proxy_lower=true ;;
+        --opt=build-arg:https_proxy=*|build-arg:https_proxy=*) has_https_proxy_lower=true ;;
+        --opt=build-arg:no_proxy=*|build-arg:no_proxy=*) has_no_proxy_lower=true ;;
       esac
+    done
+    if [ "$is_build" = true ]; then
+      if [ -n "$HTTP_PROXY" ] && [ "$has_http_proxy" = false ]; then set -- "$@" --opt "build-arg:HTTP_PROXY=$HTTP_PROXY"; fi
+      if [ -n "$HTTPS_PROXY" ] && [ "$has_https_proxy" = false ]; then set -- "$@" --opt "build-arg:HTTPS_PROXY=$HTTPS_PROXY"; fi
+      if [ -n "$NO_PROXY" ] && [ "$has_no_proxy" = false ]; then set -- "$@" --opt "build-arg:NO_PROXY=$NO_PROXY"; fi
+      if [ -n "$http_proxy" ] && [ "$has_http_proxy_lower" = false ]; then set -- "$@" --opt "build-arg:http_proxy=$http_proxy"; fi
+      if [ -n "$https_proxy" ] && [ "$has_https_proxy_lower" = false ]; then set -- "$@" --opt "build-arg:https_proxy=$https_proxy"; fi
+      if [ -n "$no_proxy" ] && [ "$has_no_proxy_lower" = false ]; then set -- "$@" --opt "build-arg:no_proxy=$no_proxy"; fi
+    fi
+    if [ -n "$BUILDKIT_TLS_DIR" ] && [ "$has_tls" = false ]; then
+      exec "$REAL_BUILDCTL" --tlsdir "$BUILDKIT_TLS_DIR" "$@"
     fi
     exec "$REAL_BUILDCTL" "$@"
 {{- end }}
