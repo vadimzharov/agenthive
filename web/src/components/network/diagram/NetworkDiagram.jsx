@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { Bot, Boxes, Cloud, Cpu, Globe2, HelpCircle, Hexagon, House, Link2, ListTree, Package } from "lucide-react";
-import { howToChange, isShown, lineDetail, lineExplanation, lineName, placeText, stateText, summarySentence } from "./diagramWords.js";
+import { Bot, Boxes, Cloud, Cpu, Globe2, HelpCircle, Hexagon, House, Link2, ListTree, Package, Shield } from "lucide-react";
+import { howToChange, isInternetDirect, isShown, lineDetail, lineExplanation, lineName, placeText, savedStateLabel, stateText, summarySentence } from "./diagramWords.js";
 import "./diagram.css";
 
 const COLORS = {
@@ -20,37 +20,50 @@ function Sign({ state, className = "" }) {
 }
 
 // The line between a place and the agent box. Both sides point to where the connection goes.
-function Connector({ state }) {
+function Connector({ state, hasProxy, isWide }) {
   const cut = state === "blocked" || state === "problem";
   const dots = cut || state === "ownerCanAdd";
+  const around = state === "problem" && isWide;
   return (
-    <span aria-hidden="true" className="hidden w-20 shrink-0 items-center lg:flex xl:w-24">
-      <span className={`h-0.5 flex-1 ${cut ? "net-solid" : dots ? "net-dots" : "net-dash"}`} />
+    <span aria-hidden="true" className={`hidden items-center lg:flex ${isWide ? "w-52" : "w-20"} xl:w-56`}>
+      <span className={`h-0.5 flex-1 ${cut ? "net-solid" : dots ? "net-dots" : "net-dash"} ${around ? "net-around-line" : ""}`} />
       <Sign state={state} />
-      <span className={`h-0.5 flex-1 ${cut ? "net-dots opacity-50" : dots ? "net-dots" : "net-dash"}`} />
+      {hasProxy && <span className="mx-1 inline-flex shrink-0 items-center gap-1 rounded-md border border-current px-2 py-1 text-[11px] font-semibold"><Shield className="h-3 w-3" aria-hidden="true" />Proxy</span>}
+      <span className={`h-0.5 flex-1 ${cut ? "net-dots opacity-50" : dots ? "net-dots" : "net-dash"} ${around ? "net-around-line" : ""}`} />
       {!cut && <span className="net-arrow" />}
     </span>
   );
 }
 
-function DiagramLine({ side, line, selected, onSelect, savedState, presetNames }) {
+function DiagramLine({ side, line, selected, onSelect, savedState, savedVia, presetNames, isWide }) {
   const state = COLORS[line.state] ? line.state : "blocked";
   const Icon = ICONS[line.id] || HelpCircle;
   const detail = lineDetail(side, line, presetNames);
+  const hasProxy = line.via === "proxy";
+  const isAround = isInternetDirect(line.id);
+  // Compute saved state label for changes
+  let changeLabel = null;
+  if (savedState && isLineStateChanged(line, savedState, hasProxy)) {
+    changeLabel = savedStateLabel(savedState);
+  }
   return (
-    <button type="button" aria-expanded={selected} onClick={onSelect} className={`group flex w-full items-center text-left focus-visible:outline-none ${side === "out" ? "lg:flex-row-reverse" : ""} ${COLORS[state]}`}>
+    <button type="button" aria-expanded={selected} onClick={onSelect} className={`group flex w-full items-center text-left focus-visible:outline-none ${side === "out" ? "lg:flex-row-reverse" : ""} ${COLORS[state]} ${isAround ? "net-around" : ""}`}>
       <span className={`flex min-h-[54px] min-w-0 flex-1 items-center gap-3 rounded-lg border bg-background px-3 py-2 group-hover:bg-muted/50 group-focus-visible:ring-2 group-focus-visible:ring-ring ${selected ? "border-current ring-1 ring-current" : "border-border"}`}>
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className={`block text-[13px] font-semibold ${state === "blocked" ? "" : "text-foreground"}`}>{lineName(side, line.id, line.reason)}</span>
           <span className="block truncate text-xs" title={detail}>{detail}</span>
         </span>
-        {savedState && <span className="shrink-0 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10px] text-amber-400">was {stateText(savedState).toLowerCase()}</span>}
+        {changeLabel && <span className="shrink-0 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10px] text-amber-400">was {changeLabel}</span>}
         <Sign state={line.state} className="lg:hidden" />
       </span>
-      <Connector state={line.state} />
+      <Connector state={line.state} hasProxy={hasProxy} isWide={isWide} />
     </button>
   );
+}
+
+function isLineStateChanged(line, savedState, hasProxy) {
+  return line.state !== savedState || hasProxy !== (savedState === "allowed" && line.reason === "proxy");
 }
 
 function Explanation({ side, line, presetNames }) {
@@ -68,12 +81,14 @@ function Explanation({ side, line, presetNames }) {
 
 export function NetworkDiagram({ diagram, savedDiagram, subject = "This agent", centerLabel, centerSubtitle, ciliumAvailable, status, preview = false, loading = false, error = "", actions, part = "agent", parts = [], onPartChange, presetNames = {} }) {
   const [selected, setSelected] = useState(null);
+  const hasProxyLine = diagram?.out?.some((line) => line.via === "proxy");
   const lines = (side) => ORDER[side].map((id) => diagram?.[side]?.find((line) => line.id === id)).filter((line) => line && isShown(side, line.id));
   const current = selected && lines(selected.side).find((line) => line.id === selected.id);
   const column = (side) => lines(side).map((line) => {
     const saved = savedDiagram?.[side]?.find((item) => item.id === line.id);
+    const savedStateVal = saved && saved.state !== line.state ? saved.state : "";
     const active = selected?.side === side && selected.id === line.id;
-    return <DiagramLine key={line.id} side={side} line={line} selected={active} presetNames={presetNames} savedState={saved && saved.state !== line.state ? saved.state : ""} onSelect={() => setSelected(active ? null : { side, id: line.id })} />;
+    return <DiagramLine key={line.id} side={side} line={line} selected={active} presetNames={presetNames} savedState={savedStateVal} savedVia={saved?.via} isWide={hasProxyLine} onSelect={() => setSelected(active ? null : { side, id: line.id })} />;
   });
   return (
     <section className="rounded-lg border border-border bg-card p-4 sm:p-5" aria-label="Network access">
