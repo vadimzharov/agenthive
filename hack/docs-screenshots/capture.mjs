@@ -9,6 +9,7 @@
 // delete-old-key`), "skill-edited" (after `seed.sh edit-skill`) and
 // "access" (after `seed.sh access`). "tags" runs in auth.mode=none after
 // `seed.sh tags` and also shoots the Network page's Ingress card.
+// "proxy" runs in auth.mode=none with the egress proxy installed.
 // With shot names, only those shots of the phase run.
 import { startBrowser, newUserPage, shoot, openAgent, dialog, step, sleep, VIEWPORT } from "./lib.mjs";
 
@@ -18,7 +19,7 @@ const PW = process.env.DEMO_PASSWORD;
 const ADMIN_PW = process.env.ADMIN_PASSWORD;
 const img = (n) => `${OUT}${n}.png`;
 
-const shots = { none: {}, tags: {}, local: {}, webhooks: {}, images: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {}, templates: {} };
+const shots = { none: {}, tags: {}, local: {}, webhooks: {}, images: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {}, templates: {}, proxy: {} };
 const def = (phase, user, name, fn) => { shots[phase][name] = { user, fn }; };
 
 // ---------------------------------------------------------------- none
@@ -725,6 +726,22 @@ def("templates", "admin", "access-template-restriction", async (p) => {
   await D(p).getByText("go-fixer").first().scrollIntoViewIfNeeded(); await sleep(300);
   await inDialog(p, "access-template-restriction");
   await closeDialogs(p);
+});
+
+// ---------------------------------------------------------------- proxy (auth.mode=none, egressProxy.enabled=true, mode Default, agent web-app)
+def("proxy", null, "network-egress-proxy", async (p) => {
+  await p.goto("/network"); await sleep(2500);
+  const t = tile(p, "Egress proxy"); await t.scrollIntoViewIfNeeded(); await sleep(500);
+  await shoot(p, img("network-egress-proxy"), { locator: t });
+});
+def("proxy", null, "new-instance-proxy", async (p) => {
+  await openNew(p); await step(p, "Network"); await sleep(800);
+  await inDialog(p, "new-instance-proxy"); await closeDialogs(p);
+});
+def("proxy", null, "agent-network-proxy", async (p) => {
+  // The sidebar has a Network entry too, so pick the tab inside the page.
+  await openAgent(p, "web-app"); await p.locator("main").getByRole("button", { name: "Network", exact: true }).first().click(); await sleep(2500);
+  await shoot(p, img("agent-network-proxy"), { clip: { x: SIDEBAR, y: 0, width: VIEWPORT.width - SIDEBAR, height: VIEWPORT.height } });
 });
 
 // ---------------------------------------------------------------- runner
