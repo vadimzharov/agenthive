@@ -140,7 +140,9 @@ state, `/tmp`, and other `emptyDir` volumes) is ephemeral in both modes.
   covers ingress. The **Network** page's **Agent egress** switch can
   restrict outbound traffic with egress presets. See [Agent egress
   presets](../admin/network.md#agent-egress-presets) for the switch and
-  preset catalog.
+  preset catalog. The optional [egress
+  proxy](../admin/network.md#egress-proxy) takes away the direct way to the
+  internet in either setting.
 - **No built-in auth in `none` mode.** `auth.mode=none` means no login and
   everyone is admin. Use `local`, `oidc` or `proxy` for anything beyond a single
   trusted workstation.
