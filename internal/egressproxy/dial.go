@@ -40,14 +40,14 @@ func (d Dialer) Connect(ctx context.Context, target Target) (net.Conn, netip.Add
 			return nil, netip.Addr{}, fmt.Errorf("resolve destination: %w", err)
 		}
 	}
-	if len(addresses) > 8 {
-		addresses = addresses[:8]
-	}
 	checked := make([]netip.Addr, 0, len(addresses))
 	for _, addr := range addresses {
 		if Check(addr, d.Blocked) == nil {
 			checked = append(checked, addr.Unmap())
 		}
+	}
+	if len(checked) > 8 {
+		checked = checked[:8]
 	}
 	if len(checked) == 0 {
 		return nil, netip.Addr{}, &AddressError{"destination resolves only to refused addresses; the agent needs a preset"}
