@@ -74,6 +74,10 @@ import { buildTemplateDeployBody, initialTemplateParameters, missingRequiredTemp
 import { customiseTemplate } from "./templates/templateCustomise.js";
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 import { NetworkStep } from "./instance-dialog/NetworkStep";
+import { shouldShowNetworkStep } from "./instance-dialog/networkVisibility.js";
+import { changeProxyDialogForm, effectiveEgressProxy, networkSummary, newAgentNetwork } from "./instance-dialog/egressProxyDialog.js";
+import { egressProxyPayload, proxySettingsChanged } from "./instance-dialog/egressProxyPayload.js";
+import { hasNoInternet, noProxyError } from "./network/egressProxyFields.js";
 import { AskHelperPanel, HelperPanelBoundary } from "./helper/AskHelperPanel.jsx";
 import { buildHelperPlaceValues } from "../lib/helper/context.js";
 
@@ -306,6 +310,8 @@ const EMPTY_FORM = {
   tolerations: [],
   customSkills: [],
   egressPresets: [],
+  egressProxy: undefined,
+  noProxy: [],
   buildEgressPresets: [],
   childEgressPresets: [],
 };
@@ -403,6 +409,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Egress presets and network policy settings for the Network step (#885).
   const [egressPresets, setEgressPresets] = useState([]);
   const [agentEgress, setAgentEgress] = useState("open");
+  const [egressProxyMode, setEgressProxyMode] = useState("off");
+  const effectiveProxyOn = effectiveEgressProxy(egressProxyMode, form.egressProxy);
+  const [agentEgressSettingsLoaded, setAgentEgressSettingsLoaded] = useState(false);
+  const [egressProxyModelCheck, setEgressProxyModelCheck] = useState(null);
   const [buildkitFleetSettings, setBuildkitFleetSettings] = useState(null);
   const [agentDefinitions, setAgentDefinitions] = useState([]);
   const [resourceDefaults, setResourceDefaults] = useState([]);
@@ -415,7 +425,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Tracks whether the user has visited/touched the Network step.
   // Default presets are only pre-filled on create when the user hasn't
   // touched the step yet.
-  const networkStepTouched = useRef(false);
+  const networkPresetsTouched = useRef(false);
+  const proxyChoiceTouched = useRef(false);
+  const buildEgressTouched = useRef(false);
+  const modelCheckSequence = useRef(0);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
     if (open) {
@@ -549,7 +562,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setGatedFields([]);
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     llmSetDefaultTouched.current = false;
-    networkStepTouched.current = false;
+    networkPresetsTouched.current = false;
+    proxyChoiceTouched.current = false;
+    buildEgressTouched.current = false;
     setHostTouched(NO_HOSTS_TOUCHED);
     setHostExposed({ ingress: false });
     setActiveStep(templateMode?.initialStep ? STEPS.findIndex((step) => step.id === templateMode.initialStep) : instance && !templateMode ? 5 : 0);
@@ -679,10 +694,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     api.getAgentEgressSettings()
       .then((s) => {
         setAgentEgress(s.agentEgress || "open");
+        setEgressProxyMode(s.egressProxyMode || "off");
+        setAgentEgressSettingsLoaded(true);
         setBuildkitFleetSettings({ values: { defaultBuildEgressPresets: s.defaultBuildEgressPresets || [], ownersMayChangeBuildEgress: s.ownersMayChangeBuildEgress === true } });
       })
       .catch(() => {
         setAgentEgress("open");
+        setEgressProxyMode("off");
+        setAgentEgressSettingsLoaded(true);
         setBuildkitFleetSettings(null);
       });
 
@@ -727,23 +746,31 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, instance?.spec, templateMode?.template]);
 
-  // Pre-fill Default egress presets on create once the catalog loads
-  // (#885, reviewer point 2). Only when the user hasn't touched the
-  // Network step yet.
+  // A new agent or template starts with the Default presets that fit its proxy
+  // setting. Needs both answers: the presets and the fleet mode.
   useEffect(() => {
-    if (instance || egressPresets.length === 0 || networkStepTouched.current) return;
-    const defaults = egressPresets
-      .filter((p) => (p.spec?.attach || p.attach) === "default")
-      .map((p) => p.metadata?.name || p.name);
-    if (defaults.length > 0) {
-      setForm((f) => ({ ...f, egressPresets: defaults }));
-    }
-    // Also pre-fill build egress from fleet settings.
-    if (buildkitFleetSettings?.values?.defaultBuildEgressPresets) {
-      setForm((f) => ({ ...f, buildEgressPresets: buildkitFleetSettings.values.defaultBuildEgressPresets }));
-    }
+    if (instance || !agentEgressSettingsLoaded || egressPresets.length === 0 || networkPresetsTouched.current || proxyChoiceTouched.current) return;
+    setForm((f) => newAgentNetwork(f, { mode: egressProxyMode, presets: egressPresets }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [egressPresets, buildkitFleetSettings, !!instance]);
+  }, [egressPresets, !!instance, agentEgressSettingsLoaded, egressProxyMode]);
+
+  useEffect(() => {
+    if (instance || !agentEgressSettingsLoaded || buildEgressTouched.current) return;
+    setForm((f) => ({ ...f, buildEgressPresets: buildkitFleetSettings?.values?.defaultBuildEgressPresets || [] }));
+  }, [instance, agentEgressSettingsLoaded, buildkitFleetSettings]);
+
+  useEffect(() => {
+    const sequence = ++modelCheckSequence.current;
+    setEgressProxyModelCheck(null);
+    const url = form.llmBaseUrl.trim();
+    if (!effectiveProxyOn || !url) return undefined;
+    const timer = setTimeout(() => {
+      api.checkEgressProxy({ url, egressPresets: form.egressPresets, noProxy: form.noProxy })
+        .then((result) => { if (modelCheckSequence.current === sequence) setEgressProxyModelCheck(result); })
+        .catch(() => { if (modelCheckSequence.current === sequence) setEgressProxyModelCheck(null); });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [effectiveProxyOn, form.llmBaseUrl, form.egressPresets, form.noProxy]);
 
   // The image the dialog filled in from the definition/defaults. Sent on
   // create only if the user changed it: an unchanged default isn't an
@@ -976,11 +1003,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     } else if (!templateMode && !forCreate && toolboxPinned) {
       payload.pinToolsImage = true;
     }
-    // Egress presets (#885): only sent when agent egress is Restricted.
-    // buildEgressPresets and childEgressPresets go into the capabilities
-    // payload so the server can merge them with the existing capability settings.
-    if (agentEgress === "restricted") {
-      payload.egressPresets = form.egressPresets;
+    const egressProxyFields = egressProxyPayload({
+      mode: egressProxyMode,
+      restricted: agentEgress === "restricted",
+      proxyOn: form.egressProxy,
+      effectiveProxyOn,
+      noProxy: form.noProxy,
+      presets: form.egressPresets,
+      original: { ...instance?.spec, egressPresets: instance?.spec?.egressPresets || [] },
+      forCreate,
+    });
+    Object.assign(payload, egressProxyFields);
+    // Build and child preset settings are relevant in Restricted mode and
+    // for an agent using the proxy (direct exceptions and child scope).
+    if (agentEgress === "restricted" || effectiveProxyOn) {
       if (forCreate) {
         const caps = payload.capabilities || {};
         if (form.buildEgressPresets.length > 0) {
@@ -1300,7 +1336,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [], stepperId: "caps" },
     { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"], stepperId: "skills" },
     { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"], stepperId: "creds" },
-    ...(agentEgress === "restricted" ? [{ id: "network", label: "Network", sub: "egress presets", sections: [], stepperId: "network" }] : []),
+    ...(shouldShowNetworkStep(agentEgress, egressProxyMode) ? [{ id: "network", label: "Network", sub: "egress presets", sections: [], stepperId: "network" }] : []),
     ...(templateMode ? [{ id: "parameters", label: "Parameters", sub: "what deployers fill", sections: [], stepperId: "parameters" }] : []),
     { id: "review", label: "Review", sub: "summary", sections: [], stepperId: "review" },
   ];
@@ -1332,6 +1368,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim() && !(templateMode && parameterModes.taskInstructions?.mode === "required")) || (!editingName && !form.agentType);
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || missingRequiredEnvKeys.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
+    if (step.id === "network") return effectiveProxyOn && !!noProxyError(form.noProxy);
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
      if (step.id === "caps") return (missingRegistry.length > 0) || (toolboxOff && Object.keys(capabilities).some((id) => {
        const cap = catalog.find((c) => c.id === id);
@@ -1349,7 +1386,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "caps") return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (step.id === "skills") return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
     if (step.id === "creds") return JSON.stringify([...form.fileCredentialIds].sort()) !== JSON.stringify([...(spec.fileCredentialIds || spec.fileCredentialNames || [])].sort()) || form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify(form.customEnv || []) !== JSON.stringify((spec.env || []).map(({ name, value }) => ({ name, value }))) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.registryCredentialIds || [])].sort());
-    if (step.id === "network") return JSON.stringify([...form.egressPresets].sort()) !== JSON.stringify([...(spec.egressPresets || [])].sort()) || JSON.stringify([...form.buildEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.buildEgressPresets || [])].sort()) || JSON.stringify([...form.childEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.["agenthive-access"]?.childEgressPresets || [])].sort());
+    if (step.id === "network") return proxySettingsChanged(form, spec, egressProxyMode) || JSON.stringify([...form.egressPresets].sort()) !== JSON.stringify([...(spec.egressPresets || [])].sort()) || JSON.stringify([...form.buildEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.buildEgressPresets || [])].sort()) || JSON.stringify([...form.childEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.["agenthive-access"]?.childEgressPresets || [])].sort());
     return false;
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
@@ -1428,7 +1465,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     caps: "What gets deployed next to the agent. Add one from the catalog, configure it here, then add another. Each one is a hex in the preview.",
     skills: <>Instructions the agent can read, one <code className="rounded bg-muted px-1 text-[12px]">SKILL.md</code> each. <b className="font-semibold text-foreground">View</b> shows exactly what the agent will get.</>,
     creds: "Attach saved credentials. Values are write-only: only names and variable names are ever shown.",
-    network: "Choose which egress presets this agent gets. Your admin defines the presets; you pick from them. Internal connections (DNS, capability endpoints) are always allowed.",
+    network: "Choose how this agent connects to the internet and your network.",
     parameters: "Choose which fields people (and orchestrators) fill in when they use this template. Everything else is fixed.",
     review: editingName
       ? "Everything this agent has. Jump to any part to change it; Save is available from every step."
@@ -1436,10 +1473,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   };
   const stepTitle = templateMode ? (templateMode.template ? `Edit template` : "New template") : activeStep === 5 && editingName ? `Edit ${editingName}` : STEPS[activeStep].label;
   // The footer's status line (mockup: left of the buttons).
+  const proxyRestartNote = editingName && !templateMode && proxySettingsChanged(form, instance?.spec, egressProxyMode)
+    ? instance?.spec?.stopped ? "The proxy change applies when the agent starts." : "The proxy change applies at the agent's next restart."
+    : "";
   const footerMessage = editingName
     ? blocked
       ? blockingMessage
-      : ""
+      : proxyRestartNote
     : blocked
       ? blockingMessage
       : !dialogName.trim()
@@ -1449,6 +1489,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           : stepStatuses.includes("error")
             ? "Fix the marked steps to create."
             : "Ready: every remaining step is optional.";
+  const modelProxyWarning = egressProxyModelCheck?.result === "refused" || (egressProxyModelCheck?.result === "opened" && egressProxyModelCheck?.needsNoProxy) ? egressProxyModelCheck : null;
+  const networkNameError = effectiveProxyOn ? noProxyError(form.noProxy) : "";
+  const dialogFooterMessage = networkNameError || (modelProxyWarning ? "Check the Network step: this agent couldn't reach its model." : footerMessage);
   const activeStepID = STEPS[activeStep]?.id || "agent";
   const helperPlaceID = helperPlaceForDialog({ activeStepID, createView, templateMode, editingName });
   // The form is filled with the default image, so compare with that one.
@@ -1551,7 +1594,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       (form.sshCredentialId !== NONE ? 1 : 0) +
       form.envCredentialIds.length +
       registryCredentialIds.length + form.fileCredentialIds.length,
-    egressPresets: agentEgress === "restricted" ? form.egressPresets : undefined,
+    egressPresets: agentEgress === "restricted" || effectiveProxyOn ? form.egressPresets : undefined,
+    egressProxy: effectiveProxyOn,
+    noProxy: form.noProxy,
   };
 
   return (
@@ -1586,6 +1631,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             error={nameError}
             agentType={form.agentType}
             mode={form.mode}
+            stepIds={STEPS.map((step) => step.stepperId)}
             stepStatus={stepStatuses}
             stepChanged={STEPS.map((_, i) => stepChanged(i))}
             visitedSteps={[...visitedSteps]}
@@ -1637,12 +1683,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {editingName && (form.resourceRequestsCpu !== (instance.spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (instance.spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (instance.spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (instance.spec.resourceLimitsMemory || "")) && (
                       <Callout tone="info">Saving CPU or memory changes marks the agent Restart pending. Restart the agent to apply the new resources.</Callout>
                     )}
-                    {editingName && agentEgress === "restricted" && hasChanges && STEPS.every((_, i) => {
+                    {editingName && hasChanges && !proxySettingsChanged(form, instance?.spec, egressProxyMode) && STEPS.every((_, i) => {
                       if (i === STEPS.findIndex((s) => s.id === "network")) return false;
                       return !stepChanged(i);
                     }) && (
-                      <Callout tone="info">Only network changed. Applies immediately; no restart needed.</Callout>
+                      <Callout tone="info">Only network presets changed. Applies immediately; no restart needed.</Callout>
                     )}
+                    {proxyRestartNote && <Callout tone="info">{proxyRestartNote} Until then, the agent keeps its current network access.</Callout>}
                     {templateMode && <div className="mb-3 rounded-[10px] border border-border p-3">
                       <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Parameters</h4>
                       {[
@@ -1715,9 +1762,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           step: 4,
                         },
                         { label: `Environment variables · ${(form.customEnv || []).length}`, chips: (form.customEnv || []).map(({ name }) => name), step: 4 },
-                        ...(agentEgress === "restricted" ? [{
+                        ...(shouldShowNetworkStep(agentEgress, egressProxyMode) ? [{
                           label: "Network",
-                          chips: form.egressPresets.map((name) => egressPresets.find((p) => (p.metadata?.name || p.name) === name)?.spec?.displayName || name),
+                          chips: networkSummary({ mode: egressProxyMode, proxyOn: effectiveProxyOn, noProxy: form.noProxy, presets: egressPresets, selected: agentEgress === "restricted" || effectiveProxyOn ? form.egressPresets : [] }),
                           step: STEPS.findIndex((s) => s.id === "network"),
                         }] : []),
                         {
@@ -1767,7 +1814,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             fileCredentialIds: instance.spec.fileCredentialNames || instance.spec.fileCredentialIds || [],
                             customEnv: (instance.spec.env || []).map(({ name, value }) => ({ name, value })),
                           },
-                          ...(agentEgress === "restricted" ? { network: { egressPresets: instance.spec.egressPresets || [], buildEgressPresets: instance.spec.capabilities?.buildkit?.buildEgressPresets || [], childEgressPresets: instance.spec.capabilities?.["agenthive-access"]?.childEgressPresets || [] } } : {}),
+                          ...(shouldShowNetworkStep(agentEgress, egressProxyMode) ? { network: { egressProxy: effectiveEgressProxy(egressProxyMode, instance.spec.egressProxy), noProxy: instance.spec.noProxy || [], egressPresets: instance.spec.egressPresets || [], buildEgressPresets: instance.spec.capabilities?.buildkit?.buildEgressPresets || [], childEgressPresets: instance.spec.capabilities?.["agenthive-access"]?.childEgressPresets || [] } } : {}),
                         },
                         current: {
                           agent: {
@@ -1786,13 +1833,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             fileCredentialIds: form.fileCredentialNames,
                             customEnv: form.customEnv,
                           },
-                          ...(agentEgress === "restricted" ? { network: { egressPresets: form.egressPresets, buildEgressPresets: form.buildEgressPresets, childEgressPresets: form.childEgressPresets } } : {}),
+                          ...(shouldShowNetworkStep(agentEgress, egressProxyMode) ? { network: { egressProxy: effectiveProxyOn, noProxy: form.noProxy, egressPresets: form.egressPresets, buildEgressPresets: form.buildEgressPresets, childEgressPresets: form.childEgressPresets } } : {}),
                         },
                         labels: {
                           agent: { deletionProtection: "Deletion protection", runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password", nodeSelector: "Node selector", tolerations: "Tolerations" },
                           skills: { customSkills: "Custom skills" },
                           credentials: { sshCredentialId: "SSH key", envCredentialIds: "Env secrets", fileCredentialIds: "Files" },
-                          network: { egressPresets: "Egress presets", buildEgressPresets: "Build egress", childEgressPresets: "Children egress" },
+                          network: { egressProxy: "Egress proxy", noProxy: "Skip the proxy for", egressPresets: "Egress presets", buildEgressPresets: "Build egress", childEgressPresets: "Children egress" },
                         },
                         capabilityCatalog: catalog,
                       });
@@ -2310,18 +2357,30 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {STEPS[activeStep]?.id === "network" && (
                   <>
-                  {activeDefinition?.install?.npm && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent installs its CLI from npm when it starts. Under Restricted egress, select a preset that reaches your npm registry, or ask an administrator to apply an agent image override from the <a className="underline" href="/images">Images page</a>.</p>}
+                  {activeDefinition?.install?.npm && !effectiveProxyOn && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent installs its CLI from npm when it starts. Under Restricted egress, select a preset that reaches your npm registry, or ask an administrator to apply an agent image override from the <a className="underline" href="/images">Images page</a>.</p>}
                   <NetworkStep
                     presets={egressPresets}
+                    showPresets={agentEgress === "restricted" || effectiveProxyOn}
+                    restricted={agentEgress === "restricted"}
+                    templateMode={!!templateMode}
+                    proxyMode={egressProxyMode}
+                    proxyOn={effectiveProxyOn}
+                    noProxy={form.noProxy}
+                    modelWarning={egressProxyModelCheck}
+                    onProxyChange={(change) => {
+                      if (Object.hasOwn(change, "proxyOn")) proxyChoiceTouched.current = true;
+                      if (Object.hasOwn(change, "presets")) networkPresetsTouched.current = true;
+                      setForm((f) => changeProxyDialogForm(f, change, { mode: egressProxyMode, originalProxy: instance?.spec?.egressProxy, presets: egressPresets, preselect: !instance && !networkPresetsTouched.current }));
+                    }}
+                    noInternet={hasNoInternet({ restricted: agentEgress === "restricted", proxyOn: effectiveProxyOn, presets: egressPresets, selected: form.egressPresets }) && (!editingName || (proxyChoiceTouched.current && !effectiveProxyOn))}
                     selected={form.egressPresets}
-                    onChange={(presets) => { networkStepTouched.current = true; setForm((f) => ({ ...f, egressPresets: presets })); }}
                     buildEgressPresets={egressPresets}
                     buildEgressSelected={form.buildEgressPresets}
-                    buildEgressOnChange={(presets) => { networkStepTouched.current = true; setForm((f) => ({ ...f, buildEgressPresets: presets })); }}
+                    buildEgressOnChange={(presets) => { buildEgressTouched.current = true; setForm((f) => ({ ...f, buildEgressPresets: presets })); }}
                     buildEgressDisabled={!(isAdmin || (buildkitFleetSettings?.values?.ownersMayChangeBuildEgress === true))}
                     childEgressPresets={egressPresets}
                     childEgressSelected={form.childEgressPresets}
-                    childEgressOnChange={(presets) => { networkStepTouched.current = true; setForm((f) => ({ ...f, childEgressPresets: presets })); }}
+                    childEgressOnChange={(presets) => setForm((f) => ({ ...f, childEgressPresets: presets }))}
                     hasBuildkit={!!capabilities.buildkit}
                     hasAgenthiveAccess={!!capabilities["agenthive-access"]}
                     isAdmin={isAdmin}
@@ -2513,7 +2572,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             {!templateMode && <Button type="button" variant="secondary" onClick={() => setSaveAsOpen(true)}>Save as template…</Button>}
             {error ? (
               <span role="alert" className="flex basis-full items-start gap-1 text-xs text-red-400 sm:mr-auto sm:basis-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}{/credentials need a value after a restore/i.test(error) && <> <button type="button" className="underline" onClick={() => { onOpenChange(false); onNavigate?.({ type: "credentials" }); }}>Enter the value on the Credentials page</button>.</>}</span>
-            ) : footerMessage ? (
+            ) : dialogFooterMessage ? (
               <span className="basis-full text-xs text-muted-foreground sm:mr-auto sm:basis-auto">
                 {blocked && firstStep !== null ? (
                   <>
@@ -2525,7 +2584,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     }
                   </>
                 ) : (
-                  footerMessage
+                  dialogFooterMessage
                 )}
               </span>
             ) : (

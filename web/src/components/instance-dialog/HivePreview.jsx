@@ -57,6 +57,7 @@ export function HivePreview({
   credentialsCount = 0,
   compact,
   egressPresets,
+  egressProxy,
 }) {
   const activeCapIds = useMemo(() => Object.keys(capabilities), [capabilities]);
   const activeSkillNames = useMemo(() => customSkills, [customSkills]);
@@ -161,10 +162,10 @@ export function HivePreview({
         <span>Credentials</span>
         <span>{credsLabel}</span>
       </div>
-      {egressPresets && egressPresets.length > 0 && (
+      {(egressProxy || egressPresets?.length > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1">
           <span>Egress</span>
-          <span className="inline-flex items-center gap-1.5"><Pill className="border-amber-500/50 text-amber-400">restricted</Pill>· {egressPresets.length} preset{egressPresets.length === 1 ? "" : "s"}</span>
+          <span className="inline-flex items-center gap-1.5"><Pill className="border-amber-500/50 text-amber-400">{egressProxy ? "proxy" : "restricted"}</Pill>{egressPresets?.length > 0 && <>· {egressPresets.length} preset{egressPresets.length === 1 ? "" : "s"}</>}</span>
         </div>
       )}
     </div>

@@ -32,6 +32,7 @@ between **AgentHive sign-in** and **Password**. Scripts need Password mode.
 | Labels, if enabled by an admin | Yes | After a restart |
 | Volume retention, deletion protection | Yes | Right away |
 | Network presets | Yes | Right away |
+| Use of the egress proxy, names that skip it | Yes | After a restart |
 | Capabilities | Yes | Usually after a restart |
 | External URL protection | Yes | Right away; code-server after a restart |
 | Skills you add or remove | Yes | After a restart |
@@ -49,6 +50,11 @@ each setting.
 
 If you remove every network preset, the agent keeps only the connections its own
 features need and any presets marked **Required**.
+
+If your admin offers the egress proxy, the **Network** step also has **Use the
+egress proxy** and **Skip the proxy for**. The agent keeps its current access
+until it restarts. You can also change both on the agent's
+[**Network** tab](agent-page.md#network), which shows the effect in a diagram.
 
 The Toolbox card shows whether the agent follows its Harness catalog image or
 is pinned to the exact version. A catalog image you select becomes the

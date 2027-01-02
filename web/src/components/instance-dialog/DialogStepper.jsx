@@ -4,14 +4,16 @@ import { Check, Lock, X } from "lucide-react";
 import { HintButton } from "./HintButton";
 import { cn } from "../../lib/utils";
 
-// The six steps of the New Instance dialog (#245 mockups, 01-agent.png).
+// Every step the dialog can have, in order (#245 mockups, 01-agent.png).
+// Network and Parameters are there only when the dialog has them.
 export const DIALOG_STEPS = [
   { id: "agent", label: "Agent", sub: "type, mode, LLM" },
   { id: "repos", label: "Repositories", sub: "cloned at creation" },
   { id: "caps", label: "Capabilities", sub: "from the catalog" },
   { id: "skills", label: "Skills", sub: "built-in + library" },
   { id: "creds", label: "Credentials", sub: "keys, env secrets" },
-  { id: "network", label: "Network", sub: "egress presets" },
+  { id: "network", label: "Network", sub: "proxy, presets" },
+  { id: "parameters", label: "Parameters", sub: "what deployers fill" },
   { id: "review", label: "Review", sub: "summary" },
 ];
 
@@ -45,6 +47,7 @@ export function DialogStepper({
   error,
   agentType,
   mode,
+  stepIds = DIALOG_STEPS.map((step) => step.id),
   stepStatus = [],
   stepChanged = [],
   visitedSteps = [],
@@ -54,7 +57,7 @@ export function DialogStepper({
   headerAction,
   children,
 }) {
-  const steps = templateMode ? [...DIALOG_STEPS.slice(0, 5), { id: "parameters", label: "Parameters", sub: "what deployers fill" }, DIALOG_STEPS[5]] : DIALOG_STEPS;
+  const steps = DIALOG_STEPS.filter((step) => stepIds.includes(step.id));
   const stepIndex = Math.max(0, steps.findIndex((s) => s.id === activeStep));
 
   return (
