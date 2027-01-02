@@ -36,9 +36,11 @@ type proxyUpdate struct {
 }
 
 type proxyWorker struct {
-	ip     netip.Addr
-	cancel context.CancelFunc
-	update chan proxyUpdate
+	ip           netip.Addr
+	uid          string
+	restartCount int32
+	cancel       context.CancelFunc
+	update       chan proxyUpdate
 }
 
 func (r Runnable) Start(ctx context.Context) error {
@@ -110,7 +112,12 @@ func (r Runnable) publish(ctx context.Context, workers map[string]*proxyWorker, 
 	if err != nil {
 		return fmt.Errorf("list proxy pods: %w", err)
 	}
-	present := make(map[string]netip.Addr, len(proxyPods.Items))
+	type identity struct {
+		ip           netip.Addr
+		uid          string
+		restartCount int32
+	}
+	present := make(map[string]identity, len(proxyPods.Items))
 	for i := range proxyPods.Items {
 		pod := &proxyPods.Items[i]
 		if pod.DeletionTimestamp != nil || len(pod.Status.PodIPs) == 0 {
@@ -118,25 +125,32 @@ func (r Runnable) publish(ctx context.Context, workers map[string]*proxyWorker, 
 		}
 		ip, parseErr := netip.ParseAddr(pod.Status.PodIPs[0].IP)
 		if parseErr == nil {
-			present[pod.Name] = ip.Unmap()
+			restarts := int32(0)
+			for _, status := range pod.Status.InitContainerStatuses {
+				restarts += status.RestartCount
+			}
+			for _, status := range pod.Status.ContainerStatuses {
+				restarts += status.RestartCount
+			}
+			present[pod.Name] = identity{ip: ip.Unmap(), uid: string(pod.UID), restartCount: restarts}
 		}
 	}
 	for name, worker := range workers {
-		if ip, ok := present[name]; !ok || ip != worker.ip {
+		if current, ok := present[name]; !ok || current.ip != worker.ip || current.uid != worker.uid || current.restartCount != worker.restartCount {
 			worker.cancel()
 			delete(workers, name)
 		}
 	}
 	request := proxyUpdate{snapshot: snapshot, ca: append([]byte(nil), secret.Data["ca.crt"]...), secret: append([]byte(nil), secret.Data["secret"]...), force: force}
-	for name, ip := range present {
+	for name, current := range present {
 		worker := workers[name]
 		if worker == nil {
 			workerCtx, cancel := context.WithCancel(ctx)
-			worker = &proxyWorker{ip: ip, cancel: cancel, update: make(chan proxyUpdate, 1)}
+			worker = &proxyWorker{ip: current.ip, uid: current.uid, restartCount: current.restartCount, cancel: cancel, update: make(chan proxyUpdate, 1)}
 			workers[name] = worker
 			service := egressproxyapi.Name + "." + r.Namespace + ".svc." + r.Domain
 			go runProxyWorker(workerCtx, name, service, worker.update, r.Logger, func(sendCtx context.Context, update proxyUpdate) error {
-				return Send(sendCtx, ip, service, update.ca, update.secret, update.snapshot)
+				return Send(sendCtx, current.ip, service, update.ca, update.secret, update.snapshot)
 			})
 		}
 		select {

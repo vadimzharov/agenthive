@@ -13,6 +13,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -95,6 +96,36 @@ func TestPublishRemovesDeletedProxyWorker(t *testing.T) {
 	case <-ctx.Done():
 	case <-time.After(time.Second):
 		t.Fatal("deleted proxy worker was not cancelled")
+	}
+}
+
+func TestPublishRecreatesWorkerAfterContainerRestart(t *testing.T) {
+	proxyPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "proxy", Namespace: "agenthive", UID: types.UID("proxy-uid"), Labels: map[string]string{"app": egressproxyapi.Name}}, Status: corev1.PodStatus{PodIPs: []corev1.PodIP{{IP: "192.0.2.13"}}, ContainerStatuses: []corev1.ContainerStatus{{RestartCount: 0}}}}
+	client := fake.NewSimpleClientset(proxyPod, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "agenthive-egress-proxy", Namespace: "agenthive"}, Data: map[string][]byte{"ca.crt": []byte("ca"), "secret": []byte("token")}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := Runnable{Kubernetes: client, Namespace: "agenthive", Domain: "cluster.local", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	workers := map[string]*proxyWorker{}
+	if err := r.publish(ctx, workers, nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	first := workers["proxy"]
+	updated := proxyPod.DeepCopy()
+	updated.Status.ContainerStatuses[0].RestartCount = 1
+	if err := client.CoreV1().Pods("agenthive").Delete(ctx, "proxy", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Pods("agenthive").Create(ctx, updated, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.publish(ctx, workers, nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if workers["proxy"] == first || workers["proxy"].restartCount != 1 {
+		t.Fatal("proxy container restart did not create a fresh worker")
+	}
+	for _, worker := range workers {
+		worker.cancel()
 	}
 }
 
