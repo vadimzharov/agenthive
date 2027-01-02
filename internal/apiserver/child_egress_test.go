@@ -77,6 +77,36 @@ func TestInstanceKeyChildInheritsParentAppliedProxy(t *testing.T) {
 	if child.EgressProxy != nil || child.EgressProxyInherited {
 		t.Fatalf("non-proxied parent forced child proxy state: preference=%v inherited=%t", child.EgressProxy, child.EgressProxyInherited)
 	}
+
+	if err := settings.SetNetworkPolicySetting(context.Background(), instances.NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "optional"}); err != nil {
+		t.Fatal(err)
+	}
+	prov = instances.NewProvisioner(kube, dyn, nil, nil, store, nil, settings, nil, cfg, nil)
+	s.provisioner = prov
+	for _, tc := range []struct {
+		name    string
+		id      string
+		pref    bool
+		applied bool
+	}{
+		{name: "pending-on", id: "efghjklmnpqr", pref: true},
+		{name: "pending-off", id: "fghjklmnpqrs", pref: false, applied: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			preference := tc.pref
+			parent := instances.StoredSpec{Name: tc.name, ID: tc.id, Namespace: "hive-" + tc.id, EgressProxy: &preference, EgressProxyApplied: tc.applied, Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"enabled":true}`)}}
+			if err := store.Reserve(context.Background(), parent, "req-"+tc.name); err != nil {
+				t.Fatal(err)
+			}
+			request := instances.CreateRequest{ParentID: parent.ID}
+			if !s.applyChildEgressPolicy(httptest.NewRecorder(), r, &request) {
+				t.Fatal("pending parent child inheritance rejected")
+			}
+			if request.EgressProxy == nil || *request.EgressProxy != tc.pref || !request.EgressProxyInherited {
+				t.Fatalf("pending child preference=%v inherited=%t", request.EgressProxy, request.EgressProxyInherited)
+			}
+		})
+	}
 }
 
 func TestInstanceKeyCannotUpdateOwnProxyPreference(t *testing.T) {
