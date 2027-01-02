@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"io"
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -56,5 +58,43 @@ func TestProxyConnectRefusalPrintsSingleLine(t *testing.T) {
 	}
 	if got := stderr.String(); got != "blocked!!!\n" {
 		t.Fatalf("stderr = %q", got)
+	}
+}
+
+func TestProxyConnectTunnelHalfClosesBothDirections(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer conn.Close()
+		reader := bufio.NewReader(conn)
+		_, _ = reader.ReadString('\n')
+		for {
+			line, _ := reader.ReadString('\n')
+			if line == "\r\n" || line == "\n" {
+				break
+			}
+		}
+		_, _ = conn.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n"))
+		payload, _ := io.ReadAll(reader)
+		_, _ = conn.Write(append([]byte("ack:"), payload...))
+	}()
+	conn, reader, err := connectThroughProxy(t.Context(), "http://"+listener.Addr().String(), "example.org:443", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var output bytes.Buffer
+	if code := tunnel(strings.NewReader("stream-data"), &output, conn, reader); code != 0 {
+		t.Fatalf("tunnel exit = %d", code)
+	}
+	if got := output.String(); got != "ack:stream-data" {
+		t.Fatalf("tunnel output = %q", got)
 	}
 }
