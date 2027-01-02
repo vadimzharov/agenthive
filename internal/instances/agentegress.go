@@ -391,9 +391,8 @@ func (p *Provisioner) effectiveEgressPresetNames(ctx context.Context, spec Store
 		set[name] = true
 	}
 	if p.definitionClient != nil {
-		var list v1alpha1.EgressPresetList
-		if p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)) == nil {
-			for _, preset := range list.Items {
+		if presets, err := p.egressPresetList(ctx); err == nil {
+			for _, preset := range presets {
 				if preset.Spec.Attach == "required" {
 					set[preset.Name] = true
 				}
