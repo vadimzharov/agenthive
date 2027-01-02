@@ -24,6 +24,9 @@ const (
 	CapabilityLabel    = "agenthive.io/capability"
 	PresetLabel        = "agenthive.io/egress-preset"
 	KubeAPIServerLabel = "agenthive.io/egress-kube-apiserver"
+
+	// ProxyPolicyName is the policy that lets an agent's pods reach the egress proxy.
+	ProxyPolicyName = "allow-egress-proxy"
 	// EgressLockedLabel marks a sandbox namespace whose egress is locked
 	// by AgentHive (Restricted mode). The ValidatingAdmissionPolicy uses
 	// this label to decide whether to enforce egress restrictions.
@@ -318,7 +321,7 @@ func policy(ns, name string, egress []networkingv1.NetworkPolicyEgressRule, extr
 }
 
 func allowProxy(namespace, proxyNamespace string) *networkingv1.NetworkPolicy {
-	return policy(namespace, "allow-egress-proxy", []networkingv1.NetworkPolicyEgressRule{{
+	return policy(namespace, ProxyPolicyName, []networkingv1.NetworkPolicyEgressRule{{
 		To: []networkingv1.NetworkPolicyPeer{{
 			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": proxyNamespace}},
 			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"app": egressproxyapi.Name}},
