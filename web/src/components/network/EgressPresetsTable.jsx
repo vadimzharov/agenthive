@@ -11,7 +11,7 @@ import {
 } from "./egressPresetHelpers";
 import { EgressPresetBadge } from "./EgressPresetBadge";
 
-export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachDraft, onAttachChange }) {
+export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachDraft, onAttachChange, proxyMode }) {
   if (!presets.length) {
     return (
       <div className="rounded-lg border border-dashed border-border p-8 text-center">
@@ -30,6 +30,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
             <Th>Preset</Th>
             <Th>Attach</Th>
             <Th className="hidden md:table-cell">Allows</Th>
+            {proxyMode && proxyMode !== "off" && <Th className="hidden md:table-cell">Skips the proxy for</Th>}
             <Th className="hidden md:table-cell">Used by</Th>
             <Th aria-label="Actions" />
           </Tr>
@@ -41,6 +42,8 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
             const invalid = presetIsInvalid(preset);
             const condition = presetCondition(preset);
             const hasHosts = presetHasHosts(preset);
+            const opensInternetDirectly = preset.opensInternetDirectly || spec.opensInternetDirectly;
+            const noProxyNames = preset.noProxy || spec.noProxy || [];
             const users = presetUsers(preset);
             const summaries = presetRuleSummaries(preset);
 
@@ -59,6 +62,11 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                     {preset.status?.seededHash && preset.status?.newerBuiltInAvailable && (
                       <span className="ml-1 rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] text-amber-500">
                         Newer built-in available
+                      </span>
+                    )}
+                    {proxyMode && proxyMode !== "off" && opensInternetDirectly && (
+                      <span className={`ml-1 rounded border px-1.5 py-0.5 text-[10px] uppercase ${proxyMode === "required" ? "border-orange-500/40 text-orange-400" : "border-orange-500/40 text-orange-400"}`}>
+                        {proxyMode === "required" ? "Not with the proxy" : "Around the proxy"}
                       </span>
                     )}
                   </div>
@@ -98,6 +106,11 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                     )}
                   </div>
                 </Td>
+                {proxyMode && proxyMode !== "off" && (
+                  <Td className="hidden text-sm text-muted-foreground md:table-cell">
+                    {noProxyNames.length ? noProxyNames.map((n) => <code key={n} className="rounded bg-muted px-1 py-0.5 text-[11px]">{n}</code>).join(" ") : "—"}
+                  </Td>
+                )}
                 <Td className="hidden text-sm text-muted-foreground md:table-cell">
                   {users.length ? users.join(" · ") : "—"}
                 </Td>
