@@ -3,7 +3,7 @@ package egressproxyagents
 import (
 	"context"
 	"log/slog"
-	"sync"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,10 +27,14 @@ func Run(ctx context.Context, client kubernetes.Interface, logger *slog.Logger, 
 	if err := namespaces.Informer().SetTransform(transformNamespace); err != nil {
 		return err
 	}
-	var mu sync.Mutex
+	changes := make(chan struct{}, 1)
 	refresh := func() {
-		mu.Lock()
-		defer mu.Unlock()
+		select {
+		case changes <- struct{}{}:
+		default:
+		}
+	}
+	publish := func() {
 		podList, err := pods.Lister().List(labelsEverything())
 		if err != nil {
 			logger.Error("list egress proxy agent pods", "error", err)
@@ -53,9 +57,30 @@ func Run(ctx context.Context, client kubernetes.Interface, logger *slog.Logger, 
 	if !cache.WaitForCacheSync(ctx.Done(), pods.Informer().HasSynced, namespaces.Informer().HasSynced) {
 		return ctx.Err()
 	}
-	refresh()
-	<-ctx.Done()
-	return nil
+	publish()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-changes:
+			timer := time.NewTimer(200 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
+			for {
+				select {
+				case <-changes:
+				default:
+					publish()
+					goto next
+				}
+			}
+		next:
+		}
+	}
 }
 
 func transformPod(obj interface{}) (interface{}, error) {

@@ -2,6 +2,7 @@ package egressproxyclient
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"sync"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/agenthivetls"
 	"github.com/vadimzharov/agenthive/internal/egressproxyagents"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -30,11 +32,12 @@ func (r Runnable) Start(ctx context.Context) error {
 		r.Logger = slog.Default()
 	}
 	updates := make(chan struct{}, 1)
+	runErr := make(chan error, 1)
 	var mu sync.Mutex
 	var snapshotPods []*corev1.Pod
 	var namespaceLabels map[string]map[string]string
 	go func() {
-		_ = egressproxyagents.Run(ctx, r.Kubernetes, r.Logger, func(pods []*corev1.Pod, labels map[string]map[string]string) {
+		runErr <- egressproxyagents.Run(ctx, r.Kubernetes, r.Logger, func(pods []*corev1.Pod, labels map[string]map[string]string) {
 			mu.Lock()
 			snapshotPods, namespaceLabels = pods, labels
 			mu.Unlock()
@@ -61,6 +64,11 @@ func (r Runnable) Start(ctx context.Context) error {
 		syncNow := false
 		select {
 		case <-ctx.Done():
+			return nil
+		case err := <-runErr:
+			if err != nil {
+				return fmt.Errorf("run egress proxy agent informer: %w", err)
+			}
 			return nil
 		case <-updates:
 			timer := time.NewTimer(200 * time.Millisecond)
@@ -107,7 +115,7 @@ func (r Runnable) Start(ctx context.Context) error {
 			r.Logger.Error("read egress proxy credentials for snapshot update", "error", err)
 			continue
 		}
-		pods, err := r.Kubernetes.CoreV1().Pods(r.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "app=agenthive-egress-proxy"})
+		pods, err := r.Kubernetes.CoreV1().Pods(r.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "app=" + egressproxyapi.Name})
 		if err != nil {
 			r.Logger.Error("list egress proxy pods for snapshot update", "error", err)
 			continue
@@ -132,7 +140,7 @@ func (r Runnable) Start(ctx context.Context) error {
 			wg.Add(1)
 			go func(key string, ip netip.Addr) {
 				defer wg.Done()
-				serviceName := "agenthive-egress-proxy." + r.Namespace + ".svc." + r.Domain
+				serviceName := egressproxyapi.Name + "." + r.Namespace + ".svc." + r.Domain
 				sendCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 				defer cancel()
 				err := Send(sendCtx, ip, serviceName, secret.Data["ca.crt"], secret.Data["secret"], snapshot)
