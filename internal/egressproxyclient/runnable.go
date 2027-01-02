@@ -77,22 +77,26 @@ func (r Runnable) Start(ctx context.Context) error {
 			syncNow = true
 		case <-periodic.C:
 			if ready {
+				mu.Lock()
 				for key, state := range retries {
 					state.next = time.Time{}
 					retries[key] = state
 				}
+				mu.Unlock()
 				syncNow = true
 			}
 		case <-ticker.C:
 			if !ready {
 				continue
 			}
+			mu.Lock()
 			for _, state := range retries {
 				if !time.Now().Before(state.next) {
 					syncNow = true
 					break
 				}
 			}
+			mu.Unlock()
 		}
 		if !ready || !syncNow {
 			continue
@@ -119,7 +123,9 @@ func (r Runnable) Start(ctx context.Context) error {
 				continue
 			}
 			key := pod.Name + "/" + ip.String()
+			mu.Lock()
 			state := retries[key]
+			mu.Unlock()
 			if time.Now().Before(state.next) {
 				continue
 			}
