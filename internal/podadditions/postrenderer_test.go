@@ -1181,3 +1181,28 @@ func TestInheritedIDEGetsAPIKeyFileNotEnv(t *testing.T) {
 		t.Fatal("inherited code-server container not found")
 	}
 }
+
+func TestApplyEgressProxyEnvForcesValuesAcrossAgentPod(t *testing.T) {
+	spec := &corev1.PodSpec{
+		InitContainers: []corev1.Container{{Name: "init", Env: []corev1.EnvVar{{Name: "HTTPS_PROXY", Value: "wrong"}}}},
+		Containers: []corev1.Container{
+			{Name: "agent", Env: []corev1.EnvVar{{Name: "HTTP_PROXY", Value: "http://proxy:3128"}, {Name: "HTTPS_PROXY", Value: "http://proxy:3128"}, {Name: "NO_PROXY", Value: ".svc"}, {Name: "http_proxy", Value: "http://proxy:3128"}, {Name: "https_proxy", Value: "http://proxy:3128"}, {Name: "no_proxy", Value: ".svc"}, {Name: "NODE_USE_ENV_PROXY", Value: "1"}}},
+			{Name: "extension", Env: []corev1.EnvVar{{Name: "HTTP_PROXY", Value: "wrong"}, {Name: "EXTRA", Value: "kept"}}},
+		},
+	}
+	applyEgressProxyEnv(spec, 0, []corev1.EnvVar{{Name: "HTTP_PROXY", Value: "http://proxy:3128"}, {Name: "HTTPS_PROXY", Value: "http://proxy:3128"}, {Name: "NO_PROXY", Value: ".svc"}, {Name: "http_proxy", Value: "http://proxy:3128"}, {Name: "https_proxy", Value: "http://proxy:3128"}, {Name: "no_proxy", Value: ".svc"}, {Name: "NODE_USE_ENV_PROXY", Value: "1"}})
+	for _, container := range append(spec.InitContainers, spec.Containers...) {
+		got := map[string]string{}
+		for _, item := range container.Env {
+			got[item.Name] = item.Value
+		}
+		for _, name := range egressProxyEnvNames {
+			if got[name] == "" || got[name] == "wrong" {
+				t.Errorf("%s missing forced %s", container.Name, name)
+			}
+		}
+		if container.Name == "extension" && got["EXTRA"] != "kept" {
+			t.Error("unrelated extension env was not preserved")
+		}
+	}
+}

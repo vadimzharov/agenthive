@@ -2,6 +2,13 @@
 # labels the agent's StatefulSet / task Job so its controller can watch them.
 instanceId: ""
 
+# Set by AgentHive when this agent is configured to use the egress proxy.
+# noProxy is the complete bypass list; the chart does not append entries.
+egressProxy:
+  enabled: false
+  url: ""       # http://host:port, no credentials
+  noProxy: []   # the complete list; the chart adds nothing
+
 # Which coding agent this instance runs. "opencode" (default) keeps every
 # existing behavior exactly as it's always been -- native web UI, the
 # opencode-specific env/mount layout in templates/statefulset.yaml's

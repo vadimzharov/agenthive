@@ -6,4 +6,4 @@ package ahcliversion
 // Raise the patch version for fixes agents can live without, the minor
 // version for features agents use, and the major version for incompatible
 // changes.
-const Version = "1.3.0"
+const Version = "1.4.0"

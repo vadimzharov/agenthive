@@ -1,3 +1,4 @@
+{{- include "agenthive-instance.validateEgressProxy" . -}}
 {{- if eq .Values.mode "task" }}
 {{- if and .Values.opencodeTerminal.enabled (ne .Values.agent.interactive.kind "web") }}
 {{- fail (printf "opencodeTerminal.enabled has no effect for agentType: %s, which already runs its own terminal as the pod's only UI -- leave this false for that agent type." .Values.agentType) }}
@@ -147,6 +148,7 @@ spec:
             - name: ssh-staging
               mountPath: /tmp/ssh-staging
         {{- end }}
+        {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.proxySSHConfigInitContainer" . | nindent 8 }}{{- end }}
         {{- if and .Values.cloneRepo.enabled (eq .Values.workspaceVolume "ephemeral") }}
         # Ephemeral workspace clone: the same clone logic as clone-job.yaml
         # runs as an init container of the task pod, since there is no
@@ -158,6 +160,7 @@ spec:
             - |
               {{- include "agenthive-instance.cloneScript" . | nindent 14 }}
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: REPO_COUNT
               value: {{ len .Values.cloneRepo.repos | quote }}
             {{- range $i, $repo := .Values.cloneRepo.repos }}
@@ -194,6 +197,11 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if and .Values.egressProxy.enabled .Values.agenthiveAccess.cliImage.repository }}
+            - name: agenthive-cli
+              mountPath: /opt/agenthive/cli
+              readOnly: true
+            {{- end }}
             {{- if .Values.readOnlyRootFilesystem }}
             - name: tmp
               mountPath: /tmp
@@ -240,6 +248,7 @@ spec:
             - secretRef:
                 name: browser-auth
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
           startupProbe:
@@ -272,6 +281,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
           startupProbe:
@@ -316,6 +326,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- if .Values.egressProxy.enabled }}{{ include "agenthive-instance.egressProxyEnv" . | nindent 12 }}{{- end }}
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
@@ -405,7 +416,7 @@ spec:
               mountPath: /etc/group
               subPath: group
               readOnly: true
-            {{- if .Values.sshSecretName }}
+            {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
             - name: ssh-staging
               mountPath: {{ $home }}/.ssh
               subPath: ssh
@@ -558,6 +569,8 @@ spec:
         - name: ssh-secret
           secret:
             secretName: {{ .Values.sshSecretName }}
+        {{- end }}
+        {{- if or .Values.sshSecretName .Values.egressProxy.enabled }}
         - name: ssh-staging
           emptyDir: {}
         {{- end }}
