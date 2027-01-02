@@ -8,11 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
+	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestChildEgressSelection(t *testing.T) {
@@ -125,8 +128,48 @@ func TestInstanceKeyCannotSetProxyPreferenceInTemplate(t *testing.T) {
 	s.authMode = AuthModeLocal
 	r := httptest.NewRequest("POST", "/api/templates", nil)
 	r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}, "user"))
+	request := templateRequest{Instance: json.RawMessage(`{"name":"child-template","agentType":"claude","egressProxy":true}`)}
 	rec := httptest.NewRecorder()
-	if !s.validateTemplateCreate(rec, r, templateRequest{Instance: json.RawMessage(`{"name":"child-template","agentType":"claude","egressProxy":true}`)}) {
-		t.Fatalf("stored template proxy preference was treated as a request override: status=%d body=%s", rec.Code, rec.Body.String())
+	if s.validateTemplateCreate(rec, r, request) || rec.Code != 422 {
+		t.Fatalf("new template proxy preference accepted: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	unchanged := httptest.NewRecorder()
+	if !s.validateTemplateCreateWithStoredProxy(unchanged, r, request, true) {
+		t.Fatalf("unchanged stored template proxy preference rejected: status=%d body=%s", unchanged.Code, unchanged.Body.String())
+	}
+	changedRequest := templateRequest{Instance: json.RawMessage(`{"name":"child-template","agentType":"claude","egressProxy":false}`)}
+	changed := httptest.NewRecorder()
+	if s.validateTemplateCreateWithStoredProxy(changed, r, changedRequest, false) || changed.Code != 422 {
+		t.Fatalf("changed stored template proxy preference accepted: status=%d body=%s", changed.Code, changed.Body.String())
+	}
+}
+
+func TestInstanceKeyTemplateUpdateKeepsUnchangedProxyPreference(t *testing.T) {
+	g := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	base := ctrlfake.NewClientBuilder().WithScheme(scheme).Build()
+	g.SetTemplateClient(base, ownershipTestNS)
+	stored := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-child-template", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{Name: "Child", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude","egressProxy":true}`))}}
+	if err := base.Create(context.Background(), stored); err != nil {
+		t.Fatal(err)
+	}
+	request := func(preference bool) *httptest.ResponseRecorder {
+		body := `{"name":"Child","instance":{"agentType":"claude","egressProxy":` + map[bool]string{true: "true", false: "false"}[preference] + `}}`
+		r := httptest.NewRequest("PUT", "/api/templates/child-template", strings.NewReader(body))
+		r.SetPathValue("id", "child-template")
+		r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}, "user"))
+		w := httptest.NewRecorder()
+		g.handleUpdateTemplate(w, r)
+		return w
+	}
+	if w := request(true); w.Code != 200 {
+		t.Fatalf("unchanged proxy preference update status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w := request(false); w.Code != 422 {
+		t.Fatalf("changed proxy preference update status=%d body=%s", w.Code, w.Body.String())
 	}
 }
