@@ -407,10 +407,16 @@ func copyTunnel(remote net.Conn, buffered *bufio.Reader, client net.Conn, client
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
+		var err error
 		if clientIsBuffered {
-			_, _ = io.Copy(remote, buffered)
+			_, err = io.Copy(remote, buffered)
 		} else {
-			_, _ = io.Copy(remote, client)
+			_, err = io.Copy(remote, client)
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			_ = client.Close()
+			_ = remote.Close()
+			return
 		}
 		if c, ok := remote.(interface{ CloseWrite() error }); ok {
 			_ = c.CloseWrite()
@@ -418,7 +424,12 @@ func copyTunnel(remote net.Conn, buffered *bufio.Reader, client net.Conn, client
 	}()
 	go func() {
 		defer wg.Done()
-		_, _ = io.Copy(client, remote)
+		_, err := io.Copy(client, remote)
+		if err != nil && !errors.Is(err, io.EOF) {
+			_ = client.Close()
+			_ = remote.Close()
+			return
+		}
 		if c, ok := client.(interface{ CloseWrite() error }); ok {
 			_ = c.CloseWrite()
 		}
