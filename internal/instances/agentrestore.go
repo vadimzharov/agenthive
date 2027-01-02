@@ -345,6 +345,7 @@ func indexOr(values []string, i int) string {
 func restoreCreateRequest(req CreateRequest, plan *AgentRestorePlan) (CreateRequest, error) {
 	req.Name = plan.Name
 	req.ParentID = ""
+	req.SkipEgressProxyPreferenceValidation = true
 	req.RestoreConfigFrom, req.RestoreConfigFromID = "", ""
 	// A failed restore deletes the agent; a backup never has protection.
 	req.DeletionProtection = false

@@ -19,6 +19,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// TaskStatusFinished reports whether a persisted task status is terminal.
+func TaskStatusFinished(status string) bool {
+	switch status {
+	case "Succeeded", "Failed", "Cancelled", "Canceled", "TimedOut":
+		return true
+	default:
+		return false
+	}
+}
+
 // computeStatus derives a live Phase (and a human-readable message) for one
 // instance by reading its namespace and (depending on spec.Mode) either its
 // StatefulSet or its task Job -- never cached, recomputed on every API call

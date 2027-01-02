@@ -13,6 +13,14 @@ import (
 	"github.com/vadimzharov/agenthive/internal/backup"
 )
 
+func cloneBoolPointer(value *bool) *bool {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
 func taskModeHandoffRequestToCR(r *TaskHandoffRequest) *v1alpha1.TaskModeHandoffRequest {
 	if r == nil {
 		return nil
@@ -84,6 +92,8 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 		},
 		Spec: v1alpha1.AgentInstanceSpec{
 			EgressPresets:               append([]string(nil), spec.EgressPresets...),
+			EgressProxy:                 cloneBoolPointer(spec.EgressProxy),
+			NoProxy:                     append([]string(nil), spec.NoProxy...),
 			ParentID:                    spec.ParentID,
 			WebhookID:                   spec.WebhookID,
 			TaskTimeoutSeconds:          spec.TaskTimeoutSeconds,
@@ -148,6 +158,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			TaskHandoff:                 taskModeHandoffRequestToCR(spec.TaskHandoff),
 		},
 		Status: v1alpha1.AgentInstanceStatus{
+			EgressProxyApplied:  spec.EgressProxyApplied,
 			Phase:               spec.StatusPhase,
 			Tasks:               taskRecordsToCR(spec.TaskRecords),
 			Provisioning:        spec.Provisioning,
@@ -219,6 +230,8 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 
 	spec := StoredSpec{
 		EgressPresets:               append([]string(nil), s.EgressPresets...),
+		EgressProxy:                 cloneBoolPointer(s.EgressProxy),
+		NoProxy:                     append([]string(nil), s.NoProxy...),
 		Tags:                        tagsFromLabels(cr.Labels),
 		VolumeClaimNames:            cloneStringMap(s.VolumeClaimNames),
 		ParentID:                    s.ParentID,
@@ -297,6 +310,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Deleting:                    cr.DeletionTimestamp != nil,
 		RequestID:                   cr.Annotations[requestAnnotation],
 		ObservedRequest:             st.ObservedRequest,
+		EgressProxyApplied:          st.EgressProxyApplied,
 		WorkloadPhase:               st.WorkloadPhase,
 		StatusPhase:                 st.Phase,
 		WorkloadMessage:             st.WorkloadMessage,

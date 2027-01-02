@@ -431,6 +431,24 @@ func TestCheckUpdateGatedFieldsReturn403(t *testing.T) {
 	}
 }
 
+// The update check refuses a preset with the same status as the update itself.
+func TestCheckUpdateRefusedPresetReturns422(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	s.authMode = AuthModeLocal
+	spec := instances.StoredSpec{Name: "test-check-preset", ID: "qrstvwxz2457", Namespace: "hive-qrstvwxz2457", Mode: "persistent", AgentType: instances.AgentOpenCode, Owner: "local:alice"}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/instances/qrstvwxz2457/check", strings.NewReader(`{"egressPresets":["unknown"]}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", rec.Code, rec.Body.String())
+	}
+}
+
 // ---------- Admin can bypass gating ----------
 
 func TestAdminCanSetGatedFields(t *testing.T) {

@@ -50,6 +50,26 @@ func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusForbidden, fmt.Errorf("parent agent does not have agenthive-access enabled"))
 		return false
 	}
+	setting, _, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return false
+	}
+	proxyChild := instances.EffectiveEgressProxy(setting.EgressProxyMode, parent.EgressProxy) || parent.EgressProxyApplied
+	if req.EgressProxy != nil && (parent.EgressProxy == nil || *req.EgressProxy != *parent.EgressProxy) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "an instance key cannot change egressProxy for a child"})
+		return false
+	}
+	if parent.EgressProxy == nil {
+		req.EgressProxy = nil
+	} else {
+		// A value that the child didn't ask for is no error under a fleet mode
+		// that overrides it.
+		req.SkipEgressProxyPreferenceValidation = req.EgressProxy == nil
+		value := *parent.EgressProxy
+		req.EgressProxy = &value
+	}
+	req.EgressProxyInherited = proxyChild
 	var config struct {
 		ChildEgressPresets []string `json:"childEgressPresets"`
 	}
@@ -58,12 +78,30 @@ func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, 
 	if allowed == nil {
 		allowed = parent.EgressPresets
 	}
+	automatic := req.EgressPresets == nil
 	selected, rejected := childEgressSelection(req.EgressPresets, allowed)
 	if len(rejected) != 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "child egress presets are outside the parent's allowed list", "presets": rejected})
 		return false
 	}
+	if automatic && proxyChild && instances.EgressProxyModeOrOff(setting.EgressProxyMode) == "required" {
+		filtered, err := s.provisioner.FilterDirectInternetEgressPresets(r.Context(), *selected)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return false
+		}
+		selected = &filtered
+	}
 	req.EgressPresets = selected
+	return true
+}
+
+func rejectInstanceKeyProxyUpdate(w http.ResponseWriter, r *http.Request, req instances.UpdateRequest) bool {
+	identity := identityFromContext(r.Context())
+	if identity.Via == "api-key" && identity.APIKeyScope == "instance" && req.EgressProxy != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "an instance key cannot change egressProxy"})
+		return false
+	}
 	return true
 }
 

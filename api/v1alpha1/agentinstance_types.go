@@ -80,6 +80,14 @@ type AgentInstanceSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	EgressPresets []string `json:"egressPresets,omitempty"`
+	// EgressProxy is the owner's requested proxy preference.
+	// +optional
+	EgressProxy *bool `json:"egressProxy,omitempty"`
+	// NoProxy lists owner supplied hosts that bypass the proxy.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:Pattern=`^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$`
+	NoProxy []string `json:"noProxy,omitempty"`
 	// ParentID is the immutable ID of the orchestrator that created this child.
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="parentId is immutable"
@@ -370,6 +378,12 @@ type RepoSpec struct {
 // AgentInstanceStatus is the observed state, written by AgentHive (the
 // store until #140, the controller after it), never by users.
 type AgentInstanceStatus struct {
+	// EgressProxyApplied records whether the running workload was rendered
+	// with the egress proxy enabled. It changes only when the workload is
+	// replaced, so policy reconciliation can follow the running pod.
+	// +optional
+	EgressProxyApplied bool `json:"egressProxyApplied,omitempty"`
+
 	// TaskPod reports task-pod init progress until the agent container starts.
 	// +optional
 	TaskPod *TaskPodStatus `json:"taskPod,omitempty"`

@@ -140,6 +140,42 @@ func TestNetworkPolicySettingsHandlerRequiredFieldsAndApplied(t *testing.T) {
 	if _, ok := response["applied"]; !ok {
 		t.Fatalf("successful response lacks applied block: %s", good.Body.String())
 	}
+	proxyUnavailable := httptest.NewRecorder()
+	s.handleSetNetworkPolicySettings(proxyUnavailable, httptest.NewRequest(http.MethodPut, "/api/settings/network-policy", strings.NewReader(`{"mode":"restricted","ingressFrom":[],"agentEgress":"open","egressProxyMode":"optional"}`)))
+	if proxyUnavailable.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("uninstalled proxy status=%d body=%s, want 422", proxyUnavailable.Code, proxyUnavailable.Body.String())
+	}
+}
+
+func TestNetworkPolicySettingHandlersFailWhenCurrentSettingsCannotBeRead(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    string
+		handler func(*Server, http.ResponseWriter, *http.Request)
+	}{
+		{"network-policy", `{"mode":"restricted","ingressFrom":[]}`, (*Server).handleSetNetworkPolicySettings},
+		{"network", `{"mode":"restricted","ingressFrom":[],"agentEgress":"open","attach":{}}`, (*Server).handleSetNetworkSettings},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k8s := fake.NewSimpleClientset()
+			k8s.PrependReactor("get", "configmaps", func(ktesting.Action) (bool, runtime.Object, error) {
+				return true, nil, fmt.Errorf("settings read failed")
+			})
+			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+			cfg := instances.DefaultConfig()
+			cfg.AuthMode, cfg.AgentHiveNamespace = "local", testNS
+			prov := instances.NewProvisioner(k8s, dyn, nil, nil, instances.NewStore(k8s, dyn, testNS), nil, instances.NewAgentSettingsStore(k8s, testNS), nil, cfg, nil)
+			s := &Server{provisioner: prov, authMode: AuthModeLocal}
+			w := httptest.NewRecorder()
+			tc.handler(s, w, httptest.NewRequest(http.MethodPut, "/api/settings/network-policy", strings.NewReader(tc.body)))
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("status=%d body=%s, want 500", w.Code, w.Body.String())
+			}
+			if actions := k8s.Actions(); len(actions) != 1 || actions[0].GetVerb() != "get" {
+				t.Fatalf("settings were written after failed read: %#v", actions)
+			}
+		})
+	}
 }
 
 type fixedAuthenticator struct{ identity Identity }
@@ -154,6 +190,37 @@ func TestNetworkPolicySettingsAdminOnly(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestEgressProxyAgentCountsExcludeDeletedAndFinishedTasks(t *testing.T) {
+	ts := newTestServer(t)
+	ctx := context.Background()
+	requestedOn, requestedOff := true, false
+	for _, spec := range []instances.StoredSpec{
+		{ID: "usingagent123", Name: "using", Namespace: "hive-usingagent123", Mode: "persistent", EgressProxyApplied: true},
+		{ID: "pendingagent12", Name: "pending", Namespace: "hive-pendingagent12", Mode: "persistent", EgressProxy: &requestedOn},
+		{ID: "normalagent123", Name: "normal", Namespace: "hive-normalagent123", Mode: "persistent", EgressProxy: &requestedOff},
+		{ID: "deletedagent12", Name: "deleted", Namespace: "hive-deletedagent12", Mode: "persistent"},
+		{ID: "finishedtask12", Name: "finished", Namespace: "hive-finishedtask12", Mode: "task", TaskStatus: "Succeeded"},
+	} {
+		if err := ts.store.Reserve(ctx, spec, "request"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deleted, err := ts.store.GetCR(ctx, "deletedagent12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.store.RequestDelete(ctx, deleted, "delete-request"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ts.egressProxyAgents(ctx, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Total != 3 || got.Using != 1 || len(got.Pending) != 1 || got.Pending[0].ID != "pendingagent12" {
+		t.Fatalf("egress proxy agent counts = %+v", got)
 	}
 }
 

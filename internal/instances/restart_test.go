@@ -2,6 +2,8 @@ package instances
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,9 +11,232 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/helmutil"
+	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func TestRestartPendingWhenEffectiveProxyDiffersFromAppliedState(t *testing.T) {
+	requested := false
+	p := &Provisioner{k8s: fake.NewSimpleClientset()}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
+	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", EgressProxy: &requested}
+	state := p.computeRestartState(context.Background(), spec)
+	if !state.RestartPending || len(state.PendingReasons) != 1 || state.PendingReasons[0] != egressProxySettingChanged {
+		t.Fatalf("proxy change should be pending: %+v", state)
+	}
+	spec.EgressProxyApplied = true
+	state = p.computeRestartState(context.Background(), spec)
+	if state.RestartPending {
+		t.Fatalf("matching applied proxy state should not be pending: %+v", state)
+	}
+}
+
+func TestProxyNoProxyTemplateChangeIsDetected(t *testing.T) {
+	ctx := context.Background()
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "proxy-check", Namespace: "hive-bcdfghjklmnp", EgressProxyApplied: true}
+	p := &Provisioner{cfg: ProvisionerConfig{ClusterDomain: "corp.local"}}
+	mkClient := func(noProxy string) *fake.Clientset {
+		return fake.NewSimpleClientset(&appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: spec.workloadName(), Namespace: spec.Namespace},
+			Spec:       appsv1.StatefulSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Env: []corev1.EnvVar{{Name: "NO_PROXY", Value: noProxy}}}}}}},
+		})
+	}
+	want := ".corp.local,.svc,127.0.0.1,::1,localhost"
+	changed, err := p.proxyNoProxyTemplateChanged(ctx, spec, mkClient(".corp.local,.svc,127.0.0.1,::1"))
+	if err != nil || !changed {
+		t.Fatalf("changed bypass list = %t, err=%v", changed, err)
+	}
+	changed, err = p.proxyNoProxyTemplateChanged(ctx, spec, mkClient(want))
+	if err != nil || changed {
+		t.Fatalf("matching bypass list = %t, err=%v", changed, err)
+	}
+	p.k8s = mkClient(".corp.local,.svc,127.0.0.1,::1")
+	state := p.computeRestartState(ctx, spec)
+	if !state.RestartPending || !strings.Contains(strings.Join(state.PendingReasons, "|"), egressProxyNoProxyChanged) {
+		t.Fatalf("changed bypass list restart state = %+v", state)
+	}
+}
+
+func TestProxyNoProxyPresetEditAndDeletionAreDetected(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "proxy-check", Namespace: "hive-bcdfghjklmnp", EgressProxyApplied: true, EgressPresets: []string{"selected"}}
+	base := ".corp.local,.svc,127.0.0.1,::1,localhost"
+	p := &Provisioner{cfg: ProvisionerConfig{ClusterDomain: "corp.local"}, definitionNS: "defs"}
+	check := func(name string, presets ...*v1alpha1.EgressPreset) bool {
+		t.Helper()
+		objects := make([]runtime.Object, 0, len(presets))
+		for _, preset := range presets {
+			objects = append(objects, preset)
+		}
+		p.definitionClient = ctrlfake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objects...).Build()
+		client := fake.NewSimpleClientset(&appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: spec.workloadName(), Namespace: spec.Namespace},
+			Spec:       appsv1.StatefulSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Env: []corev1.EnvVar{{Name: "NO_PROXY", Value: name}}}}}}},
+		})
+		changed, err := p.proxyNoProxyTemplateChanged(context.Background(), spec, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	preset := func(names ...string) *v1alpha1.EgressPreset {
+		return &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "defs", Name: "selected"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", NoProxy: names}}
+	}
+	if !check(base, preset("repo.private")) {
+		t.Fatal("adding a preset bypass name should mark the template stale")
+	}
+	if !check(base + ",repo.private") {
+		t.Fatal("deleting a preset should mark the old template stale")
+	}
+	if check(base) {
+		t.Fatal("matching preset-derived bypass list should not be stale")
+	}
+}
+
+func TestProxySwitchRenderFailureLeavesStateAndPoliciesUntouched(t *testing.T) {
+	ctx := context.Background()
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	spec := StoredSpec{ID: "proxyfail12345", Name: "proxy-fail", Namespace: "hive-proxyfail12345", AgentType: AgentOpenCode, Mode: "persistent"}
+	if err := p.store.Reserve(ctx, spec, "request-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Phase = "Running"
+		status.WorkloadPhase = "Running"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := p.store.CreateTaskRequest(ctx, spec.ID, TaskRequest{Instructions: "keep running if render fails"}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskConfig, err := p.k8s.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(spec.ID, task.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.MarkTaskRunnerStarted(ctx, taskConfig, "pod-uid", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
+	p.networkPolicyInitialized.Store(true)
+	_, err = p.Restart(ctx, spec.ID)
+	if err == nil || !strings.Contains(err.Error(), "Helm installer is unavailable") {
+		t.Fatalf("restart error = %v, want render failure", err)
+	}
+	stillRunning, getErr := p.k8s.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskConfig.Name, metav1.GetOptions{})
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if stillRunning.Labels[taskStateLabel] != "running" {
+		t.Fatalf("render failure changed the running task state to %q", stillRunning.Labels[taskStateLabel])
+	}
+	stored, getErr := p.store.GetByID(context.Background(), spec.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if stored.EgressProxyApplied {
+		t.Fatal("render failure changed applied proxy state")
+	}
+	kube := p.k8s.(*fake.Clientset)
+	for _, action := range kube.Actions() {
+		if action.GetResource().Resource == "networkpolicies" && action.GetVerb() != "get" && action.GetVerb() != "list" {
+			t.Fatalf("render failure changed policies: %#v", action)
+		}
+	}
+}
+
+func TestProxySwitchPolicyFailureRollsBackAppliedStateBeforePodChange(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	p.cfg.AgentHiveCLIImage = AgentHiveCLIImage{Repository: "agenthive", Tag: "sha-test", PullPolicy: "IfNotPresent"}
+	installer, err := helmutil.New(&rest.Config{Host: "https://127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.helm = installer
+	spec := StoredSpec{ID: "proxypolicy1234", Name: "proxy-policy-fail", Namespace: "hive-proxypolicy1234", AgentType: AgentOpenCode, Mode: "persistent"}
+	if err := p.store.Reserve(ctx, spec, "request-old"); err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
+	p.networkPolicyInitialized.Store(true)
+	kube := p.k8s.(*fake.Clientset)
+	failedOnce := false
+	kube.PrependReactor("create", "networkpolicies", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if !failedOnce {
+			failedOnce = true
+			cancel()
+			return true, nil, fmt.Errorf("policy write failed")
+		}
+		return false, nil, nil
+	})
+	err = p.applyEgressProxySwitch(ctx, spec, true)
+	if err == nil || !strings.Contains(err.Error(), "applying egress proxy network policies") {
+		t.Fatalf("switch error = %v, want policy application failure", err)
+	}
+	stored, getErr := p.store.GetByID(context.Background(), spec.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if stored.EgressProxyApplied {
+		t.Fatal("policy failure left the applied proxy state changed")
+	}
+	cr, getErr := p.store.GetCR(context.Background(), spec.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if cr.Annotations[requestAnnotation] == "request-old" {
+		t.Fatal("rollback did not send a new controller request")
+	}
+	if _, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(context.Background(), spec.workloadName(), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("policy failure changed the pod template: get StatefulSet error = %v", err)
+	}
+}
+
+func TestRestartDoesNotReplacePodAfterFailedProxyReconciliation(t *testing.T) {
+	ctx := context.Background()
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "optional"}); err != nil {
+		t.Fatal(err)
+	}
+	spec := StoredSpec{
+		ID: "proxyfailed1234", Name: "proxy-failed", Namespace: "hive-proxyfailed1234",
+		AgentType: AgentClaude, Mode: "persistent", EgressProxy: boolPtr(true),
+		EgressProxyApplied: true,
+	}
+	if err := p.store.Reserve(ctx, spec, "request-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.SaveSpec(ctx, spec, "request-failed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.EgressProxyApplied = true
+		status.ObservedRequest = "request-failed"
+		status.ReconcileError = "chart apply failed"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.Restart(ctx, spec.ID)
+	if err == nil || !strings.Contains(err.Error(), "waiting for the last proxy reconciliation") {
+		t.Fatalf("Restart error = %v, want failed proxy reconciliation", err)
+	}
+	for _, action := range p.k8s.(*fake.Clientset).Actions() {
+		if action.GetResource().Resource == "pods" && action.GetVerb() == "delete" {
+			t.Fatalf("Restart replaced a pod after failed proxy reconciliation: %#v", action)
+		}
+	}
+}
 
 func TestComputeRestartState(t *testing.T) {
 	const ns = "ah-test"
@@ -280,16 +505,29 @@ func TestOnDeleteUpdatedReplicasZeroNotRestarting(t *testing.T) {
 }
 
 func TestOnDeleteRestartDeletesPod(t *testing.T) {
+	restartOnDeleteWithProxySwitch(t, false)
+}
+
+func TestOnDeleteRestartTurnsProxyOff(t *testing.T) {
+	restartOnDeleteWithProxySwitch(t, true)
+}
+
+func restartOnDeleteWithProxySwitch(t *testing.T, appliedProxy bool) {
+	t.Helper()
 	// Restart() on an OnDelete StatefulSet should delete the pod, not
 	// patch the StatefulSet annotation.
 	const ns = "ah-restart"
+	proxyPreference := !appliedProxy
 	spec := StoredSpec{
-		Name:         ns,
-		ID:           "testid01",
-		Namespace:    ns,
-		WorkloadName: "claude-01",
-		AgentType:    AgentClaude,
-		Mode:         "persistent",
+		Name:               ns,
+		ID:                 "testid01",
+		Namespace:          ns,
+		WorkloadName:       "claude-01",
+		AgentType:          AgentClaude,
+		Mode:               "persistent",
+		EgressProxy:        &proxyPreference,
+		EgressProxyApplied: appliedProxy,
+		StatusPhase:        "Running",
 	}
 	sel := map[string]string{"app": "claude-01"}
 
@@ -325,11 +563,73 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
+	p.agentSettings = NewAgentSettingsStore(client, "agenthive")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "optional"}); err != nil {
+		t.Fatal(err)
+	}
+	p.agentSettings.SetDefaultRuntimeImage("example.com/agent-runtime", "test")
+	p.agentSettings.SetDefaultToolsImage("example.com/agent-tools", "test")
+	p.cfg.AgentHiveCLIImage = AgentHiveCLIImage{Repository: "example.com/agenthive", Tag: "test", PullPolicy: "IfNotPresent"}
+	installer, err := helmutil.New(&rest.Config{Host: "https://127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.helm = installer
 	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Phase = "Running"
+		status.WorkloadPhase = "Running"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := store.CreateTaskRequest(ctx, spec.ID, TaskRequest{Instructions: "in-progress task"}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskConfig, err := client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(spec.ID, task.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkTaskRunnerStarted(ctx, taskConfig, "pod-uid", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	initialCR, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialRequestID := initialCR.Annotations[requestAnnotation]
 
-	_, err := p.Restart(ctx, spec.ID)
+	// Stands in for the controller, which confirms the request. The fake client
+	// doesn't check resource versions, so another status write can overwrite the
+	// confirmation: repeat it, as the controller would.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	confirmed := make(chan struct{})
+	defer func() { cancel(); <-confirmed }()
+	go func() {
+		defer close(confirmed)
+		for ctx.Err() == nil {
+			time.Sleep(5 * time.Millisecond)
+			cr, getErr := store.GetCR(ctx, spec.ID)
+			if getErr != nil {
+				continue
+			}
+			requestID := cr.Annotations[requestAnnotation]
+			if requestID == initialRequestID || cr.Status.ObservedRequest == requestID {
+				continue
+			}
+			release, lockErr := p.lockAgentTaskState(ctx, spec.ID)
+			if lockErr != nil {
+				return
+			}
+			_ = store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+				status.ObservedRequest = requestID
+			})
+			release()
+		}
+	}()
+	_, err = p.Restart(ctx, spec.ID)
 	if err != nil {
 		t.Fatalf("Restart: %v", err)
 	}
@@ -338,6 +638,13 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	_, err = client.CoreV1().Pods(ns).Get(ctx, "claude-01-0", metav1.GetOptions{})
 	if !apierrors.IsNotFound(err) {
 		t.Fatalf("pod should be deleted, got: %v", err)
+	}
+	updated, err := store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.EgressProxyApplied != !appliedProxy {
+		t.Fatalf("Restart applied proxy state = %t, want %t", updated.EgressProxyApplied, !appliedProxy)
 	}
 
 	// No patch on StatefulSet.
@@ -404,6 +711,10 @@ func TestOnDeleteRestartNothingPending(t *testing.T) {
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
+	p.agentSettings = NewAgentSettingsStore(client, "agenthive")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "off"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}

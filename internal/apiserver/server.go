@@ -46,6 +46,7 @@ type Server struct {
 	chatEnabled       bool
 	egressProxyClient kubernetes.Interface
 	egressProxyNS     string
+	egressProxyLookup proxyTargetLookup
 	telegramSecrets   kubernetes.Interface
 	telegramNamespace string
 
@@ -827,6 +828,7 @@ func (s *Server) routes() {
 	s.route("DELETE /api/settings/sandbox-permission-sets/{name}", admin, s.handleSandboxPermissionSets)
 	s.route("POST /api/settings/network-policy/preview", admin, s.handlePreviewNetworkPolicy)
 	s.route("GET /api/egress-presets", user, s.handleListEgressPresets)
+	s.route("POST /api/egress-proxy/check", user, s.handleCheckEgressProxy)
 	s.route("GET /api/egress-presets/{name}", user, s.handleGetEgressPreset)
 	s.route("POST /api/egress-presets", admin, s.handleCreateEgressPreset)
 	s.route("PUT /api/egress-presets/{name}", admin, s.handleUpdateEgressPreset)

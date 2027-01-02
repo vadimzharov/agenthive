@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 	networkingv1 "k8s.io/api/networking/v1"
 )
 
@@ -197,12 +198,45 @@ func (p *Provisioner) ensureNetworkPoliciesForSpecUnlocked(ctx context.Context, 
 	if err == nil {
 		err = p.applyEgress(ctx, spec)
 	}
+	if err == nil {
+		p.updateEgressProxyAvailability(ctx, spec)
+	}
 	if err != nil && p.store != nil {
 		_ = p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
 			apiMeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: "EgressPoliciesApplied", Status: metav1.ConditionFalse, Reason: "ApplyFailed", Message: err.Error(), ObservedGeneration: status.ObservedGeneration})
 		})
 	}
 	return err
+}
+
+func (p *Provisioner) updateEgressProxyAvailability(ctx context.Context, spec StoredSpec) {
+	if p.store == nil {
+		return
+	}
+	if !proxied(spec) {
+		_ = p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+			apiMeta.RemoveStatusCondition(&status.Conditions, "EgressProxyAvailable")
+		})
+		return
+	}
+	deployment, err := p.k8s.AppsV1().Deployments(p.cfg.AgentHiveNamespace).Get(ctx, egressproxyapi.Name, metav1.GetOptions{})
+	condition := metav1.Condition{Type: "EgressProxyAvailable", Status: metav1.ConditionTrue, Reason: "ProxyReady", Message: "egress proxy is ready", ObservedGeneration: 0}
+	if apierrors.IsNotFound(err) {
+		condition.Status = metav1.ConditionFalse
+		condition.Reason = "ProxyNotInstalled"
+		condition.Message = "egress proxy is not installed; direct egress remains blocked"
+	} else if err != nil {
+		condition.Status = metav1.ConditionUnknown
+		condition.Reason = "ProxyStatusUnavailable"
+		condition.Message = "could not read egress proxy status; direct egress remains blocked"
+	} else if deployment.Status.ReadyReplicas == 0 {
+		condition.Status = metav1.ConditionFalse
+		condition.Reason = "ProxyNotReady"
+		condition.Message = "egress proxy is not ready; direct egress remains blocked"
+	}
+	_ = p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		apiMeta.SetStatusCondition(&status.Conditions, condition)
+	})
 }
 
 // SetCiliumAvailableForTest sets the result of the CiliumNetworkPolicy CRD
@@ -246,7 +280,7 @@ func (p *Provisioner) initNetworkPolicySetting(ctx context.Context) error {
 		if mode == "" {
 			mode = "open"
 		}
-		setting = &NetworkPolicySetting{Mode: mode, IngressFrom: append([]NetworkPolicyPeer(nil), p.cfg.IngressFrom...)}
+		setting = &NetworkPolicySetting{Mode: mode, IngressFrom: append([]NetworkPolicyPeer(nil), p.cfg.IngressFrom...), AgentEgress: "open", EgressProxyMode: "off"}
 		if err := p.agentSettings.SetNetworkPolicySetting(ctx, *setting); err != nil {
 			return err
 		}
@@ -282,6 +316,15 @@ func sameNetworkPolicyPeers(a, b []NetworkPolicyPeer) bool {
 // ValidateNetworkPolicySetting checks a proposed setting without persisting it.
 func (p *Provisioner) ValidateNetworkPolicySetting(ctx context.Context, setting NetworkPolicySetting) error {
 	p.CheckCiliumCRD(ctx)
+	if setting.EgressProxyMode == "" {
+		setting.EgressProxyMode = "off"
+	}
+	if setting.EgressProxyMode != "off" && setting.EgressProxyMode != "optional" && setting.EgressProxyMode != "default" && setting.EgressProxyMode != "required" {
+		return NetworkPolicyValidationError{fmt.Errorf("egressProxyMode must be off, optional, default, or required")}
+	}
+	if err := p.validateEgressProxyMode(ctx, setting.EgressProxyMode); err != nil {
+		return err
+	}
 	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {
 		return NetworkPolicyValidationError{fmt.Errorf("mode must be open, restricted, or restricted-cilium")}
 	}
@@ -297,6 +340,27 @@ func (p *Provisioner) ValidateNetworkPolicySetting(ctx context.Context, setting 
 	return nil
 }
 
+func (p *Provisioner) validateEgressProxyMode(ctx context.Context, mode string) error {
+	if mode != "off" && mode != "optional" && mode != "default" && mode != "required" {
+		return NetworkPolicyValidationError{fmt.Errorf("egressProxyMode must be off, optional, default, or required")}
+	}
+	if mode == "off" {
+		return nil
+	}
+	current, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		return err
+	}
+	if current.EgressProxyMode == mode {
+		return nil
+	}
+	_, err = p.k8s.AppsV1().Deployments(p.cfg.AgentHiveNamespace).Get(ctx, egressproxyapi.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return EgressProxyNotInstalledError{}
+	}
+	return err
+}
+
 func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting) (int, []NetworkPolicyFailure, error) {
 	return p.setNetworkPolicySettings(ctx, setting, nil)
 }
@@ -307,23 +371,14 @@ func (p *Provisioner) SetNetworkPolicySettingsWithAttach(ctx context.Context, se
 }
 
 func (p *Provisioner) setNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting, attach map[string]string) (int, []NetworkPolicyFailure, error) {
-	p.CheckCiliumCRD(ctx)
-	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {
-		return 0, nil, NetworkPolicyValidationError{fmt.Errorf("mode must be open, restricted, or restricted-cilium")}
+	if setting.EgressProxyMode == "" {
+		setting.EgressProxyMode = "off"
 	}
 	if setting.AgentEgress == "" {
 		setting.AgentEgress = "open"
 	}
-	if setting.AgentEgress != "open" && setting.AgentEgress != "restricted" {
-		return 0, nil, NetworkPolicyValidationError{fmt.Errorf("agentEgress must be open or restricted")}
-	}
-	if setting.Mode == "restricted-cilium" {
-		if !p.ciliumCRDExists.Load() {
-			return 0, nil, NetworkPolicyValidationError{fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD")}
-		}
-	}
-	if err := p.validateNetworkPolicyPeers(ctx, setting.IngressFrom); err != nil {
-		return 0, nil, NetworkPolicyValidationError{err}
+	if err := p.ValidateNetworkPolicySetting(ctx, setting); err != nil {
+		return 0, nil, err
 	}
 	p.networkPolicyMu.Lock()
 	defer p.networkPolicyMu.Unlock()
@@ -334,22 +389,35 @@ func (p *Provisioner) setNetworkPolicySettings(ctx context.Context, setting Netw
 		}
 	}
 	previous := p.networkPolicySetting.Load()
+	type presetDefaults struct {
+		agent StoredSpec
+		names []string
+	}
+	var defaultsToSave []presetDefaults
+	if setting.AgentEgress == "restricted" && (previous == nil || previous.AgentEgress != "restricted") && p.store != nil {
+		agents, err := p.store.List(ctx)
+		if err != nil {
+			return 0, nil, fmt.Errorf("loading agents before applying restricted egress defaults: %w", err)
+		}
+		for _, agent := range skipRestored(agents) {
+			defaults, err := p.defaultEgressPresetNamesForAgent(ctx, agent, attach, setting.EgressProxyMode)
+			if err != nil {
+				return 0, nil, fmt.Errorf("selecting default egress presets for %s: %w", agent.Name, err)
+			}
+			if len(agent.EgressPresets) == 0 && len(defaults) > 0 {
+				defaultsToSave = append(defaultsToSave, presetDefaults{agent: agent, names: defaults})
+			}
+		}
+	}
 	if err := p.agentSettings.SetNetworkPolicySetting(ctx, setting); err != nil {
 		return 0, nil, err
 	}
 	p.networkPolicySetting.Store(&setting)
 	p.networkPolicyInitialized.Store(true)
-	if setting.AgentEgress == "restricted" && (previous == nil || previous.AgentEgress != "restricted") && p.store != nil {
-		if agents, err := p.store.List(ctx); err == nil {
-			defaults := p.defaultEgressPresetNamesWithAttach(ctx, attach)
-			for _, agent := range skipRestored(agents) {
-				if len(agent.EgressPresets) == 0 && len(defaults) > 0 {
-					agent.EgressPresets = append([]string(nil), defaults...)
-					if err := p.store.SaveSpec(ctx, agent, ""); err != nil {
-						log.Printf("egress defaults: instance %q: %v", agent.Name, err)
-					}
-				}
-			}
+	for _, defaults := range defaultsToSave {
+		defaults.agent.EgressPresets = append([]string(nil), defaults.names...)
+		if err := p.store.SaveSpec(ctx, defaults.agent, ""); err != nil {
+			log.Printf("egress defaults: instance %q: %v", defaults.agent.Name, err)
 		}
 	}
 	return p.reconcileNetworkPolicies(ctx)

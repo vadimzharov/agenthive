@@ -6,6 +6,10 @@ use). Decisions were taken with the maintainer in design sessions on
 2026-11-23 and 2026-11-24. Implementation is split into the sub-issues
 listed under [Phasing](#phasing).
 
+User-defined capabilities have their own note,
+[Custom capabilities](custom-capabilities.md) (#192). Where the two differ,
+that note is right.
+
 **Conclusion:** capabilities become a catalog with two tiers behind one
 API. **Core** capabilities (toolbox, browser, buildkit, terminal) stay in
 Go and hand-written chart templates. **Extensions** (registry,
@@ -118,9 +122,9 @@ one at all.
 | The agent's main container | Called **`agent`** in every workload, for every agent type and mode. opencode's `opencode` and the task Job's `task` are renamed. No backward compatibility is kept for the old names. |
 | Installing extension charts | With AgentHive's own service account, after validating the rendered manifests. Saving a definition with a chart shows a warning that the admin is responsible for what the chart does. (Impersonation considered, not chosen, see [Alternatives](#alternatives-considered).) |
 | Who adds capabilities | Admins only. Owners pick from the catalog. |
-| When user-defined capabilities arrive | **Later, in #192.** #191 ships the format, the CRD and the four built-in extensions; it doesn't let anyone add a new definition. **New capability**, admin-supplied OCI charts and the responsibility warning come with #192. The format is designed for them now so #192 needs no format change. |
+| When user-defined capabilities arrive | **Later, in #192.** #191 ships the format, the CRD and the four built-in extensions; it doesn't let anyone add a new definition. **New capability**, admin-supplied OCI charts and the responsibility warning come with #192, in steps: see [Custom capabilities](custom-capabilities.md). |
 | Where charts come from | Always an **OCI URL** (`oci://…`), pinned to a version. No HTTP chart repos and no uploads. Air-gapped installs mirror the chart into an OCI registry they can reach. Built-in extensions use charts embedded in the binary (`builtin://`). |
-| What charts may create | Namespaced workloads and services in their own namespace only. **No DaemonSets and no Ingress/HTTPRoute**: web UIs go through AgentHive's surfaces. |
+| What charts may create | Namespaced workloads and services in their own namespace only. **No DaemonSets and no Ingress/HTTPRoute**: web UIs go through AgentHive's surfaces. **No Role, RoleBinding or NetworkPolicy** (decided 2027-01-02 for #192): the definition declares access instead. |
 | AgentHive upgrade vs. an edited built-in extension | Unedited ones update automatically; edited ones keep the admin's version and Harness offers the newer built-in with a diff and **Reset to built-in**. |
 | Instance API | A `capabilities` map keyed by capability id is the source of truth. Flat request/response fields are removed in v0.6.5. The CRD keeps schema-only flat properties for storage compatibility until a later release can safely remove them after all writers and records are migrated. |
 | Settings UI | Generated from a small settings schema; a capability may name a custom frontend component as an escape hatch. |
@@ -268,7 +272,7 @@ spec:
     env:
       - name: DATABASE_URL
         value: "postgres://agent:{{ .secrets.password }}@pg-postgresql.{{ .namespace }}.svc:5432/app"
-    envFromCredential: []        # e.g. [{ type: env, keys: [SENTRY_DSN] }]: the user picks one at attach time
+    envFromCredential: []        # never implemented; #192 replaces it with a field on sidecars
     access:                      # NetworkPolicy into this namespace, these ports only
       - port: 5432
         from: [agent]            # default; may also name core capabilities (buildkit)
@@ -748,7 +752,8 @@ only after its extensions' charts are ready, which matters for task mode.
 
 The agent namespace's PSA level is the strictest level that fits every
 attached capability: `restricted` by default (#291), `baseline` if a core
-capability or an extension's init container or sidecar needs it.
+capability or an extension's init container or sidecar needs it. (Not
+built: the agent namespace is always `restricted`. #1441 adds `baseline`.)
 
 **Remove** an extension: uninstall its release, delete its namespace
 (`deletePolicy: retain` keeps it, like the sandbox's
@@ -835,10 +840,9 @@ run) and again at install time:
   different `metadata.namespace` is an error, not rewritten);
 - kinds on an allowlist: Deployment, StatefulSet, Job, CronJob, Pod,
   Service (ClusterIP/headless only), ConfigMap, Secret,
-  PersistentVolumeClaim, ServiceAccount, Role and RoleBinding (subjects
-  only in that namespace), NetworkPolicy, PodDisruptionBudget,
-  HorizontalPodAutoscaler. Notably not DaemonSet, Ingress, HTTPRoute or
-  any cluster-scoped kind;
+  PersistentVolumeClaim, ServiceAccount, PodDisruptionBudget,
+  HorizontalPodAutoscaler. Notably not DaemonSet, Ingress, HTTPRoute,
+  Role, RoleBinding, NetworkPolicy or any cluster-scoped kind;
 - no Helm hooks that create disallowed kinds;
 - DaemonSets and Ingress/HTTPRoute are refused outright, not just left
   off the allowlist: a chart that needs a web UI declares a surface
@@ -862,8 +866,8 @@ deliberate trade-off for simplicity (see [Alternatives](#alternatives-considered
 
 **Network:** each capability namespace starts default-deny. The agent gets
 egress to the declared `access` ports only; the capability gets no
-ingress from anything else, and no egress unless the chart adds a
-NetworkPolicy for it.
+ingress from anything else. Blocking its egress unless the definition
+declares it isn't built yet (#1440).
 
 All of this goes into `docs/security.md` when implemented.
 
@@ -960,9 +964,10 @@ migration and writer transition are established.
 9. **#328 Removal** of the flat fields and alias endpoints (`feat!`), after two
    minor releases.
 
-**Later, #192: user-defined capabilities.** **New capability** in the UI
-and `POST /api/capabilities`, OCI charts with pull credentials, the
-responsibility warning, and copying an existing definition. Until #192,
+**Later, #192: user-defined capabilities.** The steps are in
+[Custom capabilities](custom-capabilities.md#work-plan): skills and
+sidecars first, OCI charts with pull credentials and the responsibility
+warning later. Until #192,
 AgentHive accepts only the built-in definitions it seeds: any other
 `AgentCapability` object gets `Valid=False` (reason
 `CustomCapabilitiesNotEnabled`) and isn't offered in the catalog.

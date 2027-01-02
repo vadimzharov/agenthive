@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
@@ -108,6 +109,23 @@ func (p *Provisioner) Start(ctx context.Context, id string) (*Instance, error) {
 	if err := p.checkRestoredChange(ctx, *spec); err != nil {
 		return nil, err
 	}
+	proxyOn, err := p.effectiveEgressProxy(ctx, *spec)
+	if err != nil {
+		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
+	}
+	previousProxy := spec.EgressProxyApplied
+	spec.EgressProxyApplied = proxyOn
+	if err := p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.EgressProxyApplied = proxyOn
+	}); err != nil {
+		return nil, fmt.Errorf("saving applied egress proxy setting: %w", err)
+	}
+	if err := p.ensureNetworkPoliciesForSpec(ctx, *spec); err != nil {
+		rollbackErr := p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+			status.EgressProxyApplied = previousProxy
+		})
+		return nil, fmt.Errorf("applying egress proxy network policies before start: %w (rollback: %v)", err, rollbackErr)
+	}
 
 	// Persist stopped=false.
 	spec.Stopped = false
@@ -116,6 +134,9 @@ func (p *Provisioner) Start(ctx context.Context, id string) (*Instance, error) {
 		return nil, err
 	}
 	if err := p.store.SaveSpec(ctx, *spec, reqID); err != nil {
+		_ = p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+			status.EgressProxyApplied = previousProxy
+		})
 		return nil, err
 	}
 
