@@ -11,10 +11,14 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 )
 
 // Proxy handles HTTP forward requests and CONNECT tunnels.
@@ -22,9 +26,14 @@ type Proxy struct {
 	Dialer        Dialer
 	ClusterDomain string
 	Registry      *Registry
+	LogWriter     io.Writer
 }
 
 type sourceIPKey struct{}
+type agentContextKey struct{}
+
+var nextConnection atomic.Uint64
+var logWriteMu sync.Mutex
 
 func (p *Proxy) Handler() http.Handler {
 	transport := &http.Transport{
@@ -76,11 +85,14 @@ func (p *Proxy) Handler() http.Handler {
 				writeLine(w, http.StatusForbidden, "source address is not a known agent pod; retry after the pod registers")
 				return
 			}
-			if _, err := p.Registry.Identify(r.Context(), ip); err != nil {
+			agent, err := p.Registry.Identify(r.Context(), ip)
+			if err != nil {
 				writeProxyError(w, err)
 				return
 			}
-			r = r.WithContext(context.WithValue(r.Context(), sourceIPKey{}, ip))
+			ctx := context.WithValue(r.Context(), sourceIPKey{}, ip)
+			ctx = context.WithValue(ctx, agentContextKey{}, agent)
+			r = r.WithContext(ctx)
 		}
 		if r.Method == http.MethodConnect {
 			p.connect(w, r)
@@ -98,11 +110,26 @@ func (p *Proxy) Handler() http.Handler {
 			writeLine(w, http.StatusBadRequest, "only http:// URLs and CONNECT are supported")
 			return
 		}
-		if _, err := parseURLTarget(r.URL, p.ClusterDomain); err != nil {
-			writeProxyError(w, err)
+		target, targetErr := parseURLTarget(r.URL, p.ClusterDomain)
+		if targetErr != nil {
+			id := nextConnection.Add(1)
+			agent, part := p.agent(r)
+			p.logger().write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: r.URL.Hostname(), Port: uint16(targetPort(r.URL.Port())), Result: "denied", Reason: targetErr.Error()})
+			writeProxyError(w, targetErr)
 			return
 		}
-		reverse.ServeHTTP(w, r)
+		start := time.Now()
+		id := nextConnection.Add(1)
+		agent, part := p.agent(r)
+		logger := p.logger()
+		logger.write(logEntry{Event: "open", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "allowed"})
+		var sent, received int64
+		if r.Body != nil {
+			r.Body = io.NopCloser(countReader{Reader: r.Body, n: &sent})
+		}
+		cw := &countResponseWriter{ResponseWriter: w, n: &received}
+		reverse.ServeHTTP(cw, r)
+		logger.write(logEntry{Event: "close", Conn: id, Agent: agent, Part: part, Method: "HTTP", Host: target.Host, Port: target.Port, Result: "closed", SentBytes: sent, ReceivedBytes: received, Seconds: time.Since(start).Seconds()})
 	})
 }
 
@@ -120,8 +147,13 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		writeProxyError(w, err)
 		return
 	}
-	remote, _, err := p.Dialer.Connect(r.Context(), target)
+	id := nextConnection.Add(1)
+	start := time.Now()
+	agent, part := p.agent(r)
+	logger := p.logger()
+	remote, address, err := p.Dialer.Connect(r.Context(), target)
 	if err != nil {
+		logger.write(logEntry{Event: "refused", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Result: "denied", Reason: err.Error()})
 		writeProxyError(w, err)
 		return
 	}
@@ -135,6 +167,9 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		}
 		defer release()
 	}
+	tracked := &byteConn{Conn: remote}
+	remote = tracked
+	logger.write(logEntry{Event: "open", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Address: address.String(), Result: "allowed"})
 	hijacker, ok := w.(http.Hijacker)
 	if !ok {
 		remote.Close()
@@ -157,7 +192,44 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	client = &idleConn{Conn: client}
 	remote = &idleConn{Conn: remote}
 	copyTunnel(remote, rw.Reader, client, true)
+	logger.write(logEntry{Event: "close", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Address: address.String(), Result: "closed", SentBytes: tracked.sent.Load(), ReceivedBytes: tracked.received.Load(), Seconds: time.Since(start).Seconds()})
 }
+
+func (p *Proxy) logger() *eventLogger {
+	out := p.LogWriter
+	if out == nil {
+		out = os.Stdout
+	}
+	return &eventLogger{out: out}
+}
+func (p *Proxy) agent(r *http.Request) (string, string) {
+	a, _ := r.Context().Value(agentContextKey{}).(egressproxyapi.Agent)
+	return a.AgentID, string(a.Part)
+}
+
+type countResponseWriter struct {
+	http.ResponseWriter
+	n *int64
+}
+
+func (w *countResponseWriter) Write(b []byte) (int, error) {
+	n, e := w.ResponseWriter.Write(b)
+	*w.n += int64(n)
+	return n, e
+}
+func (w *countResponseWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+func (w *countResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, fmt.Errorf("hijacking unsupported")
+	}
+	return h.Hijack()
+}
+func (w *countResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 type idleConn struct {
 	net.Conn

@@ -1,6 +1,7 @@
 package egressproxy
 
 import (
+	"bytes"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -27,5 +28,21 @@ func TestProxyRejectsUnsupportedRequests(t *testing.T) {
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.body) {
 			t.Errorf("%s %s => %d %q, want %d containing %q", tc.method, tc.target, w.Code, w.Body.String(), tc.status, tc.body)
 		}
+	}
+}
+
+func TestProxyLogOmitsHTTPPathQueryAndBody(t *testing.T) {
+	var output bytes.Buffer
+	h := (&Proxy{LogWriter: &output}).Handler()
+	r := httptest.NewRequest("POST", "http://localhost/private-path?token=query-secret", strings.NewReader("body-secret"))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	for _, secret := range []string{"private-path", "query-secret", "body-secret"} {
+		if strings.Contains(output.String(), secret) {
+			t.Fatalf("log leaked %q: %s", secret, output.String())
+		}
+	}
+	if !strings.Contains(output.String(), `"event":"refused"`) {
+		t.Fatalf("missing refusal log: %s", output.String())
 	}
 }
