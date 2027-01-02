@@ -23,9 +23,11 @@ func TestProxyWorkersAreIndependentAndSkipUnchangedSnapshots(t *testing.T) {
 	var slowCalls, fastCalls atomic.Int32
 	slowUpdates, fastUpdates := make(chan proxyUpdate, 1), make(chan proxyUpdate, 1)
 	go runProxyWorker(ctx, "slow", "", slowUpdates, logger, func(ctx context.Context, _ proxyUpdate) error {
-		slowCalls.Add(1)
-		<-ctx.Done()
-		return ctx.Err()
+		if slowCalls.Add(1) == 1 {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
 	})
 	go runProxyWorker(ctx, "fast", "", fastUpdates, logger, func(context.Context, proxyUpdate) error {
 		fastCalls.Add(1)
@@ -35,13 +37,16 @@ func TestProxyWorkersAreIndependentAndSkipUnchangedSnapshots(t *testing.T) {
 	slowUpdates <- request
 	fastUpdates <- request
 	waitFor(t, func() bool { return fastCalls.Load() == 1 })
+	newer := proxyUpdate{snapshot: egressproxyapi.Snapshot{Agents: []egressproxyapi.Agent{{IP: netip.MustParseAddr("192.0.2.2"), AgentID: "new", Part: egressproxyapi.PartAgent}}}}
+	slowUpdates <- newer
+	waitFor(t, func() bool { return slowCalls.Load() == 2 })
 	fastUpdates <- request
 	time.Sleep(30 * time.Millisecond)
 	if got := fastCalls.Load(); got != 1 {
 		t.Fatalf("unchanged snapshot was sent %d times", got)
 	}
-	if slowCalls.Load() != 1 {
-		t.Fatalf("slow worker unexpectedly restarted: %d", slowCalls.Load())
+	if slowCalls.Load() != 2 {
+		t.Fatalf("slow worker did not move to its newest snapshot: %d", slowCalls.Load())
 	}
 }
 

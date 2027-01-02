@@ -168,8 +168,23 @@ func runProxyWorker(ctx context.Context, name, _ string, updates <-chan proxyUpd
 			delay := time.Second
 			for {
 				sendCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
-				err := send(sendCtx, request)
-				cancel()
+				result := make(chan error, 1)
+				go func(update proxyUpdate) { result <- send(sendCtx, update) }(request)
+				var err error
+				select {
+				case err = <-result:
+					cancel()
+				case newer := <-updates:
+					cancel()
+					request = newer
+					encoded, _ = json.Marshal(request.snapshot)
+					key = string(encoded)
+					delay = time.Second
+					continue
+				case <-ctx.Done():
+					cancel()
+					return
+				}
 				if err == nil {
 					last = key
 					loggedFailure = false
