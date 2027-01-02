@@ -413,16 +413,34 @@ func selectedBuildEgressPresets(names []string, presets []v1alpha1.EgressPreset,
 	return rules, hosts
 }
 
+// isAgentEgressLocked returns true when the fleet's agent egress setting is
+// "restricted". #1007 will make this per-agent.
+func isAgentEgressLocked(setting *NetworkPolicySetting) bool {
+	return setting != nil && setting.AgentEgress == "restricted"
+}
+
 func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	setting := p.networkPolicySetting.Load()
-	mode := "open"
-	if setting != nil {
-		mode = setting.AgentEgress
-	}
+	locked := isAgentEgressLocked(setting)
 	wantedNP := map[string]*networkingv1.NetworkPolicy{}
 	wantedCNP := map[string]*unstructured.Unstructured{}
 	unappliedHostCapabilities := map[string]bool{}
-	if mode == "restricted" {
+
+	// Set or remove the egress-locked label on the sandbox namespace before
+	// applying/cleaning up policies, so the ValidatingAdmissionPolicy sees
+	// the correct state.
+	sandboxNS := spec.sandboxNamespace()
+	if locked {
+		if err := p.setSandboxEgressLocked(ctx, sandboxNS, true); err != nil {
+			return err
+		}
+	} else {
+		if err := p.setSandboxEgressLocked(ctx, sandboxNS, false); err != nil {
+			return err
+		}
+	}
+
+	if locked {
 		if len(spec.Capabilities["buildkit"]) > 0 && string(spec.Capabilities["buildkit"]) != "null" {
 			if err := p.removeBuildkitdPolicyEgress(ctx, spec.Namespace+"-build", spec.Namespace+"-buildkitd-network-policy"); err != nil {
 				return err
@@ -475,6 +493,16 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 					return err
 				}
 			}
+		}
+	}
+
+	// In locked sandbox namespaces, clean up unmanaged NetworkPolicies that
+	// have an egress part. A two-direction policy keeps its ingress part and
+	// loses egress; an egress-only policy is deleted. Managed policies and
+	// other namespaces are never touched.
+	if locked {
+		if err := p.cleanupSandboxUnmanagedEgress(ctx, sandboxNS); err != nil {
+			return err
 		}
 	}
 	if p.dyn != nil && p.ciliumCRDExists.Load() {
@@ -610,6 +638,99 @@ func resolveKubeAPIServerIPs(ctx context.Context, host string) ([]netip.Prefix, 
 		return nil, fmt.Errorf("endpoint %q resolved to no IP addresses", name)
 	}
 	return prefixes, nil
+}
+
+// setSandboxEgressLocked adds (when locked) or removes the
+// agenthive.io/egress-locked label from the sandbox namespace. A missing
+// namespace is not an error (the sandbox may not exist yet).
+func (p *Provisioner) setSandboxEgressLocked(ctx context.Context, sandboxNS string, locked bool) error {
+	ns, err := p.k8s.CoreV1().Namespaces().Get(ctx, sandboxNS, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil // sandbox may not exist yet
+	}
+	if err != nil {
+		return fmt.Errorf("getting sandbox namespace %s for egress-locked label: %w", sandboxNS, err)
+	}
+	current, ok := ns.Labels[egresspolicy.EgressLockedLabel]
+	if locked && current != "true" {
+		if ns.Labels == nil {
+			ns.Labels = map[string]string{}
+		}
+		ns.Labels[egresspolicy.EgressLockedLabel] = "true"
+		if _, err := p.k8s.CoreV1().Namespaces().Update(ctx, ns, metav1.UpdateOptions{}); err != nil {
+			return fmt.Errorf("setting egress-locked on sandbox namespace %s: %w", sandboxNS, err)
+		}
+		log.Printf("sandbox namespace %s: egress locked", sandboxNS)
+	} else if !locked && ok {
+		delete(ns.Labels, egresspolicy.EgressLockedLabel)
+		if _, err := p.k8s.CoreV1().Namespaces().Update(ctx, ns, metav1.UpdateOptions{}); err != nil {
+			return fmt.Errorf("clearing egress-locked from sandbox namespace %s: %w", sandboxNS, err)
+		}
+		log.Printf("sandbox namespace %s: egress unlocked", sandboxNS)
+	}
+	return nil
+}
+
+// cleanupSandboxUnmanagedEgress removes egress rules from unmanaged
+// NetworkPolicies in a locked sandbox namespace. A policy for both directions
+// keeps its ingress part and loses egress; an egress-only policy is deleted.
+// Managed policies (labelled by AgentHive) and CiliumNetworkPolicies are
+// never touched.
+func (p *Provisioner) cleanupSandboxUnmanagedEgress(ctx context.Context, sandboxNS string) error {
+	items, err := p.k8s.NetworkingV1().NetworkPolicies(sandboxNS).List(ctx, metav1.ListOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil // sandbox namespace doesn't exist
+	}
+	if err != nil {
+		return fmt.Errorf("listing NetworkPolicies in sandbox %s: %w", sandboxNS, err)
+	}
+	for i := range items.Items {
+		policy := &items.Items[i]
+		// Skip AgentHive-managed policies.
+		if policy.Labels != nil && policy.Labels[egresspolicy.ManagedLabel] == egresspolicy.ManagedValue {
+			continue
+		}
+		// Skip policies that have no egress part.
+		if !containsPolicyType(policy.Spec.PolicyTypes, networkingv1.PolicyTypeEgress) && len(policy.Spec.Egress) == 0 {
+			continue
+		}
+		// Egress-only policy: delete it.
+		if len(policy.Spec.PolicyTypes) == 1 && policy.Spec.PolicyTypes[0] == networkingv1.PolicyTypeEgress {
+			log.Printf("sandbox namespace %s: deleting egress-only NetworkPolicy %s", sandboxNS, policy.Name)
+			if err := p.k8s.NetworkingV1().NetworkPolicies(sandboxNS).Delete(ctx, policy.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				return fmt.Errorf("deleting egress-only NetworkPolicy %s in sandbox %s: %w", policy.Name, sandboxNS, err)
+			}
+			continue
+		}
+		// Both directions: keep ingress, remove egress.
+		log.Printf("sandbox namespace %s: removing egress from NetworkPolicy %s", sandboxNS, policy.Name)
+		policy.Spec.Egress = nil
+		policy.Spec.PolicyTypes = filterPolicyType(policy.Spec.PolicyTypes, networkingv1.PolicyTypeEgress)
+		if _, err := p.k8s.NetworkingV1().NetworkPolicies(sandboxNS).Update(ctx, policy, metav1.UpdateOptions{}); err != nil {
+			return fmt.Errorf("removing egress from NetworkPolicy %s in sandbox %s: %w", policy.Name, sandboxNS, err)
+		}
+	}
+
+	// Warn about unmanaged CiliumNetworkPolicies (we don't delete them here,
+	// the admission policy prevents new ones).
+	if p.dyn != nil && p.ciliumCRDExists.Load() {
+		resource := p.dyn.Resource(schema.GroupVersionResource{Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"})
+		list, err := resource.Namespace(sandboxNS).List(ctx, metav1.ListOptions{})
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("listing CiliumNetworkPolicies in sandbox %s: %w", sandboxNS, err)
+		}
+		for i := range list.Items {
+			item := &list.Items[i]
+			labels := item.GetLabels()
+			if labels == nil || labels[egresspolicy.ManagedLabel] != egresspolicy.ManagedValue {
+				log.Printf("sandbox namespace %s: unmanaged CiliumNetworkPolicy %s exists (agent egress is restricted)", sandboxNS, item.GetName())
+			}
+		}
+	}
+	return nil
 }
 
 // ValidateEgressPresetSelection applies the same validation used by instance saves.

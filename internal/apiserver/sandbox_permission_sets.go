@@ -78,6 +78,12 @@ func (s *Server) handleSandboxPermissionSets(w http.ResponseWriter, r *http.Requ
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
+		// Refuse Cilium/Calico network policy write access on create/update.
+		// Saved sets keep working; the admission policy covers them at runtime.
+		if ruleIdx, _ := sandboxpermissions.RefuseNetworkPolicyWrite(set); ruleIdx > 0 {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("rule %d cannot change Cilium or Calico resources, because they can open outbound traffic. Use a NetworkPolicy instead.", ruleIdx))
+			return
+		}
 		sets, err := store.List(r.Context())
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)
