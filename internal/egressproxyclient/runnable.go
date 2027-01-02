@@ -157,8 +157,11 @@ func (r Runnable) Start(ctx context.Context) error {
 				}
 				if state.delay == 0 {
 					state.delay = time.Second
-				} else if state.delay < 60*time.Second {
+				} else if state.delay < 10*time.Second {
 					state.delay *= 2
+					if state.delay > 10*time.Second {
+						state.delay = 10 * time.Second
+					}
 				}
 				state.next = time.Now().Add(state.delay)
 				retries[key] = state
