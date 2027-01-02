@@ -81,6 +81,11 @@ func Validate(s Set, d discovery.DiscoveryInterface) ([]string, error) {
 		if contains(r.APIGroups, "rbac.authorization.k8s.io") {
 			return nil, fmt.Errorf("rule %d cannot grant RBAC API access", i+1)
 		}
+		// Refuse write access to network policy resources in Cilium and
+		// Calico API groups — they would bypass the sandbox egress guard.
+		if hasNetworkPolicyWrite(r.APIGroups, r.Resources, r.Verbs) {
+			return nil, fmt.Errorf("rule %d cannot grant write access to network policy resources (cilium.io, crd.projectcalico.org)", i+1)
+		}
 		for _, v := range r.Verbs {
 			if v == "escalate" || v == "bind" || v == "impersonate" {
 				return nil, fmt.Errorf("rule %d cannot grant verb %q", i+1, v)
@@ -191,6 +196,29 @@ func contains(values []string, value string) bool {
 	for _, item := range values {
 		if item == value {
 			return true
+		}
+	}
+	return false
+}
+
+// hasNetworkPolicyWrite returns true when a rule grants write verbs on
+// network policy resources in Cilium or Calico API groups.
+func hasNetworkPolicyWrite(apiGroups, resources, verbs []string) bool {
+	writeVerbs := map[string]bool{
+		"create": true, "update": true, "patch": true,
+		"delete": true, "deletecollection": true,
+	}
+	for _, v := range verbs {
+		if writeVerbs[v] {
+			for _, g := range apiGroups {
+				if g == "cilium.io" || g == "crd.projectcalico.org" {
+					for _, r := range resources {
+						if r == "ciliumnetworkpolicies" || r == "networkpolicies" || r == "felixnetworkpolicies" || r == "caliconetoworkapppolicies" || strings.HasSuffix(r, "networkpolicy") {
+							return true
+						}
+					}
+				}
+			}
 		}
 	}
 	return false
