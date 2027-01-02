@@ -461,7 +461,7 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			return err
 		}
 		for _, requirement := range requirements {
-			if requirement.Target.Kind == egressrequirements.HostTarget && !p.ciliumCRDExists.Load() {
+			if shouldWarnUnappliedHostRequirement(requirement, p.ciliumCRDExists.Load(), proxied(spec)) {
 				unappliedHostCapabilities[requirement.Capability] = true
 			}
 		}
@@ -561,6 +561,10 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		})
 	}
 	return nil
+}
+
+func shouldWarnUnappliedHostRequirement(requirement egressrequirements.Requirement, cilium, proxyApplied bool) bool {
+	return requirement.Target.Kind == egressrequirements.HostTarget && !cilium && !proxyApplied
 }
 
 // removeBuildkitdPolicyEgress removes the chart's legacy allow-all egress rule

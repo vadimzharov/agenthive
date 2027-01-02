@@ -383,10 +383,10 @@ func TestNetworkSettingsPreviewShowsProxyAndRequiredPresetSkip(t *testing.T) {
 	}
 	foundProxy, foundSkip := false, false
 	for _, line := range diagram.Out {
-		if line.ID == "internet" && line.ViaProxy && line.State == netdiagram.StateAllowed {
+		if line.ID == "internet" && line.Via == "proxy" && line.State == netdiagram.StateAllowed {
 			foundProxy = true
 		}
-		if line.ID == "preset:internet-only" && line.SkippedReason != "" {
+		if line.ID == "internet" && len(line.NotApplied) == 1 && line.NotApplied[0] == "internet-only" {
 			foundSkip = true
 		}
 	}
