@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/instances"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -45,6 +46,20 @@ func TestCheckProxyReachability(t *testing.T) {
 	blocked := checkProxyReachability(context.Background(), "https://public.example/", []netip.Prefix{netip.MustParsePrefix("8.8.8.0/24")}, lookup)
 	if blocked.Result != "refused" {
 		t.Fatalf("blocked result = %q", blocked.Result)
+	}
+}
+
+func TestProxyModelPreviewSkipsRefusedModelWithPresetAndRemovesCredentials(t *testing.T) {
+	withPreset := true
+	list := []*instances.Instance{
+		{Spec: instances.StoredSpec{ID: "agent1", Name: "private", EgressProxy: &withPreset, LLMBaseURL: "https://user:secret@10.2.3.4/v1"}},
+		{Spec: instances.StoredSpec{ID: "agent2", Name: "blocked", EgressProxy: &withPreset, LLMBaseURL: "https://10.3.4.5/v1"}},
+	}
+	list[0].EffectiveEgressPresets = []string{"gateway"}
+	presets := []v1alpha1.EgressPreset{{ObjectMeta: metav1.ObjectMeta{Name: "gateway"}, Spec: v1alpha1.EgressPresetSpec{Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}}}}}}}
+	got := proxyModelUnreachable(context.Background(), list, "optional", presets)
+	if len(got) != 1 || got[0].ID != "agent2" || strings.Contains(got[0].URL, "secret") {
+		t.Fatalf("unexpected unreachable model list: %+v", got)
 	}
 }
 

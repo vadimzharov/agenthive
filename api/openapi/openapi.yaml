@@ -15039,7 +15039,30 @@ components:
             required: [agent, reason]
         diagram: {$ref: "#/components/schemas/NetworkDiagram"}
         savedDiagram: {$ref: "#/components/schemas/NetworkDiagram"}
-      required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram]
+        egressProxyChanges:
+          type: object
+          required: [switchOn, switchOff, presetsNotApplied, modelUnreachable]
+          properties:
+            switchOn: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
+            switchOff: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
+            presetsNotApplied:
+              type: array
+              items:
+                type: object
+                required: [preset, agents]
+                properties:
+                  preset: {type: string}
+                  agents: {type: integer}
+            modelUnreachable:
+              type: array
+              items:
+                type: object
+                required: [id, name, url]
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  url: {type: string}
+      required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram, egressProxyChanges]
     EgressPresetPreview:
       type: object
       properties:

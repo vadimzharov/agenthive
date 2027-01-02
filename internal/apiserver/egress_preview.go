@@ -5,11 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"reflect"
 	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
@@ -29,6 +34,156 @@ type egressPreviewAgent struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Owner string `json:"owner"`
+}
+
+type proxyChangeSet struct {
+	SwitchOn          []egressPreviewAgent `json:"switchOn"`
+	SwitchOff         []egressPreviewAgent `json:"switchOff"`
+	PresetsNotApplied []struct {
+		Preset string `json:"preset"`
+		Agents int    `json:"agents"`
+	} `json:"presetsNotApplied"`
+	ModelUnreachable []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		URL  string `json:"url"`
+	} `json:"modelUnreachable"`
+}
+
+func previewProxySwitches(list []*instances.Instance, oldMode, newMode string, presets []v1alpha1.EgressPreset) proxyChangeSet {
+	changes := proxyChangeSet{SwitchOn: []egressPreviewAgent{}, SwitchOff: []egressPreviewAgent{}, ModelUnreachable: []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		URL  string `json:"url"`
+	}{}}
+	for _, inst := range list {
+		oldValue := instances.EffectiveEgressProxy(oldMode, inst.Spec.EgressProxy)
+		newValue := instances.EffectiveEgressProxy(newMode, inst.Spec.EgressProxy)
+		if oldValue == newValue {
+			continue
+		}
+		if newValue {
+			changes.SwitchOn = append(changes.SwitchOn, previewAgent(inst))
+		} else {
+			changes.SwitchOff = append(changes.SwitchOff, previewAgent(inst))
+		}
+	}
+	if newMode == "required" {
+		counts := map[string]int{}
+		for _, preset := range presets {
+			if !netdiagram.PresetOpensInternetDirectly(&preset) {
+				continue
+			}
+			for _, inst := range list {
+				if containsString(inst.Spec.EgressPresets, preset.Name) {
+					counts[preset.Name]++
+				}
+			}
+		}
+		for _, preset := range presets {
+			if counts[preset.Name] > 0 && netdiagram.PresetOpensInternetDirectly(&preset) {
+				changes.PresetsNotApplied = append(changes.PresetsNotApplied, struct {
+					Preset string `json:"preset"`
+					Agents int    `json:"agents"`
+				}{preset.Name, counts[preset.Name]})
+			}
+		}
+		sort.Slice(changes.PresetsNotApplied, func(i, j int) bool { return changes.PresetsNotApplied[i].Preset < changes.PresetsNotApplied[j].Preset })
+	}
+	sort.Slice(changes.SwitchOn, func(i, j int) bool { return changes.SwitchOn[i].ID < changes.SwitchOn[j].ID })
+	sort.Slice(changes.SwitchOff, func(i, j int) bool { return changes.SwitchOff[i].ID < changes.SwitchOff[j].ID })
+	return changes
+}
+
+func proxyModelUnreachable(ctx context.Context, list []*instances.Instance, mode string, presets []v1alpha1.EgressPreset) []struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+} {
+	type modelResult struct {
+		result  string
+		safeURL string
+	}
+	unique := map[string]bool{}
+	for _, inst := range list {
+		if instances.EffectiveEgressProxy(mode, inst.Spec.EgressProxy) && inst.Spec.LLMBaseURL != "" {
+			unique[inst.Spec.LLMBaseURL] = true
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	results := make(map[string]modelResult, len(unique))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for raw := range unique {
+		wg.Add(1)
+		go func(raw string) {
+			defer wg.Done()
+			u, err := url.Parse(raw)
+			if err != nil {
+				return
+			}
+			u.User = nil
+			safe := u.String()
+			check := checkProxyReachability(ctx, raw, nil, nil)
+			mu.Lock()
+			results[raw] = modelResult{result: check.Result, safeURL: safe}
+			mu.Unlock()
+		}(raw)
+	}
+	wg.Wait()
+	out := []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		URL  string `json:"url"`
+	}{}
+	for _, inst := range list {
+		if !instances.EffectiveEgressProxy(mode, inst.Spec.EgressProxy) || inst.Spec.LLMBaseURL == "" {
+			continue
+		}
+		check, exists := results[inst.Spec.LLMBaseURL]
+		if !exists || check.result != "refused" {
+			continue
+		}
+		var targetPresets []v1alpha1.EgressPreset
+		for _, preset := range presets {
+			if containsString(inst.EffectiveEgressPresets, preset.Name) {
+				targetPresets = append(targetPresets, preset)
+			}
+		}
+		u, _ := url.Parse(inst.Spec.LLMBaseURL)
+		port := uint16(443)
+		if u.Scheme == "http" {
+			port = 80
+		}
+		if u.Port() != "" {
+			if n, err := strconv.Atoi(u.Port()); err == nil && n > 0 && n <= 65535 {
+				port = uint16(n)
+			}
+		}
+		ips := []netip.Addr{}
+		if ip, err := netip.ParseAddr(u.Hostname()); err == nil {
+			ips = append(ips, ip)
+		} else {
+			ips, _ = net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname()+".")
+		}
+		opened := false
+		for _, preset := range targetPresets {
+			if presetOpensTarget(preset, strings.ToLower(strings.TrimSuffix(u.Hostname(), ".")), port, ips) {
+				opened = true
+				break
+			}
+		}
+		if !opened {
+			out = append(out, struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+				URL  string `json:"url"`
+			}{inst.Spec.ID, inst.Spec.Name, check.safeURL})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 func previewAgent(i *instances.Instance) egressPreviewAgent {
@@ -230,7 +385,9 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		writeError(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram, "egressProxyMode": req.EgressProxyMode})
+	proxyChanges := previewProxySwitches(list, current.EgressProxyMode, req.EgressProxyMode, presetListFromMaps(presetRules, presetHosts, presetAttach).Items)
+	proxyChanges.ModelUnreachable = proxyModelUnreachable(r.Context(), list, req.EgressProxyMode, presetListFromMaps(presetRules, presetHosts, presetAttach).Items)
+	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings, "diagram": diagram, "savedDiagram": savedDiagram, "egressProxyMode": req.EgressProxyMode, "egressProxyChanges": proxyChanges})
 }
 
 func presetAllowsIP(ip netip.Addr, names []string, presets map[string][]networkingv1.NetworkPolicyEgressRule) bool {
