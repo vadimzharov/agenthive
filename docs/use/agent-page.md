@@ -332,6 +332,26 @@ allow or block it and how to change the rules. **Agent**, **Sandbox** and
 what AgentHive's rules allow, not a connection test; blocked access depends on
 the cluster's network plugin enforcing NetworkPolicies.
 
+When the agent uses the [egress proxy](../admin/network.md#egress-proxy), the
+diagram shows the proxy as a stop between the agent and the internet. Lines
+that go through the proxy say "through the proxy"; presets that open the
+internet directly appear as **Internet, around the proxy**. If the proxy isn't
+running, the internet line shows as not reachable.
+
+The **Egress proxy** section below the diagram lists what goes through the
+proxy, what stays internal, and what connects directly by preset. It also
+shows the complete **NO_PROXY** list with where each name comes from:
+AgentHive, the agent itself, or a preset.
+
+When the admin has set the proxy mode to **Required** and this agent hasn't
+switched yet, a banner at the top explains that the agent keeps its current
+access until it restarts. **Restart agent** applies the change.
+
+Under Restricted egress or when the proxy mode isn't Off, **Edit access**
+lets you change the proxy setting and egress presets. Changing the proxy
+setting needs a restart: choose **Save and restart** or **Save, restart
+later**. Changing only presets applies at once, without a restart.
+
 The rules themselves are under **Show rules**. Each preset shows a
 summary of its rules and where it comes from: required, default or chosen. If
 applying the policies failed, those details show the error and "retrying":

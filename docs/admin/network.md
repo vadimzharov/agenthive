@@ -332,6 +332,53 @@ rules stop applying, and it cannot be newly attached.
 The **Network** page shows a Cilium detection status line next to the
 egress switch.
 
+### Egress proxy
+
+The **Egress proxy** card on the **Network** page lets you route web traffic
+and Git through AgentHive's proxy. The proxy logs every host an agent
+connects to and refuses private addresses. It works with both Open and
+Restricted egress.
+
+The proxy must be installed first: set `egressProxy.enabled: true` in
+AgentHive's Helm values. Installing it changes nothing for agents until you
+choose a mode on the **Network** page.
+
+Choose one of four modes:
+
+- **Off** (the default): no agent uses the proxy.
+- **Optional**: owners can turn the proxy on for an agent. New agents start
+  without it.
+- **Default**: new agents start with the proxy on, and without presets that
+  open the internet directly. Owners can change both.
+- **Required**: every agent uses the proxy. Presets that open the internet
+  directly can't be used.
+
+Under **Default** and **Required**, new agents don't get presets like
+**Internet only** preselected, because those would let the agent bypass the
+proxy. If a preset's attach mode is **Required**, it still applies, but the
+proxy blocks its internet connections (they show as not applied on the
+diagram).
+
+When you switch to a stricter mode, existing agents that don't use the proxy
+yet keep their current access until they restart. The card lists them.
+Restarting an agent applies the proxy setting.
+
+The proxy allows any public host and logs it. It refuses private addresses,
+but it doesn't stop an agent from sending data out through a preset that
+opens the internet directly.
+
+#### Presets that skip the proxy
+
+Each preset can carry **NO_PROXY** names (field **Skip the proxy for** in
+the preset editor). When an agent on the proxy has that preset, it connects
+to those names directly instead of through the proxy. A name in **NO_PROXY**
+also needs a preset that opens it: AgentHive can't tell from a name alone,
+and without a matching preset the connection fails.
+
+The proxy's own **NO_PROXY** list includes `localhost`, `.svc`,
+`.cluster.local`, the agent's own services, the Kubernetes API address, and
+the names from its effective presets.
+
 ### What egress presets don't stop
 
 Egress presets control where the agent can initiate new connections. They
