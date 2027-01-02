@@ -242,23 +242,21 @@ func (p *Provisioner) defaultEgressPresetNamesWithAttach(ctx context.Context, ov
 	return names, nil
 }
 
-func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string) ([]string, error) {
-	setting := p.networkPolicySetting.Load()
-	mode := "off"
-	if setting != nil {
-		mode = setting.EgressProxyMode
+func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) ([]string, error) {
+	names, err := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
+	if err != nil {
+		return nil, err
 	}
-	return p.DefaultEgressPresetNamesForProxyMode(ctx, spec, overrides, mode)
+	if !EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied {
+		return names, nil
+	}
+	return p.withoutDirectInternetPresets(ctx, names)
 }
 
 // DefaultEgressPresetNamesForProxyMode previews the same defaults used when an
 // agent enters restricted egress, including proxy-mode filtering.
 func (p *Provisioner) DefaultEgressPresetNamesForProxyMode(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) ([]string, error) {
-	names := p.defaultEgressPresetNamesWithAttach(ctx, overrides)
-	if !EffectiveEgressProxy(mode, spec.EgressProxy) && !spec.EgressProxyApplied {
-		return names, nil
-	}
-	return p.withoutDirectInternetPresets(ctx, names)
+	return p.defaultEgressPresetNamesForAgent(ctx, spec, overrides, mode)
 }
 
 func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []string) ([]string, error) {
