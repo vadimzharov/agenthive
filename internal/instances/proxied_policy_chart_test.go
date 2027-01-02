@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/netdiagram"
@@ -65,6 +67,56 @@ func TestProxiedPolicySetBlocksDirectPublicAccessIncludingInstanceChart(t *testi
 		for _, line := range lines {
 			if line.ID == "internet" && line.State != netdiagram.StateBlocked {
 				t.Errorf("%s has direct public egress: %+v", namespace, line)
+			}
+		}
+	}
+}
+
+func TestAllShippedCapabilitiesCannotOpenPublicEgressForProxiedAgent(t *testing.T) {
+	seeds := capabilityseeds.Seeds()
+	definitions := make([]v1alpha1.AgentCapability, 0, len(seeds))
+	ctx := egressrequirements.AgentContext{AgentNamespace: "agent", BuildNamespace: "agent-build", CapabilityNamespaces: map[string]string{}}
+	for _, seed := range seeds {
+		var definition v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &definition); err != nil {
+			t.Fatalf("parse shipped capability %s: %v", seed.ID, err)
+		}
+		if definition.Spec.ShortName == "" {
+			definition.Spec.ShortName = definition.Name
+		}
+		ctx.CapabilityNamespaces[definition.Spec.ShortName] = "agent-" + definition.Spec.ShortName
+		definitions = append(definitions, definition)
+	}
+	var requirements []egressrequirements.Requirement
+	for i := range definitions {
+		got, err := egressrequirements.ForCapability(&definitions[i], ctx)
+		if err != nil {
+			t.Fatalf("resolve shipped capability %s: %v", definitions[i].Name, err)
+		}
+		requirements = append(requirements, got...)
+	}
+	requirements = proxiedEgressRequirements(requirements)
+	apiIP := netip.MustParsePrefix("10.0.0.1/32")
+	policies, err := egresspolicy.Build(egresspolicy.Input{
+		Namespace: "agent", SandboxNamespace: "agent-sandbox", BuildNamespace: "agent-build",
+		ProxyEnabled: true, ProxyNamespace: "agenthive", Capabilities: requirements,
+		KubeAPIServerIPs:     []netip.Prefix{apiIP},
+		DNSNamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}},
+		DNSPodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, namespace := range []string{"agent", "agent-sandbox", "agent-build"} {
+		local := []*networkingv1.NetworkPolicy{}
+		for _, policy := range policies {
+			if policy.Namespace == namespace {
+				local = append(local, policy)
+			}
+		}
+		for _, line := range netdiagram.AnalyzeEgress(netdiagram.EgressInput{Namespace: namespace, Policies: local}) {
+			if line.ID == "internet" && line.State != netdiagram.StateBlocked {
+				t.Errorf("%s has public egress through shipped capabilities: %+v", namespace, line)
 			}
 		}
 	}
