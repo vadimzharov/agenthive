@@ -48,7 +48,8 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 		return fmt.Errorf("read proxy secret: %w", err)
 	}
 	registry := egressproxy.NewRegistry()
-	proxyServer := &http.Server{Addr: *listen, Handler: (&egressproxy.Proxy{Dialer: egressproxy.Dialer{Blocked: blocked}, ClusterDomain: *domain, Registry: registry}).Handler(), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
+	proxy := &egressproxy.Proxy{Dialer: egressproxy.Dialer{Blocked: blocked}, ClusterDomain: *domain, Registry: registry}
+	proxyServer := &http.Server{Addr: *listen, Handler: proxy.Handler(), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
 	controlServer := &http.Server{Addr: *controlListen, Handler: &egressproxy.Control{Registry: registry, SecretFile: *secret}, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10, TLSConfig: egressproxy.TLSConfig(*cert, *key)}
 	proxyLn, err := net.Listen("tcp", *listen)
 	if err != nil {
@@ -72,10 +73,10 @@ func RunCommand(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	case <-ctx.Done():
 	}
-	return drainServers(ctx, proxyServer, controlServer, registry, 5*time.Second, *drain)
+	return drainServers(ctx, proxyServer, controlServer, registry, 5*time.Second, *drain, proxy.WaitTunnels)
 }
 
-func drainServers(ctx context.Context, proxyServer, controlServer *http.Server, registry *egressproxy.Registry, grace, limit time.Duration) error {
+func drainServers(ctx context.Context, proxyServer, controlServer *http.Server, registry *egressproxy.Registry, grace, limit time.Duration, waitTunnels func(context.Context)) error {
 	registry.Drain()
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
@@ -87,6 +88,9 @@ func drainServers(ctx context.Context, proxyServer, controlServer *http.Server, 
 	defer cancel()
 	if err := proxyServer.Shutdown(shutdownCtx); err != nil {
 		_ = proxyServer.Close()
+	}
+	if waitTunnels != nil {
+		waitTunnels(shutdownCtx)
 	}
 	if controlServer != nil {
 		_ = controlServer.Shutdown(context.Background())

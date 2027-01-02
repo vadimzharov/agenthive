@@ -87,7 +87,10 @@ func TestDrainKeepsTunnelOpenUntilClientFinishes(t *testing.T) {
 	registry := egressproxy.NewRegistry()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { _ = drainServers(ctx, srv, nil, registry, 20*time.Millisecond, time.Second); close(done) }()
+	go func() {
+		_ = drainServers(ctx, srv, nil, registry, 20*time.Millisecond, time.Second, func(context.Context) {})
+		close(done)
+	}()
 	cancel()
 	time.Sleep(50 * time.Millisecond)
 	_ = client.SetDeadline(time.Now().Add(time.Second))
@@ -110,7 +113,7 @@ func TestDrainCutsTunnelAtConfiguredLimit(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		_ = drainServers(ctx, srv, nil, egressproxy.NewRegistry(), 20*time.Millisecond, 50*time.Millisecond)
+		_ = drainServers(ctx, srv, nil, egressproxy.NewRegistry(), 20*time.Millisecond, 50*time.Millisecond, func(wait context.Context) { <-wait.Done(); _ = client.Close() })
 		close(done)
 	}()
 	cancel()

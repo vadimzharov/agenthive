@@ -27,6 +27,9 @@ type Proxy struct {
 	ClusterDomain string
 	Registry      *Registry
 	LogWriter     io.Writer
+	tunnelMu      sync.Mutex
+	tunnels       map[net.Conn]net.Conn
+	tunnelChanged chan struct{}
 }
 
 type sourceIPKey struct{}
@@ -191,9 +194,10 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		writeProxyError(w, err)
 		return
 	}
+	upstream := &tunnelConn{Conn: remote}
 	if p.Registry != nil {
 		ip, _ := r.Context().Value(sourceIPKey{}).(netip.Addr)
-		_, release, trackErr := p.Registry.Track(ip, remote)
+		_, release, trackErr := p.Registry.Track(ip, upstream)
 		if trackErr != nil {
 			remote.Close()
 			writeProxyError(w, trackErr)
@@ -201,7 +205,9 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		}
 		defer release()
 	}
-	tracked := &byteConn{Conn: remote}
+	releaseTunnel := p.registerTunnel(upstream)
+	defer releaseTunnel()
+	tracked := &byteConn{Conn: upstream}
 	remote = tracked
 	logger.write(logEntry{Event: "open", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Address: address.String(), Result: "allowed"})
 	hijacker, ok := w.(http.Hijacker)
@@ -215,6 +221,8 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		remote.Close()
 		return
 	}
+	upstream.setPeer(client)
+	p.setTunnelClient(upstream, client)
 	_, _ = rw.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n")
 	if err = rw.Flush(); err != nil {
 		client.Close()
@@ -229,6 +237,116 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	remote.(*idleConn).touch()
 	copyTunnel(remote, rw.Reader, client, true)
 	logger.write(logEntry{Event: "close", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Address: address.String(), Result: "closed", SentBytes: tracked.sent.Load(), ReceivedBytes: tracked.received.Load(), Seconds: time.Since(start).Seconds()})
+}
+
+func (p *Proxy) registerTunnel(conn net.Conn) func() {
+	p.tunnelMu.Lock()
+	if p.tunnels == nil {
+		p.tunnels = make(map[net.Conn]net.Conn)
+		p.tunnelChanged = make(chan struct{})
+	}
+	p.tunnels[conn] = nil
+	close(p.tunnelChanged)
+	p.tunnelChanged = make(chan struct{})
+	p.tunnelMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			p.tunnelMu.Lock()
+			delete(p.tunnels, conn)
+			close(p.tunnelChanged)
+			p.tunnelChanged = make(chan struct{})
+			p.tunnelMu.Unlock()
+		})
+	}
+}
+
+type tunnelConn struct {
+	net.Conn
+	mu     sync.Mutex
+	peer   net.Conn
+	closed bool
+}
+
+func (c *tunnelConn) setPeer(peer net.Conn) {
+	c.mu.Lock()
+	c.peer = peer
+	closed := c.closed
+	c.mu.Unlock()
+	if closed {
+		_ = peer.Close()
+	}
+}
+func (c *tunnelConn) Close() error {
+	err := c.Conn.Close()
+	c.mu.Lock()
+	c.closed = true
+	peer := c.peer
+	c.mu.Unlock()
+	if peer != nil {
+		_ = peer.Close()
+	}
+	return err
+}
+func (c *tunnelConn) CloseWrite() error {
+	if v, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return v.CloseWrite()
+	}
+	return c.Conn.Close()
+}
+func (c *tunnelConn) CloseRead() error {
+	if v, ok := c.Conn.(interface{ CloseRead() error }); ok {
+		return v.CloseRead()
+	}
+	return c.Conn.Close()
+}
+
+func (p *Proxy) setTunnelClient(remote, client net.Conn) {
+	p.tunnelMu.Lock()
+	if _, ok := p.tunnels[remote]; ok {
+		p.tunnels[remote] = client
+	}
+	p.tunnelMu.Unlock()
+}
+
+// WaitTunnels keeps hijacked CONNECT sessions alive after HTTP shutdown, then
+// closes them all when the drain deadline expires.
+func (p *Proxy) WaitTunnels(ctx context.Context) {
+	for {
+		p.tunnelMu.Lock()
+		if len(p.tunnels) == 0 {
+			p.tunnelMu.Unlock()
+			return
+		}
+		changed := p.tunnelChanged
+		p.tunnelMu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			p.tunnelMu.Lock()
+			conns := make([]net.Conn, 0, len(p.tunnels)*2)
+			for remote, client := range p.tunnels {
+				conns = append(conns, remote)
+				if client != nil {
+					conns = append(conns, client)
+				}
+			}
+			p.tunnelMu.Unlock()
+			for _, c := range conns {
+				_ = c.Close()
+			}
+			for {
+				p.tunnelMu.Lock()
+				if len(p.tunnels) == 0 {
+					p.tunnelMu.Unlock()
+					return
+				}
+				changed = p.tunnelChanged
+				p.tunnelMu.Unlock()
+				<-changed
+			}
+		}
+	}
 }
 
 func (p *Proxy) logger() *eventLogger {

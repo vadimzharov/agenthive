@@ -207,3 +207,52 @@ func TestHTTPSThroughConnect(t *testing.T) {
 		t.Fatalf("HTTPS body=%q err=%v", body, err)
 	}
 }
+
+func TestWaitTunnelsClosesHijackedTunnelAtDeadline(t *testing.T) {
+	origin, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer origin.Close()
+	go func() {
+		for {
+			c, e := origin.Accept()
+			if e != nil {
+				return
+			}
+			go func() { _, _ = io.Copy(io.Discard, c); _ = c.Close() }()
+		}
+	}()
+	p := &Proxy{LogWriter: io.Discard, Dialer: Dialer{dialIP: func(ctx context.Context, _ netip.Addr, _ uint16) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", origin.Addr().String())
+	}}}
+	srv := httptest.NewServer(p.Handler())
+	defer srv.Close()
+	client, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	_, _ = fmt.Fprint(client, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")
+	reader := bufio.NewReader(client)
+	line, err := reader.ReadString('\n')
+	if err != nil || !strings.Contains(line, "200") {
+		t.Fatalf("CONNECT %q %v", line, err)
+	}
+	for {
+		line, err = reader.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if line == "\r\n" {
+			break
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	p.WaitTunnels(ctx)
+	_ = client.SetDeadline(time.Now().Add(time.Second))
+	if _, err := client.Read(make([]byte, 1)); err == nil {
+		t.Fatal("hijacked tunnel remained open after drain deadline")
+	}
+}
