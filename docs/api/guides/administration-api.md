@@ -405,14 +405,16 @@ reconciles managed namespaces; under `auth.mode: none`, restricted settings
 are retained but the effective mode is open.
 The response also includes `egressProxy.installed`, `desiredPods`, and
 `readyPods`, read from the optional proxy Deployment. Installing the proxy
-does not by itself change agent egress. `egressProxyMode` accepts `off`,
-`optional`, `default`, or `required`; changing it requires an installed proxy.
-The response's `egressProxyAgents` object gives `using` and `total` counts and
-a `pending` list of each agent whose effective setting differs from the value
-applied to its current pod. Deleted agents and finished task agents are not
-counted. Existing agents switch at their next pod replacement.
-`PUT /api/settings/network` and the network preview accept the same mode. The
-preview returns the same `egressProxyAgents` counts and pending list.
+does not by itself change agent egress.
+
+`egressProxyMode` sets which agents use the installed egress proxy: `off` none,
+`optional` those whose owner turns it on, `default` all unless the owner turns
+it off, and `required` all. Leave the field out to keep the current mode. A mode
+other than `off` returns `422` while the proxy isn't installed. Running agents
+switch at their next restart. The response's `egressProxyAgents` has the counts
+`using` and `total`, and in `pending` the agents that switch at their next
+restart. Deleted agents and finished task agents aren't counted.
+`PUT /api/settings/network` and the preview accept the same field.
 
 `GET /api/settings/internal-tls-status` reports the in-cluster HTTPS
 certificate source, readiness, transition phase, CA fingerprints and
@@ -448,8 +450,21 @@ See the [API reference](../index.md) for complete schemas and responses.
 `GET /api/settings/agent-egress` returns the fleet-wide agent egress settings:
 `agentEgress` (`open` or `restricted`), `cilium` (whether Cilium is detected),
 `defaultBuildEgressPresets` (preset names for build namespaces), and
-`ownersMayChangeBuildEgress` (whether owners can override build egress).
-This endpoint is available to all signed-in users.
+`ownersMayChangeBuildEgress` (whether owners can override build egress),
+`egressProxyMode` (`off`, `optional`, `default`, or `required`),
+`egressProxyInstalled`, and `egressProxyRunning` when the proxy Deployment can
+be read. This endpoint is available to all signed-in users.
+
+`POST /api/egress-proxy/check` checks a model URL before an agent is created.
+Send `url`, the currently selected `egressPresets`, and optionally the agent's
+own `noProxy` entries. The response's `result`
+is `ok` when the proxy can reach the host, `refused` when it cannot,
+`opened` when a required or selected preset permits a direct connection, and
+`unknown` when DNS could not be checked. A refused response lists selectable
+presets that would permit the connection. `needsNoProxy` indicates that the
+host is not covered by the complete bypass list, including the supplied names
+and active presets. The endpoint limits concurrent lookups and returns `429`
+when busy. It never returns resolved IP addresses.
 
 The agent egress switch is also part of the network policy settings.
 `PUT /api/settings/network-policy` accepts `agentEgress` alongside `mode`
@@ -459,12 +474,6 @@ and presets as the only allowed destinations. See the
 [egress preset reference](../../reference/egress-preset.md) for how
 presets work, and [Network isolation](../../admin/network.md) for
 the admin-facing Network page.
-
-The `egressProxyMode` setting controls which agents use the installed egress
-proxy. `off` disables it; `optional` permits owner opt-in; `default` enables it
-for new agents unless they opt out; `required` enables it for every agent and
-rejects explicit opt-outs. A request to enable a mode without the proxy
-Deployment returns `422`.
 
 ## Egress presets
 
@@ -477,9 +486,11 @@ Kubernetes CRD fields and `kubectl` examples.
 **List presets:** `GET /api/egress-presets` returns an array of
 `EgressPreset` objects in their Kubernetes shape: `metadata.name`, `spec`
 (`displayName`, `description`, `attach` (`required`, `default` or
-`optional`), the `egress` rules, optional `noProxy` bypass names, and the
-optional, Cilium-only `hosts`), and
-`status.conditions`. Each preset also carries the usage fields `usedBy`,
+`optional`), the `egress` rules, optional, Cilium-only `hosts`, and optional
+`noProxy` entries, which bypass the proxy for up to 32 host names or IP
+addresses), and `status.conditions`. Each preset also carries
+`opensInternetDirectly`, which says whether it permits direct access to all
+public addresses on any port, and the usage fields `usedBy`,
 `usedByBuildEgress`, `usedByChildrenLists` and `usedBySettings` (lists, left
 out when empty). Read-only API keys may list presets.
 
@@ -557,10 +568,11 @@ ranges from the displayed range.
 Selector places expose `namespace`, `namespaceLabels`, and `podLabels` as
 separate fields; label expressions are readable strings such as `app=web`.
 
-`POST /api/instances/{id}/network/preview` accepts
-`{"egressPresets":["preset-name"]}` and returns the diagrams for that
-selection without changing policies. The owner must supply the full proposed
-preset list. Unknown, duplicate, or invalid preset names return `400`.
+`POST /api/instances/{id}/network/preview` accepts `egressPresets`, and
+optionally `egressProxy` and `noProxy`, then returns the diagrams and effective
+proxy state for those values without changing policies. The owner must supply
+the full proposed preset list. Unknown, duplicate, or invalid preset names
+return `400`.
 
 `PUT /api/settings/network` saves ingress mode and peers, egress mode, and
 preset attach modes together. The server validates all fields before writing.
@@ -582,7 +594,17 @@ when switching to restricted egress), `warnings` (agents likely to lose
 access they use today), and `diagram` / `savedDiagram` for the proposed and
 currently saved settings. The request also accepts `restricted-cilium` when
 Cilium is available, and an optional `attach` map of preset names to attach
-modes. Returns `503` when the controller is not ready.
+modes. It also accepts `egressProxyMode` and reports `egressProxyChanges`:
+agents switching on or off at their next restart, presets ignored under
+Required, and model URLs that the proxy refuses without a matching preset.
+The response's `egressProxyAgents` includes the applied proxy count and agents
+pending a restart.
+`noInternet` lists agents that will lose internet access when the change turns
+off their proxy while restricted egress applies and no effective preset opens
+the internet. `modelUnreachable` also includes agents whose matching preset
+opens the host but whose `noProxy` list does not bypass the proxy. Credentials
+are removed from model URLs in that list. Returns
+`503` when the controller is not ready.
 
 ## Credentials and ownership
 

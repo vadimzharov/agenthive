@@ -210,6 +210,24 @@ func (p *Provisioner) EffectiveNoProxy(ctx context.Context, spec StoredSpec) ([]
 	return out, nil
 }
 
+// KubernetesAPIHost returns the hostname or address used by this provisioner
+// for Kubernetes API requests, for display alongside effective NO_PROXY data.
+func (p *Provisioner) KubernetesAPIHost() string {
+	if p.restConfig == nil {
+		return ""
+	}
+	parsed, err := url.Parse(p.restConfig.Host)
+	if err != nil {
+		return ""
+	}
+	return parsed.Hostname()
+}
+
+// ClusterDomain returns the configured Kubernetes cluster DNS suffix.
+func (p *Provisioner) ClusterDomain() string {
+	return strings.Trim(p.cfg.ClusterDomain, ".")
+}
+
 func (p *Provisioner) refusedModelIP(ctx context.Context, rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || parsed.Hostname() == "" {

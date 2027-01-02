@@ -40,6 +40,44 @@ info:
     excluded.
 
 paths:
+  /api/egress-proxy/check:
+    post:
+      operationId: checkEgressProxyTarget
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Check whether a model URL can use the egress proxy
+      tags: [Egress proxy]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, egressPresets]
+              properties:
+                url: {type: string, format: uri}
+                egressPresets: {type: array, items: {type: string}}
+                noProxy: {type: array, items: {type: string}}
+      responses:
+        "200":
+          description: Proxy reachability and matching selectable presets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result, host, presets, needsNoProxy]
+                properties:
+                  result: {type: string, enum: [ok, refused, opened, unknown]}
+                  host: {type: string}
+                  presets: {type: array, items: {type: string}}
+                  needsNoProxy: {type: boolean}
+        "400": {description: Invalid request}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "415": {description: Unsupported media type}
+        "429": {description: Too many requests}
+        "500": {description: Request failed}
+        "503": {description: Request failed}
   /api/egress-presets:
     get:
       operationId: listEgressPresets
@@ -1813,11 +1851,6 @@ paths:
                 $ref: "#/components/schemas/Instance"
         "400":
           $ref: "#/components/responses/BadRequest"
-        "422":
-          description: Proxy-managed environment variables or a prohibited direct-Internet preset conflicts with the effective egress proxy mode.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Error"}
         "409":
           $ref: "#/components/responses/Conflict"
         "401":
@@ -2052,6 +2085,8 @@ paths:
               type: object
               properties:
                 egressPresets: {type: array, items: {type: string}}
+                egressProxy: {type: boolean}
+                noProxy: {type: array, items: {type: string}}
               required: [egressPresets]
               additionalProperties: false
       responses:
@@ -2070,7 +2105,8 @@ paths:
                       build: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
                     required: [agent, sandbox, build]
                   egressPresets: {type: array, items: {type: string}}
-                required: [diagrams, egressPresets]
+                  egressProxy: {$ref: "#/components/schemas/InstanceEgressProxy"}
+                required: [diagrams, egressPresets, egressProxy]
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -2204,11 +2240,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-        "422":
-          description: A changed proxy-managed environment variable or prohibited direct-Internet preset conflicts with the effective proxy mode.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Error"}
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -2335,11 +2366,6 @@ paths:
                 warnings: []
         "400":
           $ref: "#/components/responses/BadRequest"
-        "422":
-          description: The effective proxy mode refuses the requested environment variable or preset.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Error"}
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -2510,11 +2536,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-        "422":
-          description: The effective proxy mode refuses the requested environment variable or preset.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Error"}
         "404":
           $ref: "#/components/responses/NotFound"
         "403":
@@ -7862,13 +7883,7 @@ paths:
         Replaces the saved ingress policy and synchronously reconciles managed
         instance namespaces. Namespace failures are returned in `applied.failed`.
         `restricted-cilium` requires the CiliumNetworkPolicy CRD. Peer objects
-        are validated by the Kubernetes API server. `egressProxyMode` selects
-        `off`, `optional`, `default`, or `required`. A non-off mode can be saved
-        only while the egress proxy Deployment is installed. Existing agents
-        switch at their next pod replacement; `egressProxyAgents.pending` lists
-        agents that still have the previous setting. `using` counts applied
-        proxy agents and `total` counts active persistent and unfinished task
-        agents. Admin-only.
+        are validated by the Kubernetes API server. Admin-only.
       tags: [Settings]
       security:
         - cookieAuth: []
@@ -7889,11 +7904,6 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "422":
-          description: Egress proxy mode is non-off but its Deployment is not installed.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Error"}
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "500": { $ref: "#/components/responses/InternalError" }
 
@@ -8028,7 +8038,6 @@ paths:
                 mode: {type: string, enum: [open, restricted, restricted-cilium]}
                 ingressFrom: {type: array, items: {$ref: "#/components/schemas/NetworkPolicyPeer"}}
                 agentEgress: {type: string, enum: [open, restricted]}
-                egressProxyMode: {type: string, enum: [off, optional, default, required], default: off}
                 attach: {type: object, additionalProperties: {type: string, enum: [required, default, optional]}}
               additionalProperties: false
       responses:
@@ -8048,16 +8057,10 @@ paths:
                         error: {type: string}
                       required: [status]
                   appliedFailures: {type: array, items: {type: object, additionalProperties: true}}
-                  egressProxyMode: {type: string, enum: [off, optional, default, required]}
                 required: [parts]
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "422":
-          description: Egress proxy mode is non-off but its Deployment is not installed.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Error"}
         "415": {$ref: "#/components/responses/UnsupportedMediaType"}
         "500": {$ref: "#/components/responses/InternalError"}
 
@@ -8081,7 +8084,7 @@ paths:
                   type: array
                   items: {$ref: "#/components/schemas/NetworkPolicyPeer"}
                 agentEgress: {type: string, enum: [open, restricted]}
-                egressProxyMode: {type: string, enum: [off, optional, default, required]}
+                egressProxyMode: {type: string, enum: [off, optional, default, required], default: off}
                 attach: {type: object, additionalProperties: {type: string, enum: [required, default, optional]}}
       responses:
         "200":
@@ -8093,7 +8096,7 @@ paths:
         "401": {description: Request failed}
         "403": {description: Request failed}
         "415": {description: Request failed}
-        "422": {description: "Invalid mode, restricted-cilium without the CiliumNetworkPolicy CRD, or a non-off egress proxy mode without its Deployment"}
+        "422": {description: "Invalid mode, or restricted-cilium without the CiliumNetworkPolicy CRD"}
         "500": {description: Request failed}
 
 
@@ -10462,7 +10465,7 @@ components:
           example: https://registry.npmjs.org/
     AgentEgressSettings:
       type: object
-      required: [agentEgress, cilium, defaultBuildEgressPresets, ownersMayChangeBuildEgress]
+      required: [agentEgress, cilium, defaultBuildEgressPresets, ownersMayChangeBuildEgress, egressProxyMode]
       properties:
         agentEgress:
           type: string
@@ -10473,6 +10476,13 @@ components:
           type: array
           items: {type: string}
         ownersMayChangeBuildEgress:
+          type: boolean
+        egressProxyMode:
+          type: string
+          enum: [off, optional, default, required]
+        egressProxyInstalled:
+          type: boolean
+        egressProxyRunning:
           type: boolean
     NodeSchedulingSettings:
       type: object
@@ -10836,19 +10846,12 @@ components:
           description: Optional egress preset names. For an instance-key child, omission inherits its parent's childEgressPresets and supplied names must be within that list; required presets still apply separately.
         egressProxy:
           type: [boolean, 'null']
-          description: >
-            Optional owner preference. Off always disables the proxy and
-            Required always enables it; Default enables it unless explicitly
-            false; Optional enables it only when true. Templates use the fleet
-            mode even when this field contradicts it.
+          description: Owner preference for proxy use. Omitted follows the fleet mode; fleet Off and Required modes constrain explicit values.
         noProxy:
           type: [array, 'null']
           maxItems: 32
           items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
-          description: >
-            Up to 32 host names, leading-dot host names, or single IP addresses
-            to connect to directly when the proxy is enabled. CIDRs, ports,
-            schemes, wildcards, commas and spaces are rejected.
+          description: Hosts and single IP addresses to connect to directly when the proxy is enabled.
         capabilities:
           type: object
           additionalProperties: true
@@ -11145,12 +11148,12 @@ components:
           description: Optional egress preset names. Omitted keeps the current selection; an empty list clears it.
         egressProxy:
           type: [boolean, 'null']
-          description: Optional owner preference. Omitted keeps the current preference; fleet Off and Required modes constrain explicit values.
+          description: Owner preference for proxy use. Omitted keeps the current preference.
         noProxy:
           type: [array, 'null']
           maxItems: 32
           items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
-          description: Up to 32 host names, leading-dot host names, or single IP addresses that connect directly; omitted keeps them.
+          description: Replaces owner supplied proxy bypass hosts; omitted keeps them.
         capabilities:
           type: object
           additionalProperties: true
@@ -11165,14 +11168,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/HostConflictWarning"
-        proxyVariables:
-          type: [array, 'null']
-          items: {type: string}
-          description: Proxy-managed variable names found on this agent; values are never returned.
-        proxyPresetWarnings:
-          type: [array, 'null']
-          items: {type: string}
-          description: Selected presets that open direct internet access while this agent uses the proxy.
       required: [warnings]
 
     HostConflictWarning:
@@ -12100,8 +12095,8 @@ components:
         noProxy:
           type: array
           maxItems: 32
+          description: Up to 32 host names, leading-dot host names, or single IP addresses to bypass the proxy. These names are merged with preset bypass names.
           items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
-          description: Owner supplied proxy bypass hosts.
         name:
           type: string
         id:
@@ -14918,7 +14913,10 @@ components:
           type: array
           maxItems: 32
           items: { type: string, pattern: '^\.?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?\.?$|^[0-9a-fA-F:.]+$' }
-          description: Up to 32 host names, leading-dot host names, or single IP addresses to bypass the proxy.
+        opensInternetDirectly:
+          type: boolean
+          readOnly: true
+          description: True when the preset permits direct access to all public addresses on any port.
         conditions:
           type: array
           items: { $ref: "#/components/schemas/KubernetesCondition" }
@@ -14975,11 +14973,7 @@ components:
           type: array
           items: { $ref: "#/components/schemas/NetworkPolicyPeer" }
         agentEgress: { type: string, enum: [open, restricted], default: open }
-        egressProxyMode:
-          type: string
-          enum: [off, optional, default, required]
-          default: off
-          description: Off disables proxy use; Optional permits owner opt-in; Default enables it unless an owner opts out; Required enables it for all agents.
+        egressProxyMode: { type: string, enum: [off, optional, default, required], default: off }
       required: [mode, ingressFrom]
       additionalProperties: false
     NetworkPolicySettings:
@@ -14998,7 +14992,20 @@ components:
                 desiredPods: { type: integer, format: int32 }
                 readyPods: { type: integer, format: int32 }
               required: [installed, desiredPods, readyPods]
-            egressProxyAgents: {$ref: "#/components/schemas/EgressProxyAgents"}
+            egressProxyAgents:
+              type: object
+              required: [using, total, pending]
+              properties:
+                using: { type: integer }
+                total: { type: integer }
+                pending:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, name]
+                    properties:
+                      id: { type: string }
+                      name: { type: string }
             applied:
               type: object
               properties:
@@ -15015,20 +15022,18 @@ components:
 
     EgressProxyAgents:
       type: object
-      description: Counts agents by applied proxy state and lists agents waiting for their next pod replacement.
+      required: [using, total, pending]
       properties:
-        using: {type: integer, minimum: 0}
-        total: {type: integer, minimum: 0}
+        using: {type: integer}
+        total: {type: integer}
         pending:
           type: array
-          items: {$ref: "#/components/schemas/EgressProxyPendingAgent"}
-      required: [using, total, pending]
-    EgressProxyPendingAgent:
-      type: object
-      properties:
-        id: {type: string}
-        name: {type: string}
-      required: [id, name]
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string}
+              name: {type: string}
     EgressPreviewAgent:
       type: object
       properties:
@@ -15039,8 +15044,6 @@ components:
     NetworkPolicyPreview:
       type: object
       properties:
-        egressProxyMode: {type: string, enum: [off, optional, default, required]}
-        egressProxyAgents: {$ref: "#/components/schemas/EgressProxyAgents"}
         changedAgents:
           type: array
           items: {$ref: "#/components/schemas/EgressPreviewAgent"}
@@ -15055,7 +15058,34 @@ components:
             required: [agent, reason]
         diagram: {$ref: "#/components/schemas/NetworkDiagram"}
         savedDiagram: {$ref: "#/components/schemas/NetworkDiagram"}
-      required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram, egressProxyMode, egressProxyAgents]
+        egressProxyMode: {type: string, enum: [off, optional, default, required]}
+        egressProxyAgents: {$ref: "#/components/schemas/EgressProxyAgents"}
+        egressProxyChanges:
+          type: object
+          required: [switchOn, switchOff, presetsNotApplied, modelUnreachable, noInternet]
+          properties:
+            switchOn: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
+            switchOff: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
+            presetsNotApplied:
+              type: array
+              items:
+                type: object
+                required: [preset, agents]
+                properties:
+                  preset: {type: string}
+                  agents: {type: integer}
+            modelUnreachable:
+              type: array
+              items:
+                type: object
+                required: [id, name, url]
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  url: {type: string}
+                  needsNoProxy: {type: boolean}
+            noInternet: {type: array, items: {$ref: "#/components/schemas/EgressPreviewAgent"}}
+      required: [changedAgents, defaultPresetsAdded, warnings, diagram, savedDiagram, egressProxyMode, egressProxyAgents, egressProxyChanges]
     EgressPresetPreview:
       type: object
       properties:
@@ -15073,6 +15103,8 @@ components:
     InstanceNetwork:
       type: object
       properties:
+        egressProxy:
+          $ref: "#/components/schemas/InstanceEgressProxy"
         mode: {type: string, enum: [open, restricted]}
         effectivePresets:
           type: array
@@ -15140,7 +15172,34 @@ components:
             sandbox: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
             build: {oneOf: [{$ref: "#/components/schemas/NetworkDiagram"}, {type: "null"}]}
           required: [agent, sandbox, build]
-      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, applied, ciliumAvailable, diagrams]
+      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, applied, ciliumAvailable, diagrams, egressProxy]
+
+    InstanceEgressProxy:
+      type: object
+      required: [mode, effective, applied, pending, noProxy, model]
+      properties:
+        mode: {type: string, enum: [off, optional, default, required]}
+        effective: {type: boolean}
+        applied: {type: boolean}
+        pending: {type: boolean}
+        running: {type: boolean}
+        noProxy:
+          type: array
+          items:
+            type: object
+            required: [value, source]
+            properties:
+              value: {type: string}
+              source: {type: string, enum: [agenthive, preset, agent]}
+              preset: {type: string}
+        model:
+          type: object
+          required: [result, host, presets]
+          properties:
+            result: {type: string, enum: [ok, refused, opened, unknown]}
+            host: {type: string}
+            presets: {type: array, items: {type: string}}
+            needsNoProxy: {type: boolean}
 
     NetworkDiagram:
       type: object

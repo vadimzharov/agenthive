@@ -253,6 +253,12 @@ func (p *Provisioner) defaultEgressPresetNamesForAgent(ctx context.Context, spec
 	return p.withoutDirectInternetPresets(ctx, names)
 }
 
+// DefaultEgressPresetNamesForProxyMode previews the same defaults used when an
+// agent enters restricted egress, including proxy-mode filtering.
+func (p *Provisioner) DefaultEgressPresetNamesForProxyMode(ctx context.Context, spec StoredSpec, overrides map[string]string, mode string) ([]string, error) {
+	return p.defaultEgressPresetNamesForAgent(ctx, spec, overrides, mode)
+}
+
 func (p *Provisioner) directInternetPresetNames(ctx context.Context, names []string) ([]string, error) {
 	if p.definitionClient == nil {
 		if len(names) == 0 {
@@ -509,18 +515,22 @@ func isAgentEgressLocked(setting *NetworkPolicySetting) bool {
 	return setting != nil && setting.AgentEgress == "restricted"
 }
 
+func shouldApplyRestrictedEgress(setting *NetworkPolicySetting, spec StoredSpec) bool {
+	return isAgentEgressLocked(setting) || proxied(spec)
+}
+
+func shouldWarnUnappliedHostRequirement(requirement egressrequirements.Requirement, cilium, proxyApplied bool) bool {
+	return requirement.Target.Kind == egressrequirements.HostTarget && !cilium && !proxyApplied
+}
+
 // proxied reports whether the running workload was rendered with the proxy.
 // Desired settings are deliberately not consulted here; only pod replacement
 // operations may change EgressProxyApplied.
 func proxied(spec StoredSpec) bool { return spec.EgressProxyApplied }
 
-func shouldApplyRestrictedEgress(setting *NetworkPolicySetting, spec StoredSpec) bool {
-	return isAgentEgressLocked(setting) || proxied(spec)
-}
-
 func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	setting := p.networkPolicySetting.Load()
-	locked := shouldApplyRestrictedEgress(setting, spec)
+	locked := isAgentEgressLocked(setting) || proxied(spec)
 	wantedNP := map[string]*networkingv1.NetworkPolicy{}
 	wantedCNP := map[string]*unstructured.Unstructured{}
 	unappliedHostCapabilities := map[string]bool{}
@@ -654,10 +664,6 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		})
 	}
 	return nil
-}
-
-func shouldWarnUnappliedHostRequirement(requirement egressrequirements.Requirement, cilium, proxyApplied bool) bool {
-	return requirement.Target.Kind == egressrequirements.HostTarget && !cilium && !proxyApplied
 }
 
 // removeBuildkitdPolicyEgress removes the chart's legacy allow-all egress rule
@@ -852,10 +858,24 @@ func (p *Provisioner) PreviewEgressPolicyObjects(ctx context.Context, id string,
 		return nil, nil, err
 	}
 	setting := p.networkPolicySetting.Load()
-	if !shouldApplyRestrictedEgress(setting, *spec) {
+	if setting == nil || setting.AgentEgress != "restricted" {
 		return nil, nil, nil
 	}
 	return p.buildEgressPolicyObjects(ctx, *spec, names)
+}
+
+// PreviewEgressPolicyObjectsForSpec builds policies for a proposed instance
+// spec without requiring that the instance already exists in the store.
+func (p *Provisioner) PreviewEgressPolicyObjectsForSpec(ctx context.Context, spec StoredSpec, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
+	if err := p.validateEgressPresetSelection(ctx, names); err != nil {
+		return nil, nil, err
+	}
+	spec.EgressPresets = append([]string(nil), names...)
+	setting := p.networkPolicySetting.Load()
+	if !shouldApplyRestrictedEgress(setting, spec) {
+		return nil, nil, nil
+	}
+	return p.buildEgressPolicyObjects(ctx, spec, names)
 }
 
 func (p *Provisioner) buildEgressPolicyObjects(ctx context.Context, spec StoredSpec, names []string) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {

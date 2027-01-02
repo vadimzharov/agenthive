@@ -570,22 +570,6 @@ func createPendingStatus(err *instances.CreatePendingError) int {
 	return http.StatusInternalServerError
 }
 
-func isEgressProxyValidationError(err error) bool {
-	var presetErr instances.EgressPresetSelectionError
-	var envErr instances.ProxyEnvironmentConflictError
-	var preferenceErr instances.EgressProxyPreferenceError
-	var missingErr instances.EgressProxyNotInstalledError
-	return errors.As(err, &presetErr) || errors.As(err, &envErr) || errors.As(err, &preferenceErr) || errors.As(err, &missingErr)
-}
-
-func writeEgressProxyValidationError(w http.ResponseWriter, err error) bool {
-	if !isEgressProxyValidationError(err) {
-		return false
-	}
-	writeError(w, http.StatusUnprocessableEntity, err)
-	return true
-}
-
 // handleCheckCreate runs only Create's read-only pre-flight checks (see
 // Provisioner.CheckCreateAvailable) -- the create-instance dialog awaits
 // this before closing itself, so a fast rejection (name taken, an invalid
@@ -2413,6 +2397,9 @@ type agentEgressSettingsResponse struct {
 	Cilium                     bool     `json:"cilium"`
 	DefaultBuildEgressPresets  []string `json:"defaultBuildEgressPresets"`
 	OwnersMayChangeBuildEgress bool     `json:"ownersMayChangeBuildEgress"`
+	EgressProxyMode            string   `json:"egressProxyMode"`
+	EgressProxyInstalled       *bool    `json:"egressProxyInstalled,omitempty"`
+	EgressProxyRunning         *bool    `json:"egressProxyRunning,omitempty"`
 }
 
 func (s *Server) handleGetAgentEgressSettings(w http.ResponseWriter, r *http.Request) {
@@ -2426,7 +2413,16 @@ func (s *Server) handleGetAgentEgressSettings(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, agentEgressSettingsResponse{AgentEgress: setting.AgentEgress, Cilium: cilium, DefaultBuildEgressPresets: defaults, OwnersMayChangeBuildEgress: ownersMayChange})
+	proxyStatus, err := s.egressProxyStatus(r.Context())
+	if err != nil {
+		log.Printf("read egress proxy deployment status: %v", err)
+	}
+	response := agentEgressSettingsResponse{AgentEgress: setting.AgentEgress, Cilium: cilium, DefaultBuildEgressPresets: defaults, OwnersMayChangeBuildEgress: ownersMayChange, EgressProxyMode: setting.EgressProxyMode}
+	if err == nil {
+		installed, running := proxyStatus.Installed, proxyStatus.Installed && proxyStatus.ReadyPods > 0
+		response.EgressProxyInstalled, response.EgressProxyRunning = &installed, &running
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 type nodeSchedulingSettings struct {
@@ -2528,17 +2524,12 @@ type networkPolicySettingsResponse struct {
 	EffectiveMode              string                     `json:"effectiveMode"`
 	CiliumAvailable            bool                       `json:"ciliumAvailable"`
 	AuthModeIgnoresRestriction bool                       `json:"authModeIgnoresRestriction"`
-	EgressProxyAgents          egressProxyAgentsResponse  `json:"egressProxyAgents"`
 	EgressProxy                *egressProxyStatusResponse `json:"egressProxy,omitempty"`
+	EgressProxyAgents          egressProxyAgentsResponse  `json:"egressProxyAgents"`
 	Applied                    *struct {
 		Namespaces int                              `json:"namespaces"`
 		Failed     []instances.NetworkPolicyFailure `json:"failed"`
 	} `json:"applied,omitempty"`
-}
-
-type egressProxyPendingAgent struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
 }
 
 type egressProxyAgentsResponse struct {
@@ -2547,25 +2538,54 @@ type egressProxyAgentsResponse struct {
 	Pending []egressProxyPendingAgent `json:"pending"`
 }
 
+type egressProxyPendingAgent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func isEgressProxyValidationError(err error) bool {
+	var presetErr instances.EgressPresetSelectionError
+	var envErr instances.ProxyEnvironmentConflictError
+	var preferenceErr instances.EgressProxyPreferenceError
+	var missingErr instances.EgressProxyNotInstalledError
+	return errors.As(err, &presetErr) || errors.As(err, &envErr) || errors.As(err, &preferenceErr) || errors.As(err, &missingErr)
+}
+
+func writeEgressProxyValidationError(w http.ResponseWriter, err error) bool {
+	if !isEgressProxyValidationError(err) {
+		return false
+	}
+	writeError(w, http.StatusUnprocessableEntity, err)
+	return true
+}
+
+func proxyAgentCountable(spec instances.StoredSpec) bool {
+	return !spec.Deleting && (spec.Mode != "task" || !instances.TaskStatusFinished(spec.TaskStatus))
+}
+
+func proxyAgentCounts(specs []instances.StoredSpec, mode string) egressProxyAgentsResponse {
+	result := egressProxyAgentsResponse{Pending: []egressProxyPendingAgent{}}
+	for _, spec := range specs {
+		if !proxyAgentCountable(spec) {
+			continue
+		}
+		result.Total++
+		if spec.EgressProxyApplied {
+			result.Using++
+		}
+		if instances.EffectiveEgressProxy(mode, spec.EgressProxy) != spec.EgressProxyApplied {
+			result.Pending = append(result.Pending, egressProxyPendingAgent{ID: spec.ID, Name: spec.Name})
+		}
+	}
+	return result
+}
+
 func (s *Server) egressProxyAgents(ctx context.Context, mode string) (egressProxyAgentsResponse, error) {
 	specs, err := s.provisioner.ListStoredSpecs(ctx)
 	if err != nil {
 		return egressProxyAgentsResponse{}, err
 	}
-	result := egressProxyAgentsResponse{Pending: []egressProxyPendingAgent{}}
-	for _, spec := range specs {
-		if spec.Deleting || spec.Mode == "task" && (spec.TaskStatus == "Succeeded" || spec.TaskStatus == "Failed") {
-			continue
-		}
-		result.Total++
-		effective := instances.EffectiveEgressProxy(mode, spec.EgressProxy)
-		if spec.EgressProxyApplied {
-			result.Using++
-		}
-		if effective != spec.EgressProxyApplied {
-			result.Pending = append(result.Pending, egressProxyPendingAgent{ID: spec.ID, Name: spec.Name})
-		}
-	}
+	result := proxyAgentCounts(specs, mode)
 	sort.Slice(result.Pending, func(i, j int) bool { return result.Pending[i].ID < result.Pending[j].ID })
 	return result, nil
 }
@@ -2608,12 +2628,13 @@ func (s *Server) handleGetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	if ignored {
 		effective = "open"
 	}
-	proxyAgents, err := s.egressProxyAgents(r.Context(), setting.EgressProxyMode)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored}
+	if specs, listErr := s.provisioner.ListStoredSpecs(r.Context()); listErr != nil {
+		writeError(w, 500, listErr)
 		return
+	} else {
+		response.EgressProxyAgents = proxyAgentCounts(specs, setting.EgressProxyMode)
 	}
-	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, EgressProxyAgents: proxyAgents}
 	proxyStatus, err := s.egressProxyStatus(r.Context())
 	if err != nil {
 		log.Printf("read egress proxy deployment status: %v", err)
@@ -2685,16 +2706,16 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	} else if effective == "restricted-cilium" && !cilium {
 		effective = "restricted"
 	}
-	proxyAgents, err := s.egressProxyAgents(r.Context(), setting.EgressProxyMode)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
 	proxyStatus, err := s.egressProxyStatus(r.Context())
 	if err != nil {
 		log.Printf("read egress proxy deployment status: %v", err)
 	}
-	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, EgressProxyAgents: proxyAgents, Applied: &struct {
+	specs, listErr := s.provisioner.ListStoredSpecs(r.Context())
+	if listErr != nil {
+		writeError(w, 500, listErr)
+		return
+	}
+	response := networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, EgressProxyAgents: proxyAgentCounts(specs, setting.EgressProxyMode), Applied: &struct {
 		Namespaces int                              `json:"namespaces"`
 		Failed     []instances.NetworkPolicyFailure `json:"failed"`
 	}{Namespaces: count, Failed: failed}}
@@ -3867,5 +3888,10 @@ func (s *Server) handleSetNetworkSettings(w http.ResponseWriter, r *http.Request
 	}
 	parts["network"] = networkSavePart{Status: "saved"}
 	log.Printf("audit: network settings actor=%q mode=%q agentEgress=%q attachCount=%d", identityFromContext(r.Context()).Subject, setting.Mode, setting.AgentEgress, len(req.Attach))
-	writeJSON(w, 200, map[string]any{"parts": parts, "appliedFailures": failures, "egressProxyMode": setting.EgressProxyMode})
+	specs, listErr := s.provisioner.ListStoredSpecs(r.Context())
+	if listErr != nil {
+		writeError(w, 500, listErr)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"parts": parts, "appliedFailures": failures, "egressProxyMode": setting.EgressProxyMode, "egressProxyAgents": proxyAgentCounts(specs, setting.EgressProxyMode)})
 }

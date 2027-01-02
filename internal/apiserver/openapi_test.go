@@ -305,6 +305,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/settings/task-handoff":        {"200", "401", "403", "500"},
 		"PUT /api/settings/task-handoff":        {"200", "400", "401", "403"},
 		// Capability fleet settings
+		"POST /api/egress-proxy/check":              {"200", "400", "401", "403", "415", "429", "500", "503"},
 		"GET /api/egress-presets":                   {"200", "401", "403", "500"},
 		"GET /api/egress-presets/{name}":            {"200", "401", "403", "404", "500"},
 		"POST /api/egress-presets":                  {"201", "400", "401", "403", "409", "415", "422", "500"},

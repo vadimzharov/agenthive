@@ -47,7 +47,7 @@ func TestGetAgentEgressSettingsUserReadableAndUnauthenticatedDenied(t *testing.T
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"agentEgress", "cilium", "defaultBuildEgressPresets", "ownersMayChangeBuildEgress"} {
+	for _, key := range []string{"agentEgress", "cilium", "defaultBuildEgressPresets", "ownersMayChangeBuildEgress", "egressProxyMode", "egressProxyInstalled", "egressProxyRunning"} {
 		if _, ok := got[key]; !ok {
 			t.Errorf("missing %q in response: %v", key, got)
 		}
@@ -192,6 +192,9 @@ func TestInstanceNetworkResponseShape(t *testing.T) {
 	if _, ok := response["applied"]; !ok {
 		t.Fatal("top-level applied condition missing")
 	}
+	if _, ok := response["egressProxy"]; !ok {
+		t.Fatal("egress proxy state missing")
+	}
 	var namespaces []struct {
 		Role     string           `json:"role"`
 		Name     string           `json:"name"`
@@ -224,6 +227,42 @@ func TestInstanceNetworkResponseShape(t *testing.T) {
 	}
 	if target, ok := got[0]["target"].(map[string]any); !ok || target["kind"] != "kube-apiserver" {
 		t.Fatalf("requirement target = %v", got[0]["target"])
+	}
+}
+
+func TestInstanceProxyStateExplainsNoProxySourcesAndPending(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	proxy := true
+	spec := instances.StoredSpec{ID: "bcdfghjklmnp", Name: "proxy-state", Namespace: "hive-bcdfghjklmnp", EgressProxy: &proxy, NoProxy: []string{"model.example"}}
+	state, err := ts.instanceProxyState(context.Background(), &instances.Instance{Spec: spec}, "optional")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state["effective"] != true || state["applied"] != false || state["pending"] != true {
+		t.Fatalf("unexpected switch state: %#v", state)
+	}
+	entries := state["noProxy"].([]proxyNoProxyEntry)
+	seen := map[string]string{}
+	for _, entry := range entries {
+		seen[entry.Value] = entry.Source
+	}
+	if seen[".svc"] != "agenthive" || seen["model.example"] != "agent" {
+		t.Fatalf("unexpected noProxy sources: %#v", seen)
+	}
+}
+
+func TestPreviewNoInternetReportsProxyRemovalCause(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	yes := true
+	inst := &instances.Instance{Spec: instances.StoredSpec{ID: "bcdfghjklmnp", Name: "agent", EgressProxy: &yes, EgressProxyApplied: true}}
+	got, err := ts.previewNoInternet(context.Background(), []*instances.Instance{inst}, instances.NetworkPolicySetting{AgentEgress: "open", EgressProxyMode: "optional"}, instances.NetworkPolicySetting{AgentEgress: "restricted", EgressProxyMode: "off"}, map[string]string{}, nil)
+	if err != nil || len(got) != 1 || got[0].ID != inst.Spec.ID {
+		t.Fatalf("noInternet=%+v err=%v", got, err)
+	}
+	pending := &instances.Instance{Spec: instances.StoredSpec{ID: "pending", Name: "not-using-proxy", EgressProxy: &yes, EgressProxyApplied: false}}
+	got, err = ts.previewNoInternet(context.Background(), []*instances.Instance{pending}, instances.NetworkPolicySetting{AgentEgress: "restricted", EgressProxyMode: "optional"}, instances.NetworkPolicySetting{AgentEgress: "restricted", EgressProxyMode: "off"}, map[string]string{}, nil)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("pending agent should not be listed as losing current proxy access: %+v err=%v", got, err)
 	}
 }
 
