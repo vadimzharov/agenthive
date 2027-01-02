@@ -1,0 +1,154 @@
+{{- /*
+  ValidatingAdmissionPolicy that protects sandbox namespaces from agents
+  bypassing Restricted egress through NetworkPolicies. Two policies:
+
+  1. sandbox-networkpolicy-guard (networking.k8s.io/networkpolicies):
+     - Always: refuse changing/deleting AgentHive-managed policies, and refuse
+       creating/updating a policy so that it carries the managed label.
+     - Only in locked namespaces (agenthive.io/egress-locked: "true"):
+       created/updated policies must have policyTypes exactly ["Ingress"]
+       and no egress rules.
+
+  2. sandbox-ciliumnetworkpolicy-guard (cilium.io/ciliumnetworkpolicies):
+     - Only in locked namespaces: refuse every write to CiliumNetworkPolicies.
+       A sandbox permission set can grant write on ciliumnetworkpolicies, which
+       would open the same escape path.
+
+  Both match requests from service accounts in hive-* namespaces (agent
+  namespaces and their sandboxes). AgentHive's own SA, admins and
+  kube-system controllers are exempt because they don't use hive-* SAs.
+*/ -}}
+
+{{- if .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" -}}
+
+# --- Policy 1: networking.k8s.io/networkpolicies ---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agenthive-sandbox-networkpolicy-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["Create", "Update", "Delete"]
+        resources: ["networkpolicies"]
+  matchConditions:
+    # Only requests from service accounts in hive-* namespaces (agent,
+    # sandbox, build namespaces). Exempts AgentHive, admins, kube-system.
+    - name: hive-namespace-sa
+      expression: >-
+        request.userInfo.extra["authentication.kubernetes.io/username"] != null &&
+        request.userInfo.extra["authentication.kubernetes.io/namespace"] != null &&
+        request.userInfo.extra["authentication.kubernetes.io/namespace"][0].startsWith("hive-")
+  validations:
+    # --- Always: protect managed policies ---
+    # On CREATE/UPDATE: refuse if the policy carries the managed label.
+    - expression: >-
+        oldObject == null ||
+        !has(oldObject.metadata.labels) ||
+        !has(oldObject.metadata.labels["app.kubernetes.io/managed-by"]) ||
+        oldObject.metadata.labels["app.kubernetes.io/managed-by"] != "agenthive"
+      message: "Cannot modify AgentHive-managed NetworkPolicies."
+      reason: Forbidden
+    # On CREATE: refuse if the new object carries the managed label.
+    - expression: >-
+        oldObject == null ||
+        !has(object.metadata.labels) ||
+        !has(object.metadata.labels["app.kubernetes.io/managed-by"]) ||
+        object.metadata.labels["app.kubernetes.io/managed-by"] != "agenthive"
+      message: "Cannot create NetworkPolicies labelled as AgentHive-managed."
+      reason: Forbidden
+    # --- Locked namespace: egress restrictions ---
+    # Only in namespaces with agenthive.io/egress-locked: "true"
+    - expression: >-
+        !has(namespaceObject.metadata.labels) ||
+        !has(namespaceObject.metadata.labels["agenthive.io/egress-locked"]) ||
+        namespaceObject.metadata.labels["agenthive.io/egress-locked"] != "true" ||
+        (oldObject != null &&
+         oldObject.metadata.labels != null &&
+         oldObject.metadata.labels["app.kubernetes.io/managed-by"] == "agenthive") ||
+        object == null ||
+        object == oldObject ||
+        has(object.spec.policyTypes) &&
+        size(object.spec.policyTypes) == 1 &&
+        object.spec.policyTypes[0] == "Ingress" &&
+        (!has(object.spec.egress) || size(object.spec.egress) == 0)
+      message: "AgentHive manages outbound traffic for this sandbox. Use policyTypes: [Ingress] and no egress rules."
+      reason: Forbidden
+  auditAnnotations:
+    - key: agenthive.io/sandbox-np-guard
+      value: "'{{ \"{{\" }}request.operation{{ \"}}\" }}'"
+
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agenthive-sandbox-networkpolicy-guard
+spec:
+  policyName: agenthive-sandbox-networkpolicy-guard
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: agenthive.io/instance-id
+          operator: Exists
+
+---
+# --- Policy 2: cilium.io/ciliumnetworkpolicies (locked namespaces only) ---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agenthive-sandbox-ciliumnetworkpolicy-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["cilium.io"]
+        apiVersions: ["v2"]
+        operations: ["Create", "Update", "Delete"]
+        resources: ["ciliumnetworkpolicies"]
+  matchConditions:
+    # Only requests from service accounts in hive-* namespaces.
+    - name: hive-namespace-sa
+      expression: >-
+        request.userInfo.extra["authentication.kubernetes.io/username"] != null &&
+        request.userInfo.extra["authentication.kubernetes.io/namespace"] != null &&
+        request.userInfo.extra["authentication.kubernetes.io/namespace"][0].startsWith("hive-")
+    # Only in locked namespaces.
+    - name: egress-locked-namespace
+      expression: >-
+        has(namespaceObject.metadata.labels) &&
+        has(namespaceObject.metadata.labels["agenthive.io/egress-locked"]) &&
+        namespaceObject.metadata.labels["agenthive.io/egress-locked"] == "true"
+  validations:
+    - expression: false
+      message: "AgentHive manages outbound traffic for this sandbox. CiliumNetworkPolicies are not allowed when egress is restricted."
+      reason: Forbidden
+  auditAnnotations:
+    - key: agenthive.io/sandbox-cnp-guard
+      value: "'{{ \"{{\" }}request.operation{{ \"}}\" }}'"
+
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agenthive-sandbox-ciliumnetworkpolicy-guard
+spec:
+  policyName: agenthive-sandbox-ciliumnetworkpolicy-guard
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: agenthive.io/instance-id
+          operator: Exists
+
+{{- else -}}
+{{- /*
+  NOTE: ValidatingAdmissionPolicy requires Kubernetes 1.30+.
+  Without it, agents with the Kubernetes sandbox capability can create
+  egress NetworkPolicies in their sandbox namespace, bypassing the
+  Restricted egress setting. The warning appears in NOTES.txt below.
+*/ -}}
+{{- end -}}

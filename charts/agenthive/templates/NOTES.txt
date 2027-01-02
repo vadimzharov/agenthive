@@ -7,3 +7,10 @@ WARNING: OIDC sign-in is unrestricted. Any account authenticated by the identity
 Set auth.oidc.allowedGroups and/or auth.oidc.allowedEmailDomains to restrict access.
 {{- end }}
 {{- end }}
+
+{{- if not .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" -}}
+WARNING: This Kubernetes cluster does not support ValidatingAdmissionPolicy (requires v1.30+).
+Agents with the Kubernetes sandbox capability can bypass Restricted egress by creating
+egress NetworkPolicies in their sandbox namespace. Consider upgrading Kubernetes, or
+avoid giving the Kubernetes sandbox capability to agents that need Restricted egress.
+{{- end }}
