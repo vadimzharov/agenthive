@@ -67,7 +67,9 @@ func AnalyzeEgress(in EgressInput) []Line {
 	allNamespaces, allPorts, selectorAllNamespaces := false, false, false
 	allDestinationPorts := []string(nil)
 	for _, policy := range in.Policies {
-		if policy == nil || !selectsEgress(policy) {
+		// The way to the proxy is the Internet line, not another app in the
+		// cluster or AgentHive's API.
+		if policy == nil || !selectsEgress(policy) || policy.Name == egresspolicy.ProxyPolicyName {
 			continue
 		}
 		capability := policy.Labels[egresspolicy.CapabilityLabel]
@@ -511,7 +513,7 @@ func policyRelevantForLine(id string, policy *networkingv1.NetworkPolicy, in Egr
 	if id == "own" {
 		return policy.Name == "allow-egress-same-namespace" || capability == "buildkit"
 	}
-	if id == "cluster" && (policy.Name == "allow-egress-base" || capability != "") {
+	if id == "cluster" && (policy.Name == "allow-egress-base" || policy.Name == egresspolicy.ProxyPolicyName || capability != "") {
 		return false
 	}
 	if preset == "" && id != "cluster" {
