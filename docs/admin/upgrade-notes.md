@@ -7,10 +7,6 @@ between the version you run and the one you're upgrading to. The [release
 notes](https://github.com/vadimzharov/agenthive/releases) have the full list for
 each release. For the upgrade itself, see [Upgrade AgentHive](upgrade.md).
 
-The egress proxy is off by default. Installing or upgrading AgentHive does not
-switch existing agents; an administrator must install the proxy and choose a
-non-off mode in **Settings → Network** before agents use it.
-
 **You must stop on the way in two cases.** If both apply, make both stops:
 
 - **From v0.6.7 or older to v0.7.0 or newer, with agents:** upgrade to v0.6.8 first. See

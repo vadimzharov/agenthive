@@ -56,6 +56,7 @@ const restartedAtAnnotation = "kubectl.kubernetes.io/restartedAt"
 const podConfigChanged = "Agent pod configuration changed"
 
 const egressProxySettingChanged = "Egress proxy setting changed"
+const egressProxyNoProxyChanged = "Names that skip the proxy changed"
 
 // RestartState is the restart-related part of an Instance.
 type RestartState struct {
@@ -120,6 +121,11 @@ func (p *Provisioner) computeRestartStateWithPVCsUsing(ctx context.Context, spec
 		state.RestartPending = true
 		state.PendingReasons = append(state.PendingReasons, egressProxySettingChanged)
 	}
+	noProxyChanged, noProxyErr := p.proxyNoProxyTemplateChanged(ctx, spec, k8s)
+	if noProxyErr == nil && noProxyChanged {
+		state.RestartPending = true
+		state.PendingReasons = append(state.PendingReasons, egressProxyNoProxyChanged)
+	}
 	workloads, currentAgentImage, err := p.workloadRestartStatesUsing(ctx, spec, k8s)
 	if err != nil {
 		return state
@@ -161,6 +167,37 @@ func (p *Provisioner) computeRestartStateWithPVCsUsing(ctx context.Context, spec
 		}
 	}
 	return state
+}
+
+func (p *Provisioner) proxyNoProxyTemplateChanged(ctx context.Context, spec StoredSpec, k8s kubernetes.Interface) (bool, error) {
+	if !spec.EgressProxyApplied {
+		return false, nil
+	}
+	sts, err := k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var actual []string
+	for _, container := range sts.Spec.Template.Spec.Containers {
+		if container.Name != "agent" {
+			continue
+		}
+		for _, env := range container.Env {
+			if env.Name == "NO_PROXY" {
+				actual = strings.Split(env.Value, ",")
+				break
+			}
+		}
+		break
+	}
+	expected, err := p.EffectiveNoProxy(ctx, spec)
+	if err != nil {
+		return false, err
+	}
+	return strings.Join(actual, ",") != strings.Join(expected, ","), nil
 }
 
 // workloadRestartStates covers every StatefulSet and Deployment in the
@@ -634,7 +671,14 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 		return nil, fmt.Errorf("resolving egress proxy setting: %w", err)
 	}
 	proxyChanged := desiredProxy != spec.EgressProxyApplied
-	if proxyChanged {
+	var noProxyChanged bool
+	if !proxyChanged {
+		noProxyChanged, err = p.proxyNoProxyTemplateChanged(ctx, *spec, p.k8s)
+		if err != nil {
+			return nil, fmt.Errorf("checking proxy bypass list: %w", err)
+		}
+	}
+	if proxyChanged || noProxyChanged {
 		cancel := func() (func(), error) {
 			release, err := p.lockAgentTaskState(ctx, id)
 			if err != nil {

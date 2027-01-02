@@ -286,14 +286,16 @@ only; environment values are never returned. Direct-Internet preset warnings
 identify preset names. Under Required, adding a direct-Internet preset returns
 `422`.
 
-On create, omit `egressPresets` to use Required presets and any safe Default
-presets selected for the agent. Default presets that open direct internet
-access are omitted for proxied agents. On update, omit the field to keep the
-current selection, or send an empty array to clear it.
+On create, omit `egressPresets` to start with the Default presets. This
+applies under Restricted agent egress, and to agents that use the egress
+proxy; those don't get Default presets that open the internet directly. The
+Required presets always apply. On update, omit the field to keep the current
+selection, or send an empty array to clear it.
 
 For an instance-key child, omitting `egressPresets` inherits the parent's
 `childEgressPresets` list. Supplied names must be within that list;
 presets outside it return `422`. Required presets still apply separately.
+
 An instance key cannot set `egressProxy` for its own agent or a child. A child
 uses the proxy when the parent is effectively using it or its current pod has
 it applied; a request that would create an unproxied child returns `422`.

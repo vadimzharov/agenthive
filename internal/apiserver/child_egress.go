@@ -63,6 +63,9 @@ func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, 
 	if parent.EgressProxy == nil {
 		req.EgressProxy = nil
 	} else {
+		// A value that the child didn't ask for is no error under a fleet mode
+		// that overrides it.
+		req.SkipEgressProxyPreferenceValidation = req.EgressProxy == nil
 		value := *parent.EgressProxy
 		req.EgressProxy = &value
 	}

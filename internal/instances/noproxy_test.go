@@ -15,8 +15,42 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+type countingPresetClient struct {
+	ctrlclient.Client
+	listCalls int
+}
+
+func (c *countingPresetClient) List(ctx context.Context, list ctrlclient.ObjectList, options ...ctrlclient.ListOption) error {
+	if _, ok := list.(*v1alpha1.EgressPresetList); ok {
+		c.listCalls++
+	}
+	return c.Client.List(ctx, list, options...)
+}
+
+func TestEffectiveNoProxySharesPresetListWithinInstanceList(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	base := ctrlfake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "defs", Name: "chosen"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", NoProxy: []string{"registry.example"}}},
+	).Build()
+	definitions := &countingPresetClient{Client: base}
+	p := &Provisioner{cfg: ProvisionerConfig{ClusterDomain: "corp.local"}, definitionClient: definitions, definitionNS: "defs"}
+	ctx := withEgressPresetListCache(context.Background())
+	for _, spec := range []StoredSpec{{EgressPresets: []string{"chosen"}}, {EgressPresets: []string{"chosen"}}} {
+		if _, err := p.EffectiveNoProxy(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if definitions.listCalls != 1 {
+		t.Fatalf("preset lists during one instance list = %d, want 1", definitions.listCalls)
+	}
+}
 
 func TestValidateNoProxyEntries(t *testing.T) {
 	for _, entry := range []string{"github.com", ".example.org", "127.0.0.1", "2001:db8::1"} {

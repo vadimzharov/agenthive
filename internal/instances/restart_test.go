@@ -18,6 +18,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
+	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestRestartPendingWhenEffectiveProxyDiffersFromAppliedState(t *testing.T) {
@@ -36,6 +37,71 @@ func TestRestartPendingWhenEffectiveProxyDiffersFromAppliedState(t *testing.T) {
 	}
 }
 
+func TestProxyNoProxyTemplateChangeIsDetected(t *testing.T) {
+	ctx := context.Background()
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "proxy-check", Namespace: "hive-bcdfghjklmnp", EgressProxyApplied: true}
+	p := &Provisioner{cfg: ProvisionerConfig{ClusterDomain: "corp.local"}}
+	mkClient := func(noProxy string) *fake.Clientset {
+		return fake.NewSimpleClientset(&appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: spec.workloadName(), Namespace: spec.Namespace},
+			Spec:       appsv1.StatefulSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Env: []corev1.EnvVar{{Name: "NO_PROXY", Value: noProxy}}}}}}},
+		})
+	}
+	want := ".corp.local,.svc,127.0.0.1,::1,localhost"
+	changed, err := p.proxyNoProxyTemplateChanged(ctx, spec, mkClient(".corp.local,.svc,127.0.0.1,::1"))
+	if err != nil || !changed {
+		t.Fatalf("changed bypass list = %t, err=%v", changed, err)
+	}
+	changed, err = p.proxyNoProxyTemplateChanged(ctx, spec, mkClient(want))
+	if err != nil || changed {
+		t.Fatalf("matching bypass list = %t, err=%v", changed, err)
+	}
+	p.k8s = mkClient(".corp.local,.svc,127.0.0.1,::1")
+	state := p.computeRestartState(ctx, spec)
+	if !state.RestartPending || !strings.Contains(strings.Join(state.PendingReasons, "|"), egressProxyNoProxyChanged) {
+		t.Fatalf("changed bypass list restart state = %+v", state)
+	}
+}
+
+func TestProxyNoProxyPresetEditAndDeletionAreDetected(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "proxy-check", Namespace: "hive-bcdfghjklmnp", EgressProxyApplied: true, EgressPresets: []string{"selected"}}
+	base := ".corp.local,.svc,127.0.0.1,::1,localhost"
+	p := &Provisioner{cfg: ProvisionerConfig{ClusterDomain: "corp.local"}, definitionNS: "defs"}
+	check := func(name string, presets ...*v1alpha1.EgressPreset) bool {
+		t.Helper()
+		objects := make([]runtime.Object, 0, len(presets))
+		for _, preset := range presets {
+			objects = append(objects, preset)
+		}
+		p.definitionClient = ctrlfake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objects...).Build()
+		client := fake.NewSimpleClientset(&appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: spec.workloadName(), Namespace: spec.Namespace},
+			Spec:       appsv1.StatefulSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Env: []corev1.EnvVar{{Name: "NO_PROXY", Value: name}}}}}}},
+		})
+		changed, err := p.proxyNoProxyTemplateChanged(context.Background(), spec, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	preset := func(names ...string) *v1alpha1.EgressPreset {
+		return &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "defs", Name: "selected"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", NoProxy: names}}
+	}
+	if !check(base, preset("repo.private")) {
+		t.Fatal("adding a preset bypass name should mark the template stale")
+	}
+	if !check(base + ",repo.private") {
+		t.Fatal("deleting a preset should mark the old template stale")
+	}
+	if check(base) {
+		t.Fatal("matching preset-derived bypass list should not be stale")
+	}
+}
+
 func TestProxySwitchRenderFailureLeavesStateAndPoliciesUntouched(t *testing.T) {
 	ctx := context.Background()
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
@@ -43,11 +109,35 @@ func TestProxySwitchRenderFailureLeavesStateAndPoliciesUntouched(t *testing.T) {
 	if err := p.store.Reserve(ctx, spec, "request-old"); err != nil {
 		t.Fatal(err)
 	}
+	if err := p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Phase = "Running"
+		status.WorkloadPhase = "Running"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := p.store.CreateTaskRequest(ctx, spec.ID, TaskRequest{Instructions: "keep running if render fails"}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskConfig, err := p.k8s.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(spec.ID, task.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.MarkTaskRunnerStarted(ctx, taskConfig, "pod-uid", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
 	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
 	p.networkPolicyInitialized.Store(true)
-	err := p.applyEgressProxySwitch(ctx, spec, true)
+	_, err = p.Restart(ctx, spec.ID)
 	if err == nil || !strings.Contains(err.Error(), "Helm installer is unavailable") {
-		t.Fatalf("switch error = %v, want render failure", err)
+		t.Fatalf("restart error = %v, want render failure", err)
+	}
+	stillRunning, getErr := p.k8s.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskConfig.Name, metav1.GetOptions{})
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if stillRunning.Labels[taskStateLabel] != "running" {
+		t.Fatalf("render failure changed the running task state to %q", stillRunning.Labels[taskStateLabel])
 	}
 	stored, getErr := p.store.GetByID(context.Background(), spec.ID)
 	if getErr != nil {
@@ -415,18 +505,29 @@ func TestOnDeleteUpdatedReplicasZeroNotRestarting(t *testing.T) {
 }
 
 func TestOnDeleteRestartDeletesPod(t *testing.T) {
+	restartOnDeleteWithProxySwitch(t, false)
+}
+
+func TestOnDeleteRestartTurnsProxyOff(t *testing.T) {
+	restartOnDeleteWithProxySwitch(t, true)
+}
+
+func restartOnDeleteWithProxySwitch(t *testing.T, appliedProxy bool) {
+	t.Helper()
 	// Restart() on an OnDelete StatefulSet should delete the pod, not
 	// patch the StatefulSet annotation.
 	const ns = "ah-restart"
-	proxyPreference := true
+	proxyPreference := !appliedProxy
 	spec := StoredSpec{
-		Name:         ns,
-		ID:           "testid01",
-		Namespace:    ns,
-		WorkloadName: "claude-01",
-		AgentType:    AgentClaude,
-		Mode:         "persistent",
-		EgressProxy:  &proxyPreference,
+		Name:               ns,
+		ID:                 "testid01",
+		Namespace:          ns,
+		WorkloadName:       "claude-01",
+		AgentType:          AgentClaude,
+		Mode:               "persistent",
+		EgressProxy:        &proxyPreference,
+		EgressProxyApplied: appliedProxy,
+		StatusPhase:        "Running",
 	}
 	sel := map[string]string{"app": "claude-01"}
 
@@ -477,12 +578,34 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Phase = "Running"
+		status.WorkloadPhase = "Running"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := store.CreateTaskRequest(ctx, spec.ID, TaskRequest{Instructions: "in-progress task"}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskConfig, err := client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(spec.ID, task.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkTaskRunnerStarted(ctx, taskConfig, "pod-uid", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	initialCR, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialRequestID := initialCR.Annotations[requestAnnotation]
 
 	go func() {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			cr, getErr := store.GetCR(ctx, spec.ID)
-			if getErr == nil && cr.Annotations[requestAnnotation] != "r1" {
+			if getErr == nil && cr.Annotations[requestAnnotation] != initialRequestID {
 				release, lockErr := p.lockAgentTaskState(ctx, spec.ID)
 				if lockErr != nil {
 					return
@@ -511,8 +634,8 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !updated.EgressProxyApplied {
-		t.Fatal("Restart should persist the applied proxy state in status")
+	if updated.EgressProxyApplied != !appliedProxy {
+		t.Fatalf("Restart applied proxy state = %t, want %t", updated.EgressProxyApplied, !appliedProxy)
 	}
 
 	// No patch on StatefulSet.
