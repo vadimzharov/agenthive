@@ -57,7 +57,7 @@ export function AgentProxySection({ network, presets, capabilities }) {
           {skippedNames(proxy.noProxy, titles).map(({ from, names }) => (
             <span key={from} className="mb-1.5 block last:mb-0">
               <span className="text-muted-foreground">{from}:</span>{" "}
-              {names.map((name) => <React.Fragment key={name}><code className="break-all rounded bg-muted px-1 py-0.5 text-[11px]">{name}</code>{" "}</React.Fragment>)}
+              {names.map((name) => <React.Fragment key={name}><code className="inline-block max-w-full break-all rounded bg-muted px-1 py-0.5 text-[11px]">{name}</code>{" "}</React.Fragment>)}
             </span>
           ))}
         </Row>

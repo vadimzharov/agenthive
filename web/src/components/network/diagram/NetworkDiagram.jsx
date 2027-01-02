@@ -49,7 +49,7 @@ function DiagramLine({ side, line, selected, onSelect, change, presetNames, wide
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className={`block text-[13px] font-semibold ${state === "blocked" ? "" : "text-foreground"}`}>{lineName(side, line.id, line.reason)}</span>
-          <span className="block truncate text-xs" title={detail}>{detail}</span>
+          <span className={`block text-xs ${wide ? "break-words" : "truncate"}`} title={detail}>{detail}</span>
         </span>
         {change && <span className="shrink-0 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10px] text-amber-400">{change}</span>}
         <Sign state={line.state} className="lg:hidden" />

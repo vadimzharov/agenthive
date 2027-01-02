@@ -9,6 +9,7 @@ import { IngressCard } from "./network/IngressCard";
 import { EgressPresetsTable } from "./network/EgressPresetsTable";
 import { EgressPresetEditor } from "./network/EgressPresetEditor";
 import { EgressProxyCard, EgressProxyReview } from "./network/EgressProxyCard.jsx";
+import { proxyReview } from "./network/egressProxyCard.js";
 import { NetworkDiagram } from "./network/diagram/NetworkDiagram.jsx";
 import { AskHelperControl } from "./helper/AskHelperControl.jsx";
 import { attachWithEdits, canReviewNetworkDraft, EMPTY_NETWORK_PEERS, networkDraftChanged, networkPreviewKey, networkReviewItems, networkSaveResultText } from "./network/networkDraft.js";
@@ -391,7 +392,7 @@ function NetworkReview({ items, preview, restricting, proxyChanges, presetNames 
   return (
     <div className="space-y-3 text-sm">
       <ul className="list-inside list-disc space-y-1 text-foreground">{items.map((item) => <li key={item}>{item}</li>)}</ul>
-      <p>{agents.length ? `Affects ${agents.length} ${agents.length === 1 ? "agent" : "agents"}: ${agents.slice(0, 10).map((agent) => agent.name).join(", ")}${agents.length > 10 ? ` and ${agents.length - 10} more` : ""}.` : "No existing agent is affected."}</p>
+      {(agents.length > 0 || !proxyReview(proxyChanges).length) && <p>{agents.length ? `Affects ${agents.length} ${agents.length === 1 ? "agent" : "agents"}: ${agents.slice(0, 10).map((agent) => agent.name).join(", ")}${agents.length > 10 ? ` and ${agents.length - 10} more` : ""}.` : "No existing agent is affected."}</p>}
       {added.length > 0 && <p>Agents without presets get {added.map((name) => presetNames[name] || name).join(", ")}.</p>}
       <EgressProxyReview changes={proxyChanges} presetNames={presetNames} />
       {restricting && <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">

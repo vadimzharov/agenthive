@@ -66,7 +66,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                       </span>
                     )}
                     {proxyMode !== "off" && direct && (
-                      <span className="ml-1 rounded border border-orange-500/40 px-1.5 py-0.5 text-[10px] uppercase text-orange-400">
+                      <span className="ml-1 inline-block whitespace-nowrap rounded border border-orange-500/40 px-1.5 py-0.5 text-[10px] uppercase text-orange-400">
                         {proxyMode === "required" ? "Not with the proxy" : "Around the proxy"}
                       </span>
                     )}
@@ -81,6 +81,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset, attachD
                   </div>
                   <div className="mt-2 space-y-1 text-xs md:hidden">
                     <div><span className="font-medium">Allows: </span>{summaries.slice(0, 3).join("; ") || "No rules"}{summaries.length > 3 ? `; and ${summaries.length - 3} more` : ""}</div>
+                    {proxyMode !== "off" && noProxyNames.length > 0 && <div className="break-words"><span className="font-medium">Skips the proxy for: </span>{noProxyNames.join(", ")}</div>}
                     <div><span className="font-medium">Used by: </span>{users.length ? users.join(", ") : "No agents"}</div>
                   </div>
                 </Td>

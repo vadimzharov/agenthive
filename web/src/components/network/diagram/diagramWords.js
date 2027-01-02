@@ -127,7 +127,7 @@ export function lineExplanation(side, line, presetNames = {}, { proxied = false,
     const one = line.notApplied.length === 1;
     why += ` ${quoted(line.notApplied, presetNames, "and")} ${one ? "doesn’t" : "don’t"} apply here, because ${one ? "it opens" : "they open"} the internet directly.`;
   }
-  return [why, line.reason === "buildkit" ? "" : ABOUT[side]?.[line.id]].filter(Boolean).join(" ");
+  return [why, ["buildkit", "proxy-down"].includes(line.reason) ? "" : ABOUT[side]?.[line.id]].filter(Boolean).join(" ");
 }
 
 export function howToChange(side, line) {
