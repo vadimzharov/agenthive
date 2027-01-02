@@ -898,3 +898,43 @@ func TestEgressPresetPreviewMatchesBuiltPolicies(t *testing.T) {
 		})
 	}
 }
+
+// An agent keeps the names of deleted presets. They open nothing and must not
+// break its Network tab while it uses the egress proxy.
+func TestInstanceNetworkOfProxiedAgentWithDeletedPreset(t *testing.T) {
+	ts := setupEgressPreviewServer(t)
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	ts.definitionClient = fake.NewClientBuilder().WithScheme(scheme).Build()
+	spec := instances.StoredSpec{Name: "proxied", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", AgentType: instances.AgentOpenCode,
+		Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"buildEgressPresets":["deleted"]}`)}}
+	if err := ts.store.Reserve(ctx, spec, "request"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) { status.EgressProxyApplied = true }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.k8s.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace + "-build"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/instances/"+spec.ID+"/network", nil)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	ts.handleInstanceNetwork(rec, req.WithContext(withIdentity(ctx, Identity{Subject: "local:alice", Role: "user"}, "user")))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Diagrams map[string]*netdiagram.Diagram `json:"diagrams"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	build := response.Diagrams["build"]
+	if build == nil || len(build.Out) == 0 || build.Out[0].ID != "internet" || build.Out[0].Via != "proxy" || len(build.Out[0].NotApplied) != 0 {
+		t.Fatalf("build diagram = %+v", build)
+	}
+}
