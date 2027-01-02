@@ -825,3 +825,12 @@ need it in the environment; `ah` reads the mounted key file.
         path: api-key
 {{- end }}
 {{- end }}
+
+{{/*
+Validate the opt-in proxy inputs without changing disabled chart output.
+*/}}
+{{- define "agenthive-instance.validateEgressProxy" -}}
+{{- if and .Values.egressProxy.enabled (empty .Values.egressProxy.url) -}}
+{{- fail "egressProxy.url is required when egressProxy.enabled=true" -}}
+{{- end -}}
+{{- end -}}

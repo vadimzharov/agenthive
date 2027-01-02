@@ -1,3 +1,4 @@
+{{- include "agenthive-instance.validateEgressProxy" . -}}
 {{- if eq .Values.mode "task" }}
 {{- if and .Values.opencodeTerminal.enabled (ne .Values.agent.interactive.kind "web") }}
 {{- fail (printf "opencodeTerminal.enabled has no effect for agentType: %s, which already runs its own terminal as the pod's only UI -- leave this false for that agent type." .Values.agentType) }}
