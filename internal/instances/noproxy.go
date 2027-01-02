@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -9,10 +10,13 @@ import (
 	"sort"
 	"strings"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egressproxy"
+	"github.com/vadimzharov/agenthive/internal/egressproxyapi"
 )
 
 var proxyManagedEnvNames = map[string]bool{
@@ -96,7 +100,7 @@ func ValidateNoProxyEntries(entries []string) error {
 }
 
 // EffectiveNoProxy returns the normalized, sorted union of AgentHive's base
-// bypasses, the Kubernetes API host, the owner's entries, and effective presets.
+// bypasses, Kubernetes API host, owner entries, and effective agent/build presets.
 func (p *Provisioner) EffectiveNoProxy(ctx context.Context, spec StoredSpec) ([]string, error) {
 	entries := []string{"localhost", "127.0.0.1", "::1", ".svc", "." + strings.Trim(p.cfg.ClusterDomain, ".")}
 	if domain := strings.Trim(p.cfg.ClusterDomain, "."); domain == "" {
@@ -107,13 +111,32 @@ func (p *Provisioner) EffectiveNoProxy(ctx context.Context, spec StoredSpec) ([]
 			entries = append(entries, parsed.Hostname())
 		}
 	}
+	if host := p.refusedModelIP(ctx, spec.LLMBaseURL); host != "" {
+		entries = append(entries, host)
+	}
 	entries = append(entries, spec.NoProxy...)
 	if p.definitionClient != nil {
 		var presets v1alpha1.EgressPresetList
 		if err := p.definitionClient.List(ctx, &presets, client.InNamespace(p.definitionNS)); err != nil {
 			return nil, err
 		}
-		selected := selectedEgressPresets(spec.EgressPresets)
+		agentNames := p.effectiveEgressPresetNames(ctx, spec)
+		if setting := p.networkPolicySetting.Load(); setting != nil && EgressProxyModeOrOff(setting.EgressProxyMode) == "required" {
+			agentNames = p.withoutDirectInternetPresets(ctx, agentNames)
+		}
+		selected := selectedEgressPresets(agentNames)
+		var buildkit struct {
+			BuildEgressPresets []string `json:"buildEgressPresets"`
+		}
+		if raw := spec.Capabilities["buildkit"]; len(raw) > 0 && string(raw) != "null" {
+			if err := json.Unmarshal(raw, &buildkit); err != nil {
+				return nil, fmt.Errorf("decoding build egress presets for noProxy: %w", err)
+			}
+		}
+		buildNames := p.withoutDirectInternetPresets(ctx, buildkit.BuildEgressPresets)
+		for _, name := range buildNames {
+			selected[name] = true
+		}
 		for _, preset := range presets.Items {
 			if egressPresetApplies(preset, selected) {
 				entries = append(entries, preset.Spec.NoProxy...)
@@ -151,4 +174,42 @@ func (p *Provisioner) KubernetesAPIHost() string {
 		return ""
 	}
 	return parsed.Hostname()
+}
+
+// ClusterDomain returns the configured Kubernetes cluster DNS suffix.
+func (p *Provisioner) ClusterDomain() string {
+	return strings.Trim(p.cfg.ClusterDomain, ".")
+}
+
+func (p *Provisioner) refusedModelIP(ctx context.Context, rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Hostname() == "" {
+		return ""
+	}
+	addr, err := netip.ParseAddr(parsed.Hostname())
+	if err != nil {
+		return ""
+	}
+	var blocked []netip.Prefix
+	if p.k8s != nil {
+		deployment, err := p.k8s.AppsV1().Deployments(p.cfg.AgentHiveNamespace).Get(ctx, egressproxyapi.Name, metav1.GetOptions{})
+		if err == nil {
+			for _, container := range deployment.Spec.Template.Spec.Containers {
+				for _, arg := range container.Args {
+					if !strings.HasPrefix(arg, "--blocked-cidrs=") {
+						continue
+					}
+					for _, rawCIDR := range strings.Split(strings.TrimPrefix(arg, "--blocked-cidrs="), ",") {
+						if prefix, parseErr := netip.ParsePrefix(rawCIDR); parseErr == nil {
+							blocked = append(blocked, prefix)
+						}
+					}
+				}
+			}
+		}
+	}
+	if egressproxy.Check(addr, blocked) != nil {
+		return addr.Unmap().String()
+	}
+	return ""
 }

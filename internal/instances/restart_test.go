@@ -2,6 +2,8 @@ package instances
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,8 +11,12 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/vadimzharov/agenthive/internal/helmutil"
 )
 
 func TestRestartPendingWhenEffectiveProxyDiffersFromAppliedState(t *testing.T) {
@@ -26,6 +32,69 @@ func TestRestartPendingWhenEffectiveProxyDiffersFromAppliedState(t *testing.T) {
 	state = p.computeRestartState(context.Background(), spec)
 	if state.RestartPending {
 		t.Fatalf("matching applied proxy state should not be pending: %+v", state)
+	}
+}
+
+func TestProxySwitchRenderFailureLeavesStateAndPoliciesUntouched(t *testing.T) {
+	ctx := context.Background()
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	spec := StoredSpec{ID: "proxyfail12345", Name: "proxy-fail", Namespace: "hive-proxyfail12345", AgentType: AgentOpenCode, Mode: "persistent"}
+	if err := p.store.Reserve(ctx, spec, "request-old"); err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
+	p.networkPolicyInitialized.Store(true)
+	err := p.applyEgressProxySwitch(ctx, spec, true)
+	if err == nil || !strings.Contains(err.Error(), "Helm installer is unavailable") {
+		t.Fatalf("switch error = %v, want render failure", err)
+	}
+	stored, getErr := p.store.GetByID(ctx, spec.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if stored.EgressProxyApplied {
+		t.Fatal("render failure changed applied proxy state")
+	}
+	kube := p.k8s.(*fake.Clientset)
+	for _, action := range kube.Actions() {
+		if action.GetResource().Resource == "networkpolicies" && action.GetVerb() != "get" && action.GetVerb() != "list" {
+			t.Fatalf("render failure changed policies: %#v", action)
+		}
+	}
+}
+
+func TestProxySwitchPolicyFailureRollsBackAppliedStateBeforePodChange(t *testing.T) {
+	ctx := context.Background()
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	p.cfg.AgentHiveCLIImage = AgentHiveCLIImage{Repository: "agenthive", Tag: "sha-test", PullPolicy: "IfNotPresent"}
+	installer, err := helmutil.New(&rest.Config{Host: "https://127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.helm = installer
+	spec := StoredSpec{ID: "proxypolicy1234", Name: "proxy-policy-fail", Namespace: "hive-proxypolicy1234", AgentType: AgentOpenCode, Mode: "persistent"}
+	if err := p.store.Reserve(ctx, spec, "request-old"); err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{EgressProxyMode: "required"})
+	p.networkPolicyInitialized.Store(true)
+	kube := p.k8s.(*fake.Clientset)
+	kube.PrependReactor("create", "networkpolicies", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, fmt.Errorf("policy write failed")
+	})
+	err = p.applyEgressProxySwitch(ctx, spec, true)
+	if err == nil || !strings.Contains(err.Error(), "applying egress proxy network policies") {
+		t.Fatalf("switch error = %v, want policy application failure", err)
+	}
+	stored, getErr := p.store.GetByID(ctx, spec.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if stored.EgressProxyApplied {
+		t.Fatal("policy failure left the applied proxy state changed")
+	}
+	if _, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("policy failure changed the pod template: get StatefulSet error = %v", err)
 	}
 }
 
