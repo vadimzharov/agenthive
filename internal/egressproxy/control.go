@@ -1,6 +1,7 @@
 package egressproxy
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/json"
@@ -38,6 +39,11 @@ func (c *Control) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (c *Control) putAgents(w http.ResponseWriter, r *http.Request) {
 	secret, err := os.ReadFile(c.SecretFile)
 	if err != nil {
+		http.Error(w, "control authentication unavailable", http.StatusUnauthorized)
+		return
+	}
+	secret = bytes.TrimSuffix(secret, []byte("\n"))
+	if len(secret) < 32 {
 		http.Error(w, "control authentication unavailable", http.StatusUnauthorized)
 		return
 	}

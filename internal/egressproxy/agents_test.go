@@ -3,6 +3,7 @@ package egressproxy
 import (
 	"context"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
@@ -70,14 +71,14 @@ func TestRegistryCapsUnknownWaitersPerAddress(t *testing.T) {
 
 func TestControlRequiresBearerAndReplacesSnapshot(t *testing.T) {
 	secretFile := t.TempDir() + "/secret"
-	if err := os.WriteFile(secretFile, []byte("test-secret"), 0600); err != nil {
+	if err := os.WriteFile(secretFile, []byte("01234567890123456789012345678901\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	c := &Control{Registry: NewRegistry(), SecretFile: secretFile}
 	for _, tc := range []struct {
 		auth   string
 		status int
-	}{{"", 401}, {"Bearer wrong", 401}, {"Bearer test-secret", 204}} {
+	}{{"", 401}, {"Bearer wrong", 401}, {"Bearer 01234567890123456789012345678901", 204}} {
 		r := httptest.NewRequest("PUT", egressproxyapi.AgentsPath, strings.NewReader(`{"agents":[],"futureField":true}`))
 		r.Header.Set("Authorization", tc.auth)
 		w := httptest.NewRecorder()
@@ -88,6 +89,21 @@ func TestControlRequiresBearerAndReplacesSnapshot(t *testing.T) {
 	}
 	if !c.Registry.Ready() {
 		t.Fatal("valid snapshot didn't make registry ready")
+	}
+}
+
+func TestControlRejectsEmptySecretFile(t *testing.T) {
+	secretFile := t.TempDir() + "/secret"
+	if err := os.WriteFile(secretFile, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := &Control{Registry: NewRegistry(), SecretFile: secretFile}
+	r := httptest.NewRequest("PUT", egressproxyapi.AgentsPath, strings.NewReader(`{"agents":[]}`))
+	r.Header.Set("Authorization", "Bearer ")
+	w := httptest.NewRecorder()
+	c.ServeHTTP(w, r)
+	if w.Code == http.StatusNoContent {
+		t.Fatal("empty secret accepted")
 	}
 }
 
