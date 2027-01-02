@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -41,6 +42,20 @@ func TestProxyRejectsUnsupportedRequests(t *testing.T) {
 	h.ServeHTTP(w, old)
 	if w.Code != 403 {
 		t.Fatalf("HTTP/1.0 request was not handled: %d %q", w.Code, w.Body.String())
+	}
+}
+
+func TestIPv6AbsoluteURLWithoutPortParses(t *testing.T) {
+	u, err := url.Parse("http://[2001:db8::1]/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := parseURLTarget(u, "cluster.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.Host != "2001:db8::1" || target.Port != 80 {
+		t.Fatalf("target=%+v", target)
 	}
 }
 

@@ -171,11 +171,12 @@ func (p *Proxy) Handler() http.Handler {
 }
 
 func parseURLTarget(u *url.URL, domain string) (Target, error) {
-	host := u.Host
-	if !strings.Contains(host, ":") {
-		host = net.JoinHostPort(host, "80")
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		port = "80"
 	}
-	return ParseTarget(host, domain)
+	return ParseTarget(net.JoinHostPort(host, port), domain)
 }
 
 func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
