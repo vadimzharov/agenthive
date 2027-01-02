@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -139,15 +138,13 @@ func TestProxyAcceptsTwoHundredParallelTunnels(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	var wg sync.WaitGroup
 	go func() {
 		for {
 			c, e := listener.Accept()
 			if e != nil {
 				return
 			}
-			wg.Add(1)
-			go func() { defer wg.Done(); _, _ = io.Copy(io.Discard, c); _ = c.Close() }()
+			go func() { _, _ = io.Copy(io.Discard, c); _ = c.Close() }()
 		}
 	}()
 	proxy := testProxyTo(t, listener.Addr().String())
@@ -169,7 +166,6 @@ func TestProxyAcceptsTwoHundredParallelTunnels(t *testing.T) {
 	for _, c := range clients {
 		_ = c.Close()
 	}
-	_ = wg
 }
 
 func TestHTTPSThroughConnect(t *testing.T) {
