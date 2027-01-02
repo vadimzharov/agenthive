@@ -4466,7 +4466,7 @@ v0.5.2")
     # Test that jq --argjson preserves the original value.
     local _jq_orig='{"agentEgress":"open","mode":"restricted"}'
     local _jq_restored
-    _jq_restored=$(jq --arg eg "open" '.agentEgress=$eg' <<<"$_jq_orig")
+    _jq_restored=$(jq -c --arg eg "open" '.agentEgress=$eg' <<<"$_jq_orig")
     assert_eq 'jq restore preserves agentEgress' '{"agentEgress":"open","mode":"restricted"}' "$_jq_restored"
 
     # Test that the error message patterns match.

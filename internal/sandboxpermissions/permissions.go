@@ -81,7 +81,7 @@ func Validate(s Set, d discovery.DiscoveryInterface) ([]string, error) {
 		if contains(r.APIGroups, "rbac.authorization.k8s.io") {
 			return nil, fmt.Errorf("rule %d cannot grant RBAC API access", i+1)
 		}
-	
+
 		for _, v := range r.Verbs {
 			if v == "escalate" || v == "bind" || v == "impersonate" {
 				return nil, fmt.Errorf("rule %d cannot grant verb %q", i+1, v)
