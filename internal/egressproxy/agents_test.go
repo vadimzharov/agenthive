@@ -30,7 +30,7 @@ func TestRegistryWaitTrackAndRevoke(t *testing.T) {
 	}
 	left, right := net.Pipe()
 	defer right.Close()
-	if _, _, err := r.Track(ip, left); err != nil {
+	if _, err := r.TrackAgent(egressproxyapi.Agent{IP: ip, AgentID: "one", Part: egressproxyapi.PartAgent}, ip, left); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Replace(egressproxyapi.Snapshot{Agents: []egressproxyapi.Agent{}}); err != nil {

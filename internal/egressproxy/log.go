@@ -69,25 +69,3 @@ func (c *byteConn) Read(b []byte) (int, error) {
 	c.received.Add(int64(n))
 	return n, e
 }
-
-type countReader struct {
-	io.Reader
-	n *int64
-}
-
-func (c countReader) Read(b []byte) (int, error) {
-	n, e := c.Reader.Read(b)
-	*c.n += int64(n)
-	return n, e
-}
-
-type countWriter struct {
-	io.Writer
-	n *int64
-}
-
-func (c countWriter) Write(b []byte) (int, error) {
-	n, e := c.Writer.Write(b)
-	*c.n += int64(n)
-	return n, e
-}

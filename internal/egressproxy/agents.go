@@ -141,27 +141,6 @@ func (r *Registry) Reserve(ctx context.Context, ip netip.Addr) (egressproxyapi.A
 }
 
 // Track reserves a connection slot and registers conn for revocation on updates.
-func (r *Registry) Track(ip netip.Addr, conn net.Conn) (egressproxyapi.Agent, func(), error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	agent, ok := r.agents[ip.Unmap()]
-	if !ok {
-		return egressproxyapi.Agent{}, nil, ErrUnknownAgent
-	}
-	r.connections[conn] = connectionOwner{ip: ip.Unmap(), agent: agent.AgentID}
-	var once sync.Once
-	release := func() {
-		once.Do(func() {
-			r.mu.Lock()
-			if _, ok := r.connections[conn]; ok {
-				delete(r.connections, conn)
-			}
-			r.mu.Unlock()
-		})
-	}
-	return agent, release, nil
-}
-
 func (r *Registry) TrackAgent(agent egressproxyapi.Agent, ip netip.Addr, conn net.Conn) (func(), error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

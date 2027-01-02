@@ -280,7 +280,7 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	client = &idleConn{Conn: client, activity: activity}
 	remote = &idleConn{Conn: remote, activity: activity}
 	activity.touch()
-	copyTunnel(remote, rw.Reader, client, true)
+	copyTunnel(remote, rw.Reader, client)
 	logger.write(logEntry{Event: "close", Conn: id, Agent: agent, Part: part, Method: "CONNECT", Host: target.Host, Port: target.Port, Address: address.String(), Result: "closed", SentBytes: tracked.sent.Load(), ReceivedBytes: tracked.received.Load(), Seconds: time.Since(start).Seconds()})
 }
 
@@ -517,17 +517,12 @@ func (c *activityConn) Write(b []byte) (int, error) {
 	return n, e
 }
 
-func copyTunnel(remote net.Conn, buffered *bufio.Reader, client net.Conn, clientIsBuffered bool) {
+func copyTunnel(remote net.Conn, buffered *bufio.Reader, client net.Conn) {
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		var err error
-		if clientIsBuffered {
-			_, err = io.Copy(remote, buffered)
-		} else {
-			_, err = io.Copy(remote, client)
-		}
+		_, err := io.Copy(remote, buffered)
 		if err != nil && !errors.Is(err, io.EOF) {
 			_ = client.Close()
 			_ = remote.Close()
