@@ -214,6 +214,10 @@ func TestStopStartIdempotent(t *testing.T) {
 	ctx := context.Background()
 	k8s := fake.NewSimpleClientset()
 	p := newTestProvisioner(t, k8s)
+	p.agentSettings = NewAgentSettingsStore(k8s, "agenthive")
+	if err := p.agentSettings.SetNetworkPolicySetting(ctx, NetworkPolicySetting{Mode: "open", AgentEgress: "open", EgressProxyMode: "off"}); err != nil {
+		t.Fatal(err)
+	}
 
 	spec := StoredSpec{
 		Name: "dev", ID: "abc123", Namespace: "hive-abc123",
